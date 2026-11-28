@@ -108,7 +108,7 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert typ.source_type == IntegerType(5) and typ.carrier_bits == 32
     assert typ.register_constraint is not None
     assert typ.register_constraint.register is R_RDI
-    assert typ.abi_extension is not None and typ.abi_extension.extent_bits == 32
+    assert typ.extension is not None and typ.extension.extent_bits == 32
     call = _ops(parsed, ops.I_Call)[0]
     assert call.props(ops.CallProperties).function_type.return_type == IntegerType(5)
     assert call.props(ops.CallProperties).calling_convention == 0
@@ -303,7 +303,7 @@ def test_defaults_and_implied_attributes_are_left_out() -> None:
     [
         ("%x:llvm<i0> = g.undef", "nonpositive integer width"),
         ("%x:i8<i32> = g.undef", "carrier is narrower"),
-        ("%x:llvm<i32>[zeroext=8] = I_UndefValue", "invalid ABI extension"),
+        ("%x:llvm<i32>[zeroext=8] = I_UndefValue", "invalid extension width"),
         ("%x:llvm<i32> = g.iconst [value=1]", "takes its value alone"),
         ("%x:llvm<i32> = g.iconst [true]", "takes its value alone"),
         ("%x:llvm<double> = g.fconst [-1]", "an encoding in hexadecimal"),

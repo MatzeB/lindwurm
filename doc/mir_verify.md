@@ -187,6 +187,36 @@ symbolic frame address. RSP-based addresses with numeric displacements are
 ordinary register operands. `BLOCKS_LAYOUTED` records an emission order and
 does not enable additional verifier checks.
 
+## Extensions
+
+A legalized integer carrier defines the low source bits of its value and
+says nothing about the bits above, unless its type declares an extension
+(`LegalizedScalarType.extension`, printed `[zeroext=32]`, `[signext=32]` or
+`[bothext=32]`): up to that many bits the carrier holds the value zero- or
+sign-extended, or both, which a nonnegative value is at once
+(isel/abi_extensions.py). `value_extension()` of isel/generic_ops.py is the
+one question: the type's declaration, or for an `iconst` what its value
+makes it, as selection materializes the signed value in the carrier
+(SIGN, and BOTH where it is not negative). A constant does not repeat that
+in its type: it could only say what its value says, and could then
+disagree with it; MIR text stays as it was.
+
+What declares one: ABI arguments and call results with `signext` or
+`zeroext` (x86/isel/abi_phases.py), the masks that clear a carrier above
+the source bits (`_masked_value()` in isel/legalize.py), and constants.
+Everything else declares none. `known_extended()` asks nothing but this,
+so legalization extends what does not declare the extension it needs.
+
+What reads the carrier above the source bits, which the verifier checks
+(isel/generic_type_verify.py): a comparison wider than an operand's source
+bits needs it extended, by sign for a signed predicate, and both narrow
+operands extended alike otherwise, as either extension keeps equality and
+unsigned order; a store wider than its value's source bits needs it
+zero-extended, as LLVM stores it so; a block argument that declares an
+extension needs it of every value its edges pass that is narrower than
+the extension. A value whose source bits reach the width reads nothing
+undefined and needs nothing.
+
 ## Control flow
 
 A terminator's `ControlFlowShape` says how many edges it has and where they

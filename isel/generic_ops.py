@@ -27,7 +27,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
-from ir.ir import KEEP, TERMINATOR, Operation, OperationName, Trait
+from ir.ir import KEEP, TERMINATOR, Operation, OperationName, Trait, Value
 from isel.call_state import CallOrder, call_order
 from isel.extension import ExtensionKind
 from llvm_ir import instructions as llvm_instructions
@@ -65,7 +65,7 @@ from mir.mistate import StateType
 from mir.module_data import constant_globals
 from mir.symbol import SymbolName
 
-from .abi_extensions import ABIExtension
+from .abi_extensions import Extension, constant_extension
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -597,25 +597,47 @@ class LLVMValueType(RegisterValueType):
     """A logical type, optionally constrained to an ABI register."""
 
     llvm_type: LLVMType
-    abi_extension: ABIExtension | None = field(
-        default=None, kw_only=True, compare=False
-    )
+    extension: Extension | None = field(default=None, kw_only=True, compare=False)
 
 
 @dataclass(slots=True, frozen=True)
 class LegalizedScalarType(RegisterValueType):
     """An integer register carrier retaining its logical integer/pointer type.
 
-    Integer carriers define the low source-width bits; other bits may be
-    unspecified. Pointer address spaces remain part of source_type, with
+    Integer carriers define the low source-width bits; the other bits are
+    unspecified unless `extension` declares them zero- or sign-extended
+    (isel/abi_extensions.py; `value_extension()` also knows a constant's).
+    The declaration is no part of the type's identity. Pointer address
+    spaces remain part of source_type, with
     pointer and index widths determined independently by the data layout.
     """
 
     source_type: IntegerType | PointerType
     carrier_bits: int
-    abi_extension: ABIExtension | None = field(
-        default=None, kw_only=True, compare=False
-    )
+    extension: Extension | None = field(default=None, kw_only=True, compare=False)
+
+
+def value_extension(value: Value) -> Extension | None:
+    """What the carrier of `value` holds above its source bits
+    (isel/abi_extensions.py): what its type declares, and for an integer
+    constant what its value makes it, which the constant need not repeat in
+    its type (`constant_extension()`)."""
+    typ = value.type
+    if not isinstance(typ, (LLVMValueType, LegalizedScalarType)):
+        return None
+    owner = value.owner
+    if (
+        isinstance(typ, LegalizedScalarType)
+        and isinstance(typ.source_type, IntegerType)
+        and owner.name is I_IConst
+        and isinstance(owner, Operation)
+    ):
+        return constant_extension(
+            owner.props(IConstProperties).value,
+            typ.source_type.bits,
+            typ.carrier_bits,
+        )
+    return typ.extension
 
 
 # What an attribute reads as where an operation does not have it. The MIR

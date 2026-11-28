@@ -34,11 +34,16 @@ from mir.mifunction import MIFunction, inherit_value_name
 
 from . import generic_ops as ops
 from . import matchers as g
-from .abi_extensions import ExtensionKind
+from .abi_extensions import Extension, ExtensionKind
 from .extension import ExtensionKind as LoadExtensionKind
 from .generic_analysis.demanded_bits import demanded_low_bits
 from .generic_build import build_iconst, build_value, function_of
-from .generic_ops import LegalizedScalarType, LLVMSourceProperties, LLVMValueType
+from .generic_ops import (
+    LegalizedScalarType,
+    LLVMSourceProperties,
+    LLVMValueType,
+    value_extension,
+)
 from .rewrite import (
     RewriteContext,
     RewriteRule,
@@ -75,7 +80,7 @@ def _legalize_scalar_type(
     value.type = replace(
         legalized,
         register_constraint=typ.register_constraint,
-        abi_extension=typ.abi_extension,
+        extension=typ.extension,
     )
     return True
 
@@ -143,37 +148,20 @@ R_LEGALIZE_UNDEFINED = RewriteRule(
 
 
 def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
+    """Whether the carrier of `value` holds its value extended by `kind` to
+    `width` bits: it has no bits below `width` above its type, or it
+    declares so (`value_extension()`: its type, or a constant's value)."""
     bits = _logical_bits(value)
     if bits is None:
         return False
     if bits >= width:
         return True
-    typ = value.type
-    if isinstance(typ, (LLVMValueType, LegalizedScalarType)):
-        extension = typ.abi_extension
-        if (
-            extension is not None
-            and extension.kind is kind
-            and extension.source_bits == bits
-            and extension.extent_bits >= width
-        ):
-            return True
-    constant = g.int_constant(value)
-    if constant is not None:
-        # Legalized integer constants materialize their parser-normalized
-        # signed value in the carrier, not just the low source bits.
-        if kind is ExtensionKind.ZERO:
-            return 0 <= constant < 1 << bits
-        return -(1 << (bits - 1)) <= constant < 1 << (bits - 1)
-    owner = value.owner
-    if kind is ExtensionKind.ZERO and owner.name is ops.I_And:
-        assert isinstance(owner, Operation)
-        return any(
-            (mask := g.int_constant(operand.value)) is not None
-            and mask == (1 << bits) - 1
-            for operand in owner.operands
-        )
-    return False
+    extension = value_extension(value)
+    return (
+        extension is not None
+        and extension.source_bits == bits
+        and extension.covers(kind, width)
+    )
 
 
 def _masked_value(block: Block, value: Value, typ: LegalizedScalarType) -> Value:
@@ -187,10 +175,16 @@ def _masked_value(block: Block, value: Value, typ: LegalizedScalarType) -> Value
         return build_iconst(function, typ, constant & low_bits)
     carrier = LegalizedScalarType(IntegerType(typ.carrier_bits), typ.carrier_bits)
     mask = build_iconst(function, carrier, low_bits)
+    # The mask clears the carrier above the source bits, which the result
+    # declares (isel/abi_extensions.py).
+    extended = replace(
+        typ,
+        extension=Extension(ExtensionKind.ZERO, typ.source_type.bits, typ.carrier_bits),
+    )
     return build_value(
         block,
         ops.I_And,
-        typ,
+        extended,
         (value, mask),
         ops.BinOpProperties(operation_bits=typ.carrier_bits),
     )

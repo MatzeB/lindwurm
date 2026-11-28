@@ -16,7 +16,7 @@ from typing import Any
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from ir.print import format_name, format_operation_name, format_string
 from isel import generic_ops as ops
-from isel.abi_extensions import ABIExtension, ExtensionKind
+from isel.abi_extensions import Extension, ExtensionKind
 from isel.calls import build_call_properties
 from isel.generic_ext_ops import GENERIC_EXTENSION_OPERATION_NAMES
 from isel.generic_ops import (
@@ -289,25 +289,21 @@ def parse_value_type(parse: Parser) -> Type | None:
                 result = replace(result, register_constraint=constraint)
             else:
                 key = "extension"
-                name = parse.expect_name("signext or zeroext")
-                if name not in ("signext", "zeroext"):
-                    raise parse.fail(f"unknown ABI extension '{name}'")
+                name = parse.expect_name("signext, zeroext or bothext")
+                kinds = {f"{kind.value}ext": kind for kind in ExtensionKind}
+                if name not in kinds:
+                    raise parse.fail(f"unknown extension '{name}'")
                 parse.expect(EQUAL)
-                extent = parse.expect_number("an ABI extension width")
+                extent = parse.expect_number("an extension width")
                 source = (
                     result.source_type
                     if isinstance(result, LegalizedScalarType)
                     else result.llvm_type
                 )
                 if not isinstance(source, lt.IntegerType) or extent < source.bits:
-                    raise parse.fail("invalid ABI extension width or source type")
+                    raise parse.fail("invalid extension width or source type")
                 result = replace(
-                    result,
-                    abi_extension=ABIExtension(
-                        ExtensionKind.SIGN if name == "signext" else ExtensionKind.ZERO,
-                        source.bits,
-                        extent,
-                    ),
+                    result, extension=Extension(kinds[name], source.bits, extent)
                 )
             if key in seen:
                 raise parse.fail(f"duplicate ABI {key}")

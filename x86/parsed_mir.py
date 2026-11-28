@@ -46,10 +46,10 @@ def _synthetic_source(function: MIFunction, data: Module | None) -> Function:
         typ = value.type
         if isinstance(typ, LLVMValueType):
             source_type = typ.llvm_type
-            extension = typ.abi_extension
+            extension = typ.extension
         elif isinstance(typ, LegalizedScalarType):
             source_type = typ.source_type
-            extension = typ.abi_extension
+            extension = typ.extension
         else:
             break
         source_types.append(source_type)

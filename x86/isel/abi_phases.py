@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from ir.ir import Block, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.abi_extensions import ABIExtension, ExtensionKind
+from isel.abi_extensions import Extension, ExtensionKind
 from isel.calling_convention import CallingConvention
 from isel.generic_ops import CallProperties, LegalizedScalarType, LLVMValueType
 from isel.legalize import extend_before
@@ -45,8 +45,8 @@ from .legalize import X86_SCALAR_LEGALIZATION
 @dataclass(slots=True)
 class ABIPlan:
     function: CallingConvention | None
-    entry_extensions: tuple[ABIExtension | None, ...] = ()
-    return_extension: ABIExtension | None = None
+    entry_extensions: tuple[Extension | None, ...] = ()
+    return_extension: Extension | None = None
     calls: dict[Operation, ABICallPlan] = field(default_factory=dict)
     # Whether materialization ran; individual boundaries may remain generic.
     materialized: bool = False
@@ -57,8 +57,8 @@ class ABIPlan:
 @dataclass(slots=True)
 class ABICallPlan:
     convention: CallingConvention
-    argument_extensions: tuple[ABIExtension | None, ...]
-    return_extension: ABIExtension | None
+    argument_extensions: tuple[Extension | None, ...]
+    return_extension: Extension | None
     materialized: bool = False
 
 
@@ -112,7 +112,7 @@ def _call_return_attributes(call: Operation) -> tuple[Attribute, ...]:
     )
 
 
-def _extension(typ: LLVMType, attributes: tuple[Attribute, ...]) -> ABIExtension | None:
+def _extension(typ: LLVMType, attributes: tuple[Attribute, ...]) -> Extension | None:
     if not isinstance(typ, IntegerType):
         return None
     kinds = {attribute.name for attribute in attributes if not attribute.is_string}
@@ -128,7 +128,7 @@ def _extension(typ: LLVMType, attributes: tuple[Attribute, ...]) -> ABIExtension
     extent = X86_SCALAR_LEGALIZATION.abi_extension_bits(typ.bits)
     if kind is None or extent is None:
         return None
-    return ABIExtension(kind, typ.bits, extent)
+    return Extension(kind, typ.bits, extent)
 
 
 def _return_extension(
@@ -136,7 +136,7 @@ def _return_extension(
     attributes: tuple[Attribute, ...],
     *,
     darwin: bool,
-) -> ABIExtension | None:
+) -> Extension | None:
     """What a `signext`/`zeroext` result promises, after LLVM's x86
     getTypeForExtReturn: outside Darwin, the ABI does not extend `i8` and
     `i16` results at all, and an `i1` only to 8 bits; Darwin extends `i8` and
@@ -147,7 +147,7 @@ def _return_extension(
     if extension is None:
         return None
     if extension.source_bits == 1:
-        return ABIExtension(extension.kind, 1, 8)
+        return Extension(extension.kind, 1, 8)
     if extension.source_bits in (8, 16) and not darwin:
         return None
     return extension
@@ -245,17 +245,17 @@ def plan_x86_abi(function: MIFunction) -> None:
 def _constrain_result(
     value: Value,
     register: Register,
-    extension: ABIExtension | None = None,
+    extension: Extension | None = None,
 ) -> None:
     typ = value.type
     assert isinstance(typ, (LLVMValueType, LegalizedScalarType))
     value.type = replace(
-        typ, register_constraint=FixedRegisterResult(register), abi_extension=extension
+        typ, register_constraint=FixedRegisterResult(register), extension=extension
     )
 
 
 def _extend_argument(
-    block: Block, value: Value, extension: ABIExtension | None
+    block: Block, value: Value, extension: Extension | None
 ) -> Value:
     if extension is None:
         return value

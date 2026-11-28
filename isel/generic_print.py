@@ -304,7 +304,7 @@ def print_type(out: PrintContext, value_type: Type) -> None:
             if constraint.subregister_index is not None:
                 register += f"<{constraint.subregister_index.name}>"
             details.append(register)
-        if (extension := value_type.abi_extension) is not None:
+        if (extension := value_type.extension) is not None:
             details.append(f"{extension.kind.value}ext={extension.extent_bits}")
         if details:
             out.write(f"[{','.join(details)}]")

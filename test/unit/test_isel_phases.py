@@ -700,8 +700,8 @@ def test_direct_call_inherits_declaration_extensions() -> None:
     assert _owner(call.operands[1].value).name is ops.I_ZExt
     typ = call.results[0].type
     assert isinstance(typ, LegalizedScalarType)
-    assert typ.abi_extension is not None
-    assert typ.abi_extension.kind is ExtensionKind.SIGN
+    assert typ.extension is not None
+    assert typ.extension.kind is ExtensionKind.SIGN
     assert function.entry().outs[0].operands[1].value is call.results[0]
     # The declared return guarantee satisfies our outgoing signext contract.
     assert not any(op.name is ops.I_SExt for op in function.entry())

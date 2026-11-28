@@ -33,12 +33,17 @@ from ir.ir import Operation, Type, Value
 from ir.verify import VerifyContext
 from isel import generic_ext_ops as ext
 from isel import generic_ops as ops
+from isel.abi_extensions import ExtensionKind
 from isel.generic_ops import (
+    CompareProperties,
     IndicesProperties,
     LegalizedScalarType,
     LLVMValueType,
+    MemoryAccessProperties,
+    value_extension,
 )
 from isel.generic_print import implied_operation_bits, type_text
+from llvm_ir.instructions import Predicate
 from llvm_ir.types import (
     ArrayType,
     IntegerType,
@@ -273,6 +278,7 @@ def _check_compare(ctx: VerifyContext, operation: Operation) -> None:
     if _widened(ctx, shape, result=False):
         if result != typ_i1:
             ctx.error(f"Expected an i1 result, got {_type_name(result)}")
+        _check_compared_extensions(ctx, operation, shape)
         return
     if left != right:
         ctx.error(f"Operands need one type, got {_fmt([left, right])}")
@@ -280,6 +286,73 @@ def _check_compare(ctx: VerifyContext, operation: Operation) -> None:
         ctx.error(
             f"Expected i1 or a vector of i1 as long as the operands, got "
             f"{_type_name(result)}"
+        )
+
+
+_SIGNED = frozenset((Predicate.SLT, Predicate.SLE, Predicate.SGT, Predicate.SGE))
+
+
+def _narrow(value: Value, width: int) -> int | None:
+    """The source bits of an integer carrier narrower than `width`."""
+    typ = value.type
+    if (
+        isinstance(typ, LegalizedScalarType)
+        and isinstance(typ.source_type, IntegerType)
+        and typ.source_type.bits < width
+    ):
+        return typ.source_type.bits
+    return None
+
+
+def _check_compared_extensions(
+    ctx: VerifyContext, operation: Operation, shape: _Shape
+) -> None:
+    """A comparison wider than an operand's source bits reads the carrier
+    above them, which must hold that operand extended: by sign for a signed
+    predicate, else the same way for both, as either extension keeps
+    equality and unsigned order (isel/abi_extensions.py)."""
+    width = operation.props(CompareProperties).operation_bits or (
+        implied_operation_bits(operation)
+    )
+    if width is None:
+        return
+    narrow = [value for value in shape.values if _narrow(value, width) is not None]
+    if not narrow:
+        return
+    kinds = (
+        (ExtensionKind.SIGN,)
+        if operation.props(CompareProperties).pred in _SIGNED
+        else (ExtensionKind.ZERO, ExtensionKind.SIGN)
+    )
+    for kind in kinds:
+        if all(_covers(value, kind, width) for value in narrow):
+            return
+    alike = "all sign-extended" if len(kinds) == 1 else "zero- or sign-extended alike"
+    ctx.error(
+        f"A {width}-bit comparison reads its operands above their source "
+        f"bits, where they are not {alike}"
+    )
+
+
+def _covers(value: Value, kind: ExtensionKind, width: int) -> bool:
+    extension = value_extension(value)
+    return extension is not None and extension.covers(kind, width)
+
+
+def _check_store(ctx: VerifyContext, operation: Operation) -> None:
+    """A store wider than its value's source bits writes the carrier above
+    them, which must hold zeros, as LLVM stores the value zero-extended to
+    its store size."""
+    width = operation.props(MemoryAccessProperties).memory_bits
+    if width is None or not operation.operands:
+        return
+    value = operation.operands[0].value
+    if _narrow(value, width) is not None and not _covers(
+        value, ExtensionKind.ZERO, width
+    ):
+        ctx.error(
+            f"A {width}-bit store writes its value's carrier above its source "
+            "bits, which hold no zero extension of it"
         )
 
 
@@ -488,6 +561,7 @@ _CHECKS: dict[object, Callable[[VerifyContext, Operation], None]] = {
     ops.I_ExtractValue: _check_extract_value,
     ops.I_InsertValue: _check_insert_value,
     ext.I_PtrAdd: _check_pointer_add,
+    ops.I_Store: _check_store,
 }
 
 
@@ -540,6 +614,18 @@ def check_edge_type(ctx: VerifyContext, argument: Value, value: Value) -> None:
     is an ABI boundary, where the value may come extended as the convention
     asks (a `zeroext i1` return passed as i8), so it is not compared."""
     typ = argument.type
+    extension = (
+        typ.extension if isinstance(typ, (LLVMValueType, LegalizedScalarType)) else None
+    )
+    if (
+        extension is not None
+        and _narrow(value, extension.extent_bits) is not None
+        and not _covers(value, extension.kind, extension.extent_bits)
+    ):
+        ctx.error(
+            f"Block argument {extension.kind.value}-extended to "
+            f"{extension.extent_bits} bits is passed a value without that extension"
+        )
     expected = logical_type(typ)
     if expected is None or (
         isinstance(typ, (LLVMValueType, LegalizedScalarType))
