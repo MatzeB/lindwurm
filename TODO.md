@@ -55,6 +55,32 @@ still differs from Python's on about half of a corpus sample, all of it text tha
   llvm-dwarfdump comparisons), and the reader's decompression of `SHF_COMPRESSED` sections (zlib, zstd;
   `--dwarf-dump` asks GNU as for uncompressed ones).
 
+## Python refactorings not mirrored yet
+
+Python commits that change no output but restructure code Rust has a counterpart for (AGENTS.md,
+"Porting Python commits").
+
+- [ ] The generic builder API (`isel/generic_build.py`, `isel/rewrite_utils.py`; 7225ff3c, f95c6401,
+  b4a272d8, 5419df66, bf634269, c6fc1a34, 1d7f0e21, 1a0d1fcb, 93a449b8, 237fcb7c, fe62a4b3,
+  89236f4f, ba3b0abe and more): block-taking `build`/`build_value`/`build_values` with SSA operands,
+  typed property records, explicit state and the `build_iconst`-style constant builders, in place of
+  `src/isel/rewrite/builder.rs`'s anchored `Emit` chain with `Arg` and `Fields`; the forwarding
+  builders inlined.
+- [ ] `GenericRewritePolicy`, `rewrite_generic_mir()` and `x86_rewrite_policy()` (7b11345d) in place
+  of `GenericExtra`.
+- [ ] The scalar legalization split: a `ScalarLegalizationPolicy` in `isel/legalize` and the x86 part
+  (`EXTENDING_LOAD_FORMS`, carrier widths, the pool rule) in an `x86/legalize`.
+- [ ] llvm2mir's constants through the shared constant builder (9085c56e).
+- [ ] Rewrite statistics, limits and the contract check (160c0020): rule names, `--rewrite-statistics`,
+  `--rewrite-limit`, `--check-rewrites`.
+- [ ] The options `--[no-]llvm-intrinsic-attributes` (Python's own attribute table written over the
+  declarations, function attributes only), the transfer-state switches (`--serial-state`,
+  `--[no-]constant-load-state`, `--[no-]pure-call-state`, `--[no-]safe-div-state`,
+  `--[no-]fixed-alloca-state`, `--[no-]transparent-intrinsics`, `--[no-]parallel-read-calls`),
+  `--register-pressure`, `--regalloc-cost`/`--emit-cost` (needs `x86/cost.py`) and `--check-regalloc`.
+- [ ] `src/llvm_transform/linked_lcssa.rs` keeps LCSSA reconstruction behind several exits, which
+  Python tried and reverted (44cb92bb, 108e3a41); only tests use it.
+
 ## Future region support
 
 Nested regions are representable in a shared context. These extensions are
