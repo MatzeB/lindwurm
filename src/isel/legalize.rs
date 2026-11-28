@@ -368,6 +368,25 @@ fn legalize_store(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     true
 }
 
+/// A range whose every interval excludes a set source sign bit, as the bounds of the extended
+/// value (Python's `_widen_nonnegative_range`).
+fn widen_nonnegative_range(bounds: Option<&[i64]>, source_bits: u32) -> Option<Vec<i64>> {
+    let bounds = bounds?;
+    if bounds.is_empty() || bounds.len() % 2 != 0 || source_bits == 0 || source_bits > 63 {
+        return None;
+    }
+    let sign_bit = 1i64 << (source_bits - 1);
+    // LLVM normalizes endpoints to signed integers. The sign bit itself can occur as an exclusive
+    // upper endpoint without belonging to the range.
+    let wide: Vec<i64> = bounds
+        .iter()
+        .map(|&bound| if bound == -sign_bit { sign_bit } else { bound })
+        .collect();
+    wide.chunks(2)
+        .all(|pair| 0 <= pair[0] && pair[0] < pair[1] && pair[1] <= sign_bit)
+        .then_some(wide)
+}
+
 /// Share one native extending load across its narrow and wide users: the load takes the cast's
 /// result type and extends, the casts of the same result read it, and the narrow users read its
 /// truncation (Python's `_form_extending_load`).
@@ -406,6 +425,7 @@ fn form_extending_load(cx: Scx<'_, '_>, cast: OperationId) -> bool {
         return false;
     }
 
+    let wide_range = widen_nonnegative_range(access.range.as_deref(), narrow);
     let result_type = cx.context.value(result).ty.clone();
     let mut extensions = vec![cast];
     let mut narrow_users = Vec::new();
@@ -427,11 +447,13 @@ fn form_extending_load(cx: Scx<'_, '_>, cast: OperationId) -> bool {
         if other == cast {
             continue;
         }
-        // For nonnegative inputs a zext nneg agrees with a sign extension. Ordinary zero
-        // extensions and sign extensions can differ.
+        // A range can prove both cast kinds agree. A zext nneg also agrees with a sext on every
+        // input for which the zext is defined.
         let nneg = matches!(matchers::generic(cx.context, other), GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0);
         if cx.context.value(cx.result(other)).ty != result_type
-            || (cx.context.opcode(other) != cast_name && !(kind == ExtensionKind::Sign && nneg))
+            || (cx.context.opcode(other) != cast_name
+                && wide_range.is_none()
+                && !(kind == ExtensionKind::Sign && nneg))
         {
             return false;
         }
@@ -462,14 +484,14 @@ fn form_extending_load(cx: Scx<'_, '_>, cast: OperationId) -> bool {
     }
 
     let narrow_type = cx.context.value(source).ty.clone();
-    // Keep the original address, state edges and access metadata. Narrow range bounds do not
-    // describe the extended result. The load always extends its bits. In particular, a zext nneg
+    // Keep the original address, state edges and access metadata. A nonnegative range translates
+    // to the same bounds at the wider width. The load always extends its bits. In particular, a zext nneg
     // may give poison for a negative input, but its narrow siblings still need that input
     // unchanged. Omitting nneg on the widened result is a refinement.
     let mut record = access;
     record.memory_bits = Some(i64::from(narrow));
     record.extension = Some(kind);
-    record.range = None;
+    record.range = wide_range;
     set_generic(cx, load, GenericProps::Load(record));
     cx.context.set_value_type(source, result_type);
     if !narrow_users.is_empty() {
