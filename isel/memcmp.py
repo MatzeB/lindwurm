@@ -38,7 +38,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import library_function
-from isel.generic_build import emit, emit_constant, function_of
+from isel.generic_build import build, build_constant, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule
@@ -161,7 +161,7 @@ class _Builder:
     def value(self, item: Value | Constant) -> Value:
         if isinstance(item, Value):
             return item
-        return emit_constant(function_of(self.block), item)
+        return build_constant(function_of(self.block), item)
 
     def op(
         self,
@@ -171,7 +171,7 @@ class _Builder:
         **attributes: Any,
     ) -> Value:
         values = tuple(self.value(o) for o in operands)
-        operation = emit(self.block, name, typ, values, **attributes)
+        operation = build(self.block, name, typ, values, **attributes)
         return operation.results[0]
 
     def intrinsic(self, name: str, typ: Type, arguments: tuple[Value, ...]) -> Value:
@@ -179,11 +179,11 @@ class _Builder:
         function_type = FunctionType(
             typ, tuple(g.value_type(a) for a in arguments), False
         )
-        target = emit_constant(
+        target = build_constant(
             function_of(self.block),
             declare_function(function_of(self.call), name, function_type),
         )
-        operation = emit(
+        operation = build(
             self.block,
             ops.I_Call,
             typ,
@@ -213,7 +213,7 @@ class _Builder:
                 g.value_type(address),
                 (address, ConstantInt(index, offset)),
             )
-        operation = emit(
+        operation = build(
             self.block,
             ops.I_Load,
             typ,
@@ -420,7 +420,7 @@ def _expand_one_load(
 def _branch(
     block: Block, condition: Value | None, *targets: tuple[Block, tuple[Value, ...]]
 ) -> None:
-    emit(block, ops.I_Br, typ_void, () if condition is None else (condition,))
+    build(block, ops.I_Br, typ_void, () if condition is None else (condition,))
     for target, operands in targets:
         block.add_successor(target, operands)
 

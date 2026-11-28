@@ -114,7 +114,7 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import STATE_JOIN, StateType, join_states, type_state
 
 from . import generic_ops as ops
-from .generic_build import emit_undef
+from .generic_build import build_undef
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .generic_print import OMIT_FIELDS, is_default_attribute
 from .state import (
@@ -745,7 +745,7 @@ def _repair_dominance(function: MIFunction) -> None:
 def _undefined(function: MIFunction, typ: Type) -> Value:
     """An undefined value of the MIR type `typ` of an LLVM value."""
     assert isinstance(typ, LLVMValueType)
-    return emit_undef(function, typ.llvm_type)
+    return build_undef(function, typ.llvm_type)
 
 
 def _dominates_use(tree: DominatorTree[Block], value: Value, block: Block) -> bool:

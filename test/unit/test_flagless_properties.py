@@ -8,7 +8,7 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
-from isel.generic_build import emit
+from isel.generic_build import build
 from isel.generic_ext_ops import GENERIC_EXTENSION_OPERATION_NAMES
 from llvm_ir.instructions import FLAG_NNAN, FLAG_NUW
 from llvm_ir.types import FunctionType, IntegerType
@@ -56,7 +56,7 @@ def test_rewrite_freeze_does_not_inherit_call_properties() -> None:
         ),
     )
     block.operations.append(anchor)
-    frozen = emit(anchor.block, ops.I_Freeze, typ, (value,))
+    frozen = build(anchor.block, ops.I_Freeze, typ, (value,))
     assert type(frozen.properties) is MIOperationProperties
     assert not hasattr(frozen.properties, "num_arguments")
     with pytest.raises(AttributeError, match="flags"):

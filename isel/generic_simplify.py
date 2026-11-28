@@ -51,7 +51,7 @@ from mir.mifunction import MIBlockProperties, MIFunction
 from mir.mioperation import RegisterValueType
 from mir.mistate import type_state
 
-from .generic_build import emit_iconst
+from .generic_build import build_iconst
 from .generic_ops import (
     I_Add,
     I_AddrSpaceCast,
@@ -478,11 +478,11 @@ def _selection_form(function: MIFunction, operation: Operation) -> bool:
 
 @dataclass(slots=True)
 class ConstructionSimplifier:
-    """What `emit_value()` of isel/generic_build.py asks before it builds an
+    """What `build_value()` of isel/generic_build.py asks before it builds an
     operation. Its context has no function, so the rules that need dominance,
     assumptions or argument attributes do not apply, as the CFG changes under
     the passes that build; the late pass has them. It answers with an
-    existing value, or an integer constant it defines as `emit_iconst()`
+    existing value, or an integer constant it defines as `build_iconst()`
     does, in the form every phase has; other constants take forms that
     depend on how far legalization got, and are left to the late pass."""
 
@@ -511,7 +511,7 @@ class ConstructionSimplifier:
             else result_type
         )
         assert isinstance(typ, IntegerType | LegalizedScalarType)
-        return emit_iconst(function, typ, found.value)
+        return build_iconst(function, typ, found.value)
 
 
 def construction_simplifier(function: MIFunction) -> ConstructionSimplifier | None:

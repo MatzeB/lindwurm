@@ -27,7 +27,7 @@ from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit, emit_fconst, emit_iconst, function_of
+from isel.generic_build import build, build_fconst, build_iconst, function_of
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
 from isel.infinite_loops import end_infinite_loops
 from isel.switch import (
@@ -140,7 +140,7 @@ class SwitchContext:
     profiled: bool = False
 
 
-def _emit(
+def _build(
     ctx: SwitchContext,
     block: Block,
     name: OperationName,
@@ -148,14 +148,14 @@ def _emit(
     operands: tuple[Value, ...],
     **attributes: Any,
 ) -> Operation:
-    return emit(block, name, typ, operands, source=ctx.source, **attributes)
+    return build(block, name, typ, operands, source=ctx.source, **attributes)
 
 
 def _constant(block: Block, bits: int, value: int) -> Value:
     value &= (1 << bits) - 1
     if bits > 1 and value >= 1 << (bits - 1):
         value -= 1 << bits
-    return emit_iconst(function_of(block), IntegerType(bits), value)
+    return build_iconst(function_of(block), IntegerType(bits), value)
 
 
 def _cast(ctx: SwitchContext, block: Block, value: Value, bits: int) -> Value:
@@ -164,7 +164,7 @@ def _cast(ctx: SwitchContext, block: Block, value: Value, bits: int) -> Value:
     if typ.bits == bits:
         return value
     name = ops.I_ZExt if typ.bits < bits else ops.I_Trunc
-    return _emit(ctx, block, name, IntegerType(bits), (value,)).results[0]
+    return _build(ctx, block, name, IntegerType(bits), (value,)).results[0]
 
 
 def _binary(
@@ -176,7 +176,7 @@ def _binary(
 ) -> Value:
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
-    return _emit(
+    return _build(
         ctx, block, name, typ, (value, _constant(block, typ.bits, rhs))
     ).results[0]
 
@@ -228,7 +228,7 @@ def _compare(
 ) -> Value:
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
-    return _emit(
+    return _build(
         ctx,
         block,
         ops.I_ICmp,
@@ -248,7 +248,7 @@ def _bit_test(
     assert 0 < size <= 64
     bits = 32 if size <= 32 else 64
     index = _cast(ctx, block, index, bits)
-    return _emit(
+    return _build(
         ctx, block, I_BitTest, typ_i1, (_constant(block, bits, mask), index)
     ).results[0]
 
@@ -279,7 +279,7 @@ def _branch(
     """Branch to two new blocks, which the selector values in `yes_reach`
     and `no_reach` get to."""
     yes, no = _child(ctx), _child(ctx)
-    _emit(ctx, block, ops.I_Br, typ_void, (condition,))
+    _build(ctx, block, ops.I_Br, typ_void, (condition,))
     block.add_successor(yes, [_state(ctx, block)])
     block.add_successor(no, [_state(ctx, block)])
     masses = ctx.masses
@@ -321,7 +321,7 @@ def _expression(
     if isinstance(expr, ConstantResult):
         if isinstance(expr.result_type, IntegerType):
             return _constant(block, expr.result_type.bits, expr.value)
-        return emit_fconst(function_of(block), expr.result_type, expr.value)
+        return build_fconst(function_of(block), expr.result_type, expr.value)
     index = _cast(ctx, block, index, 64)
     if isinstance(expr, AffineResult):
         value = _binary(ctx, block, ops.I_Mul, index, expr.multiplier)
@@ -330,7 +330,7 @@ def _expression(
     if isinstance(expr, PackedLookup):
         count = _binary(ctx, block, ops.I_Mul, index, expr.element_bits)
         # Packed lookups only reach shifts smaller than the packed word.
-        value = _emit(
+        value = _build(
             ctx,
             block,
             ops.I_LShr,
@@ -341,7 +341,7 @@ def _expression(
         return _cast(ctx, block, value, expr.bits)
     if isinstance(expr, SelectResult):
         condition = _bit_test(ctx, block, expr.mask, index, size)
-        return _emit(
+        return _build(
             ctx,
             block,
             ops.I_Select,
@@ -382,7 +382,7 @@ def _jump_table(
             masses[actions[action]] += ctx.masses.mass(_intersect(reach, value, value))
     index = _cast(ctx, block, index, 64)
     set_block_jump_table(block, MIJumpTable(tuple(slots)))
-    _emit(ctx, block, I_JumpTable, typ_void, (index,))
+    _build(ctx, block, I_JumpTable, typ_void, (index,))
     if ctx.masses is not None and len(masses) > 1:
         set_successor_probabilities(
             block, probabilities_from_masses(masses), ctx.profiled
@@ -394,11 +394,11 @@ def _materialize(
 ) -> None:
     """`reach` is what selector values get here, for the probabilities."""
     if isinstance(node, Unreachable):
-        _emit(ctx, block, ops.I_Unreachable, typ_void, (_state(ctx, block),))
+        _build(ctx, block, ops.I_Unreachable, typ_void, (_state(ctx, block),))
         return
     if isinstance(node, Transfer):
         _transfer(ctx, block, node)
-        _emit(ctx, block, ops.I_Br, typ_void, ())
+        _build(ctx, block, ops.I_Br, typ_void, ())
         return
     masses = ctx.masses
     if isinstance(node, If):
@@ -475,7 +475,7 @@ def _materialize(
     ]
     assert len(values) + 1 == len(node.destination.arguments)
     block.add_successor(node.destination, [_state(ctx, block), *values])
-    _emit(ctx, block, ops.I_Br, typ_void, ())
+    _build(ctx, block, ops.I_Br, typ_void, ())
 
 
 def _switch_masses(
@@ -526,13 +526,13 @@ def _zero_extend_selector(switch: Operation, bits: int, width: int) -> list[Valu
     the new case values, which only the switch reads."""
     wide = IntegerType(width)
     selector = switch.operands[0].value
-    extended = emit(switch.block, ops.I_ZExt, wide, (selector,))
+    extended = build(switch.block, ops.I_ZExt, wide, (selector,))
     switch.operands[0].set(extended.results[0])
     cases: list[Value] = []
     for operand in switch.operands[1:]:
         integer = g.int_constant(operand.value)
         assert integer is not None
-        case = emit_iconst(function_of(switch), wide, integer & ((1 << bits) - 1))
+        case = build_iconst(function_of(switch), wide, integer & ((1 << bits) - 1))
         operand.set(case)
         cases.append(case)
     return cases
@@ -620,7 +620,7 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
             if _zero_extends(plan.root):
                 extension = ops.I_ZExt
                 ctx.zero_extended_bits = plan.bits
-            ctx.selector = _emit(
+            ctx.selector = _build(
                 ctx, block, extension, IntegerType(ctx.width), (ctx.selector,)
             ).results[0]
         _materialize(ctx, block, plan.root, [(low, high)])

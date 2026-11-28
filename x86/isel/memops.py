@@ -23,7 +23,7 @@ from ir.ir import Operation
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit
+from isel.generic_build import build
 from isel.lower_memops import SCALAR_ACCESSES, MemOpAccess, MemoryLoweringPolicy
 from isel.masked_memory import MaskedAccess, MaskedKind, MaskedMemoryLegality
 from isel.memcmp import MemCmpPolicy
@@ -192,7 +192,7 @@ def _unaligned_load(
     if feature not in features:
         raise ValueError(f"{name} requires the {spelling} target feature")
     (pointer,) = g.call_arguments(call)
-    load = emit(
+    load = build(
         call.block,
         ops.I_Load,
         g.call_properties(call).function_type.return_type,

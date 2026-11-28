@@ -24,7 +24,7 @@ from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit, emit_constant, emit_iconst, function_of
+from isel.generic_build import build, build_constant, build_iconst, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import MemoryAccessProperties
 from isel.memory_disambiguate import (
@@ -281,7 +281,7 @@ def _merge(parts: list[_Store]) -> None:
             invalidate_operation(part.operation)
     if size > 8:
         zero = ConstantAggregateZero(VectorType(IntegerType(64), size // 8))
-        value = emit_constant(function_of(last), zero)
+        value = build_constant(function_of(last), zero)
     else:
         bits = 0
         for part in parts:
@@ -289,8 +289,8 @@ def _merge(parts: list[_Store]) -> None:
             bits |= part.bits << (8 * (part.offset - parts[0].offset))
         if bits >> (8 * size - 1):
             bits -= 1 << (8 * size)
-        value = emit_iconst(function_of(last), IntegerType(8 * size), bits)
-    merged = emit(
+        value = build_iconst(function_of(last), IntegerType(8 * size), bits)
+    merged = build(
         last.block,
         ops.I_Store,
         typ_void,
@@ -516,7 +516,7 @@ def _merge_copy(
     replaced = (*loads, first)
     for operation in replaced:
         replace_uses_with(state_result(operation), input_state(operation))
-    copy = emit(
+    copy = build(
         block,
         ops.I_Load,
         vector_type,
@@ -524,7 +524,7 @@ def _merge_copy(
         state=start,
         align=source_load.props(MemoryAccessProperties).align,
     )
-    merged = emit(
+    merged = build(
         block,
         ops.I_Store,
         typ_void,

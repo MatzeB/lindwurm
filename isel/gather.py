@@ -44,7 +44,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.known_bits import num_sign_bits
-from isel.generic_build import emit, emit_constant, emit_value, function_of
+from isel.generic_build import build, build_constant, build_value, function_of
 from isel.generic_ext_ops import GatherProperties, I_Gather, I_PtrAdd
 from isel.generic_ops import CastProperties, GetElementPtrProperties
 from llvm_ir.constants import (
@@ -134,7 +134,7 @@ def _add_gep(
     gep: Operation | GetElementPtrConstantExpr,
     layout: DataLayout,
     bits: int,
-    emitter: _Emitter,
+    builder: _Builder,
 ) -> Value:
     """Add an instruction or constant GEP's indices; return its pointer.
 
@@ -145,7 +145,7 @@ def _add_gep(
         inputs = []
         for operand in gep.operands:
             assert isinstance(operand, Constant)
-            inputs.append(emitter.constant(operand))
+            inputs.append(builder.constant(operand))
         pointer, *indices = inputs
         current = gep.source_element_type
     else:
@@ -178,7 +178,7 @@ def _add_gep(
 
 
 def _decompose(
-    pointers: Value, layout: DataLayout, bits: int, emitter: _Emitter
+    pointers: Value, layout: DataLayout, bits: int, builder: _Builder
 ) -> _Address:
     address = _Address()
     value = pointers
@@ -190,31 +190,31 @@ def _decompose(
             address.base = scalar
             return address
         if g.matches(value, ops.I_GetElementPtr):
-            value = _add_gep(address, g.operation(value), layout, bits, emitter)
+            value = _add_gep(address, g.operation(value), layout, bits, builder)
             continue
         constant = g.payload(value)
         if isinstance(constant, GetElementPtrConstantExpr):
-            value = _add_gep(address, constant, layout, bits, emitter)
+            value = _add_gep(address, constant, layout, bits, builder)
             continue
         # Pointers of their own: their integer values are one more term.
         address.vectors.append((value, 1))
         return address
 
 
-class _Emitter:
+class _Builder:
     def __init__(self, call: Operation) -> None:
         self.call = call
         block = call.block
         self.block = block
 
-    def emit(self, name: OperationName, typ: Type, inputs: list[Value]) -> Value:
-        return emit_value(self.block, name, typ, inputs)
+    def build(self, name: OperationName, typ: Type, inputs: list[Value]) -> Value:
+        return build_value(self.block, name, typ, inputs)
 
     def constant(self, constant: Constant) -> Value:
-        return emit_constant(function_of(self.block), constant)
+        return build_constant(function_of(self.block), constant)
 
 
-def _extended(emitter: _Emitter, value: Value, bits: int) -> Value:
+def _extended(builder: _Builder, value: Value, bits: int) -> Value:
     """`value`'s integer lanes, or scalar, sign-extended or truncated to
     `bits`; pointers as integers."""
     typ = g.value_type(value)
@@ -224,15 +224,15 @@ def _extended(emitter: _Emitter, value: Value, bits: int) -> Value:
     if lanes is not None:
         target = VectorType(target, lanes)
     if isinstance(element, PointerType):
-        return emitter.emit(ops.I_PtrToInt, target, [value])
+        return builder.build(ops.I_PtrToInt, target, [value])
     assert isinstance(element, IntegerType)
     if element.bits == bits:
         return value
     name = ops.I_SExt if element.bits < bits else ops.I_Trunc
-    return emitter.emit(name, target, [value])
+    return builder.build(name, target, [value])
 
 
-def _scaled(emitter: _Emitter, value: Value, stride: int, bits: int) -> Value:
+def _scaled(builder: _Builder, value: Value, stride: int, bits: int) -> Value:
     if stride == 1:
         return value
     typ = g.value_type(value)
@@ -242,29 +242,29 @@ def _scaled(emitter: _Emitter, value: Value, stride: int, bits: int) -> Value:
         )
     else:
         factor = ConstantInt(IntegerType(bits), stride)
-    return emitter.emit(ops.I_Mul, typ, [value, emitter.constant(factor)])
+    return builder.build(ops.I_Mul, typ, [value, builder.constant(factor)])
 
 
-def _base(emitter: _Emitter, address: _Address, bits: int) -> Value:
+def _base(builder: _Builder, address: _Address, bits: int) -> Value:
     """The scalar base: pointer, scalar terms and the constant offset."""
     if address.base is None:
-        base = emitter.constant(ConstantPointerNull(PointerType(0)))
+        base = builder.constant(ConstantPointerNull(PointerType(0)))
     else:
         base = address.base
     typ = g.value_type(base)
     for value, stride in address.scalars:
-        offset = _scaled(emitter, _extended(emitter, value, bits), stride, bits)
-        base = emitter.emit(I_PtrAdd, typ, [base, offset])
+        offset = _scaled(builder, _extended(builder, value, bits), stride, bits)
+        base = builder.build(I_PtrAdd, typ, [base, offset])
     if address.constant:
-        offset = emitter.constant(
+        offset = builder.constant(
             ConstantInt(IntegerType(bits), signed_index(address.constant, bits))
         )
-        base = emitter.emit(I_PtrAdd, typ, [base, offset])
+        base = builder.build(I_PtrAdd, typ, [base, offset])
     return base
 
 
 def _index(
-    emitter: _Emitter, address: _Address, lanes: int, bits: int
+    builder: _Builder, address: _Address, lanes: int, bits: int
 ) -> tuple[Value, int]:
     """The index vector and its scale."""
     if len(address.vectors) == 1 and address.vectors[0][1] in _SCALES:
@@ -279,7 +279,7 @@ def _index(
             if source_type.element_type == IntegerType(32):
                 return source, stride
         if isinstance(element, IntegerType) and element.bits > 32:
-            narrowed = _narrow_difference(emitter, value)
+            narrowed = _narrow_difference(builder, value)
             if narrowed is not None:
                 return narrowed, stride
             fits = num_sign_bits(value) > element.bits - 32
@@ -295,27 +295,27 @@ def _index(
                     # fit the gather's signed dword index.
                     return source, stride
             if fits:
-                return _extended(emitter, value, 32), stride
+                return _extended(builder, value, 32), stride
         if isinstance(element, IntegerType) and element.bits <= 32:
-            return _extended(emitter, value, 32), stride
-        return _extended(emitter, value, bits), stride
+            return _extended(builder, value, 32), stride
+        return _extended(builder, value, bits), stride
     index: Value | None = None
     for value, stride in address.vectors:
-        term = _scaled(emitter, _extended(emitter, value, bits), stride, bits)
+        term = _scaled(builder, _extended(builder, value, bits), stride, bits)
         index = (
             term
             if index is None
-            else emitter.emit(ops.I_Add, g.value_type(term), [index, term])
+            else builder.build(ops.I_Add, g.value_type(term), [index, term])
         )
     if index is None:
         zero = ConstantInt(IntegerType(32), 0)
-        index = emitter.constant(
+        index = builder.constant(
             ConstantVector(VectorType(zero.type, lanes), [zero] * lanes)
         )
     return index, 1
 
 
-def _narrow_difference(emitter: _Emitter, value: Value) -> Value | None:
+def _narrow_difference(builder: _Builder, value: Value) -> Value | None:
     """Subtract zero-extended narrow lanes in i32, where the difference
     fits a signed gather index. Two unsigned values of at most 31 bits
     differ by at most 2**31 - 1, including negative differences."""
@@ -337,8 +337,8 @@ def _narrow_difference(emitter: _Emitter, value: Value) -> Value | None:
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
     narrow_type = VectorType(IntegerType(32), typ.num_elements)
-    inputs = [emitter.emit(ops.I_ZExt, narrow_type, [v]) for v in sources]
-    return emitter.emit(ops.I_Sub, narrow_type, inputs)
+    inputs = [builder.build(ops.I_ZExt, narrow_type, [v]) for v in sources]
+    return builder.build(ops.I_Sub, narrow_type, inputs)
 
 
 def _remove_unread(value: Value) -> None:
@@ -386,12 +386,12 @@ def form_gather(
     element = pointer_type.element_type
     assert isinstance(element, PointerType)
     bits = layout.index_size_bits(element.address_space_id)
-    emitter = _Emitter(call)
-    address = _decompose(pointers, layout, bits, emitter)
-    base = _base(emitter, address, bits)
-    index, scale = _index(emitter, address, typ.num_elements, bits)
+    builder = _Builder(call)
+    address = _decompose(pointers, layout, bits, builder)
+    base = _base(builder, address, bits)
+    index, scale = _index(builder, address, typ.num_elements, bits)
     state = input_state(call)
-    gather = emit(
+    gather = build(
         call.block,
         I_Gather,
         typ,

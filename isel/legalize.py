@@ -31,7 +31,7 @@ from mir.mifunction import MIFunction
 from . import generic_ops as ops
 from . import matchers as g
 from .abi_extensions import ExtensionKind
-from .generic_build import emit_iconst, emit_value, function_of
+from .generic_build import build_iconst, build_value, function_of
 from .generic_ops import LegalizedScalarType, LLVMSourceProperties, LLVMValueType
 from .rewrite import (
     RewriteContext,
@@ -178,10 +178,10 @@ def _masked_value(block: Block, value: Value, typ: LegalizedScalarType) -> Value
     low_bits = (1 << typ.source_type.bits) - 1
     constant = g.int_constant(value)
     if constant is not None:
-        return emit_iconst(function, typ, constant & low_bits)
+        return build_iconst(function, typ, constant & low_bits)
     carrier = LegalizedScalarType(IntegerType(typ.carrier_bits), typ.carrier_bits)
-    mask = emit_iconst(function, carrier, low_bits)
-    return emit_value(
+    mask = build_iconst(function, carrier, low_bits)
+    return build_value(
         block,
         ops.I_And,
         typ,
@@ -197,7 +197,7 @@ def extend_before(block: Block, value: Value, kind: ExtensionKind, width: int) -
         return value
     name = ops.I_SExt if kind is ExtensionKind.SIGN else ops.I_ZExt
     # Legalization has run: the result is a carrier of its own width.
-    return emit_value(
+    return build_value(
         block,
         name,
         LegalizedScalarType(IntegerType(width), width),

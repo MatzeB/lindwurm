@@ -44,7 +44,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.byte_combine import depends_on
-from isel.generic_build import emit, emit_iconst, function_of
+from isel.generic_build import build, build_iconst, function_of
 from isel.generic_ops import CompareProperties, MemoryAccessProperties
 from isel.memory_disambiguate import (
     DisambiguationPolicy,
@@ -289,7 +289,7 @@ def _match_word(
     return match, plan
 
 
-def _emit(
+def _build_value(
     block: Block,
     name: OperationName,
     typ: IntegerType,
@@ -298,21 +298,21 @@ def _emit(
 ) -> Value:
     """A new operation in `block` with only the given attributes: it copies
     no flags from an operation of its opcode."""
-    operation = emit(block, name, typ, operands, **attributes)
+    operation = build(block, name, typ, operands, **attributes)
     return operation.results[0]
 
 
 def _build(match: _Match, plan: _Plan, block: Block) -> Value:
     typ = IntegerType(2 * match.bits)
     if isinstance(plan, _WordConstant):
-        return emit_iconst(function_of(block), typ, plan.value)
+        return build_iconst(function_of(block), typ, plan.value)
     if isinstance(plan, _Word):
         return plan.value
     if isinstance(plan, _WordLoad):
         return _load_word(match, plan, typ, block)
     left = _build(match, plan.left, block)
     right = _build(match, plan.right, block)
-    return _emit(block, plan.name, typ, (left, right))
+    return _build_value(block, plan.name, typ, (left, right))
 
 
 def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -> Value:
@@ -320,7 +320,7 @@ def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -
     output becomes the word load's; the earlier one's, which leads there,
     is bypassed."""
     first = plan.low if match.layout.little_endian else plan.high
-    load = emit(
+    load = build(
         block,
         ops.I_Load,
         typ,
@@ -443,8 +443,8 @@ def combine_half_test(
         match, plan = found
         word = _build(match, plan, block)
         typ = IntegerType(2 * match.bits)
-        bound = emit_iconst(function_of(block), typ, value)
-        test = _emit(block, ops.I_ICmp, typ_i1, (word, bound), pred=predicate)
+        bound = build_iconst(function_of(block), typ, value)
+        test = _build_value(block, ops.I_ICmp, typ_i1, (word, bound), pred=predicate)
         _finish(operation, test, [join, *match.nodes])
         return True
     return False
@@ -488,7 +488,7 @@ def load_vector_as_integer(operation: Operation, layout: DataLayout) -> bool:
             return False
         casts.append(user)
     props = load.props(MemoryAccessProperties)
-    word = emit(
+    word = build(
         load.block,
         ops.I_Load,
         typ,

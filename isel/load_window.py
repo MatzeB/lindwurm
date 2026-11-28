@@ -15,7 +15,7 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit
+from isel.generic_build import build
 from isel.generic_ops import MemoryAccessProperties
 from isel.memory_disambiguate import (
     DisambiguationPolicy,
@@ -97,7 +97,7 @@ def rewrite_load_window(
         or not load_unchanged_at(scalar_load, after, layout, policy)
     ):
         return False
-    load = emit(
+    load = build(
         block,
         ops.I_Load,
         typ,

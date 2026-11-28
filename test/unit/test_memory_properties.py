@@ -11,7 +11,7 @@ import pytest
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit
+from isel.generic_build import build
 from isel.generic_ops import LoadProperties, MemoryAccessProperties, StoreProperties
 from isel.generic_simplify import simplify, simplify_context
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
@@ -128,13 +128,13 @@ def test_builder_copy_and_store_field_isolation() -> None:
     anchor.add_operand(pointer)
     value = anchor.add_result(ops.LLVMValueType(IntegerType(32)))
     block.operations.append(anchor)
-    copied = emit(block, ops.I_Load, IntegerType(32), (pointer,), source=anchor)
+    copied = build(block, ops.I_Load, IntegerType(32), (pointer,), source=anchor)
     assert (
         copied.props(LoadProperties) == properties
         and copied.properties is not properties
     )
     # Without a source nothing is taken from an operation of the same opcode.
-    plain = emit(anchor.block, ops.I_Load, IntegerType(32), (pointer,))
+    plain = build(anchor.block, ops.I_Load, IntegerType(32), (pointer,))
     assert plain.props(LoadProperties) == LoadProperties()
     stored = ops.generic_properties(ops.I_Store, {}, anchor)
     assert stored == StoreProperties()

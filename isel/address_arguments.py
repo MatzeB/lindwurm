@@ -13,7 +13,7 @@ from graph.dominance import compute_dominator_tree
 from ir.ir import Block, Value, predecessor_blocks, successor_blocks, value_block
 from isel import matchers as g
 from isel.address_uses import only_addressed
-from isel.generic_build import emit_iconst, emit_value
+from isel.generic_build import build_iconst, build_value
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import LLVMValueType
 from llvm_ir.types import IntegerType, PointerType
@@ -79,14 +79,14 @@ def factor_address_arguments(function: MIFunction) -> bool:
             if defining is block and not isinstance(base.owner, Block):
                 continue
             uses = tuple(argument.uses)
-            pointer = emit_value(
+            pointer = build_value(
                 (block.operations[0]).block, I_PtrAdd, typ, (base, argument)
             )
             for use in uses:
                 use.set(pointer)
             argument.type = LLVMValueType(integer)
             for edge, offset in zip(block.ins, offsets, strict=True):
-                constant = emit_iconst(function, integer, offset)
+                constant = build_iconst(function, integer, offset)
                 edge.operands[argument.number].set(constant)
             changed = True
     return changed

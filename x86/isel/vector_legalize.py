@@ -14,7 +14,7 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.extracted_lanes import R_LOAD_WORD_FOR_LANES
-from isel.generic_build import emit, emit_constant, emit_poison, function_of
+from isel.generic_build import build, build_constant, build_poison, function_of
 from isel.generic_ext_ops import I_Gather
 from isel.generic_ops import BuiltinCallProperties, CompareProperties, LLVMValueType
 from isel.loaded_bytes import combine_loaded_bytes
@@ -373,16 +373,16 @@ def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
         return False
     vector, name, typ = joined
     if g.value_type(vector) != typ:
-        vector = emit(operation.block, ops.I_BitCast, typ, (vector,))
+        vector = build(operation.block, ops.I_BitCast, typ, (vector,))
     signature = FunctionType(IntegerType(32), (typ,), False)
     replace_pure(
         operation,
-        emit(
+        build(
             operation.block,
             ops.I_BuiltinCall,
             IntegerType(32),
             (
-                emit_constant(
+                build_constant(
                     function_of(operation),
                     declare_function(function_of(operation), name, signature),
                 ),
@@ -1567,8 +1567,8 @@ def _serialized_scalar_bytes(ctx: RewriteContext, operation: Operation) -> bool:
     replacement: Value | Operation = scalar
     native = increasing if ctx.function.data_layout.little_endian else increasing[::-1]
     if amounts != native:
-        replacement = emit(operation.block, ops.I_BSwap, scalar_type, (scalar,))
-    replace_pure(operation, emit(operation.block, ops.I_BitCast, typ, (replacement,)))
+        replacement = build(operation.block, ops.I_BSwap, scalar_type, (scalar,))
+    replace_pure(operation, build(operation.block, ops.I_BitCast, typ, (replacement,)))
     return True
 
 
@@ -1622,25 +1622,25 @@ def _convert_through_dwords(function: MIFunction) -> None:
                 continue
             dwords = VectorType(IntegerType(32), typ.num_elements)
             if name in (ops.I_SIToFP, ops.I_UIToFP):
-                extension = emit(
+                extension = build(
                     operation.block,
                     ops.I_SExt if name is ops.I_SIToFP else ops.I_ZExt,
                     dwords,
                     (operation.operands[0].value,),
                     flags=0,
                 )
-                replacement = emit(
+                replacement = build(
                     operation.block, ops.I_SIToFP, typ, (extension,), flags=0
                 )
             else:
-                converted = emit(
+                converted = build(
                     operation.block,
                     ops.I_FPToSI,
                     dwords,
                     (operation.operands[0].value,),
                     flags=0,
                 )
-                replacement = emit(
+                replacement = build(
                     operation.block, ops.I_Trunc, typ, (converted,), flags=0
                 )
             replace_pure(operation, replacement)
@@ -1761,16 +1761,16 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
         return False
     for user in users:
         if square:
-            operand = emit(user.block, ops.I_Trunc, typ, (inputs[0],), flags=0)
+            operand = build(user.block, ops.I_Trunc, typ, (inputs[0],), flags=0)
             narrowed = [operand, operand]
         else:
             narrowed = [
-                emit(user.block, ops.I_Trunc, typ, (value,), flags=0)
+                build(user.block, ops.I_Trunc, typ, (value,), flags=0)
                 if constant is None
-                else emit_constant(function_of(user), constant)
+                else build_constant(function_of(user), constant)
                 for value, constant in zip(inputs, constants, strict=True)
             ]
-        replace_pure(user, emit(user.block, operation.name, typ, narrowed, flags=0))
+        replace_pure(user, build(user.block, operation.name, typ, narrowed, flags=0))
     invalidate_operation(operation)
     return True
 
@@ -1801,20 +1801,20 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
         return False
     lanes = typ.num_elements
     dwords = VectorType(IntegerType(32), 2 * lanes)
-    cast = emit(operation.block, ops.I_BitCast, dwords, (source,))
+    cast = build(operation.block, ops.I_BitCast, dwords, (source,))
     index = IntegerType(32)
     mask = ConstantVector(
         VectorType(index, lanes),
         [ConstantInt(index, 2 * i) for i in range(lanes)],
     )
-    shuffle = emit(
+    shuffle = build(
         operation.block,
         ops.I_ShuffleVector,
         typ,
         (
             cast,
-            emit_poison(function_of(operation), dwords),
-            emit_constant(function_of(operation), mask),
+            build_poison(function_of(operation), dwords),
+            build_constant(function_of(operation), mask),
         ),
     )
     replace_pure(operation, shuffle)

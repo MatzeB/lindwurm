@@ -874,7 +874,7 @@ and returns its non-state operands. Operation callers pass explicit data results
 to value queries; void calls use their function type for the return type.
 `isel/generic_build.py` owns construction helpers;
 `isel/rewrite_utils.py` edits existing operations. Their operands are MIR
-values: an LLVM constant becomes one through its definition, which `emit_constant()` and the builders of
+values: an LLVM constant becomes one through its definition, which `build_constant()` and the builders of
 the native constants make. Opaque LLVM constants/globals
 and retained non-SSA attributes remain frontend payloads; their instruction
 operands and use lists are never the selection graph. Expansions build native generic operations in the input CFG
@@ -1679,10 +1679,10 @@ whichever registry it is listed; the context reaches it as `ctx.policy`.
 
 A context holds what a run shares and nothing that builds: the builders of
 `isel/generic_build.py` are plain functions of a block or a function.
-`emit()` makes an operation in a block and `emit_value()` the one value
-of a pure operation. `emit_iconst()`, `emit_fconst()`, `emit_splat()`,
-`emit_undef()`, `emit_poison()` and, for any other LLVM constant,
-`emit_constant()` make constants of a function, in its entry block:
+`build()` makes an operation in a block and `build_value()` the one value
+of a pure operation. `build_iconst()`, `build_fconst()`, `build_splat()`,
+`build_undef()`, `build_poison()` and, for any other LLVM constant,
+`build_constant()` make constants of a function, in its entry block:
 placement puts them where they are used (doc/placement.md). The type of
 a result is its LLVM type throughout.
 `replace_pure()` retires an operation for a value and `replace_call()` for
@@ -1737,7 +1737,7 @@ the new operation had the anchor's opcode, which gave a reassociated `add`
 in place of an `add nsw` that flag unless the rule cleared it. Flags,
 predicates, ranges and alignment are what the rule states, and a pass
 that splits an operation into pieces of its own kind, as vector
-legalization does, says so with `emit(..., source=operation)`; so does a
+legalization does, says so with `build(..., source=operation)`; so does a
 rule that calls the builtin another call names and wants its callee
 attributes.
 

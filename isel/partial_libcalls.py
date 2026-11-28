@@ -54,7 +54,13 @@ from isel.calls import (
     library_function,
     specialize_call,
 )
-from isel.generic_build import emit, emit_constant, emit_fconst, emit_value, function_of
+from isel.generic_build import (
+    build,
+    build_constant,
+    build_fconst,
+    build_value,
+    function_of,
+)
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, move_operation
@@ -96,8 +102,8 @@ def _instruction(call: Operation, typ: Type, intrinsic: str) -> Operation:
     function_type = FunctionType(typ, (typ,), False)
     declaration = declare_function(function_of(call), intrinsic, function_type)
     (argument,) = g.call_arguments(call)
-    target = emit_constant(function_of(call), declaration)
-    operation = emit(
+    target = build_constant(function_of(call), declaration)
+    operation = build(
         call.block,
         ops.I_Call,
         typ,
@@ -117,8 +123,8 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     join, state = split_after(call, names, f"{get_value_name(block)}.split")
     fast = _instruction(call, typ, intrinsic).results[0]
     (argument,) = g.call_arguments(call)
-    zero = emit_fconst(function_of(block), typ, 0)
-    condition = emit_value(
+    zero = build_fconst(function_of(block), typ, 0)
+    condition = build_value(
         call.block, ops.I_FCmp, typ_i1, (argument, zero), pred=Predicate.OGE
     )
 
@@ -130,13 +136,13 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     replace_uses_with(call.results[0], result)
     replace_uses_with(state_result(call), join.arguments[0])
 
-    emit(block, ops.I_Br, typ_void, (condition,))
+    build(block, ops.I_Br, typ_void, (condition,))
     block.add_successor(join, (state, fast))
     block.add_successor(library, (state,))
     set_successor_probabilities(
         block, taken_probabilities(FPH_ORD_WEIGHT, FPH_UNO_WEIGHT)
     )
-    emit(library, ops.I_Br, typ_void, ())
+    build(library, ops.I_Br, typ_void, ())
     library.add_successor(join, (state_result(call), call.results[0]))
     function = names.function
     function.blocks.insert(function.blocks.index(join) + 1, library)
@@ -151,7 +157,7 @@ def rewrite_sqrt_libcall(
         return False
     if not call_writes_memory(call):
         function_type = g.call_properties(call).function_type
-        target = emit_constant(
+        target = build_constant(
             function_of(call),
             declare_function(function_of(call), intrinsic, function_type),
         )

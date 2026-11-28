@@ -2869,11 +2869,11 @@ The rule bodies build with the freestanding functions of
   of other bytes only if no edge reads the state at that point, which an
   edge does at the end of a block: `sink_load_state()` could hand the
   edges the joined state as it does the operations.
-- **Other private builders.** `isel/gather.py` (`_Emitter`), the vector
+- **Other private builders.** `isel/gather.py` (`_Builder`), the vector
   legalizers, `isel/vector_masks.py`, `isel/wide_integers.py`,
   `isel/masked_memory.py`, `isel/lower_memops.py` and others have an
-  `_emit` or `_constant` of their own, some with state of the pass. They
-  append as the shared builders do, and most still take an anchor
+  `_build` or `_constant` of their own, some with state of the pass. They
+  delegate to the shared builders, and most still take an anchor
   operation of which they read the block only.
 
 ## Leads 2026-10-24 pass merging

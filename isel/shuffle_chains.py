@@ -34,10 +34,10 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import (
-    emit,
-    emit_constant,
-    emit_iconst,
-    emit_poison,
+    build,
+    build_constant,
+    build_iconst,
+    build_poison,
     function_of,
 )
 from isel.rewrite import RewriteContext, RewriteRule
@@ -88,27 +88,27 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
         [lane if isinstance(lane, Constant) else UndefValue(element) for lane in lanes],
     )
     if scalar is None:
-        replacement: Value | Operation = emit_constant(function, constant)
+        replacement: Value | Operation = build_constant(function, constant)
     else:
         index = IntegerType(32)
-        inserted = emit(
+        inserted = build(
             block,
             ops.I_InsertElement,
             typ,
             (
-                emit_poison(function, typ),
+                build_poison(function, typ),
                 scalar,
-                emit_iconst(function, IntegerType(64), 0),
+                build_iconst(function, IntegerType(64), 0),
             ),
         )
-        splat = emit(
+        splat = build(
             block,
             ops.I_ShuffleVector,
             typ,
             (
                 inserted,
-                emit_poison(function, typ),
-                emit_constant(
+                build_poison(function, typ),
+                build_constant(
                     function,
                     ConstantAggregateZero(VectorType(index, typ.num_elements)),
                 ),
@@ -124,14 +124,14 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 )
                 for n, lane in enumerate(lanes)
             ]
-            replacement = emit(
+            replacement = build(
                 block,
                 ops.I_ShuffleVector,
                 typ,
                 (
                     splat,
-                    emit_constant(function, constant),
-                    emit_constant(
+                    build_constant(function, constant),
+                    build_constant(
                         function,
                         ConstantVector(VectorType(index, typ.num_elements), lanes_mask),
                     ),

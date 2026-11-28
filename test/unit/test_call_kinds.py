@@ -12,7 +12,7 @@ from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.alloca_lifetime import _events, _noncapturing
-from isel.generic_build import emit, emit_constant, function_of
+from isel.generic_build import build, build_constant, function_of
 from isel.generic_ops import (
     BuiltinCallProperties,
     CallProperties,
@@ -204,10 +204,10 @@ def test_builder_can_reuse_a_callee_value() -> None:
     assert source is not None
     function = transfer_to_mir(source.functions[-1])
     anchor = function.entry().terminator()
-    target = emit_constant(function_of(anchor), source.functions[0])
+    target = build_constant(function_of(anchor), source.functions[0])
     arguments = (target, function.entry().arguments[1])
     for _ in range(2):
-        call = emit(
+        call = build(
             anchor.block,
             ops.I_Call,
             IntegerType(32),

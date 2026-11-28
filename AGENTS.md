@@ -234,7 +234,7 @@ it names, next to the code that enforces it.
   (doc/llvm_constants.md). Generic MIR has `I_IConst`, `I_FConst`,
   `I_UndefValue` and `I_PoisonValue`; `I_Constant` keeps an LLVM payload
   only for the rest, and a scalar payload is rejected. Build them with
-  `emit_iconst()`, `emit_fconst()`, `emit_constant()` of
+  `build_iconst()`, `build_fconst()`, `build_constant()` of
   `isel/generic_build.py`, read them with
   `g.int_constant()`/`g.float_constant_bits()`.
 - **Invokes and landing pads**: an `invoke` is its call as terminator,

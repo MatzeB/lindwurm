@@ -19,7 +19,7 @@ from functools import partial
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit
+from isel.generic_build import build
 from isel.generic_ext_ops import I_PtrAdd
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import replace_pure
@@ -65,7 +65,7 @@ TLS_MODULE_BASE = "_TLS_MODULE_BASE_"
 
 def _thread_pointer(operation: Operation, policy: X86Policy) -> Operation:
     typ = g.value_type(operation.results[0])
-    return emit(
+    return build(
         operation.block, I_ThreadPointer, typ, (), segment=policy.thread_pointer_segment
     )
 
@@ -81,7 +81,7 @@ def _expand(
         raise ValueError(f"Thread-local @{variable.name} outside address space 0")
     symbol = variable.name
     if policy.object_format is ObjectFormat.MACHO:
-        return emit(operation.block, I_TLVAddress, typ, (), symbol=symbol)
+        return build(operation.block, I_TLVAddress, typ, (), symbol=symbol)
     if policy.object_format is not ObjectFormat.ELF:
         raise ValueError(f"No thread-local variables for {policy.object_format}")
     model = tls_model(variable, policy.shared_library)
@@ -89,30 +89,30 @@ def _expand(
         if policy.tls_descriptors:
             # The descriptor call returns the offset from the thread pointer.
             base = _thread_pointer(operation, policy)
-            offset = emit(
+            offset = build(
                 operation.block, I_TLSDescriptor, IntegerType(64), (), symbol=symbol
             )
-            return emit(operation.block, I_PtrAdd, typ, (base, offset))
-        return emit(operation.block, I_TLSAddress, typ, (), symbol=symbol)
+            return build(operation.block, I_PtrAdd, typ, (base, offset))
+        return build(operation.block, I_TLSAddress, typ, (), symbol=symbol)
     descriptor = model is ThreadLocalMode.LOCAL_DYNAMIC and policy.tls_descriptors
     if model is ThreadLocalMode.LOCAL_DYNAMIC and not descriptor:
         # Any variable of the module names its block; using one for the whole
         # function lets CSE share the call.
         if not module_base:
             module_base.append(symbol)
-        base = emit(operation.block, I_TLSModuleBase, typ, (), symbol=module_base[0])
+        base = build(operation.block, I_TLSModuleBase, typ, (), symbol=module_base[0])
     else:
         base = _thread_pointer(operation, policy)
     i64 = IntegerType(64)
-    offset = emit(operation.block, I_TLSOffset, i64, (), symbol=symbol, model=model)
+    offset = build(operation.block, I_TLSOffset, i64, (), symbol=symbol, model=model)
     if descriptor:
         # The offset of the module's block plus that of the variable in it:
         # the address matcher opens one term at a time and needs each step to
         # fit an address, which (thread pointer + block) + offset would not
         # with an index; the call is one value CSE shares among variables.
-        block = emit(operation.block, I_TLSDescriptor, i64, (), symbol=TLS_MODULE_BASE)
-        offset = emit(operation.block, ops.I_Add, i64, (block, offset))
-    return emit(operation.block, I_PtrAdd, typ, (base, offset))
+        block = build(operation.block, I_TLSDescriptor, i64, (), symbol=TLS_MODULE_BASE)
+        offset = build(operation.block, ops.I_Add, i64, (block, offset))
+    return build(operation.block, I_PtrAdd, typ, (base, offset))
 
 
 def _lower_thread_local(

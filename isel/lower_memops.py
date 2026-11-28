@@ -28,7 +28,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name
-from isel.generic_build import emit, emit_constant, function_of
+from isel.generic_build import build, build_constant, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from llvm_ir.constant_bytes import constant_global_bytes
@@ -256,7 +256,7 @@ class Context:
     )
 
 
-def _emit(
+def _build(
     ctx: Context,
     name: OperationName,
     typ: Type,
@@ -265,20 +265,20 @@ def _emit(
     state: Value | None = None,
     properties: ops.MemoryAccessProperties | None = None,
 ) -> Operation:
-    return emit(
+    return build(
         ctx.anchor.block, name, typ, operands, state=state, properties=properties
     )
 
 
 def _constant(ctx: Context, constant: Constant) -> Value:
-    return emit_constant(function_of(ctx.anchor), constant)
+    return build_constant(function_of(ctx.anchor), constant)
 
 
 def _address(ctx: Context, base: Value, offset: int) -> Value:
     if offset == 0:
         return base
     index = _constant(ctx, ConstantInt(ctx.index_type, offset))
-    return _emit(ctx, I_PtrAdd, g.value_type(base), (base, index)).results[0]
+    return _build(ctx, I_PtrAdd, g.value_type(base), (base, index)).results[0]
 
 
 def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
@@ -296,14 +296,14 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
         else:
             undefined = _constant(ctx, UndefValue(typ))
             zero = _constant(ctx, ConstantInt(IntegerType(32), 0))
-            inserted = _emit(
+            inserted = _build(
                 ctx, ops.I_InsertElement, typ, (undefined, scalar, zero)
             ).results[0]
             mask = _constant(
                 ctx,
                 ConstantAggregateZero(VectorType(IntegerType(32), typ.num_elements)),
             )
-            value = _emit(
+            value = _build(
                 ctx, ops.I_ShuffleVector, typ, (inserted, undefined, mask)
             ).results[0]
     elif (constant := g.int_constant(source)) is not None:
@@ -317,11 +317,11 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
             None,
         )
         if larger is not None:
-            value = _emit(ctx, ops.I_Trunc, typ, (ctx.fills[larger],)).results[0]
+            value = _build(ctx, ops.I_Trunc, typ, (ctx.fills[larger],)).results[0]
         else:
-            byte = _emit(ctx, ops.I_ZExt, typ, (source,)).results[0]
+            byte = _build(ctx, ops.I_ZExt, typ, (source,)).results[0]
             multiplier = _constant(ctx, ConstantInt(typ, ((1 << typ.bits) - 1) // 255))
-            value = _emit(ctx, ops.I_Mul, typ, (byte, multiplier)).results[0]
+            value = _build(ctx, ops.I_Mul, typ, (byte, multiplier)).results[0]
     ctx.fills[typ] = value
     return value
 
@@ -381,7 +381,7 @@ def _expand(
             if index in constants:
                 values.append(_constant(ctx, constants[index]))
                 continue
-            load = _emit(
+            load = _build(
                 ctx,
                 ops.I_Load,
                 access.type,
@@ -402,7 +402,7 @@ def _expand(
         if index in constants and routine == "memcpy":
             value = _constant(ctx, constants[index])
         elif routine == "memcpy":
-            load = _emit(
+            load = _build(
                 ctx,
                 ops.I_Load,
                 access.type,
@@ -415,7 +415,7 @@ def _expand(
             value = _fill(ctx, source, access.type)
         else:
             value = values[index]
-        store = _emit(
+        store = _build(
             ctx,
             ops.I_Store,
             typ_void,

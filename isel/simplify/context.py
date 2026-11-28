@@ -488,7 +488,7 @@ def phi_block(term: Term) -> Block | None:
     """The block of which `term` is a data argument fed by edges, LLVM's
     PHI; None for anything else, function arguments included, and for an
     argument a pass is still adding, which some edge does not feed yet: the
-    builders ask the simplifier in the middle of a pass (emit_value())."""
+    builders ask the simplifier in the middle of a pass (build_value())."""
     if isinstance(term, Constant):
         return None
     block = term.owner

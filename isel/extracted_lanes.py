@@ -94,7 +94,7 @@ from __future__ import annotations
 
 from ir.ir import BlockEdgeOperand, Operand, Operation, OpOperand, Value
 from isel import matchers as g
-from isel.generic_build import emit_iconst, emit_value, function_of
+from isel.generic_build import build_iconst, build_value, function_of
 from isel.generic_ops import (
     I_BitCast,
     I_ExtractElement,
@@ -175,22 +175,22 @@ def _load_word(_ctx: RewriteContext, extract: Operation) -> bool:
     block = load.block
     function = function_of(load)
     word_type = IntegerType(bits)
-    frozen = emit_value(block, I_Freeze, typ, (vector,))
-    word = emit_value(block, I_BitCast, word_type, (frozen,))
+    frozen = build_value(block, I_Freeze, typ, (vector,))
+    word = build_value(block, I_BitCast, word_type, (frozen,))
     back: Value | None = None
     for use, index in lanes:
         if index is None:
             if back is None:
-                back = emit_value(block, I_BitCast, typ, (word,))
+                back = build_value(block, I_BitCast, typ, (word,))
             use.set(back)
             continue
         assert isinstance(use, OpOperand)
         reader = use.owner
         shifted = word
         if index:
-            amount = emit_iconst(function, word_type, index * lane_bits)
-            shifted = emit_value(reader.block, I_LShr, word_type, (word, amount))
-        lane = emit_value(reader.block, I_Trunc, typ.element_type, (shifted,))
+            amount = build_iconst(function, word_type, index * lane_bits)
+            shifted = build_value(reader.block, I_LShr, word_type, (word, amount))
+        lane = build_value(reader.block, I_Trunc, typ.element_type, (shifted,))
         replace_pure(reader, lane)
     return True
 

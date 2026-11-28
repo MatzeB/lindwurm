@@ -4,14 +4,14 @@ These are the builders that rule bodies and expansion passes call. None of
 them needs a rewrite context: a block says where the new operation goes,
 the function where a new constant goes.
 
-- `emit()` makes an operation in a block, `emit_value()` the one value of
+- `build()` makes an operation in a block, `build_value()` the one value of
   a pure operation; their operands are MIR values or operations.
-  `emit_value()` first asks the function's construction-time simplifier
+  `build_value()` first asks the function's construction-time simplifier
   (`BuildSimplifier`, isel/generic_simplify.py): what InstSimplify's rules
   find is an existing value or an integer constant is returned instead of
-  built, so `emit_value(block, I_And, typ, (x, zero))` gives the constant.
-- `emit_iconst()`, `emit_fconst()`, `emit_splat()`, `emit_undef()` and
-  `emit_poison()` make the constants of generic MIR, `emit_constant()`
+  built, so `build_value(block, I_And, typ, (x, zero))` gives the constant.
+- `build_iconst()`, `build_fconst()`, `build_splat()`, `build_undef()` and
+  `build_poison()` make the constants of generic MIR, `build_constant()`
   that of any LLVM constant: a vector, an aggregate, a global.
 
 Which rule runs on what is isel/rewrite.py's business; the queries of state
@@ -96,14 +96,14 @@ def _simplifier(function: MIFunction) -> BuildSimplifier | None:
     return cast(BuildSimplifier, simplifier) if simplifier is not False else None
 
 
-def emit_value(
+def build_value(
     block: Block,
     name: OperationName,
     typ: Type | LegalizedScalarType,
     operands: Iterable[Value | Operation],
     **attributes: Any,
 ) -> Value:
-    """The value of a pure operation made by `emit()`, or what it computes
+    """The value of a pure operation made by `build()`, or what it computes
     if the function's simplifier finds that already there. Operations with
     state, calls and operations without a result are built as asked."""
     if (
@@ -111,7 +111,7 @@ def emit_value(
         or attributes.get("state") is not None
         or _makes_call_properties(name)
     ):
-        return emit(block, name, typ, operands, **attributes).results[0]
+        return build(block, name, typ, operands, **attributes).results[0]
     function = function_of(block)
     simplifier = _simplifier(function)
     values = [g.result_value(value) for value in operands]
@@ -130,7 +130,7 @@ def function_of(where: Block | Operation) -> MIFunction:
     return function
 
 
-def _emit_constant(
+def _build_constant(
     function: MIFunction,
     name: OperationName,
     typ: Type | LegalizedScalarType,
@@ -146,7 +146,7 @@ def _emit_constant(
     return result
 
 
-def emit_constant(
+def build_constant(
     function: MIFunction,
     constant: Constant,
     carrier: LegalizedScalarType | None = None,
@@ -155,7 +155,7 @@ def emit_constant(
     (`constant_operation_name()`): I_IConst, I_FConst, I_UndefValue,
     I_PoisonValue, I_Global, I_ThreadLocal or I_Constant; of its own type,
     or in `carrier` after scalar legalization."""
-    return _emit_constant(
+    return _build_constant(
         function,
         constant_operation_name(constant),
         constant.type if carrier is None else carrier,
@@ -163,40 +163,42 @@ def emit_constant(
     )
 
 
-def emit_iconst(
+def build_iconst(
     function: MIFunction, typ: IntegerType | LegalizedScalarType, value: int
 ) -> Value:
     """The integer `value` of type `typ`, or of a carrier of one."""
-    return _emit_constant(function, ops.I_IConst, typ, ops.IConstProperties(value))
+    return _build_constant(function, ops.I_IConst, typ, ops.IConstProperties(value))
 
 
-def emit_fconst(function: MIFunction, typ: Type, bits: int) -> Value:
+def build_fconst(function: MIFunction, typ: Type, bits: int) -> Value:
     """The floating-point value of type `typ` that `bits` encode."""
-    return _emit_constant(function, ops.I_FConst, typ, ops.FConstProperties(bits))
+    return _build_constant(function, ops.I_FConst, typ, ops.FConstProperties(bits))
 
 
-def emit_splat(
+def build_splat(
     function: MIFunction, typ: IntegerType | VectorType, value: int
 ) -> Value:
     """`value` in an integer type, or in every lane of an integer vector."""
     if isinstance(typ, IntegerType):
-        return emit_iconst(function, typ, value)
+        return build_iconst(function, typ, value)
     lane = typ.element_type
     assert isinstance(lane, IntegerType)
     constant = ConstantVector(
         typ, [ConstantInt(type=lane, value=value)] * typ.num_elements
     )
-    return _emit_constant(function, ops.I_Constant, typ, LLVMSourceProperties(constant))
+    return _build_constant(
+        function, ops.I_Constant, typ, LLVMSourceProperties(constant)
+    )
 
 
-def emit_undef(function: MIFunction, typ: Type) -> Value:
+def build_undef(function: MIFunction, typ: Type) -> Value:
     """An undefined value of type `typ`."""
-    return _emit_constant(function, ops.I_UndefValue, typ, MIOperationProperties())
+    return _build_constant(function, ops.I_UndefValue, typ, MIOperationProperties())
 
 
-def emit_poison(function: MIFunction, typ: Type) -> Value:
+def build_poison(function: MIFunction, typ: Type) -> Value:
     """A poison value of type `typ`."""
-    return _emit_constant(function, ops.I_PoisonValue, typ, MIOperationProperties())
+    return _build_constant(function, ops.I_PoisonValue, typ, MIOperationProperties())
 
 
 def _makes_call_properties(name: OperationName) -> bool:
@@ -205,7 +207,7 @@ def _makes_call_properties(name: OperationName) -> bool:
     )
 
 
-def emit(
+def build(
     block: Block,
     name: OperationName,
     typ: Type | LegalizedScalarType,
@@ -238,7 +240,7 @@ def emit(
 def _new_operation(
     block: Block, name: OperationName, attributes: dict[str, Any]
 ) -> Operation:
-    """An operation `name` for `block` with the properties `emit()` gives
+    """An operation `name` for `block` with the properties `build()` gives
     it, not yet in the block and without operands or results."""
     source = attributes.pop("source", None)
     properties = attributes.pop("properties", None)

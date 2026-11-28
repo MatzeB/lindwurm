@@ -10,7 +10,7 @@ import pytest
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit_constant
+from isel.generic_build import build_constant
 from isel.generic_ops import (
     CallProperties,
     I_Add,
@@ -185,7 +185,7 @@ def test_undef_and_poison_have_distinct_native_definitions() -> None:
         assert g.value_type(operand) == IntegerType(32)
         assert g.payload(operand) is operand
         # Scratch builders use the same representation as frontend transfer.
-        scratch = emit_constant(function, constant_class(IntegerType(32)))
+        scratch = build_constant(function, constant_class(IntegerType(32)))
         assert isinstance(scratch.owner, Operation)
         assert scratch.owner.name is name
         assert type(scratch.owner.properties) is MIOperationProperties

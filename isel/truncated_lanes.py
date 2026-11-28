@@ -50,7 +50,7 @@ from __future__ import annotations
 
 from ir.ir import Operation, Value
 from isel import matchers as g
-from isel.generic_build import emit_iconst, emit_value, function_of
+from isel.generic_build import build_iconst, build_value, function_of
 from isel.generic_ops import I_BitCast, I_ExtractElement, I_LShr, I_Trunc
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import replace_pure
@@ -104,10 +104,10 @@ def _extract_truncated_lane(_ctx: RewriteContext, extract: Operation) -> bool:
             source = g.data_inputs(g.operation(source))[0]
     pieces = VectorType(narrow.element_type, wide.num_elements * ratio)
     block = extract.block
-    bytes_ = emit_value(block, I_BitCast, pieces, (source,))
-    at = emit_iconst(function, index_type, position)
+    bytes_ = build_value(block, I_BitCast, pieces, (source,))
+    at = build_iconst(function, index_type, position)
     replace_pure(
-        extract, emit_value(block, I_ExtractElement, narrow.element_type, (bytes_, at))
+        extract, build_value(block, I_ExtractElement, narrow.element_type, (bytes_, at))
     )
     return True
 

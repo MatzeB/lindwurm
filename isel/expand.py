@@ -11,7 +11,7 @@ from __future__ import annotations
 from ir.ir import Block, Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_build import emit, emit_constant, emit_iconst, function_of
+from isel.generic_build import build, build_constant, build_iconst, function_of
 from isel.generic_ops import BuiltinCallProperties
 from isel.rewrite_utils import declare_function
 from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode
@@ -54,25 +54,25 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
         raise ValueError(f"Unsupported integer intrinsic {name}")
     width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
     wide = IntegerType(width)
-    operand = emit(block, generic_ops.I_ZExt, wide, arguments)
+    operand = build(block, generic_ops.I_ZExt, wide, arguments)
     signature = FunctionType(wide, (wide,), False)
     callee = declare_function(function, f"llvm.bitreverse.i{width}", signature)
-    reversed_ = emit(
+    reversed_ = build(
         block,
         generic_ops.I_Call,
         wide,
-        (emit_constant(function, callee), operand),
+        (build_constant(function, callee), operand),
         function_type=signature,
         num_arguments=1,
         argument_attributes=((),),
     )
-    shifted = emit(
+    shifted = build(
         block,
         generic_ops.I_LShr,
         wide,
-        (reversed_, emit_iconst(function, wide, width - typ.bits)),
+        (reversed_, build_iconst(function, wide, width - typ.bits)),
     )
-    return emit(block, generic_ops.I_Trunc, typ, (shifted,))
+    return build(block, generic_ops.I_Trunc, typ, (shifted,))
 
 
 def expand_integer_intrinsic(value: Operation) -> Operation | None:
@@ -104,7 +104,7 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
     ):
         raise ValueError(f"Unsupported integer intrinsic {name}")
     operands = [
-        emit(block, generic_ops.I_Freeze, typ, (argument,)) for argument in arguments
+        build(block, generic_ops.I_Freeze, typ, (argument,)) for argument in arguments
     ]
     if stem == "llvm.ctpop":
         return _population_count(block, operands[0], typ)
@@ -116,32 +116,32 @@ def _population_count(block: Block, operand: Operation, typ: IntegerType) -> Ope
     width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
     if width != typ.bits:
         wide = IntegerType(width)
-        operand = emit(block, generic_ops.I_ZExt, wide, (operand,))
+        operand = build(block, generic_ops.I_ZExt, wide, (operand,))
         counted = _population_count(block, operand, wide)
-        return emit(block, generic_ops.I_Trunc, typ, (counted,))
+        return build(block, generic_ops.I_Trunc, typ, (counted,))
     result = operand
     shift = 1
     while shift < typ.bits:
         mask = sum(((1 << shift) - 1) << i for i in range(0, typ.bits, 2 * shift))
-        upper = emit(
+        upper = build(
             block,
             generic_ops.I_LShr,
             typ,
-            (result, emit_iconst(function, typ, shift)),
+            (result, build_iconst(function, typ, shift)),
         )
-        lower = emit(
+        lower = build(
             block,
             generic_ops.I_And,
             typ,
-            (result, emit_iconst(function, typ, mask)),
+            (result, build_iconst(function, typ, mask)),
         )
-        upper = emit(
+        upper = build(
             block,
             generic_ops.I_And,
             typ,
-            (upper, emit_iconst(function, typ, mask)),
+            (upper, build_iconst(function, typ, mask)),
         )
-        result = emit(block, generic_ops.I_Add, typ, (lower, upper))
+        result = build(block, generic_ops.I_Add, typ, (lower, upper))
         shift *= 2
     return result
 
@@ -176,7 +176,7 @@ def expand_deposit_extract(value: Operation) -> Operation | None:
     ):
         raise ValueError(f"Unsupported integer intrinsic {name}")
     source, mask = (
-        emit(block, generic_ops.I_Freeze, typ, (argument,)) for argument in arguments
+        build(block, generic_ops.I_Freeze, typ, (argument,)) for argument in arguments
     )
     if stem == "llvm.pext":
         return _extract_bits(block, source, mask, typ)
@@ -184,11 +184,11 @@ def expand_deposit_extract(value: Operation) -> Operation | None:
 
 
 def _not(block: Block, operand: Operation, typ: IntegerType) -> Operation:
-    return emit(
+    return build(
         block,
         generic_ops.I_Xor,
         typ,
-        (operand, emit_iconst(function_of(block), typ, -1)),
+        (operand, build_iconst(function_of(block), typ, -1)),
     )
 
 
@@ -199,8 +199,10 @@ def _binary(
     rhs: Operation | int,
     typ: IntegerType,
 ) -> Operation:
-    operand = emit_iconst(function_of(block), typ, rhs) if isinstance(rhs, int) else rhs
-    return emit(block, name, typ, (lhs, operand))
+    operand = (
+        build_iconst(function_of(block), typ, rhs) if isinstance(rhs, int) else rhs
+    )
+    return build(block, name, typ, (lhs, operand))
 
 
 def _parallel_suffix(block: Block, operand: Operation, typ: IntegerType) -> Operation:
@@ -278,10 +280,10 @@ def _select(
     typ: IntegerType,
 ) -> Operation:
     """`lhs predicate rhs ? chosen : other`."""
-    condition = emit(
+    condition = build(
         block, generic_ops.I_ICmp, IntegerType(1), (lhs, rhs), pred=predicate
     )
-    return emit(block, generic_ops.I_Select, typ, (condition, chosen, other))
+    return build(block, generic_ops.I_Select, typ, (condition, chosen, other))
 
 
 def _saturating(
@@ -292,40 +294,40 @@ def _saturating(
     adding = stem.endswith("add.sat")
     arithmetic = generic_ops.I_Add if adding else generic_ops.I_Sub
     bits = typ.bits
-    result = emit(block, arithmetic, typ, (lhs, rhs))
+    result = build(block, arithmetic, typ, (lhs, rhs))
     if not signed:
         # The sum wrapped if it is below an operand, the difference if the
         # subtrahend exceeds the minuend.
         if adding:
-            minus_one = emit_iconst(function, typ, -1)
+            minus_one = build_iconst(function, typ, -1)
             return _select(block, Predicate.ULT, result, lhs, minus_one, result, typ)
-        zero = emit_iconst(function, typ, 0)
+        zero = build_iconst(function, typ, 0)
         return _select(block, Predicate.ULT, lhs, rhs, zero, result, typ)
     # Overflow if the operands' signs agree (for a sum) or differ (for a
     # difference) and the result's sign differs from the first operand's.
-    flipped = emit(block, generic_ops.I_Xor, typ, (lhs, result))
-    other = emit(
+    flipped = build(block, generic_ops.I_Xor, typ, (lhs, result))
+    other = build(
         block,
         generic_ops.I_Xor,
         typ,
         (rhs, result) if adding else (lhs, rhs),
     )
-    overflow = emit(block, generic_ops.I_And, typ, (flipped, other))
+    overflow = build(block, generic_ops.I_And, typ, (flipped, other))
     # The bound on the first operand's side: its sign smeared, the largest
     # value flipped by it.
-    sign = emit(
+    sign = build(
         block,
         generic_ops.I_AShr,
         typ,
-        (lhs, emit_iconst(function, typ, bits - 1)),
+        (lhs, build_iconst(function, typ, bits - 1)),
     )
-    bound = emit(
+    bound = build(
         block,
         generic_ops.I_Xor,
         typ,
-        (sign, emit_iconst(function, typ, (1 << (bits - 1)) - 1)),
+        (sign, build_iconst(function, typ, (1 << (bits - 1)) - 1)),
     )
-    zero = emit_iconst(function, typ, 0)
+    zero = build_iconst(function, typ, 0)
     return _select(block, Predicate.SLT, overflow, zero, bound, result, typ)
 
 
@@ -361,18 +363,18 @@ def expand_constant_expression(value: Operation) -> Operation | None:
         operands.append(operand)
     flags = (FLAG_NSW if constant.nsw else 0) | (FLAG_NUW if constant.nuw else 0)
     if constant.opcode in casts:
-        return emit(
+        return build(
             value.block,
             casts[constant.opcode],
             g.value_type(value.results[0]),
-            (emit_constant(function_of(value), operands[0]),),
+            (build_constant(function_of(value), operands[0]),),
             flags=flags,
         )
-    return emit(
+    return build(
         value.block,
         binary[constant.opcode],
         g.value_type(value.results[0]),
-        [emit_constant(function_of(value), operand) for operand in operands],
+        [build_constant(function_of(value), operand) for operand in operands],
         flags=flags,
     )
 
@@ -401,8 +403,8 @@ def expand_fmuladd(value: Operation) -> Operation | None:
     a, b, c = g.call_arguments(value)
     # The call's fast-math flags hold for both halves, as LLVM's expansion.
     flags = value.props(generic_ops.CallProperties).flags or 0
-    product = emit(value.block, generic_ops.I_FMul, typ, (a, b), flags=flags)
-    return emit(value.block, generic_ops.I_FAdd, typ, (product, c), flags=flags)
+    product = build(value.block, generic_ops.I_FMul, typ, (a, b), flags=flags)
+    return build(value.block, generic_ops.I_FAdd, typ, (product, c), flags=flags)
 
 
 def expand_minmax(value: Operation) -> Operation | None:
@@ -437,11 +439,11 @@ def expand_minmax(value: Operation) -> Operation | None:
         # The comparison and select must see the same choice for undef.
         # Keep integer constants visible to immediate-operand matching.
         if g.int_constant(argument) is None:
-            argument = emit(block, generic_ops.I_Freeze, typ, (argument,))
+            argument = build(block, generic_ops.I_Freeze, typ, (argument,))
 
         operands.append(argument)
     lhs, rhs = operands
-    condition = emit(
+    condition = build(
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
@@ -452,7 +454,7 @@ def expand_minmax(value: Operation) -> Operation | None:
         pred=predicates[stem],
     )
 
-    result = emit(
+    result = build(
         block,
         generic_ops.I_Select,
         typ,
@@ -494,18 +496,18 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
     operands: list[Value | Operation] = []
     for argument in arguments:
         if g.int_constant(argument) is None:
-            argument = emit(block, generic_ops.I_Freeze, operand_type, (argument,))
+            argument = build(block, generic_ops.I_Freeze, operand_type, (argument,))
         operands.append(argument)
     lhs, rhs = operands
     flags = []
     for predicate in (
         (Predicate.SGT, Predicate.SLT) if signed else (Predicate.UGT, Predicate.ULT)
     ):
-        condition = emit(
+        condition = build(
             block, generic_ops.I_ICmp, IntegerType(1), (lhs, rhs), pred=predicate
         )
-        flags.append(emit(block, generic_ops.I_ZExt, typ, (condition,)))
-    return emit(block, generic_ops.I_Sub, typ, (flags[0], flags[1]))
+        flags.append(build(block, generic_ops.I_ZExt, typ, (condition,)))
+    return build(block, generic_ops.I_Sub, typ, (flags[0], flags[1]))
 
 
 def expand_byte_funnel_shift(value: Operation) -> Operation | None:
@@ -528,38 +530,38 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
     if first is second:
         return None
     wide = IntegerType(32)
-    high = emit(block, generic_ops.I_ZExt, wide, (first,))
-    high = emit(
+    high = build(block, generic_ops.I_ZExt, wide, (first,))
+    high = build(
         block,
         generic_ops.I_Shl,
         wide,
-        (high, emit_iconst(function, wide, 8)),
+        (high, build_iconst(function, wide, 8)),
     )
-    low = emit(block, generic_ops.I_ZExt, wide, (second,))
-    both = emit(block, generic_ops.I_Or, wide, (high, low))
+    low = build(block, generic_ops.I_ZExt, wide, (second,))
+    both = build(block, generic_ops.I_Or, wide, (high, low))
     constant = g.int_constant(count)
     amount: Operation | Value
     if constant is not None:
-        amount = emit_iconst(function, wide, constant & 7)
+        amount = build_iconst(function, wide, constant & 7)
     else:
-        amount = emit(block, generic_ops.I_ZExt, wide, (count,))
-        amount = emit(
+        amount = build(block, generic_ops.I_ZExt, wide, (count,))
+        amount = build(
             block,
             generic_ops.I_And,
             wide,
-            (amount, emit_iconst(function, wide, 7)),
+            (amount, build_iconst(function, wide, 7)),
         )
     if name == "llvm.fshl.i8":
-        shifted = emit(block, generic_ops.I_Shl, wide, (both, amount))
-        shifted = emit(
+        shifted = build(block, generic_ops.I_Shl, wide, (both, amount))
+        shifted = build(
             block,
             generic_ops.I_LShr,
             wide,
-            (shifted, emit_iconst(function, wide, 8)),
+            (shifted, build_iconst(function, wide, 8)),
         )
     else:
-        shifted = emit(block, generic_ops.I_LShr, wide, (both, amount))
-    return emit(block, generic_ops.I_Trunc, IntegerType(8), (shifted,))
+        shifted = build(block, generic_ops.I_LShr, wide, (both, amount))
+    return build(block, generic_ops.I_Trunc, IntegerType(8), (shifted,))
 
 
 # llvm.is.fpclass's test bits.
@@ -573,11 +575,11 @@ def _compare(
 ) -> Operation:
     typ = g.value_type(lhs.results[0])
     assert isinstance(typ, IntegerType)
-    return emit(
+    return build(
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
-        (lhs, emit_iconst(function_of(block), typ, bound)),
+        (lhs, build_iconst(function_of(block), typ, bound)),
         pred=predicate,
     )
 
@@ -586,11 +588,11 @@ def _in_range(block: Block, value: Operation, low: int, high: int) -> Operation:
     """`low <= value < high`, unsigned, as one comparison."""
     typ = g.value_type(value.results[0])
     assert isinstance(typ, IntegerType)
-    shifted = emit(
+    shifted = build(
         block,
         generic_ops.I_Sub,
         typ,
-        (value, emit_iconst(function_of(block), typ, low)),
+        (value, build_iconst(function_of(block), typ, low)),
     )
     return _compare(block, Predicate.ULT, shifted, high - low)
 
@@ -618,12 +620,12 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
     infinity = ((1 << (bits - mantissa - 1)) - 1) << mantissa
     quiet = 1 << (mantissa - 1)
     smallest_normal = 1 << mantissa
-    pattern = emit(block, generic_ops.I_BitCast, integer, (arguments[0],))
-    magnitude = emit(
+    pattern = build(block, generic_ops.I_BitCast, integer, (arguments[0],))
+    magnitude = build(
         block,
         generic_ops.I_And,
         integer,
-        (pattern, emit_iconst(function, integer, (1 << (bits - 1)) - 1)),
+        (pattern, build_iconst(function, integer, (1 << (bits - 1)) - 1)),
     )
 
     tests: list[Operation] = []
@@ -656,18 +658,18 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
             sign = _compare(
                 block, Predicate.SLT if wanted[0] else Predicate.SGE, pattern, 0
             )
-            test = emit(block, generic_ops.I_And, boolean, (test, sign))
+            test = build(block, generic_ops.I_And, boolean, (test, sign))
         tests.append(test)
     if not tests:
-        return emit(
+        return build(
             block,
             generic_ops.I_Freeze,
             boolean,
-            (emit_iconst(function, boolean, 0),),
+            (build_iconst(function, boolean, 0),),
         )
     result = tests[0]
     for test in tests[1:]:
-        result = emit(block, generic_ops.I_Or, boolean, (result, test))
+        result = build(block, generic_ops.I_Or, boolean, (result, test))
     return result
 
 
@@ -691,16 +693,16 @@ def expand_abs_difference(value: Operation) -> Operation | None:
         return None
     lhs, rhs = g.data_inputs(g.operation(difference))
     # Duplicated operands must have consistent values even if they are undef.
-    lhs = emit(block, generic_ops.I_Freeze, typ, (lhs,))
-    rhs = emit(block, generic_ops.I_Freeze, typ, (rhs,))
-    forward = emit(block, generic_ops.I_Sub, typ, (lhs, rhs))
+    lhs = build(block, generic_ops.I_Freeze, typ, (lhs,))
+    rhs = build(block, generic_ops.I_Freeze, typ, (rhs,))
+    forward = build(block, generic_ops.I_Sub, typ, (lhs, rhs))
     # The reverse subtraction must wrap: even a non-overflowing a-b may be
     # INT_MIN, whose negation is INT_MIN when abs's poison flag is false.
-    reverse = emit(block, generic_ops.I_Sub, typ, (rhs, lhs))
+    reverse = build(block, generic_ops.I_Sub, typ, (rhs, lhs))
     # Test the result's sign so selection can reuse the subtraction's flags.
     # For INT_MIN both differences are equal, so either arm is correct.
-    zero = emit_iconst(function_of(block), typ, 0)
-    condition = emit(
+    zero = build_iconst(function_of(block), typ, 0)
+    condition = build(
         block, generic_ops.I_ICmp, IntegerType(1), (reverse, zero), pred=Predicate.SLT
     )
-    return emit(block, generic_ops.I_Select, typ, (condition, forward, reverse))
+    return build(block, generic_ops.I_Select, typ, (condition, forward, reverse))

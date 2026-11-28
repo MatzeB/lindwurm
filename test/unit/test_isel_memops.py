@@ -14,7 +14,7 @@ from cg_test import CGContext, cg_function
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit_iconst, function_of
+from isel.generic_build import build_iconst, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.lower_memops import (
     SCALAR_ACCESSES,
@@ -325,7 +325,7 @@ def test_expansion_uses_current_mir_operands() -> None:
     function = llvm2mir(_function(module))
     call = next(op for op in function.entry() if op.name is ops.I_BuiltinCall)
     destination, source, length, _volatile = g.call_arguments(call)
-    replacement = emit_iconst(function_of(call), IntegerType(64), 3)
+    replacement = build_iconst(function_of(call), IntegerType(64), 3)
     for operand in call.operands:
         if operand.value is length:
             operand.set(replacement)

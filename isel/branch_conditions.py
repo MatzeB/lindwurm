@@ -34,7 +34,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, set_edge_source
-from isel.generic_build import emit, emit_value
+from isel.generic_build import build, build_value
 from isel.generic_ops import BranchProperties, CompareProperties
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import move_operation
@@ -132,7 +132,9 @@ def _split_select(_ctx: RewriteContext, root: Operation) -> bool:
         if parts is None or not _single_use(condition):
             continue
         is_and, first, second = parts
-        inner = emit(select.block, ops.I_Select, typ, (second, true_value, false_value))
+        inner = build(
+            select.block, ops.I_Select, typ, (second, true_value, false_value)
+        )
         _split_select_hints(select, inner, is_and)
         select.operands[0].set(first)
         select.operands[1 if is_and else 2].set(inner.results[0])
@@ -518,8 +520,8 @@ def _frozen(block: Block, part: Value, branch: Operation) -> Value:
     if g.known_defined(part):
         return part
     if branch.block is block:
-        return emit_value(branch.block, ops.I_Freeze, _I1, (part,))
-    return emit(block, ops.I_Freeze, _I1, (part,), source=branch).results[0]
+        return build_value(branch.block, ops.I_Freeze, _I1, (part,))
+    return build(block, ops.I_Freeze, _I1, (part,), source=branch).results[0]
 
 
 def _split(
@@ -585,7 +587,7 @@ def _split(
                 and all(not result.uses for result in operation.results)
             ):
                 move_operation(operation, source)
-            emit(
+            build(
                 source,
                 ops.I_Br,
                 typ_void,

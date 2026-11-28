@@ -36,7 +36,7 @@ from llvm_ir.types import IntegerType, typ_i1
 
 from . import generic_ops as ops
 from . import matchers as g
-from .generic_build import emit_iconst, emit_value
+from .generic_build import build_iconst, build_value
 from .rewrite_utils import replace_pure
 
 # The comparison that holds exactly when the given one does not. `ult` and
@@ -133,30 +133,30 @@ def _fold_bound(operation: Operation) -> bool:
         return False
     value = lhs
     if predicate is Predicate.UGT and bound == 1:
-        zero = emit_value(
+        zero = build_value(
             block,
             ops.I_ICmp,
             typ_i1,
-            (value, emit_iconst(function, typ, 0)),
+            (value, build_iconst(function, typ, 0)),
             pred=Predicate.EQ,
         )
-        extended = emit_value(block, ops.I_ZExt, typ, (zero,))
-        result = emit_value(block, ops.I_Add, typ, (value, extended))
+        extended = build_value(block, ops.I_ZExt, typ, (zero,))
+        result = build_value(block, ops.I_Add, typ, (value, extended))
     elif predicate in (Predicate.SGT, Predicate.SLT) and bound == 0:
-        sign = emit_value(
+        sign = build_value(
             block,
             ops.I_AShr,
             typ,
-            (value, emit_iconst(function, typ, typ.bits - 1)),
+            (value, build_iconst(function, typ, typ.bits - 1)),
         )
         if predicate is Predicate.SGT:
-            sign = emit_value(
+            sign = build_value(
                 block,
                 ops.I_Xor,
                 typ,
-                (sign, emit_iconst(function, typ, -1)),
+                (sign, build_iconst(function, typ, -1)),
             )
-        result = emit_value(block, ops.I_And, typ, (value, sign))
+        result = build_value(block, ops.I_And, typ, (value, sign))
     else:
         return False
     replace_pure(operation, result)
@@ -200,7 +200,7 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
         return False
     if inverse is not None:
         inverted, predicate = inverse
-        condition = emit_value(
+        condition = build_value(
             block,
             inverted.name,
             typ_i1,
@@ -209,30 +209,30 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
             pred=predicate,
         )
         base, difference = true_value, -difference
-    term = emit_value(block, ops.I_ZExt, typ, (condition,))
+    term = build_value(block, ops.I_ZExt, typ, (condition,))
     magnitude = abs(difference)
     if magnitude > 1:
         if magnitude & (magnitude - 1) == 0:
-            amount = emit_iconst(function, typ, magnitude.bit_length() - 1)
-            term = emit_value(block, ops.I_Shl, typ, (term, amount))
+            amount = build_iconst(function, typ, magnitude.bit_length() - 1)
+            term = build_value(block, ops.I_Shl, typ, (term, amount))
         else:
-            factor = emit_iconst(function, typ, magnitude)
-            term = emit_value(block, ops.I_Mul, typ, (term, factor))
+            factor = build_iconst(function, typ, magnitude)
+            term = build_value(block, ops.I_Mul, typ, (term, factor))
     base = _signed(base, bits)
     if difference > 0:
         if base:
-            term = emit_value(
+            term = build_value(
                 block,
                 ops.I_Add,
                 typ,
-                (term, emit_iconst(function, typ, base)),
+                (term, build_iconst(function, typ, base)),
             )
     else:
-        term = emit_value(
+        term = build_value(
             block,
             ops.I_Sub,
             typ,
-            (emit_iconst(function, typ, base), term),
+            (build_iconst(function, typ, base), term),
         )
     replace_pure(operation, term)
     if inverted is not None and not inverted.results[0].uses:

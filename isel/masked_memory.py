@@ -59,10 +59,10 @@ from isel import matchers as g
 from isel.calls import builtin_name, callee_properties
 from isel.gather import form_gather
 from isel.generic_build import (
-    emit,
-    emit_constant,
-    emit_iconst,
-    emit_poison,
+    build,
+    build_constant,
+    build_iconst,
+    build_poison,
     function_of,
 )
 from isel.generic_ext_ops import I_PtrAdd
@@ -279,16 +279,16 @@ class _Lanes:
         assert isinstance(vector_type, VectorType)
         element_type = vector_type.element_type
         if g.matches(value, ops.I_PoisonValue, ops.I_UndefValue):
-            return emit_poison(function, element_type)
+            return build_poison(function, element_type)
         payload = g.payload(value) if g.matches(value, ops.I_Constant) else None
         if isinstance(payload, ConstantVector):
             element = payload.operands[number]
             assert isinstance(element, Constant)
-            return emit_constant(function, element)
+            return build_constant(function, element)
         if isinstance(payload, ConstantAggregateZero):
-            return emit_constant(function, _zero(element_type))
-        index = emit_iconst(function, IntegerType(32), number)
-        return emit(
+            return build_constant(function, _zero(element_type))
+        index = build_iconst(function, IntegerType(32), number)
+        return build(
             block,
             ops.I_ExtractElement,
             element_type,
@@ -310,12 +310,12 @@ class _Lanes:
             typ = g.value_type(address)
             assert isinstance(typ, PointerType)
             bits = self.layout.index_size_bits(typ.address_space_id)
-            index = emit_iconst(function_of(block), IntegerType(bits), offset)
-            address = emit(block, I_PtrAdd, typ, [address, index]).results[0]
+            index = build_iconst(function_of(block), IntegerType(bits), offset)
+            address = build(block, I_PtrAdd, typ, [address, index]).results[0]
         align = gcd(self.align, offset) if offset else self.align
         if self.stored is not None:
             element = self.lane(block, self.stored, number)
-            store = emit(
+            store = build(
                 block,
                 ops.I_Store,
                 typ_void,
@@ -324,7 +324,7 @@ class _Lanes:
                 properties=ops.StoreProperties(align=align),
             )
             return store.results[0], None
-        load = emit(
+        load = build(
             block,
             ops.I_Load,
             self.typ.element_type,
@@ -346,12 +346,12 @@ class _Lanes:
         typ: VectorType | None = None,
     ) -> Value:
         typ = typ or self.typ
-        result = emit_poison(function_of(block), typ)
+        result = build_poison(function_of(block), typ)
         for number, lane in enumerate(lanes):
             if g.matches(lane, ops.I_PoisonValue):
                 continue
-            index = emit_iconst(function_of(block), IntegerType(32), number)
-            result = emit(
+            index = build_iconst(function_of(block), IntegerType(32), number)
+            result = build(
                 block,
                 ops.I_InsertElement,
                 typ,
@@ -432,7 +432,7 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     if all(mask) and not lanes.scattered:
         # The whole vector: legalization splits it as any other.
         if lanes.stored is not None:
-            access = emit(
+            access = build(
                 block,
                 ops.I_Store,
                 typ_void,
@@ -441,7 +441,7 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
                 properties=ops.StoreProperties(align=lanes.align),
             )
         else:
-            access = emit(
+            access = build(
                 block,
                 ops.I_Load,
                 lanes.typ,
@@ -487,13 +487,13 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None
         )
         access = blocks.new(f"masked.lane{number}")
         bit = lanes.lane(current, lanes.mask, number)
-        bit = emit(current, ops.I_Freeze, typ_i1, [bit]).results[0]
-        emit(current, ops.I_Br, typ_void, [bit])
+        bit = build(current, ops.I_Freeze, typ_i1, [bit]).results[0]
+        build(current, ops.I_Br, typ_void, [bit])
         skipped = [lanes.skipped(current, number)] if lanes.stored is None else []
         current.add_successor(access, (state,))
         current.add_successor(join, (state, *skipped))
         lane_state, loaded = lanes.access(access, number, access.arguments[0])
-        emit(access, ops.I_Br, typ_void, [])
+        build(access, ops.I_Br, typ_void, [])
         access.add_successor(
             join, (lane_state, *([loaded] if loaded is not None else []))
         )
@@ -603,7 +603,7 @@ def lower_masked_memory_masks(function: MIFunction) -> bool:
             VectorType(bits, typ.num_elements),
             [ConstantInt(bits, -1 if active else 0) for active in lanes],
         )
-        set_masked_mask(call, emit_constant(function, integer))
+        set_masked_mask(call, build_constant(function, integer))
     for block in function:
         for call in list(block.operations):
             if masked_kind(call) is not MaskedKind.GATHER:

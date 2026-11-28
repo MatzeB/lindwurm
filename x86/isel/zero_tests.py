@@ -41,7 +41,13 @@ from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit, emit_constant, emit_iconst, emit_value, function_of
+from isel.generic_build import (
+    build,
+    build_constant,
+    build_iconst,
+    build_value,
+    function_of,
+)
 from isel.generic_ops import BuiltinCallProperties, CompareProperties
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
@@ -325,7 +331,7 @@ def _byte_lanes(block: Block, value: Value) -> Value:
     lanes = VectorType(IntegerType(8), element_bits(typ) * typ.num_elements // 8)
     if typ == lanes:
         return value
-    return emit_value(block, ops.I_BitCast, lanes, (value,))
+    return build_value(block, ops.I_BitCast, lanes, (value,))
 
 
 def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
@@ -342,25 +348,27 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
         second = (
             _byte_lanes(block, second)
             if second is not None
-            else emit_constant(function, ConstantAggregateZero(typ))
+            else build_constant(function, ConstantAggregateZero(typ))
         )
         mask_type = VectorType(IntegerType(1), typ.num_elements)
         masks.append(
-            emit_value(block, ops.I_ICmp, mask_type, (first, second), pred=Predicate.EQ)
+            build_value(
+                block, ops.I_ICmp, mask_type, (first, second), pred=Predicate.EQ
+            )
         )
     mask = masks[0]
     for other in masks[1:]:
-        mask = emit_value(block, ops.I_And, g.value_type(mask), (mask, other))
+        mask = build_value(block, ops.I_And, g.value_type(mask), (mask, other))
     mask_type = g.value_type(mask)
     assert isinstance(mask_type, VectorType)
     bits = IntegerType(mask_type.num_elements)
-    test = emit(
+    test = build(
         block,
         ops.I_ICmp,
         IntegerType(1),
         (
-            emit(block, ops.I_BitCast, bits, (mask,)),
-            emit_iconst(function, bits, -1),
+            build(block, ops.I_BitCast, bits, (mask,)),
+            build_iconst(function, bits, -1),
         ),
         pred=Predicate.EQ if zero else Predicate.NE,
     )
@@ -378,11 +386,11 @@ def _integer_lanes(block: Block, value: Value) -> Value:
         bits = _mask_bits(value)
         assert bits is not None
         lanes = VectorType(IntegerType(bits), typ.num_elements)
-        return emit_value(block, ops.I_SExt, lanes, (value,))
+        return build_value(block, ops.I_SExt, lanes, (value,))
     if isinstance(typ.element_type, IntegerType):
         return value
     lanes = VectorType(IntegerType(64), element_bits(typ) * typ.num_elements // 64)
-    return emit_value(block, ops.I_BitCast, lanes, (value,))
+    return build_value(block, ops.I_BitCast, lanes, (value,))
 
 
 def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
@@ -393,7 +401,7 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
     if b is not None and not _is_zero(b):
         a = _integer_lanes(block, a)
         b = _integer_lanes(block, b)
-        a = emit_value(block, ops.I_Xor, g.value_type(a), (a, b))
+        a = build_value(block, ops.I_Xor, g.value_type(a), (a, b))
     a = _integer_lanes(block, a)
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
@@ -401,12 +409,12 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
     assert isinstance(element, IntegerType)
     signature = FunctionType(element, (typ,), False)
     name = f"llvm.vector.reduce.or.v{typ.num_elements}i{element.bits}"
-    reduction = emit(
+    reduction = build(
         block,
         ops.I_BuiltinCall,
         element,
         (
-            emit_constant(
+            build_constant(
                 function,
                 declare_function(function, name, signature),
             ),
@@ -416,11 +424,11 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
         num_arguments=1,
         argument_attributes=((),),
     )
-    test = emit(
+    test = build(
         block,
         ops.I_ICmp,
         IntegerType(1),
-        (reduction, emit_iconst(function, element, 0)),
+        (reduction, build_iconst(function, element, 0)),
         pred=Predicate.EQ if zero else Predicate.NE,
     )
     inputs = list(g.data_inputs(anchor))

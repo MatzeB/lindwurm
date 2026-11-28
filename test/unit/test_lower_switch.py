@@ -11,7 +11,7 @@ from ir.ir import Block
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.bounds import unsigned_upper_bound
-from isel.generic_build import emit_iconst, function_of
+from isel.generic_build import build_iconst, function_of
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
 from isel.lower_switch import lower_switches
 from llvm_ir.types import IntegerType
@@ -186,10 +186,10 @@ def test_repeated_destinations_preserve_each_edges_arguments(
     # Rewrites may give repeated edges different arguments even though LLVM
     # requires equal phi inputs for a repeated predecessor.
     for edge, value in zip(entry.outs, (10, 20, 30), strict=True):
-        edge.operands[1].set(emit_iconst(function_of(entry), IntegerType(32), value))
+        edge.operands[1].set(build_iconst(function_of(entry), IntegerType(32), value))
     assert unsigned_upper_bound(join.arguments[1]) == 30
     entry.terminator().operands[0].set(
-        emit_iconst(function_of(entry), IntegerType(32), selector)
+        build_iconst(function_of(entry), IntegerType(32), selector)
     )
     policy = replace(POLICY, allow_constant_results=False)
     assert lower_switches(function, policy)

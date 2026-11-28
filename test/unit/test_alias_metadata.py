@@ -8,7 +8,7 @@ import pytest
 
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit
+from isel.generic_build import build
 from llvm_ir.alias_metadata import (
     AliasFacts,
     TBAATag,
@@ -188,13 +188,13 @@ def test_copies_leave_the_facts_out() -> None:
     load = next(op for op in function.entry() if op.name is ops.I_Load)
     original = load.props(ops.MemoryAccessProperties)
     assert original.tbaa is not None
-    copy = emit(
+    copy = build(
         load.block, ops.I_Load, g.value_type(load.results[0]), (load.operands[0].value,)
     )
     props = copy.props(ops.MemoryAccessProperties)
     assert props.tbaa is None and props.alias_scopes is None
     assert props.align == original.align
-    kept = emit(
+    kept = build(
         load.block,
         ops.I_Load,
         g.value_type(load.results[0]),

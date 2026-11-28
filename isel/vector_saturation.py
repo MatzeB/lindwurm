@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit, emit_constant, emit_splat, function_of
+from isel.generic_build import build, build_constant, build_splat, function_of
 from isel.generic_ops import BuiltinCallProperties, CompareProperties
 from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.constants import (
@@ -95,7 +95,7 @@ def _splat(function: MIFunction, typ: VectorType, value: int) -> Value:
     value &= (1 << element.bits) - 1
     if value >= 1 << (element.bits - 1):
         value -= 1 << element.bits
-    return emit_splat(function, typ, value)
+    return build_splat(function, typ, value)
 
 
 def _call(
@@ -110,11 +110,11 @@ def _call(
     callee = declare_function(
         function_of(block), _intrinsic_name(stem, typ), function_type
     )
-    return emit(
+    return build(
         block,
         ops.I_BuiltinCall,
         typ,
-        (emit_constant(function_of(block), callee), *arguments),
+        (build_constant(function_of(block), callee), *arguments),
         function_type=function_type,
         num_arguments=len(arguments),
         argument_attributes=((),) * len(arguments),
@@ -280,7 +280,7 @@ def _narrow(operation: Operation, policy: VectorLegalizationPolicy) -> bool:
     else:
         limits = _splat(function_of(operation), wide, limit)
         clamped = _call(operation.block, "umin", wide, [y, limits])
-        bound = emit(operation.block, ops.I_Trunc, typ, (clamped,), flags=0)
+        bound = build(operation.block, ops.I_Trunc, typ, (clamped,), flags=0)
     for user in users:
         if lanes is not None:
             bound = _splat(function_of(user), typ, lanes)
@@ -332,16 +332,16 @@ def expand_saturating_arithmetic(
     a, b = (
         argument
         if g.matches(argument, ops.I_Constant)
-        else emit(block, ops.I_Freeze, typ, (argument,))
+        else build(block, ops.I_Freeze, typ, (argument,))
         for argument in g.call_arguments(operation)
     )
     if kind == "usub":
         if policy.native_minmax("umax", typ):
             maximum = _call(block, "umax", typ, [a, b])
-            return emit(block, ops.I_Sub, typ, (maximum, b))
-        difference = emit(block, ops.I_Sub, typ, (a, b))
-        borrow = emit(block, ops.I_ICmp, mask, (a, b), pred=Predicate.UGT)
-        return emit(
+            return build(block, ops.I_Sub, typ, (maximum, b))
+        difference = build(block, ops.I_Sub, typ, (a, b))
+        borrow = build(block, ops.I_ICmp, mask, (a, b), pred=Predicate.UGT)
+        return build(
             block,
             ops.I_Select,
             typ,
@@ -353,7 +353,7 @@ def expand_saturating_arithmetic(
             inverse = (
                 _splat(function, typ, ~constant)
                 if constant is not None
-                else emit(
+                else build(
                     block,
                     ops.I_Xor,
                     typ,
@@ -361,36 +361,36 @@ def expand_saturating_arithmetic(
                 )
             )
             minimum = _call(block, "umin", typ, [a, inverse])
-            return emit(block, ops.I_Add, typ, (minimum, b))
-        total = emit(block, ops.I_Add, typ, (a, b))
-        carry = emit(block, ops.I_ICmp, mask, (a, total), pred=Predicate.UGT)
-        return emit(
+            return build(block, ops.I_Add, typ, (minimum, b))
+        total = build(block, ops.I_Add, typ, (a, b))
+        carry = build(block, ops.I_ICmp, mask, (a, total), pred=Predicate.UGT)
+        return build(
             block,
             ops.I_Select,
             typ,
             (carry, _splat(function, typ, -1), total),
         )
     add = kind == "sadd"
-    result = emit(block, ops.I_Add if add else ops.I_Sub, typ, (a, b))
-    below = emit(block, ops.I_ICmp, mask, (result, a), pred=Predicate.SLT)
-    side = emit(
+    result = build(block, ops.I_Add if add else ops.I_Sub, typ, (a, b))
+    below = build(block, ops.I_ICmp, mask, (result, a), pred=Predicate.SLT)
+    side = build(
         block,
         ops.I_ICmp,
         mask,
         (b, _splat(function, typ, 0)),
         pred=Predicate.SLT if add else Predicate.SGT,
     )
-    overflow = emit(block, ops.I_Xor, mask, (below, side))
-    sign = emit(
+    overflow = build(block, ops.I_Xor, mask, (below, side))
+    sign = build(
         block,
         ops.I_AShr,
         typ,
         (result, _splat(function, typ, bits - 1)),
     )
-    bound = emit(
+    bound = build(
         block,
         ops.I_Xor,
         typ,
         (sign, _splat(function, typ, 1 << (bits - 1))),
     )
-    return emit(block, ops.I_Select, typ, (overflow, bound, result))
+    return build(block, ops.I_Select, typ, (overflow, bound, result))

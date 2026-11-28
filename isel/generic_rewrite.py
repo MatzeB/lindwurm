@@ -30,7 +30,7 @@ from ir.ir import (
     value_block,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
-from isel.generic_build import emit_constant, function_of
+from isel.generic_build import build_constant, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     BuiltinCallProperties,
@@ -78,7 +78,7 @@ from .generic_analysis.demanded_bits import (
 )
 from .generic_analysis.known_bits import known_bits
 from .generic_analysis.loop_values import is_tested_carried_add
-from .generic_build import emit, emit_iconst, emit_splat, emit_value
+from .generic_build import build, build_iconst, build_splat, build_value
 from .generic_ops import LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
 from .load_window import rewrite_load_window
@@ -200,11 +200,11 @@ def _rewrite_gep(ctx: GenericRewriteContext, operation: Operation) -> bool:
         if peeled:
             peeled_indices.append(original)
         if index.type.bits < bits and not peeled:
-            value = emit_value(block, ops.I_SExt, index_type, (value,))
+            value = build_value(block, ops.I_SExt, index_type, (value,))
         elif index.type.bits > bits:
-            value = emit_value(block, ops.I_Trunc, index_type, (value,))
+            value = build_value(block, ops.I_Trunc, index_type, (value,))
         if stride != 1:
-            constant = emit_iconst(function, plan.index_type, stride)
+            constant = build_iconst(function, plan.index_type, stride)
             # The flags describe the original index; without its constant,
             # the product may overflow where that one did not.
             flags = (
@@ -213,16 +213,16 @@ def _rewrite_gep(ctx: GenericRewriteContext, operation: Operation) -> bool:
                 else (FLAG_NSW if gep.inbounds or gep.nusw else 0)
                 | (FLAG_NUW if gep.nuw else 0)
             )
-            value = emit_value(
+            value = build_value(
                 block, ops.I_Mul, index_type, (value, constant), flags=flags
             )
-        base = emit_value(block, I_PtrAdd, gep.type, (base, value))
+        base = build_value(block, I_PtrAdd, gep.type, (base, value))
     total &= (1 << bits) - 1
     if total >= 1 << (bits - 1):
         total -= 1 << bits
     if total:
-        offset = emit_iconst(function, plan.index_type, total)
-        base = emit_value(block, I_PtrAdd, gep.type, (base, offset))
+        offset = build_iconst(function, plan.index_type, total)
+        base = build_value(block, I_PtrAdd, gep.type, (base, offset))
     replace_pure(operation, base)
     for value in peeled_indices:
         _remove_unread(value)
@@ -276,18 +276,18 @@ def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> boo
         _remove_unread(rest)
         return False
     if scaled is not index:
-        rest = emit_value(
+        rest = build_value(
             block,
             ops.I_Mul,
             typ,
-            (rest, emit_iconst(function, typ, scale)),
+            (rest, build_iconst(function, typ, scale)),
         )
-    result = emit_value(block, I_PtrAdd, pointer_type, (base, rest))
-    result = emit_value(
+    result = build_value(block, I_PtrAdd, pointer_type, (base, rest))
+    result = build_value(
         block,
         I_PtrAdd,
         pointer_type,
-        (result, emit_iconst(function, typ, displacement)),
+        (result, build_iconst(function, typ, displacement)),
     )
     replace_pure(operation, result)
     if scaled is not index and not index.uses:
@@ -319,21 +319,21 @@ def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> 
     base, offset = g.data_inputs(operation)
     index_type = IntegerType(bits)
     integer_type = IntegerType(pointer_bits)
-    address = emit_value(block, ops.I_PtrToInt, integer_type, (base,))
-    low = emit_value(block, ops.I_Trunc, index_type, (address,))
+    address = build_value(block, ops.I_PtrToInt, integer_type, (base,))
+    low = build_value(block, ops.I_Trunc, index_type, (address,))
     offset_type = g.value_type(offset)
     assert isinstance(offset_type, IntegerType)
     if offset_type.bits != bits:
         cast = ops.I_SExt if offset_type.bits < bits else ops.I_Trunc
-        offset = emit_value(block, cast, index_type, (offset,))
-    low = emit_value(block, ops.I_Add, index_type, (low, offset))
-    low = emit_value(block, ops.I_ZExt, integer_type, (low,))
-    mask = emit_iconst(function_of(operation), IntegerType(pointer_bits), -(1 << bits))
-    high = emit_value(block, ops.I_And, integer_type, (address, mask))
-    combined = emit_value(
+        offset = build_value(block, cast, index_type, (offset,))
+    low = build_value(block, ops.I_Add, index_type, (low, offset))
+    low = build_value(block, ops.I_ZExt, integer_type, (low,))
+    mask = build_iconst(function_of(operation), IntegerType(pointer_bits), -(1 << bits))
+    high = build_value(block, ops.I_And, integer_type, (address, mask))
+    combined = build_value(
         block, ops.I_Or, integer_type, (high, low), flags=FLAG_DISJOINT
     )
-    result = emit_value(block, ops.I_IntToPtr, pointer_type, (combined,))
+    result = build_value(block, ops.I_IntToPtr, pointer_type, (combined,))
     replace_pure(operation, result)
     return True
 
@@ -381,7 +381,7 @@ def _peel_constant(
     if g.matches(source, ops.I_Sub):
         constant = -constant
     if narrow:
-        lhs = emit_value(anchor.block, ops.I_SExt, IntegerType(bits), (lhs,))
+        lhs = build_value(anchor.block, ops.I_SExt, IntegerType(bits), (lhs,))
     return lhs, constant
 
 
@@ -409,17 +409,19 @@ def _rewrite_abs(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     ):
         return False
     input_value = arguments[0]
-    frozen = emit_value(block, ops.I_Freeze, typ, (input_value,))
-    zero = emit_iconst(function_of(operation), typ, 0)
-    negative = emit_value(block, ops.I_ICmp, typ_i1, (frozen, zero), pred=Predicate.SLT)
-    negated = emit_value(
+    frozen = build_value(block, ops.I_Freeze, typ, (input_value,))
+    zero = build_iconst(function_of(operation), typ, 0)
+    negative = build_value(
+        block, ops.I_ICmp, typ_i1, (frozen, zero), pred=Predicate.SLT
+    )
+    negated = build_value(
         block,
         ops.I_Sub,
         typ,
         (zero, frozen),
         flags=FLAG_NSW if poison else 0,
     )
-    result = emit_value(block, ops.I_Select, typ, (negative, negated, frozen))
+    result = build_value(block, ops.I_Select, typ, (negative, negated, frozen))
     if len(operation.results) > 1:
         assert isinstance(operation.results[-1].type, StateType)
         assert isinstance(operation.operands[-1].value.type, StateType)
@@ -488,12 +490,12 @@ def _parallel_bit_choice(_ctx: GenericRewriteContext, operation: Operation) -> b
             if not g.known_defined(mask):
                 # One observation shared by both arms, before selection splits
                 # undefined reads. An existing freeze stays at its definition.
-                mask = emit_value(block, ops.I_Freeze, typ, (mask,))
-            ones = emit_iconst(function_of(operation), typ, -1)
-            complement = emit_value(block, ops.I_Xor, typ, (mask, ones))
-            negative = emit_value(block, ops.I_And, typ, (complement, base))
-            positive = emit_value(block, ops.I_And, typ, (other, mask))
-            result = emit_value(block, ops.I_Or, typ, (positive, negative))
+                mask = build_value(block, ops.I_Freeze, typ, (mask,))
+            ones = build_iconst(function_of(operation), typ, -1)
+            complement = build_value(block, ops.I_Xor, typ, (mask, ones))
+            negative = build_value(block, ops.I_And, typ, (complement, base))
+            positive = build_value(block, ops.I_And, typ, (other, mask))
+            result = build_value(block, ops.I_Or, typ, (positive, negative))
             replace_pure(operation, result)
             return True
     return False
@@ -526,7 +528,7 @@ def _fold_constant_cast(_ctx: GenericRewriteContext, operation: Operation) -> bo
     value &= (1 << bits) - 1
     if bits > 1 and value >= 1 << (bits - 1):
         value -= 1 << bits
-    replace_pure(operation, emit_iconst(function_of(operation), result_type, value))
+    replace_pure(operation, build_iconst(function_of(operation), result_type, value))
     return True
 
 
@@ -602,18 +604,18 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
         keep = ((1 << field_type.bits) - 1) ^ ((1 << scale) - 1)
         if (known := known_bits(source)) is not None:
             keep &= known.maximum
-        value = emit_value(
+        value = build_value(
             operation.block,
             ops.I_And,
             field_type,
             (
                 source,
-                emit_iconst(function, field_type, _signed(keep, field_type.bits)),
+                build_iconst(function, field_type, _signed(keep, field_type.bits)),
             ),
         )
         if extension is not None:
             # The restored sign bit need not satisfy the old ZExt's nneg.
-            value = emit_value(operation.block, ops.I_ZExt, typ, (value,))
+            value = build_value(operation.block, ops.I_ZExt, typ, (value,))
         replace_pure(operation, value)
         if extension is not None:
             invalidate_operation(extension)
@@ -638,38 +640,38 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
         return False
     if shift <= scale:
         mask_value <<= shift
-        value = emit_value(
+        value = build_value(
             operation.block,
             ops.I_And,
             field_type,
             (
                 source,
-                emit_iconst(function, field_type, _signed(mask_value, field_bits)),
+                build_iconst(function, field_type, _signed(mask_value, field_bits)),
             ),
         )
         remaining = scale - shift
     elif _folds_shift_pair(ctx, operation, scale, width, shift, field_bits):
         assert width is not None
-        value = emit_value(
+        value = build_value(
             operation.block,
             ops.I_LShr,
             field_type,
-            (source, emit_iconst(function, field_type, shift - scale)),
+            (source, build_iconst(function, field_type, shift - scale)),
         )
-        value = emit_value(
+        value = build_value(
             operation.block,
             ops.I_And,
             field_type,
             (
                 value,
-                emit_iconst(function, field_type, ((1 << width) - 1) << scale),
+                build_iconst(function, field_type, ((1 << width) - 1) << scale),
             ),
         )
         remaining = 0
     else:
         return False
     if extension is not None:
-        value = emit_value(
+        value = build_value(
             operation.block,
             ops.I_ZExt,
             typ,
@@ -677,11 +679,11 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
             flags=extension.props(ops.CastProperties).flags,
         )
     if remaining:
-        value = emit_value(
+        value = build_value(
             operation.block,
             ops.I_Shl,
             typ,
-            (value, emit_iconst(function, typ, remaining)),
+            (value, build_iconst(function, typ, remaining)),
             flags=operation.props(ops.BinOpProperties).flags,
         )
     replace_pure(operation, value)
@@ -753,14 +755,14 @@ def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bo
     if shift is None or not 0 <= shift < narrow or shift + width != narrow:
         return False
     narrow_type = IntegerType(narrow)
-    low = emit_value(block, ops.I_Trunc, narrow_type, (source,))
-    value = emit_value(
+    low = build_value(block, ops.I_Trunc, narrow_type, (source,))
+    value = build_value(
         block,
         ops.I_LShr,
         narrow_type,
-        (low, emit_iconst(function_of(operation), narrow_type, shift)),
+        (low, build_iconst(function_of(operation), narrow_type, shift)),
     )
-    replace_pure(operation, emit_value(block, ops.I_ZExt, typ, (value,)))
+    replace_pure(operation, build_value(block, ops.I_ZExt, typ, (value,)))
     invalidate_operation(shift_operation)
     return True
 
@@ -775,7 +777,7 @@ def _free_width_value(operation: Operation, value: Value, typ: IntegerType) -> V
         source = g.data_inputs(g.operation(value))[0]
         if g.value_type(source) == typ:
             return source
-    return emit_value(operation.block, ops.I_Trunc, typ, (value,))
+    return build_value(operation.block, ops.I_Trunc, typ, (value,))
 
 
 def _narrow_bitwise(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -813,8 +815,8 @@ def _narrow_bitwise(ctx: GenericRewriteContext, operation: Operation) -> bool:
     elif operation.name is ops.I_And and g.int_constant(first) == (1 << bits) - 1:
         value = right
     else:
-        value = emit_value(operation.block, operation.name, narrow, (left, right))
-    replace_pure(operation, emit_value(operation.block, ops.I_ZExt, typ, (value,)))
+        value = build_value(operation.block, operation.name, narrow, (left, right))
+    replace_pure(operation, build_value(operation.block, ops.I_ZExt, typ, (value,)))
     # Cast wrappers left unread here must not give the new shifts apparent
     # extra users: the selector folds a one-use pair into a rotate/funnel.
     for operand in dict.fromkeys((first, second)):
@@ -852,25 +854,25 @@ def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     if split is None or g.int_constant(value) is not None:
         return False
     first, rest = split
-    product = emit_value(
+    product = build_value(
         block,
         ops.I_Mul,
         typ,
-        (value, emit_iconst(function, typ, first)),
+        (value, build_iconst(function, typ, first)),
     )
     if rest & (rest - 1) == 0:
-        result = emit_value(
+        result = build_value(
             block,
             ops.I_Shl,
             typ,
-            (product, emit_iconst(function, typ, rest.bit_length() - 1)),
+            (product, build_iconst(function, typ, rest.bit_length() - 1)),
         )
     else:
-        result = emit_value(
+        result = build_value(
             block,
             ops.I_Mul,
             typ,
-            (product, emit_iconst(function, typ, rest)),
+            (product, build_iconst(function, typ, rest)),
         )
     replace_pure(operation, result)
     return True
@@ -906,11 +908,11 @@ def _combine_constant_adds(_ctx: GenericRewriteContext, operation: Operation) ->
     result = (
         value
         if total == 0
-        else emit_value(
+        else build_value(
             operation.block,
             ops.I_Add,
             typ,
-            (value, emit_splat(function_of(operation), typ, total)),
+            (value, build_splat(function_of(operation), typ, total)),
         )
     )
     inner_add = g.operation(outer[0])
@@ -984,32 +986,32 @@ def _combine_repeated_adds(_ctx: GenericRewriteContext, operation: Operation) ->
                 if total == 1:
                     scaled = base
                 elif total & (total - 1) == 0:
-                    scaled = emit_value(
+                    scaled = build_value(
                         block,
                         ops.I_Shl,
                         typ,
                         (
                             base,
-                            emit_iconst(
+                            build_iconst(
                                 function_of(block), typ, total.bit_length() - 1
                             ),
                         ),
                     )
                 else:
-                    scaled = emit_value(
+                    scaled = build_value(
                         block,
                         ops.I_Mul,
                         typ,
                         (
                             base,
-                            emit_iconst(
+                            build_iconst(
                                 function_of(block),
                                 typ,
                                 signed_low_bits(total, typ.bits),
                             ),
                         ),
                     )
-                result = emit_value(block, name, typ, (rest, scaled))
+                result = build_value(block, name, typ, (rest, scaled))
             replace_pure(operation, result)
             invalidate_operation(inner)
             for unread in (step, term):
@@ -1086,20 +1088,22 @@ def _distribute_multiply(_ctx: GenericRewriteContext, operation: Operation) -> b
     product = signed_low_bits(constant * factor, lane.bits)
     if not -(1 << 31) <= product < 1 << 31:
         return False
-    scaled = emit_value(
+    scaled = build_value(
         operation.block,
         ops.I_Mul,
         typ,
         (
             value,
-            emit_splat(function_of(operation), typ, signed_low_bits(factor, lane.bits)),
+            build_splat(
+                function_of(operation), typ, signed_low_bits(factor, lane.bits)
+            ),
         ),
     )
-    result = emit_value(
+    result = build_value(
         operation.block,
         ops.I_Add,
         typ,
-        (scaled, emit_splat(function_of(operation), typ, product)),
+        (scaled, build_splat(function_of(operation), typ, product)),
     )
     replace_pure(operation, result)
     invalidate_operation(add)
@@ -1226,8 +1230,8 @@ def _merge_comparisons(ctx: GenericRewriteContext, operation: Operation) -> bool
         if predicate not in (Predicate.EQ, Predicate.NE):
             return False
         typ = IntegerType(ctx.layout.pointer_size_bits(typ.address_space_id))
-        x = emit_value(block, ops.I_PtrToInt, typ, (x,))
-        y = emit_value(block, ops.I_PtrToInt, typ, (y,))
+        x = build_value(block, ops.I_PtrToInt, typ, (x,))
+        y = build_value(block, ops.I_PtrToInt, typ, (y,))
     elif not isinstance(typ, IntegerType) or typ.bits > 64:
         return False
     masked = _common_mask(x, y)
@@ -1238,15 +1242,15 @@ def _merge_comparisons(ctx: GenericRewriteContext, operation: Operation) -> bool
         # The select kept a poison `y` from mattering when the first
         # comparison decided; the join reads it always (doc/isel.md, "Poison
         # in generic MIR").
-        y = emit_value(block, ops.I_Freeze, typ, (y,))
-    joined = emit_value(block, join, typ, (x, y))
+        y = build_value(block, ops.I_Freeze, typ, (y,))
+    joined = build_value(block, join, typ, (x, y))
     if masked is not None:
-        joined = emit_value(block, ops.I_And, typ, (joined, masked[2]))
-    compared = emit_value(
+        joined = build_value(block, ops.I_And, typ, (joined, masked[2]))
+    compared = build_value(
         block,
         ops.I_ICmp,
         typ_i1,
-        (joined, emit_iconst(function_of(operation), typ, constant)),
+        (joined, build_iconst(function_of(operation), typ, constant)),
         pred=predicate,
     )
     replace_pure(operation, compared)
@@ -1337,24 +1341,24 @@ def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> b
                 or ctx.layout.pointer_size_bits(space) != typ.bits
             ):
                 continue
-            a = emit_value(block, ops.I_PtrToInt, typ, (a,))
-            b = emit_value(block, ops.I_PtrToInt, typ, (b,))
+            a = build_value(block, ops.I_PtrToInt, typ, (a,))
+            b = build_value(block, ops.I_PtrToInt, typ, (b,))
         elif compared_type != typ:
             continue
-        difference = emit_value(block, ops.I_Xor, typ, (a, b))
+        difference = build_value(block, ops.I_Xor, typ, (a, b))
         if operation.name is ops.I_Select:
             # The second comparison is ignored when the first is false.
             # Freeze only that term before making its evaluation unconditional.
             if equality is second:
-                difference = emit_value(block, ops.I_Freeze, typ, (difference,))
+                difference = build_value(block, ops.I_Freeze, typ, (difference,))
             else:
-                tested = emit_value(block, ops.I_Freeze, typ, (tested,))
-        combined = emit_value(block, ops.I_Or, typ, (difference, tested))
-        result = emit_value(
+                tested = build_value(block, ops.I_Freeze, typ, (tested,))
+        combined = build_value(block, ops.I_Or, typ, (difference, tested))
+        result = build_value(
             block,
             ops.I_ICmp,
             typ_i1,
-            (combined, emit_iconst(function_of(operation), typ, 0)),
+            (combined, build_iconst(function_of(operation), typ, 0)),
             pred=Predicate.EQ,
         )
         replace_pure(operation, result)
@@ -1413,13 +1417,13 @@ def _narrow_demanded_multiply(
     if narrow == 1:
         product = value
     elif narrow == 0:
-        product = emit_iconst(function_of(operation), typ, 0)
+        product = build_iconst(function_of(operation), typ, 0)
     else:
-        product = emit_value(
+        product = build_value(
             operation.block,
             ops.I_Mul,
             typ,
-            (value, emit_iconst(function_of(operation), typ, narrow)),
+            (value, build_iconst(function_of(operation), typ, narrow)),
         )
     replace_pure(operation, product)
     return True
@@ -1524,12 +1528,12 @@ def _narrow_demanded_remainder(
                 and use.owner.block is operation.block
             ),
             None,
-        ) or emit_value(operation.block, ops.I_Freeze, typ, (value,))
+        ) or build_value(operation.block, ops.I_Freeze, typ, (value,))
     if quotient is None:
-        quotient = emit_value(operation.block, division, typ, (value, amount, *states))
-    product = emit_value(operation.block, ops.I_Mul, typ, (quotient, amount))
+        quotient = build_value(operation.block, division, typ, (value, amount, *states))
+    product = build_value(operation.block, ops.I_Mul, typ, (quotient, amount))
     replace_pure(
-        operation, emit_value(operation.block, ops.I_Sub, typ, (value, product))
+        operation, build_value(operation.block, ops.I_Sub, typ, (value, product))
     )
     return True
 
@@ -1568,12 +1572,12 @@ def _fold_negation(_ctx: GenericRewriteContext, operation: Operation) -> bool:
         if magnitude <= 0 or magnitude & (magnitude - 1):
             return False
         if magnitude > 1:
-            amount = emit_iconst(
+            amount = build_iconst(
                 function_of(operation), typ, magnitude.bit_length() - 1
             )
-            lhs = emit_value(operation.block, ops.I_Shl, typ, (lhs, amount))
-        zero = emit_iconst(function_of(operation), typ, 0)
-        negation = emit_value(operation.block, ops.I_Sub, typ, (zero, lhs))
+            lhs = build_value(operation.block, ops.I_Shl, typ, (lhs, amount))
+        zero = build_iconst(function_of(operation), typ, 0)
+        negation = build_value(operation.block, ops.I_Sub, typ, (zero, lhs))
         replace_pure(operation, negation)
         return True
     if operation.name is ops.I_Add and _negation_operand(rhs) is None:
@@ -1582,7 +1586,7 @@ def _fold_negation(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     if negated is None:
         return False
     name = ops.I_Add if operation.name is ops.I_Sub else ops.I_Sub
-    replace_pure(operation, emit_value(operation.block, name, typ, (lhs, negated)))
+    replace_pure(operation, build_value(operation.block, name, typ, (lhs, negated)))
     if not rhs.uses:
         invalidate_operation(g.operation(rhs))
     return True
@@ -1611,7 +1615,7 @@ def _complement_subtraction(_ctx: GenericRewriteContext, operation: Operation) -
     constant = constant_value(ones)
     if constant is None or not is_all_ones(constant):
         return False
-    replace_pure(operation, emit_value(operation.block, ops.I_Xor, typ, (value, ones)))
+    replace_pure(operation, build_value(operation.block, ops.I_Xor, typ, (value, ones)))
     return True
 
 
@@ -1694,7 +1698,7 @@ def _extend_load_for_its_users(
         return True
     # Built as it is: the truncation of the extension simplifies back to the
     # load, which is what this rewrite undoes for selection.
-    truncated = emit(
+    truncated = build(
         operation.block, ops.I_Trunc, narrow, (operation.results[0],)
     ).results[0]
     for use in users:
@@ -1739,8 +1743,8 @@ def _sign_extend_in_register(_ctx: GenericRewriteContext, operation: Operation) 
     bits = typ.bits - count
     if g.int_constant(inner_amount) != count or bits not in (8, 16, 32):
         return False
-    narrow = emit_value(operation.block, ops.I_Trunc, IntegerType(bits), (source,))
-    replace_pure(operation, emit_value(operation.block, ops.I_SExt, typ, (narrow,)))
+    narrow = build_value(operation.block, ops.I_Trunc, IntegerType(bits), (source,))
+    replace_pure(operation, build_value(operation.block, ops.I_SExt, typ, (narrow,)))
     if not shifted.uses:
         invalidate_operation(shift)
     return True
@@ -1793,7 +1797,7 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
         narrow.add_operand(operand.value)
     value = narrow.add_result(LLVMValueType(IntegerType(bits)))
     append_operation(block, narrow)
-    extended = emit_value(block, ops.I_ZExt, typ, (value,))
+    extended = build_value(block, ops.I_ZExt, typ, (value,))
     for result in operation.results:
         replacement = (
             narrow.add_result(result.type)
@@ -1847,8 +1851,8 @@ def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bo
     pointer = g.value_type(address)
     assert isinstance(pointer, PointerType)
     index = IntegerType(ctx.layout.index_size_bits(pointer.address_space_id))
-    offset = emit_iconst(function_of(load), index, count // 8)
-    moved = emit_value(load.block, I_PtrAdd, pointer, (address, offset))
+    offset = build_iconst(function_of(load), index, count // 8)
+    moved = build_value(load.block, I_PtrAdd, pointer, (address, offset))
     align = load.props(MemoryAccessProperties).align or 1
     narrow = Operation(
         ops.I_Load,
@@ -1863,7 +1867,7 @@ def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bo
     for result in load.results:
         if isinstance(result.type, StateType):
             replace_uses_with(result, narrow.add_result(result.type))
-    replace_pure(operation, emit_value(operation.block, ops.I_ZExt, typ, (value,)))
+    replace_pure(operation, build_value(operation.block, ops.I_ZExt, typ, (value,)))
     invalidate_operation(load)
     return True
 
@@ -1927,7 +1931,7 @@ def _narrow_extended_comparison(
         Predicate.SGT: Predicate.UGT,
         Predicate.SGE: Predicate.UGE,
     }.get(predicate, predicate)
-    small_constant = emit_iconst(
+    small_constant = build_iconst(
         function_of(operation), narrow, signed_low_bits(number, narrow.bits)
     )
     operands = (
@@ -1935,7 +1939,7 @@ def _narrow_extended_comparison(
     )
     replace_pure(
         operation,
-        emit_value(operation.block, ops.I_ICmp, typ_i1, operands, pred=predicate),
+        build_value(operation.block, ops.I_ICmp, typ_i1, operands, pred=predicate),
     )
     if not extension.uses:
         invalidate_operation(g.operation(extension))
@@ -1975,17 +1979,17 @@ def _fold_extension_chain(_ctx: GenericRewriteContext, operation: Operation) -> 
         if result_type.bits == source_type.bits:
             replacement = source
         elif result_type.bits > source_type.bits:
-            replacement = emit_value(
+            replacement = build_value(
                 block, inner_operation.name, result_type, (source,)
             )
         else:
-            replacement = emit_value(block, ops.I_Trunc, result_type, (source,))
+            replacement = build_value(block, ops.I_Trunc, result_type, (source,))
     else:
         name = ops.I_ZExt if inner_operation.name is ops.I_ZExt else operation.name
         if operation.name is ops.I_ZExt and inner_operation.name is ops.I_SExt:
             # zext(sext x) keeps the sign bits only up to the inner width.
             return False
-        replacement = emit_value(block, name, result_type, (source,))
+        replacement = build_value(block, name, result_type, (source,))
     replace_pure(operation, replacement)
     if not inner.uses:
         invalidate_operation(inner_operation)
@@ -2054,10 +2058,12 @@ def _extend_through_add(ctx: GenericRewriteContext, operation: Operation) -> boo
             return False
         operands = (
             extended,
-            emit_iconst(function_of(add), wide, signed_low_bits(constant, narrow.bits)),
+            build_iconst(
+                function_of(add), wide, signed_low_bits(constant, narrow.bits)
+            ),
         )
-    value = emit_value(add.block, ops.I_Add, wide, operands, flags=FLAG_NSW)
-    truncated = emit_value(add.block, ops.I_Trunc, narrow, (value,))
+    value = build_value(add.block, ops.I_Add, wide, operands, flags=FLAG_NSW)
+    truncated = build_value(add.block, ops.I_Trunc, narrow, (value,))
     replace_uses_with(operation.results[0], value)
     invalidate_operation(operation)
     replace_pure(add, truncated)
@@ -2108,7 +2114,7 @@ def _extend_at_definition(value: Value, wide: IntegerType) -> Value:
     extended = _sign_extended(value, wide)
     if extended is not None:
         return extended
-    return emit_value(value_block(value), ops.I_SExt, wide, (value,))
+    return build_value(value_block(value), ops.I_SExt, wide, (value,))
 
 
 def _only_indexes(value: Value) -> bool:
@@ -2176,8 +2182,10 @@ def _mask_odd_truncation(_ctx: GenericRewriteContext, operation: Operation) -> b
         or typ.bits > 64
     ):
         return False
-    mask = emit_iconst(function_of(operation), typ, (1 << narrow.bits) - 1)
-    replace_pure(operation, emit_value(operation.block, ops.I_And, typ, (source, mask)))
+    mask = build_iconst(function_of(operation), typ, (1 << narrow.bits) - 1)
+    replace_pure(
+        operation, build_value(operation.block, ops.I_And, typ, (source, mask))
+    )
     if not truncated.uses:
         invalidate_operation(g.operation(truncated))
     return True
@@ -2325,18 +2333,18 @@ def _rewrite_widen_signed_byte_compose(
         # load, not bunched up at the outer extend far away: x86 selection
         # only folds a load into a sign/zero-extending move when nothing
         # stateful comes between them.
-        wide = emit_value(
+        wide = build_value(
             term.anchor.block,
             ops.I_SExt if term.signed else ops.I_ZExt,
             bits64,
             (term.byte,),
         )
         if term.shift:
-            shifted = emit_value(
+            shifted = build_value(
                 operation.block,
                 ops.I_Shl,
                 bits64,
-                (wide, emit_iconst(function_of(operation), bits64, term.shift)),
+                (wide, build_iconst(function_of(operation), bits64, term.shift)),
                 flags=FLAG_NSW if term.signed else FLAG_NUW | FLAG_NSW,
             )
         else:
@@ -2344,7 +2352,7 @@ def _rewrite_widen_signed_byte_compose(
         built = (
             shifted
             if built is None
-            else emit_value(operation.block, ops.I_Or, bits64, (built, shifted))
+            else build_value(operation.block, ops.I_Or, bits64, (built, shifted))
         )
     assert built is not None
     replace_pure(operation, built)
@@ -2574,7 +2582,7 @@ def _rewrite_double_fmul(_ctx: GenericRewriteContext, operation: Operation) -> b
         left, right = right, left
     if not is_fp_two(right):
         return False
-    result = emit_value(
+    result = build_value(
         operation.block,
         ops.I_FAdd,
         g.value_type(operation.results[0]),
@@ -2670,7 +2678,7 @@ def _vector_constant(anchor: Operation, typ: VectorType, lanes: list[int]) -> Va
         typ,
         [ConstantInt(type=lane, value=signed_low_bits(v, lane.bits)) for v in lanes],
     )
-    return emit_constant(function_of(anchor), constant)
+    return build_constant(function_of(anchor), constant)
 
 
 def _vector_recurrence(argument: Value) -> list[tuple[list[int] | None, Value]] | None:
@@ -2750,7 +2758,7 @@ def _scale_vector_inductions(ctx: GenericRewriteContext) -> bool:
                         step_lanes = _constant_lanes(step)
                         assert step_lanes is not None
                         anchor = step_add
-                        next_value = emit_value(
+                        next_value = build_value(
                             anchor.block,
                             ops.I_Add,
                             typ,
@@ -2801,11 +2809,11 @@ def _merge_offset_arguments(ctx: GenericRewriteContext) -> bool:
                 if offset is None:
                     continue
                 anchor = block.operations[0]
-                total = emit_value(
+                total = build_value(
                     anchor.block,
                     ops.I_Add,
                     typ.llvm_type,
-                    (first, emit_iconst(function_of(anchor), typ.llvm_type, offset)),
+                    (first, build_iconst(function_of(anchor), typ.llvm_type, offset)),
                 )
                 updates = [edge.operands[argument.number].value for edge in block.ins]
                 replace_uses_with(argument, total)

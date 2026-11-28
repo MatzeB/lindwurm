@@ -10,7 +10,7 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
-from isel.generic_build import emit
+from isel.generic_build import build
 from isel.generic_ops import BinOpProperties, CompareProperties, LLVMValueType
 from isel.generic_print import implied_operation_bits
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
@@ -105,12 +105,12 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     anchor.add_operand(rhs)
     anchor.add_result(LLVMValueType(IntegerType(1)))
     block.operations.append(anchor)
-    same = emit(block, ops.I_ICmp, IntegerType(1), (lhs, rhs), source=anchor)
+    same = build(block, ops.I_ICmp, IntegerType(1), (lhs, rhs), source=anchor)
     assert (
         same.props(CompareProperties) == properties
         and same.properties is not properties
     )
-    changed = emit(
+    changed = build(
         block,
         ops.I_ICmp,
         IntegerType(1),
@@ -122,8 +122,8 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     assert changed.props(CompareProperties).flags == FLAG_SAMESIGN
     # Without a source a comparison states its own predicate and flags.
     with pytest.raises(TypeError, match="pred"):
-        emit(anchor.block, ops.I_ICmp, IntegerType(1), (lhs, rhs))
-    stated = emit(
+        build(anchor.block, ops.I_ICmp, IntegerType(1), (lhs, rhs))
+    stated = build(
         anchor.block, ops.I_ICmp, IntegerType(1), (lhs, rhs), pred=Predicate.EQ
     )
     assert stated.props(CompareProperties) == CompareProperties(Predicate.EQ)
@@ -132,9 +132,9 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
         ops.generic_properties(ops.I_FCmp, {}, anchor)
     other = ops.generic_properties(ops.I_FCmp, {"pred": Predicate.OEQ}, anchor)
     assert other == CompareProperties(Predicate.OEQ)
-    binary = emit(anchor.block, ops.I_Add, IntegerType(32), (lhs, rhs))
+    binary = build(anchor.block, ops.I_Add, IntegerType(32), (lhs, rhs))
     assert binary.props(BinOpProperties) == BinOpProperties()
-    freeze = emit(anchor.block, ops.I_Freeze, IntegerType(32), (lhs,))
+    freeze = build(anchor.block, ops.I_Freeze, IntegerType(32), (lhs,))
     assert not hasattr(freeze.properties, "pred")
     assert not hasattr(freeze.properties, "flags")
 

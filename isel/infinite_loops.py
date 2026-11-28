@@ -32,7 +32,7 @@ from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType, type_state
 
 from . import generic_ops as ops
-from .generic_build import emit
+from .generic_build import build
 
 
 def end_infinite_loops(function: MIFunction) -> None:
@@ -56,7 +56,7 @@ def end_infinite_loops(function: MIFunction) -> None:
                 edge for source in loop for edge in source.outs if edge.dest in loop
             )
             block = split_edge(function, edge)
-            emit(block, ops.I_Br, typ_void, ())
+            build(block, ops.I_Br, typ_void, ())
         _never_taken_exit(function, block)
 
 
@@ -122,7 +122,7 @@ def _never_taken_exit(function: MIFunction, block: Block) -> None:
     function.blocks.insert(-1, never)
     never_state = never.add_argument(type_state)
     block.add_successor(never).add_operand(state)
-    emit(never, ops.I_Unreachable, typ_void, (never_state,))
+    build(never, ops.I_Unreachable, typ_void, (never_state,))
     set_successor_probabilities(
         block, ((1 << 31) - NEVER_PROBABILITY, NEVER_PROBABILITY)
     )

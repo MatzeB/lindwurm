@@ -13,7 +13,7 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit, emit_constant, function_of
+from isel.generic_build import build, build_constant, function_of
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
@@ -220,11 +220,11 @@ def _combine_word_product(
         "llvm.x86.sse2.pmadd.wd" if typ.num_elements == 4 else "llvm.x86.avx2.pmadd.wd"
     )
     target = declare_function(function_of(operation), name, function_type)
-    replacement = emit(
+    replacement = build(
         operation.block,
         ops.I_Call,
         typ,
-        (emit_constant(function_of(operation), target), a[0], a[1]),
+        (build_constant(function_of(operation), target), a[0], a[1]),
         function_type=function_type,
         num_arguments=2,
         argument_attributes=(),
@@ -298,11 +298,11 @@ def _combine_word_high_product(
         PMULH_INTRINSICS[signed, typ.num_elements],
         function_type,
     )
-    replacement = emit(
+    replacement = build(
         operation.block,
         ops.I_Call,
         typ,
-        (emit_constant(function_of(operation), target), a, b),
+        (build_constant(function_of(operation), target), a, b),
         function_type=function_type,
         num_arguments=2,
         argument_attributes=(),
@@ -320,7 +320,7 @@ def _narrow_low_halves(product: Value, a: Value, b: Value, typ: VectorType) -> N
             continue
         user = use.owner
         if user.name is ops.I_Trunc and g.value_type(user.results[0]) == typ:
-            replace_pure(user, emit(user.block, ops.I_Mul, typ, (a, b)))
+            replace_pure(user, build(user.block, ops.I_Mul, typ, (a, b)))
 
 
 def word_product_rule(features: X86Feature) -> RewriteRule[RewriteContext]:

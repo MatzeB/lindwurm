@@ -19,7 +19,7 @@ from math import gcd
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit, emit_iconst, emit_value, function_of
+from isel.generic_build import build, build_iconst, build_value, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from isel.memory_disambiguate import (
@@ -246,15 +246,15 @@ def _combine(
         pointer_type = g.value_type(pointer)
         assert isinstance(pointer_type, PointerType)
         bits = layout.index_size_bits(pointer_type.address_space_id)
-        pointer = emit_value(
+        pointer = build_value(
             block,
             I_PtrAdd,
             pointer_type,
-            (pointer, emit_iconst(function_of(operation), IntegerType(bits), offset)),
+            (pointer, build_iconst(function_of(operation), IntegerType(bits), offset)),
         )
     original = state_result(last)
     users = tuple(original.uses)
-    replacement = emit(
+    replacement = build(
         block,
         ops.I_Load,
         typ,

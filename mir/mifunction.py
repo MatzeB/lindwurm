@@ -315,7 +315,7 @@ class MIFunction(Region):
     # end of the function when no branch can land there any more.
     block_addresses: tuple[str, ...] = field(init=False, default=(), repr=False)
     # What the builders of generic MIR ask before they build an operation
-    # (isel/generic_build.py, emit_value()); isel/generic_simplify.py makes
+    # (isel/generic_build.py, build_value()); isel/generic_simplify.py makes
     # it on first use, from the function's layout and attributes.
     simplification: object = field(init=False, default=None, repr=False)
     # The function's DISubprogram and the variables its debug records name,

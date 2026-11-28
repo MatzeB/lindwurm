@@ -24,7 +24,7 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import emit, emit_value
+from isel.generic_build import build, build_value
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.rewrite_utils import replace_pure
 from isel.store_merging import base_offset
@@ -54,7 +54,7 @@ def rewrite_bswap(call: Operation) -> bool:
         or g.call_properties(call).bundles
     ):
         raise ValueError(f"Invalid byte-swap intrinsic {target_name}")
-    replace_pure(call, emit(call.block, ops.I_BSwap, typ, arguments))
+    replace_pure(call, build(call.block, ops.I_BSwap, typ, arguments))
     return True
 
 
@@ -221,7 +221,7 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
         return False
     typ = IntegerType(8 * count)
     # The combined load owns its access attributes, without an origin chain.
-    load = emit(
+    load = build(
         block,
         ops.I_Load,
         typ,
@@ -234,10 +234,10 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
     output = load.add_result(type_state)
     value = load.results[0]
     if swapped:
-        value = emit_value(block, ops.I_BSwap, typ, (value,))
+        value = build_value(block, ops.I_BSwap, typ, (value,))
     result_type = g.value_type(root.results[0])
     if result_type != typ:
-        value = emit_value(block, ops.I_ZExt, result_type, (value,))
+        value = build_value(block, ops.I_ZExt, result_type, (value,))
     replace_uses_with(root.results[0], value)
     for node in nodes:
         invalidate_operation(node)
@@ -323,7 +323,7 @@ def rewrite_integer_slices(operation: Operation, layout: DataLayout) -> bool:
     replacement = (
         source
         if g.value_type(source) == typ
-        else emit_value(operation.block, ops.I_BitCast, typ, (source,))
+        else build_value(operation.block, ops.I_BitCast, typ, (source,))
     )
     replace_pure(operation, replacement)
     return True
@@ -360,10 +360,10 @@ def _merge_stores(stores: list[Operation], layout: DataLayout) -> bool:
     anchor = stores[0]
     typ = IntegerType(8 * count)
     if g.value_type(source) != typ:
-        source = emit_value(anchor.block, ops.I_Trunc, typ, (source,))
+        source = build_value(anchor.block, ops.I_Trunc, typ, (source,))
     if swapped:
-        source = emit_value(anchor.block, ops.I_BSwap, typ, (source,))
-    merged = emit(
+        source = build_value(anchor.block, ops.I_BSwap, typ, (source,))
+    merged = build(
         anchor.block,
         ops.I_Store,
         typ_void,

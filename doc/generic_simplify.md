@@ -557,7 +557,7 @@ inputs with the transfer need, and as `simplify_test.py` needs to test
 the rules themselves.
 
 The builders of `isel/generic_build.py` ask before they build:
-`emit_value()` hands the operation it is about to build, without operands
+`build_value()` hands the operation it is about to build, without operands
 in its block yet, to the function's `ConstructionSimplifier`, made on first
 use from the function's layout and attributes and kept in
 `MIFunction.simplification`, and returns what that finds instead of
@@ -566,14 +566,14 @@ after they are built) and operations without a result are built as asked.
 The simplifier's context has no function: dominance, assumptions and
 argument attributes need a CFG that the building passes change, and are the
 late pass's. It answers with existing values and with integer constants,
-which it defines as `emit_iconst()` does in the form every phase shares;
+which it defines as `build_iconst()` does in the form every phase shares;
 other constants (floating point, undef, vectors, pointers) take forms that
 depend on how far legalization got and are left to the late pass. Being
 derived from the function, the simplifier is the same whether the MIR came
-from the transfer or was read back from text mid-pipeline. `emit()`, which
+from the transfer or was read back from text mid-pipeline. `build()`, which
 returns the operation, does not ask: callers that use only its result call
-`emit_value()` (vector legalization's `_emit_value()`), and a rule that
-builds a form on purpose that simplification would undo uses `emit()`, as
+`build_value()` (vector legalization's `_build_value()`), and a rule that
+builds a form on purpose that simplification would undo uses `build()`, as
 `_extend_load_for_its_users()` does for the truncation of its extended load.
 
 `simplify_legalized_mir()` is the late pass. It runs on
@@ -605,10 +605,10 @@ guarded-load sinking, and then removes what became dead
 
 - The folds the combinespec examples mark `instsimplify-missing`, which
   LLVM does not make either.
-- The `emit()` calls whose callers use only the result, beyond vector
+- The `build()` calls whose callers use only the result, beyond vector
   legalization's: expansions (`isel/expand.py`), lowering
   (`x86/isel/lower_generic.py`) and the vector intrinsics build through
-  `emit()` and keep the operation, so what they build only meets the late
+  `build()` and keep the operation, so what they build only meets the late
   pass.
 - An `llvm.assume` in the block of the operation applies only where it
   comes first in the operation list, which before scheduling has no

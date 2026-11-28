@@ -53,7 +53,7 @@ from ir.ssa_construction import (
 )
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_build import emit_iconst, emit_value, function_of
+from isel.generic_build import build_iconst, build_value, function_of
 from isel.generic_ops import AllocaProperties, BuiltinCallProperties
 from isel.isel import Forward, isel_map_value, isel_parent
 from isel.rewrite_utils import set_operand
@@ -140,40 +140,40 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
             total = (total + STACK_ALIGNMENT - 1) & -STACK_ALIGNMENT
             if total >= 1 << 31:
                 raise ValueError("Alloca size exceeds a signed 32-bit immediate")
-            size = emit_iconst(function_of(alloca), _I64, total)
+            size = build_iconst(function_of(alloca), _I64, total)
         else:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             if count_type.bits < 64:
-                count = emit_value(alloca.block, generic_ops.I_ZExt, _I64, (count,))
+                count = build_value(alloca.block, generic_ops.I_ZExt, _I64, (count,))
             elif count_type.bits > 64:
-                count = emit_value(alloca.block, generic_ops.I_Trunc, _I64, (count,))
+                count = build_value(alloca.block, generic_ops.I_Trunc, _I64, (count,))
             if element_size != 1:
-                count = emit_value(
+                count = build_value(
                     alloca.block,
                     generic_ops.I_Mul,
                     _I64,
                     (
                         count,
-                        emit_iconst(function_of(alloca), _I64, element_size),
+                        build_iconst(function_of(alloca), _I64, element_size),
                     ),
                 )
-            rounded = emit_value(
+            rounded = build_value(
                 alloca.block,
                 generic_ops.I_Add,
                 _I64,
                 (
                     count,
-                    emit_iconst(function_of(alloca), _I64, STACK_ALIGNMENT - 1),
+                    build_iconst(function_of(alloca), _I64, STACK_ALIGNMENT - 1),
                 ),
             )
-            size = emit_value(
+            size = build_value(
                 alloca.block,
                 generic_ops.I_And,
                 _I64,
                 (
                     rounded,
-                    emit_iconst(function_of(alloca), _I64, -STACK_ALIGNMENT),
+                    build_iconst(function_of(alloca), _I64, -STACK_ALIGNMENT),
                 ),
             )
         set_operand(alloca, 0, size)

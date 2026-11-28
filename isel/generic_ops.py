@@ -426,8 +426,8 @@ I_Xor = _binop("xor", llvm_instructions.Xor)
 
 
 # The native forms of constants, from LLVM-to-MIR transfer on. Make them
-# with the builders of isel/generic_build.py (emit_iconst(), emit_fconst(),
-# emit_constant(), ...), which put them into the entry block, or through
+# with the builders of isel/generic_build.py (build_iconst(), build_fconst(),
+# build_constant(), ...), which put them into the entry block, or through
 # constant_operation_name()/constant_properties() below; read them with
 # int_constant()/float_constant_bits() of isel/matchers.py. The parser and
 # the verifier reject a scalar payload in I_Constant.

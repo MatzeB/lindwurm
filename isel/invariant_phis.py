@@ -45,7 +45,7 @@ import operator
 
 from graph.loops import Loop, LoopInfo
 from ir.ir import Block, Operation, OpOperand, Value, value_block
-from isel.generic_build import emit_constant, function_of
+from isel.generic_build import build_constant, function_of
 from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType
 
@@ -181,7 +181,7 @@ def duplicate_over_invariant_phi(
         constant = _folded(operation, operands)
         if constant is not None:
             edge.operands[argument.number].set(
-                emit_constant(function_of(source), constant)
+                build_constant(function_of(source), constant)
             )
             continue
         copy = Operation(

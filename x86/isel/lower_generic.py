@@ -40,13 +40,13 @@ from isel.expand import (
     expand_three_way_compare,
 )
 from isel.generic_build import (
-    emit,
-    emit_constant,
-    emit_fconst,
-    emit_iconst,
-    emit_poison,
-    emit_undef,
-    emit_value,
+    build,
+    build_constant,
+    build_fconst,
+    build_iconst,
+    build_poison,
+    build_undef,
+    build_value,
     function_of,
 )
 from isel.generic_ext_ops import I_PtrAdd
@@ -147,18 +147,18 @@ _LIBM = frozenset(
 )
 
 
-def _emit_runtime_call(
+def _build_runtime_call(
     block: Block, name: str, typ: Type, arguments: tuple[Value | Operation, ...]
 ) -> Operation:
     function_type = FunctionType(
         typ, tuple(g.value_type(g.result_value(v)) for v in arguments), False
     )
     target = declare_function(function_of(block), name, function_type)
-    return emit(
+    return build(
         block,
         ops.I_Call,
         typ,
-        (emit_constant(function_of(block), target), *arguments),
+        (build_constant(function_of(block), target), *arguments),
         function_type=function_type,
         num_arguments=len(arguments),
         tail_kind=TailCallKind.NONE,
@@ -224,7 +224,7 @@ def _lower_libm_call(
         or any(g.value_type(arg) is not typ for arg in arguments)
     ):
         raise ValueError(f"Invalid floating-point intrinsic {name}")
-    call = _emit_runtime_call(
+    call = _build_runtime_call(
         operation.block,
         parts[1] + ("f" if typ is typ_float else "l" if typ is typ_x86_fp80 else ""),
         typ,
@@ -387,16 +387,16 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
     ):
         # The lanes of a GEP of a vector of indices, or of a vector base, are
         # the GEPs of each lane's operands: scalar constants like any other.
-        result: Value | Operation = emit_undef(function, typ)
+        result: Value | Operation = build_undef(function, typ)
         for index in range(typ.num_elements):
-            result = emit(
+            result = build(
                 operation.block,
                 ops.I_InsertElement,
                 typ,
                 (
                     result,
-                    emit_constant(function, constant_lane(constant, index)),
-                    emit_iconst(function, IntegerType(32), index),
+                    build_constant(function, constant_lane(constant, index)),
+                    build_iconst(function, IntegerType(32), index),
                 ),
             )
         replace_pure(operation, result)
@@ -405,12 +405,12 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
         if isinstance(constant, GetElementPtrConstantExpr):
             plan = decompose_gep(constant, layout)
             if plan.terms:
-                replacement = emit(
+                replacement = build(
                     operation.block,
                     ops.I_GetElementPtr,
                     typ,
                     tuple(
-                        emit_constant(function, _constant_operand(v))
+                        build_constant(function, _constant_operand(v))
                         for v in constant.operands
                     ),
                     source_element_type=constant.source_element_type,
@@ -421,24 +421,25 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
                 replace_pure(operation, replacement)
                 return True
             operands = (
-                emit_constant(function, _constant_operand(constant.operands[0])),
-                emit_iconst(function, plan.index_type, plan.constant),
+                build_constant(function, _constant_operand(constant.operands[0])),
+                build_iconst(function, plan.index_type, plan.constant),
             )
         else:
             operands = tuple(
-                emit_constant(function, _constant_operand(v)) for v in constant.operands
+                build_constant(function, _constant_operand(v))
+                for v in constant.operands
             )
-        replace_pure(operation, emit_value(operation.block, I_PtrAdd, typ, operands))
+        replace_pure(operation, build_value(operation.block, I_PtrAdd, typ, operands))
         return True
     elements = _aggregate_elements(constant)
     if elements is not None:
-        result: Value | Operation = emit_undef(function, typ)
+        result: Value | Operation = build_undef(function, typ)
         for index, element in enumerate(elements):
-            result = emit(
+            result = build(
                 operation.block,
                 ops.I_InsertValue,
                 typ,
-                (result, emit_constant(function, element)),
+                (result, build_constant(function, element)),
                 indices=(index,),
             )
         replace_pure(operation, result)
@@ -519,7 +520,7 @@ def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
         else:
             prefix = "fix" if name is ops.I_FPToSI else "fixuns"
             helper = f"__{prefix}{suffix}ti"
-    call = _emit_runtime_call(operation.block, helper, typ, arguments)
+    call = _build_runtime_call(operation.block, helper, typ, arguments)
     if name in _I128_DIVISION:
         replace_call(operation, call)
     else:
@@ -554,11 +555,11 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
     if operation.name is ops.I_FNeg and typ in (typ_float, typ_double):
         operand = operation.operands[0].value
         bits = 1 << (31 if typ is typ_float else 63)
-        result = emit(
+        result = build(
             block,
             I_FloatNeg,
             typ,
-            (operand, emit_fconst(function, typ, bits)),
+            (operand, build_fconst(function, typ, bits)),
         )
     elif callee_name(operation) in ("llvm.fabs.f32", "llvm.fabs.f64"):
         arguments = g.call_arguments(operation)
@@ -569,11 +570,11 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
         ):
             raise ValueError("Invalid floating-point absolute value")
         bits = (1 << (31 if typ is typ_float else 63)) - 1
-        result = emit(
+        result = build(
             block,
             I_FloatAbs,
             typ,
-            (arguments[0], emit_fconst(function, typ, bits)),
+            (arguments[0], build_fconst(function, typ, bits)),
         )
     elif callee_name(operation) in ("llvm.copysign.f32", "llvm.copysign.f64"):
         arguments = g.call_arguments(operation)
@@ -584,19 +585,19 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
         ):
             raise ValueError("Invalid floating-point copysign")
         sign = 1 << (31 if typ is typ_float else 63)
-        magnitude = emit(
+        magnitude = build(
             block,
             I_FloatAbs,
             typ,
-            (arguments[0], emit_fconst(function, typ, sign - 1)),
+            (arguments[0], build_fconst(function, typ, sign - 1)),
         )
-        sign_bit = emit(
+        sign_bit = build(
             block,
             I_FloatSign,
             typ,
-            (arguments[1], emit_fconst(function, typ, sign)),
+            (arguments[1], build_fconst(function, typ, sign)),
         )
-        result = emit(block, I_FloatOr, typ, (magnitude, sign_bit))
+        result = build(block, I_FloatOr, typ, (magnitude, sign_bit))
     elif (
         operation.name is ops.I_FPToUI
         and typ == IntegerType(64)
@@ -605,11 +606,11 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
         operand = operation.operands[0].value
         source_type = g.value_type(operand)
         bits = 1593835520 if source_type is typ_float else 4890909195324358656
-        result = emit(
+        result = build(
             block,
             I_FPToUI64,
             typ,
-            (operand, emit_fconst(function, source_type, bits)),
+            (operand, build_fconst(function, source_type, bits)),
         )
     else:
         return False
@@ -631,19 +632,19 @@ R_LOWER_FLOAT_HELPERS = RewriteRule(
 
 def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
     block = operation.block
-    exception = emit(
+    exception = build(
         block,
         ops.I_ExtractValue,
         PointerType(0),
         (operation.operands[0].value,),
         indices=(0,),
     )
-    call = _emit_runtime_call(block, "_Unwind_Resume", typ_void, (exception,))
+    call = _build_runtime_call(block, "_Unwind_Resume", typ_void, (exception,))
     call.add_operand(input_state(operation))
     state = call.add_result(type_state)
     # Build a fresh terminator rather than retaining parsed Resume operand
     # constraints after replacing its exception/state operands by one state.
-    emit(block, ops.I_Unreachable, typ_void, (state,))
+    build(block, ops.I_Unreachable, typ_void, (state,))
     invalidate_operation(operation)
     return True
 
@@ -667,7 +668,7 @@ def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
     ids = exception_type_ids(landing_pads(function))
     # A type info no landing pad names gets the next number, as in LLVM.
     number = ids.get(type_info, len(ids) + 1)
-    replace_pure(operation, emit_iconst(function, IntegerType(32), number))
+    replace_pure(operation, build_iconst(function, IntegerType(32), number))
     return True
 
 
@@ -686,20 +687,20 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
     typ = typ_double if callee_name(operation) == "llvm.modf.f64" else typ_float
     (argument,) = g.call_arguments(operation)
     entry = function.entry()
-    slot = emit(
+    slot = build(
         entry,
         ops.I_Alloca,
         PointerType(0),
-        (emit_iconst(function_of(entry), IntegerType(32), 1),),
+        (build_iconst(function_of(entry), IntegerType(32), 1),),
         allocated_type=typ,
         align=0,
     )
-    call = _emit_runtime_call(
+    call = _build_runtime_call(
         block, "modf" if typ is typ_double else "modff", typ, (argument, slot)
     )
     call.add_operand(input_state(operation))
     state = call.add_result(type_state)
-    load = emit(
+    load = build(
         block,
         ops.I_Load,
         typ,
@@ -712,14 +713,14 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
     load.add_operand(state)
     after = load.add_result(type_state)
     pair_type = g.call_properties(operation).function_type.return_type
-    pair = emit(
+    pair = build(
         block,
         ops.I_InsertValue,
         pair_type,
-        (emit_poison(function_of(operation), pair_type), call),
+        (build_poison(function_of(operation), pair_type), call),
         indices=(0,),
     )
-    pair = emit(block, ops.I_InsertValue, pair_type, (pair, load), indices=(1,))
+    pair = build(block, ops.I_InsertValue, pair_type, (pair, load), indices=(1,))
     for result in operation.results:
         replace_uses_with(
             result, after if result.type is type_state else pair.results[0]
@@ -773,23 +774,23 @@ def _widen_overflow_arithmetic(_ctx: RewriteContext, operation: Operation) -> bo
     block = operation.block
     extend = ops.I_SExt if signed else ops.I_ZExt
     first, second = (
-        emit_value(block, extend, wide, (argument,))
+        build_value(block, extend, wide, (argument,))
         for argument in g.call_arguments(operation)
     )
-    exact = emit_value(block, _OVERFLOW_OPERATIONS[arithmetic], wide, (first, second))
-    narrow = emit_value(block, ops.I_Trunc, typ, (exact,))
-    again = emit_value(block, extend, wide, (narrow,))
-    overflow = emit_value(
+    exact = build_value(block, _OVERFLOW_OPERATIONS[arithmetic], wide, (first, second))
+    narrow = build_value(block, ops.I_Trunc, typ, (exact,))
+    again = build_value(block, extend, wide, (narrow,))
+    overflow = build_value(
         block, ops.I_ICmp, IntegerType(1), (again, exact), pred=Predicate.NE
     )
-    pair = emit(
+    pair = build(
         block,
         ops.I_InsertValue,
         pair_type,
-        (emit_poison(function_of(block), pair_type), narrow),
+        (build_poison(function_of(block), pair_type), narrow),
         indices=(0,),
     )
-    pair = emit(block, ops.I_InsertValue, pair_type, (pair, overflow), indices=(1,))
+    pair = build(block, ops.I_InsertValue, pair_type, (pair, overflow), indices=(1,))
     for result in operation.results:
         replace_uses_with(
             result,
@@ -820,7 +821,7 @@ def _lower_frem(ctx: RewriteContext, operation: Operation) -> bool:
     typ = g.value_type(operation.results[0])
     if typ not in (typ_float, typ_double, typ_x86_fp80):
         return False
-    call = _emit_runtime_call(
+    call = _build_runtime_call(
         operation.block,
         "fmod" if typ is typ_double else "fmodl" if typ is typ_x86_fp80 else "fmodf",
         typ,
@@ -850,11 +851,11 @@ def _byte_pieces(size: int) -> list[tuple[int, int]]:
 def _piece_address(block: Block, address: Value, offset: int) -> Value:
     if not offset:
         return address
-    return emit_value(
+    return build_value(
         block,
         I_PtrAdd,
         g.value_type(address),
-        (address, emit_iconst(function_of(block), IntegerType(64), offset)),
+        (address, build_iconst(function_of(block), IntegerType(64), offset)),
     )
 
 
@@ -889,7 +890,7 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
     stored_value: Value | Operation = (
         operation.operands[0].value
         if loading or typ == original
-        else emit(block, ops.I_ZExt, typ, (operation.operands[0].value,))
+        else build(block, ops.I_ZExt, typ, (operation.operands[0].value,))
     )
     for offset, size in _byte_pieces(typ.bits // 8):
         piece_type = IntegerType(size * 8)
@@ -900,29 +901,31 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
             "ordering": None,
         }
         if loading:
-            piece = emit(block, ops.I_Load, piece_type, (piece_address,), **attributes)
+            piece = build(block, ops.I_Load, piece_type, (piece_address,), **attributes)
             piece.add_operand(state)
             state = piece.add_result(type_state)
-            part: Value | Operation = emit(block, ops.I_ZExt, typ, (piece,))
+            part: Value | Operation = build(block, ops.I_ZExt, typ, (piece,))
             if offset:
-                part = emit(
+                part = build(
                     block,
                     ops.I_Shl,
                     typ,
-                    (part, emit_iconst(function, typ, offset * 8)),
+                    (part, build_iconst(function, typ, offset * 8)),
                 )
-            value = part if value is None else emit(block, ops.I_Or, typ, (value, part))
+            value = (
+                part if value is None else build(block, ops.I_Or, typ, (value, part))
+            )
         else:
             stored: Value | Operation = stored_value
             if offset:
-                stored = emit(
+                stored = build(
                     block,
                     ops.I_LShr,
                     typ,
-                    (stored, emit_iconst(function, typ, offset * 8)),
+                    (stored, build_iconst(function, typ, offset * 8)),
                 )
-            stored = emit(block, ops.I_Trunc, piece_type, (stored,))
-            piece = emit(
+            stored = build(block, ops.I_Trunc, piece_type, (stored,))
+            piece = build(
                 block,
                 ops.I_Store,
                 typ_void,
@@ -932,7 +935,7 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
             piece.add_operand(state)
             state = piece.add_result(type_state)
     if value is not None and typ != original:
-        value = emit(block, ops.I_Trunc, original, (value,))
+        value = build(block, ops.I_Trunc, original, (value,))
     for result in operation.results:
         if result.type is type_state:
             replace_uses_with(result, state)
@@ -959,18 +962,20 @@ def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
     if not isinstance(typ, StructType):
         return False
     condition, chosen, other = g.data_inputs(operation)
-    result: Value | Operation = emit_poison(function_of(operation), typ)
+    result: Value | Operation = build_poison(function_of(operation), typ)
     for index, member in enumerate(typ.contained_types):
         sides = [
-            emit(block, ops.I_ExtractValue, member, (side,), indices=(index,))
+            build(block, ops.I_ExtractValue, member, (side,), indices=(index,))
             for side in (chosen, other)
         ]
         # Each member's select is a piece of this one: its probabilities,
         # mark and flags describe the same condition.
-        picked = emit(
+        picked = build(
             block, ops.I_Select, member, (condition, *sides), source=operation
         )
-        result = emit(block, ops.I_InsertValue, typ, (result, picked), indices=(index,))
+        result = build(
+            block, ops.I_InsertValue, typ, (result, picked), indices=(index,)
+        )
     assert isinstance(result, Operation)
     replace_pure(operation, result)
     return True
@@ -1025,40 +1030,40 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
     sign = 1 << (bits - 1)
     if isinstance(typ, VectorType):
         integer = VectorType(IntegerType(bits), typ.num_elements)
-        pattern = emit(block, ops.I_BitCast, integer, (x,))
-        sign_bits = emit(
+        pattern = build(block, ops.I_BitCast, integer, (x,))
+        sign_bits = build(
             block,
             ops.I_And,
             integer,
             (
                 pattern,
-                emit_constant(function, _splat(integer, bits, sign)),
+                build_constant(function, _splat(integer, bits, sign)),
             ),
         )
-        offset_bits = emit(
+        offset_bits = build(
             block,
             ops.I_Or,
             integer,
             (
                 sign_bits,
-                emit_constant(function, _splat(integer, bits, _BELOW_HALF[bits])),
+                build_constant(function, _splat(integer, bits, _BELOW_HALF[bits])),
             ),
         )
-        offset = emit(block, ops.I_BitCast, typ, (offset_bits,))
+        offset = build(block, ops.I_BitCast, typ, (offset_bits,))
     else:
-        sign_bit = emit(
+        sign_bit = build(
             block,
             I_FloatSign,
             typ,
-            (x, emit_fconst(function, typ, sign)),
+            (x, build_fconst(function, typ, sign)),
         )
-        offset = emit(
+        offset = build(
             block,
             I_FloatOr,
             typ,
-            (sign_bit, emit_fconst(function, typ, _BELOW_HALF[bits])),
+            (sign_bit, build_fconst(function, typ, _BELOW_HALF[bits])),
         )
-    total = emit(block, ops.I_FAdd, typ, (x, offset))
+    total = build(block, ops.I_FAdd, typ, (x, offset))
     assert isinstance(operation.properties, BuiltinCallProperties)
     target = declare_function(function, f"llvm.trunc.{parts[2]}", function_type)
     operation.properties = callee_properties(target, operation.properties)
@@ -1113,7 +1118,7 @@ def _fold_subtracted_constant_divisions(function: MIFunction) -> bool:
                 for pattern in (bits, divisor_bits)
             ):
                 continue
-            negative = emit_fconst(function, typ, divisor_bits ^ (1 << (fmt.bits - 1)))
+            negative = build_fconst(function, typ, divisor_bits ^ (1 << (fmt.bits - 1)))
             division.operands[1].set(negative)
             operation.name = ops.I_FAdd
             operation.operands[0].set(quotient)
