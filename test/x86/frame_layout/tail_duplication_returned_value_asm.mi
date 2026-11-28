@@ -1,0 +1,197 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Returns of one value from several paths (doc/tail_duplication.md). @plain
+// returns %p on each path, @trivial_phi through a PHI of %p alone, which
+// generic simplification folds, so the two are the same function. The early
+// pass copies only joins, a return with arguments besides its state, so
+// neither return is copied: the paths jump to `mov %rsi, %rax; add; ret`,
+// which is over the late limit. @void_returns has nothing to return; its
+// epilogue `pop; ret` is within the late limit.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @g(ptr)
+declare void @h(i32)
+declare ptr @plain(i32, ptr)
+declare ptr @trivial_phi(i32, ptr)
+declare void @void_returns(i32, ptr)
+}
+g = import generic
+func @plain {
+  ^entry(%0:state, %n:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %g:llvm<ptr> = g.global [@g]
+    %2:llvm<i32> = g.iconst [5]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %h:llvm<ptr> = g.global [@h]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^a %0
+    > ^b %0
+  ^a(%4:state):
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %g, %p, %4
+    g.br
+    > ^exit %5
+  ^b(%6:state):
+    %d:llvm<i1> = g.icmp [pred=$g.sgt] %n, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %d
+    > ^bb %6
+    > ^exit %6
+  ^bb(%7:state):
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %g, %3, %7
+    %9:state = g.call [function_type=llvm<"void (i32)">] %h, %n, %8
+    g.br
+    > ^exit %9
+  ^exit(%10:state):
+    g.return
+    > ^abi_exit %10, %p
+  ^abi_exit(%11:state, %12:llvm<ptr>):
+}
+// ```output
+// plain:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	testl	%edi, %edi
+// 	je	.LBB0_3
+// 	cmpl	$5, %edi
+// 	jle	.LBB0_4
+// 	movq	%rdi, 8(%rsp)
+// 	xorl	%edi, %edi
+// 	movq	%rsi, (%rsp)
+// 	callq	g@PLT
+// 	movq	8(%rsp), %rdi
+// 	callq	h@PLT
+// 	movq	(%rsp), %rsi
+// 	jmp	.LBB0_4
+// .LBB0_3:
+// 	movq	%rsi, %rdi
+// 	movq	%rsi, (%rsp)
+// 	callq	g@PLT
+// 	movq	(%rsp), %rsi
+// .LBB0_4:
+// 	movq	%rsi, %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @trivial_phi {
+  ^entry(%0:state, %n:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %g:llvm<ptr> = g.global [@g]
+    %2:llvm<i32> = g.iconst [5]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %h:llvm<ptr> = g.global [@h]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^a %0
+    > ^b %0
+  ^a(%4:state):
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %g, %p, %4
+    g.br
+    > ^exit %5
+  ^b(%6:state):
+    %d:llvm<i1> = g.icmp [pred=$g.sgt] %n, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %d
+    > ^bb %6
+    > ^exit %6
+  ^bb(%7:state):
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %g, %3, %7
+    %9:state = g.call [function_type=llvm<"void (i32)">] %h, %n, %8
+    g.br
+    > ^exit %9
+  ^exit(%10:state):
+    g.return
+    > ^abi_exit %10, %p
+  ^abi_exit(%11:state, %12:llvm<ptr>):
+}
+// ```output
+// trivial_phi:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	testl	%edi, %edi
+// 	je	.LBB1_3
+// 	cmpl	$5, %edi
+// 	jle	.LBB1_4
+// 	movq	%rdi, 8(%rsp)
+// 	xorl	%edi, %edi
+// 	movq	%rsi, (%rsp)
+// 	callq	g@PLT
+// 	movq	8(%rsp), %rdi
+// 	callq	h@PLT
+// 	movq	(%rsp), %rsi
+// 	jmp	.LBB1_4
+// .LBB1_3:
+// 	movq	%rsi, %rdi
+// 	movq	%rsi, (%rsp)
+// 	callq	g@PLT
+// 	movq	(%rsp), %rsi
+// .LBB1_4:
+// 	movq	%rsi, %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @void_returns {
+  ^entry(%0:state, %n:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %g:llvm<ptr> = g.global [@g]
+    %2:llvm<i32> = g.iconst [5]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %h:llvm<ptr> = g.global [@h]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^a %0
+    > ^b %0
+  ^a(%4:state):
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %g, %p, %4
+    g.br
+    > ^exit %5
+  ^b(%6:state):
+    %d:llvm<i1> = g.icmp [pred=$g.sgt] %n, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %d
+    > ^bb %6
+    > ^exit %6
+  ^bb(%7:state):
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %g, %3, %7
+    %9:state = g.call [function_type=llvm<"void (i32)">] %h, %n, %8
+    g.br
+    > ^exit %9
+  ^exit(%10:state):
+    g.return
+    > ^abi_exit %10
+  ^abi_exit(%11:state):
+}
+// ```output
+// void_returns:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	testl	%edi, %edi
+// 	je	.LBB2_3
+// 	cmpl	$5, %edi
+// 	jg	.LBB2_4
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_3:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rsi, %rdi
+// 	callq	g@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_4:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	xorl	%edi, %edi
+// 	callq	g@PLT
+// 	movq	(%rsp), %rdi
+// 	callq	h@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
