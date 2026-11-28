@@ -5,7 +5,7 @@ use super::features::{FeatureAVX2, Features};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::builder::{Arg, replace_pure};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
-use crate::isel::vector_intrinsics::{builtin, eb};
+use crate::isel::vector_intrinsics::{builtin_with, eb};
 use crate::mir::generic::Fields;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -115,12 +115,13 @@ fn combine_word_product(cx: Cx<'_, '_>, operation: OperationId, features: &Featu
     } else {
         "llvm.x86.avx2.pmadd.wd"
     };
-    let call = builtin(
+    let call = builtin_with(
         cx,
         operation,
         name,
         &ty,
         vec![Arg::Value(a.0), Arg::Value(a.1)],
+        true,
     );
     replace_pure(cx.context, operation, &Arg::Value(call));
     discard_dead_products(cx, products);
@@ -203,7 +204,14 @@ fn combine_word_high_product(cx: Cx<'_, '_>, operation: OperationId, features: &
         (true, _) => "llvm.x86.avx2.pmulh.w",
         (false, _) => "llvm.x86.avx2.pmulhu.w",
     };
-    let call = builtin(cx, operation, name, &ty, vec![Arg::Value(a), Arg::Value(b)]);
+    let call = builtin_with(
+        cx,
+        operation,
+        name,
+        &ty,
+        vec![Arg::Value(a), Arg::Value(b)],
+        true,
+    );
     replace_pure(cx.context, operation, &Arg::Value(call));
     // Multiply the words themselves for the low halves of the product: PMULLW to go with PMULHW.
     let product = shift_inputs[0];

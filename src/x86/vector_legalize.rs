@@ -1244,6 +1244,10 @@ fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
     );
     let mut fields = Fields::new().function_type(&function_type).num_arguments(1);
     fields.set("callee_name", name.to_string());
+    fields.set(
+        "attributes",
+        crate::isel::call_state::unordered_attributes(),
+    );
     let call = cx
         .build(GenericOp::BuiltinCall)
         .before(operation)

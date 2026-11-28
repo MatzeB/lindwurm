@@ -70,13 +70,26 @@ fn call_result_type(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Llvm
 }
 
 /// A call of intrinsic `name` in front of `anchor`; the callee's address is a definition nothing
-/// reads, at the end of the block.
+/// reads.
 pub fn builtin(
     cx: Cx<'_, '_>,
     anchor: OperationId,
     name: &str,
     ty: &LlvmType,
     arguments: Vec<Arg>,
+) -> ValueId {
+    builtin_with(cx, anchor, name, ty, arguments, false)
+}
+
+/// [`builtin`], with `unordered` for a target intrinsic a pass uses only where the function's
+/// features allow, which says so on its call site (`call_state::unordered_attributes`).
+pub fn builtin_with(
+    cx: Cx<'_, '_>,
+    anchor: OperationId,
+    name: &str,
+    ty: &LlvmType,
+    arguments: Vec<Arg>,
+    unordered: bool,
 ) -> ValueId {
     let mut parameters = Vec::new();
     for argument in &arguments {
@@ -100,6 +113,12 @@ pub fn builtin(
         .function_type(&function_type)
         .num_arguments(arguments.len());
     fields.set("callee_name", name.to_string());
+    if unordered {
+        fields.set(
+            "attributes",
+            crate::isel::call_state::unordered_attributes(),
+        );
+    }
     eb(cx, anchor, GenericOp::BuiltinCall, ty, arguments, fields)
 }
 

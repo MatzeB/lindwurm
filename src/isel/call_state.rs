@@ -7,16 +7,38 @@
 //!
 //! - `None`: an intrinsic that makes no code and is no boundary for memory, `llvm.assume` and the
 //!   `llvm.dbg.*` ones, of void type; it takes no state.
-//! - `Unordered`: `willreturn`, `nounwind` and `memory(none)` (or `readnone`): nothing to order. A
-//!   call of a function also needs `speculatable`, as a call that reads no real state may move to
-//!   paths it was not on, where it might have undefined behavior; an intrinsic does not, as it
-//!   becomes an instruction, whose own description orders it, or a call the lowering vouches for:
-//!   LLVM leaves most target intrinsics without `speculatable`. The transfer gives it the
-//!   arbitrary state; it may also have none.
+//! - `Unordered`: `speculatable`, `willreturn`, `nounwind` and `memory(none)` (or `readnone`):
+//!   nothing to order and safe to run anywhere. The transfer gives it the arbitrary state; it may
+//!   also have none. `speculatable` matters: LLVM leaves target intrinsics such as
+//!   `llvm.x86.sse2.pmovmskb.128` without it, as a call behind a check of the CPU's features must
+//!   not move ahead of it. A call the compiler builds itself says what it is on its call site
+//!   ([`unordered_attributes`]): an intrinsic it uses only where the function's features allow, or
+//!   a runtime function that stands for a pure operation (`frem` as `fmod`).
 //! - `Ordered`: anything else, including every call with operand bundles or an unknown callee,
 //!   threads a real state.
 //!
 //! Lifetime markers emit no code but stay ordered: stack coloring may reuse storage across them.
+
+/// The call-site attributes of a call the compiler builds that orders against nothing, which its
+/// callee's declaration may not say (Python's `UNORDERED_ATTRIBUTES`).
+pub fn unordered_attributes() -> crate::mir::DataValue {
+    use crate::isel::calls::{Argument, PyAttribute, attributes_data};
+    let flag = |name: &str| PyAttribute {
+        name: name.to_string(),
+        argument: Argument::None,
+        is_string: false,
+    };
+    attributes_data(&[
+        PyAttribute {
+            name: "memory".to_string(),
+            argument: Argument::Text("none".to_string()),
+            is_string: false,
+        },
+        flag("nounwind"),
+        flag("speculatable"),
+        flag("willreturn"),
+    ])
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallOrder {
@@ -47,7 +69,7 @@ pub fn call_order(
             .iter()
             .any(|(n, a)| n == name && a.as_deref() == argument)
     };
-    if (has("speculatable", None) || callee.starts_with("llvm."))
+    if has("speculatable", None)
         && has("willreturn", None)
         && has("nounwind", None)
         && (has("memory", Some("none")) || has("readnone", None))
@@ -129,26 +151,27 @@ mod tests {
         let speculatable = pairs(&[PURE[0], PURE[1], PURE[2], ("speculatable", None)]);
         let pure = pairs(&PURE);
         let pmovmskb = "llvm.x86.sse2.pmovmskb.128";
-        // A function needs `speculatable` too: it might move off its path.
         assert_eq!(
             call_order(Some("f"), &speculatable, false, false),
             CallOrder::Unordered
         );
+        // Without `speculatable` it might move ahead of a check of its preconditions, as of the
+        // CPU's features for a target intrinsic.
         assert_eq!(
             call_order(Some("f"), &pure, false, false),
             CallOrder::Ordered
         );
-        // An intrinsic becomes an instruction or a call the lowering vouches for.
         assert_eq!(
             call_order(Some(pmovmskb), &pure, false, false),
+            CallOrder::Ordered
+        );
+        // What a pass that builds the call itself says on its call site.
+        assert_eq!(
+            call_order(Some(pmovmskb), &speculatable, false, false),
             CallOrder::Unordered
         );
         assert_eq!(
-            call_order(Some(pmovmskb), &pure, true, false),
-            CallOrder::Ordered
-        );
-        assert_eq!(
-            call_order(Some(pmovmskb), &pure[1..], false, false),
+            call_order(Some(pmovmskb), &speculatable, true, false),
             CallOrder::Ordered
         );
         assert_eq!(
@@ -179,7 +202,7 @@ mod tests {
         assert_eq!(order("llvm.fma.f64", false), CallOrder::Unordered);
         assert_eq!(
             order("llvm.x86.sse2.pmovmskb.128", false),
-            CallOrder::Unordered
+            CallOrder::Ordered
         );
         // Lifetime markers make no code but order memory for stack coloring.
         assert_eq!(order("llvm.lifetime.start.p0", true), CallOrder::Ordered);

@@ -2277,8 +2277,7 @@ impl Legalizer<'_> {
                     // Each chunk reads from the gather's state, as the pieces of a split load do.
                     self.load_state(cx, anchor)
                 } else {
-                    let state = self.piece_state(cx, anchor);
-                    state
+                    self.piece_state(cx, anchor)
                 };
                 let made = self.value(
                     cx,

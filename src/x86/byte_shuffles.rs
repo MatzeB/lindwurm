@@ -19,7 +19,7 @@ use super::features::{FeatureSSSE3, Features};
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
-use crate::isel::vector_intrinsics::{builtin, eb};
+use crate::isel::vector_intrinsics::{builtin_with, eb};
 use crate::isel::vector_legalize::constant_lane;
 use crate::mir::generic::Fields;
 use crate::mir::{GenericOp, LlvmType};
@@ -91,7 +91,14 @@ fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
         cx.function,
         &Const::Text(bytes.clone(), format!("<{}>", lanes.join(", "))),
     ));
-    let shuffled = builtin(cx, operation, PSHUFB, &bytes, vec![bytes_source, mask]);
+    let shuffled = builtin_with(
+        cx,
+        operation,
+        PSHUFB,
+        &bytes,
+        vec![bytes_source, mask],
+        true,
+    );
     let cast = eb(
         cx,
         operation,

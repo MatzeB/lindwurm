@@ -972,6 +972,10 @@ fn call<X>(
         .function_type(&function_type)
         .num_arguments(arguments.len());
     fields.set("callee_name", name.to_string());
+    fields.set(
+        "attributes",
+        crate::isel::call_state::unordered_attributes(),
+    );
     // The callee's address, a definition nothing reads.
     crate::isel::generic_build::build_constant(
         cx.context,

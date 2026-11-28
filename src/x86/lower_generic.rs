@@ -683,10 +683,8 @@ fn lower_libm_call(
         _ => "",
     };
     let function = format!("{}{suffix}", parts[1]);
-    // It keeps the state of the intrinsic it stands for.
-    let unordered =
-        crate::isel::call_state::generic_call_order(cx.context, cx.data.as_ref(), operation)
-            != crate::isel::call_state::CallOrder::Ordered;
+    // It says it orders against nothing only where it read no state or the arbitrary one.
+    let unordered = reads_no_order(cx, operation);
     let function_type = LlvmType::Function {
         result: Box::new(ty.clone()),
         parameters: arguments.iter().map(|&a| cx.value_type(a)).collect(),
@@ -710,7 +708,10 @@ fn lower_libm_call(
                 .num_arguments(arguments.len())
                 .runtime_call(true);
             if unordered {
-                fields.set("attributes", unordered_attributes());
+                fields.set(
+                    "attributes",
+                    crate::isel::call_state::unordered_attributes(),
+                );
             }
             fields
         })
@@ -857,26 +858,10 @@ fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
         ])
 }
 
-/// The attributes of a runtime call that stands for an operation ordering against nothing, as
-/// `frem` or `llvm.sin`: what lets it read the arbitrary state (`isel::call_state`), though the
-/// function's declaration says none (Python's `_UNORDERED_ATTRIBUTES`).
-fn unordered_attributes() -> crate::mir::DataValue {
-    use crate::isel::calls::{Argument, PyAttribute, attributes_data};
-    let flag = |name: &str| PyAttribute {
-        name: name.to_string(),
-        argument: Argument::None,
-        is_string: false,
-    };
-    attributes_data(&[
-        PyAttribute {
-            name: "memory".to_string(),
-            argument: Argument::Text("none".to_string()),
-            is_string: false,
-        },
-        flag("nounwind"),
-        flag("speculatable"),
-        flag("willreturn"),
-    ])
+/// Whether `operation` reads no state or the arbitrary one (Python's `_reads_no_order`).
+fn reads_no_order(cx: &RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    crate::mir::state::optional_input_state(cx.context, operation)
+        .is_none_or(|state| crate::mir::state::is_arbitrary(cx.context, state))
 }
 
 /// A call of a runtime library function made in front of `anchor`; the caller gives it its state.
@@ -913,7 +898,10 @@ fn emit_runtime_call(
                 .num_arguments(arguments.len())
                 .runtime_call(true);
             if unordered {
-                fields.set("attributes", unordered_attributes());
+                fields.set(
+                    "attributes",
+                    crate::isel::call_state::unordered_attributes(),
+                );
             }
             fields
         });

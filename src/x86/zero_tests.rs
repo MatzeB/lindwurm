@@ -15,7 +15,7 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::build_constant;
 use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
-use crate::isel::vector_intrinsics::{builtin, eb, int};
+use crate::isel::vector_intrinsics::{builtin_with, eb, int};
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -584,12 +584,13 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
     let LlvmType::Integer(bits) = *element else {
         panic!("integer lanes")
     };
-    let reduce = builtin(
+    let reduce = builtin_with(
         cx,
         anchor,
         &format!("llvm.vector.reduce.or.v{count}i{bits}"),
         &LlvmType::Integer(bits),
         vec![Arg::Value(a)],
+        true,
     );
     let predicate = if zero { Predicate::Eq } else { Predicate::Ne };
     let constant = int(cx, bits, 0);
