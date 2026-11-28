@@ -103,6 +103,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from llvm_ir.values import Value as LLVMValue
+from mir.arbitrary import is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
@@ -589,6 +590,18 @@ def _integer(anchor: Operation, value: int, bits: int = 32) -> Value:
     return _constant(anchor, ConstantInt(IntegerType(bits), signed_index(value, bits)))
 
 
+def _piece_state(ctx: Context, anchor: Operation) -> Value | None:
+    """The state a piece of `anchor` reads: the one the piece before it
+    wrote, in the chain of `anchor`'s pieces, or `anchor`'s own for the
+    first. The pieces of what reads the arbitrary state, an unordered call
+    or a division that cannot trap, all read it: chained, all but the first
+    would seem ordered, never to be removed or moved."""
+    state = optional_input_state(anchor)
+    if state is not None and not is_arbitrary(state) and ctx.states.get(anchor):
+        return ctx.states[anchor][-1]
+    return state
+
+
 def _record_split_state(ctx: Context, anchor: Operation, outgoing: Value) -> None:
     """Track a stateful piece for the next piece and the final state join."""
     ctx.states.setdefault(anchor, []).append(outgoing)
@@ -848,9 +861,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
             for v in inputs
         ):
             raise ValueError("Cannot scalarize a vector cast that changes lane count")
-        state = optional_input_state(anchor)
-        if state is not None and ctx.states.get(anchor):
-            state = ctx.states[anchor][-1]
+        state = _piece_state(ctx, anchor)
         operands = [_get_lane(ctx, anchor, v, number) for v in inputs]
         properties = piece_properties(name, anchor)
         if state is None:
@@ -1145,9 +1156,7 @@ def _masked_part(
     arguments.append(mask_piece)
     if passthru is not None:
         arguments.append(_get_piece(ctx, passthru, number))
-    state = optional_input_state(anchor)
-    if state is not None and ctx.states.get(anchor):
-        state = ctx.states[anchor][-1]
+    state = _piece_state(ctx, anchor)
     operands = [_constant(anchor, callee), *arguments]
     if state is not None:
         operands.append(state)
@@ -1378,9 +1387,7 @@ def _chunked(
             # split load do.
             state = _load_state(ctx, anchor)
         else:
-            state = optional_input_state(anchor)
-            if state is not None and ctx.states.get(anchor):
-                state = ctx.states[anchor][-1]
+            state = _piece_state(ctx, anchor)
         properties = piece_properties(name, anchor)
         if state is None:
             piece = build_value(anchor.block, name, chunk_type, operands, properties)
@@ -1483,9 +1490,7 @@ def _chunk_by_lanes(
             else v
             for v in inputs
         ]
-        state = optional_input_state(anchor)
-        if state is not None and ctx.states.get(anchor):
-            state = ctx.states[anchor][-1]
+        state = _piece_state(ctx, anchor)
         properties = piece_properties(name, anchor)
         if state is None:
             scalar = build_value(
@@ -1704,9 +1709,7 @@ def _scalar_call(
         attributes["argument_attributes"] = ()
     function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
     callee = declare_function(function_of(anchor), name, function_type)
-    state = optional_input_state(anchor)
-    if state is not None and ctx.states.get(anchor):
-        state = ctx.states[anchor][-1]
+    state = _piece_state(ctx, anchor)
     operands = [_constant(anchor, callee), *arguments]
     if state is not None:
         operands.append(state)

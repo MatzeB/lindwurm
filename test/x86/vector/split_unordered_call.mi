@@ -1,0 +1,49 @@
+// RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+// A call that orders against nothing reads the arbitrary state, and so do
+// all its pieces: chained, the second would read the first's state and
+// seem ordered, never removed or moved (isel/vector_legalize.py,
+// `_piece_state()`).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <2 x double> @llvm.fma.v2f64(<2 x double>, <2 x double>, <2 x double>)
+}
+g = import generic
+func @fma_v2f64 {
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>, %c:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// func @fma_v2f64 {
+//   ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>, %c:llvm<<2 x double>>):
+//     %1:llvm<<2 x double>> = g.poison
+//     %2:state = g.arbitrary_state
+//     %3:llvm<i32> = g.iconst [0]
+//     %4:llvm<double> = g.extract_element %a, %3
+//     %5:llvm<i32> = g.iconst [0]
+//     %6:llvm<double> = g.extract_element %b, %5
+//     %7:llvm<i32> = g.iconst [0]
+//     %8:llvm<double> = g.extract_element %c, %7
+//     %9:llvm<double>, %10:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %4, %6, %8, %2
+//     %11:llvm<i32> = g.iconst [0]
+//     %12:llvm<<2 x double>> = g.insert_element %1, %9, %11
+//     %13:llvm<i32> = g.iconst [1]
+//     %14:llvm<double> = g.extract_element %a, %13
+//     %15:llvm<i32> = g.iconst [1]
+//     %16:llvm<double> = g.extract_element %b, %15
+//     %17:llvm<i32> = g.iconst [1]
+//     %18:llvm<double> = g.extract_element %c, %17
+//     %19:llvm<double>, %20:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %14, %16, %18, %2
+//     %21:llvm<i32> = g.iconst [1]
+//     %22:llvm<<2 x double>> = g.insert_element %12, %19, %21
+//     %23:llvm<ptr> = g.global [@llvm.fma.f64]
+//     %24:llvm<ptr> = g.global [@llvm.fma.f64]
+//     g.return
+//     > ^exit %0, %22
+//   ^exit(%25:state, %26:llvm<<2 x double>>):
+// }
+// ```
