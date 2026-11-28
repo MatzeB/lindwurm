@@ -187,10 +187,18 @@ one left behind after deleting its dispatch block. See
   block argument. State arguments do not occupy registers.
 - Invalid tie indices and clobber masks produce diagnostics, and structural
   or constraint errors prevent the lifetime scan from using malformed data.
-- Before allocation too, the value a register operand reads must be in a
-  register sharing register units with the operand's class or fixed
-  register: a flags value cannot feed a GR64 operand. Units rather than
-  members, so that a value of a subregister class passes.
+- Before allocation too, the value a register operand reads must be able
+  to get a register of the operand's class, as the check after allocation
+  then asks: its class must have a register in common with the operand's,
+  or its fixed register be a member. A flags value cannot feed a GR64
+  operand, and a `vr256<sub_xmm>` value no `vr128` operand: their units
+  overlap, but no register is in both, and no copy mends that (766e9055
+  had CSE merge two such values). The subregister index of the operand
+  then selects from the value's register.
+- Before allocation an edge may pass a value in another register than its
+  argument's, which the allocator copies, but only of the same bank: the
+  value's class or register shares units with the argument's. Two fixed
+  registers are always copied.
 - Each operand an opcode describes (`ReadState`, `ReadRegister` in its
   `operands_results`) must have a constraint of that kind: a state, or
   registers sharing units with the described register or class. So must

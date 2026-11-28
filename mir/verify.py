@@ -201,22 +201,40 @@ def _check_register_value(ctx: MIVerifyContext, value: Value) -> Register | None
     return None
 
 
+# Whether two register classes have a register in common, by pair.
+_SHARED_MEMBERS: dict[tuple[RegisterClass, RegisterClass], bool] = {}
+
+
+def _share_members(first: RegisterClass, second: RegisterClass) -> bool:
+    key = (first, second)
+    shared = _SHARED_MEMBERS.get(key)
+    if shared is None:
+        shared = _SHARED_MEMBERS[key] = not set(first.members).isdisjoint(
+            second.members
+        )
+    return shared
+
+
 def _check_value_fits_class(
     ctx: MIVerifyContext, value: Value, register_class: RegisterClass
 ) -> None:
     """The value an operand of `register_class` reads must be in a register
-    sharing units with that class: no flags value feeds a GR64 operand. Units
-    rather than members, so that a value of a subregister class passes."""
+    of that class, as after allocation, where the operand reads the value's
+    register itself (a subregister index then selects from it). So the
+    value's class and the operand's have a register in common, or a fixed
+    register is a member: a flags value feeds no GR64 operand, and a
+    `vr256<sub_xmm>` value no `vr128` operand, though their units overlap,
+    which no copy could mend."""
     value_type = value.type
     if isinstance(value_type, FixedRegisterResult):
-        if not value_type.register.register_units & register_class.register_units:
+        if value_type.register not in register_class.members:
             ctx.error(
                 f"value in {value_type.register.name} read by an operand of "
                 f"x.{register_class.name.lower()}"
             )
     elif isinstance(value_type, RegisterClassResult):
         value_class = value_type.register_class
-        if not value_class.register_units & register_class.register_units:
+        if not _share_members(value_class, register_class):
             ctx.error(
                 f"value of x.{value_class.name.lower()} read by an operand of "
                 f"x.{register_class.name.lower()}"
@@ -415,6 +433,8 @@ def _check_block_edge_operand(
                 ctx.error("Expected state value to match block argument")
             return
         if isinstance(argument_constraint, (RegisterClassResult, FixedRegisterResult)):
+            if not ctx.registers_assigned:
+                _check_edge_bank(ctx, argument_constraint, operand_value)
             register = _check_register_value(ctx, operand_value)
             operand_register = _selected_register(
                 register, argument_constraint.subregister_index
@@ -429,6 +449,45 @@ def _check_block_edge_operand(
                     "Register does not match block argument: "
                     f"{operand_register}, expected {argument_register}"
                 )
+
+
+def _units(typ: Type) -> int | None:
+    if isinstance(typ, FixedRegisterResult):
+        return typ.register.register_units
+    if isinstance(typ, RegisterClassResult):
+        return typ.register_class.register_units
+    return None
+
+
+def _check_edge_bank(
+    ctx: MIVerifyContext,
+    argument: RegisterClassResult | FixedRegisterResult,
+    value: Value,
+) -> None:
+    """Before allocation an edge may pass a value in another register of
+    the argument's kind, for the allocator copies it: a value of a class
+    sharing units with the argument's, or one fixed register to another.
+    A value of another bank, a vector to an integer argument, no copy
+    puts there."""
+    value_type = value.type
+    if isinstance(argument, FixedRegisterResult) and isinstance(
+        value_type, FixedRegisterResult
+    ):
+        return
+    units = _units(value_type)
+    expected = _units(argument)
+    if units is not None and expected is not None and not units & expected:
+        ctx.error(
+            f"A value in {_register_name(value_type)} cannot be copied to a "
+            f"block argument in {_register_name(argument)}"
+        )
+
+
+def _register_name(typ: Type) -> str:
+    if isinstance(typ, FixedRegisterResult):
+        return typ.register.name
+    assert isinstance(typ, RegisterClassResult)
+    return f"x.{typ.register_class.name.lower()}"
 
 
 def _check_referenced_operands(
