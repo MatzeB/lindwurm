@@ -67,9 +67,7 @@ def expand_odd_bitreverse(value: Operation) -> Value | None:
         raise ValueError(f"Unsupported integer intrinsic {name}")
     width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
     wide = IntegerType(width)
-    operand = build_value(
-        block, generic_ops.I_ZExt, wide, arguments, CastProperties(), simplify=False
-    )
+    operand = build_value(block, generic_ops.I_ZExt, wide, arguments, CastProperties())
     signature = FunctionType(wide, (wide,), False)
     callee = declare_function(function, f"llvm.bitreverse.i{width}", signature)
     reversed_ = build_call(
@@ -91,11 +89,8 @@ def expand_odd_bitreverse(value: Operation) -> Value | None:
         wide,
         (reversed_.results[0], build_iconst(function, wide, width - typ.bits)),
         BinOpProperties(),
-        simplify=False,
     )
-    return build_value(
-        block, generic_ops.I_Trunc, typ, (shifted,), CastProperties(), simplify=False
-    )
+    return build_value(block, generic_ops.I_Trunc, typ, (shifted,), CastProperties())
 
 
 def expand_integer_intrinsic(value: Operation) -> Value | None:
@@ -152,7 +147,6 @@ def _population_count(block: Block, operand: Value, typ: IntegerType) -> Value:
             wide,
             (operand,),
             CastProperties(),
-            simplify=False,
         )
         counted = _population_count(block, operand, wide)
         return build_value(
@@ -161,7 +155,6 @@ def _population_count(block: Block, operand: Value, typ: IntegerType) -> Value:
             typ,
             (counted,),
             CastProperties(),
-            simplify=False,
         )
     result = operand
     shift = 1
@@ -173,7 +166,6 @@ def _population_count(block: Block, operand: Value, typ: IntegerType) -> Value:
             typ,
             (result, build_iconst(function, typ, shift)),
             BinOpProperties(),
-            simplify=False,
         )
         lower = build_value(
             block,
@@ -181,7 +173,6 @@ def _population_count(block: Block, operand: Value, typ: IntegerType) -> Value:
             typ,
             (result, build_iconst(function, typ, mask)),
             BinOpProperties(),
-            simplify=False,
         )
         upper = build_value(
             block,
@@ -189,7 +180,6 @@ def _population_count(block: Block, operand: Value, typ: IntegerType) -> Value:
             typ,
             (upper, build_iconst(function, typ, mask)),
             BinOpProperties(),
-            simplify=False,
         )
         result = build_value(
             block,
@@ -197,7 +187,6 @@ def _population_count(block: Block, operand: Value, typ: IntegerType) -> Value:
             typ,
             (lower, upper),
             BinOpProperties(),
-            simplify=False,
         )
         shift *= 2
     return result
@@ -254,7 +243,6 @@ def _not(block: Block, operand: Value, typ: IntegerType) -> Value:
         typ,
         (operand, build_iconst(function_of(block), typ, -1)),
         BinOpProperties(),
-        simplify=False,
     )
 
 
@@ -268,9 +256,7 @@ def _binary(
     operand = (
         build_iconst(function_of(block), typ, rhs) if isinstance(rhs, int) else rhs
     )
-    return build_value(
-        block, name, typ, (lhs, operand), BinOpProperties(), simplify=False
-    )
+    return build_value(block, name, typ, (lhs, operand), BinOpProperties())
 
 
 def _parallel_suffix(block: Block, operand: Value, typ: IntegerType) -> Value:
@@ -350,7 +336,6 @@ def _select(
         IntegerType(1),
         (lhs, rhs),
         CompareProperties(pred=predicate),
-        simplify=False,
     )
     return build_value(
         block,
@@ -358,7 +343,6 @@ def _select(
         typ,
         (condition, chosen, other),
         SelectProperties(),
-        simplify=False,
     )
 
 
@@ -370,9 +354,7 @@ def _saturating(
     adding = stem.endswith("add.sat")
     arithmetic = generic_ops.I_Add if adding else generic_ops.I_Sub
     bits = typ.bits
-    result = build_value(
-        block, arithmetic, typ, (lhs, rhs), BinOpProperties(), simplify=False
-    )
+    result = build_value(block, arithmetic, typ, (lhs, rhs), BinOpProperties())
     if not signed:
         # The sum wrapped if it is below an operand, the difference if the
         # subtrahend exceeds the minuend.
@@ -389,7 +371,6 @@ def _saturating(
         typ,
         (lhs, result),
         BinOpProperties(),
-        simplify=False,
     )
     other = build_value(
         block,
@@ -397,7 +378,6 @@ def _saturating(
         typ,
         (rhs, result) if adding else (lhs, rhs),
         BinOpProperties(),
-        simplify=False,
     )
     overflow = build_value(
         block,
@@ -405,7 +385,6 @@ def _saturating(
         typ,
         (flipped, other),
         BinOpProperties(),
-        simplify=False,
     )
     # The bound on the first operand's side: its sign smeared, the largest
     # value flipped by it.
@@ -415,7 +394,6 @@ def _saturating(
         typ,
         (lhs, build_iconst(function, typ, bits - 1)),
         BinOpProperties(),
-        simplify=False,
     )
     bound = build_value(
         block,
@@ -423,7 +401,6 @@ def _saturating(
         typ,
         (sign, build_iconst(function, typ, (1 << (bits - 1)) - 1)),
         BinOpProperties(),
-        simplify=False,
     )
     zero = build_iconst(function, typ, 0)
     return _select(block, Predicate.SLT, overflow, zero, bound, result, typ)
@@ -467,7 +444,6 @@ def expand_constant_expression(value: Operation) -> Value | None:
             g.value_type(value.results[0]),
             (build_constant(function_of(value), operands[0]),),
             CastProperties(flags=flags),
-            simplify=False,
         )
     return build_value(
         value.block,
@@ -475,7 +451,6 @@ def expand_constant_expression(value: Operation) -> Value | None:
         g.value_type(value.results[0]),
         [build_constant(function_of(value), operand) for operand in operands],
         BinOpProperties(flags=flags),
-        simplify=False,
     )
 
 
@@ -509,7 +484,6 @@ def expand_fmuladd(value: Operation) -> Value | None:
         typ,
         (a, b),
         BinOpProperties(flags=flags),
-        simplify=False,
     )
     return build_value(
         value.block,
@@ -517,7 +491,6 @@ def expand_fmuladd(value: Operation) -> Value | None:
         typ,
         (product, c),
         BinOpProperties(flags=flags),
-        simplify=False,
     )
 
 
@@ -572,7 +545,6 @@ def expand_minmax(value: Operation) -> Value | None:
             rhs,
         ),
         CompareProperties(pred=predicates[stem]),
-        simplify=False,
     )
 
     result = build_value(
@@ -585,7 +557,6 @@ def expand_minmax(value: Operation) -> Value | None:
             rhs,
         ),
         SelectProperties(),
-        simplify=False,
     )
 
     return result
@@ -638,7 +609,6 @@ def expand_three_way_compare(value: Operation) -> Value | None:
             IntegerType(1),
             (lhs, rhs),
             CompareProperties(pred=predicate),
-            simplify=False,
         )
         flags.append(
             build_value(
@@ -647,7 +617,6 @@ def expand_three_way_compare(value: Operation) -> Value | None:
                 typ,
                 (condition,),
                 CastProperties(),
-                simplify=False,
             )
         )
     return build_value(
@@ -656,7 +625,6 @@ def expand_three_way_compare(value: Operation) -> Value | None:
         typ,
         (flags[0], flags[1]),
         BinOpProperties(),
-        simplify=False,
     )
 
 
@@ -680,34 +648,28 @@ def expand_byte_funnel_shift(value: Operation) -> Value | None:
     if first is second:
         return None
     wide = IntegerType(32)
-    high = build_value(
-        block, generic_ops.I_ZExt, wide, (first,), CastProperties(), simplify=False
-    )
+    high = build_value(block, generic_ops.I_ZExt, wide, (first,), CastProperties())
     high = build_value(
         block,
         generic_ops.I_Shl,
         wide,
         (high, build_iconst(function, wide, 8)),
         BinOpProperties(),
-        simplify=False,
     )
-    low = build_value(
-        block, generic_ops.I_ZExt, wide, (second,), CastProperties(), simplify=False
-    )
+    low = build_value(block, generic_ops.I_ZExt, wide, (second,), CastProperties())
     both = build_value(
         block,
         generic_ops.I_Or,
         wide,
         (high, low),
         BinOpProperties(),
-        simplify=False,
     )
     constant = g.int_constant(count)
     if constant is not None:
         amount = build_iconst(function, wide, constant & 7)
     else:
         amount = build_value(
-            block, generic_ops.I_ZExt, wide, (count,), CastProperties(), simplify=False
+            block, generic_ops.I_ZExt, wide, (count,), CastProperties()
         )
         amount = build_value(
             block,
@@ -715,7 +677,6 @@ def expand_byte_funnel_shift(value: Operation) -> Value | None:
             wide,
             (amount, build_iconst(function, wide, 7)),
             BinOpProperties(),
-            simplify=False,
         )
     if name == "llvm.fshl.i8":
         shifted = build_value(
@@ -724,7 +685,6 @@ def expand_byte_funnel_shift(value: Operation) -> Value | None:
             wide,
             (both, amount),
             BinOpProperties(),
-            simplify=False,
         )
         shifted = build_value(
             block,
@@ -732,7 +692,6 @@ def expand_byte_funnel_shift(value: Operation) -> Value | None:
             wide,
             (shifted, build_iconst(function, wide, 8)),
             BinOpProperties(),
-            simplify=False,
         )
     else:
         shifted = build_value(
@@ -741,7 +700,6 @@ def expand_byte_funnel_shift(value: Operation) -> Value | None:
             wide,
             (both, amount),
             BinOpProperties(),
-            simplify=False,
         )
     return build_value(
         block,
@@ -749,7 +707,6 @@ def expand_byte_funnel_shift(value: Operation) -> Value | None:
         IntegerType(8),
         (shifted,),
         CastProperties(),
-        simplify=False,
     )
 
 
@@ -768,7 +725,6 @@ def _compare(block: Block, predicate: Predicate, lhs: Value, bound: int) -> Valu
         IntegerType(1),
         (lhs, build_iconst(function_of(block), typ, bound)),
         CompareProperties(pred=predicate),
-        simplify=False,
     )
 
 
@@ -782,7 +738,6 @@ def _in_range(block: Block, value: Value, low: int, high: int) -> Value:
         typ,
         (value, build_iconst(function_of(block), typ, low)),
         BinOpProperties(),
-        simplify=False,
     )
     return _compare(block, Predicate.ULT, shifted, high - low)
 
@@ -816,7 +771,6 @@ def expand_is_fpclass(value: Operation) -> Value | None:
         integer,
         (arguments[0],),
         CastProperties(),
-        simplify=False,
     )
     magnitude = build_value(
         block,
@@ -824,7 +778,6 @@ def expand_is_fpclass(value: Operation) -> Value | None:
         integer,
         (pattern, build_iconst(function, integer, (1 << (bits - 1)) - 1)),
         BinOpProperties(),
-        simplify=False,
     )
 
     tests: list[Value] = []
@@ -863,7 +816,6 @@ def expand_is_fpclass(value: Operation) -> Value | None:
                 boolean,
                 (test, sign),
                 BinOpProperties(),
-                simplify=False,
             )
         tests.append(test)
     if not tests:
@@ -882,7 +834,6 @@ def expand_is_fpclass(value: Operation) -> Value | None:
             boolean,
             (result, test),
             BinOpProperties(),
-            simplify=False,
         )
     return result
 
@@ -927,7 +878,6 @@ def expand_abs_difference(value: Operation) -> Value | None:
         typ,
         (lhs, rhs),
         BinOpProperties(),
-        simplify=False,
     )
     # The reverse subtraction must wrap: even a non-overflowing a-b may be
     # INT_MIN, whose negation is INT_MIN when abs's poison flag is false.
@@ -937,7 +887,6 @@ def expand_abs_difference(value: Operation) -> Value | None:
         typ,
         (rhs, lhs),
         BinOpProperties(),
-        simplify=False,
     )
     # Test the result's sign so selection can reuse the subtraction's flags.
     # For INT_MIN both differences are equal, so either arm is correct.
@@ -948,7 +897,6 @@ def expand_abs_difference(value: Operation) -> Value | None:
         IntegerType(1),
         (reverse, zero),
         CompareProperties(pred=Predicate.SLT),
-        simplify=False,
     )
     return build_value(
         block,
@@ -956,5 +904,4 @@ def expand_abs_difference(value: Operation) -> Value | None:
         typ,
         (condition, forward, reverse),
         SelectProperties(),
-        simplify=False,
     )

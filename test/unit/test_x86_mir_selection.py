@@ -508,6 +508,7 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
         ("ptr", "undef", ARBITRARY),
         ("ptr", "poison", ARBITRARY),
         ("ptr", "@global", ops.I_Global),
+        ("i64", "ptrtoint (ptr null to i64)", ops.I_IConst),
         ("i64", "ptrtoint (ptr @global to i64)", ops.I_PtrToInt),
         ("<2 x ptr>", "<ptr @global, ptr null>", ops.I_InsertElement),
         ("<4 x i32>", "<i32 1, i32 undef, i32 poison, i32 4>", ops.I_Constant),
@@ -528,7 +529,12 @@ def test_constant_rules_receive_native_operations(
     else:
         body = f"define {typ} @f() {{ ret {typ} {literal} }}"
     source, function = _prepare(f"@global = global i32 0\n{body}")
-    constant = _operations(function, name)[-1]
+    if literal == "ptrtoint (ptr null to i64)":
+        constant = function.exit().ins[0].operands[1].value.owner
+        assert isinstance(constant, Operation) and constant.name is name
+        assert constant.props(ops.IConstProperties).value == 0
+    else:
+        constant = _operations(function, name)[-1]
     original = VALUE_RULES[name]
     seen: list[Operation] = []
 
@@ -544,7 +550,6 @@ def test_constant_rules_receive_native_operations(
 @pytest.mark.parametrize(
     "text",
     [
-        "define i64 @f() { ret i64 ptrtoint (ptr null to i64) }",
         "define void @f(ptr %out) { "
         "store <2 x ptr> <ptr null, ptr null>, ptr %out ret void }",
         "define {ptr, i32} @f() { ret {ptr, i32} zeroinitializer }",

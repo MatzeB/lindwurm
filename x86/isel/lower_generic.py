@@ -419,7 +419,6 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
                     build_iconst(function, IntegerType(32), index),
                 ),
                 MIOperationProperties(),
-                simplify=False,
             )
         replace_pure(operation, result)
         return True
@@ -442,7 +441,6 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
                         nusw=constant.nusw,
                         nuw=constant.nuw,
                     ),
-                    simplify=False,
                 )
                 replace_pure(operation, replacement)
                 return True
@@ -472,7 +470,6 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
                 typ,
                 (result, build_constant(function, element)),
                 IndicesProperties(indices=(index,)),
-                simplify=False,
             )
         replace_pure(operation, result)
         return True
@@ -593,7 +590,6 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (operand, build_fconst(function, typ, bits)),
             MIOperationProperties(),
-            simplify=False,
         )
     elif callee_name(operation) in ("llvm.fabs.f32", "llvm.fabs.f64"):
         arguments = g.call_arguments(operation)
@@ -610,7 +606,6 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (arguments[0], build_fconst(function, typ, bits)),
             MIOperationProperties(),
-            simplify=False,
         )
     elif callee_name(operation) in ("llvm.copysign.f32", "llvm.copysign.f64"):
         arguments = g.call_arguments(operation)
@@ -627,7 +622,6 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (arguments[0], build_fconst(function, typ, sign - 1)),
             MIOperationProperties(),
-            simplify=False,
         )
         sign_bit = build_value(
             block,
@@ -635,7 +629,6 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (arguments[1], build_fconst(function, typ, sign)),
             MIOperationProperties(),
-            simplify=False,
         )
         result = build_value(
             block,
@@ -643,7 +636,6 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (magnitude, sign_bit),
             MIOperationProperties(),
-            simplify=False,
         )
     elif (
         operation.name is ops.I_FPToUI
@@ -659,7 +651,6 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (operand, build_fconst(function, source_type, bits)),
             MIOperationProperties(),
-            simplify=False,
         )
     else:
         return False
@@ -687,7 +678,6 @@ def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
         PointerType(0),
         (operation.operands[0].value,),
         IndicesProperties(indices=(0,)),
-        simplify=False,
     )
     call = _build_runtime_call(block, "_Unwind_Resume", typ_void, (exception,))
     call.add_operand(input_state(operation))
@@ -743,7 +733,6 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
         PointerType(0),
         (build_iconst(function_of(entry), IntegerType(32), 1),),
         AllocaProperties(allocated_type=typ, align=0),
-        simplify=False,
     )
     call = _build_runtime_call(
         block, "modf" if typ is typ_double else "modff", typ, (argument, slot)
@@ -769,7 +758,6 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
         pair_type,
         (build_poison(function_of(operation), pair_type), call.results[0]),
         IndicesProperties(indices=(0,)),
-        simplify=False,
     )
     pair = build_value(
         block,
@@ -777,7 +765,6 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
         pair_type,
         (pair, integral),
         IndicesProperties(indices=(1,)),
-        simplify=False,
     )
     for result in operation.results:
         replace_uses_with(result, after if result.type is type_state else pair)
@@ -855,7 +842,6 @@ def _widen_overflow_arithmetic(_ctx: RewriteContext, operation: Operation) -> bo
         pair_type,
         (build_poison(function_of(block), pair_type), narrow),
         IndicesProperties(indices=(0,)),
-        simplify=False,
     )
     pair = build_value(
         block,
@@ -863,7 +849,6 @@ def _widen_overflow_arithmetic(_ctx: RewriteContext, operation: Operation) -> bo
         pair_type,
         (pair, overflow),
         IndicesProperties(indices=(1,)),
-        simplify=False,
     )
     for result in operation.results:
         replace_uses_with(
@@ -971,7 +956,6 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (operation.operands[0].value,),
             CastProperties(),
-            simplify=False,
         )
     )
     for offset, size in _byte_pieces(typ.bits // 8):
@@ -987,7 +971,7 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                 LoadProperties(align=piece_align),
             )
             part: Value = build_value(
-                block, ops.I_ZExt, typ, (piece,), CastProperties(), simplify=False
+                block, ops.I_ZExt, typ, (piece,), CastProperties()
             )
             if offset:
                 part = build_value(
@@ -996,7 +980,6 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                     typ,
                     (part, build_iconst(function, typ, offset * 8)),
                     BinOpProperties(),
-                    simplify=False,
                 )
             value = (
                 part
@@ -1007,7 +990,6 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                     typ,
                     (value, part),
                     BinOpProperties(),
-                    simplify=False,
                 )
             )
         else:
@@ -1019,7 +1001,6 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                     typ,
                     (stored, build_iconst(function, typ, offset * 8)),
                     BinOpProperties(),
-                    simplify=False,
                 )
             stored = build_value(
                 block,
@@ -1027,7 +1008,6 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                 piece_type,
                 (stored,),
                 CastProperties(),
-                simplify=False,
             )
             (state,) = build_values(
                 block,
@@ -1037,9 +1017,7 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                 StoreProperties(align=piece_align),
             )
     if value is not None and typ != original:
-        value = build_value(
-            block, ops.I_Trunc, original, (value,), CastProperties(), simplify=False
-        )
+        value = build_value(block, ops.I_Trunc, original, (value,), CastProperties())
     for result in operation.results:
         if result.type is type_state:
             replace_uses_with(result, state)
@@ -1075,7 +1053,6 @@ def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
                 member,
                 (side,),
                 IndicesProperties(indices=(index,)),
-                simplify=False,
             )
             for side in (chosen, other)
         ]
@@ -1087,7 +1064,6 @@ def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
             member,
             (condition, *sides),
             piece_properties(ops.I_Select, operation),
-            simplify=False,
         )
         result = build_value(
             block,
@@ -1095,7 +1071,6 @@ def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (result, picked),
             IndicesProperties(indices=(index,)),
-            simplify=False,
         )
     replace_pure(operation, result)
     return True
@@ -1150,9 +1125,7 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
     sign = 1 << (bits - 1)
     if isinstance(typ, VectorType):
         integer = VectorType(IntegerType(bits), typ.num_elements)
-        pattern = build_value(
-            block, ops.I_BitCast, integer, (x,), CastProperties(), simplify=False
-        )
+        pattern = build_value(block, ops.I_BitCast, integer, (x,), CastProperties())
         sign_bits = build_value(
             block,
             ops.I_And,
@@ -1162,7 +1135,6 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
                 build_constant(function, _splat(integer, bits, sign)),
             ),
             BinOpProperties(),
-            simplify=False,
         )
         offset_bits = build_value(
             block,
@@ -1173,10 +1145,9 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
                 build_constant(function, _splat(integer, bits, _BELOW_HALF[bits])),
             ),
             BinOpProperties(),
-            simplify=False,
         )
         offset = build_value(
-            block, ops.I_BitCast, typ, (offset_bits,), CastProperties(), simplify=False
+            block, ops.I_BitCast, typ, (offset_bits,), CastProperties()
         )
     else:
         sign_bit = build_value(
@@ -1185,7 +1156,6 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
             typ,
             (x, build_fconst(function, typ, sign)),
             MIOperationProperties(),
-            simplify=False,
         )
         offset = build_value(
             block,
@@ -1193,11 +1163,8 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
             typ,
             (sign_bit, build_fconst(function, typ, _BELOW_HALF[bits])),
             MIOperationProperties(),
-            simplify=False,
         )
-    total = build_value(
-        block, ops.I_FAdd, typ, (x, offset), BinOpProperties(), simplify=False
-    )
+    total = build_value(block, ops.I_FAdd, typ, (x, offset), BinOpProperties())
     assert isinstance(operation.properties, BuiltinCallProperties)
     target = declare_function(function, f"llvm.trunc.{parts[2]}", function_type)
     operation.properties = callee_properties(target, operation.properties)

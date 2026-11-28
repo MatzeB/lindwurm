@@ -37,7 +37,6 @@ def _shuffle(
         typ,
         (first, second, build_constant(function_of(block), constant)),
         MIOperationProperties(),
-        simplify=False,
     )
     return operation
 

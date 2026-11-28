@@ -342,7 +342,6 @@ def _narrow_low_halves(product: Value, a: Value, b: Value, typ: VectorType) -> N
                     typ,
                     (a, b),
                     BinOpProperties(),
-                    simplify=False,
                 ),
             )
 

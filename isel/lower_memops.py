@@ -301,7 +301,6 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
                 typ,
                 (undefined, scalar, zero),
                 MIOperationProperties(),
-                simplify=False,
             )
             mask = _constant(
                 ctx,
@@ -313,7 +312,6 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
                 typ,
                 (inserted, undefined, mask),
                 MIOperationProperties(),
-                simplify=False,
             )
     elif (constant := g.int_constant(source)) is not None:
         bits = (constant & 255) * ((1 << typ.bits) - 1) // 255

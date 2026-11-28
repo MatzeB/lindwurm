@@ -297,7 +297,6 @@ class _Lanes:
             element_type,
             [value, index],
             MIOperationProperties(),
-            simplify=False,
         )
 
     def access(
@@ -322,7 +321,6 @@ class _Lanes:
                 typ,
                 [address, index],
                 MIOperationProperties(),
-                simplify=False,
             )
         align = gcd(self.align, offset) if offset else self.align
         if self.stored is not None:
@@ -367,7 +365,6 @@ class _Lanes:
                 typ,
                 [result, lane, index],
                 MIOperationProperties(),
-                simplify=False,
             )
         return result
 

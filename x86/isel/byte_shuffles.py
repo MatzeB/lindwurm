@@ -106,9 +106,7 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
     bytes_ = (
         source
         if g.value_type(source) == _BYTES
-        else build_value(
-            block, I_BitCast, _BYTES, (source,), CastProperties(), simplify=False
-        )
+        else build_value(block, I_BitCast, _BYTES, (source,), CastProperties())
     )
     mask = ConstantVector(
         _BYTES,
@@ -144,7 +142,6 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
             typ,
             (shuffled.results[0],),
             CastProperties(),
-            simplify=False,
         ),
     )
     for dead in chain[1:]:

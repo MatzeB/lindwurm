@@ -69,7 +69,6 @@ def rewrite_bswap(call: Operation) -> bool:
             typ,
             arguments,
             MIOperationProperties(),
-            simplify=False,
         ),
     )
     return True

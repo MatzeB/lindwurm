@@ -65,11 +65,8 @@ def select_float_constant_bits(operation: Operation) -> bool:
             unpredictable=hints.unpredictable,
             profiled=hints.profiled,
         ),
-        simplify=False,
     )
-    cast = build_value(
-        block, ops.I_BitCast, typ, (select,), CastProperties(), simplify=False
-    )
+    cast = build_value(block, ops.I_BitCast, typ, (select,), CastProperties())
     replace_uses_with(operation.results[0], cast)
     invalidate_operation(operation)
     return True

@@ -76,7 +76,6 @@ def _thread_pointer(operation: Operation, policy: X86Policy) -> Value:
         typ,
         (),
         ThreadPointerProperties(segment=policy.thread_pointer_segment),
-        simplify=False,
     )
 
 
@@ -95,7 +94,6 @@ def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> 
             typ,
             (),
             TLSSymbolProperties(symbol=symbol),
-            simplify=False,
         )
     if policy.object_format is not ObjectFormat.ELF:
         raise ValueError(f"No thread-local variables for {policy.object_format}")
@@ -110,7 +108,6 @@ def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> 
                 IntegerType(64),
                 (),
                 TLSSymbolProperties(symbol=symbol),
-                simplify=False,
             )
             return build_value(
                 operation.block,
@@ -118,7 +115,6 @@ def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> 
                 typ,
                 (base, offset),
                 MIOperationProperties(),
-                simplify=False,
             )
         return build_value(
             operation.block,
@@ -126,7 +122,6 @@ def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> 
             typ,
             (),
             TLSSymbolProperties(symbol=symbol),
-            simplify=False,
         )
     descriptor = model is ThreadLocalMode.LOCAL_DYNAMIC and policy.tls_descriptors
     if model is ThreadLocalMode.LOCAL_DYNAMIC and not descriptor:
@@ -140,7 +135,6 @@ def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> 
             typ,
             (),
             TLSSymbolProperties(symbol=module_base[0]),
-            simplify=False,
         )
     else:
         base = _thread_pointer(operation, policy)
@@ -151,7 +145,6 @@ def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> 
         i64,
         (),
         TLSOffsetProperties(symbol=symbol, model=model),
-        simplify=False,
     )
     if descriptor:
         # The offset of the module's block plus that of the variable in it:
@@ -164,7 +157,6 @@ def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> 
             i64,
             (),
             TLSSymbolProperties(symbol=TLS_MODULE_BASE),
-            simplify=False,
         )
         offset = build_value(
             operation.block,
@@ -172,7 +164,6 @@ def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> 
             i64,
             (block, offset),
             BinOpProperties(),
-            simplify=False,
         )
     return build_value(
         operation.block,
@@ -180,7 +171,6 @@ def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> 
         typ,
         (base, offset),
         MIOperationProperties(),
-        simplify=False,
     )
 
 

@@ -101,26 +101,11 @@ func @tail_masked_store {
 // 	popq	%rax
 // 	retq
 // .LBB1_2:
-// 	movl	%edx, %eax
-// 	shll	$31, %eax
-// 	sarl	$31, %eax
-// 	movd	%eax, %xmm0
-// 	andps	.Lconst.tail_masked_store.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
-// 	shrl	$1, %edx
-// 	shll	$31, %edx
-// 	sarl	$31, %edx
-// 	movd	%edx, %xmm1
-// 	andps	.Lconst.tail_masked_store.v128.000000000000000000000000ffffffff(%rip), %xmm1
-// 	pslldq	$4, %xmm1
-// 	orps	%xmm1, %xmm0
-// 	movmskps	%xmm0, %eax
-// 	andl	$3, %eax
-// 	testb	$1, %al
+// 	testb	$1, %dl
 // 	je	.LBB1_4
 // 	movl	$11, (%rdi)
 // .LBB1_4:
-// 	shrl	$1, %eax
-// 	testb	$1, %al
+// 	testb	$2, %dl
 // 	jne	.LBB1_6
 // 	retq
 // .LBB1_6:
@@ -128,20 +113,6 @@ func @tail_masked_store {
 // 	retq
 // .Lfunc_end1:
 // .size	tail_masked_store, .Lfunc_end1-tail_masked_store
-// .section	.rodata
-// .p2align	4
-// .type	.Lconst.tail_masked_store.v128.000000000000000000000000ffffffff,@object
-// .Lconst.tail_masked_store.v128.000000000000000000000000ffffffff:
-// 	.quad	4294967295
-// 	.zero	8
-// .size	.Lconst.tail_masked_store.v128.000000000000000000000000ffffffff, 16
-// .section	.rodata
-// .p2align	4
-// .type	.Lconst.tail_masked_store.v128.ffffffffffffffff00000000ffffffff,@object
-// .Lconst.tail_masked_store.v128.ffffffffffffffff00000000ffffffff:
-// 	.quad	4294967295
-// 	.quad	18446744073709551615
-// .size	.Lconst.tail_masked_store.v128.ffffffffffffffff00000000ffffffff, 16
 // ```
 func @tail_memcmp {
   attributes nounwind "target-cpu"="x86-64"

@@ -104,58 +104,56 @@ func @tail_masked_store {
 // func @tail_masked_store {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>, %bits:llvm<i32>):
-//     %1:llvm<<2 x i1>> = g.poison
 //     %first:llvm<i1> = g.trunc %bits
-//     %2:llvm<i64> = g.iconst [0]
-//     %partial:llvm<<2 x i1>> = g.insert_element %1, %first, %2
-//     %3:llvm<i32> = g.iconst [1]
-//     %shift:llvm<i32> = g.lshr %bits, %3
+//     %1:llvm<i32> = g.iconst [11]
+//     %2:llvm<i32> = g.iconst [1]
+//     %shift:llvm<i32> = g.lshr %bits, %2
 //     %second:llvm<i1> = g.trunc %shift
-//     %4:llvm<i64> = g.iconst [1]
-//     %mask:llvm<<2 x i1>> = g.insert_element %partial, %second, %4
-//     %5:llvm<i32> = g.iconst [0]
-//     %6:llvm<i32> = g.iconst [11]
-//     %7:llvm<i32> = g.iconst [1]
-//     %8:llvm<i32> = g.iconst [22]
-//     %9:llvm<i64> = g.iconst [4]
+//     %3:llvm<i32> = g.iconst [22]
+//     %4:llvm<i64> = g.iconst [4]
 //     %slow:llvm<ptr> = g.global [@slow]
-//     %10:llvm<i32> = g.iconst [4]
-//     %11:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 22>"]
+//     %5:llvm<i32> = g.iconst [4]
+//     %6:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 22>"]
+//     %7:llvm<i64> = g.iconst [1]
+//     %8:llvm<i64> = g.iconst [0]
+//     %9:llvm<<2 x i1>> = g.poison
+//     %partial:llvm<<2 x i1>> = g.insert_element %9, %first, %8
+//     %mask:llvm<<2 x i1>> = g.insert_element %partial, %second, %7
+//     %10:llvm<i32> = g.iconst [0]
+//     %11:llvm<i32> = g.iconst [1]
 //     g.br [probabilities=(0x40000000, 0x40000000)] %fast
 //     > ^store %0
 //     > ^call %0
 //   ^store(%12:state):
-//     %13:llvm<i1> = g.extract_element %mask, %5
-//     %14:llvm<i1> = g.freeze %13
-//     g.br %14
+//     %13:llvm<i1> = g.freeze %first
+//     g.br %13
 //     > ^masked.lane0 %12
 //     > ^masked.next0 %12
-//   ^masked.lane0(%15:state):
-//     %16:state = g.store [align=4] %6, %out, %15
+//   ^masked.lane0(%14:state):
+//     %15:state = g.store [align=4] %1, %out, %14
 //     g.br
-//     > ^masked.next0 %16
-//   ^masked.next0(%17:state):
-//     %18:llvm<i1> = g.extract_element %mask, %7
-//     %19:llvm<i1> = g.freeze %18
-//     g.br %19
-//     > ^masked.lane1 %17
-//     > ^masked.end %17
-//   ^masked.lane1(%20:state):
-//     %21:llvm<ptr> = g.ptr_add %out, %9
-//     %22:state = g.store [align=4] %8, %21, %20
+//     > ^masked.next0 %15
+//   ^masked.next0(%16:state):
+//     %17:llvm<i1> = g.freeze %second
+//     g.br %17
+//     > ^masked.lane1 %16
+//     > ^masked.end %16
+//   ^masked.lane1(%18:state):
+//     %19:llvm<ptr> = g.ptr_add %out, %4
+//     %20:state = g.store [align=4] %3, %19, %18
 //     g.br
-//     > ^masked.end %22
-//   ^masked.end(%23:state):
+//     > ^masked.end %20
+//   ^masked.end(%21:state):
 //     g.return
-//     > ^exit %23
-//   ^call(%24:state):
-//     %25:state = g.call [function_type=llvm<"void (ptr)">] %slow, %out, %24
+//     > ^exit %21
+//   ^call(%22:state):
+//     %23:state = g.call [function_type=llvm<"void (ptr)">] %slow, %out, %22
 //     g.br
-//     > ^done %25
-//   ^done(%26:state):
+//     > ^done %23
+//   ^done(%24:state):
 //     g.return
-//     > ^exit %26
-//   ^exit(%27:state):
+//     > ^exit %24
+//   ^exit(%25:state):
 // }
 // ```
 func @tail_memcmp {

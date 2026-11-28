@@ -165,9 +165,7 @@ def _cast(block: Block, value: Value, bits: int) -> Value:
     if typ.bits == bits:
         return value
     name = ops.I_ZExt if typ.bits < bits else ops.I_Trunc
-    return build_value(
-        block, name, IntegerType(bits), (value,), CastProperties(), simplify=False
-    )
+    return build_value(block, name, IntegerType(bits), (value,), CastProperties())
 
 
 def _binary(
@@ -184,7 +182,6 @@ def _binary(
         typ,
         (value, _constant(block, typ.bits, rhs)),
         BinOpProperties(),
-        simplify=False,
     )
 
 
@@ -240,7 +237,6 @@ def _compare(
         typ_i1,
         (value, _constant(block, typ.bits, rhs)),
         CompareProperties(pred=pred),
-        simplify=False,
     )
 
 
@@ -259,7 +255,6 @@ def _bit_test(
         typ_i1,
         (_constant(block, bits, mask), index),
         MIOperationProperties(),
-        simplify=False,
     )
 
 
@@ -345,7 +340,6 @@ def _expression(
             IntegerType(64),
             (_constant(block, 64, expr.data), count),
             BinOpProperties(),
-            simplify=False,
         )
         value = _binary(block, ops.I_And, value, (1 << expr.element_bits) - 1)
         return _cast(block, value, expr.bits)
@@ -361,7 +355,6 @@ def _expression(
                 _constant(block, expr.bits, expr.if_clear),
             ),
             SelectProperties(),
-            simplify=False,
         )
     raise ValueError("Switch result tables are not enabled")
 
@@ -541,7 +534,7 @@ def _zero_extend_selector(switch: Operation, bits: int, width: int) -> list[Valu
     wide = IntegerType(width)
     selector = switch.operands[0].value
     extended = build_value(
-        switch.block, ops.I_ZExt, wide, (selector,), CastProperties(), simplify=False
+        switch.block, ops.I_ZExt, wide, (selector,), CastProperties()
     )
     switch.operands[0].set(extended)
     cases: list[Value] = []
@@ -641,7 +634,6 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
                 IntegerType(ctx.width),
                 (ctx.selector,),
                 CastProperties(),
-                simplify=False,
             )
         _materialize(ctx, block, plan.root, [(low, high)])
     if switches:

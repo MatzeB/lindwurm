@@ -102,7 +102,6 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 build_iconst(function, IntegerType(64), 0),
             ),
             MIOperationProperties(),
-            simplify=False,
         )
         splat = build_value(
             block,
@@ -117,7 +116,6 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 ),
             ),
             MIOperationProperties(),
-            simplify=False,
         )
         replacement = splat
         if constants:
@@ -142,7 +140,6 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                     ),
                 ),
                 MIOperationProperties(),
-                simplify=False,
             )
     inputs = [operand.value for operand in shuffle.operands]
     replace_pure(shuffle, replacement)

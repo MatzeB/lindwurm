@@ -311,9 +311,7 @@ def _build(match: _Match, plan: _Plan, block: Block) -> Value:
         return _load_word(match, plan, typ, block)
     left = _build(match, plan.left, block)
     right = _build(match, plan.right, block)
-    return build_value(
-        block, plan.name, typ, (left, right), BinOpProperties(), simplify=False
-    )
+    return build_value(block, plan.name, typ, (left, right), BinOpProperties())
 
 
 def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -> Value:
@@ -450,7 +448,6 @@ def combine_half_test(
             typ_i1,
             (word, bound),
             CompareProperties(pred=predicate),
-            simplify=False,
         )
         _finish(operation, test, [join, *match.nodes])
         return True
