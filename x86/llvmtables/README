@@ -29,6 +29,12 @@ relations needed by reload folding. Short JCC and LEA checks use explicit
 opcode references at their consumers. Generation asserts that explicitly
 listed memory/FMA pairs remain supported; the compiler does not recover
 these relations by parsing instruction names at import or execution time.
+Selection uses generated tables for YMM forms, packed vector forms,
+intrinsic encodings, and atomic and ordinary memory arithmetic variants.
+The x87 layout tables supply the stable MIR names for compiler call
+and ABI pseudos. Call pseudos materialize lazily under a key of native
+opcode and result layout. MIR parsing also accepts synthetic layout
+indices outside the calling convention's return registers.
 
 The input is LLVM TableGen's JSON dump of X86.td. `make` builds it with the
 Nix flake in the repository root, its package tablegen (also the default

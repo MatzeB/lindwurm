@@ -8,7 +8,6 @@ definitions does not import the selector.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from itertools import product
 
 from ir.ir import OperationName
 from isel import generic_ops
@@ -26,6 +25,8 @@ from mir.mioperation import (
     mioperation_name,
 )
 from mir.registers import RegisterClass
+from x86.frozendict_compat import frozendict
+from x86.gen.instructions import X87_ABI_NAMES
 from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS, R_ST0, R_ST1
 from x86.operands import AddressOperand, AddressProperties
 from x86.traits import MAY_LOAD, MAY_STORE
@@ -243,8 +244,7 @@ SQRT80 = _opcode(
 )
 
 
-def _abi_opcode(kinds: tuple[int, ...], returning: bool) -> MIOperationName:
-    name = "X87_" + ("TO" if returning else "FROM") + "_ABI" + "_".join(map(str, kinds))
+def _abi_opcode(name: str, kinds: tuple[int, ...], returning: bool) -> MIOperationName:
     specs: dict[str, MIOperandSpec] = {
         "OP_state": ReadState(None, 0),
         "RES_state": WriteState(None, 0),
@@ -284,12 +284,14 @@ def _abi_opcode(kinds: tuple[int, ...], returning: bool) -> MIOperationName:
     )
 
 
-ABI_TO = {
-    kinds: _abi_opcode(kinds, True)
-    for count in (1, 2)
-    for kinds in product((32, 64, 80), repeat=count)
-}
-ABI_FROM = {kinds: _abi_opcode(kinds, False) for kinds in ABI_TO}
+ABI_TO = frozendict(
+    (kinds, _abi_opcode(to_name, kinds, True))
+    for kinds, (to_name, _from_name) in X87_ABI_NAMES.items()
+)
+ABI_FROM = frozendict(
+    (kinds, _abi_opcode(from_name, kinds, False))
+    for kinds, (_to_name, from_name) in X87_ABI_NAMES.items()
+)
 
 
 OPCODES = (

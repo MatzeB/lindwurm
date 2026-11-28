@@ -3,9 +3,9 @@
 The callee enters with an empty register stack. On normal return this pseudo
 immediately pops ST0/ST1 into private scratch, then defines ordinary XMM values.
 An exception leaves from the call itself, before any result loads execute.
-The factory registers opcode objects for identity-based classification. Dynamic
-names encode result layouts only for MIR printing and parsing; the parser
-binds native call names through a table of generated opcode references.
+The factory registers opcode objects for identity-based classification.
+The instruction generator supplies MIR names for compiler ABI layouts.
+Parsing can also materialize synthetic layouts with arbitrary result indices.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from mir.mioperation import (
 )
 from x86.frozendict_compat import frozendict
 from x86.gen.instructions import (
+    X87_CALL_NAMES,
     I_CALL64m,
     I_CALL64m_INVOKE,
     I_CALL64pcrel32,
@@ -56,12 +57,15 @@ def opcode(
     if key in _CACHE:
         return _CACHE[key]
     assert 1 <= len(results) <= 2
-    name = (
-        _PREFIX
-        + native.name
-        + "__"
-        + "_".join(f"{index}F{bits}" for index, bits in results)
-    )
+    name = X87_CALL_NAMES.get(key)
+    if name is None:
+        # Standalone MIR can name result slots outside the compiler ABI.
+        name = (
+            _PREFIX
+            + native.name
+            + "__"
+            + "_".join(f"{index}F{bits}" for index, bits in results)
+        )
     properties_type = make_dataclass(
         name + "Properties",
         [

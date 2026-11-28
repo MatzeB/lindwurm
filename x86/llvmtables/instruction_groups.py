@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from itertools import combinations, product
 from typing import TextIO
 
 # Packed 16-byte memory forms for vector selection and reload/pool folding.
@@ -225,6 +226,7 @@ def write_instruction_groups(
     out.write("\n# Backend policy groups (x86/llvmtables/instruction_groups.py).\n")
     _write_vector_selection(out, supported)
     _write_memory_selection(out, supported)
+    _write_x87_layout_names(out, supported)
     _emit_map(
         out,
         "MACRO_FUSION_KINDS",
@@ -601,4 +603,57 @@ def _write_memory_selection(out: TextIO, supported: set[str]) -> None:
         "MEMORY_RMW_FORMS",
         "tuple[MIOperationName, int], tuple[MIOperationName, MIOperationName]",
         rows,
+    )
+
+
+def _write_x87_layout_names(out: TextIO, supported: set[str]) -> None:
+    """Serialize compiler-emitted x87 layouts without building pseudo classes."""
+    widths = (32, 64, 80)
+    _emit_map(
+        out,
+        "X87_ABI_NAMES",
+        "tuple[int, ...], tuple[str, str]",
+        (
+            (
+                repr(parts),
+                repr(
+                    tuple(
+                        f"X87_{direction}_ABI" + "_".join(map(str, parts))
+                        for direction in ("TO", "FROM")
+                    )
+                ),
+            )
+            for count in (1, 2)
+            for parts in product(widths, repeat=count)
+        ),
+    )
+    natives = (
+        "CALL64pcrel32",
+        "CALL64r",
+        "CALL64m",
+        "CALL64pcrel32_INVOKE",
+        "CALL64r_INVOKE",
+        "CALL64m_INVOKE",
+    )
+    assert all(native in supported for native in natives)
+    # The ABI can return three GPRs, two SSE registers and two x87 registers.
+    # Tuple positions refer to the complete return register list.
+    _emit_map(
+        out,
+        "X87_CALL_NAMES",
+        "tuple[MIOperationName, tuple[tuple[int, int], ...]], str",
+        (
+            (
+                f"(I_{native}, {layout!r})",
+                repr(
+                    f"X87_CALL__{native}__"
+                    + "_".join(f"{index}F{bits}" for index, bits in layout)
+                ),
+            )
+            for native in natives
+            for count in (1, 2)
+            for positions in combinations(range(7), count)
+            for parts in product(widths, repeat=count)
+            for layout in (tuple(zip(positions, parts, strict=True)),)
+        ),
     )
