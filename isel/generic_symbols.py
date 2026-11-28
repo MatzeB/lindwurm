@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from enum import Enum
 
+from isel.extension import ExtensionKind
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.instructions import (
     AtomicOrdering,
@@ -23,6 +24,7 @@ from x86.operands import CCODE, Segment
 SYMBOL_NAMESPACES = {
     ("generic", "predicate"): (Predicate, True),
     ("generic", "ordering"): (AtomicOrdering, False),
+    ("generic", "extension"): (ExtensionKind, False),
     ("generic", "tail_call"): (TailCallKind, False),
     ("generic", "linkage"): (Linkage, False),
     ("generic", "visibility"): (Visibility, False),

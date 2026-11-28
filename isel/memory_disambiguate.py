@@ -589,7 +589,7 @@ def _reaching_stores(
     """
     pointer = load.operands[0].value
     try:
-        size = layout.store_size(g.value_type(load.results[0]))
+        size = g.memory_access_size(load, layout)
     except LayoutError:
         return None
     pending = [after]
@@ -631,9 +631,9 @@ def _reaching_stores(
         props = owner.props(MemoryAccessProperties)
         if props.volatile or props.ordering is not None:
             return None
-        value, destination = g.data_inputs(owner)
+        destination = owner.operands[1].value
         try:
-            written_size = layout.store_size(g.value_type(value))
+            written_size = g.memory_access_size(owner, layout)
         except LayoutError:
             return None
         if accesses_disjoint(
@@ -671,11 +671,14 @@ def stored_load_value(
     supported, without byte reinterpretation or aggregate-padding reasoning.
     This is a query; ordinary load elimination remains the caller's job.
     """
-    if not unordered_load(load):
+    if not unordered_load(load) or load.props(ops.LoadProperties).extension is not None:
         return None
     typ = g.value_type(load.results[0])
     after = optional_input_state(load)
     if after is None or not _forwardable_type(typ):
+        return None
+    size = layout.store_size(typ)
+    if g.memory_access_size(load, layout) != size:
         return None
     stores = _reaching_stores(load, after, None, layout, policy)
     if not stores:
@@ -685,6 +688,7 @@ def stored_load_value(
         value, destination = g.data_inputs(store)
         if (
             g.value_type(value) != typ
+            or g.memory_access_size(store, layout) != size
             or pointer_difference(load.operands[0].value, destination, layout, policy)
             != 0
             or (replacement is not None and replacement is not value)

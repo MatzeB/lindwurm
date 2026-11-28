@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from ir.ir import Operation
 from ir.verify import VerifyContext
+from isel.extension import ExtensionKind
 from isel.generic_ext_ops import GatherProperties, I_ExtractInteger
 from isel.generic_ops import (
     BINOP_ALLOWED_FLAGS,
@@ -31,6 +32,9 @@ from isel.generic_ops import (
     FNegProperties,
     GetElementPtrProperties,
     IndicesProperties,
+    LegalizedScalarType,
+    LLVMValueType,
+    LoadProperties,
     MemoryAccessProperties,
     SelectProperties,
 )
@@ -42,6 +46,7 @@ from llvm_ir.instructions import (
     AtomicOrdering,
     Predicate,
 )
+from llvm_ir.types import IntegerType
 from llvm_ir.types import Type as LLVMType
 from mir.mioperation import MIOperationName, MIOperationProperties
 
@@ -235,6 +240,29 @@ def check_generic_properties(ctx: VerifyContext, operation: Operation) -> bool:
         width = properties.memory_bits
         if width is not None and (type(width) is not int or width <= 0):
             ctx.error("Memory access width must be a positive integer")
+
+    if isinstance(properties, LoadProperties) and properties.extension is not None:
+        if not isinstance(properties.extension, ExtensionKind):
+            ctx.error("Load extension must be sign or zero")
+        result = operation.results[0].type if operation.results else None
+        typ = (
+            result.llvm_type
+            if isinstance(result, LLVMValueType)
+            else result.source_type
+            if isinstance(result, LegalizedScalarType)
+            else None
+        )
+        width = properties.memory_bits
+        if (
+            not isinstance(typ, IntegerType)
+            or type(width) is not int
+            or width <= 0
+            or width % 8
+            or width >= typ.bits
+        ):
+            ctx.error("Extending load needs a narrower explicit whole-byte width")
+        if properties.ordering is not None or properties.elementwise:
+            ctx.error("Extending load must be an ordinary scalar load")
 
     if isinstance(properties, CompareProperties):
         if not isinstance(

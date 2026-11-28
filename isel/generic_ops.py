@@ -28,6 +28,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from ir.ir import KEEP, TERMINATOR, Operation, OperationName, Trait
+from isel.extension import ExtensionKind
 from llvm_ir import instructions as llvm_instructions
 from llvm_ir.alias_metadata import Scopes, TBAATag
 from llvm_ir.attributes import Attribute
@@ -237,10 +238,13 @@ class MemoryAccessProperties(MIOperationProperties):
 
 @dataclass(slots=True)
 class LoadProperties(MemoryAccessProperties):
+    """A load, optionally extending from its explicit memory width."""
+
     elementwise: bool = False
     nonnull: bool = False
     range: tuple[int, ...] | None = None
     unpredictable: bool = False
+    extension: ExtensionKind | None = None
 
 
 @dataclass(slots=True)

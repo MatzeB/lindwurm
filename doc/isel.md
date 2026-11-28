@@ -1388,7 +1388,15 @@ keeping ordering, scope, volatility and alignment without mutating shared
 records. Explicit widths make repeated legalization a no-op. Wide-integer
 pieces are fresh accesses with only their explicitly supplied attributes,
 matching the splitter's existing rule that whole-load value facts do not
-implicitly describe a piece. MIR spelling remains unchanged.
+implicitly describe a piece.
+
+An extending scalar integer load has an explicit `memory_bits` narrower than
+the logical result and an `extension` of sign or zero. Access-range queries
+use `memory_access_size()` with the access record; same-type value forwarding
+requires the access to represent the whole value. The x86 experiment forms
+extending loads at instruction selection, after generic rewrites and scalar
+legalization. A truncating store would also use `memory_bits` for the access
+size, but forming such stores requires width-aware store consumers.
 
 ## Gather and atomic properties
 

@@ -135,6 +135,20 @@ def value_type(value: Value) -> Type:
     return source.value.type
 
 
+def memory_access_size(operation: Operation, layout: DataLayout) -> int:
+    """The number of bytes read by a load or written by a store."""
+    width = operation.props(ops.MemoryAccessProperties).memory_bits
+    if width is not None:
+        return (width + 7) // 8
+    assert operation.name in (ops.I_Load, ops.I_Store)
+    value = (
+        operation.results[0]
+        if operation.name is ops.I_Load
+        else operation.operands[0].value
+    )
+    return layout.store_size(value_type(value))
+
+
 def range_bounds(operation: Operation) -> tuple[int, ...] | None:
     """Optional range-metadata bounds on the record families carrying value facts."""
     properties = operation.properties

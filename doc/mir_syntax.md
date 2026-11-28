@@ -330,7 +330,10 @@ the logical width of the result, or for `g.icmp` that of its operands, so
 `%s:i32<i8> = g.add [bits=32] %a, %b` is an `i8` addition promoted to 32 bits
 and `%s:i32<i8> = g.add %a, %b` one done in 8. `memory_bits`, the width a
 load or store accesses, follows the same rule with the loaded or stored
-value's width.
+value's width. An extending integer load specifies the narrower memory
+width and either `extension=$g.extension.sign` or
+`extension=$g.extension.zero`. For example, a result typed `i64` with
+`g.load [memory_bits=32, extension=$g.extension.sign]` reads four bytes.
 
 Constants and globals put their payload first and without a key:
 `g.iconst [-7]`, `g.fconst [0x1.8p+0]`, and `g.global [@name]`, with the pointer type spelled out only

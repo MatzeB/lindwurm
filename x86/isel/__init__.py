@@ -512,6 +512,7 @@ from ._isel_address import (
     selected_stack_address,
 )
 from .divrem import division_pairs
+from .extending_loads import EXTENDING_LOAD_FORMS, form_extending_loads
 from .isel_context import VarArgs, X86ISel
 from .memops import memory_lowering_policy
 from .vector import (
@@ -903,9 +904,11 @@ def _match_load_address_operand(
     load = source_value.owner
     if load.name is not generic_ops.I_Load:
         return None
-    if load.props(MemoryAccessProperties).ordering is not None or (
-        load.props(MemoryAccessProperties).volatile
-        and (not preserve_volatile or hoist_consumer is None)
+    access = load.props(generic_ops.LoadProperties)
+    if (
+        access.extension is not None
+        or access.ordering is not None
+        or (access.volatile and (not preserve_volatile or hoist_consumer is None))
     ):
         return None
     if absorbed:
@@ -3719,8 +3722,10 @@ def _half_load(value: Value) -> Operation | None:
     if not g.matches(value, generic_ops.I_Load) or len(value.uses) != 1:
         return None
     load = g.operation(value)
-    access = load.props(MemoryAccessProperties)
-    return None if access.volatile or access.ordering is not None else load
+    access = load.props(generic_ops.LoadProperties)
+    if access.volatile or access.ordering is not None or access.extension is not None:
+        return None
+    return load
 
 
 def _isel_halves_test(
@@ -8010,6 +8015,7 @@ def _fold_loop_exit_address(ctx: X86ISel, load: Operation, pointer: Value) -> bo
 def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     llvm_ptr = llvm_load.operands[0].value
     source_type = g.value_type(llvm_load.results[0])
+    access = llvm_load.props(generic_ops.LoadProperties)
     address = match_address(
         llvm_ptr,
         ctx.data_layout,
@@ -8055,7 +8061,16 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
         if splat is not None:
             return splat
 
-    if isinstance(source_type, LLVMVectorType):
+    if access.extension is not None:
+        assert (
+            isinstance(source_type, LLVMIntegerType) and access.memory_bits is not None
+        )
+        key = (access.extension, access.memory_bits, source_type.bits)
+        extending = EXTENDING_LOAD_FORMS.get(key)
+        if extending is None:
+            raise ValueError(f"Unsupported x86 extending load {key}")
+        op = extending
+    elif isinstance(source_type, LLVMVectorType):
         op = {
             32: I_MOVSSrm,
             64: I_MOVSDrm,
@@ -8310,6 +8325,7 @@ def _rmw_load(ctx: X86ISel, load: Operation, llvm_ptr: Value) -> bool:
     instruction on memory can take over."""
     return (
         load.name is generic_ops.I_Load
+        and load.props(generic_ops.LoadProperties).extension is None
         and _same_address(ctx, load.operands[0].value, llvm_ptr)
         and load.props(MemoryAccessProperties).ordering is None
         and not load.props(MemoryAccessProperties).volatile
@@ -8996,6 +9012,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         raise ValueError("X86 ISel requires little-endian data and 64-bit pointers")
     require_vector_features(graph, policy)
     _isel_fp80.require_features(graph, policy)
+    form_extending_loads(graph)
     _split_undefined_reads(graph)
     ctx = isel_begin_function(
         X86ISel, calling_convention=calling_convention, source=graph
