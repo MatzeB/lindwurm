@@ -15,6 +15,7 @@ use crate::x86::registers::*;
 /// Disjoint whole registers; aliases map to the same bank position.
 #[derive(Clone, Debug)]
 pub struct PressureBank {
+    pub name: &'static str,
     pub registers: Vec<Register>,
 }
 
@@ -53,12 +54,14 @@ pub fn x86_pressure_banks(
     }
     vec![
         PressureBank {
+            name: "GPR",
             registers: CLS_GR64
                 .members()
                 .filter(|r| !excluded.contains(r))
                 .collect(),
         },
         PressureBank {
+            name: "XMM",
             registers: CLS_VR128.members().collect(),
         },
     ]

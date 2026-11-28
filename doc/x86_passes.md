@@ -57,7 +57,9 @@ Known gaps: jump-table numbers are those of selection time (stale if layout reor
 Python's `cg_test.py --print-analysis=NAME[,NAME]` prints what analyses say about the MIR as
 `    // name: line` comments under a block's label or after an operation (`mir/notes.py`), so a
 `.mi` test checks them like the rest of the output. Rust has the same mechanism
-(`mir/notes.rs`, `x86/analyses.rs`). The register allocator's analyses are named
+(`mir/notes.rs`; the driver's `ANALYSES`, the target-neutral `x86/regalloc/analyses.rs` and its
+x86 bindings `x86/regalloc_analyses.rs`, as Python's `regalloc/analyses.py` and
+`x86/regalloc_analyses.py`). The register allocator's analyses are named
 `regalloc.liveness` (live-in/out per block, in the order liveness found them) and
 `regalloc.pressure` (GPR/XMM demand at each instruction), `regalloc.loops` (loop depth, header, block frequency), `regalloc.flow` (the allocator's lookahead for each argument and register result) and `regalloc.state` (the registers of arguments and of the values live at block boundaries, on allocated MIR).
 

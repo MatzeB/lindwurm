@@ -1,7 +1,6 @@
 //! The x86-64 backend's passes.
 pub mod abi;
 pub mod access;
-pub mod analyses;
 pub mod backedge_shifts;
 pub mod block_layout;
 pub mod branch_conditions;
@@ -36,6 +35,7 @@ pub mod post_regalloc_liveness;
 pub mod prologue_epilogue;
 pub mod reassociation;
 pub mod regalloc;
+pub mod regalloc_analyses;
 pub mod registers;
 pub mod schedule;
 pub mod select;

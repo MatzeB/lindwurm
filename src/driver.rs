@@ -180,10 +180,10 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
             "--print-analysis" => {
                 for analysis in value(&mut iter)?.split(',').filter(|a| !a.is_empty()) {
-                    if !crate::x86::analyses::NAMES.contains(&analysis) {
+                    if !ANALYSES.contains(&analysis) {
                         return fail(format!(
                             "unknown analysis '{analysis}' (known: {})",
-                            crate::x86::analyses::NAMES.join(", ")
+                            ANALYSES.join(", ")
                         ));
                     }
                     selection.analyses.push(analysis.to_string());
@@ -647,11 +647,63 @@ fn analysis_notes(
     }
     let policy = crate::x86::policy::X86Policy::of_function(function).map_err(DriverError)?;
     for name in analyses {
-        let notes = crate::x86::analyses::run(name, &module.context, function, &policy)
-            .ok_or_else(|| DriverError(format!("unknown analysis '{name}'")))?;
+        let notes = one_analysis(name, &module.context, function, &policy)?;
         result.push((name.rsplit('.').next().unwrap_or(name).to_string(), notes));
     }
     Ok(result)
+}
+
+/// The analyses `--print-analysis` prints notes of (Python's `ANALYSES`), in Python's order.
+pub const ANALYSES: [&str; 10] = [
+    "x86.unwind.cfi_rows",
+    "x86.lsda.exception_table",
+    "regalloc.liveness",
+    "regalloc.pressure",
+    "regalloc.loops",
+    "regalloc.flow",
+    "regalloc.state",
+    "cfg.frequency",
+    "cfg.dominators",
+    "cfg.postdominators",
+];
+
+/// The notes of the analysis `name` about `function`.
+fn one_analysis(
+    name: &str,
+    context: &mir::Context,
+    function: &mir::MIFunction,
+    policy: &crate::x86::policy::X86Policy,
+) -> Result<mir::notes::Notes> {
+    use crate::mir::cfg_analyses::{dominator_notes, frequency_notes, postdominator_notes};
+    use crate::x86::regalloc::analyses::{liveness_notes, loops_notes, state_notes};
+    use crate::x86::regalloc_analyses::{x86_flow_notes, x86_pressure_notes};
+    Ok(match name {
+        "x86.unwind.cfi_rows" => crate::x86::emit::unwind::cfi_notes(context, function)
+            .unwrap_or_else(|error| {
+                let mut notes = mir::notes::Notes::default();
+                if let Some(entry) = function.entry(context) {
+                    notes.add(
+                        mir::notes::NoteItem::Block(entry),
+                        format!("error: {error}"),
+                    );
+                }
+                notes
+            }),
+        "x86.lsda.exception_table" => {
+            crate::x86::emit::lsda::exception_table_notes(context, function)
+        }
+        "regalloc.liveness" => liveness_notes(context, function),
+        "regalloc.pressure" => {
+            x86_pressure_notes(context, function, policy).map_err(DriverError)?
+        }
+        "regalloc.loops" => loops_notes(context, function),
+        "regalloc.flow" => x86_flow_notes(context, function).map_err(DriverError)?,
+        "regalloc.state" => state_notes(context, function),
+        "cfg.frequency" => frequency_notes(context, function),
+        "cfg.dominators" => dominator_notes(context, function),
+        "cfg.postdominators" => postdominator_notes(context, function),
+        _ => return fail(format!("unknown analysis '{name}'")),
+    })
 }
 
 /// Per-stage timing, printed to standard error at the end of a run when `LLPARSE_TIMING` is set:

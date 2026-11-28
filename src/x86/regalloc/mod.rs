@@ -5,6 +5,7 @@
 //! the Python modules and functions are (without a leading underscore).
 
 pub mod alloc;
+pub mod analyses;
 pub mod call_exchange;
 pub mod class_constraints;
 pub mod edges;
@@ -73,8 +74,14 @@ pub fn x86_allocate_registers(
         CLS_VR128X.members().collect()
     };
     let banks = vec![
-        PressureBank { registers: gpr },
-        PressureBank { registers: xmm },
+        PressureBank {
+            name: "GPR",
+            registers: gpr,
+        },
+        PressureBank {
+            name: "XMM",
+            registers: xmm,
+        },
     ];
     let cheaper: HashMap<_, _> = prelude::cheaper_registers(policy).into_iter().collect();
     let ctx = RegAllocContext::new(

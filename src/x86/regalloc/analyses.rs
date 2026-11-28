@@ -1,61 +1,18 @@
 //! What the register allocator's analyses say about the printed MIR, for
-//! `--print-analysis=regalloc.NAME` (the same names, and lines, as Python's
-//! `regalloc/analyses.py`). Each is a function of the MIR alone, so the allocator can be compared
-//! with Python's analysis by analysis.
+//! `--print-analysis=regalloc.NAME` (Python's `regalloc/analyses.py`: the same names, and lines).
+//! Each is a function of the MIR alone, so the allocator can be compared with Python's analysis
+//! by analysis. They are target-neutral: the target's pressure banks and copy classes come as
+//! arguments (`x86::regalloc_analyses`).
 
-use crate::ir::Trait;
+use crate::ir::{Trait, ValueId};
 use crate::mir::notes::{NoteItem, Notes};
 use crate::mir::state::is_arbitrary;
 use crate::mir::value_names;
-use crate::mir::{Context, MIFunction};
-use crate::x86::policy::X86Policy;
+use crate::mir::{Context, FunctionProperty, MIFunction};
+use crate::x86::registers::RegisterClass;
 use crate::x86::schedule::pressure::{
-    LiveValues, compute_liveness, instruction_pressure, x86_pressure_banks,
+    LiveValues, PressureBank, compute_liveness, instruction_pressure,
 };
-
-pub const NAMES: [&str; 10] = [
-    "regalloc.liveness",
-    "regalloc.pressure",
-    "regalloc.loops",
-    "regalloc.flow",
-    "regalloc.state",
-    "cfg.frequency",
-    "cfg.dominators",
-    "cfg.postdominators",
-    "x86.unwind.cfi_rows",
-    "x86.lsda.exception_table",
-];
-
-/// The notes of the analysis `name` about `function`.
-pub fn run(
-    name: &str,
-    context: &Context,
-    function: &MIFunction,
-    policy: &X86Policy,
-) -> Option<Notes> {
-    Some(match name {
-        "regalloc.liveness" => liveness_notes(context, function),
-        "regalloc.pressure" => pressure_notes(context, function, policy),
-        "regalloc.loops" => loops_notes(context, function),
-        "regalloc.flow" => flow_notes(context, function),
-        "regalloc.state" => state_notes(context, function),
-        "cfg.frequency" => crate::mir::cfg_analyses::frequency_notes(context, function),
-        "cfg.dominators" => crate::mir::cfg_analyses::dominator_notes(context, function),
-        "cfg.postdominators" => crate::mir::cfg_analyses::postdominator_notes(context, function),
-        "x86.unwind.cfi_rows" => crate::x86::emit::unwind::cfi_notes(context, function)
-            .unwrap_or_else(|error| {
-                let mut notes = Notes::default();
-                if let Some(entry) = function.entry(context) {
-                    notes.add(NoteItem::Block(entry), format!("error: {error}"));
-                }
-                notes
-            }),
-        "x86.lsda.exception_table" => {
-            crate::x86::emit::lsda::exception_table_notes(context, function)
-        }
-        _ => return None,
-    })
-}
 
 fn names_of(
     names: &crate::hash::HashMap<crate::ir::ValueId, String>,
@@ -69,7 +26,7 @@ fn names_of(
 }
 
 /// The values live into and out of each block, in the order the sparse liveness found them.
-fn liveness_notes(context: &Context, function: &MIFunction) -> Notes {
+pub fn liveness_notes(context: &Context, function: &MIFunction) -> Notes {
     let mut notes = Notes::default();
     let names = value_names(context, function);
     let liveness = compute_liveness(context, function);
@@ -87,11 +44,21 @@ fn liveness_notes(context: &Context, function: &MIFunction) -> Notes {
     notes
 }
 
-/// The register demand of the GPR and XMM banks at each instruction, as `instruction_pressure`
-/// counts it with the values live after it. Needs scheduled MIR before allocation.
-fn pressure_notes(context: &Context, function: &MIFunction, policy: &X86Policy) -> Notes {
+/// The register demand of each bank at each instruction, as `instruction_pressure` counts it with
+/// the values live after it. Needs scheduled MIR before allocation.
+pub fn pressure_notes(
+    context: &Context,
+    function: &MIFunction,
+    banks: &[PressureBank],
+) -> Result<Notes, String> {
+    if !function.properties.contains(&FunctionProperty::Scheduled)
+        || function
+            .properties
+            .contains(&FunctionProperty::RegistersAssigned)
+    {
+        return Err("register pressure requires scheduled MIR before allocation".into());
+    }
     let mut notes = Notes::default();
-    let banks = x86_pressure_banks(context, function, policy);
     let liveness = compute_liveness(context, function);
     for &block in function.blocks(context) {
         let mut live = liveness[&block].live_out.clone();
@@ -99,10 +66,10 @@ fn pressure_notes(context: &Context, function: &MIFunction, policy: &X86Policy) 
             if !context.has_trait(operation, &Trait::Unscheduled) {
                 let counts: Vec<String> = banks
                     .iter()
-                    .zip(["GPR", "XMM"])
-                    .map(|(bank, name)| {
+                    .map(|bank| {
                         format!(
-                            "{name}={}",
+                            "{}={}",
+                            bank.name,
                             instruction_pressure(context, bank, operation, &live.order)
                         )
                     })
@@ -112,7 +79,7 @@ fn pressure_notes(context: &Context, function: &MIFunction, policy: &X86Policy) 
             step_backward(context, operation, &mut live);
         }
     }
-    notes
+    Ok(notes)
 }
 
 /// What is live before `operation` given what is live after it.
@@ -183,7 +150,7 @@ fn loops_and_frequencies(
 }
 
 /// The loop depth of each block, whether it heads its loop, and its block frequency.
-fn loops_notes(context: &Context, function: &MIFunction) -> Notes {
+pub fn loops_notes(context: &Context, function: &MIFunction) -> Notes {
     let mut notes = Notes::default();
     let (loops, frequencies) = loops_and_frequencies(context, function);
     for &block in function.blocks(context) {
@@ -204,9 +171,17 @@ fn loops_notes(context: &Context, function: &MIFunction) -> Notes {
 }
 
 /// What the allocator's lookahead says about each block argument at the top of its block and each
-/// register result where it is defined.
-fn flow_notes(context: &Context, function: &MIFunction) -> Notes {
+/// register result where it is defined: the distance of its next use, the weight of its uses and
+/// the registers it may lose, as units, and wants, as hints. Needs scheduled MIR.
+pub fn flow_notes(
+    context: &Context,
+    function: &MIFunction,
+    copy_register_class: &dyn Fn(&Context, ValueId) -> Option<RegisterClass>,
+) -> Result<Notes, String> {
     use crate::mir::Type;
+    if !function.properties.contains(&FunctionProperty::Scheduled) {
+        return Err("the allocator's lookahead requires scheduled MIR".into());
+    }
     let mut notes = Notes::default();
     let names = value_names(context, function);
     let (loops, frequencies) = loops_and_frequencies(context, function);
@@ -217,7 +192,7 @@ fn flow_notes(context: &Context, function: &MIFunction) -> Notes {
         &liveness,
         loops,
         Some(frequencies),
-        Some(&|cx, v| crate::x86::regalloc::hooks::copy_register_class(cx, v)),
+        Some(copy_register_class),
     ));
     let has_register = |v| matches!(context.value(v).ty, Type::Class(_) | Type::Register(_));
     for &block in function.blocks(context) {
@@ -250,11 +225,11 @@ fn flow_notes(context: &Context, function: &MIFunction) -> Notes {
             }
         }
     }
-    notes
+    Ok(notes)
 }
 
 /// The register of each block argument and of each value live into and out of each block.
-fn state_notes(context: &Context, function: &MIFunction) -> Notes {
+pub fn state_notes(context: &Context, function: &MIFunction) -> Notes {
     let mut notes = Notes::default();
     let names = value_names(context, function);
     let liveness = compute_liveness(context, function);
