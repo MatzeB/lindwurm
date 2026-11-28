@@ -494,6 +494,42 @@ def check_generic_types(ctx: VerifyContext, operation: Operation) -> None:
         check(ctx, operation)
 
 
+def check_generic_branch(ctx: VerifyContext, operation: Operation) -> None:
+    """`br` and `switch`, whose edges their operands count: an unconditional
+    `br` has one edge and no operand, a conditional one an i1 condition and
+    two edges; a `switch` has its selector and a case value of the same
+    type for each edge past the first, the default."""
+    name = operation.name
+    if name is not ops.I_Br and name is not ops.I_Switch:
+        return
+    shape = _Shape(operation)
+    edges = len(operation.block.outs)
+    operands = len(shape.operands)
+    if name is ops.I_Br:
+        if operands > 1:
+            ctx.error(f"A branch takes at most one condition, got {operands}")
+        elif edges != operands + 1:
+            kind = (
+                "A conditional branch needs 2 edges"
+                if operands
+                else ("An unconditional branch needs 1 edge")
+            )
+            ctx.error(f"{kind}, got {edges}")
+        elif operands and shape.operands[0] not in (None, typ_i1):
+            ctx.error(f"Expected an i1 condition, got {_type_name(shape.operands[0])}")
+        return
+    if not operands or edges != operands:
+        ctx.error(
+            f"A switch needs a selector and one case per edge past the "
+            f"default: {operands} operands for {edges} edges"
+        )
+    elif any(
+        case is not None and shape.operands[0] is not None and case != shape.operands[0]
+        for case in shape.operands[1:]
+    ):
+        ctx.error(f"Cases need the selector's type, got {_fmt(shape.operands)}")
+
+
 def check_edge_type(ctx: VerifyContext, argument: Value, value: Value) -> None:
     """A block argument of a generic type takes values of its logical type,
     and of its carrier once both have one. An argument in a fixed register

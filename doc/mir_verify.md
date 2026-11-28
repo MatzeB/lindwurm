@@ -154,6 +154,20 @@ symbolic frame address. RSP-based addresses with numeric displacements are
 ordinary register operands. `BLOCKS_LAYOUTED` records an emission order and
 does not enable additional verifier checks.
 
+## Control flow
+
+A terminator's `ControlFlowShape` says how many edges it has and where they
+may go, and `_check_control_flow()` holds every terminator with a shape to
+it: generic MIR's too, whose fixed-shape terminators declare one (`return`
+EXIT, `unreachable` and `resume` NORETURN, `invoke` INVOKE, `indirect_br`
+and `jump_table` INDIRECT). An INVOKE then has its register results on its
+normal edge only, before selection as after. `br` and `switch` keep the
+NONE shape, as their operands say how many edges they have: no condition
+and one edge or an i1 condition and two, a selector and one case of its
+type for each edge past the default. A call-branch keeps NONE too: as an
+INDIRECT terminator it would count as a branch to a `blockaddress` label
+(mir/block_address.py).
+
 Jump tables belong to block properties and index their owner's outgoing edges.
 The verifier requires a nonempty table, valid slots covering all successors,
 and an `INDIRECT` terminator with at least one successor. Each table object has

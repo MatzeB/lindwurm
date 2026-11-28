@@ -49,6 +49,7 @@ from llvm_ir.values import Value as LLVMValue
 from llvm_ir.visibility import Visibility
 from mir.block_address import BLOCK_ADDRESS_BRANCH
 from mir.mioperation import (
+    ControlFlowShape,
     MIOperandSpec,
     MIOperationName,
     MIOperationProperties,
@@ -335,6 +336,7 @@ def _name(
     *,
     properties_type: type = MIOperationProperties,
     state: tuple[int, int] | TrailingState | None = None,
+    control_flow: ControlFlowShape = ControlFlowShape.NONE,
 ) -> MIOperationName:
     # Generic data has semantic types. A fixed state pair is described by
     # its operand and result indices, respectively; an opcode with a
@@ -347,7 +349,17 @@ def _name(
     elif state is not None:
         operand, result_index = state
         specs.extend((ReadState(None, operand), WriteState(None, result_index)))
-    result = MIOperationName(name, None, properties_type, specs, namespace="generic")
+    # A terminator whose edges are always of one shape declares it, and the
+    # verifier checks them (mir/verify.py); `br` and `switch` take as many
+    # as their operands say.
+    result = MIOperationName(
+        name,
+        None,
+        properties_type,
+        specs,
+        control_flow=control_flow,
+        namespace="generic",
+    )
     result.traits.update(traits)
     return result
 
@@ -378,8 +390,13 @@ _CALL_STATE = TrailingState(None)
 _OPTIONAL_STATE = TrailingState(None, optional=True)
 _EXIT_STATE = TrailingState(None, writes=False)
 I_Alloca = _name("alloca", properties_type=AllocaProperties, state=_OPTIONAL_STATE)
-I_Return = _name("return", (TERMINATOR,))
-I_Unreachable = _name("unreachable", (TERMINATOR,), state=_EXIT_STATE)
+I_Return = _name("return", (TERMINATOR,), control_flow=ControlFlowShape.EXIT)
+I_Unreachable = _name(
+    "unreachable",
+    (TERMINATOR,),
+    state=_EXIT_STATE,
+    control_flow=ControlFlowShape.NORETURN,
+)
 I_Br = _name("br", (TERMINATOR,), properties_type=BranchProperties)
 I_Switch = _name("switch", (TERMINATOR,), properties_type=BranchProperties)
 # Reverse bytes within the logical integer width, independently of its carrier.
@@ -412,10 +429,23 @@ I_InlineAsmCallBr = _name(
     state=_CALL_STATE,
 )
 I_Invoke = _name(
-    "invoke", (TERMINATOR,), properties_type=CallProperties, state=_CALL_STATE
+    "invoke",
+    (TERMINATOR,),
+    properties_type=CallProperties,
+    state=_CALL_STATE,
+    control_flow=ControlFlowShape.INVOKE,
 )
-I_Resume = _name("resume", (TERMINATOR,), state=_EXIT_STATE)
-I_IndirectBr = _name("indirect_br", (TERMINATOR, BLOCK_ADDRESS_BRANCH))
+I_Resume = _name(
+    "resume",
+    (TERMINATOR,),
+    state=_EXIT_STATE,
+    control_flow=ControlFlowShape.NORETURN,
+)
+I_IndirectBr = _name(
+    "indirect_br",
+    (TERMINATOR, BLOCK_ADDRESS_BRANCH),
+    control_flow=ControlFlowShape.INDIRECT,
+)
 I_CatchSwitch = _name(
     "catch_switch", (TERMINATOR,), properties_type=CatchSwitchProperties
 )

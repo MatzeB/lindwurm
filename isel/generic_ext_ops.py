@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from ir.ir import TERMINATOR, OperationName
 from isel.generic_ops import CastProperties, IndicesProperties, _name
 from mir.jump_table import JUMP_TABLE_DISPATCH
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import ControlFlowShape, MIOperationProperties
 
 
 @dataclass(slots=True)
@@ -36,7 +36,11 @@ class GatherProperties(MIOperationProperties):
 
 
 # The index is in range; entries in the block's MIJumpTable name successor slots.
-I_JumpTable = _name("jump_table", (TERMINATOR, JUMP_TABLE_DISPATCH))
+I_JumpTable = _name(
+    "jump_table",
+    (TERMINATOR, JUMP_TABLE_DISPATCH),
+    control_flow=ControlFlowShape.INDIRECT,
+)
 
 
 # Integer bit test, returning i1. The index is taken modulo the word width.

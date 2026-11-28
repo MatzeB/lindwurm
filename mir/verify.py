@@ -49,7 +49,11 @@ from ir.verify import (
     context_str,
     describe_operation,
 )
-from isel.generic_type_verify import check_edge_type, check_generic_types
+from isel.generic_type_verify import (
+    check_edge_type,
+    check_generic_branch,
+    check_generic_types,
+)
 from isel.generic_verify import check_generic_properties
 from mir.protocols import implements
 from mir.registers import (
@@ -713,6 +717,9 @@ def _check_control_flow(
         return
     shape = name.control_flow
     if shape is ControlFlowShape.NONE:
+        if not is_mi_operation(terminator):
+            with context_operation(ctx, terminator):
+                check_generic_branch(ctx, terminator)
         return
     expected = EDGE_COUNTS.get(shape)
     with context_operation(ctx, terminator):
