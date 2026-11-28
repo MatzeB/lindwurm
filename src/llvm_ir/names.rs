@@ -1,4 +1,5 @@
-//! Byte-valued LLVM names, independent of source spelling.
+//! Byte-valued LLVM names, independent of source spelling, and their quoting in LLVM text
+//! (Python's `llvm_ir/names.py`).
 
 /// A byte-valued debug name or a numeric assembly slot. Slots are formatting
 /// information, not value identity; operand links always use ValueId handles.
@@ -206,4 +207,43 @@ impl PartialEq<&str> for ComdatName {
     fn eq(&self, text: &&str) -> bool {
         self == *text
     }
+}
+
+/// Whether `name` is written without quotes.
+pub fn plain_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || matches!(first, b'_' | b'.' | b'$' | b'-'))
+        && bytes
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-'))
+}
+
+/// A global, local, comdat or metadata name, quoted if it has to be.
+pub fn format_name(name: &str) -> String {
+    if plain_name(name) || !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()) {
+        return name.to_string();
+    }
+    format_llvm_string(name)
+}
+
+/// `value` between quotes, with everything but plain characters escaped.
+pub fn format_llvm_string(value: &str) -> String {
+    format_llvm_bytes(value.as_bytes())
+}
+
+/// The bytes of `value` between quotes, with everything but plain characters escaped.
+pub fn format_llvm_bytes(value: &[u8]) -> String {
+    let mut output = String::from("\"");
+    for &byte in value {
+        if (0x20..0x7f).contains(&byte) && byte != b'"' && byte != b'\\' {
+            output.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            write!(output, "\\{byte:02X}").unwrap();
+        }
+    }
+    output.push('"');
+    output
 }

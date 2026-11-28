@@ -716,7 +716,7 @@ impl<'a> Emitter<'a> {
     fn block_address_label(&self, label: &str) -> String {
         let symbol = format!(
             "blockaddress(@{}, %{label})",
-            format_name(self.function_name)
+            crate::mir::format_name(self.function_name)
         );
         block_address_assembly_label(self.format, &symbol).expect("a block address symbol splits")
     }
@@ -1373,30 +1373,6 @@ fn inline_asm_operand(
         ));
     }
     att_register(register)
-}
-
-/// A name as LLVM text writes it, quoted if it has to be.
-fn format_name(name: &str) -> String {
-    let plain = {
-        let mut chars = name.chars();
-        chars
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '-' | '$' | '.' | '_'))
-            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '$' | '.' | '_'))
-    };
-    if plain {
-        return name.to_string();
-    }
-    let mut result = String::from("\"");
-    for byte in name.bytes() {
-        if (0x20..0x7f).contains(&byte) && byte != b'"' && byte != b'\\' {
-            result.push(byte as char);
-        } else {
-            result.push_str(&format!("\\{byte:02X}"));
-        }
-    }
-    result.push('"');
-    result
 }
 
 /// The alignment a function is emitted with: its preferred alignment, `prefalign(N)`, or else the

@@ -53,7 +53,7 @@ mod integer_range;
 mod intrinsic_attributes;
 mod intrinsic_immargs;
 mod module;
-mod names;
+pub mod names;
 mod opcode;
 mod operand_bundle;
 mod summary;

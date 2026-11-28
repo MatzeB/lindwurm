@@ -1,13 +1,5 @@
-//! LLVM source-name and byte-string escaping.
-pub(crate) fn plain_name(name: &str) -> bool {
-    let mut bytes = name.bytes();
-    let Some(first) = bytes.next() else {
-        return false;
-    };
-    (first.is_ascii_alphabetic() || matches!(first, b'_' | b'.' | b'$' | b'-'))
-        && bytes
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-'))
-}
+//! LLVM source-name and byte-string decoding; the printers' quoting is in `llvm_ir::names`.
+use crate::llvm_ir::names::plain_name;
 
 /// Decode one LLVM name after its `%` or `@` sigil. Block definitions may
 /// also have an unquoted name beginning with a digit, such as `1st:`.
@@ -84,29 +76,4 @@ pub fn quoted_name_end(text: &str) -> Option<usize> {
         }
     }
     None
-}
-
-pub fn format_name(name: &str) -> String {
-    if plain_name(name) || !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()) {
-        return name.to_string();
-    }
-    format_llvm_string(name)
-}
-
-pub fn format_llvm_string(value: &str) -> String {
-    format_llvm_bytes(value.as_bytes())
-}
-
-pub fn format_llvm_bytes(value: &[u8]) -> String {
-    let mut output = String::from("\"");
-    for &byte in value {
-        if (0x20..0x7f).contains(&byte) && byte != b'"' && byte != b'\\' {
-            output.push(byte as char);
-        } else {
-            use std::fmt::Write;
-            write!(output, "\\{byte:02X}").unwrap();
-        }
-    }
-    output.push('"');
-    output
 }

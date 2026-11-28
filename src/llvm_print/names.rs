@@ -1,7 +1,7 @@
 //! LLVM name formatting and diagnostic Display implementations.
+use crate::llvm_ir::names::plain_name;
+pub use crate::llvm_ir::names::{format_llvm_bytes, format_llvm_string, format_name};
 use crate::llvm_ir::{ComdatName, MetadataName, TypeName, ValueName};
-use crate::llvm_text::names::plain_name;
-pub use crate::llvm_text::names::{format_llvm_bytes, format_llvm_string, format_name};
 
 impl std::fmt::Display for ValueName {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

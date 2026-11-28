@@ -202,18 +202,3 @@ pub(super) fn quote_block_name(s: &str) -> String {
         quote_name(s)
     }
 }
-pub(super) fn quote_symbol(s: &str) -> String {
-    if simple_name(s) {
-        return s.into();
-    }
-    let mut out = String::from("\"");
-    for b in s.bytes() {
-        if b == b'"' || b == b'\\' || !(32..127).contains(&b) {
-            out.push_str(&format!("\\{b:02X}"));
-        } else {
-            out.push(b as char);
-        }
-    }
-    out.push('"');
-    out
-}

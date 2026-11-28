@@ -1,4 +1,4 @@
-use super::scan::{quote_block_name, quote_name, quote_string, quote_symbol};
+use super::scan::{quote_block_name, quote_name, quote_string, simple_name};
 use super::*;
 use crate::hash::HashMap;
 use std::fmt::Write;
@@ -9,8 +9,8 @@ pub(super) fn format_data(value: &DataValue) -> String {
         DataValue::Bool(b) => b.to_string(),
         DataValue::Number(s) => s.clone(),
         DataValue::String(s) => quote_string(s),
-        DataValue::Symbol(s) => format!("@{}", quote_symbol(s)),
-        DataValue::TypedSymbol(ty, s) => format!("{ty} @{}", quote_symbol(s)),
+        DataValue::Symbol(s) => format!("@{}", format_name(s)),
+        DataValue::TypedSymbol(ty, s) => format!("{ty} @{}", format_name(s)),
         DataValue::Enum(s) => format!("${s}"),
         DataValue::Type(t) => t.to_string(),
         DataValue::Bytes(bytes) => {
@@ -86,7 +86,7 @@ fn format_constant_address(address: &crate::x86::operands::ConstantAddress) -> S
     use crate::x86::operands::{AddressTarget, Relocation};
     let mut show_relocation = address.relocation != Relocation::Absolute;
     let mut result = match &address.target {
-        AddressTarget::Symbol(name) => format!("@{}", quote_symbol(name)),
+        AddressTarget::Symbol(name) => format!("@{}", format_name(name)),
         AddressTarget::FrameSlot(name) => {
             // The name already says this is a frame slot.
             show_relocation = address.relocation != Relocation::StackAddress;
@@ -391,7 +391,7 @@ fn value_names_in(
         ) {
             let value = context.value(v);
             let name = match (&value.name, value.numbered) {
-                (Some(s), false) => format!("%{}", quote_symbol(s)),
+                (Some(s), false) => format!("%{}", format_name(s)),
                 _ => {
                     let s = format!("%{number}");
                     number += 1;
@@ -415,9 +415,7 @@ fn operand_name(context: &Context, id: OperandId, names: &HashMap<ValueId, Strin
 /// A diagnostic function fragment; print_file adds mandatory target declarations and imports.
 /// A type info as MIR writes it: `@symbol`, or `null` for a catch-all's.
 pub fn type_info_text(name: Option<&str>) -> String {
-    name.map_or("null".to_string(), |name| {
-        format!("@{}", quote_symbol(name))
-    })
+    name.map_or("null".to_string(), |name| format!("@{}", format_name(name)))
 }
 
 pub fn print_function(context: &Context, function: &MIFunction) -> String {
@@ -434,7 +432,7 @@ pub fn print_function_with_notes(
     let printed = super::definition_order::printed_operations(context, function);
     let names = value_names_in(context, function, &printed);
     let mut out = String::new();
-    write!(out, "func @{}", quote_symbol(&function.name)).unwrap();
+    write!(out, "func @{}", format_name(&function.name)).unwrap();
     for p in &function.properties {
         write!(out, " {}", p.keyword()).unwrap();
     }
@@ -1024,4 +1022,28 @@ fn canonical_pool_line(line: &str) -> String {
         }
     }
     line.to_string()
+}
+
+/// `data` between quotes, with everything but plain characters escaped (Python's
+/// `ir/print.format_string`).
+pub fn format_string(data: &[u8]) -> String {
+    let mut out = String::from("\"");
+    for &b in data {
+        if b == b'"' || b == b'\\' || !(32..127).contains(&b) {
+            out.push_str(&format!("\\{b:02X}"));
+        } else {
+            out.push(b as char);
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A global, local, comdat or metadata name, quoted if it has to be (Python's
+/// `ir/print.format_name`).
+pub fn format_name(name: &str) -> String {
+    if simple_name(name) {
+        return name.into();
+    }
+    format_string(name.as_bytes())
 }

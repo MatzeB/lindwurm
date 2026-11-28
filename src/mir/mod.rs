@@ -20,8 +20,8 @@ pub use generic::{GenericOp, GenericProps};
 pub use llvm_type::{LlvmType, with_identified_types};
 pub use parse::{ParseError, parse_file};
 pub use print::{
-    FilePrinter, function_roots, print_file, print_function, print_function_with_notes,
-    type_info_text, value_names,
+    FilePrinter, format_name, format_string, function_roots, print_file, print_function,
+    print_function_with_notes, type_info_text, value_names,
 };
 pub use scan::quote_string;
 use std::collections::{BTreeMap, BTreeSet};
