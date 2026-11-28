@@ -36,14 +36,14 @@ pub fn eb(
     ty: &LlvmType,
     operands: Vec<Arg>,
     fields: Fields,
-) -> OperationId {
+) -> ValueId {
     cx.build(op)
         .before(anchor)
         .fresh()
         .ty(ty)
         .operands(operands)
         .fields(fields)
-        .emit()
+        .value()
         .expect("an operation")
 }
 
@@ -70,7 +70,7 @@ pub fn builtin(
     name: &str,
     ty: &LlvmType,
     arguments: Vec<Arg>,
-) -> OperationId {
+) -> ValueId {
     let mut parameters = Vec::new();
     for argument in &arguments {
         parameters.push(match argument {
@@ -109,7 +109,7 @@ pub fn builtin(
     eb(cx, anchor, GenericOp::BuiltinCall, ty, arguments, fields)
 }
 
-fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<OperationId> {
+fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
     let name = cx.callee_name(operation).unwrap_or_default();
     let step = if name.split('.').nth(3) == Some("fadd") {
         GenericOp::Fadd
@@ -123,7 +123,7 @@ fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<Operation
     let LlvmType::Vector { count, element, .. } = ty else {
         panic!("Invalid vector reduction {name}")
     };
-    let mut result: Option<OperationId> = None;
+    let mut result: Option<ValueId> = None;
     for n in 0..count {
         let lane = eb(
             cx,
@@ -135,14 +135,14 @@ fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<Operation
         );
         let first = match result {
             None => Arg::Value(start),
-            Some(r) => Arg::Op(r),
+            Some(r) => Arg::Value(r),
         };
         result = Some(eb(
             cx,
             operation,
             step,
             &element,
-            vec![first, Arg::Op(lane)],
+            vec![first, Arg::Value(lane)],
             Fields::new(),
         ));
     }
@@ -155,7 +155,7 @@ fn count_mask_bits(
     mask: ValueId,
     zero_is_poison: ValueId,
     ty: &LlvmType,
-) -> OperationId {
+) -> ValueId {
     let mask_lanes = lanes(&cx.value_type(mask));
     let mut bits = eb(
         cx,
@@ -174,7 +174,7 @@ fn count_mask_bits(
             operation,
             GenericOp::Zext,
             &count_type,
-            vec![Arg::Op(bits)],
+            vec![Arg::Value(bits)],
             Fields::new(),
         );
         if matchers::int_constant(cx.context, zero_is_poison) != Some(&BigInt::from(1)) {
@@ -184,7 +184,7 @@ fn count_mask_bits(
                 GenericOp::Or,
                 &count_type,
                 vec![
-                    Arg::Op(bits),
+                    Arg::Value(bits),
                     int(count_bits, BigInt::from(1) << mask_lanes),
                 ],
                 Fields::new(),
@@ -199,7 +199,7 @@ fn count_mask_bits(
         operation,
         &format!("llvm.cttz.i{count_bits}"),
         &count_type,
-        vec![Arg::Op(bits), flag],
+        vec![Arg::Value(bits), flag],
     );
     let LlvmType::Integer(result_bits) = ty else {
         panic!("an integer result")
@@ -217,12 +217,12 @@ fn count_mask_bits(
         operation,
         extend,
         ty,
-        vec![Arg::Op(count)],
+        vec![Arg::Value(count)],
         Fields::new(),
     )
 }
 
-fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<OperationId> {
+fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
     let name = cx.callee_name(operation).unwrap_or_default();
     let arguments = cx.call_arguments(operation);
     assert!(arguments.len() == 2, "Invalid {name}");
@@ -263,19 +263,19 @@ fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<OperationId>
         operation,
         &format!("llvm.vector.reduce.umax.v{n}i{bits}"),
         &ty,
-        vec![Arg::Op(selected)],
+        vec![Arg::Value(selected)],
     );
     Some(eb(
         cx,
         operation,
         GenericOp::Sub,
         &ty,
-        vec![int(*bits, n), Arg::Op(maximum)],
+        vec![int(*bits, n), Arg::Value(maximum)],
         Fields::new(),
     ))
 }
 
-fn last_active_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<OperationId> {
+fn last_active_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
     let name = cx.callee_name(operation).unwrap_or_default();
     let arguments = cx.call_arguments(operation);
     assert!(arguments.len() == 3, "Invalid {name}");
@@ -314,10 +314,10 @@ fn last_active_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<OperationI
             operation,
             GenericOp::Select,
             &element,
-            vec![Arg::Op(active), Arg::Op(lane), result],
+            vec![Arg::Value(active), Arg::Value(lane), result],
             Fields::new(),
         );
-        result = Arg::Op(select);
+        result = Arg::Value(select);
         last = Some(select);
     }
     last
@@ -330,7 +330,7 @@ fn compare(
     left: Arg,
     right: Arg,
     ty: &LlvmType,
-) -> OperationId {
+) -> ValueId {
     eb(
         cx,
         anchor,
@@ -356,7 +356,7 @@ fn wide_product(
     signed: bool,
     a: ValueId,
     b: ValueId,
-) -> (OperationId, OperationId) {
+) -> (ValueId, ValueId) {
     let ty = cx.value_type(a);
     let LlvmType::Vector { element, count, .. } = &ty else {
         unreachable!()
@@ -391,7 +391,7 @@ fn wide_product(
         anchor,
         GenericOp::Mul,
         &wide,
-        vec![Arg::Op(wa), Arg::Op(wb)],
+        vec![Arg::Value(wa), Arg::Value(wb)],
         Fields::new(),
     );
     let low = eb(
@@ -399,7 +399,7 @@ fn wide_product(
         anchor,
         GenericOp::Trunc,
         &ty,
-        vec![Arg::Op(product)],
+        vec![Arg::Value(product)],
         Fields::new(),
     );
     let shifted = eb(
@@ -408,7 +408,7 @@ fn wide_product(
         GenericOp::Lshr,
         &wide,
         vec![
-            Arg::Op(product),
+            Arg::Value(product),
             splat_vector(&wide, 2 * bits, u64::from(bits)),
         ],
         Fields::new(),
@@ -418,7 +418,7 @@ fn wide_product(
         anchor,
         GenericOp::Trunc,
         &ty,
-        vec![Arg::Op(shifted)],
+        vec![Arg::Value(shifted)],
         Fields::new(),
     );
     if !signed {
@@ -428,7 +428,7 @@ fn wide_product(
                 cx,
                 anchor,
                 Predicate::Ne,
-                Arg::Op(high),
+                Arg::Value(high),
                 zero_vector(&ty),
                 &ty,
             ),
@@ -439,12 +439,22 @@ fn wide_product(
         anchor,
         GenericOp::Ashr,
         &ty,
-        vec![Arg::Op(low), splat_vector(&ty, bits, u64::from(bits - 1))],
+        vec![
+            Arg::Value(low),
+            splat_vector(&ty, bits, u64::from(bits - 1)),
+        ],
         Fields::new(),
     );
     (
         low,
-        compare(cx, anchor, Predicate::Ne, Arg::Op(high), Arg::Op(sign), &ty),
+        compare(
+            cx,
+            anchor,
+            Predicate::Ne,
+            Arg::Value(high),
+            Arg::Value(sign),
+            &ty,
+        ),
     )
 }
 
@@ -454,7 +464,7 @@ fn lane_products(
     name: &str,
     a: ValueId,
     b: ValueId,
-) -> (OperationId, OperationId) {
+) -> (ValueId, ValueId) {
     let ty = cx.value_type(a);
     let LlvmType::Vector { element, count, .. } = &ty else {
         unreachable!()
@@ -489,13 +499,19 @@ fn lane_products(
             vec![Arg::Value(b), int(64, n)],
             Fields::new(),
         );
-        let call = builtin(cx, anchor, &callee, &pair, vec![Arg::Op(x), Arg::Op(y)]);
+        let call = builtin(
+            cx,
+            anchor,
+            &callee,
+            &pair,
+            vec![Arg::Value(x), Arg::Value(y)],
+        );
         let lane = eb(
             cx,
             anchor,
             GenericOp::ExtractValue,
             element,
-            vec![Arg::Op(call)],
+            vec![Arg::Value(call)],
             Fields::new().indices(vec![0]),
         );
         let bit = eb(
@@ -503,7 +519,7 @@ fn lane_products(
             anchor,
             GenericOp::ExtractValue,
             &i1(),
-            vec![Arg::Op(call)],
+            vec![Arg::Value(call)],
             Fields::new().indices(vec![1]),
         );
         let r = eb(
@@ -511,7 +527,7 @@ fn lane_products(
             anchor,
             GenericOp::InsertElement,
             &ty,
-            vec![result, Arg::Op(lane), int(64, n)],
+            vec![result, Arg::Value(lane), int(64, n)],
             Fields::new(),
         );
         let o = eb(
@@ -519,11 +535,11 @@ fn lane_products(
             anchor,
             GenericOp::InsertElement,
             &mask_type,
-            vec![overflow, Arg::Op(bit), int(64, n)],
+            vec![overflow, Arg::Value(bit), int(64, n)],
             Fields::new(),
         );
-        result = Arg::Op(r);
-        overflow = Arg::Op(o);
+        result = Arg::Value(r);
+        overflow = Arg::Value(o);
         result_op = Some(r);
         overflow_op = Some(o);
     }
@@ -532,8 +548,7 @@ fn lane_products(
 
 /// Read the lanes that `vector`'s readers extract at a constant index from the `insertelement`s
 /// that put them in, so that lanes nobody reads need not be computed.
-fn forward_lanes(cx: Cx<'_, '_>, vector: OperationId) {
-    let result = cx.result(vector);
+fn forward_lanes(cx: Cx<'_, '_>, result: ValueId) {
     for use_ in cx.context.value(result).uses().to_vec() {
         let crate::ir::OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
             continue;
@@ -548,7 +563,7 @@ fn forward_lanes(cx: Cx<'_, '_>, vector: OperationId) {
         else {
             continue;
         };
-        let mut source = Some(vector);
+        let mut source = matchers::defining_op(cx.context, result);
         while let Some(op) = source {
             if cx.context.opcode(op) != GenericOp::InsertElement.id() {
                 break;
@@ -614,7 +629,7 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
                 cx,
                 operation,
                 Predicate::Ult,
-                Arg::Op(result),
+                Arg::Value(result),
                 Arg::Value(a),
                 vector_type,
             ),
@@ -631,7 +646,7 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
                     cx,
                     operation,
                     Predicate::Slt,
-                    Arg::Op(result),
+                    Arg::Value(result),
                     Arg::Value(a),
                     vector_type,
                 );
@@ -653,7 +668,7 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
                     operation,
                     GenericOp::Xor,
                     mask_type,
-                    vec![Arg::Op(below), Arg::Op(sign)],
+                    vec![Arg::Value(below), Arg::Value(sign)],
                     Fields::new(),
                 )
             }
@@ -674,7 +689,7 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
         };
         if indices == [0] || indices == [1] {
             let old = cx.result(user);
-            let new = cx.result(parts[indices[0] as usize]);
+            let new = parts[indices[0] as usize];
             cx.context.replace_uses_with(old, Some(new));
             cx.context.invalidate_operation(user);
         }
@@ -688,7 +703,7 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
             operation,
             GenericOp::InsertValue,
             &ty,
-            vec![Arg::Const(Const::Undef(ty.clone())), Arg::Op(result)],
+            vec![Arg::Const(Const::Undef(ty.clone())), Arg::Value(result)],
             Fields::new().indices(vec![0]),
         );
         let whole = eb(
@@ -696,13 +711,13 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
             operation,
             GenericOp::InsertValue,
             &ty,
-            vec![Arg::Op(pair), Arg::Op(overflow)],
+            vec![Arg::Value(pair), Arg::Value(overflow)],
             Fields::new().indices(vec![1]),
         );
-        replace_pure(cx.context, operation, &Arg::Op(whole));
+        replace_pure(cx.context, operation, &Arg::Value(whole));
     } else {
         // Nothing reads the struct any more; only its state goes on.
-        replace_pure(cx.context, operation, &Arg::Op(result));
+        replace_pure(cx.context, operation, &Arg::Value(result));
     }
 }
 
@@ -710,19 +725,19 @@ pub fn vector_intrinsic_rules() -> Vec<RewriteRule<()>> {
     vec![
         RewriteRule::new(|cx, op| {
             let replacement = ordered_reduction(cx, op).expect("a reduction");
-            replace_pure(cx.context, op, &Arg::Op(replacement));
+            replace_pure(cx.context, op, &Arg::Value(replacement));
             true
         })
         .on_callee_prefixes(&["llvm.vector.reduce.fadd.", "llvm.vector.reduce.fmul."]),
         RewriteRule::new(|cx, op| {
             let replacement = last_active_lane(cx, op).expect("lanes");
-            replace_pure(cx.context, op, &Arg::Op(replacement));
+            replace_pure(cx.context, op, &Arg::Value(replacement));
             true
         })
         .on_callee_prefixes(&["llvm.experimental.vector.extract.last.active."]),
         RewriteRule::new(|cx, op| {
             let replacement = first_set_lane(cx, op).expect("a count");
-            replace_pure(cx.context, op, &Arg::Op(replacement));
+            replace_pure(cx.context, op, &Arg::Value(replacement));
             true
         })
         .on_callee_prefixes(&["llvm.experimental.cttz.elts."]),

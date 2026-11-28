@@ -70,6 +70,7 @@ record!(Load {
     nonnull: bool = false,
     range: Option<Vec<i64>> = None,
     unpredictable: bool = false,
+    extension: Option<ExtensionKind> = None,
 });
 record!(Store {
     align: i64 = 0,

@@ -63,6 +63,9 @@ pub struct RewriteContext<'a, X = ()> {
     names: Option<BlockNames>,
     /// The proofs and limits of the memory queries (`memory_disambiguate`).
     pub disambiguation: crate::isel::memory_disambiguate::DisambiguationPolicy,
+    /// What the construction-time simplifier knows of the function, made on first use (Python's
+    /// `MIFunction.simplification`).
+    construction: Option<crate::isel::generic_simplify::SimplifyEnv>,
 }
 
 impl<'a, X> RewriteContext<'a, X> {
@@ -81,6 +84,7 @@ impl<'a, X> RewriteContext<'a, X> {
             layout: crate::llvm_ir::DataLayout::default(),
             names: None,
             disambiguation: Default::default(),
+            construction: None,
         }
     }
 

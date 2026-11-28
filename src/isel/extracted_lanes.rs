@@ -134,21 +134,18 @@ fn load_word(cx: &mut RewriteContext<'_, ()>, extract: OperationId) -> bool {
         .ty(&word_type)
         .operand(frozen)
         .at_end(block)
-        .emit()
+        .value()
         .expect("a bitcast");
-    let word = cx.result(word);
     let mut back: Option<ValueId> = None;
     for (use_, index) in lanes {
         let Some(index) = index else {
             let back = *back.get_or_insert_with(|| {
-                let op = cx
-                    .build(GenericOp::Bitcast)
+                cx.build(GenericOp::Bitcast)
                     .ty(&typ)
                     .operand(word)
                     .at_end(block)
-                    .emit()
-                    .expect("a bitcast");
-                cx.result(op)
+                    .value()
+                    .expect("a bitcast")
             });
             cx.context.set_operand(use_, Some(back));
             continue;
@@ -167,23 +164,22 @@ fn load_word(cx: &mut RewriteContext<'_, ()>, extract: OperationId) -> bool {
                 word_type.clone(),
                 BigInt::from(index * u64::from(lane_bits)),
             ));
-            let op = cx
+            shifted = cx
                 .build(GenericOp::Lshr)
                 .ty(&word_type)
                 .operands([Arg::Value(word), amount])
                 .at_end(reader_block)
-                .emit()
+                .value()
                 .expect("a shift");
-            shifted = cx.result(op);
         }
         let lane = cx
             .build(GenericOp::Trunc)
             .ty(&lane_type)
             .operand(shifted)
             .at_end(reader_block)
-            .emit()
+            .value()
             .expect("a truncation");
-        replace_pure(cx.context, reader, &Arg::Op(lane));
+        replace_pure(cx.context, reader, &Arg::Value(lane));
     }
     true
 }

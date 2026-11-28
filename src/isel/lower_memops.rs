@@ -256,6 +256,17 @@ impl<X> Emitter<'_, '_, X> {
             .expect("a well-formed operation")
     }
 
+    /// The value of a pure operation, or what it simplifies to (Python's `build_value()`).
+    fn value(&mut self, op: GenericOp, ty: &LlvmType, operands: &[ValueId]) -> ValueId {
+        self.cx
+            .build(op)
+            .before(self.fills.anchor)
+            .ty(ty)
+            .operands(operands.iter().copied())
+            .value()
+            .expect("a well-formed operation")
+    }
+
     fn address(&mut self, base: ValueId, offset: u64) -> ValueId {
         if offset == 0 {
             return base;
@@ -265,8 +276,7 @@ impl<X> Emitter<'_, '_, X> {
             BigInt::from(offset),
         ));
         let ty = self.cx.value_type(base);
-        let op = self.emit(GenericOp::PtrAdd, Some(&ty), &[base, index], None, None);
-        self.cx.result(op)
+        self.value(GenericOp::PtrAdd, &ty, &[base, index])
     }
 
     fn fill(&mut self, source: ValueId, ty: &LlvmType) -> ValueId {
@@ -287,28 +297,15 @@ impl<X> Emitter<'_, '_, X> {
                     let undefined = self.constant(Const::Undef(ty.clone()));
                     let i32_type = LlvmType::Integer(32);
                     let zero = self.constant(Const::Int(i32_type.clone(), BigInt::from(0)));
-                    let inserted = self.emit(
-                        GenericOp::InsertElement,
-                        Some(ty),
-                        &[undefined, scalar, zero],
-                        None,
-                        None,
-                    );
-                    let inserted = self.cx.result(inserted);
+                    let inserted =
+                        self.value(GenericOp::InsertElement, ty, &[undefined, scalar, zero]);
                     let mask_type = LlvmType::Vector {
                         count: *count,
                         scalable: false,
                         element: Box::new(i32_type),
                     };
                     let mask = self.constant(Const::Text(mask_type, "zeroinitializer".into()));
-                    let shuffled = self.emit(
-                        GenericOp::ShuffleVector,
-                        Some(ty),
-                        &[inserted, undefined, mask],
-                        None,
-                        None,
-                    );
-                    self.cx.result(shuffled)
+                    self.value(GenericOp::ShuffleVector, ty, &[inserted, undefined, mask])
                 }
             }
             LlvmType::Integer(bits) => {
@@ -326,16 +323,12 @@ impl<X> Emitter<'_, '_, X> {
                     .find(|(t, _)| matches!(t, LlvmType::Integer(b) if b > bits))
                     .cloned()
                 {
-                    let op = self.emit(GenericOp::Trunc, Some(ty), &[larger], None, None);
-                    self.cx.result(op)
+                    self.value(GenericOp::Trunc, ty, &[larger])
                 } else {
-                    let byte = self.emit(GenericOp::Zext, Some(ty), &[source], None, None);
-                    let byte = self.cx.result(byte);
+                    let byte = self.value(GenericOp::Zext, ty, &[source]);
                     let multiplier = ((BigInt::from(1) << bits) - 1) / 255;
                     let multiplier = self.constant(Const::Int(ty.clone(), multiplier));
-                    let product =
-                        self.emit(GenericOp::Mul, Some(ty), &[byte, multiplier], None, None);
-                    self.cx.result(product)
+                    self.value(GenericOp::Mul, ty, &[byte, multiplier])
                 }
             }
             _ => unreachable!("an integer or integer vector"),

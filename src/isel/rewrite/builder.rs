@@ -219,7 +219,19 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
         self.fields = fields;
         self
     }
-    pub fn emit(mut self) -> Result<OperationId, String> {
+    /// The value of a pure operation, or what the function's construction-time simplifier finds
+    /// it computes: an existing value, or an integer constant (Python's `build_value()`). An
+    /// operation with state, a call, an operation of the x86 dialect and one without a result
+    /// are built as asked (Python's `build()`, `build_values()` and `build_call()`).
+    pub fn value(mut self) -> Result<ValueId, String> {
+        let exact = self.x86.is_some()
+            || call_record(self.op)
+            || self.options.state.is_some()
+            || self.ty.as_ref().is_none_or(|t| *t == LlvmType::Void);
+        if exact {
+            let (operation, cx) = self.finish()?;
+            return Ok(matchers::result_value(cx.context, operation));
+        }
         let cx = self.cx;
         if let Some(source) = self.copy_from {
             for (name, value) in matchers::generic(cx.context, source).to_attributes() {
@@ -235,8 +247,39 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
                 .ok_or("the anchor is erased")?,
             (None, None) => return Err("an operation needs a place: before or at_end".into()),
         };
-        if let Some(x86) = self.x86 {
-            return emit_x86(
+        let generic = build_properties(cx.context, self.op, self.fields, self.options.source)?;
+        let values: Vec<ValueId> = self
+            .operands
+            .iter()
+            .map(|o| as_value(cx.context, block, o))
+            .collect();
+        let ty = self.ty.expect("a result type");
+        Ok(cx.build_value(block, self.op, generic, &values, Type::Llvm(ty.mir_text())))
+    }
+
+    /// Make the operation exactly as asked (Python's `build()`).
+    pub fn emit(self) -> Result<OperationId, String> {
+        self.finish().map(|(operation, _)| operation)
+    }
+
+    fn finish(mut self) -> Result<(OperationId, &'c mut RewriteContext<'a, X>), String> {
+        let cx = self.cx;
+        if let Some(source) = self.copy_from {
+            for (name, value) in matchers::generic(cx.context, source).to_attributes() {
+                self.fields.0.entry(name.to_string()).or_insert(value);
+            }
+        }
+        let block = match (self.block, self.options.before) {
+            (Some(block), _) => block,
+            (None, Some(anchor)) => cx
+                .context
+                .operation(anchor)
+                .block
+                .ok_or("the anchor is erased")?,
+            (None, None) => return Err("an operation needs a place: before or at_end".into()),
+        };
+        let operation = if let Some(x86) = self.x86 {
+            emit_x86(
                 cx.context,
                 block,
                 x86,
@@ -244,19 +287,165 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
                 &self.operands,
                 self.options,
                 self.x86_attributes,
-            );
+            )?
+        } else {
+            emit(
+                cx.context,
+                cx.data.as_ref(),
+                block,
+                self.op,
+                self.ty.as_ref(),
+                &self.operands,
+                self.options,
+                self.fields,
+            )?
+        };
+        Ok((operation, cx))
+    }
+}
+
+/// What the construction-time simplifier reads besides the MIR: the function built in, the
+/// module's data, its layout, and what Python's `construction_simplifier()` takes from the
+/// function's declaration.
+#[derive(Clone, Copy)]
+pub struct Construction<'a> {
+    pub function: &'a crate::mir::MIFunction,
+    pub data: Option<&'a llvm_ir::Module>,
+    pub layout: &'a llvm_ir::DataLayout,
+    pub env: crate::isel::generic_simplify::SimplifyEnv,
+}
+
+impl<'a> Construction<'a> {
+    pub fn new(
+        function: &'a crate::mir::MIFunction,
+        data: Option<&'a llvm_ir::Module>,
+        layout: &'a llvm_ir::DataLayout,
+    ) -> Self {
+        let env = crate::isel::generic_simplify::SimplifyEnv::new(function, data, false);
+        Self {
+            function,
+            data,
+            layout,
+            env,
         }
-        emit(
-            cx.context,
-            cx.data.as_ref(),
-            block,
-            self.op,
-            self.ty.as_ref(),
-            &self.operands,
-            self.options,
-            self.fields,
+    }
+}
+
+impl<'a, X> RewriteContext<'a, X> {
+    /// The MIR and what its construction-time simplifier reads, the latter made on first use
+    /// (Python's `MIFunction.simplification`).
+    pub fn construction(&mut self) -> (&mut Context, Construction<'_>) {
+        let (function, data) = (self.function, &*self.data);
+        let env = *self.construction.get_or_insert_with(|| {
+            crate::isel::generic_simplify::SimplifyEnv::new(function, data.as_ref(), false)
+        });
+        (
+            &mut *self.context,
+            Construction {
+                function,
+                data: data.as_ref(),
+                layout: &self.layout,
+                env,
+            },
         )
     }
+
+    /// [`build_value`] in this context.
+    pub fn build_value(
+        &mut self,
+        block: BlockId,
+        op: GenericOp,
+        properties: GenericProps,
+        operands: &[ValueId],
+        ty: Type,
+    ) -> ValueId {
+        let (context, scope) = self.construction();
+        build_value(context, &scope, block, None, op, properties, operands, ty)
+    }
+}
+
+/// Build the one value of a pure operation `op` in `block`, at its end or in front of `before`,
+/// or return what the function's construction-time simplifier finds it computes (Python's
+/// `build_value()`). The simplifier sees the operation with its properties, not in its block's
+/// order and without operands or results, the operand values and the result type; it answers
+/// with an existing value, or an integer constant defined as `build_iconst()` does. Calls are
+/// built as asked.
+// Python's parameters.
+#[allow(clippy::too_many_arguments)]
+pub fn build_value(
+    context: &mut Context,
+    scope: &Construction<'_>,
+    block: BlockId,
+    before: Option<OperationId>,
+    op: GenericOp,
+    properties: GenericProps,
+    operands: &[ValueId],
+    ty: Type,
+) -> ValueId {
+    let operation = context.add_operation(block, op.id(), OperationProperties::new(properties));
+    if !call_record(op)
+        && let Some(found) = construction_simplified(context, scope, operation, op, operands, &ty)
+    {
+        return found;
+    }
+    match before {
+        Some(anchor) => insert_before(context, anchor, operation),
+        None => append_operation(context, operation),
+    }
+    for &value in operands {
+        add_mi_operand(context, operation, Some(value), None);
+    }
+    context.add_result(operation, ty)
+}
+
+/// Python's `ConstructionSimplifier.simplified()`. `operation` is the planned operation, at the
+/// end of its block's list; it goes when the answer is used.
+fn construction_simplified(
+    context: &mut Context,
+    scope: &Construction<'_>,
+    operation: OperationId,
+    op: GenericOp,
+    operands: &[ValueId],
+    ty: &Type,
+) -> Option<ValueId> {
+    use crate::isel::generic_simplify::{rule, simplify};
+    use crate::isel::simplify::context::{Props, SimplifyState, Term};
+    rule(op)?;
+    if operands
+        .iter()
+        .any(|&value| context.value(value).ty == Type::State)
+    {
+        return None;
+    }
+    let state = SimplifyState::default();
+    let found = {
+        let mut sx =
+            scope
+                .env
+                .construction(context, scope.layout, scope.data, scope.function, &state);
+        let terms: Vec<Term> = operands.iter().map(|&value| Term::Value(value)).collect();
+        simplify(&mut sx, op, &terms, ty, Props::Op(operation), None)?
+    };
+    let value = match found {
+        Term::Value(value) => value,
+        Term::Const(constant) => {
+            let crate::isel::simplify::constant::Const::Int { value, .. } = &*constant else {
+                return None;
+            };
+            let value = value.clone();
+            context.invalidate_operation(operation);
+            let entry = scope.function.entry(context).expect("an entry block");
+            let iconst = crate::mir::new_mi_operation(
+                context,
+                entry,
+                GenericOp::Iconst,
+                OperationProperties::new(GenericProps::IConst(IConst { value })),
+            );
+            return Some(context.add_result(iconst, ty.unconstrained().clone()));
+        }
+    };
+    context.invalidate_operation(operation);
+    Some(value)
 }
 
 /// An operation of the x86 dialect, which has no properties.

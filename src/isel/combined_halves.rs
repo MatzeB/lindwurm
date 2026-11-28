@@ -343,8 +343,8 @@ fn match_word<X>(
     Some((found, plan))
 }
 
-/// A new operation before `anchor` with only the given fields: it copies no flags from an
-/// operation of its opcode.
+/// A new operation before `anchor` with only the given fields, or what it simplifies to: it
+/// copies no flags from an operation of its opcode.
 fn emit<X>(
     cx: Cx<'_, '_, X>,
     anchor: OperationId,
@@ -353,16 +353,14 @@ fn emit<X>(
     operands: &[ValueId],
     fields: Fields,
 ) -> ValueId {
-    let operation = cx
-        .build(op)
+    cx.build(op)
         .before(anchor)
         .fresh()
         .ty(ty)
         .operands(operands.iter().copied())
         .fields(fields)
-        .emit()
-        .expect("a well-formed operation");
-    cx.result(operation)
+        .value()
+        .expect("a well-formed operation")
 }
 
 fn build<X>(cx: Cx<'_, '_, X>, found: &Match, plan: &Plan, anchor: OperationId) -> ValueId {

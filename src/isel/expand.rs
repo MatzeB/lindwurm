@@ -42,8 +42,8 @@ fn eb<X>(
         .ty(ty)
         .operands(operands)
         .fields(fields)
-        .emit()?;
-    Ok(cx.result(operation))
+        .value()?;
+    Ok(operation)
 }
 
 fn int(ty: &LlvmType, value: impl Into<BigInt>) -> Arg {

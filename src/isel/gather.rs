@@ -362,8 +362,8 @@ impl Emitter {
             .fresh()
             .ty(ty)
             .operands(inputs.iter().copied())
-            .emit()?;
-        Ok(cx.result(operation))
+            .value()?;
+        Ok(operation)
     }
 
     fn constant<X>(&self, cx: &mut RewriteContext<'_, X>, constant: Const) -> ValueId {

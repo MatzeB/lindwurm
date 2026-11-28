@@ -626,7 +626,8 @@ impl Transfer<'_> {
                 value: value.into(),
             })),
         );
-        self.context.move_operation(operation, self.entry, 0);
+        // A constant goes to the end of the entry block, as the builders put it.
+        crate::isel::rewrite::builder::append_operation(self.context, operation);
         let result = self.context.add_result(operation, self.value_type(&ty)?);
         self.iconsts.insert(key, result);
         Ok(result)
@@ -685,7 +686,12 @@ impl Transfer<'_> {
         let operation = self
             .context
             .add_operation(self.entry, name.id(), properties);
-        self.context.move_operation(operation, self.entry, 0);
+        if matches!(value.kind, ValueKind::MetadataAsValue(_)) {
+            self.context.move_operation(operation, self.entry, 0);
+        } else {
+            // A constant goes to the end of the entry block, as the builders put it.
+            crate::isel::rewrite::builder::append_operation(self.context, operation);
+        }
         let result = self
             .context
             .add_result(operation, self.value_type(&value.ty)?);

@@ -5,14 +5,52 @@
 //! consumers extend when high bits matter. Pointers retain their address space. Memory access
 //! and comparison widths are separate choices.
 use super::rewrite::{RewriteContext, RewriteRule, apply_rewrites, matchers, rewrites_of};
+use crate::ir::OperandOwner;
 use crate::ir::{OperationId, ValueId};
-use crate::mir::generic::{Fields, GenericProps, Predicate};
+use crate::mir::generic::{ExtensionKind, Fields, GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType, OperationProperties, Type};
 use crate::x86::abi::{extend_before, known_extended};
+use crate::x86::instructions::{
+    MOV32rm, MOVSX32rm8, MOVSX32rm16, MOVSX64rm8, MOVSX64rm16, MOVSX64rm32, MOVZX32rm8,
+    MOVZX32rm16, Opcode,
+};
 use num_bigint::BigInt;
 use num_traits::One;
 
 const FLAG_DISJOINT: u32 = 8;
+const FLAG_NNEG: u32 = 16;
+
+/// The native scalar extending loads of x86, by extension kind, memory width and logical result
+/// width, with the instruction that selects each (Python's `EXTENDING_LOAD_FORMS` of
+/// `x86/isel/legalize.py`).
+pub const EXTENDING_LOAD_FORMS: [((ExtensionKind, u32, u32), Opcode); 10] = [
+    ((ExtensionKind::Sign, 8, 32), MOVSX32rm8),
+    ((ExtensionKind::Sign, 8, 64), MOVSX64rm8),
+    ((ExtensionKind::Sign, 16, 32), MOVSX32rm16),
+    ((ExtensionKind::Sign, 16, 64), MOVSX64rm16),
+    ((ExtensionKind::Sign, 32, 64), MOVSX64rm32),
+    ((ExtensionKind::Zero, 8, 32), MOVZX32rm8),
+    ((ExtensionKind::Zero, 8, 64), MOVZX32rm8),
+    ((ExtensionKind::Zero, 16, 32), MOVZX32rm16),
+    ((ExtensionKind::Zero, 16, 64), MOVZX32rm16),
+    ((ExtensionKind::Zero, 32, 64), MOV32rm),
+];
+
+/// The instruction of a native extending load.
+pub fn extending_load_form(kind: ExtensionKind, memory_bits: u32, bits: u32) -> Option<Opcode> {
+    EXTENDING_LOAD_FORMS
+        .iter()
+        .find(|(key, _)| *key == (kind, memory_bits, bits))
+        .map(|&(_, opcode)| opcode)
+}
+
+/// Whether scalar legalization forms the extending load: the x86 forms but a zero extension
+/// from 32 bits, as a plain 32-bit load already zeroes the upper half (Python's
+/// `extending_load_forms` of `X86ScalarLegalization`).
+fn legal_extending_load(kind: ExtensionKind, memory_bits: u32, bits: u32) -> bool {
+    (kind, memory_bits, bits) != (ExtensionKind::Zero, 32, 64)
+        && extending_load_form(kind, memory_bits, bits).is_some()
+}
 const SEGMENT_ADDRESS_SPACES: [u32; 3] = [256, 257, 258];
 
 /// The carrier width of an integer of `source_bits` bits: x86 computes in 32 or 64.
@@ -204,7 +242,8 @@ fn legalize_compare(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
         );
         for operand in operands {
             let value = matchers::operand_value(cx.context, operand);
-            let extended = extend_before(cx.context, operation, value, sign, width);
+            let (context, scope) = cx.construction();
+            let extended = extend_before(context, &scope, operation, value, sign, width);
             cx.context.set_operand(operand, Some(extended));
         }
     }
@@ -282,17 +321,13 @@ fn masked_value(cx: &mut RewriteContext<'_, ()>, anchor: OperationId, value: Val
         },
     );
     let fields = Fields::new().operation_bits(i64::from(carrier));
-    let and = cx.context.add_operation(
+    cx.build_value(
         block,
-        GenericOp::And.id(),
-        OperationProperties::new(
-            GenericProps::from_attributes(GenericOp::And.info().props, fields.0).unwrap(),
-        ),
-    );
-    crate::isel::rewrite::builder::append_operation(cx.context, and);
-    crate::mir::add_mi_operand(cx.context, and, Some(value), None);
-    crate::mir::add_mi_operand(cx.context, and, Some(mask_value), None);
-    cx.context.add_result(and, result_type)
+        GenericOp::And,
+        GenericProps::from_attributes(GenericOp::And.info().props, fields.0).unwrap(),
+        &[value, mask_value],
+        result_type,
+    )
 }
 
 fn legalize_store(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
@@ -326,6 +361,137 @@ fn legalize_store(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bo
     }
     record.memory_bits = Some(i64::from(width));
     set_generic(cx, operation, GenericProps::Store(record));
+    true
+}
+
+/// Share one native extending load across its narrow and wide users: the load takes the cast's
+/// result type and extends, the casts of the same result read it, and the narrow users read its
+/// truncation (Python's `_form_extending_load`).
+fn form_extending_load(cx: &mut RewriteContext<'_, ()>, cast: OperationId) -> bool {
+    let source = matchers::operand_value(cx.context, cx.context.operation(cast).operands()[0]);
+    let Some(load) = matchers::defining_op(cx.context, source) else {
+        return false;
+    };
+    if cx.context.opcode(load) != GenericOp::Load.id() {
+        return false;
+    }
+    let result = cx.result(cast);
+    let (LlvmType::Integer(narrow), LlvmType::Integer(wide)) =
+        (cx.value_type(source), cx.value_type(result))
+    else {
+        return false;
+    };
+    let GenericProps::Load(access) = matchers::generic(cx.context, load).clone() else {
+        return false;
+    };
+    let cast_name = cx.context.opcode(cast);
+    let kind = if cast_name == GenericOp::Sext.id() {
+        ExtensionKind::Sign
+    } else {
+        ExtensionKind::Zero
+    };
+    if !legal_extending_load(kind, narrow, wide)
+        || access.extension.is_some()
+        || access
+            .memory_bits
+            .is_some_and(|bits| bits != i64::from(narrow))
+        || access.ordering.is_some()
+        || access.volatile
+        || access.elementwise
+    {
+        return false;
+    }
+
+    let result_type = cx.context.value(result).ty.clone();
+    let mut extensions = vec![cast];
+    let mut narrow_users = Vec::new();
+    for &use_ in cx.context.value(source).uses() {
+        let other = match cx.context.operand(use_).owner {
+            OperandOwner::Operation(other)
+                if matches!(
+                    GenericOp::from_id(cx.context.opcode(other)),
+                    Some(GenericOp::Sext | GenericOp::Zext)
+                ) =>
+            {
+                other
+            }
+            _ => {
+                narrow_users.push(use_);
+                continue;
+            }
+        };
+        if other == cast {
+            continue;
+        }
+        // For nonnegative inputs a zext nneg agrees with a sign extension. Ordinary zero
+        // extensions and sign extensions can differ.
+        let nneg = matches!(matchers::generic(cx.context, other), GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0);
+        if cx.context.value(cx.result(other)).ty != result_type
+            || (cx.context.opcode(other) != cast_name && !(kind == ExtensionKind::Sign && nneg))
+        {
+            return false;
+        }
+        extensions.push(other);
+    }
+
+    let already_truncated = cx.context.value(result).uses().iter().any(|&use_| {
+        matches!(cx.context.operand(use_).owner,
+            OperandOwner::Operation(user)
+                if cx.context.opcode(user) == GenericOp::Trunc.id()
+                    && cx.value_type(cx.result(user)) == LlvmType::Integer(narrow))
+    });
+    if narrow_users.is_empty()
+        && extensions.len() == 1
+        && cx.block_of(load) == cx.block_of(cast)
+        && !already_truncated
+    {
+        return false;
+    }
+    if extensions.iter().all(|&other| {
+        crate::isel::demanded_bits::demanded_low_bits(
+            cx.context,
+            cx.result(other),
+            crate::isel::demanded_bits::DEMAND_DEPTH,
+        ) <= narrow
+    }) {
+        return false;
+    }
+
+    let narrow_type = cx.context.value(source).ty.clone();
+    // Keep the original address, state edges and access metadata. Narrow range bounds do not
+    // describe the extended result. The load always extends its bits. In particular, a zext nneg
+    // may give poison for a negative input, but its narrow siblings still need that input
+    // unchanged. Omitting nneg on the widened result is a refinement.
+    let mut record = access;
+    record.memory_bits = Some(i64::from(narrow));
+    record.extension = Some(kind);
+    record.range = None;
+    set_generic(cx, load, GenericProps::Load(record));
+    cx.context.set_value_type(source, result_type);
+    if !narrow_users.is_empty() {
+        let block = cx.block_of(load);
+        let build_type = if matches!(narrow_type.unconstrained(), Type::Scalar { .. }) {
+            narrow_type.clone()
+        } else {
+            Type::Llvm(LlvmType::Integer(narrow).mir_text())
+        };
+        let properties =
+            GenericProps::from_attributes(GenericOp::Trunc.info().props, Fields::new().0).unwrap();
+        let truncated =
+            cx.build_value(block, GenericOp::Trunc, properties, &[source], build_type);
+        // The original narrow view's type, with any ABI information it has (also on a value the
+        // simplifier answered with, as Python sets it).
+        cx.context.set_value_type(truncated, narrow_type);
+        for use_ in narrow_users {
+            cx.context.set_operand(use_, Some(truncated));
+        }
+    }
+    crate::isel::rewrite::builder::inherit_value_name(cx.context, result, source);
+    for extension in extensions {
+        let old = cx.result(extension);
+        cx.context.replace_uses_with(old, Some(source));
+        cx.context.invalidate_operation(extension);
+    }
     true
 }
 
@@ -455,6 +621,7 @@ pub fn x86_scalar_rules() -> Vec<RewriteRule<()>> {
         rule(legalize_load, &[Load]),
         rule(legalize_store, &[Store]),
         rule(legalize_float_constant, &[Fconst]),
+        rule(form_extending_load, &[Sext, Zext]),
     ]
 }
 

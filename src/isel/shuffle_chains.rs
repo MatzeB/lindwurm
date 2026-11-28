@@ -231,7 +231,7 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                     Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(0))),
                 ])
                 .fields(Fields::new())
-                .emit()
+                .value()
                 .expect("insert_element");
             let splat = cx
                 .build(GenericOp::ShuffleVector)
@@ -239,13 +239,13 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                 .fresh()
                 .ty(&ty)
                 .operands([
-                    Arg::Op(inserted),
+                    Arg::Value(inserted),
                     Arg::Const(Const::Poison(ty.clone())),
                     Arg::Const(Const::Text(index_type.clone(), "zeroinitializer".into())),
                 ])
-                .emit()
+                .value()
                 .expect("shuffle_vector");
-            let mut result = Arg::Op(splat);
+            let mut result = Arg::Value(splat);
             if any_constant {
                 let mask: Vec<String> = lanes
                     .iter()
@@ -262,13 +262,13 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                     .fresh()
                     .ty(&ty)
                     .operands([
-                        Arg::Op(splat),
+                        Arg::Value(splat),
                         Arg::Const(constant_value),
                         Arg::Const(Const::Text(index_type, format!("<{}>", mask.join(", ")))),
                     ])
-                    .emit()
+                    .value()
                     .expect("shuffle_vector");
-                result = Arg::Op(blend);
+                result = Arg::Value(blend);
             }
             replacement = result;
         }

@@ -98,18 +98,16 @@ pub fn select_float_constant_bits<X>(cx: Cx<'_, '_, X>, operation: OperationId) 
         .operand(condition)
         .operand(true_arm)
         .operand(false_arm)
-        .emit()
+        .value()
         .expect("an integer select");
-    let select = cx.result(select);
     let cast = cx
         .build(GenericOp::Bitcast)
         .before(operation)
         .fresh()
         .ty(&ty)
         .operand(select)
-        .emit()
+        .value()
         .expect("a bitcast");
-    let cast = cx.result(cast);
     cx.context.replace_uses_with(result, Some(cast));
     cx.context.invalidate_operation(operation);
     true

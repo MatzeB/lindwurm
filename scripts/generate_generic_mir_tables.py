@@ -381,6 +381,7 @@ RUST_TYPES = {
     "Predicate": "Predicate",
     "AtomicOrdering": "AtomicOrdering",
     "AtomicOrdering | None": "Option<AtomicOrdering>",
+    "ExtensionKind | None": "Option<ExtensionKind>",
     "TailCallKind": "TailCallKind",
     "tuple[LandingPadClause, ...]": "Vec<LandingPadClause>",
     "LLVMType": "LlvmType",

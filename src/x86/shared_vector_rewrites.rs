@@ -31,16 +31,13 @@ fn shuffle(
         },
         format!("<{}>", indices.join(", ")),
     );
-    let operation = cx
-        .build(GenericOp::ShuffleVector)
+    cx.build(GenericOp::ShuffleVector)
         .before(anchor)
         .fresh()
         .ty(ty)
         .operands([Arg::Value(first), Arg::Value(second), Arg::Const(constant)])
-        .emit()
-        .expect("a shuffle");
-    cx.extra.made.insert(operation);
-    cx.result(operation)
+        .value()
+        .expect("a shuffle")
 }
 
 /// The earlier of two operations of one block.

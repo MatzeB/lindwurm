@@ -195,8 +195,16 @@ impl Builder {
         operands: &[ValueId],
         fields: Fields,
     ) -> ValueId {
-        let operation = self.emit(cx, op, ty, operands, fields, None);
-        cx.result(operation)
+        let mut emit = cx.build(op);
+        emit = match self.anchor {
+            Some(anchor) => emit.before(anchor),
+            None => emit.at_end(self.block),
+        };
+        emit.ty(ty)
+            .operands(operands.iter().copied())
+            .fields(fields)
+            .value()
+            .expect("a well-formed operation")
     }
 
     fn icmp<X>(

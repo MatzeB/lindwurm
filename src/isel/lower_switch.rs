@@ -130,6 +130,24 @@ fn make<X>(
     emit.operands(operands).fields(fields).emit()
 }
 
+/// The value of a pure operation at the end of `block`, or what it simplifies to (Python's
+/// `build_value()`).
+fn make_value<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    op: GenericOp,
+    ty: &LlvmType,
+    operands: Vec<Arg>,
+    fields: Fields,
+) -> R<ValueId> {
+    cx.build(op)
+        .at_end(block)
+        .ty(ty)
+        .operands(operands)
+        .fields(fields)
+        .value()
+}
+
 fn cast<X>(
     cx: &mut RewriteContext<'_, X>,
     block: BlockId,
@@ -147,15 +165,15 @@ fn cast<X>(
     } else {
         GenericOp::Trunc
     };
-    let created = make(
+    let created = make_value(
         cx,
         block,
         op,
-        Some(&int_type(bits)),
+        &int_type(bits),
         vec![Arg::Value(value)],
         Fields::new(),
     )?;
-    Ok(cx.result(created))
+    Ok(created)
 }
 
 fn binary<X>(
@@ -168,15 +186,15 @@ fn binary<X>(
     let LlvmType::Integer(bits) = cx.value_type(value) else {
         return Err("an integer".into());
     };
-    let created = make(
+    let created = make_value(
         cx,
         block,
         op,
-        Some(&int_type(bits)),
+        &int_type(bits),
         vec![Arg::Value(value), constant(bits, rhs)],
         Fields::new(),
     )?;
-    Ok(cx.result(created))
+    Ok(created)
 }
 
 /// A signed case value as the extended selector holds it.
@@ -251,15 +269,15 @@ fn compare<X>(
     let LlvmType::Integer(bits) = cx.value_type(value) else {
         return Err("an integer".into());
     };
-    let created = make(
+    let created = make_value(
         cx,
         block,
         GenericOp::Icmp,
-        Some(&int_type(1)),
+        &int_type(1),
         vec![Arg::Value(value), constant(bits, rhs)],
         Fields::new().pred(pred),
     )?;
-    Ok(cx.result(created))
+    Ok(created)
 }
 
 fn bit_test<X>(
@@ -272,15 +290,15 @@ fn bit_test<X>(
     assert!(0 < size && size <= 64);
     let bits = if size <= 32 { 32 } else { 64 };
     let index = cast(cx, block, index, bits)?;
-    let created = make(
+    let created = make_value(
         cx,
         block,
         GenericOp::BitTest,
-        Some(&int_type(1)),
+        &int_type(1),
         vec![constant(bits, mask), Arg::Value(index)],
         Fields::new(),
     )?;
-    Ok(cx.result(created))
+    Ok(created)
 }
 
 fn state_of<X>(cx: &RewriteContext<'_, X>, ctx: &Switch, block: BlockId) -> ValueId {
@@ -404,15 +422,14 @@ fn expression<X>(
                 &BigInt::from(*element_bits),
             )?;
             // Packed lookups only reach shifts smaller than the packed word.
-            let shifted = make(
+            let value = make_value(
                 cx,
                 block,
                 GenericOp::Lshr,
-                Some(&int_type(64)),
+                &int_type(64),
                 vec![constant(64, data), Arg::Value(count)],
                 Fields::new(),
             )?;
-            let value = cx.result(shifted);
             let masked = binary(
                 cx,
                 block,
@@ -430,11 +447,11 @@ fn expression<X>(
             ..
         } => {
             let condition = bit_test(cx, block, mask, index, size)?;
-            let selected = make(
+            let selected = make_value(
                 cx,
                 block,
                 GenericOp::Select,
-                Some(&int_type(*bits)),
+                &int_type(*bits),
                 vec![
                     Arg::Value(condition),
                     constant(*bits, if_set),
@@ -442,7 +459,7 @@ fn expression<X>(
                 ],
                 Fields::new(),
             )?;
-            Ok(cx.result(selected))
+            Ok(selected)
         }
         _ => Err("Switch result tables are not enabled".into()),
     }
@@ -776,8 +793,7 @@ fn zero_extend_selector<X>(
         .before(switch)
         .ty(&wide)
         .operand(selector)
-        .emit()?;
-    let extended = cx.result(extended);
+        .value()?;
     cx.context.set_operand(operands[0], Some(extended));
     let mut cases = Vec::new();
     let block = cx.block_of(switch);
@@ -905,15 +921,14 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
                 extension = GenericOp::Zext;
                 ctx.zero_extended_bits = plan.bits;
             }
-            let extended = make(
+            ctx.selector = make_value(
                 cx,
                 block,
                 extension,
-                Some(&int_type(ctx.width)),
+                &int_type(ctx.width),
                 vec![Arg::Value(ctx.selector)],
                 Fields::new(),
             )?;
-            ctx.selector = cx.result(extended);
         }
         materialize(cx, &mut ctx, block, &plan.root, vec![(low, high)])?;
         names = ctx.names;

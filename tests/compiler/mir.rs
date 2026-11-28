@@ -218,3 +218,49 @@ fn mi_operand_removal_follows_constraints_and_use_lists() {
     assert_eq!(props.operand_constraints, [Some(Type::State)]);
     assert_valid(&module);
 }
+
+/// Python's `test_store_state_layout`: a store takes its one state operand last and defines one
+/// state result (75281766).
+#[test]
+fn store_state_layout() {
+    for (operands, results, errors) in [
+        ("%v, %p, %0", "%1:state", &[][..]),
+        ("%v, %p", "", &["state operand", "state result"][..]),
+        ("%0, %v, %p", "%1:state", &["state operand"][..]),
+        ("%v, %p, %v", "%1:state", &["state operand"][..]),
+        (
+            "%v, %p, %0, %0",
+            "%1:state, %2:state",
+            &["state operand", "state result"][..],
+        ),
+    ] {
+        let assign = if results.is_empty() {
+            String::new()
+        } else {
+            format!("{results} = ")
+        };
+        let exit = if results.is_empty() { "%0" } else { "%1" };
+        let text = format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\ntarget datalayout = \"e-p:64:64\"\ng = import generic\nx = import x86\n\
+             func @s32 {{\n  ^entry(%0:state, %p:i64<ptr>, %v:i32):\n    \
+             {assign}g.store [align=4, volatile=true] {operands}\n    g.return\n    > ^exit {exit}\n  \
+             ^exit(%9:state):\n}}\n"
+        );
+        let module = mir::parse_file(&text).unwrap();
+        let messages: Vec<String> = module.verify().iter().map(|e| e.to_string()).collect();
+        for expected in errors {
+            assert!(
+                messages
+                    .iter()
+                    .any(|m| m.contains(&format!("Expected exactly one {expected}"))),
+                "{operands} -> {results}: {messages:?}"
+            );
+        }
+        if errors.is_empty() {
+            assert!(
+                !messages.iter().any(|m| m.contains("Expected exactly one")),
+                "{messages:?}"
+            );
+        }
+    }
+}

@@ -606,28 +606,43 @@ impl Selector<'_> {
         {
             return Err("atomic loads of this type are not selected yet".into());
         }
-        let opcode = match (&source_type, bits) {
-            (LlvmType::Vector { .. }, _) => Self::vector_load_opcode(bits),
-            (LlvmType::Float, _) => MOVSSrm,
-            (LlvmType::Double, _) => MOVSDrm,
-            (_, 64) => MOV64rm,
-            (_, 32) => MOV32rm,
-            (_, 16) => {
-                if self.sign_extended_by_users(result) {
-                    MOVSX32rm16
-                } else {
-                    MOVZX32rm16
+        let opcode = if let Some(kind) = props.extension {
+            let (LlvmType::Integer(result_bits), Some(memory_bits)) =
+                (&source_type, props.memory_bits)
+            else {
+                panic!("AssertionError: an extending load of an integer with its memory width");
+            };
+            crate::isel::legalize::extending_load_form(kind, memory_bits as u32, *result_bits)
+                .ok_or_else(|| {
+                    format!(
+                        "Unsupported x86 extending load ({}, {memory_bits}, {result_bits})",
+                        crate::mir::generic::Symbol::name(kind)
+                    )
+                })?
+        } else {
+            match (&source_type, bits) {
+                (LlvmType::Vector { .. }, _) => Self::vector_load_opcode(bits),
+                (LlvmType::Float, _) => MOVSSrm,
+                (LlvmType::Double, _) => MOVSDrm,
+                (_, 64) => MOV64rm,
+                (_, 32) => MOV32rm,
+                (_, 16) => {
+                    if self.sign_extended_by_users(result) {
+                        MOVSX32rm16
+                    } else {
+                        MOVZX32rm16
+                    }
                 }
-            }
-            (_, 8) => {
-                if self.sign_extended_by_users(result) {
-                    MOVSX32rm8
-                } else {
-                    MOVZX32rm8
+                (_, 8) => {
+                    if self.sign_extended_by_users(result) {
+                        MOVSX32rm8
+                    } else {
+                        MOVZX32rm8
+                    }
                 }
+                (_, 1) => MOVZX32rm8,
+                _ => return Err("TODO: Load other bit sizes".into()),
             }
-            (_, 1) => MOVZX32rm8,
-            _ => return Err("TODO: Load other bit sizes".into()),
         };
         let block = self.parent(load);
         let state = self.state_input(load);

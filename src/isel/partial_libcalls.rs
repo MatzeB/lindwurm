@@ -123,8 +123,8 @@ fn inline<X>(
         .ty(&LlvmType::Integer(1))
         .operands([argument, zero])
         .fields(Fields::new().pred(Predicate::Oge))
-        .emit()?;
-    let condition = cx.context.operation(compare).results()[0];
+        .value()?;
+    let condition = compare;
 
     // The call moves to the library block; what read its results reads the join's arguments.
     let library = cx.new_block("call.sqrt");

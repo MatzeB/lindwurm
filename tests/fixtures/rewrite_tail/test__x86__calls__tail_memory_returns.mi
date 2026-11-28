@@ -69,8 +69,8 @@ func @tail_memcmp {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %left:llvm<ptr>, %right:llvm<ptr>, %fast:llvm<i1>):
     %other_compare:llvm<ptr> = g.global [@other_compare]
-    %1:llvm<i64> = g.iconst [1]
     %memcmp:llvm<ptr> = g.global [@memcmp]
+    %1:llvm<i64> = g.iconst [1]
     g.br [probabilities=(0x40000000, 0x40000000)] %fast
     > ^compare %0
     > ^call %0

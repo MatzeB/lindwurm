@@ -402,6 +402,32 @@ pub fn store_size(cx: &impl MemoryCx, ty: &LlvmType) -> Option<u64> {
     cx.layout().store_size(&ty.to_llvm()?).ok()
 }
 
+/// The bytes a load reads or a store writes: its explicit memory width, else the store size of
+/// its value (Python's `memory_access_size` of `isel/matchers.py`).
+pub fn memory_access_size(cx: &impl MemoryCx, operation: OperationId) -> Option<u64> {
+    let width = match matchers::generic(cx.context(), operation) {
+        GenericProps::Load(record) => record.memory_bits,
+        GenericProps::Store(record) => record.memory_bits,
+        _ => None,
+    };
+    if let Some(width) = width {
+        return Some((width as u64).div_ceil(8));
+    }
+    let opcode = cx.context().opcode(operation);
+    let value = if opcode == GenericOp::Load.id() {
+        cx.result(operation)
+    } else {
+        assert_eq!(opcode, GenericOp::Store.id());
+        matchers::data_inputs(cx.context(), operation)[0]
+    };
+    store_size(cx, &cx.value_type(value))
+}
+
+/// Whether `load` extends what it reads (Python's `LoadProperties.extension`).
+pub fn extending_load(cx: &impl MemoryCx, load: OperationId) -> bool {
+    matches!(matchers::generic(cx.context(), load), GenericProps::Load(record) if record.extension.is_some())
+}
+
 /// The kind of an underlying object. An `Identified` object is distinct from every other
 /// identified object; a `Local` one (an alloca, a fresh allocation, a `noalias` or `byval`
 /// argument) also from whatever a plain `Argument` points to, since the caller cannot pass in what
@@ -923,7 +949,7 @@ fn reaching_stores(
     before: Option<ValueId>,
 ) -> Option<Vec<OperationId>> {
     let pointer = matchers::data_inputs(cx.context(), load)[0];
-    let size = store_size(cx, &cx.value_type(cx.result(load)))?;
+    let size = memory_access_size(cx, load)?;
     let block = cx.context().operation(load).block;
     let mut pending = vec![after];
     let mut seen = HashSet::default();
@@ -976,9 +1002,8 @@ fn reaching_stores(
         if record.volatile || record.ordering.is_some() {
             return None;
         }
-        let inputs = matchers::data_inputs(cx.context(), owner);
-        let (value, destination) = (inputs[0], inputs[1]);
-        let written_size = store_size(cx, &cx.value_type(value))?;
+        let destination = matchers::data_inputs(cx.context(), owner)[1];
+        let written_size = memory_access_size(cx, owner)?;
         if accesses_disjoint(
             cx,
             pointer,
@@ -1013,12 +1038,16 @@ fn forwardable_type(ty: &LlvmType) -> bool {
 /// byte reinterpretation or aggregate-padding reasoning. This is a query; ordinary load
 /// elimination remains the caller's job.
 pub fn stored_load_value(cx: &impl MemoryCx, load: OperationId) -> Option<ValueId> {
-    if !unordered_load(cx, load) {
+    if !unordered_load(cx, load) || extending_load(cx, load) {
         return None;
     }
     let ty = cx.value_type(cx.result(load));
     let after = optional_input_state(cx.context(), load)?;
     if !forwardable_type(&ty) {
+        return None;
+    }
+    let size = store_size(cx, &ty)?;
+    if memory_access_size(cx, load) != Some(size) {
         return None;
     }
     let stores = reaching_stores(cx, load, after, None)?;
@@ -1028,6 +1057,7 @@ pub fn stored_load_value(cx: &impl MemoryCx, load: OperationId) -> Option<ValueI
         let inputs = matchers::data_inputs(cx.context(), store);
         let (value, destination) = (inputs[0], inputs[1]);
         if cx.value_type(value) != ty
+            || memory_access_size(cx, store) != Some(size)
             || !pointer_difference(cx, pointer, destination).is_some_and(|d| d.is_zero())
             || replacement.is_some_and(|replacement| replacement != value)
         {

@@ -72,9 +72,9 @@ func @gather_avoid {
     %50:llvm<i32> = g.iconst [7]
     %51:llvm<<8 x i32>> = g.insert_element %49, %32, %50
     %52:state = g.store [align=1] %51, %out, %34
-    %53:llvm<<8 x i32>> = g.poison
+    %53:llvm<i32> = g.iconst [4]
     %54:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-    %55:llvm<i32> = g.iconst [4]
+    %55:llvm<<8 x i32>> = g.poison
     g.return
     > ^exit %52
   ^exit(%56:state):
@@ -127,9 +127,9 @@ func @gather_slow {
     %50:llvm<i32> = g.iconst [7]
     %51:llvm<<8 x i32>> = g.insert_element %49, %32, %50
     %52:state = g.store [align=1] %51, %out, %34
-    %53:llvm<<8 x i32>> = g.poison
+    %53:llvm<i32> = g.iconst [4]
     %54:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-    %55:llvm<i32> = g.iconst [4]
+    %55:llvm<<8 x i32>> = g.poison
     g.return
     > ^exit %52
   ^exit(%56:state):
@@ -148,8 +148,8 @@ func @gather_rows {
     %9:llvm<<4 x i32>> = g.poison
     %10:llvm<<4 x i32>>, %11:state = g.gather [align=4, scale=1] %4, %7, %8, %9, %0
     %12:state = g.store [align=1] %10, %out, %11
-    %13:llvm<i32> = g.iconst [4]
-    %14:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr ([64 x i8], ptr @row_table, <4 x i64> <i64 0, i64 1, i64 2, i64 3>)"]
+    %13:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr ([64 x i8], ptr @row_table, <4 x i64> <i64 0, i64 1, i64 2, i64 3>)"]
+    %14:llvm<i32> = g.iconst [4]
     g.return
     > ^exit %12
   ^exit(%15:state):

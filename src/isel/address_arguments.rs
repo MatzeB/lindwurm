@@ -193,16 +193,10 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
                 .fresh()
                 .ty(&ty)
                 .operands([base, argument])
-                .emit()
+                .value()
                 .expect("a ptr_add");
-            let pointer = cx.result(pointer);
+            // The uses from before the sum was built: not the sum's own.
             for use_ in uses {
-                // The sum reads the argument itself.
-                if cx.context.operand(use_).owner
-                    == OperandOwner::Operation(matchers::defining_op(cx.context, pointer).unwrap())
-                {
-                    continue;
-                }
                 cx.context.set_operand(use_, Some(pointer));
             }
             cx.context

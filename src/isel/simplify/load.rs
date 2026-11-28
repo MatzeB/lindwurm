@@ -474,7 +474,7 @@ pub fn simplify_load(
 ) -> Option<Simplified> {
     if let Props::Op(operation) = properties
         && let GenericProps::Load(record) = sx.generic(operation)
-        && record.volatile
+        && (record.volatile || record.extension.is_some())
     {
         return None;
     }

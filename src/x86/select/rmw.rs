@@ -309,7 +309,8 @@ impl Selector<'_> {
             return false;
         };
         let load_pointer = matchers::operand_value(self.cx, self.cx.operation(load).operands()[0]);
-        self.same_address(load_pointer, pointer)
+        props.extension.is_none()
+            && self.same_address(load_pointer, pointer)
             && props.ordering.is_none()
             && !props.volatile
             && !self

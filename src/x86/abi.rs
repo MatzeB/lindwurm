@@ -7,6 +7,7 @@
 //! extensions introduce operations. Stack arguments, aggregates, variadics, invokes, and special
 //! calling conventions remain generic.
 use crate::ir::{OperationId, ValueId, ValueProducer};
+use crate::isel::rewrite::builder::{Construction, build_value};
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::{Fields, GenericProps, TailCallKind};
 use crate::mir::{AbiExtension, Constraint, Context, DataValue, GenericOp, LlvmType, Module, Type};
@@ -985,9 +986,11 @@ pub fn known_extended(context: &Context, value: ValueId, sign: bool, width: u32)
     false
 }
 
-/// `value` extended to `width` bits in front of `anchor`, unless it is known to be.
+/// `value` extended to `width` bits in front of `anchor`, unless it is known to be, or what the
+/// extension simplifies to (Python's `extend_before()`, which builds it with `build_value()`).
 pub fn extend_before(
     context: &mut Context,
+    scope: &Construction<'_>,
     anchor: OperationId,
     value: ValueId,
     sign: bool,
@@ -1003,21 +1006,17 @@ pub fn extend_before(
         GenericOp::Zext
     };
     let fields = Fields::new().operation_bits(i64::from(width));
-    let properties = crate::mir::OperationProperties::new(
-        GenericProps::from_attributes(op.info().props, fields.0).expect("a cast record"),
-    );
-    let extension = context.add_operation(block, op.id(), properties);
-    let index = context
-        .block(block)
-        .operations()
-        .iter()
-        .position(|&o| o == anchor)
-        .expect("in block");
-    context.move_operation(extension, block, index);
-    crate::mir::add_mi_operand(context, extension, Some(value), None);
+    let properties =
+        GenericProps::from_attributes(op.info().props, fields.0).expect("a cast record");
     // Legalization has run: the result is a carrier of its own width.
-    context.add_result(
-        extension,
+    build_value(
+        context,
+        scope,
+        block,
+        Some(anchor),
+        op,
+        properties,
+        &[value],
         Type::Scalar {
             bits: width,
             source: None,
@@ -1046,13 +1045,14 @@ fn constrain_result(
 
 fn extend_argument(
     context: &mut Context,
+    scope: &Construction<'_>,
     anchor: OperationId,
     value: ValueId,
     extension: Option<AbiExtension>,
 ) -> ValueId {
     match extension {
         None => value,
-        Some(e) => extend_before(context, anchor, value, e.sign, e.extent_bits),
+        Some(e) => extend_before(context, scope, anchor, value, e.sign, e.extent_bits),
     }
 }
 
@@ -1087,7 +1087,12 @@ fn entry_registers(
     true
 }
 
-fn returns(context: &mut Context, function: &crate::mir::MIFunction, plan: &AbiPlan) -> bool {
+fn returns(
+    context: &mut Context,
+    scope: &Construction<'_>,
+    function: &crate::mir::MIFunction,
+    plan: &AbiPlan,
+) -> bool {
     let Some(convention) = &plan.function else {
         return false;
     };
@@ -1121,7 +1126,7 @@ fn returns(context: &mut Context, function: &crate::mir::MIFunction, plan: &AbiP
         let terminator = context.block(source).terminator().unwrap();
         let operand = context.edge(edge).operands()[1];
         let value = matchers::operand_value(context, operand);
-        let extended = extend_argument(context, terminator, value, plan.return_extension);
+        let extended = extend_argument(context, scope, terminator, value, plan.return_extension);
         context.set_operand(operand, Some(extended));
     }
     true
@@ -1137,6 +1142,8 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
         return Ok(());
     }
     let function = &module.functions[index];
+    let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
+    let scope = Construction::new(function, module.data.as_ref(), &layout);
     let context = &mut module.context;
     if plan.function.is_some() {
         plan.entry_materialized = entry_registers(context, function, &plan);
@@ -1180,7 +1187,7 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
             };
             let slot = context.operation(call).operands()[position + 1];
             let value = matchers::operand_value(context, slot);
-            let extended = extend_argument(context, call, value, *extension);
+            let extended = extend_argument(context, &scope, call, value, *extension);
             context.set_operand(slot, Some(extended));
             context
                 .properties_mut::<crate::mir::OperationProperties>(call)
@@ -1194,7 +1201,7 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
         call_plan.materialized = true;
     }
     if plan.function.is_some() {
-        plan.returns_materialized = returns(context, function, &plan);
+        plan.returns_materialized = returns(context, &scope, function, &plan);
     }
     plan.materialized = true;
     module.functions[index].abi_plan = Some(plan);

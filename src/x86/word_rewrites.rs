@@ -105,7 +105,6 @@ fn widen_masked_rmw(cx: &mut RewriteContext<'_, GenericExtra>, store: OperationI
         .fields(fields)
         .emit()
         .expect("a well-formed load");
-    cx.extra.made.insert(widened);
     let result = cx.result(widened);
     let mask = constant(cx, store, &wide, mask);
     let replacement = emit(cx, store, GenericOp::And, &[result, mask], &wide, 0, None);

@@ -122,7 +122,7 @@ fn combine_word_product(cx: Cx<'_, '_>, operation: OperationId, features: &Featu
         &ty,
         vec![Arg::Value(a.0), Arg::Value(a.1)],
     );
-    replace_pure(cx.context, operation, &Arg::Op(call));
+    replace_pure(cx.context, operation, &Arg::Value(call));
     discard_dead_products(cx, products);
     true
 }
@@ -204,7 +204,7 @@ fn combine_word_high_product(cx: Cx<'_, '_>, operation: OperationId, features: &
         (false, _) => "llvm.x86.avx2.pmulhu.w",
     };
     let call = builtin(cx, operation, name, &ty, vec![Arg::Value(a), Arg::Value(b)]);
-    replace_pure(cx.context, operation, &Arg::Op(call));
+    replace_pure(cx.context, operation, &Arg::Value(call));
     // Multiply the words themselves for the low halves of the product: PMULLW to go with PMULHW.
     let product = shift_inputs[0];
     for use_ in cx.context.value(product).uses().to_vec() {
@@ -223,7 +223,7 @@ fn combine_word_high_product(cx: Cx<'_, '_>, operation: OperationId, features: &
                 vec![Arg::Value(a), Arg::Value(b)],
                 Fields::new(),
             );
-            replace_pure(cx.context, user, &Arg::Op(low));
+            replace_pure(cx.context, user, &Arg::Value(low));
         }
     }
     true

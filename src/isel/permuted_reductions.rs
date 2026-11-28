@@ -191,7 +191,7 @@ fn reduce_without_permutation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         &LlvmType::Integer(bits),
         vec![Arg::Value(source)],
     );
-    replace_pure(cx.context, operation, &Arg::Op(reduced));
+    replace_pure(cx.context, operation, &Arg::Value(reduced));
     remove_unread(cx, vec![arguments[0]]);
     true
 }

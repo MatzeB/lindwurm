@@ -75,61 +75,10 @@ fn int_of<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<BigInt> {
     matchers::int_constant(cx.context, value).cloned()
 }
 
-/// A limb operation with a zero or all-ones constant operand, which the limbs above a value's
-/// width and extensions make common: nothing after this pass simplifies them.
-fn fold<X>(
-    cx: &mut RewriteContext<'_, X>,
-    anchor: OperationId,
-    op: GenericOp,
-    inputs: &[ValueId],
-) -> Option<ValueId> {
-    use GenericOp::*;
-    let [left, right] = inputs[..] else {
-        return None;
-    };
-    let (a, b) = (int_of(cx, left), int_of(cx, right));
-    let is = |v: &Option<BigInt>, n: i64| v.as_ref().is_some_and(|v| *v == BigInt::from(n));
-    if matches!(op, Shl | Lshr | Ashr) {
-        return (is(&b, 0) || is(&a, 0)).then_some(left);
-    }
-    if op == Mul {
-        // The cross products with the zero limbs of an extended factor.
-        if is(&a, 0) || is(&b, 0) {
-            return Some(small(cx, anchor, 0));
-        }
-        if is(&b, 1) {
-            return Some(left);
-        }
-        if is(&a, 1) {
-            return Some(right);
-        }
-        return None;
-    }
-    if !matches!(op, And | Or | Xor | Add | Sub) {
-        return None;
-    }
-    if is(&b, 0) && op != And {
-        return Some(left);
-    }
-    if is(&a, 0) && matches!(op, Or | Xor | Add) {
-        return Some(right);
-    }
-    if op == And {
-        if is(&a, 0) || is(&b, 0) {
-            return Some(small(cx, anchor, 0));
-        }
-        if is(&b, -1) {
-            return Some(left);
-        }
-        if is(&a, -1) {
-            return Some(right);
-        }
-    }
-    None
-}
-
 /// Make an operation in front of `anchor` on its inputs, an i64 unless `ty` says otherwise; the
-/// result is a word that inherits nothing of the wide operation's flags or value facts.
+/// result is a word that inherits nothing of the wide operation's flags or value facts. One with
+/// a zero or all-ones constant operand, which the limbs above a value's width and extensions make
+/// common, is what the builder finds instead (Python's `build_value()`).
 fn emit<X>(
     cx: &mut RewriteContext<'_, X>,
     anchor: OperationId,
@@ -138,20 +87,13 @@ fn emit<X>(
     ty: Option<&LlvmType>,
     fields: Fields,
 ) -> R<ValueId> {
-    if ty.is_none()
-        && let Some(folded) = fold(cx, anchor, op, inputs)
-    {
-        return Ok(folded);
-    }
-    let operation = cx
-        .build(op)
+    cx.build(op)
         .before(anchor)
         .fresh()
         .ty(ty.unwrap_or(&I64))
         .operands(inputs.iter().copied())
         .fields(fields)
-        .emit()?;
-    Ok(cx.result(operation))
+        .value()
 }
 
 fn e<X>(

@@ -231,15 +231,13 @@ fn make<X>(
     operands: &[ValueId],
     ty: &LlvmType,
 ) -> ValueId {
-    let operation = cx
-        .build(op)
+    cx.build(op)
         .before(anchor)
         .fresh()
         .ty(ty)
         .operands(operands.iter().copied())
-        .emit()
-        .expect("a well-formed operation");
-    cx.result(operation)
+        .value()
+        .expect("a well-formed operation")
 }
 
 fn offset_of(offset: &BigInt) -> Option<i128> {
@@ -447,12 +445,12 @@ pub fn rewrite_integer_slices<X>(cx: Cx<'_, '_, X>, operation: OperationId) -> b
     let replacement = if cx.value_type(source) == ty {
         super::rewrite::builder::Arg::Value(source)
     } else {
-        super::rewrite::builder::Arg::Op(
+        super::rewrite::builder::Arg::Value(
             cx.build(GenericOp::Bitcast)
                 .before(operation)
                 .ty(&ty)
                 .operand(source)
-                .emit()
+                .value()
                 .expect("a bitcast"),
         )
     };

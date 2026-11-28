@@ -977,6 +977,36 @@ impl Legalizer<'_> {
         operation
     }
 
+    /// The value of a new operation in front of `anchor`, or what it simplifies to (Python's
+    /// `build_value()`); one that threads a state is built as asked.
+    #[allow(clippy::too_many_arguments)]
+    pub fn value(
+        &mut self,
+        cx: Cx<'_, '_>,
+        anchor: OperationId,
+        op: GenericOp,
+        ty: &LlvmType,
+        inputs: &[ValueId],
+        state: Option<ValueId>,
+        fields: Fields,
+    ) -> ValueId {
+        if state.is_some() {
+            let operation = self.emit(cx, anchor, op, ty, inputs, state, None, fields);
+            return cx.result(operation);
+        }
+        let same = cx.context.opcode(anchor) == op.id();
+        let mut build = cx
+            .build(op)
+            .before(anchor)
+            .operands(inputs.iter().copied())
+            .fields(fields)
+            .ty(ty);
+        if same {
+            build = build.like(anchor);
+        }
+        build.value().expect("an operation")
+    }
+
     pub fn emit_value(
         &mut self,
         cx: Cx<'_, '_>,
@@ -985,8 +1015,7 @@ impl Legalizer<'_> {
         ty: &LlvmType,
         inputs: &[ValueId],
     ) -> ValueId {
-        let operation = self.emit(cx, anchor, op, ty, inputs, None, None, Fields::new());
-        cx.result(operation)
+        self.value(cx, anchor, op, ty, inputs, None, Fields::new())
     }
 
     /// `base` plus `offset` bytes.
@@ -1583,17 +1612,15 @@ impl Legalizer<'_> {
                     crate::mir::generic::GenericProps::Compare(c) => c.pred,
                     _ => unreachable!(),
                 };
-                let compare = self.emit(
+                let result = self.value(
                     cx,
                     anchor,
                     name,
                     &part,
                     &[a, b],
                     None,
-                    None,
                     Fields::new().pred(predicate),
                 );
-                let result = cx.result(compare);
                 self.cache.insert(key, result);
             }
             return self.cache[&key];
@@ -1866,17 +1893,15 @@ impl Legalizer<'_> {
                 .iter()
                 .map(|&v| self.get_lane(cx, anchor, v, number))
                 .collect();
-            let made = self.emit(
+            self.value(
                 cx,
                 anchor,
                 name,
                 &part_type,
                 &lane_inputs,
                 state,
-                None,
                 Fields::new(),
-            );
-            cx.result(made)
+            )
         } else {
             panic!("Cannot legalize vector source {name:?}");
         };
@@ -2072,17 +2097,15 @@ impl Legalizer<'_> {
             anchor,
             Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
         );
-        let call = self.emit(
+        self.value(
             cx,
             anchor,
             GenericOp::BuiltinCall,
             ty,
             arguments,
             state,
-            None,
             fields,
-        );
-        cx.result(call)
+        )
     }
 
     /// One lane of a vector GEP from the lanes of its operands. The scalar operands, the same in
@@ -2272,17 +2295,16 @@ impl Legalizer<'_> {
                     }
                     state
                 };
-                let made = self.emit(
+                let made = self.value(
                     cx,
                     anchor,
                     name,
                     &chunk_type,
                     &operands,
                     state,
-                    None,
                     Fields::new(),
                 );
-                chunks.push(cx.result(made));
+                chunks.push(made);
             }
             first += lanes;
         }
@@ -3038,17 +3060,15 @@ impl Legalizer<'_> {
             {
                 state = Some(*last);
             }
-            let scalar = self.emit(
+            let scalar = self.value(
                 cx,
                 anchor,
                 name,
                 &element_type_of(&result_type),
                 &operands,
                 state,
-                None,
                 Fields::new(),
             );
-            let scalar = cx.result(scalar);
             let position = integer(cx, anchor, i128::from(number), 32);
             result = self.emit_value(
                 cx,
@@ -3500,17 +3520,15 @@ impl Legalizer<'_> {
         if count & (count - 1) == 0 {
             index = self.emit_value(cx, operation, GenericOp::And, &index_type, &[index, last]);
         } else {
-            let below = self.emit(
+            let below = self.value(
                 cx,
                 operation,
                 GenericOp::Icmp,
                 &LlvmType::Integer(1),
                 &[index, last],
                 None,
-                None,
                 Fields::new().pred(crate::mir::generic::Predicate::Ult),
             );
-            let below = cx.result(below);
             index = self.emit_value(
                 cx,
                 operation,

@@ -18,13 +18,12 @@ use crate::isel::expand::{
 };
 use crate::isel::generic_rewrite::{
     GenericExtra, rule_abs, rule_bswap, rule_combine_constant_adds, rule_combine_repeated_adds,
-    rule_distribute_multiply, rule_double_fmul, rule_extend_load_for_its_users,
-    rule_extend_through_add, rule_fold_constant_cast, rule_fold_constant_select,
-    rule_fold_extension_chain, rule_fold_masked_extension, rule_fold_negation,
-    rule_fold_shifted_mask_scale, rule_freeze, rule_gep, rule_mask_odd_truncation,
-    rule_merge_comparisons, rule_narrow_demanded_multiply, rule_narrow_extended_comparison,
-    rule_narrow_loaded_bits, rule_narrow_masked_shift, rule_narrow_ptradd,
-    rule_narrow_shifted_load, rule_peel_ptradd_offset, rule_relative_load,
+    rule_distribute_multiply, rule_double_fmul, rule_extend_through_add, rule_fold_constant_cast,
+    rule_fold_constant_select, rule_fold_extension_chain, rule_fold_masked_extension,
+    rule_fold_negation, rule_fold_shifted_mask_scale, rule_freeze, rule_gep,
+    rule_mask_odd_truncation, rule_merge_comparisons, rule_narrow_demanded_multiply,
+    rule_narrow_extended_comparison, rule_narrow_loaded_bits, rule_narrow_masked_shift,
+    rule_narrow_ptradd, rule_narrow_shifted_load, rule_peel_ptradd_offset, rule_relative_load,
     rule_sign_extend_in_register, rule_split_multiply,
 };
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
@@ -69,9 +68,9 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
             .before(operation)
             .ty(&int_type)
             .operand(source)
-            .emit()
+            .value()
             .expect("a zext");
-        source = cx.result(zext);
+        source = zext;
     }
     if length_bits < 64 {
         let zext = cx
@@ -79,9 +78,9 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
             .before(operation)
             .ty(&size_type)
             .operand(length)
-            .emit()
+            .value()
             .expect("a zext");
-        length = cx.result(zext);
+        length = zext;
     }
     let function_type = LlvmType::Function {
         result: Box::new(pointer.clone()),
@@ -341,9 +340,9 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
                     LlvmType::Integer(32),
                     BigInt::from(index),
                 )))
-                .emit()
+                .value()
                 .expect("insert_element");
-            result = Arg::Op(insert);
+            result = Arg::Value(insert);
         }
         replace_pure(cx.context, operation, &result);
         return true;
@@ -373,9 +372,9 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
                 .operand(result)
                 .operand(Arg::Const(element))
                 .fields(Fields::new().indices(vec![index as i64]))
-                .emit()
+                .value()
                 .expect("insert_value");
-            result = Arg::Op(insert);
+            result = Arg::Value(insert);
         }
         replace_pure(cx.context, operation, &result);
         return true;
@@ -413,9 +412,9 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
             .ty(&ty)
             .operands(operands.into_iter().map(Arg::Const))
             .fields(Fields::new().flags(crate::mir::generic::Flags(flag_bits(&expr.flags))))
-            .emit()
+            .value()
             .expect("an operation");
-        replace_pure(cx.context, operation, &Arg::Op(result));
+        replace_pure(cx.context, operation, &Arg::Value(result));
         return true;
     }
     if expr.opcode != "getelementptr" {
@@ -456,9 +455,9 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
                     .nusw(has("nusw"))
                     .nuw(has("nuw")),
             )
-            .emit()
+            .value()
             .expect("a gep");
-        replace_pure(cx.context, operation, &Arg::Op(gep));
+        replace_pure(cx.context, operation, &Arg::Value(gep));
         return true;
     }
     let offset = Const::Int(LlvmType::Integer(index_bits), constant_offset.into());
@@ -467,9 +466,9 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         .before(operation)
         .ty(&ty)
         .operands([Arg::Const(operands[0].clone()), Arg::Const(offset)])
-        .emit()
+        .value()
         .expect("a pointer addition");
-    replace_pure(cx.context, operation, &Arg::Op(result));
+    replace_pure(cx.context, operation, &Arg::Value(result));
     true
 }
 
@@ -885,9 +884,8 @@ fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
         .ty(&pointer)
         .operand(value)
         .fields(Fields::new().indices(vec![0]))
-        .emit()
+        .value()
         .expect("an extract");
-    let exception = cx.result(exception);
     let input = crate::mir::state::input_state(cx.context, operation);
     let call = emit_runtime_call(
         cx,
@@ -1076,9 +1074,9 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
         .operand(Arg::Const(Const::Poison(pair_type.clone())))
         .operand(call_value)
         .fields(Fields::new().indices(vec![0]))
-        .emit()
+        .value()
         .expect("insert_value");
-    let pair_value = cx.result(pair);
+    let pair_value = pair;
     let pair = cx
         .build(GenericOp::InsertValue)
         .before(operation)
@@ -1086,9 +1084,9 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
         .ty(&pair_type)
         .operands([pair_value, loaded])
         .fields(Fields::new().indices(vec![1]))
-        .emit()
+        .value()
         .expect("insert_value");
-    let pair_value = cx.result(pair);
+    let pair_value = pair;
     let results = cx.context.operation(operation).results().to_vec();
     for result in results {
         let replacement = if cx.context.value(result).ty == crate::mir::Type::State {
@@ -1176,16 +1174,14 @@ fn widen_overflow_arithmetic(
                  ty: &LlvmType,
                  operands: Vec<Arg>,
                  fields: Fields| {
-        let made = cx
-            .build(op)
+        cx.build(op)
             .before(operation)
             .fresh()
             .ty(ty)
             .operands(operands)
             .fields(fields)
-            .emit()
-            .expect("an overflow widening operation");
-        cx.result(made)
+            .value()
+            .expect("an overflow widening operation")
     };
     let arguments = cx.call_arguments(operation);
     let first = value(cx, extend, &wide, vec![arguments[0].into()], Fields::new());
@@ -1353,9 +1349,8 @@ pub fn expand_round<X>(
             .fresh()
             .ty(&integer)
             .operand(x)
-            .emit()
+            .value()
             .expect("bitcast");
-        let pattern = cx.result(pattern);
         let sign_mask = splat_of(cx, sign);
         let sign_bits = cx
             .build(GenericOp::And)
@@ -1363,9 +1358,8 @@ pub fn expand_round<X>(
             .fresh()
             .ty(&integer)
             .operands([pattern, sign_mask])
-            .emit()
+            .value()
             .expect("and");
-        let sign_bits = cx.result(sign_bits);
         let half_mask = splat_of(cx, BigInt::from(below_half(bits)));
         let offset_bits = cx
             .build(GenericOp::Or)
@@ -1373,18 +1367,16 @@ pub fn expand_round<X>(
             .fresh()
             .ty(&integer)
             .operands([sign_bits, half_mask])
-            .emit()
+            .value()
             .expect("or");
-        let offset_bits = cx.result(offset_bits);
-        let offset = cx
-            .build(GenericOp::Bitcast)
+
+        cx.build(GenericOp::Bitcast)
             .before(operation)
             .fresh()
             .ty(&ty)
             .operand(offset_bits)
-            .emit()
-            .expect("bitcast");
-        cx.result(offset)
+            .value()
+            .expect("bitcast")
     } else {
         let sign_bit = cx
             .build_x86(X86Op::FloatSign)
@@ -1411,9 +1403,8 @@ pub fn expand_round<X>(
         .fresh()
         .ty(&ty)
         .operands([x, offset])
-        .emit()
+        .value()
         .expect("fadd");
-    let total = cx.result(total);
     let target = format!("llvm.trunc.{}", parts[2]);
     cx.declare_function(&target, &function_type);
     if let Some(props) = cx
@@ -1491,8 +1482,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
             .fresh()
             .ty(&typ)
             .operand(original_value)
-            .emit()
-            .map(|o| cx.result(o))
+            .value()
             .expect("zext")
     };
     let pointer = cx.value_type(address);
@@ -1503,8 +1493,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
         let piece_address = if offset == 0 {
             address
         } else {
-            let o = cx
-                .build(GenericOp::PtrAdd)
+            cx.build(GenericOp::PtrAdd)
                 .before(operation)
                 .fresh()
                 .ty(&pointer)
@@ -1513,9 +1502,8 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                     LlvmType::Integer(64),
                     BigInt::from(offset),
                 )))
-                .emit()
-                .expect("ptr_add");
-            cx.result(o)
+                .value()
+                .expect("ptr_add")
         };
         let piece_align = if offset != 0 {
             gcd_u64(align, u64::from(offset))
@@ -1542,8 +1530,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                 .fresh()
                 .ty(&typ)
                 .operand(piece)
-                .emit()
-                .map(|o| cx.result(o))
+                .value()
                 .expect("zext");
             if offset != 0 {
                 part = cx
@@ -1553,8 +1540,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                     .ty(&typ)
                     .operand(part)
                     .operand(int(offset * 8))
-                    .emit()
-                    .map(|o| cx.result(o))
+                    .value()
                     .expect("shl");
             }
             value = Some(match value {
@@ -1565,8 +1551,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                     .fresh()
                     .ty(&typ)
                     .operands([v, part])
-                    .emit()
-                    .map(|o| cx.result(o))
+                    .value()
                     .expect("or"),
             });
         } else {
@@ -1579,8 +1564,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                     .ty(&typ)
                     .operand(stored)
                     .operand(int(offset * 8))
-                    .emit()
-                    .map(|o| cx.result(o))
+                    .value()
                     .expect("lshr");
             }
             stored = cx
@@ -1589,8 +1573,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                 .fresh()
                 .ty(&piece_type)
                 .operand(stored)
-                .emit()
-                .map(|o| cx.result(o))
+                .value()
                 .expect("trunc");
             let piece = cx
                 .build(GenericOp::Store)
@@ -1612,8 +1595,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                 .fresh()
                 .ty(&original)
                 .operand(v)
-                .emit()
-                .map(|o| cx.result(o))
+                .value()
                 .expect("trunc"),
         );
     }
@@ -1654,9 +1636,9 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
                 .ty(member)
                 .operand(side)
                 .fields(Fields::new().indices(vec![index as i64]))
-                .emit()
+                .value()
                 .expect("extract_value");
-            sides.push(cx.result(extract));
+            sides.push(extract);
         }
         // Each member's select is a piece of this one: its probabilities, mark and flags describe
         // the same condition.
@@ -1666,9 +1648,9 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
             .like(operation)
             .ty(member)
             .operands([condition, sides[0], sides[1]])
-            .emit()
+            .value()
             .expect("select");
-        let picked_value = cx.result(picked);
+        let picked_value = picked;
         let insert = cx
             .build(GenericOp::InsertValue)
             .before(operation)
@@ -1677,9 +1659,9 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
             .operand(result)
             .operand(picked_value)
             .fields(Fields::new().indices(vec![index as i64]))
-            .emit()
+            .value()
             .expect("insert_value");
-        result = Arg::Op(insert);
+        result = Arg::Value(insert);
     }
     replace_pure(cx.context, operation, &result);
     true
@@ -1843,8 +1825,7 @@ fn lower_thread_local(
                         .before(operation)
                         .ty(&ty)
                         .operands([base, offset])
-                        .emit()
-                        .map(|o| cx.result(o))
+                        .value()
                         .expect("a pointer addition")
                 } else {
                     x86(
@@ -1900,18 +1881,17 @@ fn lower_thread_local(
                         .before(operation)
                         .ty(&i64_type)
                         .operands([block, offset])
-                        .emit()
+                        .value()
                         .expect("an add");
-                    offset = cx.result(sum);
+                    offset = sum;
                 }
-                let sum = cx
-                    .build(GenericOp::PtrAdd)
+
+                cx.build(GenericOp::PtrAdd)
                     .before(operation)
                     .ty(&ty)
                     .operands([base, offset])
-                    .emit()
-                    .expect("a pointer addition");
-                cx.result(sum)
+                    .value()
+                    .expect("a pointer addition")
             }
         }
         format => panic!("No thread-local variables for {format:?}"),
@@ -2065,7 +2045,6 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_narrow_shifted_load(),
         rule_fold_masked_extension(),
         rule_narrow_extended_comparison(),
-        rule_extend_load_for_its_users(),
         rule_extend_through_add(),
         rule_fold_extension_chain(),
         rule_combine_constant_adds(),
@@ -2176,15 +2155,13 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
             let mut count = count;
             let step =
                 |cx: &mut RewriteContext<'_, GenericExtra>, op: GenericOp, operands: Vec<Arg>| {
-                    let created = cx
-                        .build(op)
+                    cx.build(op)
                         .before(alloca)
                         .fresh()
                         .ty(&i64_type)
                         .operands(operands)
-                        .emit()
-                        .expect("an operation");
-                    cx.result(created)
+                        .value()
+                        .expect("an operation")
                 };
             if bits < 64 {
                 count = step(cx, GenericOp::Zext, vec![Arg::Value(count)]);

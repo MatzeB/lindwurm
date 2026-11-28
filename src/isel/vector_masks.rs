@@ -717,15 +717,13 @@ fn emit<X>(
     ty: &LlvmType,
     inputs: &[ValueId],
 ) -> ValueId {
-    let operation = cx
-        .build(op)
+    cx.build(op)
         .before(anchor)
         .fresh()
         .ty(ty)
         .operands(inputs.iter().copied())
-        .emit()
-        .expect("an operation");
-    cx.result(operation)
+        .value()
+        .expect("an operation")
 }
 
 fn int_constant<X>(cx: Cx<'_, '_, X>, anchor: OperationId, bits: u32, number: i128) -> ValueId {
@@ -1268,8 +1266,7 @@ fn read<X, T: MaskTarget>(
                         .ty(&boolean)
                         .operands([word, zero])
                         .fields(Fields::new().pred(Predicate::Ne))
-                        .emit()
-                        .map(|o| cx.result(o))
+                        .value()
                         .expect("icmp")
                 }
                 "and" => {
@@ -1280,8 +1277,7 @@ fn read<X, T: MaskTarget>(
                         .ty(&boolean)
                         .operands([word, all])
                         .fields(Fields::new().pred(Predicate::Eq))
-                        .emit()
-                        .map(|o| cx.result(o))
+                        .value()
                         .expect("icmp")
                 }
                 _ => {

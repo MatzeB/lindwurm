@@ -29,8 +29,6 @@ pub struct GenericExtra {
     /// Whether a load with an extension among its users becomes the extension's alone, the other
     /// users truncating it, which is free.
     pub free_load_extensions: bool,
-    /// The operations `emit` made, whose results take the names of those they replace.
-    pub made: HashSet<OperationId>,
     /// The loop tree, computed when a rule first asks; no rule changes the CFG.
     pub loops: Option<LoopInfo<BlockId>>,
     /// Whether `((x >> c) & m) << s` with c > s becomes `(x >> (c - s)) & (m << s)`, one
@@ -49,8 +47,8 @@ pub struct GenericExtra {
 
 pub type Cx<'a, 'b> = &'a mut RewriteContext<'b, GenericExtra>;
 
-/// A new operation in front of `anchor` with the given operands and result type; `flags` and
-/// `predicate` as the opcode takes them.
+/// A new operation in the block of `anchor` with the given operands and result type, or what
+/// it simplifies to (Python's `build_value()`); `flags` and `predicate` as the opcode takes them.
 pub fn emit(
     cx: Cx<'_, '_>,
     anchor: OperationId,
@@ -67,17 +65,14 @@ pub fn emit(
     if let Some(predicate) = predicate {
         fields = fields.pred(predicate);
     }
-    let operation = cx
-        .build(op)
+    cx.build(op)
         .before(anchor)
         .fresh()
         .ty(result)
         .operands(operands.iter().copied())
         .fields(fields)
-        .emit()
-        .expect("a well-formed operation");
-    cx.extra.made.insert(operation);
-    cx.result(operation)
+        .value()
+        .expect("a well-formed operation")
 }
 
 /// An integer constant in front of `anchor`.
@@ -1795,8 +1790,11 @@ fn parallel_bit_choice(cx: Cx<'_, '_>, operation: OperationId) -> bool {
                 None,
             );
             made.extend([ones, complement, negative, positive, result]);
+            // A value the builder found has its own type.
             for value in made {
-                cx.context.set_value_type(value, mir_type.clone());
+                if cx.context.value(value).ty == Type::Llvm(ty.mir_text()) {
+                    cx.context.set_value_type(value, mir_type.clone());
+                }
             }
             replace(cx, operation, result);
             return true;
@@ -2214,8 +2212,7 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let inner_name = GenericOp::from_id(cx.context.opcode(inner_operation)).expect("a cast");
     let replacement = if name == GenericOp::Trunc {
         if cx.context.value(inner).uses().len() > 1 {
-            // The extension stays for its other users, which may be why it took a load: nothing
-            // to gain.
+            // The extension stays for its other users, so there is nothing to gain.
             return false;
         }
         if result_bits == source_bits {
@@ -2687,13 +2684,16 @@ fn complement_subtraction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let complement = emit(cx, operation, GenericOp::Xor, &[value, ones], &ty, 0, None);
+    // A new value takes the subtraction's MIR type, a carrier included; one the builder found
+    // has its own.
     let carrier = cx.context.value(result).ty.clone();
-    cx.context.set_value_type(complement, carrier);
-    let complement_op = matchers::defining_op(cx.context, complement).expect("an xor");
+    if cx.context.value(complement).ty == Type::Llvm(ty.mir_text()) {
+        cx.context.set_value_type(complement, carrier);
+    }
     super::rewrite::builder::replace_pure(
         cx.context,
         operation,
-        &super::rewrite::builder::Arg::Op(complement_op),
+        &super::rewrite::builder::Arg::Value(complement),
     );
     true
 }
@@ -2703,134 +2703,6 @@ pub fn rule_complement_subtraction() -> RewriteRule<GenericExtra> {
 }
 
 const FLAG_NNEG: u32 = 16;
-
-/// Whether `other` extends the same value to the same result as `operation`: the same extension
-/// to `wide`, or a `zext nneg` where `operation` is a `sext`.
-fn same_extension(
-    cx: &RewriteContext<'_, GenericExtra>,
-    operation: OperationId,
-    other: OperationId,
-    wide: &LlvmType,
-) -> bool {
-    let (name, other_name) = (cx.context.opcode(operation), cx.context.opcode(other));
-    if other_name != name {
-        let nneg = matches!(matchers::generic(cx.context, other), GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0);
-        if !(name == GenericOp::Sext.id() && other_name == GenericOp::Zext.id() && nneg) {
-            return false;
-        }
-    }
-    cx.value_type(cx.result(other)) == *wide
-}
-
-/// A `sext` or `zext` of a plain load that has other users takes the load for itself, and those
-/// users read the extension truncated, as LLVM's DAGCombiner (ExtendUsesToFormExtLoad) makes an
-/// extending load: the target folds the load into the extension and the truncation costs
-/// nothing. An extension in another block moves into the load's, as CodeGenPrepare's
-/// moveExtToFormExtLoad does; equal extensions of the load in other blocks become this one, and
-/// so does a `zext nneg` of a `sext`'s width.
-fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    if !cx.extra.free_load_extensions {
-        return false;
-    }
-    let loaded = cx.input(cx.result(operation), 0);
-    let Some(load) = matchers::defining_op(cx.context, loaded) else {
-        return false;
-    };
-    let narrow = cx.value_type(loaded);
-    let wide = cx.value_type(cx.result(operation));
-    let (LlvmType::Integer(narrow_bits), LlvmType::Integer(wide_bits)) = (&narrow, &wide) else {
-        return false;
-    };
-    let GenericProps::Load(record) = matchers::generic(cx.context, load) else {
-        return false;
-    };
-    let is_zext = cx.context.opcode(operation) == GenericOp::Zext.id();
-    if cx.context.opcode(load) != GenericOp::Load.id()
-        || (cx.block_of(load) == cx.block_of(operation) && cx.context.value(loaded).uses().len() < 2)
-        || ![8, 16, 32].contains(narrow_bits)
-        || *wide_bits > 64
-        || record.volatile
-        || record.ordering.is_some()
-        // A 32-bit load zero-extends to 64 bits by itself.
-        || (is_zext && *narrow_bits == 32)
-    {
-        return false;
-    }
-    let owner_of =
-        |cx: &RewriteContext<'_, GenericExtra>, use_| match cx.context.operand(use_).owner {
-            crate::ir::OperandOwner::Operation(o) => Some(o),
-            _ => None,
-        };
-    let users: Vec<_> = cx
-        .context
-        .value(loaded)
-        .uses()
-        .iter()
-        .copied()
-        .filter(|&u| owner_of(cx, u) != Some(operation))
-        .collect();
-    let equal: Vec<OperationId> = users
-        .iter()
-        .filter_map(|&u| owner_of(cx, u))
-        .filter(|&o| same_extension(cx, operation, o, &wide))
-        .collect();
-    if users.iter().filter_map(|&u| owner_of(cx, u)).any(|o| {
-        matches!(
-            GenericOp::from_id(cx.context.opcode(o)),
-            Some(GenericOp::Sext | GenericOp::Zext)
-        ) && !equal.contains(&o)
-    }) {
-        // Different extensions: leave the choice to selection.
-        return false;
-    }
-    if let GenericProps::Cast(cast) = matchers::generic(cx.context, operation)
-        && cast.flags.0 & FLAG_NNEG != 0
-        && equal.iter().any(|&e| !matches!(matchers::generic(cx.context, e), GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0))
-    {
-        // The merged extensions promise nothing about the sign.
-        if let Some(props) = cx.context.properties_mut::<crate::mir::OperationProperties>(operation)
-            && let GenericProps::Cast(cast) = &mut props.generic
-        {
-            cast.flags = crate::mir::generic::Flags(cast.flags.0 & !FLAG_NNEG);
-        }
-    }
-    let block = cx.block_of(load);
-    crate::isel::rewrite::builder::move_to_block(cx.context, operation, block);
-    let extended = cx.result(operation);
-    for &extension in &equal {
-        let old = cx.result(extension);
-        cx.context.replace_uses_with(old, Some(extended));
-        cx.context.invalidate_operation(extension);
-    }
-    let users: Vec<_> = cx
-        .context
-        .value(loaded)
-        .uses()
-        .iter()
-        .copied()
-        .filter(|&u| owner_of(cx, u) != Some(operation))
-        .collect();
-    if users.is_empty() {
-        return true;
-    }
-    let truncated = emit(
-        cx,
-        operation,
-        GenericOp::Trunc,
-        &[extended],
-        &narrow,
-        0,
-        None,
-    );
-    for use_ in users {
-        cx.context.set_operand(use_, Some(truncated));
-    }
-    true
-}
-
-pub fn rule_extend_load_for_its_users() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(extend_load_for_its_users).on_operations(&[GenericOp::Sext, GenericOp::Zext])
-}
 
 /// `ashr (shl x, c), c` keeps the low bits of `x` and extends their sign. Where those are 8, 16 or
 /// 32 bits, it is `sext (trunc x)`, the sign_extend_inreg DAGCombiner makes: one `movsx` for
@@ -2959,15 +2831,7 @@ fn sign_extended(
 /// already computed, the target folds it into the load of `value`, or `value` is defined outside
 /// the innermost loop around `user`, so that the extension runs less often than `user`.
 fn extends_for_free(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &LlvmType) -> bool {
-    if sign_extended(cx, value, wide).is_some() {
-        return true;
-    }
-    if cx.extra.free_load_extensions
-        && let Some(load) = matchers::defining_op(cx.context, value)
-        && cx.context.opcode(load) == GenericOp::Load.id()
-        && matches!(cx.value_type(value), LlvmType::Integer(8 | 16 | 32))
-        && matches!(matchers::generic(cx.context, load), GenericProps::Load(r) if !r.volatile && r.ordering.is_none())
-    {
+    if sign_extended(cx, value, wide).is_some() || can_extend_load(cx, value) {
         return true;
     }
     ensure_loops(cx);
@@ -2988,23 +2852,30 @@ fn extends_for_free(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &Ll
     true
 }
 
+/// Whether the target folds a sign extension of `value` into its load.
+fn can_extend_load(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
+    cx.extra.free_load_extensions
+        && matchers::defining_op(cx.context, value).is_some_and(|load| {
+            cx.context.opcode(load) == GenericOp::Load.id()
+                && matches!(cx.value_type(value), LlvmType::Integer(8 | 16 | 32))
+                && matches!(matchers::generic(cx.context, load), GenericProps::Load(r) if !r.volatile && r.ordering.is_none())
+        })
+}
+
 /// `value` sign-extended to `wide` where it dominates its readers: the extension at hand, or a
 /// new one in the block that defines `value`, where a load folds it and from where it serves
 /// all of its loop.
-fn extend_at_definition(
-    cx: Cx<'_, '_>,
-    value: ValueId,
-    user: OperationId,
-    wide: &LlvmType,
-) -> ValueId {
+fn extend_at_definition(cx: Cx<'_, '_>, value: ValueId, wide: &LlvmType) -> ValueId {
     if let Some(extended) = sign_extended(cx, value, wide) {
         return extended;
     }
-    let extended = emit(cx, user, GenericOp::Sext, &[value], wide, 0, None);
-    let extension = matchers::defining_op(cx.context, extended).expect("an extension");
     let block = value_block(cx, value);
-    crate::isel::rewrite::builder::move_to_block(cx.context, extension, block);
-    extended
+    cx.build(GenericOp::Sext)
+        .at_end(block)
+        .ty(wide)
+        .operand(value)
+        .value()
+        .expect("an extension")
 }
 
 /// Whether every use of `value` is the offset of a `ptr_add`, directly or scaled by a constant
@@ -3063,8 +2934,8 @@ fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
                 return false;
             }
             [
-                extend_at_definition(cx, source, add, &wide),
-                extend_at_definition(cx, addend, add, &wide),
+                extend_at_definition(cx, source, &wide),
+                extend_at_definition(cx, addend, &wide),
             ]
         }
         Some(number) => {
@@ -3075,7 +2946,21 @@ fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             {
                 return false;
             }
-            let Some(extended) = sign_extended(cx, source, &wide) else {
+            let mut extended = sign_extended(cx, source, &wide);
+            if extended.is_none()
+                && can_extend_load(cx, source)
+                && cx.context.value(source).uses().iter().any(|&use_| {
+                    matches!(cx.context.operand(use_).owner,
+                        crate::ir::OperandOwner::Operation(user)
+                            if cx.context.opcode(user) == GenericOp::Sext.id()
+                                && cx.value_type(cx.result(user)) == wide)
+                })
+            {
+                // A later block already wants this extension. Give the promoted add a dominating
+                // copy; scalar legalization shares the load.
+                extended = Some(extend_at_definition(cx, source, &wide));
+            }
+            let Some(extended) = extended else {
                 return false;
             };
             [

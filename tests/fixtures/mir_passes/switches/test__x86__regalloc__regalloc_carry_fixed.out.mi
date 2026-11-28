@@ -39,123 +39,123 @@ func @pass {
     %9:llvm<i32> = g.iconst [1]
     %10:llvm<i32> = g.iconst [115]
     %11:llvm<i32> = g.iconst [0]
-    %12:llvm<i32> = g.iconst [1]
-    %13:llvm<i32> = g.iconst [77]
+    %12:llvm<i1> = g.iconst [0]
+    %13:llvm<i1> = g.iconst [0]
     %14:llvm<i32> = g.iconst [116]
-    %15:llvm<i32> = g.iconst [69]
-    %16:llvm<i32> = g.iconst [116]
+    %15:llvm<i1> = g.iconst [0]
+    %16:llvm<i1> = g.iconst [0]
     %17:llvm<i32> = g.iconst [77]
     %18:llvm<i32> = g.iconst [115]
     %19:llvm<i32> = g.iconst [69]
     %20:llvm<i32> = g.iconst [116]
     %21:llvm<i32> = g.iconst [112]
+    %22:llvm<i32> = g.iconst [1]
+    %23:llvm<i32> = g.iconst [77]
+    %24:llvm<i32> = g.iconst [69]
+    %25:llvm<i32> = g.iconst [116]
     g.br [probabilities=(0x40000000, 0x40000000)] %2
     > ^record %1
     > ^done %1
-  ^body.loopexit(%22:state):
+  ^body.loopexit(%26:state):
     g.br
-    > ^record %22
-  ^record(%23:state):
+    > ^record %26
+  ^record(%27:state):
     %kind:llvm<i32> = g.ashr %3, %3
-    %24:llvm<i1> = g.icmp [pred=$g.slt] %kind, %4
-    g.br [probabilities=(0x3e800000, 0x41800000)] %24
-    > ^switch11 %23
-    > ^switch12 %23
-  ^finish(%25:state):
-    %result:llvm<i32>, %26:state = g.load [align=4] %count, %25
+    %28:llvm<i1> = g.icmp [pred=$g.slt] %kind, %4
+    g.br [probabilities=(0x3e800000, 0x41800000)] %28
+    > ^switch11 %27
+    > ^switch12 %27
+  ^finish(%29:state):
+    %result:llvm<i32>, %30:state = g.load [align=4] %count, %29
     g.return
-    > ^exit %26, %result
-  ^text_end(%27:state):
+    > ^exit %30, %result
+  ^text_end(%31:state):
     g.return
-    > ^exit %27, %3
-  ^end(%28:state):
-    %29:state = g.call [function_type=llvm<"void (ptr, ptr, i32, ...)">] %flush, %buffer, %6, %3, %28
-    %found:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %lookup, %main_routine, %6, %29
+    > ^exit %31, %3
+  ^end(%32:state):
+    %33:state = g.call [function_type=llvm<"void (ptr, ptr, i32, ...)">] %flush, %buffer, %6, %3, %32
+    %found:llvm<i32>, %34:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %lookup, %main_routine, %6, %33
     g.return
-    > ^exit %30, %3
-  ^block(%31:state):
-    %header:llvm<i32>, %32:state = g.call [function_type=llvm<"i32 (i32, ptr)">] %emit, %7, %6, %31
+    > ^exit %34, %3
+  ^block(%35:state):
+    %header:llvm<i32>, %36:state = g.call [function_type=llvm<"i32 (i32, ptr)">] %emit, %7, %6, %35
     g.br
-    > ^body %32
-  ^body(%33:state):
-    %item:llvm<ptr>, %34:state = g.call [function_type=llvm<"ptr (ptr, ptr, ptr, ...)">] %fetch, %6, %in, %table, %33
-    %stored:llvm<i32>, %35:state = g.call [function_type=llvm<"i32 (ptr, ptr, ...)">] %store, %out, %6, %start, %34
+    > ^body %36
+  ^body(%37:state):
+    %item:llvm<ptr>, %38:state = g.call [function_type=llvm<"ptr (ptr, ptr, ptr, ...)">] %fetch, %6, %in, %table, %37
+    %stored:llvm<i32>, %39:state = g.call [function_type=llvm<"i32 (ptr, ptr, ...)">] %store, %out, %6, %start, %38
     g.br [probabilities=(0x7c000000, 0x04000000)] %2
-    > ^body %35
-    > ^body.loopexit %35
-  ^text(%36:state):
-    %source:llvm<ptr>, %37:state = g.load [align=8] %6, %36
-    %length:llvm<i64>, %38:state = g.call [function_type=llvm<"i64 (ptr)">] %size, %6, %37
-    %copied:llvm<ptr>, %39:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">] %copy, %in, %source, %8, %38
+    > ^body %39
+    > ^body.loopexit %39
+  ^text(%40:state):
+    %source:llvm<ptr>, %41:state = g.load [align=8] %6, %40
+    %length:llvm<i64>, %42:state = g.call [function_type=llvm<"i64 (ptr)">] %size, %6, %41
+    %copied:llvm<ptr>, %43:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">] %copy, %in, %source, %8, %42
     g.br
-    > ^record %39
-  ^done(%40:state):
+    > ^record %43
+  ^done(%44:state):
     g.return
-    > ^exit %40, %3
-  ^switch11(%41:state):
-    %42:llvm<i1> = g.icmp [pred=$g.slt] %kind, %9
-    g.br [probabilities=(0x4083126e, 0x3f7ced92)] %42
-    > ^switch13 %41
-    > ^switch14 %41
-  ^switch12(%43:state):
-    %44:llvm<i1> = g.icmp [pred=$g.slt] %kind, %10
-    g.br [probabilities=(0x407d1197, 0x3f82ee69)] %44
-    > ^switch19 %43
-    > ^switch20 %43
-  ^switch13(%45:state):
-    %46:llvm<i1> = g.icmp [pred=$g.eq] %kind, %11
-    g.br [probabilities=(0x7df7df7e, 0x02082082)] %46
-    > ^switch15 %45
-    > ^switch16 %45
-  ^switch14(%47:state):
-    %48:llvm<i1> = g.icmp [pred=$g.eq] %kind, %12
-    g.br [probabilities=(0x7fffffff, 0x00000001)] %48
-    > ^switch17 %47
-    > ^switch18 %47
-  ^switch15(%49:state):
+    > ^exit %44, %3
+  ^switch11(%45:state):
+    %46:llvm<i1> = g.icmp [pred=$g.slt] %kind, %9
+    g.br [probabilities=(0x4083126e, 0x3f7ced92)] %46
+    > ^switch13 %45
+    > ^switch14 %45
+  ^switch12(%47:state):
+    %48:llvm<i1> = g.icmp [pred=$g.slt] %kind, %10
+    g.br [probabilities=(0x407d1197, 0x3f82ee69)] %48
+    > ^switch19 %47
+    > ^switch20 %47
+  ^switch13(%49:state):
+    %50:llvm<i1> = g.icmp [pred=$g.eq] %kind, %11
+    g.br [probabilities=(0x7df7df7e, 0x02082082)] %50
+    > ^switch15 %49
+    > ^switch16 %49
+  ^switch14(%51:state):
+    g.br [probabilities=(0x7fffffff, 0x00000001)] %12
+    > ^switch17 %51
+    > ^switch18 %51
+  ^switch15(%52:state):
     g.br
-    > ^block %49
-  ^switch16(%50:state):
+    > ^block %52
+  ^switch16(%53:state):
     g.br
-    > ^finish %50
-  ^switch17(%51:state):
+    > ^finish %53
+  ^switch17(%54:state):
     g.br
-    > ^record %51
-  ^switch18(%52:state):
+    > ^record %54
+  ^switch18(%55:state):
     g.br
-    > ^finish %52
-  ^switch19(%53:state):
-    %54:llvm<i1> = g.icmp [pred=$g.eq] %kind, %13
-    g.br [probabilities=(0x783e0f83, 0x07c1f07d)] %54
-    > ^switch21 %53
-    > ^switch22 %53
-  ^switch20(%55:state):
-    %56:llvm<i1> = g.icmp [pred=$g.slt] %kind, %14
-    g.br [probabilities=(0x7a17a17c, 0x05e85e84)] %56
-    > ^switch25 %55
-    > ^switch26 %55
-  ^switch21(%57:state):
+    > ^finish %55
+  ^switch19(%56:state):
+    g.br [probabilities=(0x783e0f83, 0x07c1f07d)] %13
+    > ^switch21 %56
+    > ^switch22 %56
+  ^switch20(%57:state):
+    %58:llvm<i1> = g.icmp [pred=$g.slt] %kind, %14
+    g.br [probabilities=(0x7a17a17c, 0x05e85e84)] %58
+    > ^switch25 %57
+    > ^switch26 %57
+  ^switch21(%59:state):
     g.br
-    > ^record %57
-  ^switch22(%58:state):
-    %59:llvm<i1> = g.icmp [pred=$g.eq] %kind, %15
-    g.br [probabilities=(0x3ffffffb, 0x40000005)] %59
-    > ^switch23 %58
-    > ^switch24 %58
-  ^switch23(%60:state):
+    > ^record %59
+  ^switch22(%60:state):
+    g.br [probabilities=(0x3ffffffb, 0x40000005)] %15
+    > ^switch23 %60
+    > ^switch24 %60
+  ^switch23(%61:state):
     g.br
-    > ^end %60
-  ^switch24(%61:state):
+    > ^end %61
+  ^switch24(%62:state):
     g.br
-    > ^finish %61
-  ^switch25(%62:state):
+    > ^finish %62
+  ^switch25(%63:state):
     g.br
-    > ^text %62
-  ^switch26(%63:state):
-    %64:llvm<i1> = g.icmp [pred=$g.eq] %kind, %16
-    g.br [probabilities=(0x5555556f, 0x2aaaaa91)] %64
-    > ^switch27 %63
-    > ^switch28 %63
+    > ^text %63
+  ^switch26(%64:state):
+    g.br [probabilities=(0x5555556f, 0x2aaaaa91)] %16
+    > ^switch27 %64
+    > ^switch28 %64
   ^switch27(%65:state):
     g.br
     > ^text_end %65

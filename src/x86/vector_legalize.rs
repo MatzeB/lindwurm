@@ -111,9 +111,9 @@ fn serialized_scalar_bytes(cx: &mut RewriteContext<'_, ()>, operation: Operation
         .fresh()
         .ty(&ty)
         .operand(replacement)
-        .emit()
+        .value()
         .expect("a bitcast");
-    replace_pure(cx.context, operation, &Arg::Op(cast));
+    replace_pure(cx.context, operation, &Arg::Value(cast));
     true
 }
 
@@ -361,20 +361,20 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
                 .fresh()
                 .ty(&ty)
                 .operand(inputs[0])
-                .emit()
+                .value()
                 .expect("trunc");
-            vec![Arg::Op(operand), Arg::Op(operand)]
+            vec![Arg::Value(operand), Arg::Value(operand)]
         } else {
             let mut narrowed = Vec::new();
             for (&value, constant) in inputs.iter().zip(&constants) {
                 narrowed.push(match constant {
-                    None => Arg::Op(
+                    None => Arg::Value(
                         cx.build(GenericOp::Trunc)
                             .before(user)
                             .fresh()
                             .ty(&ty)
                             .operand(value)
-                            .emit()
+                            .value()
                             .expect("trunc"),
                     ),
                     Some(c) => Arg::Const(c.clone()),
@@ -388,9 +388,9 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
             .fresh()
             .ty(&ty)
             .operands(narrowed)
-            .emit()
+            .value()
             .expect("an operation");
-        replace_pure(cx.context, user, &Arg::Op(made));
+        replace_pure(cx.context, user, &Arg::Value(made));
     }
     cx.context.invalidate_operation(operation);
     true
@@ -435,7 +435,7 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
         .fresh()
         .ty(&dwords)
         .operand(source)
-        .emit()
+        .value()
         .expect("bitcast");
     let index_type = LlvmType::Vector {
         count: *lanes,
@@ -450,13 +450,13 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
         .fresh()
         .ty(&ty)
         .operands([
-            Arg::Op(cast),
+            Arg::Value(cast),
             Arg::Const(Const::Poison(dwords)),
             Arg::Const(mask),
         ])
-        .emit()
+        .value()
         .expect("shuffle");
-    replace_pure(cx.context, operation, &Arg::Op(shuffle));
+    replace_pure(cx.context, operation, &Arg::Value(shuffle));
     true
 }
 
@@ -497,9 +497,8 @@ fn packed_memory(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> boo
             .fresh()
             .ty(&integer)
             .operand(value)
-            .emit()
+            .value()
             .expect("bitcast");
-        let packed = cx.result(packed);
         let slot = cx.context.operation(operation).operands()[0];
         cx.context.set_operand(slot, Some(packed));
         return true;
@@ -516,9 +515,8 @@ fn packed_memory(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> boo
         .fresh()
         .ty(&ty)
         .operand(value)
-        .emit()
+        .value()
         .expect("bitcast");
-    let vector = cx.result(vector);
     for use_ in uses {
         cx.context.set_operand(use_, Some(vector));
     }
@@ -632,7 +630,7 @@ fn frozen_or_constant(
 }
 
 /// Integer abs of vector `x` as `(x ^ s) - s`, s the sign of each lane in every bit.
-fn shift_abs(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> OperationId {
+fn shift_abs(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> ValueId {
     let ty = cx.value_type(cx.result(operation));
     let (lanes, bits) = int_vector(cx, &ty).expect("an integer vector");
     let argument = cx.call_arguments(operation)[0];
@@ -651,27 +649,27 @@ fn shift_abs(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> Operati
         .fresh()
         .ty(&ty)
         .operands([Arg::Value(x), Arg::Const(count)])
-        .emit()
+        .value()
         .expect("ashr");
     let flipped = cx
         .build(GenericOp::Xor)
         .before(operation)
         .fresh()
         .ty(&ty)
-        .operands([Arg::Value(x), Arg::Op(sign)])
-        .emit()
+        .operands([Arg::Value(x), Arg::Value(sign)])
+        .value()
         .expect("xor");
     cx.build(GenericOp::Sub)
         .before(operation)
         .fresh()
         .ty(&ty)
-        .operands([Arg::Op(flipped), Arg::Op(sign)])
-        .emit()
+        .operands([Arg::Value(flipped), Arg::Value(sign)])
+        .value()
         .expect("sub")
 }
 
 /// Integer min/max of vectors `a` and `b` as `select(a < b, a, b)` and the like.
-fn compare_select_minmax(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> OperationId {
+fn compare_select_minmax(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> ValueId {
     use crate::mir::generic::{Fields, Predicate};
     let name = cx.callee_name(operation).unwrap_or_default();
     let kind = name.split('.').nth(1).unwrap_or("").to_string();
@@ -701,18 +699,18 @@ fn compare_select_minmax(cx: &mut RewriteContext<'_, ()>, operation: OperationId
         .ty(&mask)
         .operands(inputs.clone())
         .fields(Fields::new().pred(predicate))
-        .emit()
+        .value()
         .expect("icmp");
     cx.build(GenericOp::Select)
         .before(operation)
         .fresh()
         .ty(&ty)
         .operands([
-            Arg::Op(condition),
+            Arg::Value(condition),
             Arg::Value(inputs[0]),
             Arg::Value(inputs[1]),
         ])
-        .emit()
+        .value()
         .expect("select")
 }
 
@@ -720,7 +718,7 @@ fn compare_select_minmax(cx: &mut RewriteContext<'_, ()>, operation: OperationId
 /// `getShuffleReduction()` builds it: the upper half shuffled onto the lower one and combined with
 /// the reduction's operation, until lane 0 holds the result. A vector type that the policy splits
 /// is first taken apart into its halves.
-fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> OperationId {
+fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> ValueId {
     use crate::mir::generic::Fields;
     let name = cx.callee_name(operation).unwrap_or_default();
     let kind = name.split('.').nth(3).unwrap_or("").to_string();
@@ -765,11 +763,11 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
                             Arg::Const(Const::Poison(ty.clone())),
                             Arg::Const(mask),
                         ])
-                        .emit()
+                        .value()
                         .expect("shuffle"),
                 );
             }
-            value = Arg::Op(halves[0]);
+            value = Arg::Value(halves[0]);
             upper = halves[1];
             ty = half;
             lanes = width;
@@ -801,7 +799,7 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
                     Arg::Const(Const::Poison(ty.clone())),
                     Arg::Const(mask),
                 ])
-                .emit()
+                .value()
                 .expect("shuffle");
         }
         if ["smax", "smin", "umax", "umin"].contains(&kind.as_str()) {
@@ -832,7 +830,7 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
                     .before(operation)
                     .fresh()
                     .ty(&ty)
-                    .operands([value.clone(), Arg::Op(upper)])
+                    .operands([value.clone(), Arg::Value(upper)])
                     .fields(fields)
                     .emit()
                     .expect("call"),
@@ -845,13 +843,13 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
                 "or" => GenericOp::Or,
                 _ => GenericOp::Xor,
             };
-            value = Arg::Op(
+            value = Arg::Value(
                 cx.build(op)
                     .before(operation)
                     .fresh()
                     .ty(&ty)
-                    .operands([value.clone(), Arg::Op(upper)])
-                    .emit()
+                    .operands([value.clone(), Arg::Value(upper)])
+                    .value()
                     .expect("operation"),
             );
         }
@@ -864,7 +862,7 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
             value,
             Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(0))),
         ])
-        .emit()
+        .value()
         .expect("extract_element")
 }
 
@@ -892,7 +890,7 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
             && shuffle_reduction_expands(cx, operation, features)
         {
             let replacement = shuffle_reduction(cx, operation);
-            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            replace_pure(cx.context, operation, &Arg::Value(replacement));
             changed = true;
         }
     }
@@ -903,7 +901,7 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
         {
             let replacement =
                 super::vector_saturation::expand_saturating_arithmetic(cx, operation, &policy);
-            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            replace_pure(cx.context, operation, &Arg::Value(replacement));
             changed = true;
         }
     }
@@ -927,14 +925,14 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
             ["smin", "smax", "umin", "umax"].contains(&name.split('.').nth(1).unwrap_or(""));
         if is_minmax && vector_result && minmax_expands(cx, operation, features) {
             let replacement = compare_select_minmax(cx, operation);
-            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            replace_pure(cx.context, operation, &Arg::Value(replacement));
             changed = true;
         } else if name.starts_with("llvm.abs.")
             && vector_result
             && abs_expands(cx, operation, features)
         {
             let replacement = shift_abs(cx, operation);
-            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            replace_pure(cx.context, operation, &Arg::Value(replacement));
             changed = true;
         }
     }
@@ -990,14 +988,14 @@ fn convert_through_dwords(cx: &mut RewriteContext<'_, ()>) {
                     .fresh()
                     .ty(&dwords)
                     .operand(input)
-                    .emit()
+                    .value()
                     .expect("extension");
                 cx.build(GenericOp::Sitofp)
                     .before(operation)
                     .fresh()
                     .ty(&ty)
                     .operand(extension)
-                    .emit()
+                    .value()
                     .expect("sitofp")
             } else {
                 let converted = cx
@@ -1006,17 +1004,17 @@ fn convert_through_dwords(cx: &mut RewriteContext<'_, ()>) {
                     .fresh()
                     .ty(&dwords)
                     .operand(input)
-                    .emit()
+                    .value()
                     .expect("fptosi");
                 cx.build(GenericOp::Trunc)
                     .before(operation)
                     .fresh()
                     .ty(&ty)
                     .operand(converted)
-                    .emit()
+                    .value()
                     .expect("trunc")
             };
-            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            replace_pure(cx.context, operation, &Arg::Value(replacement));
         }
     }
 }
@@ -1232,9 +1230,9 @@ fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
             .fresh()
             .ty(&ty)
             .operand(vector)
-            .emit()
+            .value()
             .expect("bitcast");
-        vector = cx.result(cast);
+        vector = cast;
     }
     let result_type = LlvmType::Integer(32);
     let function_type = LlvmType::Function {

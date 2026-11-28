@@ -230,6 +230,39 @@ impl MIFunction {
                         );
                     }
                 }
+                // The fixed state slots the opcode declares (Python's `_check_generic_state`).
+                for &(is_result, index) in generic_op.info().state_slots {
+                    let index = usize::from(index);
+                    let (values, kind): (Vec<ValueId>, &str) = if is_result {
+                        (op.results().to_vec(), "result")
+                    } else {
+                        (
+                            op.operands()
+                                .iter()
+                                .filter_map(|&operand| c.operand(operand).value)
+                                .collect(),
+                            "operand",
+                        )
+                    };
+                    let states: Vec<usize> = values
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, v)| c.value(**v).ty == Type::State)
+                        .map(|(i, _)| i)
+                        .collect();
+                    let count = if is_result {
+                        op.results().len()
+                    } else {
+                        op.operands().len()
+                    };
+                    if count != index + 1 || states != [index] {
+                        report(
+                            &mut errors,
+                            &ctx,
+                            format!("Expected exactly one state {kind}, at index {index}"),
+                        );
+                    }
+                }
                 if p.profiled_probabilities && p.successor_probabilities.is_none() {
                     report(
                         &mut errors,
@@ -253,6 +286,46 @@ impl MIFunction {
                             &mut errors,
                             &ctx,
                             "successor probabilities must sum to 2^31 within rounding",
+                        );
+                    }
+                }
+                if let GenericProps::Load(load) = &p.generic
+                    && load.extension.is_some()
+                {
+                    let logical =
+                        op.results()
+                            .first()
+                            .and_then(|&r| match c.value(r).ty.unconstrained() {
+                                Type::Llvm(text) => match LlvmType::from_mir_text(text) {
+                                    LlvmType::Integer(bits) => Some(bits),
+                                    _ => None,
+                                },
+                                Type::Scalar { bits, source: None } => Some(*bits),
+                                Type::Scalar {
+                                    source: Some(source),
+                                    ..
+                                } => match LlvmType::from_mir_text(source) {
+                                    LlvmType::Integer(bits) => Some(bits),
+                                    _ => None,
+                                },
+                                _ => None,
+                            });
+                    if !logical.is_some_and(|bits| {
+                        load.memory_bits.is_some_and(|width| {
+                            width > 0 && width % 8 == 0 && width < i64::from(bits)
+                        })
+                    }) {
+                        report(
+                            &mut errors,
+                            &ctx,
+                            "Extending load needs a narrower explicit whole-byte width",
+                        );
+                    }
+                    if load.ordering.is_some() || load.elementwise {
+                        report(
+                            &mut errors,
+                            &ctx,
+                            "Extending load must be an ordinary scalar load",
                         );
                     }
                 }

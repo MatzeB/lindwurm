@@ -591,7 +591,7 @@ impl Selector<'_> {
         let load = matchers::defining_op(self.cx, value)?;
         match matchers::generic(self.cx, load) {
             crate::mir::GenericProps::Load(access)
-                if !access.volatile && access.ordering.is_none() =>
+                if !access.volatile && access.ordering.is_none() && access.extension.is_none() =>
             {
                 Some(load)
             }

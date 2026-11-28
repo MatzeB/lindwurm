@@ -114,10 +114,16 @@ pub struct Sx<'a> {
     pub block: Option<BlockId>,
     /// Whether undef may be refined (LLVM's CanUseUndef).
     pub use_undef: bool,
-    /// The function simplified in, for dominance.
+    /// The function simplified in, for dominance; without it, rules that need dominance do not
+    /// apply (the construction-time simplifier has none).
     pub function: Option<&'a MIFunction>,
     /// The LLVM function the MIR came from, for argument attributes.
     pub source: Option<Source>,
+    /// The function the MIR belongs to, whatever the context (Python's `block.parent`): its exit
+    /// block has no PHIs, and its declaration marks `noundef` arguments.
+    pub home: Option<&'a MIFunction>,
+    /// The LLVM declaration of `home` (Python's `function.declaration`).
+    pub home_source: Option<Source>,
     /// The operation simplified, if it exists.
     pub position: Option<OperationId>,
     pub state: &'a SimplifyState,
@@ -720,7 +726,7 @@ fn complete_lanes(sx: &Sx<'_>, term: &Term) -> bool {
 /// The block of which `term` is a data argument fed by edges, LLVM's PHI; None for anything
 /// else, function arguments included.
 pub fn phi_block(sx: &Sx<'_>, term: &Term) -> Option<BlockId> {
-    phi_block_in(sx.mir, sx.function, term)
+    phi_block_in(sx.mir, sx.home, term)
 }
 
 /// [`phi_block`] without a simplification context; `function` tells the exit block, whose
@@ -738,6 +744,14 @@ pub fn phi_block_in(mir: &Context, function: Option<&MIFunction>, term: &Term) -
         && function.exit(mir) == Some(block)
     {
         return None;
+    }
+    // An argument a pass is still adding, which some edge does not feed yet: the builders ask
+    // the simplifier in the middle of a pass.
+    for &edge in mir.block(block).incoming() {
+        let operands = mir.edge(edge).operands();
+        if operands.len() <= data.number || mir.operand(operands[data.number]).value.is_none() {
+            return None;
+        }
     }
     Some(block)
 }
@@ -949,7 +963,7 @@ pub fn noundef_argument(sx: &Sx<'_>, value: ValueId) -> bool {
     let ValueProducer::Block(block) = info.owner else {
         return false;
     };
-    let Some(function) = sx.function else {
+    let Some(function) = sx.home else {
         return false;
     };
     if function.entry(sx.mir) != Some(block) {
@@ -958,5 +972,15 @@ pub fn noundef_argument(sx: &Sx<'_>, value: ValueId) -> bool {
     let Some(index) = info.number.checked_sub(1) else {
         return false;
     };
-    argument_attributes(sx, index).is_some_and(|a| has_flag_attribute(a, "noundef"))
+    let (Some(data), Some(source)) = (sx.data, sx.home_source) else {
+        return false;
+    };
+    let Ok(declaration) = data.function(source.function) else {
+        return false;
+    };
+    index < declaration.arguments().len()
+        && has_flag_attribute(
+            declaration.argument_attributes(index).unwrap_or(&[]),
+            "noundef",
+        )
 }

@@ -84,9 +84,9 @@ func @load_all_v4i32 {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
     %3:state = g.store [align=4] %1, %out, %2
-    %4:llvm<<4 x i32>> = g.poison
+    %4:llvm<i32> = g.iconst [4]
     %5:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %6:llvm<i32> = g.iconst [4]
+    %6:llvm<<4 x i32>> = g.poison
     g.return
     > ^exit %3
   ^exit(%7:state):

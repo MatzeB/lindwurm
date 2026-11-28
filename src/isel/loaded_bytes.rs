@@ -328,9 +328,9 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
             .ty(&pointer_type)
             .operand(address)
             .operand(Const::Int(LlvmType::Integer(bits), BigInt::from(offset)))
-            .emit()
+            .value()
             .expect("a well-formed address");
-        address = cx.result(moved);
+        address = moved;
     }
     let original = state_result(cx.context, last);
     let users = cx.context.value(original).uses().to_vec();

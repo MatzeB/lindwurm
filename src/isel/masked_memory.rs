@@ -179,6 +179,28 @@ impl Lanes {
         })
     }
 
+    /// The value of a pure operation of the call's neighborhood, or what it simplifies to
+    /// (Python's `build_value()`): in front of `before`, else at the end of `block`.
+    fn value<X>(
+        &self,
+        cx: &mut RewriteContext<'_, X>,
+        block: BlockId,
+        op: GenericOp,
+        ty: &LlvmType,
+        inputs: &[ValueId],
+        before: Option<OperationId>,
+    ) -> ValueId {
+        let emit = cx.build(op);
+        let emit = match before {
+            Some(anchor) => emit.before(anchor),
+            None => emit.at_end(block),
+        };
+        emit.ty(ty)
+            .operands(inputs.iter().copied())
+            .value()
+            .expect("a well-formed operation")
+    }
+
     /// Make an operation of the call's neighborhood: in front of `before`, else at the end of
     /// `block`.
     // Python's parameters.
@@ -274,17 +296,14 @@ impl Lanes {
             Const::Int(LlvmType::Integer(32), BigInt::from(number)),
             before,
         );
-        let extract = self.emit(
+        self.value(
             cx,
             block,
             GenericOp::ExtractElement,
-            Some(&element),
+            &element,
             &[value, index],
-            None,
-            None,
             before,
-        );
-        cx.result(extract)
+        )
     }
 
     /// Lane `number`'s access in `block`: the state after it and, for a load, the value.
@@ -314,17 +333,7 @@ impl Lanes {
                 Const::Int(LlvmType::Integer(bits), BigInt::from(offset)),
                 before,
             );
-            let op = self.emit(
-                cx,
-                block,
-                GenericOp::PtrAdd,
-                Some(&ty),
-                &[address, index],
-                None,
-                None,
-                before,
-            );
-            address = cx.result(op);
+            address = self.value(cx, block, GenericOp::PtrAdd, &ty, &[address, index], before);
         }
         let align = if offset != 0 {
             gcd(self.align as u64, offset) as i64
@@ -393,17 +402,14 @@ impl Lanes {
                 Const::Int(LlvmType::Integer(32), BigInt::from(number)),
                 before,
             );
-            let insert = self.emit(
+            result = self.value(
                 cx,
                 block,
                 GenericOp::InsertElement,
-                Some(&ty),
+                &ty,
                 &[result, lane, index],
-                None,
-                None,
                 before,
             );
-            result = cx.result(insert);
         }
         result
     }

@@ -129,6 +129,23 @@ impl Symbol for AtomicOrdering {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ExtensionKind {
+    Zero,
+    Sign,
+}
+impl Symbol for ExtensionKind {
+    const KIND: &'static str = "extension";
+    const UNQUALIFIED: bool = false;
+    const ALL: &'static [Self] = &[Self::Zero, Self::Sign];
+    fn name(self) -> &'static str {
+        match self {
+            Self::Zero => "zero",
+            Self::Sign => "sign",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TailCallKind {
     None,
     Tail,

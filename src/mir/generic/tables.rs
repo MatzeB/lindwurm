@@ -267,7 +267,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,
-        state_slots: &[],
+        state_slots: &[(false, 1), (true, 1)],
     },
     GenericInfo {
         op: GenericOp::Store,
@@ -277,7 +277,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,
-        state_slots: &[],
+        state_slots: &[(false, 2), (true, 0)],
     },
     GenericInfo {
         op: GenericOp::AtomicCmpXchg,
@@ -287,7 +287,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,
-        state_slots: &[],
+        state_slots: &[(false, 3), (true, 1)],
     },
     GenericInfo {
         op: GenericOp::AtomicRmw,
@@ -297,7 +297,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,
-        state_slots: &[],
+        state_slots: &[(false, 2), (true, 1)],
     },
     GenericInfo {
         op: GenericOp::Fence,
@@ -307,7 +307,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,
-        state_slots: &[],
+        state_slots: &[(false, 0), (true, 0)],
     },
     GenericInfo {
         op: GenericOp::DbgRecord,
@@ -547,7 +547,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,
-        state_slots: &[],
+        state_slots: &[(false, 1), (true, 1)],
     },
     GenericInfo {
         op: GenericOp::ExtractValue,
@@ -1007,7 +1007,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,
-        state_slots: &[],
+        state_slots: &[(false, 4), (true, 1)],
     },
     GenericInfo {
         op: GenericOp::JoinIntegers,

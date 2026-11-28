@@ -141,6 +141,39 @@ impl SimplifyEnv {
             use_undef: true,
             function: Some(cx.function),
             source: self.source,
+            home: Some(cx.function),
+            home_source: self.source,
+            position: None,
+            state,
+        }
+    }
+
+    /// The context of the construction-time simplifier, which the builders ask before they
+    /// build an operation (Python's `construction_simplifier`): no function, so the rules that
+    /// need dominance, assumptions or argument attributes do not apply, as the CFG changes under
+    /// the passes that build; no source and no legalization.
+    pub fn construction<'b>(
+        &self,
+        mir: &'b Context,
+        layout: &'b crate::llvm_ir::DataLayout,
+        data: Option<&'b crate::llvm_ir::Module>,
+        home: &'b MIFunction,
+        state: &'b SimplifyState,
+    ) -> Sx<'b> {
+        Sx {
+            mir,
+            layout,
+            data,
+            null_pointer_is_valid: self.null_pointer_is_valid,
+            rules: rule,
+            legalized: false,
+            recurse: RECURSION_LIMIT,
+            block: None,
+            use_undef: true,
+            function: None,
+            source: None,
+            home: Some(home),
+            home_source: self.source,
             position: None,
             state,
         }

@@ -77,7 +77,7 @@ fn call(
     stem: &str,
     ty: &LlvmType,
     arguments: Vec<Arg>,
-) -> OperationId {
+) -> ValueId {
     builtin(cx, anchor, &intrinsic_name(stem, ty), ty, arguments)
 }
 
@@ -228,7 +228,7 @@ fn form(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization) 
         &ty,
         vec![Arg::Value(a), Arg::Value(b)],
     );
-    replace_pure(cx.context, operation, &Arg::Op(replacement));
+    replace_pure(cx.context, operation, &Arg::Value(replacement));
     true
 }
 
@@ -292,12 +292,12 @@ fn narrow(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization
             &wide,
             vec![Arg::Value(y), splat(&wide, limit)],
         );
-        Arg::Op(eb(
+        Arg::Value(eb(
             cx,
             operation,
             GenericOp::Trunc,
             &ty,
-            vec![Arg::Op(clamped)],
+            vec![Arg::Value(clamped)],
             Fields::new(),
         ))
     };
@@ -310,11 +310,11 @@ fn narrow(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization
             &ty,
             vec![Arg::Value(narrow_value), bound.clone()],
         );
-        replace_pure(cx.context, user, &Arg::Op(made));
+        replace_pure(cx.context, user, &Arg::Value(made));
         narrowed = Some(made);
     }
     // Only its state is still read; it passes the state on.
-    replace_pure(cx.context, operation, &Arg::Op(narrowed.unwrap()));
+    replace_pure(cx.context, operation, &Arg::Value(narrowed.unwrap()));
     true
 }
 
@@ -337,7 +337,7 @@ fn frozen_or_constant(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, ty: &
     if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
         return Arg::Value(value);
     }
-    Arg::Op(eb(
+    Arg::Value(eb(
         cx,
         anchor,
         GenericOp::Freeze,
@@ -353,7 +353,7 @@ pub fn expand_saturating_arithmetic(
     cx: Cx<'_, '_>,
     operation: OperationId,
     policy: &X86VectorLegalization,
-) -> OperationId {
+) -> ValueId {
     let kind = saturating_kind(cx, operation).expect("a saturating call");
     let ty = cx.value_type(cx.result(operation));
     let (count, bits) = vector(&ty).unwrap();
@@ -374,7 +374,7 @@ pub fn expand_saturating_arithmetic(
                 operation,
                 GenericOp::Sub,
                 &ty,
-                vec![Arg::Op(maximum), b],
+                vec![Arg::Value(maximum), b],
                 fields(),
             );
         }
@@ -399,7 +399,7 @@ pub fn expand_saturating_arithmetic(
             operation,
             GenericOp::Select,
             &ty,
-            vec![Arg::Op(borrow), Arg::Op(difference), splat(&ty, 0)],
+            vec![Arg::Value(borrow), Arg::Value(difference), splat(&ty, 0)],
             fields(),
         );
     }
@@ -412,7 +412,7 @@ pub fn expand_saturating_arithmetic(
             let constant = b_value.and_then(|v| lane_constant(cx, v));
             let inverse = match constant {
                 Some(c) => splat(&ty, !c),
-                None => Arg::Op(eb(
+                None => Arg::Value(eb(
                     cx,
                     operation,
                     GenericOp::Xor,
@@ -427,7 +427,7 @@ pub fn expand_saturating_arithmetic(
                 operation,
                 GenericOp::Add,
                 &ty,
-                vec![Arg::Op(minimum), b],
+                vec![Arg::Value(minimum), b],
                 fields(),
             );
         }
@@ -444,7 +444,7 @@ pub fn expand_saturating_arithmetic(
             operation,
             GenericOp::Icmp,
             &mask,
-            vec![a, Arg::Op(total)],
+            vec![a, Arg::Value(total)],
             fields().pred(Predicate::Ugt),
         );
         return eb(
@@ -452,7 +452,7 @@ pub fn expand_saturating_arithmetic(
             operation,
             GenericOp::Select,
             &ty,
-            vec![Arg::Op(carry), splat(&ty, -1), Arg::Op(total)],
+            vec![Arg::Value(carry), splat(&ty, -1), Arg::Value(total)],
             fields(),
         );
     }
@@ -470,7 +470,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Icmp,
         &mask,
-        vec![Arg::Op(result), a],
+        vec![Arg::Value(result), a],
         fields().pred(Predicate::Slt),
     );
     let side = eb(
@@ -486,7 +486,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Xor,
         &mask,
-        vec![Arg::Op(below), Arg::Op(side)],
+        vec![Arg::Value(below), Arg::Value(side)],
         fields(),
     );
     let sign = eb(
@@ -494,7 +494,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Ashr,
         &ty,
-        vec![Arg::Op(result), splat(&ty, bits - 1)],
+        vec![Arg::Value(result), splat(&ty, bits - 1)],
         fields(),
     );
     let bound = eb(
@@ -502,7 +502,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Xor,
         &ty,
-        vec![Arg::Op(sign), splat(&ty, BigInt::from(1) << (bits - 1))],
+        vec![Arg::Value(sign), splat(&ty, BigInt::from(1) << (bits - 1))],
         fields(),
     );
     eb(
@@ -510,7 +510,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Select,
         &ty,
-        vec![Arg::Op(overflow), Arg::Op(bound), Arg::Op(result)],
+        vec![Arg::Value(overflow), Arg::Value(bound), Arg::Value(result)],
         fields(),
     )
 }

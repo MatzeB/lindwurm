@@ -411,7 +411,8 @@ impl Selector<'_> {
         let GenericProps::Load(props) = matchers::generic(self.cx, load).clone() else {
             return Ok(None);
         };
-        if props.ordering.is_some()
+        if props.extension.is_some()
+            || props.ordering.is_some()
             || (props.volatile && (!fold.preserve_volatile || fold.hoist_consumer.is_none()))
         {
             return Ok(None);

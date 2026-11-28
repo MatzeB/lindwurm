@@ -17,11 +17,11 @@ func @allocas {
     %error:llvm<ptr>, %4:state = g.alloca [allocated_type=llvm<ptr>, swifterror=true] %2, %3
     %elsewhere:llvm<ptr addrspace(5)>, %5:state = g.alloca [allocated_type=llvm<i32>] %2, %4
     %all:llvm<ptr addrspace(5)>, %6:state = g.alloca [align=2, allocated_type=llvm<i16>, inalloca=true] %n, %5
-    %7:llvm<i64> = g.iconst [1]
-    %8:llvm<i32> = g.iconst [4]
     %plain:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %2
-    %array:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %8
-    %one_as_i64:llvm<ptr> = g.alloca [allocated_type=llvm<i1>] %7
+    %7:llvm<i32> = g.iconst [4]
+    %array:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %7
+    %8:llvm<i64> = g.iconst [1]
+    %one_as_i64:llvm<ptr> = g.alloca [allocated_type=llvm<i1>] %8
     %one_as_i32:llvm<ptr> = g.alloca [allocated_type=llvm<i1>] %2
     %aligned:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<{ i32, ptr }>] %2
     g.return

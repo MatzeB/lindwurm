@@ -73,7 +73,7 @@ fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
     let bytes_source = if cx.value_type(source) == bytes {
         Arg::Value(source)
     } else {
-        Arg::Op(eb(
+        Arg::Value(eb(
             cx,
             operation,
             GenericOp::Bitcast,
@@ -96,10 +96,10 @@ fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
         operation,
         GenericOp::Bitcast,
         &ty,
-        vec![Arg::Op(shuffled)],
+        vec![Arg::Value(shuffled)],
         Fields::new(),
     );
-    replace_pure(cx.context, operation, &Arg::Op(cast));
+    replace_pure(cx.context, operation, &Arg::Value(cast));
     for &dead in &chain[1..] {
         let unused = cx
             .context

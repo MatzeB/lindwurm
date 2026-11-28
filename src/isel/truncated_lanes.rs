@@ -101,17 +101,17 @@ fn extract_truncated_lane(cx: &mut RewriteContext<'_, ()>, extract: OperationId)
         .ty(&pieces)
         .operand(source)
         .at_end(block)
-        .emit()
+        .value()
         .expect("a bitcast");
     let at = Arg::Const(Const::Int(index_type.clone(), BigInt::from(position)));
     let narrow_lane = cx
         .build(GenericOp::ExtractElement)
         .ty(&element)
-        .operands([Arg::Op(bytes), at])
+        .operands([Arg::Value(bytes), at])
         .at_end(block)
-        .emit()
+        .value()
         .expect("an extract");
-    replace_pure(cx.context, extract, &Arg::Op(narrow_lane));
+    replace_pure(cx.context, extract, &Arg::Value(narrow_lane));
     true
 }
 
