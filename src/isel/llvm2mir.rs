@@ -387,20 +387,7 @@ fn constant_global_load(
 /// A call of `llvm.assume` or a debug intrinsic: no code. Lifetime boundaries are not: they
 /// must order memory operations even though they emit no instructions.
 fn no_code_intrinsic(llvm: &LlvmModule, instruction: InstructionId) -> bool {
-    let Ok(data) = llvm.instruction(instruction) else {
-        return false;
-    };
-    let Some(properties) = data.call_properties() else {
-        return false;
-    };
-    if data.opcode != Opcode::Call
-        || properties.return_type != LlvmType::Void
-        || !properties.operand_bundles.is_empty()
-    {
-        return false;
-    }
-    calls::callee_name(llvm, instruction)
-        .is_some_and(|name| name == "llvm.assume" || name.starts_with("llvm.dbg."))
+    calls::call_order_of(llvm, instruction) == Some(crate::isel::call_state::CallOrder::None)
 }
 
 /// `llvm.threadlocal.address(@var)`: the address of the thread-local variable in this
@@ -807,7 +794,7 @@ pub fn llvm2mir(
         independent: &|instruction| {
             (options.constant_load_state && constant_global_load(llvm, &layout, instruction))
                 || (options.safe_div_state && safe_division(llvm, instruction))
-                || (options.pure_call_state && calls::state_free_call(llvm, printer, instruction))
+                || (options.pure_call_state && calls::state_free_call(llvm, instruction))
         },
         transparent: &|instruction| {
             (options.fixed_alloca_state

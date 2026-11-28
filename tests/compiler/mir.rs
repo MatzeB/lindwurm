@@ -329,12 +329,19 @@ fn generic_operations_take_the_state_their_opcode_declares() {
         module.verify().iter().map(|e| e.to_string()).collect()
     };
     assert_eq!(errors(STATE), Vec::<String>::new());
+    // ... or have none at all.
+    let pure = STATE.replace(
+        "%k:llvm<i32>, %9:state = g.call [function_type=llvm<\"i32 (i32)\">] %h, %d, %7",
+        "%k:llvm<i32> = g.call [function_type=llvm<\"i32 (i32)\">] %h, %d",
+    );
+    assert_ne!(pure, STATE);
+    assert_eq!(errors(&pure), Vec::<String>::new());
     for (old, new, expected) in [
         // A call needs its state, as the last operand.
         (
             "%g, %q, %2\n",
             "%g, %q\n",
-            "Expected a state operand, the last",
+            "Its attributes leave the call ordered: expected a state operand",
         ),
         (
             "%g, %q, %2\n",
@@ -367,7 +374,15 @@ fn generic_operations_take_the_state_their_opcode_declares() {
         (
             "%g, %p, %10\n",
             "%g, %p\n",
-            "Expected a state operand, the last",
+            "Its attributes leave the call ordered: expected a state operand",
+        ),
+        // A call whose attributes and callee's leave nothing to order (@h is speculatable,
+        // willreturn, nounwind and memory(none)) may read the arbitrary state; any other call may
+        // not.
+        (
+            "%h, %d, %7\n",
+            "%g, %d, %7\n",
+            "Its attributes leave the call ordered: it reads the arbitrary state",
         ),
     ] {
         assert_eq!(STATE.matches(old).count(), 1, "{old}");

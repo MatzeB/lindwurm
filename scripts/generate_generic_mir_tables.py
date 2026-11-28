@@ -102,6 +102,9 @@ def generate(python_root: Path) -> dict:
                 for key in ("operand_index", "result_index", "writes", "optional")
                 if hasattr(item, key)
             },
+            # A TrailingState's predicate of the operations with nothing to order: whether
+            # there is one (the verifier's generic_call_order()).
+            **({"unordered": item.unordered is not None} if hasattr(item, "unordered") else {}),
         }
 
     operations = []
@@ -303,6 +306,9 @@ def rust_tables(document: dict) -> str:
         "pub struct TrailingState {",
         "    pub writes: bool,",
         "    pub optional: bool,",
+        "    /// Only a call whose attributes leave nothing to order may go without a state or read",
+        "    /// the arbitrary one (`isel::call_state`).",
+        "    pub unordered: bool,",
         "}",
         "",
         "/// Instruction flag bits and keywords, in the order the keywords are written.",
@@ -332,7 +338,8 @@ def rust_tables(document: dict) -> str:
         trailing_state = (
             "Some(TrailingState { "
             f"writes: {str(trailing[0]['writes']).lower()}, "
-            f"optional: {str(trailing[0]['optional']).lower()} }})"
+            f"optional: {str(trailing[0]['optional']).lower()}, "
+            f"unordered: {str(trailing[0]['unordered']).lower()} }})"
             if trailing
             else "None"
         )

@@ -174,19 +174,61 @@ fn has(attributes: &[(String, Argument)], name: &str, argument: Option<&str>) ->
     })
 }
 
-/// A call whose result depends on its arguments only: it needs no place in the state chain.
-pub fn state_free_call(
+/// The non-string function attributes of `function` as `(name, argument)` pairs, those LLVM
+/// gives an intrinsic declared without any by its name.
+pub fn function_attribute_pairs(
     llvm: &LlvmModule,
-    printer: &ValuePrinter<'_>,
-    instruction: InstructionId,
-) -> bool {
-    let Ok(Some(attributes)) = direct_call_attributes(llvm, printer, instruction) else {
-        return false;
+    function: FunctionId,
+) -> Vec<(String, Option<String>)> {
+    let Ok(attributes) = function_attributes(llvm, function) else {
+        return Vec::new();
     };
-    has(&attributes, "speculatable", None)
-        && has(&attributes, "willreturn", None)
-        && has(&attributes, "nounwind", None)
-        && (has(&attributes, "memory", Some("none")) || has(&attributes, "readnone", None))
+    attributes
+        .iter()
+        .flat_map(|attribute| match attribute {
+            FunctionAttribute::Declared(attribute) => attribute_pairs(&[attribute]),
+            FunctionAttribute::Named(name, argument) => {
+                vec![(name.to_string(), argument.map(str::to_string))]
+            }
+        })
+        .collect()
+}
+
+/// What `call_order()` says of a call, or None for other instructions; the verifier asks the same
+/// of the call it becomes (Python's `_call_order` of `isel/llvm2mir.py`).
+pub fn call_order_of(
+    llvm: &LlvmModule,
+    instruction: InstructionId,
+) -> Option<crate::isel::call_state::CallOrder> {
+    use crate::isel::call_state::{CallOrder, call_order};
+    let data = llvm.instruction(instruction).ok()?;
+    if data.opcode != crate::llvm_ir::Opcode::Call {
+        return None;
+    }
+    let Some(callee) = llvm.called_function(instruction).ok().flatten() else {
+        return Some(CallOrder::Ordered);
+    };
+    let name = llvm
+        .name(llvm.function(callee).ok()?.value)
+        .ok()
+        .flatten()
+        .map(str::to_string);
+    let mut attributes = function_attribute_pairs(llvm, callee);
+    if let Ok(own) = llvm.call_attributes(instruction) {
+        attributes.extend(attribute_pairs(&own));
+    }
+    let properties = data.call_properties()?;
+    Some(call_order(
+        name.as_deref(),
+        &attributes,
+        !properties.operand_bundles.is_empty(),
+        properties.return_type == Type::Void,
+    ))
+}
+
+/// A call with nothing to order: it needs no place in the state chain.
+pub fn state_free_call(llvm: &LlvmModule, instruction: InstructionId) -> bool {
+    call_order_of(llvm, instruction) == Some(crate::isel::call_state::CallOrder::Unordered)
 }
 
 /// A call that only reads memory and may run in parallel with other reads.
@@ -249,7 +291,7 @@ fn attribute_pairs(attributes: &[&Attribute]) -> Vec<(String, Option<String>)> {
 }
 
 /// The non-string attributes of a call, as (name, argument text) pairs.
-fn call_attribute_pairs(
+pub(crate) fn call_attribute_pairs(
     context: &crate::mir::Context,
     call: crate::ir::OperationId,
 ) -> Vec<(String, Option<String>)> {
@@ -287,7 +329,7 @@ fn writes_no_memory(attributes: &[(String, Option<String>)]) -> bool {
     })
 }
 
-fn declared_function(
+pub(crate) fn declared_function(
     data: &crate::llvm_ir::Module,
     name: &str,
 ) -> Option<crate::llvm_ir::FunctionId> {

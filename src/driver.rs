@@ -794,6 +794,7 @@ fn run_stages(
             module.functions[index]
                 .verify_with(
                     &module.context,
+                    module.data.as_ref(),
                     &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
                 )
                 .into_iter()

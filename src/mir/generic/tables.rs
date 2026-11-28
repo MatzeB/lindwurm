@@ -189,6 +189,9 @@ pub struct GenericInfo {
 pub struct TrailingState {
     pub writes: bool,
     pub optional: bool,
+    /// Only a call whose attributes leave nothing to order may go without a state or read
+    /// the arbitrary one (`isel::call_state`).
+    pub unordered: bool,
 }
 
 /// Instruction flag bits and keywords, in the order the keywords are written.
@@ -222,6 +225,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: true,
+            unordered: false,
         }),
     },
     GenericInfo {
@@ -247,6 +251,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: false,
             optional: false,
+            unordered: false,
         }),
     },
     GenericInfo {
@@ -360,6 +365,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: true,
         }),
     },
     GenericInfo {
@@ -373,7 +379,8 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         state_slots: &[],
         trailing_state: Some(TrailingState {
             writes: true,
-            optional: true,
+            optional: false,
+            unordered: true,
         }),
     },
     GenericInfo {
@@ -388,6 +395,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: true,
         }),
     },
     GenericInfo {
@@ -402,6 +410,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: true,
         }),
     },
     GenericInfo {
@@ -416,6 +425,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: true,
         }),
     },
     GenericInfo {
@@ -430,6 +440,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: true,
         }),
     },
     GenericInfo {
@@ -444,6 +455,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: false,
             optional: false,
+            unordered: false,
         }),
     },
     GenericInfo {
@@ -480,6 +492,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: false,
         }),
     },
     GenericInfo {
@@ -494,6 +507,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: false,
         }),
     },
     GenericInfo {
@@ -519,6 +533,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: false,
             optional: true,
+            unordered: false,
         }),
     },
     GenericInfo {
@@ -885,6 +900,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: false,
         }),
     },
     GenericInfo {
@@ -899,6 +915,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: false,
         }),
     },
     GenericInfo {
@@ -924,6 +941,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: false,
         }),
     },
     GenericInfo {
@@ -938,6 +956,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         trailing_state: Some(TrailingState {
             writes: true,
             optional: false,
+            unordered: false,
         }),
     },
     GenericInfo {

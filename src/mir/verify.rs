@@ -65,6 +65,16 @@ impl Module {
     /// (x86's flags) are not overwritten while still read.
     pub fn verify_with(&self, unspillable: &[crate::x86::registers::Register]) -> Vec<VerifyError> {
         let mut errors = Vec::new();
+        // What a call's callee says of it is in the module's data, which parsed MIR has in its
+        // `data` blocks until the driver reads them.
+        let parsed;
+        let data = match &self.data {
+            Some(data) => Some(data),
+            None => {
+                parsed = self.parse_data_blocks();
+                parsed.as_ref()
+            }
+        };
         if self.target.triple.trim().is_empty() || self.target.data_layout.trim().is_empty() {
             report(
                 &mut errors,
@@ -73,14 +83,14 @@ impl Module {
             );
         }
         for function in &self.functions {
-            errors.extend(function.verify_with(&self.context, unspillable));
+            errors.extend(function.verify_with(&self.context, data, unspillable));
         }
         errors
     }
 }
 impl MIFunction {
     pub fn verify(&self, c: &Context) -> Vec<VerifyError> {
-        self.verify_with(c, &[])
+        self.verify_with(c, None, &[])
     }
     /// [`MIFunction::verify`] with the registers whose values can be neither copied nor spilled,
     /// as the scheduler gets them (Python's `MIVerifyContext.unspillable`): once scheduled, the
@@ -88,6 +98,7 @@ impl MIFunction {
     pub fn verify_with(
         &self,
         c: &Context,
+        data: Option<&crate::llvm_ir::Module>,
         unspillable: &[crate::x86::registers::Register],
     ) -> Vec<VerifyError> {
         let options = VerifyOptions {
@@ -225,7 +236,7 @@ impl MIFunction {
                         );
                     } else {
                         // The operations of the x86 dialect declare no state.
-                        for message in generic_state_errors(c, o, &NO_STATE) {
+                        for message in generic_state_errors(c, data, o, &NO_STATE) {
                             report(&mut errors, &ctx, message);
                         }
                     }
@@ -258,7 +269,7 @@ impl MIFunction {
                         );
                     }
                 }
-                for message in generic_state_errors(c, o, generic_op.info()) {
+                for message in generic_state_errors(c, data, o, generic_op.info()) {
                     report(&mut errors, &ctx, message);
                 }
                 if !generic_op
@@ -484,6 +495,7 @@ const NO_STATE: generic::GenericInfo = generic::GenericInfo {
 /// (Python's `_check_generic_state`).
 fn generic_state_errors(
     c: &Context,
+    data: Option<&crate::llvm_ir::Module>,
     operation: OperationId,
     info: &generic::GenericInfo,
 ) -> Vec<String> {
@@ -548,11 +560,16 @@ fn generic_state_errors(
     if let Some(spec) = info.trailing_state {
         reads = true;
         writes = true;
+        let unordered = spec.unordered.then(|| {
+            crate::isel::call_state::generic_call_order(c, data, operation)
+                != crate::isel::call_state::CallOrder::Ordered
+        });
         trailing_state_errors(
             c,
             &operands,
             op.results().len(),
             spec,
+            unordered,
             &read,
             &written,
             &mut errors,
@@ -569,34 +586,44 @@ fn generic_state_errors(
 
 /// A state last among the operands and, if the opcode writes one, the results; with `optional`
 /// none at all. Reading the arbitrary state orders nothing, so the operation then need not write
-/// one (Python's `_check_trailing_state`).
+/// one. Where the opcode says which operations have nothing to order (`unordered`), only those may
+/// go without a state or read the arbitrary one (Python's `_check_trailing_state`).
+// Python's parameters.
+#[allow(clippy::too_many_arguments)]
 fn trailing_state_errors(
     c: &Context,
     operands: &[Option<ValueId>],
     results: usize,
     spec: generic::TrailingState,
+    unordered: Option<bool>,
     read: &[usize],
     written: &[usize],
     errors: &mut Vec<String>,
 ) {
     let Some(&last_read) = read.last() else {
-        if !spec.optional {
+        if spec.optional || unordered == Some(true) {
+            if !written.is_empty() {
+                errors.push("A state result needs a state operand".into());
+            }
+        } else if unordered.is_some() {
+            errors.push("Its attributes leave the call ordered: expected a state operand".into());
+        } else {
             errors.push("Expected a state operand, the last".into());
-        } else if !written.is_empty() {
-            errors.push("A state result needs a state operand".into());
         }
         return;
     };
     if read != [operands.len() - 1] {
         errors.push("Expected exactly one state operand, the last".into());
     }
+    let arbitrary = operands[last_read].is_some_and(|v| state::is_arbitrary(c, v));
+    if arbitrary && unordered == Some(false) {
+        errors.push("Its attributes leave the call ordered: it reads the arbitrary state".into());
+    }
     if !spec.writes {
         if !written.is_empty() {
             errors.push("The opcode writes no state".into());
         }
-    } else if written != [results.wrapping_sub(1)]
-        && (!written.is_empty() || !operands[last_read].is_some_and(|v| state::is_arbitrary(c, v)))
-    {
+    } else if written != [results.wrapping_sub(1)] && (!written.is_empty() || !arbitrary) {
         errors.push("Expected exactly one state result, the last".into());
     }
 }

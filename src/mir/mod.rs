@@ -501,6 +501,27 @@ pub struct Module {
     pub data: Option<crate::llvm_ir::Module>,
     pub functions: Vec<MIFunction>,
 }
+
+impl Module {
+    /// The module's data as its `data` blocks spell it, read as the driver reads them; None
+    /// without blocks or where they do not parse.
+    pub fn parse_data_blocks(&self) -> Option<crate::llvm_ir::Module> {
+        if self.data_blocks.is_empty() {
+            return None;
+        }
+        let source: String = self.data_blocks.iter().map(|b| b.text.as_str()).collect();
+        crate::llvm_parse::parse_module_unverified_with_options(
+            &source,
+            crate::llvm_parse::ParseOptions {
+                llvm_intrinsic_attributes: false,
+                python_declarations: true,
+                detached_block_labels: true,
+                ..Default::default()
+            },
+        )
+        .ok()
+    }
+}
 impl Module {
     pub fn new(target: MIRTarget) -> Self {
         Self {

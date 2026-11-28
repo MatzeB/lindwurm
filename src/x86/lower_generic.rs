@@ -683,6 +683,10 @@ fn lower_libm_call(
         _ => "",
     };
     let function = format!("{}{suffix}", parts[1]);
+    // It keeps the state of the intrinsic it stands for.
+    let unordered =
+        crate::isel::call_state::generic_call_order(cx.context, cx.data.as_ref(), operation)
+            != crate::isel::call_state::CallOrder::Ordered;
     let function_type = LlvmType::Function {
         result: Box::new(ty.clone()),
         parameters: arguments.iter().map(|&a| cx.value_type(a)).collect(),
@@ -700,12 +704,16 @@ fn lower_libm_call(
         .ty(&ty)
         .operand(callee)
         .operands(arguments.iter().copied())
-        .fields(
-            Fields::new()
+        .fields({
+            let mut fields = Fields::new()
                 .function_type(&function_type)
                 .num_arguments(arguments.len())
-                .runtime_call(true),
-        )
+                .runtime_call(true);
+            if unordered {
+                fields.set("attributes", unordered_attributes());
+            }
+            fields
+        })
         .emit()
         .expect("a call");
     replace_call(cx.context, operation, call);
@@ -849,7 +857,31 @@ fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
         ])
 }
 
+/// The attributes of a runtime call that stands for an operation ordering against nothing, as
+/// `frem` or `llvm.sin`: what lets it read the arbitrary state (`isel::call_state`), though the
+/// function's declaration says none (Python's `_UNORDERED_ATTRIBUTES`).
+fn unordered_attributes() -> crate::mir::DataValue {
+    use crate::isel::calls::{Argument, PyAttribute, attributes_data};
+    let flag = |name: &str| PyAttribute {
+        name: name.to_string(),
+        argument: Argument::None,
+        is_string: false,
+    };
+    attributes_data(&[
+        PyAttribute {
+            name: "memory".to_string(),
+            argument: Argument::Text("none".to_string()),
+            is_string: false,
+        },
+        flag("nounwind"),
+        flag("speculatable"),
+        flag("willreturn"),
+    ])
+}
+
 /// A call of a runtime library function made in front of `anchor`; the caller gives it its state.
+/// `unordered` when it stands for an operation with nothing to order, and so reads the arbitrary
+/// state.
 fn emit_runtime_call(
     cx: &mut RewriteContext<'_, GenericExtra>,
     anchor: OperationId,
@@ -857,6 +889,7 @@ fn emit_runtime_call(
     ty: &LlvmType,
     arguments: &[crate::ir::ValueId],
     state: Option<crate::ir::ValueId>,
+    unordered: bool,
 ) -> OperationId {
     let function_type = LlvmType::Function {
         result: Box::new(ty.clone()),
@@ -874,12 +907,16 @@ fn emit_runtime_call(
         .before(anchor)
         .operand(callee)
         .operands(arguments.iter().copied())
-        .fields(
-            Fields::new()
+        .fields({
+            let mut fields = Fields::new()
                 .function_type(&function_type)
                 .num_arguments(arguments.len())
-                .runtime_call(true),
-        );
+                .runtime_call(true);
+            if unordered {
+                fields.set("attributes", unordered_attributes());
+            }
+            fields
+        });
     if *ty != LlvmType::Void {
         build = build.ty(ty);
     }
@@ -909,6 +946,7 @@ fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
         &LlvmType::Void,
         &[exception],
         Some(input),
+        false,
     );
     let state = *cx.context.operation(call).results().last().unwrap();
     // A fresh terminator rather than the parsed one, whose operand constraints no longer fit.
@@ -942,7 +980,7 @@ fn lower_frem(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     let operands = matchers::data_inputs(cx.context, operation);
     let entry = cx.function.entry(cx.context).expect("an entry block");
     let state = crate::mir::state::arbitrary_state(cx.context, entry);
-    let call = emit_runtime_call(cx, operation, name, &ty, &operands, Some(state));
+    let call = emit_runtime_call(cx, operation, name, &ty, &operands, Some(state), true);
     replace_pure(cx.context, operation, &Arg::Op(call));
     true
 }
@@ -1003,12 +1041,12 @@ fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
         }
     };
     if division.is_some() {
-        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, None);
+        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, None, false);
         replace_call(cx.context, operation, call);
     } else {
         let entry = cx.function.entry(cx.context).expect("an entry block");
         let state = crate::mir::state::arbitrary_state(cx.context, entry);
-        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, Some(state));
+        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, Some(state), true);
         replace_pure(cx.context, operation, &Arg::Op(call));
     }
     true
@@ -1054,7 +1092,14 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
         .emit()
         .expect("an alloca");
     let slot_value = cx.result(slot);
-    let input = crate::mir::state::input_state(cx.context, operation);
+    // The call writes the slot, which is its own: where `llvm.modf` orders against nothing, call
+    // and load go in a chain of their own from the block's state rather than from the arbitrary
+    // one, which a call that writes memory may not read (`isel::call_state`).
+    let mut input = crate::mir::state::input_state(cx.context, operation);
+    if crate::mir::state::is_arbitrary(cx.context, input) {
+        let block = cx.block_of(operation);
+        input = cx.context.block(block).arguments()[0];
+    }
     let name = if double { "modf" } else { "modff" };
     let call = emit_runtime_call(
         cx,
@@ -1063,6 +1108,7 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
         &ty,
         &[argument, slot_value],
         Some(input),
+        false,
     );
     let call_value = cx.result(call);
     let state = *cx.context.operation(call).results().last().unwrap();
