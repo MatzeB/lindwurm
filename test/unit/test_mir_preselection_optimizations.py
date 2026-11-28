@@ -8,8 +8,8 @@ import pytest
 
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.fma_negation import push_fma_negations
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.negation import push_fma_negations
 from isel.store_merging import merge_constant_stores
 from llvm_ir.data_layout import DataLayout
 from llvm_parse.parser import parse

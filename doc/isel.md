@@ -920,7 +920,7 @@ exposed by the generic MIR select-lowering pass. A target with signed
 multiply-add forms can form `g.fma` from `llvm.fmuladd` or `llvm.fma` once
 the target can select a fused instruction. The sign rewrite starts at `g.fma`
 and follows products and splats to signs that the fused operation can absorb
-(`isel/negation.py`). Every use of a changed product or splat must reach an
+(`isel/fma_negation.py`). Every use of a changed product or splat must reach an
 absorbable operand. Independently observed values retain their sign. The
 transform preserves the original rounding points without reassociating
 arithmetic. Targets may run fixed-vector scalarization before this

@@ -39,6 +39,7 @@ from isel.expand import (
     expand_odd_bitreverse,
     expand_three_way_compare,
 )
+from isel.fma_negation import fold_fma_negations
 from isel.generic_build import (
     build,
     build_constant,
@@ -79,7 +80,6 @@ from isel.generic_rewrite import (
     rewrite_generic_mir,
 )
 from isel.libcalls import expand_memory_intrinsic
-from isel.negation import fold_fma_negations
 from isel.rewrite import (
     RewriteContext,
     RewriteRule,

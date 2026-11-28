@@ -3450,7 +3450,7 @@ benchmarks run into.
 ### Preselection cleanup
 
 Before lowering floating-point helpers, targets with FMA enable generic MIR
-negation propagation (`isel/negation.py`). Negations move through products and
+negation propagation (`isel/fma_negation.py`). Negations move through products and
 lane-zero splats only when all uses of the new negated result lead to
 `llvm.fmuladd` or `llvm.fma` factors or addends. Other uses retain their
 original sign flip. A negation on a factor of an ordinary multiply can move to that

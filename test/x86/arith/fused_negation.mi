@@ -10,7 +10,7 @@ declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double
 }
 g = import generic
 x = import x86
-// With FMA, negations move out into multiply-add factors (isel/negation.py),
+// With FMA, negations move out into multiply-add factors (isel/fma_negation.py),
 // which vfnmadd absorbs: n-body's force loop scales by the negated mass.
 // -x * y + z is vfnmadd, and so is the negation inside a product.
 func @negated_factor {
