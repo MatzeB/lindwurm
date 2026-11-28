@@ -51,7 +51,7 @@ from mir.mifunction import MIBlockProperties, MIFunction
 from mir.mioperation import RegisterValueType
 from mir.mistate import type_state
 
-from .generic_build import build_iconst
+from .generic_build import build_constant, build_iconst
 from .generic_ops import (
     I_Add,
     I_AddrSpaceCast,
@@ -99,8 +99,6 @@ from .generic_ops import (
     I_ZExt,
     LegalizedScalarType,
     LLVMValueType,
-    constant_operation_name,
-    constant_properties,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
 from .matchers import payload
@@ -255,16 +253,11 @@ def materialize_constant(
     constant: Constant,
     result_type: RegisterValueType,
 ) -> Value:
-    """Define `constant` as a value of `result_type` at the start of the
-    entry block, as LLVM-to-MIR transfer does; placement moves it later.
-    Legalization turns it into the form a legalized constant has."""
-    entry = function.entry()
-    operation = Operation(
-        constant_operation_name(constant), entry, constant_properties(constant)
-    )
-    entry.operations.insert(0, operation)
-    result = operation.add_result(result_type)
+    """Define `constant` with the exact result type and legalize it as needed."""
+    result = build_constant(function, constant, result_type)
     if ctx.legalization is not None:
+        operation = result.owner
+        assert isinstance(operation, Operation)
         legalize_operation(function, operation, ctx.legalization)
     return result
 

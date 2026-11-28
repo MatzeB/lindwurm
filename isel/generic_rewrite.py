@@ -58,7 +58,7 @@ from llvm_ir.instructions import (
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_i1
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import StateType
+from mir.mistate import StateType, type_state
 
 from . import generic_ops as ops
 from . import matchers as g
@@ -82,7 +82,7 @@ from .generic_analysis.demanded_bits import (
 )
 from .generic_analysis.known_bits import known_bits
 from .generic_analysis.loop_values import is_tested_carried_add
-from .generic_build import build_iconst, build_splat, build_value
+from .generic_build import build_iconst, build_splat, build_value, build_values
 from .generic_ops import LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
 from .load_window import rewrite_load_window
@@ -93,7 +93,7 @@ from .memory_disambiguate import (
 )
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
-from .rewrite_utils import append_operation, replace_pure
+from .rewrite_utils import replace_pure
 from .simplify.context import constant_value, is_all_ones
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores, merge_field_copies
@@ -1796,23 +1796,16 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     # become poison just because the restored value is now positive.
     # Dropping the truncation's wrap promises is a valid refinement.
     drop_poison_flags(flagged)
-    narrow = Operation(
-        ops.I_Load,
+    value, state = build_values(
         block,
+        ops.I_Load,
+        (LLVMValueType(IntegerType(bits)), type_state),
+        (operand.value for operand in operation.operands),
         ops.LoadProperties(align=operation.props(ops.LoadProperties).align),
     )
-    for operand in operation.operands:
-        narrow.add_operand(operand.value)
-    value = narrow.add_result(LLVMValueType(IntegerType(bits)))
-    append_operation(block, narrow)
     extended = build_value(block, ops.I_ZExt, typ, (value,), CastProperties())
-    for result in operation.results:
-        replacement = (
-            narrow.add_result(result.type)
-            if isinstance(result.type, StateType)
-            else extended
-        )
-        replace_uses_with(result, replacement)
+    replace_uses_with(loaded, extended)
+    replace_uses_with(operation.results[1], state)
     invalidate_operation(operation)
     return True
 
@@ -1864,19 +1857,18 @@ def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bo
         load.block, I_PtrAdd, pointer, (address, offset), MIOperationProperties()
     )
     align = load.props(MemoryAccessProperties).align or 1
-    narrow = Operation(
-        ops.I_Load,
+    value, state = build_values(
         load.block,
+        ops.I_Load,
+        (LLVMValueType(IntegerType(bits)), type_state),
+        (
+            moved if operand.value is address else operand.value
+            for operand in load.operands
+        ),
         # The largest power of two dividing both.
         ops.LoadProperties(align=min(align, (count // 8) & -(count // 8))),
     )
-    for operand in load.operands:
-        narrow.add_operand(moved if operand.value is address else operand.value)
-    value = narrow.add_result(LLVMValueType(IntegerType(bits)))
-    append_operation(load.block, narrow)
-    for result in load.results:
-        if isinstance(result.type, StateType):
-            replace_uses_with(result, narrow.add_result(result.type))
+    replace_uses_with(load.results[1], state)
     replace_pure(
         operation,
         build_value(operation.block, ops.I_ZExt, typ, (value,), CastProperties()),

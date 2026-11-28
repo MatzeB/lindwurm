@@ -45,14 +45,14 @@ import operator
 
 from graph.loops import Loop, LoopInfo
 from ir.ir import Block, Operation, OpOperand, Value, value_block
-from isel.generic_build import build_constant, function_of
+from isel.generic_build import build_constant, build_values, function_of
 from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType
+from mir.mioperation import MIOperationName
 
 from . import generic_ops as ops
 from . import matchers as g
 from .generic_analysis.demanded_bits import signed_low_bits
-from .rewrite_utils import append_operation
 
 _DUPLICABLE = frozenset(
     (
@@ -158,8 +158,10 @@ def duplicate_over_invariant_phi(
     now carries the copies and replaces the operation's result, or None
     where nothing changed. The caller replaces the result and removes
     the operation."""
-    if operation.name not in _DUPLICABLE:
+    name = operation.name
+    if name not in _DUPLICABLE:
         return None
+    assert isinstance(name, MIOperationName)
     block = operation.block
     if not block.ins:
         return None
@@ -184,14 +186,12 @@ def duplicate_over_invariant_phi(
                 build_constant(function_of(source), constant)
             )
             continue
-        copy = Operation(
-            operation.name,
+        (copied,) = build_values(
             source,
-            ops.piece_properties(operation.name, operation),
+            name,
+            (result_type,),
+            operands,
+            ops.piece_properties(name, operation),
         )
-        for value in operands:
-            copy.add_operand(value)
-        copied = copy.add_result(result_type)
-        append_operation(source, copy)
         edge.operands[argument.number].set(copied)
     return argument

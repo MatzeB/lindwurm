@@ -36,9 +36,11 @@ from ir.mutate import (
 )
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import build
 from llvm_ir.attributes import Attribute
 from llvm_ir.instructions import TailCallKind
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
 
 _TAIL_KINDS = (TailCallKind.TAIL, TailCallKind.MUSTTAIL)
@@ -101,7 +103,7 @@ def _duplicate(edge: BlockEdge, exit_block: Block) -> None:
         edge.operands[operand.value.number].value for operand in block.outs[0].operands
     ]
     invalidate_operation(source.terminator())
-    source.operations.append(Operation(ops.I_Return, source, copy(ret.properties)))
+    build(source, ops.I_Return, (), copy(ret.props(MIOperationProperties)))
     set_edge_destination(edge, exit_block, values)
 
 

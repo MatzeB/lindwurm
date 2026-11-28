@@ -58,12 +58,10 @@ from llvm_ir.types import (
     typ_void,
 )
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationName, MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties, RegisterValueType
 
 
-def _result_type(
-    typ: Type | LLVMValueType | LegalizedScalarType,
-) -> LLVMValueType | LegalizedScalarType:
+def _result_type[T: RegisterValueType](typ: Type | T) -> LLVMValueType | T:
     """Wrap a logical LLVM type and reuse an existing generic MIR type."""
     return LLVMValueType(typ) if isinstance(typ, Type) else typ
 
@@ -113,8 +111,11 @@ def build_value(
         if found is not None:
             return found
     assert typ is not typ_void, name.name
-    _finish(operation, values)
-    return operation.add_result(_result_type(typ))
+    for value in values:
+        operation.add_operand(value)
+    result = operation.add_result(_result_type(typ))
+    append_operation(block, operation)
+    return result
 
 
 def function_of(where: Block | Operation) -> MIFunction:
@@ -127,7 +128,7 @@ def function_of(where: Block | Operation) -> MIFunction:
 def _build_constant(
     function: MIFunction,
     name: OperationName,
-    typ: Type | LLVMValueType | LegalizedScalarType,
+    typ: Type | RegisterValueType,
     properties: object,
 ) -> Value:
     """A constant of `function`, in its entry block: the constants of the
@@ -143,16 +144,16 @@ def _build_constant(
 def build_constant(
     function: MIFunction,
     constant: Constant,
-    carrier: LegalizedScalarType | None = None,
+    result_type: RegisterValueType | None = None,
 ) -> Value:
     """The LLVM constant `constant`, by the opcode that defines it
     (`constant_operation_name()`): I_IConst, I_FConst, I_UndefValue,
-    I_PoisonValue, I_Global, I_ThreadLocal or I_Constant; of its own type,
-    or in `carrier` after scalar legalization."""
+    I_PoisonValue, I_Global, I_ThreadLocal or I_Constant. A supplied MIR
+    result type is kept exactly, including any register constraint."""
     return _build_constant(
         function,
         constant_operation_name(constant),
-        constant.type if carrier is None else carrier,
+        constant.type if result_type is None else result_type,
         constant_properties(constant),
     )
 
@@ -206,7 +207,9 @@ def build(
     """Build an operation with typed properties and no results."""
     assert type(properties) is name.properties_type, name.name
     operation = Operation(name, block, properties)
-    _finish(operation, operands)
+    for value in operands:
+        operation.add_operand(value)
+    append_operation(block, operation)
     return operation
 
 
@@ -227,13 +230,3 @@ def build_values(
         assert typ is not typ_void, name.name
         operation.add_result(LLVMValueType(typ) if isinstance(typ, Type) else typ)
     return tuple(operation.results)
-
-
-def _finish(
-    operation: Operation,
-    operands: Iterable[Value],
-) -> None:
-    """Give `operation` its operands and put it into its block."""
-    for value in operands:
-        operation.add_operand(value)
-    append_operation(operation.block, operation)

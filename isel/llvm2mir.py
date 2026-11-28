@@ -115,7 +115,7 @@ from mir.mistate import STATE_JOIN, StateType, join_states, type_state
 
 from . import generic_ops as ops
 from .call_state import CallOrder, call_order
-from .generic_build import build_constant, build_undef
+from .generic_build import build, build_constant, build_undef, build_values
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .generic_print import OMIT_FIELDS, is_default_attribute
 from .state import (
@@ -598,12 +598,9 @@ def _add_landing_pad(
     state = pad.add_argument(type_state)
     typ = LLVMValueType(landing_pad.type)
     exception = pad.add_argument(typ)
-    arbitrary = Operation(ARBITRARY, block, ArbitraryProperties())
-    block.operations.insert(len(block.operations) - 1, arbitrary)
-    block.add_successor(pad, [edge_values[0], arbitrary.add_result(typ)])
-    pad.operations.append(
-        Operation(ops.I_Br, pad, ops.generic_properties(ops.I_Br, {}))
-    )
+    (arbitrary,) = build_values(block, ARBITRARY, (typ,), (), ArbitraryProperties())
+    block.add_successor(pad, [edge_values[0], arbitrary])
+    build(pad, ops.I_Br, (), ops.BranchProperties())
     pad.add_successor(landing, [state, *edge_values[1:], exception])
 
 
@@ -837,9 +834,7 @@ def _merge_indirect_group(function: MIFunction, members: list[Block]) -> None:
             replace_uses_with(read_state, before)
             values = [before if value is read_state else value for value in values]
             _remove_sunk(read, position)
-        member.operations.append(
-            Operation(ops.I_Br, member, ops.generic_properties(ops.I_Br, {}))
-        )
+        build(member, ops.I_Br, (), ops.BranchProperties())
         member.add_successor(dispatch, values)
         set_successor_probabilities(member, None)
     if read is None:
@@ -847,11 +842,7 @@ def _merge_indirect_group(function: MIFunction, members: list[Block]) -> None:
     else:
         # The target's read, after the members' effects.
         target_address, state = _build_sunk(dispatch, read, iter(leaf_values), state)
-    jump = Operation(
-        ops.I_IndirectBr, dispatch, ops.generic_properties(ops.I_IndirectBr, {})
-    )
-    jump.add_operand(target_address)
-    dispatch.operations.append(jump)
+    build(dispatch, ops.I_IndirectBr, (target_address,), MIOperationProperties())
     for target in targets:
         dispatch.add_successor(target, [state, *slots[target]])
     if known:
@@ -872,8 +863,8 @@ class _Sunk:
     children: list[_Sunk]
     # What the dispatch's copy is, kept apart from the members' operations,
     # which are gone by the time it is built.
-    name: OperationName | None = None
-    properties: object = None
+    name: MIOperationName | None = None
+    properties: MIOperationProperties | None = None
     type: Type | None = None
 
 
@@ -887,6 +878,7 @@ def _unify_sunk(values: list[Value], *, root: bool = False) -> _Sunk:
         for owner, value in zip(owners, values, strict=True)
     ):
         return _Sunk([], values, [])
+    assert isinstance(first.name, MIOperationName)
     operations = [owner for owner in owners if isinstance(owner, Operation)]
     arity = len(first.operands) - 1 if root else len(first.operands)
     children = [
@@ -898,7 +890,7 @@ def _unify_sunk(values: list[Value], *, root: bool = False) -> _Sunk:
         values,
         children,
         first.name,
-        copy.copy(first.properties),
+        copy.copy(first.props(MIOperationProperties)),
         first.results[0].type,
     )
 
@@ -951,14 +943,17 @@ def _build_sunk(
     if not node.operations:
         return next(leaves), state
     assert node.name is not None and node.type is not None
-    operation = Operation(node.name, dispatch, copy.copy(node.properties))
-    for child in node.children:
-        operation.add_operand(_build_sunk(dispatch, child, leaves, state)[0])
+    assert node.properties is not None
+    operation = build(
+        dispatch,
+        node.name,
+        (_build_sunk(dispatch, child, leaves, state)[0] for child in node.children),
+        copy.copy(node.properties),
+    )
     result = operation.add_result(node.type)
     if node.name is ops.I_Load:
         operation.add_operand(state)
         state = operation.add_result(type_state)
-    dispatch.operations.append(operation)
     return result, state
 
 
@@ -1207,11 +1202,12 @@ def llvm2mir(
         exit_block.add_argument(LLVMValueType(function_type.return_type))
 
     if plan.independent:
-        arbitrary = Operation(ARBITRARY_STATE, entry, MIOperationProperties())
-        entry.operations.append(arbitrary)
-        transfer.arbitrary_state = arbitrary.add_result(type_state)
+        (transfer.arbitrary_state,) = build_values(
+            entry, ARBITRARY_STATE, (type_state,), (), MIOperationProperties()
+        )
 
     # Make all definitions first so forward references and loops can be wired.
+    # The source payload is temporary until operands and typed properties exist.
     for source in llvm_function.basic_blocks:
         block = blocks[source]
         for instruction in source:
