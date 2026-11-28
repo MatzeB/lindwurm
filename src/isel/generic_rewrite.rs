@@ -1334,6 +1334,8 @@ fn rewrite_widen_signed_byte_compose(cx: Cx<'_, '_>, operation: OperationId) -> 
     true
 }
 
+/// Python's `R_WIDEN_SIGNED_BYTE_COMPOSE` (combinespec: combine.sext.byte-composition). Backend,
+/// target-dependent: it wants an extending byte load to the final width.
 pub fn rule_widen_signed_byte_compose() -> RewriteRule<GenericExtra> {
     RewriteRule::new(rewrite_widen_signed_byte_compose)
         .on_operations(&[GenericOp::Sext, GenericOp::Zext])
@@ -1520,8 +1522,9 @@ pub fn rule_stored_load() -> RewriteRule<GenericExtra> {
     .on_operations(&[GenericOp::Load])
 }
 
-/// Python's `R_COMBINE_HALVES`. Backend, target-dependent: the target's `combine_access_bytes`
-/// says how wide a combined access may be.
+/// Python's `R_COMBINE_HALVES` (combinespec: combine.load.halves). Backend, target-dependent:
+/// the target's `combine_access_bytes` bounds the profitable access width; memory disambiguation
+/// separately proves the common snapshot and adjacency.
 pub fn rule_combine_halves() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx: Cx<'_, '_>, op| {
         let max_bytes = cx.extra.combine_access_bytes;
@@ -1530,8 +1533,9 @@ pub fn rule_combine_halves() -> RewriteRule<GenericExtra> {
     .on_operations(&[GenericOp::Or, GenericOp::Add])
 }
 
-/// Python's `R_COMBINE_HALF_TEST`. It sees the join that the merged bit tests make of two zero
-/// tests.
+/// Python's `R_COMBINE_HALF_TEST` (combinespec: combine.load.half-test). Backend,
+/// target-dependent: combine.icmp.merge-bit-tests can expose the strict half join; this family
+/// additionally proves that the underlying memory accesses can be fused.
 pub fn rule_combine_half_test() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx: Cx<'_, '_>, op| {
         let max_bytes = cx.extra.combine_access_bytes;
@@ -1540,16 +1544,18 @@ pub fn rule_combine_half_test() -> RewriteRule<GenericExtra> {
     .on_operations(&[GenericOp::Icmp])
 }
 
-/// Python's `R_LOAD_VECTOR_AS_INTEGER`. A target's choice, which a target with integer registers
-/// lists: a small vector loaded for its bits loads as an integer.
+/// Python's `R_LOAD_VECTOR_AS_INTEGER` (combinespec: combine.load.vector-as-integer). Backend,
+/// target-dependent: retype a small vector load when every user can use the integer bits.
 pub fn rule_load_vector_as_integer() -> RewriteRule<GenericExtra> {
     RewriteRule::new(super::combined_halves::load_vector_as_integer)
         .on_operations(&[GenericOp::Bitcast])
 }
 
-/// Python's `R_SELECT_FLOAT_CONSTANT_BITS`. A target's choice, for a target that selects
-/// floating-point values on an integer condition in integer registers (x86's CMOV): two constant
-/// arms of a select only stored are then integer immediates and the store an integer store.
+/// Python's `R_SELECT_FLOAT_CONSTANT_BITS` (combinespec: combine.select.fp-constant-bits).
+/// Backend, target-dependent: a target opts in by listing this rule. Select the bits of floating
+/// constants on a non-fcmp condition when only stores read the result; combine.store.value-type
+/// exposes integer stores. This opposes combine.bitcast.select-constant, which moves the cast
+/// inside.
 pub fn rule_select_float_constant_bits() -> RewriteRule<GenericExtra> {
     RewriteRule::new(super::float_bits::select_float_constant_bits)
         .on_operations(&[GenericOp::Select])
@@ -1561,9 +1567,10 @@ pub fn rule_store_value_type() -> RewriteRule<GenericExtra> {
     RewriteRule::new(super::float_bits::store_value_type).on_operations(&[GenericOp::Store])
 }
 
-/// Python's `R_STORE_FLOAT_CONSTANT_BITS`. A target's choice, x86's: a floating-point constant
-/// that one store of an immediate writes is stored as one (x86 stores immediates of 32 bits,
-/// sign-extended for 64-bit stores).
+/// Python's `R_STORE_FLOAT_CONSTANT_BITS` (combinespec: combine.store.fp-constant-bits).
+/// Backend, target-dependent: a target opts in by listing this rule. One immediate writes the
+/// exact constant bits at the original store size; on x86 this covers all floats and fitting
+/// doubles such as 0.0.
 pub fn rule_store_float_constant_bits() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| super::float_bits::store_float_constant_bits(cx, op, 32))
         .on_operations(&[GenericOp::Store])
@@ -2185,7 +2192,8 @@ fn split_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     true
 }
 
-pub fn rule_split_multiply() -> RewriteRule<GenericExtra> {
+/// Python's `R_MUL_CHEAP_FACTOR_SPLIT` (combinespec: combine.mul.cheap-factor-split).
+pub fn rule_mul_cheap_factor_split() -> RewriteRule<GenericExtra> {
     RewriteRule::new(split_multiply).on_operations(&[GenericOp::Mul])
 }
 
@@ -3555,7 +3563,9 @@ pub fn rule_equality_conjunction() -> RewriteRule<GenericExtra> {
     RewriteRule::new(equality_conjunction).on_operations(&[GenericOp::And, GenericOp::Select])
 }
 
-pub fn rule_merge_comparisons() -> RewriteRule<GenericExtra> {
+/// Python's `R_ICMP_MERGE_BIT_TESTS` (combinespec: combine.icmp.merge-bit-tests). Backend,
+/// target-dependent: a target opts in by listing this rule; `GENERIC_RULES` is the default set.
+pub fn rule_icmp_merge_bit_tests() -> RewriteRule<GenericExtra> {
     RewriteRule::new(merge_comparisons).on_operations(&[
         GenericOp::And,
         GenericOp::Or,
@@ -3865,7 +3875,9 @@ fn folds_shift_pair(
         })
 }
 
-pub fn rule_fold_shifted_mask_scale() -> RewriteRule<GenericExtra> {
+/// Python's `R_SHIFT_SCALED_FIELD_MASK` (combinespec: combine.shift.scaled-field-mask); it also
+/// handles c <= scale.
+pub fn rule_shift_scaled_field_mask() -> RewriteRule<GenericExtra> {
     RewriteRule::new(fold_shifted_mask_scale).on_operations(&[GenericOp::Shl, GenericOp::Mul])
 }
 
@@ -3934,7 +3946,8 @@ fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     true
 }
 
-pub fn rule_narrow_masked_shift() -> RewriteRule<GenericExtra> {
+/// Python's `R_SHIFT_FREE_WIDTH_MASK` (combinespec: combine.shift.free-width-mask).
+pub fn rule_shift_free_width_mask() -> RewriteRule<GenericExtra> {
     RewriteRule::new(narrow_masked_shift).on_operations(&[GenericOp::And])
 }
 

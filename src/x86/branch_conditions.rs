@@ -3,7 +3,7 @@
 //! CCMP, with operation latencies approximating LLVM's TCK_Latency cost model for x86.
 use crate::ir::OperationId;
 use crate::isel::branch_conditions::{
-    BranchSplitPolicy, split_branch_conditions, split_select_conditions,
+    BranchSplitPolicy, rule_select_condition_chain, split_branch_conditions,
 };
 use crate::isel::rewrite::{RewriteContext, apply_rewrites, matchers, rewrites_of};
 use crate::mir::{Context, GenericOp, Module};
@@ -43,7 +43,7 @@ pub fn split_x86_conditions(module: &mut Module, function: usize) -> Result<bool
     } = module;
     let mut cx = RewriteContext::new(context, &functions[function], data, ());
     let selects = apply_rewrites(
-        &rewrites_of(vec![split_select_conditions()]),
+        &rewrites_of(vec![rule_select_condition_chain()]),
         &mut cx,
         false,
     )?;

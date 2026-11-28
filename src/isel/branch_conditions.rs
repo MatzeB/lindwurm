@@ -1,7 +1,7 @@
 //! Branch and select on the parts of a logical and/or in generic MIR (Python's
 //! `isel/branch_conditions.py`).
 //!
-//! [`split_select_conditions`], a rewrite rule, rewrites `select (and c1, c2), x, y` into
+//! [`rule_select_condition_chain`], a rewrite rule, rewrites `select (and c1, c2), x, y` into
 //! `select c1, (select c2, x, y), y`, and `select (or c1, c2), x, y` into
 //! `select c1, x, (select c2, x, y)`: a chain of conditional moves instead of materializing both
 //! conditions and combining them. [`split_branch_conditions`] gives a branch on such a condition
@@ -157,7 +157,9 @@ fn split_select_hints(context: &mut Context, outer: OperationId, inner: Operatio
     }
 }
 
-pub fn split_select_conditions<X: 'static>() -> RewriteRule<X> {
+/// Python's `R_SELECT_CONDITION_CHAIN` (combinespec: combine.select.condition-chain; backend,
+/// target-dependent).
+pub fn rule_select_condition_chain<X: 'static>() -> RewriteRule<X> {
     RewriteRule::new(split_select).on_operations(&[GenericOp::Select])
 }
 
@@ -560,6 +562,8 @@ fn folds(context: &Context, is_and: bool, first: ValueId, second: ValueId) -> bo
     (is_and && predicate == Some(Predicate::Eq)) || (!is_and && predicate == Some(Predicate::Ne))
 }
 
+/// combinespec: combine.branch.split-logical-condition (backend, target-dependent).
+///
 /// Give conditional branches on an and/or one branch per part where `policy` does not keep them
 /// together; return whether MIR changed. The parts branch in order, each in a block of its own
 /// after the first: an `and` goes to its false destination at the first false part, an `or` to
