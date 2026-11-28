@@ -21,19 +21,22 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
-from ir.ir import Block, Operation, OperationName, Value
+from ir.ir import Block, Operand, Operation, OperationName, OpOperand, Value
+from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.instructions import FLAG_DISJOINT, Predicate, Store
+from llvm_ir.instructions import FLAG_DISJOINT, FLAG_NNEG, Predicate, Store
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.definition_order import sort_into_definition_order
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, inherit_value_name
 
 from . import generic_ops as ops
 from . import matchers as g
 from .abi_extensions import ExtensionKind
+from .extension import ExtensionKind as LoadExtensionKind
+from .generic_analysis.demanded_bits import demanded_low_bits
 from .generic_build import build_iconst, build_value, function_of
 from .generic_ops import LegalizedScalarType, LLVMSourceProperties, LLVMValueType
 from .rewrite import (
@@ -325,6 +328,104 @@ def _legalize_store(ctx: ScalarLegalizationContext, operation: Operation) -> boo
 
 R_LEGALIZE_STORE = RewriteRule(_legalize_store, operations=(ops.I_Store,))
 
+
+def _form_extending_load(ctx: ScalarLegalizationContext, cast: Operation) -> bool:
+    """Share one native extending load across its narrow and wide users."""
+    source = cast.operands[0].value
+    load = g.defining_op(source)
+    if load is None or load.name is not ops.I_Load:
+        return False
+    result = cast.results[0]
+    narrow, wide = g.value_type(source), g.value_type(result)
+    if not isinstance(narrow, IntegerType) or not isinstance(wide, IntegerType):
+        return False
+    access = load.props(ops.LoadProperties)
+    kind = LoadExtensionKind.SIGN if cast.name is ops.I_SExt else LoadExtensionKind.ZERO
+    if (
+        (kind, narrow.bits, wide.bits) not in ctx.policy.extending_load_forms
+        or access.extension is not None
+        or access.memory_bits not in (None, narrow.bits)
+        or access.ordering is not None
+        or access.volatile
+        or access.elementwise
+    ):
+        return False
+
+    extensions = [cast]
+    narrow_users: list[Operand] = []
+    for use in source.uses:
+        if not isinstance(use, OpOperand) or use.owner.name not in (
+            ops.I_SExt,
+            ops.I_ZExt,
+        ):
+            narrow_users.append(use)
+            continue
+        other = use.owner
+        if other is cast:
+            continue
+        # For nonnegative inputs a zext nneg agrees with a sign extension.
+        # Ordinary zero extensions and sign extensions can differ.
+        if other.results[0].type != result.type or (
+            other.name is not cast.name
+            and not (
+                kind is LoadExtensionKind.SIGN
+                and other.props(ops.CastProperties).flags & FLAG_NNEG
+            )
+        ):
+            return False
+        extensions.append(other)
+
+    already_truncated = any(
+        isinstance(use, OpOperand)
+        and use.owner.name is ops.I_Trunc
+        and g.value_type(use.owner.results[0]) == narrow
+        for use in result.uses
+    )
+    if (
+        not narrow_users
+        and len(extensions) == 1
+        and load.block is cast.block
+        and not already_truncated
+    ):
+        return False
+    if all(demanded_low_bits(other.results[0]) <= narrow.bits for other in extensions):
+        return False
+
+    narrow_type = source.type
+    assert isinstance(narrow_type, LegalizedScalarType | LLVMValueType)
+    # Keep the original address, state edges and access metadata.
+    # Narrow range bounds do not describe the extended result.
+    # The load always extends its bits. In particular, a zext nneg may give
+    # poison for a negative input, but its narrow siblings still need that
+    # input unchanged. Omitting nneg on the widened result is a refinement.
+    load.properties = replace(
+        access, memory_bits=narrow.bits, extension=kind, range=None
+    )
+    source.type = result.type
+    if narrow_users:
+        truncated = build_value(
+            load.block,
+            ops.I_Trunc,
+            narrow_type if isinstance(narrow_type, LegalizedScalarType) else narrow,
+            (source,),
+            ops.CastProperties(),
+            simplify=False,
+        )
+        # Preserve any ABI information on the original narrow view.
+        truncated.type = narrow_type
+        for use in narrow_users:
+            use.set(truncated)
+    inherit_value_name(result, source)
+    for extension in extensions:
+        replace_uses_with(extension.results[0], source)
+        invalidate_operation(extension)
+    return True
+
+
+R_FORM_EXTENDING_LOAD = RewriteRule(
+    _form_extending_load, operations=(ops.I_SExt, ops.I_ZExt)
+)
+
 # The generic constant, undef/poison, binary, comparison, load and store rules.
 SCALAR_LEGALIZATION_RULES = (
     R_LEGALIZE_NULL_POINTER,
@@ -343,16 +444,22 @@ class ScalarLegalizationContext(RewriteContext):
 
 class ScalarLegalizationPolicy:
     """Target scalar carrier choices and the operation rules, by default
-    `SCALAR_LEGALIZATION_RULES`; a target passes its own selection."""
+    `SCALAR_LEGALIZATION_RULES`. Extending load forms opt in by extension
+    kind, memory width and logical result width."""
 
-    __slots__ = ("rewrites",)
+    __slots__ = ("extending_load_forms", "rewrites")
 
     def __init__(
         self,
         rules: Iterable[
             RewriteRule[ScalarLegalizationContext]
         ] = SCALAR_LEGALIZATION_RULES,
+        *,
+        extending_load_forms: frozenset[
+            tuple[LoadExtensionKind, int, int]
+        ] = frozenset(),
     ) -> None:
+        self.extending_load_forms = extending_load_forms
         self.rewrites = rewrites_of(*rules)
 
     def carrier_bits(self, source_bits: int) -> int | None:

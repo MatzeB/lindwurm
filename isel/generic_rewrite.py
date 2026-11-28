@@ -55,7 +55,7 @@ from llvm_ir.instructions import (
     FLAG_NUW,
     Predicate,
 )
-from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_i1
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_i1
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import StateType
@@ -93,7 +93,7 @@ from .memory_disambiguate import (
 )
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
-from .rewrite_utils import append_operation, move_operation, replace_pure
+from .rewrite_utils import append_operation, replace_pure
 from .simplify.context import constant_value, is_all_ones
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores, merge_field_copies
@@ -1727,113 +1727,6 @@ def _complement_subtraction(_ctx: GenericRewriteContext, operation: Operation) -
 R_COMPLEMENT_SUBTRACTION = RewriteRule(_complement_subtraction, operations=(ops.I_Sub,))
 
 
-def _extend_load_for_its_users(
-    ctx: GenericRewriteContext, operation: Operation
-) -> bool:
-    """A `sext` or `zext` of a plain load that has other users takes the load
-    for itself, and those users read the extension truncated, as LLVM's
-    DAGCombiner (ExtendUsesToFormExtLoad) makes an extending load: the target
-    folds the load into the extension (`movslq (mem)` instead of `movl` and
-    `movslq`), and the truncation costs nothing. An extension in another
-    block moves into the load's, as CodeGenPrepare's moveExtToFormExtLoad
-    does, and so dominates the load's other users; equal extensions of the
-    load in other blocks become this one, and so does a `zext nneg` of a
-    `sext`'s width: a count indexing memory and, where it is positive,
-    zero-extended for a loop is one `movslq (mem)`, not a `movl` and a
-    `movslq`."""
-    if not ctx.policy.free_load_extensions or operation.name not in (
-        ops.I_SExt,
-        ops.I_ZExt,
-    ):
-        return False
-    loaded = operation.operands[0].value
-    load = g.defining_op(loaded)
-    narrow = g.value_type(loaded)
-    wide = g.value_type(operation.results[0])
-    if (
-        load is None
-        or load.name is not ops.I_Load
-        or (load.block is operation.block and len(loaded.uses) < 2)
-        or not isinstance(narrow, IntegerType)
-        or not isinstance(wide, IntegerType)
-        or narrow.bits not in (8, 16, 32)
-        or wide.bits > 64
-        or load.props(MemoryAccessProperties).volatile
-        or load.props(MemoryAccessProperties).ordering is not None
-        # A 32-bit load zero-extends to 64 bits by itself.
-        or (operation.name is ops.I_ZExt and narrow.bits == 32)
-    ):
-        return False
-    users = [
-        use
-        for use in loaded.uses
-        if not (isinstance(use, OpOperand) and use.owner is operation)
-    ]
-    equal = [
-        use.owner
-        for use in users
-        if isinstance(use, OpOperand) and _same_extension(operation, use.owner, wide)
-    ]
-    if any(
-        isinstance(use, OpOperand)
-        and use.owner.name in (ops.I_SExt, ops.I_ZExt)
-        and use.owner not in equal
-        for use in users
-    ):
-        # Different extensions: leave the choice to selection.
-        return False
-    properties = operation.props(ops.CastProperties)
-    flags = properties.flags
-    if flags & FLAG_NNEG and any(
-        not extension.props(ops.CastProperties).flags & FLAG_NNEG for extension in equal
-    ):
-        # The merged extensions promise nothing about the sign.
-        properties.flags = flags & ~FLAG_NNEG
-    block = load.block
-    move_operation(operation, block)
-    for extension in equal:
-        replace_uses_with(extension.results[0], operation.results[0])
-        invalidate_operation(extension)
-    users = [
-        use
-        for use in loaded.uses
-        if not (isinstance(use, OpOperand) and use.owner is operation)
-    ]
-    if not users:
-        return True
-    # Built as it is: the truncation of the extension simplifies back to the
-    # load, which is what this rewrite undoes for selection.
-    truncated = build_value(
-        operation.block,
-        ops.I_Trunc,
-        narrow,
-        (operation.results[0],),
-        CastProperties(),
-        simplify=False,
-    )
-    for use in users:
-        use.set(truncated)
-    return True
-
-
-R_EXTEND_LOAD_FOR_ITS_USERS = RewriteRule(
-    _extend_load_for_its_users, operations=(ops.I_SExt, ops.I_ZExt)
-)
-
-
-def _same_extension(operation: Operation, other: Operation, wide: Type) -> bool:
-    """Whether `other` extends the same value to the same result as
-    `operation`: the same extension to `wide`, or a `zext nneg` where
-    `operation` is a `sext`."""
-    if other.name is not operation.name and not (
-        operation.name is ops.I_SExt
-        and other.name is ops.I_ZExt
-        and (other.props(ops.CastProperties).flags or 0) & FLAG_NNEG
-    ):
-        return False
-    return g.value_type(other.results[0]) == wide
-
-
 def _sign_extend_in_register(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`ashr (shl x, c), c` keeps the low bits of `x` and extends their sign.
     Where those are 8, 16 or 32 bits, it is `sext (trunc x)`, the
@@ -2102,8 +1995,8 @@ def _fold_extension_chain(_ctx: GenericRewriteContext, operation: Operation) -> 
         return False
     if operation.name is ops.I_Trunc:
         if len(inner.uses) > 1:
-            # The extension stays for its other users, which may be why it
-            # took a load (_extend_load_for_its_users()): nothing to gain.
+            # The extension stays for its other users, so there is
+            # nothing to gain.
             return False
         if result_type.bits == source_type.bits:
             replacement = source
@@ -2142,7 +2035,7 @@ def _extend_through_add(ctx: GenericRewriteContext, operation: Operation) -> boo
     `trunc(sext(x) + C)`, where `sext(x)` is already computed in x's own
     block: the sum then needs no extension and no narrow copy. A row's
     `a[i] + 1` both compared and used as an index, where `a[i]` is loaded
-    extended (`_extend_load_for_its_users()`), becomes llc's
+    extended, becomes llc's
     `leaq 1(%r8), %r9; cmpl %edi, %r9d`, as CodeGenPrepare's type
     promotion moves the extension through the `add`. An extension that only
     indexes memory, of a sum that is also used narrow, is left alone: the
@@ -2190,6 +2083,19 @@ def _extend_through_add(ctx: GenericRewriteContext, operation: Operation) -> boo
         ):
             return False
         extended = _sign_extended(source, wide)
+        if (
+            extended is None
+            and _can_extend_load(ctx, source)
+            and any(
+                isinstance(use, OpOperand)
+                and use.owner.name is ops.I_SExt
+                and g.value_type(use.owner.results[0]) == wide
+                for use in source.uses
+            )
+        ):
+            # A later block already wants this extension. Give the promoted
+            # add a dominating copy; scalar legalization shares the load.
+            extended = _extend_at_definition(source, wide)
         if extended is None:
             return False
         operands = (
@@ -2219,19 +2125,7 @@ def _extends_for_free(
     target folds it into the load of `value`, or `value` is defined outside
     the innermost loop around `user`, so that the extension runs less often
     than `user`."""
-    if _sign_extended(value, wide) is not None:
-        return True
-    load = g.defining_op(value)
-    narrow = g.value_type(value)
-    if (
-        ctx.policy.free_load_extensions
-        and load is not None
-        and load.name is ops.I_Load
-        and isinstance(narrow, IntegerType)
-        and narrow.bits in (8, 16, 32)
-        and not load.props(MemoryAccessProperties).volatile
-        and load.props(MemoryAccessProperties).ordering is None
-    ):
+    if _sign_extended(value, wide) is not None or _can_extend_load(ctx, value):
         return True
     loops = ctx.loops()
     loop = loops.node2loop.get(user.block)
@@ -2243,6 +2137,21 @@ def _extends_for_free(
             return False
         inner = inner.parent
     return True
+
+
+def _can_extend_load(ctx: GenericRewriteContext, value: Value) -> bool:
+    if not ctx.policy.free_load_extensions:
+        return False
+    load = g.defining_op(value)
+    narrow = g.value_type(value)
+    return (
+        load is not None
+        and load.name is ops.I_Load
+        and isinstance(narrow, IntegerType)
+        and narrow.bits in (8, 16, 32)
+        and not load.props(MemoryAccessProperties).volatile
+        and load.props(MemoryAccessProperties).ordering is None
+    )
 
 
 def _extend_at_definition(value: Value, wide: IntegerType) -> Value:
@@ -3108,7 +3017,6 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_NARROW_SHIFTED_LOAD,
     R_FOLD_MASKED_EXTENSION,
     R_NARROW_EXTENDED_COMPARISON,
-    R_EXTEND_LOAD_FOR_ITS_USERS,
     R_EXTEND_THROUGH_ADD,
     R_FOLD_EXTENSION_CHAIN,
     R_COMBINE_CONSTANT_ADDS,

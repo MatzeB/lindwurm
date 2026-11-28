@@ -566,7 +566,9 @@ def test_negations_fold_into_their_sum() -> None:
 
 
 @pytest.mark.parametrize("free_load_extensions", [False, True])
-def test_extension_takes_a_load_with_other_users(free_load_extensions: bool) -> None:
+def test_truncation_bypasses_unneeded_load_extension(
+    free_load_extensions: bool,
+) -> None:
     operations = _rewritten(
         """
         define i32 @f(ptr %p, i32 %k) {
@@ -580,13 +582,8 @@ def test_extension_takes_a_load_with_other_users(free_load_extensions: bool) -> 
     """,
         free_load_extensions=free_load_extensions,
     )
-    if free_load_extensions:
-        # The add reads the extension truncated; trunc(sext) stays, since
-        # the extension has another user.
-        assert operations[:3] == ["load", "sext", "trunc"]
-    else:
-        # Only the truncation reads the extension: it truncates the load.
-        assert operations[:2] == ["load", "trunc"]
+    # The wide bits are unused, so the truncation reads the load directly.
+    assert operations[:3] == ["load", "trunc", "zext"]
 
 
 @pytest.mark.parametrize(

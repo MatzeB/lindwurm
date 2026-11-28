@@ -8,11 +8,13 @@ from dataclasses import fields, is_dataclass
 from ir.ir import Operation, OperationName
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.extension import ExtensionKind
 from isel.generic_build import build_constant
 from isel.generic_ops import (
     LegalizedScalarType,
 )
 from isel.legalize import (
+    R_FORM_EXTENDING_LOAD,
     SCALAR_LEGALIZATION_RULES,
     ScalarLegalizationContext,
     ScalarLegalizationPolicy,
@@ -37,9 +39,33 @@ from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
+from x86.gen.instructions import (
+    I_MOV32rm,
+    I_MOVSX32rm8,
+    I_MOVSX32rm16,
+    I_MOVSX64rm8,
+    I_MOVSX64rm16,
+    I_MOVSX64rm32,
+    I_MOVZX32rm8,
+    I_MOVZX32rm16,
+)
 from x86.operands import SEGMENT_ADDRESS_SPACES, AddressProperties, ConstantAddress
 
-from .extending_loads import R_FORM_EXTENDING_LOAD
+_SIGNED = ExtensionKind.SIGN
+_ZERO = ExtensionKind.ZERO
+EXTENDING_LOAD_FORMS = {
+    (_SIGNED, 8, 32): I_MOVSX32rm8,
+    (_SIGNED, 8, 64): I_MOVSX64rm8,
+    (_SIGNED, 16, 32): I_MOVSX32rm16,
+    (_SIGNED, 16, 64): I_MOVSX64rm16,
+    (_SIGNED, 32, 64): I_MOVSX64rm32,
+    (_ZERO, 8, 32): I_MOVZX32rm8,
+    (_ZERO, 8, 64): I_MOVZX32rm8,
+    (_ZERO, 16, 32): I_MOVZX32rm16,
+    (_ZERO, 16, 64): I_MOVZX32rm16,
+    (_ZERO, 32, 64): I_MOV32rm,
+}
+
 
 _WIDENED_BINARY = (
     ops.I_Add,
@@ -169,7 +195,11 @@ class X86ScalarLegalization(ScalarLegalizationPolicy):
     def __init__(
         self, rules: Iterable[RewriteRule[ScalarLegalizationContext]] = X86_SCALAR_RULES
     ) -> None:
-        super().__init__(rules)
+        # A plain 32-bit load already zeroes the upper half.
+        super().__init__(
+            rules,
+            extending_load_forms=frozenset(EXTENDING_LOAD_FORMS) - {(_ZERO, 32, 64)},
+        )
 
     def carrier_bits(self, source_bits: int) -> int | None:
         if 1 <= source_bits <= 32:

@@ -310,27 +310,14 @@ before selection. Comparisons of zero-extended words shrink to their word
 width with unsigned predicates where needed; the cast must not hide a mask
 from TEST or bit-test selection.
 
-Two rules remove extensions, as DAGCombiner does. With
-`free_load_extensions` (on for x86), a `sext` or `zext` of a plain load
-with other users takes the load for itself, and those users read it truncated, which is free (LLVM's
-ExtendUsesToFormExtLoad): the target folds the load into the extension,
-`movslq (mem)` rather than `movl` and `movslq`. An extension in another
-block than the load's moves into the load's block first, as LLVM's
-CodeGenPrepare moves it (moveExtToFormExtLoad) for the selector to see
-both: the load runs there anyway, and the extended value then dominates
-every other user. A sparse row's bounds, `a[i] < a[i + 1]` compared narrow
-and extended only once the row is entered, are then loaded extended.
-Extensions of the same kind and width in several blocks become that one,
-such as strength reduction's copy in another block, and so does a `zext
-nneg` to the width of a `sext`, which it equals: a count that indexes
-memory and, where it is positive, is zero-extended for a loop is one
-`movslq (mem)`, not a `movl` and a `movslq`. A load extended otherwise both
-with and without the sign is left to selection, which folds the load into
-one of them; a 32-bit load is zero-extended by itself. An extension of an
-extension is one: `sext(sext x)` and `zext(zext x)` of the inner kind,
-`sext(zext x)` a `zext`; `trunc(ext x)` is `x`, a narrower extension or a
-truncation, unless the extension has other users, which it may have taken a
-load for.
+An extension of an extension is one: `sext(sext x)` and `zext(zext x)`
+use the inner kind, and `sext(zext x)` is a `zext`. A truncation of an
+extension can reuse the original value or use a narrower cast.
+
+The extension-through-add combine can reuse a dominating sign extension.
+When a plain load has the same sign extension in a later block and the
+target supports a free extending load, the combine can build a dominating
+view for the add. Scalar legalization then shares it with the later cast.
 
 `ashr (shl x, c), c` that leaves 8, 16 or 32 bits is `sext (trunc x)`, as
 DAGCombiner makes a sign_extend_inreg of it: one `movsx` instead of two
@@ -1399,10 +1386,17 @@ access width, value type and conversion, either natively or through its core
 instruction selector. The intended representation for a truncating store is
 a narrower `memory_bits`, with the low bits of its input written to memory.
 
-The x86 scalar legalization policy registers an extending-load rule for the
-mixed-width case. It uses the same width and extension table as core x86
-selection. The load keeps its address and state dependencies; the wide value
-replaces the cast and the narrow users keep their truncation.
+The generic scalar legalizer shares one extending load for compatible
+extensions and narrow users, even across blocks. Its target policy supplies
+the supported extension kinds and memory and result widths. X86 takes those
+forms from its selector's opcode table and keeps ordinary 32-bit zeroing
+loads as they are. The original address and state
+dependencies stay in place. Narrow users read a truncation of the wider
+result. A sign extension can also serve a `zext nneg` of the same width;
+both agree on nonnegative inputs. For a negative input the extending load
+still defines its low bits, which narrow users can read on any path. A plain
+zero extension and a sign extension of the same input can differ, so the
+legalizer leaves those casts separate.
 
 ## Gather and atomic properties
 

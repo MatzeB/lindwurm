@@ -180,7 +180,11 @@ from mir.symbol import SymbolName
 from x86 import fp80_call
 from x86.division import I_DIV64r_FAST32
 from x86.isel.abi_phases import ABIPlan, call_argument_attributes
-from x86.isel.legalize import pool_name_prefix, prune_constant_pool
+from x86.isel.legalize import (
+    EXTENDING_LOAD_FORMS,
+    pool_name_prefix,
+    prune_constant_pool,
+)
 from x86.policy import X86Policy, decide_frame_pointer
 
 from .. import vex
@@ -512,7 +516,6 @@ from ._isel_address import (
     selected_stack_address,
 )
 from .divrem import division_pairs
-from .extending_loads import EXTENDING_LOAD_FORMS
 from .isel_context import VarArgs, X86ISel
 from .memops import memory_lowering_policy
 from .vector import (

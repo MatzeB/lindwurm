@@ -458,11 +458,8 @@ def _selection_form(function: MIFunction, operation: Operation) -> bool:
     """An operation lowering built for selection, which simplifying would
     undo: a load from the function's constant pool, legalization's form of
     a floating-point or vector constant, which materializing the constant
-    would build again; and the truncation of an extended load by which its
-    other users read it, so that selection folds the load into the
-    extension (`_extend_load_for_its_users()` of isel/generic_rewrite.py,
-    LLVM's ExtendUsesToFormExtLoad, whose truncation reads the extending
-    load itself)."""
+    would build again; and truncations of remaining load and cast pairs,
+    whose shape lets selection absorb the load into the extension."""
     if operation.name is I_Load:
         entry = payload(operation.operands[0].value)
         return any(entry is pooled for pooled in function.constant_pool)
