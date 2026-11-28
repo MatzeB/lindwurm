@@ -593,3 +593,39 @@ fn selection_form(mir: &Context, pool: &[String], operation: OperationId) -> boo
     }
     false
 }
+
+/// Simplify what the transfer built, once its operands and properties are in place: every PHI
+/// and operation with one data result, in reverse postorder of the blocks and in each block in
+/// LLVM's order, so an operation sees its operands simplified already but over a back edge.
+/// What became unused goes; unread loads stay for `remove_unread_loads()`. Return whether
+/// anything changed (Python's `simplify_transferred`).
+pub fn simplify_transferred<X>(cx: &mut RewriteContext<'_, X>) -> Result<bool, String> {
+    let filters = Filters::default();
+    let pass = Pass {
+        env: SimplifyEnv::new(cx.function, cx.data.as_ref(), false),
+        state: SimplifyState::default(),
+        legalization: None,
+        filters: &filters,
+    };
+    let entry = cx.function.entry(cx.context).expect("an entry block");
+    let mut blocks = {
+        let mir = &*cx.context;
+        crate::graph::dfs::postorder([entry], |b| mir.successors(b))
+    };
+    blocks.reverse();
+    let mut changed = false;
+    for block in blocks {
+        changed |= simplify_phis(cx, &pass, block)?;
+        for operation in cx.context.block(block).operations().to_vec() {
+            if cx.context.try_opcode(operation).is_some()
+                && cx.context.operation(operation).block == Some(block)
+            {
+                changed |= simplify_operation(cx, &pass, operation)?;
+            }
+        }
+    }
+    if changed {
+        crate::mir::dead_code::remove_dead_code(cx.context, cx.function);
+    }
+    Ok(changed)
+}

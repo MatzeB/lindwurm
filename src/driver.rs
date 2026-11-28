@@ -484,6 +484,8 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
         }
     }
     module.data = Some(llvm);
+    // The transfer ends with simplifying what it built (Python's `llvm2mir(simplify=True)`).
+    timing::time(STAGES[2], || simplify_transferred(&mut module))?;
     // The data block of a transfer that stops here holds everything the functions reach.
     let extra = roots;
     write_functions(
@@ -1487,4 +1489,22 @@ fn append_pool_entries(function: &mut mir::MIFunction, entries: Vec<String>) {
         }
         pool.push_str(&line);
     }
+}
+
+/// Simplify the functions the transfer just built (`simplify_transferred`).
+fn simplify_transferred(module: &mut mir::Module) -> Result<()> {
+    let mir::Module {
+        context,
+        functions,
+        data,
+        target,
+        ..
+    } = module;
+    for function in functions.iter() {
+        let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
+        let mut cx = crate::isel::rewrite::RewriteContext::new(context, function, data, ())
+            .with_layout(layout);
+        crate::isel::generic_simplify::simplify_transferred(&mut cx).map_err(DriverError)?;
+    }
+    Ok(())
 }
