@@ -1808,12 +1808,11 @@ for one variable, which it does, where llc calls again.
   (which keeps NaN payloads and signed zero), for `copysign` an `andps`
   clearing the magnitude's sign, one keeping the other operand's sign alone,
   and an `orps` of the two, `sqrtss`/`sqrtsd`, and
-  `vfmadd213` for `llvm.fmuladd` and `llvm.fma` only when the function's
-  target features include FMA, using the shared subtarget model (including
-  CPU defaults and feature implications). Product and addend signs select `vfmadd`,
-  `vfnmadd`, `vfmsub` or `vfnmsub` independently
-  (`fmuladd_operands()`, `FMA_FORMS`). With FMA, preparation moves negations
-  through products and lane splats to any of these absorbable operands.
+  `g.fma` for native `llvm.fmuladd` and `llvm.fma` forms when the
+  function has FMA. The call rewrite moves eligible operand negations
+  through products and lane splats and records the two signs on `g.fma`.
+  Selection uses those signs to choose `vfmadd`, `vfnmadd`, `vfmsub` or
+  `vfnmsub` (`FMA_FORMS`).
   Selection folds the memory operand in a 213 form
   (loaded addend) or a 132 form (loaded factor). Allocation chooses the tie
   using last uses: it can swap the two factors of 213 or retie 132/231 to

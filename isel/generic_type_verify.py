@@ -240,6 +240,15 @@ def _check_binary(ctx: VerifyContext, operation: Operation) -> None:
         ctx.error(f"Expected an integer type, got {_type_name(result)}")
 
 
+def _check_fma(ctx: VerifyContext, operation: Operation) -> None:
+    typed = _arity(ctx, _Shape(operation), 3, 1)
+    if typed is None:
+        return
+    operands, (result,) = typed
+    if not _is_float(result) or any(operand != result for operand in operands):
+        ctx.error("FMA requires one floating-point type for the operands and result")
+
+
 def _check_unary(ctx: VerifyContext, operation: Operation) -> None:
     shape = _Shape(operation)
     typed = _arity(ctx, shape, 1, 1)
@@ -549,6 +558,7 @@ _CHECKS: dict[object, Callable[[VerifyContext, Operation], None]] = {
         _check_binary,
     ),
     **dict.fromkeys((ops.I_FNeg, ops.I_Freeze, ops.I_BSwap), _check_unary),
+    ext.I_FMA: _check_fma,
     ops.I_Select: _check_select,
     ops.I_ICmp: _check_compare,
     ops.I_FCmp: _check_compare,

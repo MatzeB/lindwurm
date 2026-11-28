@@ -35,6 +35,18 @@ class GatherProperties(MIOperationProperties):
     align: int = 0
 
 
+@dataclass(slots=True)
+class FMAProperties(MIOperationProperties):
+    """Signs of the product and addend, applied before the single rounding."""
+
+    negate_product: bool = False
+    negate_addend: bool = False
+
+
+# Round ((-1)^negate_product * a * b + (-1)^negate_addend * c) once.
+I_FMA = _name("fma", properties_type=FMAProperties)
+
+
 # The index is in range; entries in the block's MIJumpTable name successor slots.
 I_JumpTable = _name(
     "jump_table",

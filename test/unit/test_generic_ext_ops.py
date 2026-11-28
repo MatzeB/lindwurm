@@ -27,6 +27,7 @@ EXTENSIONS = {
     "I_JumpTable": "jump_table",
     "I_Gather": "gather",
     "I_PtrAdd": "ptr_add",
+    "I_FMA": "fma",
 }
 
 

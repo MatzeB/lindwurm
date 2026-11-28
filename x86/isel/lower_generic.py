@@ -50,7 +50,7 @@ from isel.generic_build import (
     build_values,
     function_of,
 )
-from isel.generic_ext_ops import I_PtrAdd
+from isel.generic_ext_ops import I_FMA, I_PtrAdd
 from isel.generic_ops import (
     AllocaProperties,
     BinOpProperties,
@@ -79,7 +79,7 @@ from isel.generic_rewrite import (
     rewrite_generic_mir,
 )
 from isel.libcalls import expand_memory_intrinsic
-from isel.negation import push_negations
+from isel.negation import fma_operands, push_fma_negations
 from isel.rewrite import (
     RewriteContext,
     RewriteRule,
@@ -226,6 +226,48 @@ R_LOWER_MEMORY_CALL = RewriteRule(
 )
 
 
+def _form_native_fma(_ctx: RewriteContext, operation: Operation) -> bool:
+    call = g.call_properties(operation)
+    if call.bundles:
+        return False
+    signature = call.function_type
+    typ = signature.return_type
+    lane_type = typ.element_type if isinstance(typ, VectorType) else typ
+    if lane_type not in (typ_float, typ_double):
+        return False
+    width = 32 if lane_type is typ_float else 64
+    vector = f"v{typ.num_elements}" if isinstance(typ, VectorType) else ""
+    name = callee_name(operation)
+    if name.rsplit(".", 1)[-1] != f"{vector}f{width}":
+        return False
+    arguments = g.call_arguments(operation)
+    if (
+        len(arguments) != 3
+        or any(g.value_type(argument) != typ for argument in arguments)
+        or signature.variable_arguments
+    ):
+        raise ValueError(f"Invalid floating-point intrinsic {name}")
+    push_fma_negations(arguments, I_FloatNeg)
+    arguments = g.call_arguments(operation)
+    operands, properties = fma_operands(arguments, I_FloatNeg)
+    replace_pure(
+        operation, build_value(operation.block, I_FMA, typ, operands, properties)
+    )
+    for argument, operand in zip(arguments, operands, strict=True):
+        if argument is not operand and not argument.uses:
+            definition = g.defining_op(argument)
+            if definition is not None and definition.name in (ops.I_FNeg, I_FloatNeg):
+                invalidate_operation(definition)
+    return True
+
+
+R_FORM_FMA = RewriteRule(
+    _form_native_fma,
+    callees=("llvm.fmuladd.f32", "llvm.fmuladd.f64"),
+    callee_prefixes=("llvm.fma.", "llvm.fmuladd.v"),
+)
+
+
 def _lower_libm_call(
     _ctx: RewriteContext, operation: Operation, policy: X86Policy
 ) -> bool:
@@ -275,9 +317,9 @@ def _lower_fmuladd(
 ) -> bool:
     """`llvm.fmuladd` as a product and a sum where no FMA3 instruction
     computes it."""
+    typ = g.call_properties(operation).function_type.return_type
     if g.call_properties(operation).bundles or (
-        g.call_properties(operation).function_type.return_type is not typ_x86_fp80
-        and X86Feature.FeatureFMA in policy.features
+        typ is not typ_x86_fp80 and X86Feature.FeatureFMA in policy.features
     ):
         return False
     replacement = expand_fmuladd(operation)
@@ -1276,6 +1318,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
     """
     return (
         R_LOWER_CONSTANT,
+        *((R_FORM_FMA,) if X86Feature.FeatureFMA in policy.features else ()),
         # This prefix needs both rules: round's SSE4.1 rewrite, then the libm
         # call. Callee keys cannot overlap, so no exact scalar key can hide
         # the first.
@@ -1387,8 +1430,6 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     sort_into_definition_order(function.blocks)
     changed = lower_dynamic_allocas(function)
     changed |= _fold_subtracted_constant_divisions(function)
-    if X86Feature.FeatureFMA in policy.features:
-        changed |= push_negations(function)
     rewrite_policy = x86_rewrite_policy(policy)
     changed |= rewrite_generic_mir(
         function, rewrite_policy, rewrites=x86_rewrites(policy)

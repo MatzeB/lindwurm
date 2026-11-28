@@ -30,12 +30,11 @@ func @negated_factor {
 //   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %w:llvm<double>):
 //     %p:llvm<double> = g.fmul %w, %x
+//     %r:llvm<double> = g.fma [negate_product=true] %p, %y, %z
 //     %1:llvm<double> = g.fconst [-0x0p+0]
-//     %2:llvm<double> = x.float_neg %p, %1
-//     %r:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %2, %y, %z, %0
 //     g.return
-//     > ^exit %3, %r
-//   ^exit(%4:state, %5:llvm<double>):
+//     > ^exit %0, %r
+//   ^exit(%2:state, %3:llvm<double>):
 // }
 // ```
 // The splat of a negation becomes the negation of the splat, and the product
@@ -79,21 +78,20 @@ func @negated_splat {
 //     %7:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
 //     %splat:llvm<<2 x double>> = g.shuffle_vector %i, %6, %7
 //     %p:llvm<<2 x double>> = g.fmul %x, %splat
-//     %8:llvm<<2 x double>> = g.fneg %p
-//     %r:llvm<<2 x double>>, %9:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %8, %dt, %x, %3
-//     %10:state = g.store [align=8] %r, %out, %9
+//     %r:llvm<<2 x double>> = g.fma [negate_product=true] %p, %dt, %x
+//     %8:state = g.store [align=8] %r, %out, %3
 //     %q:llvm<double> = g.fmul %s, %m
-//     %11:llvm<double> = g.fconst [-0x0p+0]
-//     %12:llvm<double> = x.float_neg %q, %11
-//     %t:llvm<double>, %13:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %12, %s, %m, %10
-//     %14:llvm<i64> = g.iconst [16]
-//     %slot:llvm<ptr> = g.ptr_add %out, %14
-//     %15:state = g.store [align=8] %t, %slot, %13
-//     %16:llvm<i64> = g.iconst [16]
+//     %t:llvm<double> = g.fma [negate_product=true] %q, %s, %m
+//     %9:llvm<i64> = g.iconst [16]
+//     %slot:llvm<ptr> = g.ptr_add %out, %9
+//     %10:state = g.store [align=8] %t, %slot, %8
+//     %11:llvm<i64> = g.iconst [16]
+//     %12:llvm<double> = g.fconst [-0x0p+0]
 //     g.return
-//     > ^exit %15
-//   ^exit(%17:state):
+//     > ^exit %10
+//   ^exit(%13:state):
 // }
+// x = import x86
 // ```
 // A negation that also goes elsewhere stays for that use; the product still
 // takes its own, which vfnmadd absorbs.
@@ -116,12 +114,10 @@ func @other_use {
 //     %n:llvm<double> = x.float_neg %x, %1
 //     %2:state = g.store [align=8] %n, %out, %0
 //     %p:llvm<double> = g.fmul %x, %y
-//     %3:llvm<double> = g.fconst [-0x0p+0]
-//     %4:llvm<double> = x.float_neg %p, %3
-//     %r:llvm<double>, %5:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %4, %y, %z, %2
+//     %r:llvm<double> = g.fma [negate_product=true] %p, %y, %z
 //     g.return
-//     > ^exit %5, %r
-//   ^exit(%6:state, %7:llvm<double>):
+//     > ^exit %2, %r
+//   ^exit(%3:state, %4:llvm<double>):
 // }
 // ```
 // Without FMA nothing absorbs it: the negation stays a sign flip.

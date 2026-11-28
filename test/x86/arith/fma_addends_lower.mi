@@ -43,11 +43,11 @@ func @splat_product_addend {
 //     %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
 //     %splat:llvm<<4 x double>> = g.shuffle_vector %insert, %7, %8
 //     %product:llvm<<4 x double>> = g.fmul %splat, %d
-//     %9:llvm<<4 x double>> = g.fneg %product
-//     %result:llvm<<4 x double>>, %10:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %9, %4
-//     %11:state = g.store [align=1] %result, %out, %10
+//     %result:llvm<<4 x double>> = g.fma [negate_addend=true] %a, %b, %product
+//     %9:state = g.store [align=1] %result, %out, %4
+//     %10:llvm<double> = g.fconst [-0x0p+0]
 //     g.return
-//     > ^exit %11
-//   ^exit(%12:state):
+//     > ^exit %9
+//   ^exit(%11:state):
 // }
 // ```

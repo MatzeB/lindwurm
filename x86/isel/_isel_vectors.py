@@ -69,7 +69,7 @@ from x86.isel.vector import (
     vector_bits,
 )
 
-from ..instruction_lists import FMA_FORMS, PACKED_MEMORY_FORMS, ROUNDING_IMMEDIATES
+from ..instruction_lists import PACKED_MEMORY_FORMS, ROUNDING_IMMEDIATES
 from ..operands import (
     ConstantAddress,
     RelocationType,
@@ -3510,31 +3510,9 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             g.call_arguments(call)[0],
             rounding,
         )
-    # fmuladd permits separate rounding, fma does not: it only gets here with
-    # FMA3, and vector legalization unrolls it to library calls otherwise.
-    a, b, c = g.call_arguments(call)
     if X86Feature.FeatureFMA in ctx.policy.features:
-        a, b, c, negative_product, negative_addend = isel.fmuladd_operands(call)
-        op, addend_form, factor_form = FMA_FORMS[
-            "PS" if width == 32 else "PD", negative_product, negative_addend
-        ]
-        if vector_bits(typ) >= 128:
-            folded = isel.isel_fmuladd_load(
-                ctx,
-                block,
-                (_form(ctx, addend_form), _form(ctx, factor_form)),
-                (a, b, c),
-                lambda value: _foldable_load(
-                    ctx, value, hoist_consumer=call, hoist_inputs=(a, b, c)
-                ),
-            )
-            if folded is not None:
-                return folded
-        op = _form(ctx, op)
-        operation = new_mi_operation(op, block)
-        for spec, value in ((op.OP_src1, a), (op.OP_src2, b), (op.OP_src3, c)):
-            isel._isel_reg_op(ctx, operation, spec, value)
-        return add_reg_res(operation, op.RES_dst)
+        return isel._isel_fmuladd(ctx, call)
+    a, b, c = g.call_arguments(call)
     product = _binary(ctx, block, ins.I_MULPSrr if width == 32 else ins.I_MULPDrr, a, b)
     return _binary(
         ctx, block, ins.I_ADDPSrr if width == 32 else ins.I_ADDPDrr, product, c

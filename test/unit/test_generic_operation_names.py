@@ -8,6 +8,8 @@ from ir.ir import KEEP, TERMINATOR, Operation
 from isel import generic_ops as g
 from isel.generic_ext_ops import (
     GENERIC_EXTENSION_OPERATION_NAMES,
+    I_FMA,
+    FMAProperties,
     GatherProperties,
     I_AddCarry,
     I_BitTest,
@@ -193,6 +195,7 @@ def test_generic_operation_property_types() -> None:
             special[opcode] = g.BinOpProperties
     special[I_SExtInReg] = g.CastProperties
     special[I_ZExtInReg] = g.CastProperties
+    special[I_FMA] = FMAProperties
     for opcode in ALL_GENERIC_OPERATIONS.values():
         assert opcode.properties_type is special[opcode]
 

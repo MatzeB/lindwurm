@@ -12,7 +12,7 @@ from __future__ import annotations
 from ir.ir import Operation
 from ir.verify import VerifyContext
 from isel.abi_extensions import ExtensionKind
-from isel.generic_ext_ops import GatherProperties, I_ExtractInteger
+from isel.generic_ext_ops import FMAProperties, GatherProperties, I_ExtractInteger
 from isel.generic_ops import (
     BINOP_ALLOWED_FLAGS,
     COMPARE_ALLOWED_FLAGS,
@@ -240,6 +240,12 @@ def check_generic_properties(ctx: VerifyContext, operation: Operation) -> bool:
         width = properties.memory_bits
         if width is not None and (type(width) is not int or width <= 0):
             ctx.error("Memory access width must be a positive integer")
+
+    if isinstance(properties, FMAProperties) and (
+        type(properties.negate_product) is not bool
+        or type(properties.negate_addend) is not bool
+    ):
+        ctx.error("FMA signs must be boolean")
 
     if isinstance(properties, LoadProperties) and properties.extension is not None:
         if properties.extension not in (ExtensionKind.SIGN, ExtensionKind.ZERO):

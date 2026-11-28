@@ -9,7 +9,7 @@ import pytest
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.negation import push_negations
+from isel.negation import push_fma_negations
 from isel.store_merging import merge_constant_stores
 from llvm_ir.data_layout import DataLayout
 from llvm_parse.parser import parse
@@ -162,17 +162,18 @@ def test_negation_keeps_unrelated_uses_and_multiply_flags() -> None:
     product = next(op for op in block if op.name is ops.I_FMul)
     flags = product.props(ops.BinOpProperties).flags
     assert flags
-    assert push_negations(function)
+    call = next(op for op in block if op.name is ops.I_BuiltinCall)
+    push_fma_negations(g.call_arguments(call))
     assert product.props(ops.BinOpProperties).flags == flags
     assert product.operands[0].value is block.arguments[1]
     store = next(op for op in block if op.name is ops.I_Store)
     assert g.matches(store.operands[0].value, ops.I_FNeg)
-    call = next(op for op in block if op.name is ops.I_BuiltinCall)
     factor = call.operands[0].value
     assert g.matches(factor, ops.I_FNeg)
     assert g.input_value(factor, 0) is product.results[0]
     assert g.operation(factor).props(ops.FNegProperties).flags == 0
-    assert not push_negations(function)
+    push_fma_negations(g.call_arguments(call))
+    assert call.operands[0].value is factor
     _check(function)
 
 
@@ -187,7 +188,12 @@ def test_negation_stays_when_product_also_escapes() -> None:
           ret double %r
         }
     """)
-    assert not push_negations(function)
+    block = function.entry()
+    call = next(op for op in block if op.name is ops.I_BuiltinCall)
+    product = next(op for op in block if op.name is ops.I_FMul)
+    negated = product.operands[0].value
+    push_fma_negations(g.call_arguments(call))
+    assert product.operands[0].value is negated
     _check(function)
 
 

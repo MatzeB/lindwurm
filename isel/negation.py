@@ -1,6 +1,6 @@
 """Move generic MIR negations to multiply-add operands that absorb them.
 
-Targets with signed fused multiply-add forms request this before lowering FNeg.
+Targets with signed fused multiply-add forms request this when forming an FMA.
 The operands of `llvm.fma` absorb them as those of `llvm.fmuladd` do: a sign
 flip is exact, so the single rounding stays the same.
 Multiplication and lane splats commute with sign flips; other uses keep the
@@ -25,20 +25,42 @@ stay where it is: the stored product needs its sign.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, Value
-from ir.mutate import invalidate_operation, replace_uses_with
+from collections.abc import Iterable
+from dataclasses import replace
+
+from ir.ir import Operand, Operation, OperationName, OpOperand, Value
+from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build
+from isel.generic_ext_ops import I_FMA, FMAProperties
 from isel.generic_ops import BuiltinCallProperties, FNegProperties
-from mir.mifunction import MIFunction
+
+
+def fma_operands(
+    arguments: Iterable[Value], *lowered_negations: OperationName
+) -> tuple[tuple[Value, Value, Value], FMAProperties]:
+    """Represent explicit operand negations with the fused operation's signs."""
+    a, b, c = arguments
+    negations = (ops.I_FNeg, *lowered_negations)
+    neg_a = g.matches(a, *negations)
+    neg_b = g.matches(b, *negations)
+    neg_c = g.matches(c, *negations)
+    return (
+        g.input_value(a, 0) if neg_a else a,
+        g.input_value(b, 0) if neg_b else b,
+        g.input_value(c, 0) if neg_c else c,
+    ), FMAProperties(negate_product=neg_a != neg_b, negate_addend=neg_c)
 
 
 def _is_fmuladd_operand(user: Operation, index: int) -> bool:
-    if user.name is not ops.I_BuiltinCall or index not in (0, 1, 2):
+    if index not in (0, 1, 2):
         return False
-    return user.props(BuiltinCallProperties).callee_name.startswith(
-        ("llvm.fmuladd.", "llvm.fma.")
+    return user.name is I_FMA or (
+        user.name is ops.I_BuiltinCall
+        and user.props(BuiltinCallProperties).callee_name.startswith(
+            ("llvm.fmuladd.", "llvm.fma.")
+        )
     )
 
 
@@ -90,26 +112,67 @@ def _absorbed(value: Value) -> bool:
     return True
 
 
-def _negate_result(operation: Operation) -> Operation:
-    # Redirect uses before adding the negation's own input. Do not move the
-    # old FNeg's nnan/ninf promises to a product that might overflow or become
-    # NaN even when the original input satisfied those promises.
+def _negate_result(operation: Operation) -> Operation | None:
+    result = operation.results[0]
+    remaining: list[Operand] = []
+    for use in tuple(result.uses):
+        if not isinstance(use, OpOperand) or use.owner.name is not I_FMA:
+            remaining.append(use)
+            continue
+        fused = use.owner
+        props = fused.props(FMAProperties)
+        fused.properties = (
+            replace(props, negate_product=not props.negate_product)
+            if use.number < 2
+            else replace(props, negate_addend=not props.negate_addend)
+        )
+    if not remaining:
+        return None
+    # The product might overflow or become NaN even when the original
+    # FNeg's input satisfied its nnan/ninf promises.
     replacement = build(
         operation.block,
         ops.I_FNeg,
         g.value_type(operation.results[0]),
-        (),
+        (result,),
         FNegProperties(flags=0),
     )
-    replace_uses_with(operation.results[0], replacement.results[0])
-    replacement.add_operand(operation.results[0])
+    for use in remaining:
+        use.set(replacement.results[0])
     return replacement
 
 
-def push_negations(function: MIFunction) -> bool:
-    """Rewrite unscheduled generic MIR in place; return whether it changed."""
-    changed = False
-    worklist = [op for block in function for op in block if op.name is ops.I_FNeg]
+def _reachable_negations(
+    arguments: Iterable[Value], negations: tuple[OperationName, ...]
+) -> list[Operation]:
+    pending = list(arguments)
+    seen: set[Value] = set()
+    candidates: list[Operation] = []
+    while pending:
+        value = pending.pop()
+        if value in seen:
+            continue
+        seen.add(value)
+        operation = g.defining_op(value)
+        if operation is None:
+            continue
+        if operation.name in negations:
+            candidates.append(operation)
+        elif operation.name is ops.I_FMul:
+            pending.extend(operand.value for operand in operation.operands)
+        elif operation.name is ops.I_ShuffleVector:
+            insert = g.defining_op(operation.operands[0].value)
+            if insert is not None and _splat_of(insert, 1) is operation:
+                pending.append(insert.operands[1].value)
+    candidates.reverse()
+    return candidates
+
+
+def push_fma_negations(
+    arguments: Iterable[Value], *lowered_negations: OperationName
+) -> None:
+    """Push signs reachable from an FMA, keeping other observed values intact."""
+    worklist = _reachable_negations(arguments, (ops.I_FNeg, *lowered_negations))
     while worklist:
         negation = worklist.pop()
         source = negation.operands[0].value
@@ -127,9 +190,7 @@ def push_negations(function: MIFunction) -> bool:
                 replacement = _negate_result(shuffle)
             else:
                 continue
-            worklist.append(replacement)
-            changed = True
+            if replacement is not None:
+                worklist.append(replacement)
         if not negation.results[0].uses:
             invalidate_operation(negation)
-            changed = True
-    return changed

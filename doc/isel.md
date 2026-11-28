@@ -87,8 +87,9 @@ types and properties, including retained LLVM types and source records.
 Target-independent lowering operations without a direct LLVM IR form live in
 `isel/generic_ext_ops.py`: `I_AddCarry`, `I_SubBorrow`, `I_UMulHigh`,
 `I_JoinIntegers`, `I_ExtractInteger`, `I_ZExtInReg`, `I_SExtInReg`,
-`I_BitTest`, `I_JumpTable`, `I_PtrAdd` and `I_Gather`. Targets opt into the lowering
-representations they support, through policies such as `WideIntegerPolicy`,
+`I_BitTest`, `I_JumpTable`, `I_PtrAdd`, `I_Gather` and `I_FMA`. Targets opt
+into the lowering representations they support, through policies such as
+`WideIntegerPolicy`,
 vector legalization, switch lowering and masked-gather legality. The gather
 form uses scalar base/vector index/scale operands rather than LLVM's vector
 of pointers. `I_PtrAdd` is the prepared, unflagged byte-GEP form: the
@@ -916,12 +917,14 @@ rotated to the top of the loop, and loops that exit at `i == n` and compute
 `n - i` count down to zero instead (`doc/induction.md`). A target can supply
 a policy for general loop strength reduction. Conditional computations are
 exposed by the generic MIR select-lowering pass. A target with signed
-multiply-add forms can also move negations through products and splats
-into factors or addends of `llvm.fmuladd` or `llvm.fma` (`isel/negation.py`). Every use
-of the moved-through result must reach an absorbable operand; independently
-observed signed values retain their negation. The transform preserves the
-original rounding points without reassociating arithmetic. Targets may run
-fixed-vector scalarization before this preparation so vector GEPs become
+multiply-add forms can form `g.fma` from `llvm.fmuladd` or `llvm.fma` once
+the target can select a fused instruction. The rewrite starts at the call
+and follows products and splats to signs that the fused operation can absorb
+(`isel/negation.py`). Every use of a changed product or splat must reach an
+absorbable operand. Independently observed values retain their sign. The
+transform preserves the original rounding points without reassociating
+arithmetic. Targets may run fixed-vector scalarization before this
+preparation so vector GEPs become
 ordinary scalar GEPs. Selection itself never changes the LLVM function.
 
 

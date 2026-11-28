@@ -139,7 +139,10 @@ below lists their canonical spellings. It includes generic helpers defined in
 extensions in `isel/generic_ext_ops.py`. The latter defines `add_carry`,
 `sub_borrow`, `umul_high`, `join_integers`, `extract_integer`, `zext_in_reg`,
 `sext_in_reg`, `bit_test`, `jump_table`, the prepared byte-GEP `ptr_add`, and
-the base/index/scale `gather` form.
+the base/index/scale `gather` form, and `fma` with three same-type
+floating-point operands and a result of that type. On `fma`, the optional
+boolean `negate_product` and `negate_addend` fields set the signs before
+the single rounding.
 They share the same `generic` dialect, aliases and property syntax; there is
 no separate extension dialect or import directive.
 
@@ -175,6 +178,7 @@ no separate extension dialect or import directive.
 | `g.fconst` |
 | `g.fdiv` |
 | `g.fence` |
+| `g.fma` |
 | `g.fmul` |
 | `g.fneg` |
 | `g.fpext` |

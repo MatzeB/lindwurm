@@ -38,6 +38,8 @@ from isel.calling_convention import CallingConvention, StackBlock
 from isel.generic_analysis.bounds import unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.generic_ext_ops import (
+    I_FMA,
+    FMAProperties,
     I_BitTest,
     I_ExtractInteger,
     I_Gather,
@@ -90,6 +92,7 @@ from isel.mir_state import (
     sink_load_state,
     standing_states,
 )
+from isel.negation import fma_operands
 from isel.unread_loads import unordered_load
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
@@ -1928,50 +1931,79 @@ def _isel_va_arg(ctx: X86ISel, instruction: Operation) -> tuple[Value, Value]:
     return access.finish(), result
 
 
-def _isel_fmuladd(ctx: X86ISel, call: Operation) -> Value:
-    assert g.call_properties(call).function_type.return_type is not typ_x86_fp80
+def _select_fma(
+    ctx: X86ISel,
+    source: Operation,
+    typ: LLVMType,
+    operands: tuple[Value, Value, Value],
+    properties: FMAProperties,
+) -> Value:
     assert X86Feature.FeatureFMA in ctx.policy.features
-    width = _float_bits(g.call_properties(call).function_type.return_type)
-    block = isel_parent(ctx, call)
-    a, b, c, negative_product, negative_addend = fmuladd_operands(call)
+    vector = isinstance(typ, LLVMVectorType)
+    width = _float_bits(typ.element_type if isinstance(typ, LLVMVectorType) else typ)
     register_form, addend_form, factor_form = FMA_FORMS[
-        "SS" if width == 32 else "SD", negative_product, negative_addend
+        ("PS" if width == 32 else "PD") if vector else ("SS" if width == 32 else "SD"),
+        properties.negate_product,
+        properties.negate_addend,
     ]
-    folded = isel_fmuladd_load(
-        ctx,
-        block,
-        (addend_form, factor_form),
-        (a, b, c),
-        lambda value: _match_load_address_operand(
-            ctx, value, hoist_consumer=call, hoist_inputs=(a, b, c)
-        ),
-    )
+    if ctx.ymm:
+        register_form = _isel_vectors.ymm_form(register_form)
+        addend_form = _isel_vectors.ymm_form(addend_form)
+        factor_form = _isel_vectors.ymm_form(factor_form)
+    block = isel_parent(ctx, source)
+    if not isinstance(typ, LLVMVectorType):
+        folded = isel_fmuladd_load(
+            ctx,
+            block,
+            (addend_form, factor_form),
+            operands,
+            lambda value: _match_load_address_operand(
+                ctx, value, hoist_consumer=source, hoist_inputs=operands
+            ),
+        )
+    elif _isel_vectors.vector_bits(typ) >= 128:
+        folded = isel_fmuladd_load(
+            ctx,
+            block,
+            (addend_form, factor_form),
+            operands,
+            lambda value: _isel_vectors._foldable_load(
+                ctx, value, hoist_consumer=source, hoist_inputs=operands
+            ),
+        )
+    else:
+        folded = None
     if folded is not None:
         return folded
     op = register_form
     operation = new_mi_operation(op, block)
+    a, b, c = operands
     _isel_reg_op(ctx, operation, op.OP_src1, a)
     _isel_reg_op(ctx, operation, op.OP_src2, b)
     _isel_reg_op(ctx, operation, op.OP_src3, c)
     return add_reg_res(operation, op.RES_dst)
 
 
-def fmuladd_operands(call: Operation) -> tuple[Value, Value, Value, bool, bool]:
-    """Strip factor/addend negations and return the product and addend signs.
+def _isel_fma(ctx: X86ISel, operation: Operation) -> Value:
+    a, b, c = operation.operands
+    return _select_fma(
+        ctx,
+        operation,
+        g.value_type(operation.results[0]),
+        (a.value, b.value, c.value),
+        operation.props(FMAProperties),
+    )
 
-    FMA selection absorbs these signs in FMADD/FNMADD/FMSUB/FNMSUB without
-    reassociation. isel/negation.py can first move signs through products.
-    """
-    a, b, c = g.call_arguments(call)
-    negative_product = False
-    if g.matches(a, generic_ops.I_FNeg, I_FloatNeg):
-        a, negative_product = (g.input_value(a, 0), not negative_product)
-    if g.matches(b, generic_ops.I_FNeg, I_FloatNeg):
-        b, negative_product = (g.input_value(b, 0), not negative_product)
-    negative_addend = g.matches(c, generic_ops.I_FNeg, I_FloatNeg)
-    if negative_addend:
-        c = g.input_value(c, 0)
-    return a, b, c, negative_product, negative_addend
+
+def _isel_fmuladd(ctx: X86ISel, call: Operation) -> Value:
+    operands, properties = fma_operands(g.call_arguments(call), I_FloatNeg)
+    return _select_fma(
+        ctx,
+        call,
+        g.call_properties(call).function_type.return_type,
+        operands,
+        properties,
+    )
 
 
 def isel_fmuladd_load(
@@ -8868,6 +8900,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_FAdd: _isel_fp_binary,
     generic_ops.I_FSub: _isel_fp_binary,
     generic_ops.I_FMul: _isel_fp_binary,
+    I_FMA: _isel_fma,
     generic_ops.I_FDiv: _isel_fp_binary,
     generic_ops.I_FNeg: _value_fneg,
     generic_ops.I_ICmp: _value_icmp,
