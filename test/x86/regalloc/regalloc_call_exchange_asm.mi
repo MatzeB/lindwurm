@@ -1,9 +1,9 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --regalloc-experiment=call-exchange
 // regalloc_call_exchange.mi's functions in assembly. @sums pushes the
 // exchanged registers' caller's values in its prologue; @grow sets its frame
-// up after the null test and saves them with stores, since R14's runs less
-// often than the frame setup (doc/x86_isel.md, "Pushing callee-saved
-// registers").
+// up after the null test, pushes RBX there and saves R14 with a store, since
+// R14's runs less often than the frame setup (doc/x86_isel.md, "Pushing
+// callee-saved registers"). Its null test returns 0 before any of that.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -124,10 +124,11 @@ func @grow {
 // 	.cfi_startproc
 // 	testq	%rdi, %rdi
 // 	je	.LBB1_4
-// 	subq	$24, %rsp
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$16, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	movq	%rbx, (%rsp)
-// 	.cfi_offset %rbx, -32
 // 	testb	$1, %sil
 // 	je	.LBB1_3
 // 	movq	%rdi, %rbx
@@ -136,8 +137,8 @@ func @grow {
 // 	testl	%eax, %eax
 // 	je	.LBB1_5
 // .LBB1_3:
-// 	movq	%r14, 8(%rsp)
-// 	.cfi_offset %r14, -24
+// 	movq	%r14, (%rsp)
+// 	.cfi_offset %r14, -32
 // 	movq	%rdi, %r14
 // 	callq	check@PLT
 // 	movq	8(%r14), %rbx
@@ -145,9 +146,10 @@ func @grow {
 // 	callq	check@PLT
 // 	movq	%rbx, %rax
 // 	addq	(%r14), %rax
-// 	movq	(%rsp), %rbx
-// 	movq	8(%rsp), %r14
-// 	addq	$24, %rsp
+// 	movq	(%rsp), %r14
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB1_4:
@@ -157,11 +159,12 @@ func @grow {
 // 	retq
 // .LBB1_5:
 // 	.cfi_def_cfa_offset 32
-// 	.cfi_offset %rbx, -32
-// 	movq	(%rsp), %rbx
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	.cfi_offset %rbx, -16
 // 	xorl	%eax, %eax
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
 // ```

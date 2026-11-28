@@ -132,7 +132,6 @@ func @sqlite3VdbeCursorMoveto {
 // 	testl	%ecx, %ecx
 // 	sete	33(%rax)
 // 	js	.LBB0_6
-// .LBB0_5:
 // 	movb	$0, 39(%rax)
 // 	movl	$0, 136(%rax)
 // 	xorl	%eax, %eax
@@ -152,7 +151,12 @@ func @sqlite3VdbeCursorMoveto {
 // .LBB0_8:
 // 	.cfi_def_cfa_offset 32
 // 	movq	8(%rsp), %rax
-// 	jmp	.LBB0_5
+// 	movb	$0, 39(%rax)
+// 	movl	$0, 136(%rax)
+// 	xorl	%eax, %eax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
 // .Lfunc_end0:
 // .size	sqlite3VdbeCursorMoveto, .Lfunc_end0-sqlite3VdbeCursorMoveto
 // 	.cfi_endproc

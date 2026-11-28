@@ -180,46 +180,49 @@ func @main {
 // .type	main,@function
 // main:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	xorl	%eax, %eax
-// 	movl	$8, %ecx
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movl	$8, %eax
 // 	cmpl	$1, %edi
 // 	je	.LBB0_4
 // 	cmpl	$2, %edi
 // 	je	.LBB0_3
 // 	leaq	.L.str.2(%rip), %rdi
 // 	leaq	.L.str(%rip), %rsi
+// 	xorl	%eax, %eax
 // 	callq	printf@PLT
-// 	jmp	.LBB0_18
+// 	xorl	%eax, %eax
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
 // .LBB0_3:
+// 	.cfi_def_cfa_offset 48
 // 	movq	8(%rsi), %rdi
 // 	callq	atoi@PLT
-// 	movq	%rax, %rcx
 // .LBB0_4:
-// 	movq	%r14, 16(%rsp)
-// 	.cfi_offset %r14, -16
-// 	movslq	%ecx, %rdx
-// 	leaq	(,%rdx,4), %rdi
-// 	movq	%rcx, (%rsp)
+// 	movq	%r15, 16(%rsp)
+// 	.cfi_offset %r15, -32
+// 	movq	%r14, 8(%rsp)
+// 	.cfi_offset %r14, -40
+// 	movslq	%eax, %rcx
+// 	leaq	(,%rcx,4), %rdi
+// 	movq	%rax, (%rsp)
 // 	callq	malloc@PLT
 // 	movl	$4294967295, (%rax)
 // 	movq	(%rsp), %rcx
 // 	leal	-1(%rcx), %edx
-// 	movq	%rbp, 8(%rsp)
-// 	.cfi_offset %rbp, -24
-// 	movq	%rbx, (%rsp)
-// 	.cfi_offset %rbx, -32
+// 	movq	%rbx, 24(%rsp)
+// 	.cfi_offset %rbx, -24
+// 	xorl	%ebx, %ebx
 // 	movq	%rax, %rdi
-// 	movl	%edx, %ebx
 // 	xorl	%eax, %eax
-// 	xorl	%ebp, %ebp
+// 	movl	%edx, %esi
 // 	.p2align	4
 // .LBB0_5:
 // 	movl	(%rdi,%rax,4), %edx
 // 	incl	%edx
-// 	leal	1(%rax), %esi
-// 	leaq	(,%rax,4), %r8
+// 	leal	1(%rax), %r8d
+// 	leaq	(,%rax,4), %r9
 // 	cmpl	%ecx, %edx
 // 	jl	.LBB0_9
 // .LBB0_6:
@@ -235,57 +238,52 @@ func @main {
 // 	cmpl	%ecx, %edx
 // 	je	.LBB0_16
 // .LBB0_9:
-// 	movl	%esi, %r10d
-// 	xorl	%r9d, %r9d
+// 	movl	%r8d, %r11d
+// 	xorl	%r10d, %r10d
 // 	.p2align	4
 // .LBB0_10:
-// 	cmpq	%r9, %r8
+// 	cmpq	%r10, %r9
 // 	je	.LBB0_13
-// 	movl	(%rdi,%r9), %r11d
-// 	movl	%edx, %r14d
-// 	subl	%r11d, %r14d
+// 	movl	(%rdi,%r10), %r14d
+// 	movl	%edx, %r15d
+// 	subl	%r14d, %r15d
 // 	je	.LBB0_8
-// 	subl	%edx, %r11d
-// 	cmovsl	%r14d, %r11d
-// 	decl	%r10d
-// 	addq	$4, %r9
-// 	cmpl	%r10d, %r11d
+// 	subl	%edx, %r14d
+// 	cmovsl	%r15d, %r14d
+// 	decl	%r11d
+// 	addq	$4, %r10
+// 	cmpl	%r11d, %r14d
 // 	jne	.LBB0_10
 // 	jmp	.LBB0_8
 // 	.p2align	4
 // .LBB0_13:
 // 	movl	%edx, (%rdi,%rax,4)
-// 	cmpl	%ebx, %eax
+// 	cmpl	%esi, %eax
 // 	je	.LBB0_15
 // 	movslq	%eax, %rax
 // 	movl	$4294967295, 4(%rdi,%rax,4)
-// 	movl	%esi, %eax
+// 	movl	%r8d, %eax
 // 	jmp	.LBB0_7
 // 	.p2align	4
 // .LBB0_15:
-// 	incl	%ebp
-// 	movl	%ebx, %eax
+// 	incl	%ebx
+// 	movl	%esi, %eax
 // 	jmp	.LBB0_7
 // .LBB0_16:
 // 	movq	%rcx, %rdx
 // 	jmp	.LBB0_6
 // .LBB0_17:
-// 	movq	%rcx, %rbx
+// 	movq	8(%rsp), %r14
+// 	movq	16(%rsp), %r15
 // 	callq	free@PLT
 // 	leaq	.L.str.1(%rip), %rdi
-// 	movq	%rbx, %rsi
-// 	movq	%rbp, %rdx
+// 	movq	(%rsp), %rsi
+// 	movq	%rbx, %rdx
 // 	xorl	%eax, %eax
 // 	callq	printf@PLT
-// 	movq	(%rsp), %rbx
-// 	movq	8(%rsp), %rbp
-// 	movq	16(%rsp), %r14
-// .LBB0_18:
-// 	.cfi_restore %rbp
-// 	.cfi_restore %r14
-// 	.cfi_restore %rbx
 // 	xorl	%eax, %eax
-// 	addq	$24, %rsp
+// 	movq	24(%rsp), %rbx
+// 	addq	$40, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .Lfunc_end0:

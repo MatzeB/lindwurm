@@ -199,10 +199,16 @@ func @later_use {
 // 	movl	%edx, -16(%rbp)
 // 	callq	use@PLT
 // 	testb	$1, -16(%rbp)
-// 	je	.LBB3_2
+// 	jne	.LBB3_2
+// 	leaq	-8(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// .LBB3_2:
+// 	.cfi_def_cfa %rbp, 16
 // 	movq	%rbx, %rdi
 // 	callq	use@PLT
-// .LBB3_2:
 // 	leaq	-8(%rbp), %rsp
 // 	popq	%rbx
 // 	popq	%rbp

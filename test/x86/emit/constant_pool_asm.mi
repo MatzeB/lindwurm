@@ -71,11 +71,15 @@ func @series {
 // 	divsd	.Lconst.series.f64.4008000000000000(%rip), %xmm2
 // 	addsd	%xmm2, %xmm0
 // 	cmpq	%rcx, %rax
-// 	je	.LBB0_3
+// 	je	.LBB0_4
 // 	incq	%rcx
 // 	ucomisd	%xmm0, %xmm1
 // 	ja	.LBB0_1
-// .LBB0_3:
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_4:
+// 	.cfi_def_cfa_offset 16
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
 // 	retq

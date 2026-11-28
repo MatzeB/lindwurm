@@ -127,7 +127,7 @@ func @pressure_butterfly {
 // pressure_butterfly:
 // 	.cfi_startproc
 // 	testq	%rdx, %rdx
-// 	je	.LBB0_3
+// 	je	.LBB0_4
 // 	addq	$56, %rdi
 // 	vmovsd	(%rsi), %xmm0
 // 	vmovsd	8(%rsi), %xmm1
@@ -186,7 +186,8 @@ func @pressure_butterfly {
 // 	addq	$64, %rdi
 // 	cmpq	%rdx, %rax
 // 	jb	.LBB0_2
-// .LBB0_3:
+// 	retq
+// .LBB0_4:
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -1321,7 +1321,7 @@ def main(argv: list[str] | None = None) -> None:
         "--early-tail-duplication",
         type=int,
         metavar="N",
-        help="copy joins that return, of at most N instructions, into their "
+        help="copy blocks that return, of at most N instructions, into their "
         "predecessors before register allocation (0: none)",
     )
     parser.add_argument(
@@ -1335,7 +1335,7 @@ def main(argv: list[str] | None = None) -> None:
         "--early-tail-duplication-frame-frequency",
         type=float,
         metavar="F",
-        help="in functions with calls, copy joins that return only into "
+        help="in functions with calls, copy blocks that return only into "
         "predecessors running at least F times per call (0: all)",
     )
     parser.add_argument(

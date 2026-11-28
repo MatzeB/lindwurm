@@ -86,9 +86,12 @@ func @row {
 // 	jne	.LBB1_4
 // 	retq
 // .LBB1_3:
+// 	movb	$254, 8(%rdi)
 // 	movabsq	$18374403900871474942, %rax
 // 	movq	%rax, (%rdi)
-// 	movb	$254, 8(%rdi)
+// 	movq	%rax, (%rsi)
+// 	movb	$254, 8(%rsi)
+// 	retq
 // .LBB1_4:
 // 	movabsq	$18374403900871474942, %rax
 // 	movq	%rax, (%rsi)

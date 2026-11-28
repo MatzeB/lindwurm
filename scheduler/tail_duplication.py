@@ -34,8 +34,6 @@ feed, so a copy that reads them in place of the arguments is correct as is.
 - `min_frequency`: copy a block only when every predecessor that jumps to it
   runs at least that often per function entry (`analysis/block_frequency.py`);
   0 copies regardless.
-- `with_arguments`: copy only a block with arguments other than its state,
-  a join of values, whose copies then need no join copies.
 - `calls`: whether a block with a call (`IS_CALL`) may be copied. Before
   allocation it is not, as in LLVM: a call constrains allocation and saving
   around it at each copy.
@@ -110,7 +108,6 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from mir.mistate import StateType
 from mir.traits import NO_CODE, UNSCHEDULED
 from scheduler.block_layout import forwarded_value, forwarding_blocks
 
@@ -369,7 +366,6 @@ def duplicate_return_blocks(
     *,
     min_predecessors: int = 1,
     min_frequency: float = 0.0,
-    with_arguments: bool = False,
     calls: bool = True,
 ) -> None:
     """Copy each small block that leaves the function into the predecessors
@@ -395,10 +391,6 @@ def duplicate_return_blocks(
             continue
         if not calls and any(
             operation.name.has_trait(IS_CALL) for operation in block.operations
-        ):
-            continue
-        if with_arguments and all(
-            isinstance(argument.type, StateType) for argument in block.arguments
         ):
             continue
         predecessors = _jump_predecessors(block, forward)

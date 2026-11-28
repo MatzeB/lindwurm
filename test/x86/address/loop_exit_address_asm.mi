@@ -47,14 +47,17 @@ func @probe_slot {
 // 	movq	%rdx, %rax
 // 	andq	%rsi, %rax
 // 	shlq	$4, %rax
-// 	movq	(%rdi,%rax), %r8
-// 	testq	%r8, %r8
-// 	je	.LBB0_3
+// 	leaq	(%rdi,%rax), %r8
+// 	movq	(%rdi,%rax), %rax
+// 	testq	%rax, %rax
+// 	je	.LBB0_4
 // 	incq	%rdx
-// 	cmpq	%rcx, %r8
+// 	cmpq	%rcx, %rax
 // 	jne	.LBB0_1
-// .LBB0_3:
-// 	addq	%rdi, %rax
+// 	movq	%r8, %rax
+// 	retq
+// .LBB0_4:
+// 	movq	%r8, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -199,17 +202,21 @@ func @probe_with_perturb {
 // 	movq	%rax, %r8
 // 	andq	%rsi, %r8
 // 	shlq	$4, %r8
-// 	movq	(%rdi,%r8), %r9
-// 	testq	%r9, %r9
+// 	leaq	(%rdi,%r8), %r9
+// 	movq	(%rdi,%r8), %r8
+// 	testq	%r8, %r8
 // 	je	.LBB4_4
-// 	cmpq	%rcx, %r9
-// 	je	.LBB4_4
+// 	cmpq	%rcx, %r8
+// 	je	.LBB4_5
 // 	leaq	(%rax,%rax,4), %rax
 // 	leaq	1(%rax,%rdx), %rax
 // 	shrq	$5, %rdx
 // 	jmp	.LBB4_1
 // .LBB4_4:
-// 	leaq	(%rdi,%r8), %rax
+// 	movq	%r9, %rax
+// 	retq
+// .LBB4_5:
+// 	movq	%r9, %rax
 // 	retq
 // 	.cfi_endproc
 // ```

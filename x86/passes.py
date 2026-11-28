@@ -122,9 +122,9 @@ def x86_duplicate_return_blocks(
     function: MIFunction, limit: int, frame_frequency: float = 0.0
 ) -> None:
     """Copy small blocks that leave the function into the predecessors that
-    jump to them: before register allocation only joins of values with
-    several such predecessors, whose copies need no join copies; after it
-    any, through the jump-only blocks that layout forwards."""
+    jump to them: before register allocation those with several such
+    predecessors, whose copies return what each path brings in place; after
+    it any, through the jump-only blocks that layout forwards."""
     if function.has_property(REGISTERS_ASSIGNED):
         duplicate_return_blocks(function, clone_properties, limit)
         localize_unallocated_arbitrary(function)
@@ -142,7 +142,6 @@ def x86_duplicate_return_blocks(
         limit,
         min_predecessors=2,
         min_frequency=frame_frequency if calls else 0.0,
-        with_arguments=True,
         calls=False,
     )
 

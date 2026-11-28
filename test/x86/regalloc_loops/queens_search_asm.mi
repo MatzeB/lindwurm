@@ -168,7 +168,7 @@ func @first {
 // 	movslq	%edi, %rbx
 // 	xorl	%eax, %eax
 // 	cmpl	$7, %edi
-// 	je	.LBB0_11
+// 	je	.LBB0_10
 // 	movq	%r14, 56(%rsp)
 // 	.cfi_offset %r14, -40
 // 	leal	1(%rdi), %r14d
@@ -201,7 +201,7 @@ func @first {
 // 	.p2align	4
 // .LBB0_2:
 // 	testb	$1, %al
-// 	je	.LBB0_9
+// 	je	.LBB0_14
 // .LBB0_3:
 // 	movl	$0, (%r15)
 // 	movl	$1, %eax
@@ -222,7 +222,7 @@ func @first {
 // 	movq	%rbx, %r9
 // 	callq	first@PLT
 // 	cmpl	$0, (%r15)
-// 	jne	.LBB0_9
+// 	jne	.LBB0_15
 // 	movl	$1, (%r12,%r13,4)
 // 	movl	$1, (%rbp,%r13,4)
 // 	movl	$1, (%r14,%r13,4)
@@ -235,39 +235,75 @@ func @first {
 // 	incq	%r13
 // 	cmpq	$8, %r13
 // 	jne	.LBB0_2
-// .LBB0_9:
 // 	movq	32(%rsp), %rbp
 // 	movq	40(%rsp), %r12
 // 	movq	48(%rsp), %r13
 // 	movq	56(%rsp), %r14
 // 	movq	64(%rsp), %r15
-// .LBB0_10:
-// 	.cfi_restore %rbp
-// 	.cfi_restore %r15
-// 	.cfi_restore %r14
-// 	.cfi_restore %r13
-// 	.cfi_restore %r12
 // 	addq	$80, %rsp
 // 	.cfi_def_cfa_offset 16
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.p2align	5
-// .LBB0_11:
+// .LBB0_10:
 // 	.cfi_def_cfa_offset 96
+// 	.cfi_restore %rbp
+// 	.cfi_restore %r15
+// 	.cfi_restore %r14
+// 	.cfi_restore %r13
+// 	.cfi_restore %r12
 // 	movl	(%rdx,%rax,4), %edi
 // 	andl	28(%rcx,%rax,4), %edi
 // 	testl	%edi, (%r8,%rax,4)
-// 	jne	.LBB0_14
+// 	jne	.LBB0_13
 // 	incq	%rax
 // 	cmpq	$8, %rax
-// 	jne	.LBB0_11
+// 	jne	.LBB0_10
 // 	movl	$0, (%rsi)
-// 	jmp	.LBB0_10
-// .LBB0_14:
+// 	addq	$80, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_13:
+// 	.cfi_def_cfa_offset 96
 // 	movl	%eax, (%r9,%rbx,4)
 // 	movl	$1, (%rsi)
-// 	jmp	.LBB0_10
+// 	addq	$80, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_14:
+// 	.cfi_def_cfa_offset 96
+// 	.cfi_offset %rbp, -64
+// 	.cfi_offset %r15, -32
+// 	.cfi_offset %r14, -40
+// 	.cfi_offset %r13, -48
+// 	.cfi_offset %r12, -56
+// 	movq	32(%rsp), %rbp
+// 	movq	40(%rsp), %r12
+// 	movq	48(%rsp), %r13
+// 	movq	56(%rsp), %r14
+// 	movq	64(%rsp), %r15
+// 	addq	$80, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_15:
+// 	.cfi_def_cfa_offset 96
+// 	movq	32(%rsp), %rbp
+// 	movq	40(%rsp), %r12
+// 	movq	48(%rsp), %r13
+// 	movq	56(%rsp), %r14
+// 	movq	64(%rsp), %r15
+// 	addq	$80, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
 // 	.cfi_endproc
 // ```
 func @all {

@@ -72,11 +72,17 @@ register allocation and in block placement:
    copies remove the join's arguments, so allocation never has to bring the
    values of all paths into the same registers, and placement can sink what
    one path returns into that path. Splitting comes first so that the
-   conditional edges into the return have their blocks. Only joins are
-   copied (a block with arguments besides its state) with at least two
-   predecessors that jump to it: a block with one predecessor is better
-   served by layout placing it behind that predecessor, and a block without
-   arguments gains nothing the late pass would not give it.
+   conditional edges into the return have their blocks. A block is copied
+   if at least two predecessors jump to it: one with a single predecessor
+   is better served by layout placing it behind that predecessor. Whether
+   the paths join values in it does not matter. A return of the same value
+   on each path, which LLVM writes without a PHI, still has that value
+   copied into the return register at the join, where a copy lets each
+   path compute or reload it there; and in a function with a frame the
+   late pass, which counts the epilogue, rarely copies it any more (Olden
+   perimeter's `MakeTree`, `add $96, %rsp; pop %rbx; ret`). The early pass
+   copied only joins at first, and lost such a return when generic
+   simplification folded a PHI of one value.
 2. **Late**, after the prologue and epilogue and before block layout. Now
    a return block holds its epilogue too, the `add $n, %rsp` and the pops,
    so the count is what will actually be emitted. Allocation has put every
@@ -218,7 +224,7 @@ Ours:
   It adds no executed instructions, and the measurements found no cost in
   cycles either, so the default copies into all predecessors.
   `X86Policy.early_tail_duplication_frame_frequency` trades speed for size:
-  in a function with calls it copies a join only when every predecessor
+  in a function with calls it copies a return only when every predecessor
   that jumps to it runs at least that often per call, by the static block
   frequencies of `analysis/block_frequency.py`. All or none: copying into
   the hot predecessors alone leaves a join that the cold paths still
@@ -263,5 +269,6 @@ or removes them as before.
   this pass.
 - **Larger epilogues after allocation.** The late pass leaves alone an
   epilogue of several pops that a block reaches with a jump after setting
-  the return value. Before allocation such joins are copied anyway; what is
-  left are returns without arguments behind a jump, which LLVM leaves too.
+  the return value. Before allocation such returns are copied anyway; what
+  is left are those that the early pass could not copy, with a call or more
+  than three instructions, which LLVM leaves too.

@@ -209,48 +209,46 @@ func @serial_get {
 //     %32:state = x.MOV64mr [(#2)] %30:state, %31:x.gr64, %3:x.gr64
 //     x.RET64
 //     > ^exit %32, %15, %4, %5, %6, %7, %8, %9, %10
-//   ^other(%33:state):
-//     %34:state = x.MOV64mi32 [(#1), 0] %33:state, %3:x.gr64
+//   ^switch12(%33:state):
+//     x.JMP_1
+//     > ^one %33
+//   ^switch10(%34:state):
+//     %35:x.eflags = x.CMP32ri [1] %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %35:x.eflags
+//     > ^switch12 %34
+//     > ^switch13 %34
+//   ^switch13(%36:state):
+//     %37:state = x.MOV64mi32 [(#1), 0] %36:state, %3:x.gr64
 //     x.RET64
-//     > ^exit %34, %16, %4, %5, %6, %7, %8, %9, %10
-//   ^switch12(%35:state):
+//     > ^exit %37, %16, %4, %5, %6, %7, %8, %9, %10
+//   ^switch8(%38:state):
+//     %39:x.eflags = x.CMP32ri [2] %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %39:x.eflags
+//     > ^switch10 %38
+//     > ^switch11 %38
+//   ^switch11(%40:state):
 //     x.JMP_1
-//     > ^one %35
-//   ^switch10(%36:state):
-//     %37:x.eflags = x.CMP32ri [1] %2:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %37:x.eflags
-//     > ^switch12 %36
-//     > ^switch13 %36
-//   ^switch13(%38:state):
+//     > ^two %40
+//   ^switch9(%41:state):
+//     %42:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %42:x.eflags
+//     > ^switch14 %41
+//     > ^switch15 %41
+//   ^switch14(%43:state):
 //     x.JMP_1
-//     > ^other %38
-//   ^switch8(%39:state):
-//     %40:x.eflags = x.CMP32ri [2] %2:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.less] %40:x.eflags
-//     > ^switch10 %39
-//     > ^switch11 %39
-//   ^switch11(%41:state):
+//     > ^three %43
+//   ^switch15(%44:state):
+//     %45:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %45:x.eflags
+//     > ^switch16 %44
+//     > ^switch17 %44
+//   ^switch16(%46:state):
 //     x.JMP_1
-//     > ^two %41
-//   ^switch9(%42:state):
-//     %43:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.less] %43:x.eflags
-//     > ^switch14 %42
-//     > ^switch15 %42
-//   ^switch14(%44:state):
-//     x.JMP_1
-//     > ^three %44
-//   ^switch15(%45:state):
-//     %46:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %46:x.eflags
-//     > ^switch16 %45
-//     > ^switch17 %45
-//   ^switch16(%47:state):
-//     x.JMP_1
-//     > ^four %47
-//   ^switch17(%48:state):
-//     x.JMP_1
-//     > ^other %48
+//     > ^four %46
+//   ^switch17(%47:state):
+//     %48:state = x.MOV64mi32 [(#1), 0] %47:state, %3:x.gr64
+//     x.RET64
+//     > ^exit %48, %16, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%49:state, %50:x.rax, %51:x.rsp, %52:x.rbx, %53:x.rbp, %54:x.r12, %55:x.r13, %56:x.r14, %57:x.r15):
 // }
 // g = import generic

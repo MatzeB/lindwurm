@@ -143,19 +143,20 @@ func @strided {
 // 	.cfi_startproc
 // 	decl	%edi
 // 	cmpl	$1024, %edi
-// 	jge	.LBB1_3
+// 	jl	.LBB1_2
+// 	retq
+// .LBB1_2:
 // 	movslq	%esi, %rsi
 // 	movslq	%edi, %rdi
 // 	leaq	data(%rip), %rax
 // 	.p2align	5
-// .LBB1_2:
+// .LBB1_3:
 // 	movsd	(%rax,%rdi,8), %xmm0
 // 	addsd	8192(%rax,%rdi,8), %xmm0
 // 	movsd	%xmm0, (%rax,%rdi,8)
 // 	addq	%rsi, %rdi
 // 	cmpq	$1024, %rdi
-// 	jl	.LBB1_2
-// .LBB1_3:
+// 	jl	.LBB1_3
 // 	retq
 // 	.cfi_endproc
 // ```

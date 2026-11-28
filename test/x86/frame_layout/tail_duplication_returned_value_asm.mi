@@ -1,11 +1,11 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
-// Returns of one value from several paths (doc/tail_duplication.md). @plain
-// returns %p on each path, @trivial_phi through a PHI of %p alone, which
-// generic simplification folds, so the two are the same function. The early
-// pass copies only joins, a return with arguments besides its state, so
-// neither return is copied: the paths jump to `mov %rsi, %rax; add; ret`,
-// which is over the late limit. @void_returns has nothing to return; its
-// epilogue `pop; ret` is within the late limit.
+// Returns of one value from several paths (doc/tail_duplication.md, "Where
+// it runs"). @plain returns %p on each path, @trivial_phi through a PHI of %p
+// alone, which generic simplification folds, so the two are the same
+// function. The early pass copies the return into each path although no
+// values join in it: the path through @g reloads %p straight into %rax and
+// returns, where a shared `mov %rsi, %rax; add $24, %rsp; ret` would be over
+// the late limit. @void_returns has nothing to return.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -54,22 +54,29 @@ func @plain {
 // 	testl	%edi, %edi
 // 	je	.LBB0_3
 // 	cmpl	$5, %edi
-// 	jle	.LBB0_4
+// 	jg	.LBB0_4
+// 	movq	%rsi, %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_3:
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rsi, %rdi
+// 	movq	%rsi, (%rsp)
+// 	callq	g@PLT
+// 	movq	(%rsp), %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_4:
+// 	.cfi_def_cfa_offset 32
 // 	movq	%rdi, 8(%rsp)
 // 	xorl	%edi, %edi
 // 	movq	%rsi, (%rsp)
 // 	callq	g@PLT
 // 	movq	8(%rsp), %rdi
 // 	callq	h@PLT
-// 	movq	(%rsp), %rsi
-// 	jmp	.LBB0_4
-// .LBB0_3:
-// 	movq	%rsi, %rdi
-// 	movq	%rsi, (%rsp)
-// 	callq	g@PLT
-// 	movq	(%rsp), %rsi
-// .LBB0_4:
-// 	movq	%rsi, %rax
+// 	movq	(%rsp), %rax
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -113,22 +120,29 @@ func @trivial_phi {
 // 	testl	%edi, %edi
 // 	je	.LBB1_3
 // 	cmpl	$5, %edi
-// 	jle	.LBB1_4
+// 	jg	.LBB1_4
+// 	movq	%rsi, %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_3:
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rsi, %rdi
+// 	movq	%rsi, (%rsp)
+// 	callq	g@PLT
+// 	movq	(%rsp), %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_4:
+// 	.cfi_def_cfa_offset 32
 // 	movq	%rdi, 8(%rsp)
 // 	xorl	%edi, %edi
 // 	movq	%rsi, (%rsp)
 // 	callq	g@PLT
 // 	movq	8(%rsp), %rdi
 // 	callq	h@PLT
-// 	movq	(%rsp), %rsi
-// 	jmp	.LBB1_4
-// .LBB1_3:
-// 	movq	%rsi, %rdi
-// 	movq	%rsi, (%rsp)
-// 	callq	g@PLT
-// 	movq	(%rsp), %rsi
-// .LBB1_4:
-// 	movq	%rsi, %rax
+// 	movq	(%rsp), %rax
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
