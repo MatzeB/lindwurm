@@ -17,9 +17,7 @@ declare float @fast_math(float, float, i32, i1)
 g = import generic
 func @arithmetic {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %add:llvm<i32> = g.add [flags=("nuw", "nsw")] %a, %b
-    %sub:llvm<i32> = g.sub [flags=("nuw", "nsw")] %add, %b
-    %mul:llvm<i32> = g.mul [flags=("nsw")] %sub, %a
+    %mul:llvm<i32> = g.mul [flags=("nsw")] %a, %a
     %1:llvm<i32> = g.iconst [3]
     %shl:llvm<i32> = g.shl [flags=("nuw")] %mul, %1
     %2:llvm<i32> = g.iconst [1]
@@ -114,10 +112,8 @@ func @fast_math {
     %plain_cmp:llvm<i1> = g.fcmp [pred=$g.oeq] %rem, %b
     %cmp:llvm<i1> = g.fcmp [flags=("nnan"), pred=$g.olt] %rem, %b
     %signed:llvm<float> = g.sitofp [flags=("nnan")] %i
-    %wide:llvm<double> = g.fpext [flags=("nsz")] %signed
-    %narrow:llvm<float> = g.fptrunc [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %wide
     %unsigned:llvm<float> = g.uitofp [flags=("ninf", "nneg")] %i
-    %sel:llvm<float> = g.select [flags=("nnan")] %cmp, %narrow, %unsigned
+    %sel:llvm<float> = g.select [flags=("nnan")] %cmp, %signed, %unsigned
     %plain_sel:llvm<float> = g.select [probabilities=(0x50000000, 0x30000000)] %plain_cmp, %sel, %a
     %root:llvm<float>, %1:state = g.call [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"), function_type=llvm<"float (float)">] %sqrtf, %plain_sel, %0
     %tail:llvm<float>, %2:state = g.call [flags=("nnan", "nsz"), function_type=llvm<"float (float)">, tail_kind=$g.tail_call.tail] %sqrtf, %root, %1
@@ -126,15 +122,14 @@ func @fast_math {
     %vector:llvm<ptr> = g.global [@vector]
     %4:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
     %vec:llvm<<2 x double>>, %5:state = g.call [flags=("contract"), function_type=llvm<"<2 x double> (<2 x double>)">] %vector, %4, %3
-    %6:llvm<i32> = g.iconst [0]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
-    > ^join %5, %tail, %i
+    > ^join %5, %tail
     > ^other %5
-  ^other(%7:state):
+  ^other(%6:state):
     g.br
-    > ^join %7, %a, %6
-  ^join(%8:state, %phi:llvm<float>, %plain_phi:llvm<i32>):
+    > ^join %6, %a
+  ^join(%7:state, %phi:llvm<float>):
     g.return
-    > ^exit %8, %phi
-  ^exit(%9:state, %10:llvm<float>):
+    > ^exit %7, %phi
+  ^exit(%8:state, %9:llvm<float>):
 }

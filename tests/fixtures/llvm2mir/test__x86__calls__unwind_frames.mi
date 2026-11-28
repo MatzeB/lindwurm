@@ -51,27 +51,20 @@ func @middle {
   ^entry(%0:state, %s:llvm<i64>):
     %m:llvm<ptr> = g.global [@m]
     %v0:llvm<i64>, %1:state = g.load [volatile=true] %m, %0
-    %2:llvm<i64> = g.iconst [1]
-    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %2
-    %v1:llvm<i64>, %3:state = g.load [volatile=true] %p1, %1
-    %4:llvm<i64> = g.iconst [2]
-    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %4
-    %v2:llvm<i64>, %5:state = g.load [volatile=true] %p2, %3
-    %6:llvm<i64> = g.iconst [3]
-    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %6
-    %v3:llvm<i64>, %7:state = g.load [volatile=true] %p3, %5
-    %8:llvm<i64> = g.iconst [4]
-    %p4:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %8
-    %v4:llvm<i64>, %9:state = g.load [volatile=true] %p4, %7
-    %10:llvm<i64> = g.iconst [5]
-    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %10
-    %v5:llvm<i64>, %11:state = g.load [volatile=true] %p5, %9
-    %12:llvm<i64> = g.iconst [6]
-    %p6:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %12
-    %v6:llvm<i64>, %13:state = g.load [volatile=true] %p6, %11
-    %14:llvm<i64> = g.iconst [7]
-    %p7:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %14
-    %v7:llvm<i64>, %15:state = g.load [volatile=true] %p7, %13
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 8)"]
+    %v1:llvm<i64>, %3:state = g.load [volatile=true] %2, %1
+    %4:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 16)"]
+    %v2:llvm<i64>, %5:state = g.load [volatile=true] %4, %3
+    %6:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 24)"]
+    %v3:llvm<i64>, %7:state = g.load [volatile=true] %6, %5
+    %8:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 32)"]
+    %v4:llvm<i64>, %9:state = g.load [volatile=true] %8, %7
+    %10:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 40)"]
+    %v5:llvm<i64>, %11:state = g.load [volatile=true] %10, %9
+    %12:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 48)"]
+    %v6:llvm<i64>, %13:state = g.load [volatile=true] %12, %11
+    %14:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 56)"]
+    %v7:llvm<i64>, %15:state = g.load [volatile=true] %14, %13
     %thrower:llvm<ptr> = g.global [@thrower]
     %16:state = g.call [function_type=llvm<"void (i64)">] %thrower, %s, %15
     %sink:llvm<ptr> = g.global [@sink]
@@ -104,21 +97,16 @@ func @middle_alloca {
     %3:state = g.call [function_type=llvm<"void (ptr)">] %use, %buffer, %2
     %m:llvm<ptr> = g.global [@m]
     %v0:llvm<i64>, %4:state = g.load [volatile=true] %m, %3
-    %5:llvm<i64> = g.iconst [1]
-    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %5
-    %v1:llvm<i64>, %6:state = g.load [volatile=true] %p1, %4
-    %7:llvm<i64> = g.iconst [2]
-    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %7
-    %v2:llvm<i64>, %8:state = g.load [volatile=true] %p2, %6
-    %9:llvm<i64> = g.iconst [3]
-    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %9
-    %v3:llvm<i64>, %10:state = g.load [volatile=true] %p3, %8
-    %11:llvm<i64> = g.iconst [4]
-    %p4:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %11
-    %v4:llvm<i64>, %12:state = g.load [volatile=true] %p4, %10
-    %13:llvm<i64> = g.iconst [5]
-    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %13
-    %v5:llvm<i64>, %14:state = g.load [volatile=true] %p5, %12
+    %5:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 8)"]
+    %v1:llvm<i64>, %6:state = g.load [volatile=true] %5, %4
+    %7:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 16)"]
+    %v2:llvm<i64>, %8:state = g.load [volatile=true] %7, %6
+    %9:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 24)"]
+    %v3:llvm<i64>, %10:state = g.load [volatile=true] %9, %8
+    %11:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 32)"]
+    %v4:llvm<i64>, %12:state = g.load [volatile=true] %11, %10
+    %13:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 40)"]
+    %v5:llvm<i64>, %14:state = g.load [volatile=true] %13, %12
     %thrower:llvm<ptr> = g.global [@thrower]
     %15:state = g.call [function_type=llvm<"void (i64)">] %thrower, %s, %14
     %16:state = g.store [volatile=true] %v0, %buffer, %15
@@ -135,21 +123,16 @@ func @middle_loop {
   ^entry(%0:state, %s:llvm<i64>):
     %m:llvm<ptr> = g.global [@m]
     %v0:llvm<i64>, %1:state = g.load [volatile=true] %m, %0
-    %2:llvm<i64> = g.iconst [8]
-    %p1:llvm<ptr> = g.ptr_add %m, %2
-    %v1:llvm<i64>, %3:state = g.load [volatile=true] %p1, %1
-    %4:llvm<i64> = g.iconst [16]
-    %p2:llvm<ptr> = g.ptr_add %m, %4
-    %v2:llvm<i64>, %5:state = g.load [volatile=true] %p2, %3
-    %6:llvm<i64> = g.iconst [24]
-    %p3:llvm<ptr> = g.ptr_add %m, %6
-    %v3:llvm<i64>, %7:state = g.load [volatile=true] %p3, %5
-    %8:llvm<i64> = g.iconst [32]
-    %p4:llvm<ptr> = g.ptr_add %m, %8
-    %v4:llvm<i64>, %9:state = g.load [volatile=true] %p4, %7
-    %10:llvm<i64> = g.iconst [40]
-    %p5:llvm<ptr> = g.ptr_add %m, %10
-    %v5:llvm<i64>, %11:state = g.load [volatile=true] %p5, %9
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 8)"]
+    %v1:llvm<i64>, %3:state = g.load [volatile=true] %2, %1
+    %4:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 16)"]
+    %v2:llvm<i64>, %5:state = g.load [volatile=true] %4, %3
+    %6:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 24)"]
+    %v3:llvm<i64>, %7:state = g.load [volatile=true] %6, %5
+    %8:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 32)"]
+    %v4:llvm<i64>, %9:state = g.load [volatile=true] %8, %7
+    %10:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @m, i64 40)"]
+    %v5:llvm<i64>, %11:state = g.load [volatile=true] %10, %9
     %12:llvm<i64> = g.iconst [0]
     %thrower_third:llvm<ptr> = g.global [@thrower_third]
     %sink:llvm<ptr> = g.global [@sink]
@@ -191,11 +174,11 @@ func @middle_cleanup {
     > ^exit %6
   ^cleanup.pad(%7:state, %8:llvm<{ ptr, i32 }>) landing_pad(cleanup):
     g.br
-    > ^cleanup %7, %8
-  ^cleanup(%9:state, %pad:llvm<{ ptr, i32 }>):
+    > ^cleanup %7
+  ^cleanup(%9:state):
     %n:llvm<i64>, %10:state = g.load [volatile=true] %cleanups, %9
     %n1:llvm<i64> = g.add %n, %3
     %11:state = g.store [volatile=true] %n1, %cleanups, %10
-    g.resume %pad, %11
+    g.resume %8, %11
   ^exit(%12:state):
 }

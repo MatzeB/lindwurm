@@ -244,13 +244,10 @@ func @masked_extension {
 func @byte_extension {
   ^entry(%0:state, %x:llvm<i32>):
     %c:llvm<i1> = g.trunc %x
-    %z:llvm<i8> = g.zext %c
-    %1:llvm<i8> = g.iconst [0]
-    %t:llvm<i1> = g.icmp [pred=$g.ne] %z, %1
-    %r:llvm<i32> = g.zext %t
+    %r:llvm<i32> = g.zext %c
     g.return
     > ^exit %0, %r
-  ^exit(%2:state, %3:llvm<i32>):
+  ^exit(%1:state, %2:llvm<i32>):
 }
 func @or_branch {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
@@ -393,13 +390,10 @@ func @byte_mask_test {
 func @sign_of_extension {
   ^entry(%0:state, %x:llvm<i32>):
     %c:llvm<i1> = g.trunc %x
-    %s:llvm<i32> = g.sext %c
-    %1:llvm<i32> = g.iconst [0]
-    %t:llvm<i1> = g.icmp [pred=$g.slt] %s, %1
-    %r:llvm<i32> = g.zext %t
+    %r:llvm<i32> = g.zext %c
     g.return
     > ^exit %0, %r
-  ^exit(%2:state, %3:llvm<i32>):
+  ^exit(%1:state, %2:llvm<i32>):
 }
 func @to_double {
   ^entry(%0:state, %x:llvm<i32>):

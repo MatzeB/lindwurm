@@ -384,17 +384,17 @@ func @main {
     %f:llvm<i32> = g.add %f32, %f64
     %fails2:llvm<i32> = g.add %fails, %f
     g.br [probabilities=(0x04000000, 0x7c000000)] %kdone
-    > ^values_done %15, %seed2, %fails2
+    > ^values_done %15
     > ^values %15, %lsr.iv.next, %seed2, %fails2
-  ^values_done(%16:state, %seed3:llvm<i64>, %fails3:llvm<i32>):
+  ^values_done(%16:state):
     %n1:llvm<i64> = g.add %n, %9
     %ndone:llvm<i1> = g.icmp [pred=$g.eq] %n1, %10
     g.br [probabilities=(0x04000000, 0x7c000000)] %ndone
     > ^exit %16
-    > ^counts %16, %n1, %seed3, %fails3
+    > ^counts %16, %n1, %seed2, %fails2
   ^exit(%17:state):
-    %many:llvm<i1> = g.icmp [pred=$g.ugt] %fails3, %11
-    %status:llvm<i32> = g.select %many, %11, %fails3
+    %many:llvm<i1> = g.icmp [pred=$g.ugt] %fails2, %11
+    %status:llvm<i32> = g.select %many, %11, %fails2
     g.return
     > ^abi_exit %17, %status
   ^abi_exit(%18:state, %19:llvm<i32>):
