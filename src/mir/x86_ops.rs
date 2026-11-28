@@ -27,6 +27,9 @@ pub enum X86Op {
     TlvAddress,
 }
 
+/// The number of x86 preparation ops, whose ids follow the generic opcodes.
+pub const X86_OP_COUNT: usize = ALL.len();
+
 const ALL: [X86Op; 11] = [
     X86Op::FloatNeg,
     X86Op::FloatAbs,

@@ -33,6 +33,7 @@ pub type FastBuild = std::hash::BuildHasherDefault<IdHasher>;
 pub type FastSet<T> = std::collections::HashSet<T, FastBuild>;
 pub type FastMap<K, V> = std::collections::HashMap<K, V, FastBuild>;
 use std::any::Any;
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
@@ -68,6 +69,11 @@ impl OpId {
     pub fn from_index(index: usize) -> Self {
         Self(u32::try_from(index).expect("opcode index fits an OpId"))
     }
+    /// [`Self::from_index`] for constants.
+    pub const fn from_index_const(index: usize) -> Self {
+        assert!(index <= u32::MAX as usize, "opcode index fits an OpId");
+        Self(index as u32)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -83,23 +89,25 @@ pub enum Trait {
     Rematerializable,
     AsCheapAsMove,
     Clobbers,
-    Custom(String),
+    Custom(Cow<'static, str>),
 }
+/// An opcode's name and traits. The names of a dialect's own opcodes are static strings; parsed
+/// MIR may bring others.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperationName {
-    pub namespace: Option<String>,
-    pub name: String,
+    pub namespace: Option<Cow<'static, str>>,
+    pub name: Cow<'static, str>,
     pub traits: BTreeSet<Trait>,
 }
 impl OperationName {
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<Cow<'static, str>>) -> Self {
         Self {
             namespace: None,
             name: name.into(),
             traits: BTreeSet::new(),
         }
     }
-    pub fn in_namespace(mut self, namespace: impl Into<String>) -> Self {
+    pub fn in_namespace(mut self, namespace: impl Into<Cow<'static, str>>) -> Self {
         self.namespace = Some(namespace.into());
         self
     }
@@ -130,12 +138,42 @@ struct OpEntry {
     name: OperationName,
     traits: u64,
 }
+/// A dialect's opcodes that exist for the whole process: a fixed range of ids in every context
+/// that installs them, with names and traits in static tables, so that a context registers
+/// nothing for them.
+pub struct StaticOps {
+    pub namespace: &'static str,
+    pub len: usize,
+    /// The name of the opcode at this index of the range.
+    pub name: fn(usize) -> &'static OperationName,
+    /// The index of the opcode with this name, if it is one of the range.
+    pub find: fn(&str) -> Option<usize>,
+}
+impl fmt::Debug for StaticOps {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "StaticOps({}, {})", self.namespace, self.len)
+    }
+}
+#[derive(Debug)]
+struct Installed {
+    base: usize,
+    ops: &'static StaticOps,
+    /// The trait mask of each opcode of the range, in this context's trait bits.
+    traits: Vec<u64>,
+}
+/// Where an opcode's entry is: registered in the context, or in an installed static range.
+enum Slot<'a> {
+    Entry(&'a OpEntry),
+    Static(&'a Installed, usize),
+}
 /// The opcodes a Context knows. An opcode is registered once per (namespace, name).
 #[derive(Debug, Default)]
 struct OpRegistry {
+    /// The registered opcodes; those after an installed range have ids past it.
     entries: Vec<OpEntry>,
-    by_name: HashMap<(Option<String>, String), OpId>,
-    custom_traits: Vec<String>,
+    by_name: HashMap<(Option<Cow<'static, str>>, Cow<'static, str>), OpId>,
+    custom_traits: Vec<Cow<'static, str>>,
+    installed: Option<Installed>,
 }
 impl OpRegistry {
     fn trait_bit(&mut self, t: &Trait) -> u64 {
@@ -164,11 +202,71 @@ impl OpRegistry {
         let index = self.custom_traits.iter().position(|known| known == name)?;
         Some(1 << (Trait::BUILTIN.len() + index))
     }
+    fn len(&self) -> usize {
+        self.entries.len() + self.installed.as_ref().map_or(0, |i| i.ops.len)
+    }
+    fn slot(&self, id: OpId) -> Slot<'_> {
+        let index = id.index();
+        match &self.installed {
+            Some(installed) if index >= installed.base => {
+                let offset = index - installed.base;
+                if offset < installed.ops.len {
+                    Slot::Static(installed, offset)
+                } else {
+                    Slot::Entry(&self.entries[index - installed.ops.len])
+                }
+            }
+            _ => Slot::Entry(&self.entries[index]),
+        }
+    }
+    fn name(&self, id: OpId) -> &OperationName {
+        match self.slot(id) {
+            Slot::Entry(entry) => &entry.name,
+            Slot::Static(installed, offset) => (installed.ops.name)(offset),
+        }
+    }
+    fn traits(&self, id: OpId) -> u64 {
+        match self.slot(id) {
+            Slot::Entry(entry) => entry.traits,
+            Slot::Static(installed, offset) => installed.traits[offset],
+        }
+    }
+    fn find_static(&self, name: &OperationName) -> Option<OpId> {
+        let installed = self.installed.as_ref()?;
+        if name.namespace.as_deref() != Some(installed.ops.namespace) {
+            return None;
+        }
+        let offset = (installed.ops.find)(&name.name)?;
+        Some(OpId::from_index(installed.base + offset))
+    }
+    fn install(&mut self, ops: &'static StaticOps) -> OpId {
+        assert!(self.installed.is_none(), "one static range per context");
+        let base = self.entries.len();
+        let traits = (0..ops.len)
+            .map(|offset| {
+                (ops.name)(offset)
+                    .traits
+                    .iter()
+                    .fold(0, |mask, t| mask | self.trait_bit(t))
+            })
+            .collect();
+        self.installed = Some(Installed { base, ops, traits });
+        OpId::from_index(base)
+    }
     fn register(&mut self, name: OperationName) -> OpId {
+        if let Some(id) = self.find_static(&name) {
+            debug_assert_eq!(
+                self.name(id).traits,
+                name.traits,
+                "opcode {} registered with traits other than its static ones",
+                name.name
+            );
+            return id;
+        }
         let key = (name.namespace.clone(), name.name.clone());
         if let Some(&id) = self.by_name.get(&key) {
             assert_eq!(
-                self.entries[id.index()].name.traits,
+                self.name(id).traits,
                 name.traits,
                 "opcode {key:?} registered twice with different traits"
             );
@@ -178,7 +276,7 @@ impl OpRegistry {
             .traits
             .iter()
             .fold(0, |mask, t| mask | self.trait_bit(t));
-        let id = OpId::from_index(self.entries.len());
+        let id = OpId::from_index(self.len());
         self.entries.push(OpEntry { name, traits });
         self.by_name.insert(key, id);
         id
@@ -407,22 +505,41 @@ impl<T, B> Context<T, B> {
     pub fn register(&mut self, name: OperationName) -> OpId {
         self.ops.register(name)
     }
+    /// Install a dialect's static opcodes as the next ids: the first is returned, and the
+    /// others follow in the range's order.
+    pub fn install_static_ops(&mut self, ops: &'static StaticOps) -> OpId {
+        self.ops.install(ops)
+    }
+    /// The first id of the installed static range, if any.
+    pub fn static_ops_base(&self) -> Option<usize> {
+        self.ops.installed.as_ref().map(|installed| installed.base)
+    }
+    /// The id of a registered or static opcode with this (namespace, name).
     pub fn lookup_op(&self, namespace: Option<&str>, name: &str) -> Option<OpId> {
+        if let Some(installed) = &self.ops.installed
+            && namespace == Some(installed.ops.namespace)
+            && let Some(offset) = (installed.ops.find)(name)
+        {
+            return Some(OpId::from_index(installed.base + offset));
+        }
         self.ops
             .by_name
-            .get(&(namespace.map(str::to_owned), name.to_owned()))
+            .get(&(
+                namespace.map(|n| Cow::Owned(n.to_owned())),
+                Cow::Owned(name.to_owned()),
+            ))
             .copied()
     }
     pub fn registered_ops(&self) -> usize {
-        self.ops.entries.len()
+        self.ops.len()
     }
     pub fn op_name(&self, id: OpId) -> &OperationName {
-        &self.ops.entries[id.index()].name
+        self.ops.name(id)
     }
     pub fn op_has_trait(&self, id: OpId, t: &Trait) -> bool {
         self.ops
             .trait_mask(t)
-            .is_some_and(|mask| self.ops.entries[id.index()].traits & mask != 0)
+            .is_some_and(|mask| self.ops.traits(id) & mask != 0)
     }
     /// The opcode of an operation that has not been invalidated.
     pub fn try_opcode(&self, op: OperationId) -> Option<OpId> {

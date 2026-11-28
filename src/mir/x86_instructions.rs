@@ -1,49 +1,96 @@
 //! The x86 machine instructions as opcodes of a MIR context (`x86/gen_tables/instructions.rs`):
-//! registered in a context on first use (`instruction_op`).
-use super::generic::GenericTrait;
-use super::x86_ops::NAMESPACE;
-use crate::ir::{Context, OpId, OperationName, Trait};
-use crate::x86::instructions::{Opcode, traits};
+//! a fixed range of ids in every MIR context, the instruction table's order, with names and
+//! traits read from static tables (`Opcode::op_id`).
+use super::generic::{GENERIC_OP_COUNT, GenericTrait};
+use super::x86_ops::{NAMESPACE, X86_OP_COUNT};
+use crate::ir::{Context, OpId, OperationName, StaticOps, Trait};
+use crate::x86::instructions::{INSTRUCTION_COUNT, INSTRUCTIONS, Opcode, traits};
+use std::borrow::Cow;
+use std::sync::OnceLock;
 
 /// The trait of a machine instruction for a trait bit of its table entry.
-const TRAITS: [(u16, fn() -> Trait); 10] = [
-    (traits::TERMINATOR, || Trait::Terminator),
-    (traits::HAS_SIDE_EFFECTS, || {
-        Trait::Custom("HAS_SIDEEFFECTS".into())
-    }),
-    (traits::MAY_LOAD, || Trait::Custom("MAY_LOAD".into())),
-    (traits::MAY_STORE, || Trait::Custom("MAY_STORE".into())),
-    (traits::CLOBBERS, || Trait::Clobbers),
-    (traits::IS_CALL, || Trait::Custom("IS_CALL".into())),
-    (traits::REMATERIALIZABLE, || Trait::Rematerializable),
-    (traits::AS_CHEAP_AS_MOVE, || Trait::AsCheapAsMove),
-    (traits::LOCK_PREFIX, || Trait::Custom("LOCK_PREFIX".into())),
-    (traits::NO_CODE, || Trait::NoCode),
+const TRAITS: [(u16, Trait); 10] = [
+    (traits::TERMINATOR, Trait::Terminator),
+    (
+        traits::HAS_SIDE_EFFECTS,
+        Trait::Custom(Cow::Borrowed("HAS_SIDEEFFECTS")),
+    ),
+    (traits::MAY_LOAD, Trait::Custom(Cow::Borrowed("MAY_LOAD"))),
+    (traits::MAY_STORE, Trait::Custom(Cow::Borrowed("MAY_STORE"))),
+    (traits::CLOBBERS, Trait::Clobbers),
+    (traits::IS_CALL, Trait::Custom(Cow::Borrowed("IS_CALL"))),
+    (traits::REMATERIALIZABLE, Trait::Rematerializable),
+    (traits::AS_CHEAP_AS_MOVE, Trait::AsCheapAsMove),
+    (
+        traits::LOCK_PREFIX,
+        Trait::Custom(Cow::Borrowed("LOCK_PREFIX")),
+    ),
+    (traits::NO_CODE, Trait::NoCode),
 ];
 
-/// The opcode of a machine instruction in `context`, registered on first use. Registering all
-/// 18004 eagerly costs ~14 ms per context, which the many short-lived contexts of the tests and
-/// tools should not pay; passes that look an instruction up repeatedly keep the id.
-pub fn instruction_op<T, B>(context: &mut Context<T, B>, opcode: Opcode) -> OpId {
-    let info = opcode.info();
-    let mut name = OperationName::new(info.name)
-        .in_namespace(NAMESPACE)
-        .with_trait(GenericTrait::MiOperation.to_trait());
-    for (bit, make) in &TRAITS {
-        if info.has_trait(*bit) {
-            name = name.with_trait(make());
-        }
+/// The first opcode id of the machine instructions in a MIR context: they follow the generic
+/// opcodes and the x86 preparation ops, in the order of the instruction table.
+pub const INSTRUCTION_BASE: usize = GENERIC_OP_COUNT + X86_OP_COUNT;
+
+/// The names of the machine instructions, built once per process: their strings are the
+/// table's.
+fn names() -> &'static [OperationName] {
+    static NAMES: OnceLock<Vec<OperationName>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        INSTRUCTIONS
+            .iter()
+            .map(|info| {
+                let mut name = OperationName::new(info.name)
+                    .in_namespace(NAMESPACE)
+                    .with_trait(GenericTrait::MiOperation.to_trait());
+                for (bit, t) in &TRAITS {
+                    if info.has_trait(*bit) {
+                        name = name.with_trait(t.clone());
+                    }
+                }
+                name
+            })
+            .collect()
+    })
+}
+
+static STATIC_OPS: StaticOps = StaticOps {
+    namespace: NAMESPACE,
+    len: INSTRUCTION_COUNT,
+    name: |index| &names()[index],
+    find: |name| Opcode::by_name(name).map(|opcode| usize::from(opcode.0)),
+};
+
+/// Give the machine instructions their ids in a MIR context, after the x86 preparation ops.
+pub fn install_x86_instructions<T, B>(context: &mut Context<T, B>) {
+    assert_eq!(
+        context.registered_ops(),
+        INSTRUCTION_BASE,
+        "the machine instructions follow the x86 preparation ops"
+    );
+    context.install_static_ops(&STATIC_OPS);
+}
+
+impl Opcode {
+    /// The opcode id of the instruction in a MIR context.
+    pub const fn op_id(self) -> OpId {
+        OpId::from_index_const(INSTRUCTION_BASE + self.0 as usize)
     }
-    context.register(name)
+}
+
+/// The opcode of a machine instruction in `context`: a constant, see [`Opcode::op_id`].
+pub fn instruction_op<T, B>(context: &mut Context<T, B>, opcode: Opcode) -> OpId {
+    debug_assert_eq!(context.static_ops_base(), Some(INSTRUCTION_BASE));
+    opcode.op_id()
 }
 
 /// The machine instruction an opcode of `context` is, if it is one.
 pub fn instruction_of<T, B>(context: &Context<T, B>, op: OpId) -> Option<Opcode> {
-    let name = context.op_name(op);
-    if name.namespace.as_deref() != Some(NAMESPACE) {
+    if context.static_ops_base() != Some(INSTRUCTION_BASE) {
         return None;
     }
-    Opcode::by_name(&name.name)
+    let index = op.index().checked_sub(INSTRUCTION_BASE)?;
+    (index < INSTRUCTION_COUNT).then_some(Opcode(index as u16))
 }
 
 #[cfg(test)]
@@ -52,13 +99,13 @@ mod tests {
     use crate::x86::instructions::*;
 
     #[test]
-    fn instructions_register_on_use_with_their_traits() {
+    fn instructions_have_constant_ids_with_their_traits() {
         let mut context = crate::mir::new_context();
         let load = instruction_op(&mut context, MOV32rm);
+        assert_eq!(load, MOV32rm.op_id(), "a constant id");
         assert_eq!(
-            instruction_op(&mut context, MOV32rm),
-            load,
-            "registered once"
+            context.registered_ops(),
+            INSTRUCTION_BASE + INSTRUCTION_COUNT
         );
         assert_eq!(context.op_name(load).name, "MOV32rm");
         assert!(

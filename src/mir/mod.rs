@@ -315,6 +315,7 @@ pub fn new_context() -> Context {
     let mut context = Context::new();
     generic::register_generic_ops(&mut context);
     x86_ops::register_x86_ops(&mut context);
+    x86_instructions::install_x86_instructions(&mut context);
     context
 }
 
