@@ -25,11 +25,8 @@ fn reload_folds() -> &'static ReloadFolds {
     FOLDS.get_or_init(|| {
         RELOAD_FOLDS
             .iter()
-            .filter_map(|&(register, operand, memory, renames)| {
-                Some((
-                    (Opcode::by_name(register)?, operand),
-                    (Opcode::by_name(memory)?, renames.to_vec()),
-                ))
+            .map(|&(register, operand, memory, renames)| {
+                ((register, operand), (memory, renames.to_vec()))
             })
             .collect()
     })
@@ -527,14 +524,10 @@ fn fold_compared_load(cx: &mut Context, compare: OperationId) -> bool {
         let Some(load_opcode) = opcode_of(cx, load) else {
             continue;
         };
-        let Some(&(_, _, _, memory)) = FOLD_COMPARISON.iter().find(|&&(l, c, left, _)| {
-            Opcode::by_name(l) == Some(load_opcode)
-                && Opcode::by_name(c) == Some(opcode)
-                && left == memory_left
-        }) else {
-            continue;
-        };
-        let Some(memory) = Opcode::by_name(memory) else {
+        let Some(&(_, _, _, memory)) = FOLD_COMPARISON
+            .iter()
+            .find(|&&(l, c, left, _)| l == load_opcode && c == opcode && left == memory_left)
+        else {
             continue;
         };
         if cx.has_trait(load, &Trait::Unscheduled)
@@ -658,10 +651,7 @@ fn replace_with_memory_comparison(
 
 /// Read memory in the integer CMP or TEST that is the only reader of a load in its block.
 pub fn fold_compared_loads(cx: &mut Context, function: &MIFunction) {
-    let folding: HashSet<Opcode> = FOLD_COMPARISON
-        .iter()
-        .filter_map(|&(_, c, _, _)| Opcode::by_name(c))
-        .collect();
+    let folding: HashSet<Opcode> = FOLD_COMPARISON.iter().map(|&(_, c, _, _)| c).collect();
     for block in function.blocks(cx).to_vec() {
         for operation in cx.block(block).operations().to_vec() {
             if cx.operation_exists(operation)

@@ -31,10 +31,7 @@ fn can_commute(cx: &Context, operation: OperationId) -> Vec<(usize, usize)> {
     let Some(opcode) = opcode_of(cx, operation) else {
         return Vec::new();
     };
-    let Some(&(_, mirrored, pairs)) = COMMUTATIONS
-        .iter()
-        .find(|(name, ..)| *name == opcode.name())
-    else {
+    let Some(&(_, mirrored, pairs)) = COMMUTATIONS.iter().find(|(name, ..)| *name == opcode) else {
         return Vec::new();
     };
     // Only where every flags user has a condition for swapped operands.

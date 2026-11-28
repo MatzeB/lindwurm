@@ -223,8 +223,8 @@ impl CommutationInfo {
             CommuteKind::Fma => {
                 let target = FMA_COMMUTED
                     .iter()
-                    .find(|(from, _)| *from == opcode.name())
-                    .and_then(|(_, to)| Opcode::by_name(to))
+                    .find(|(from, _)| *from == opcode)
+                    .map(|&(_, to)| to)
                     .expect("a commuted FMA form");
                 assert_eq!(
                     opcode.info().properties(),
@@ -295,10 +295,9 @@ fn commutations() -> &'static HashMap<Opcode, Commutations> {
     TABLE.get_or_init(|| {
         COMMUTATIONS
             .iter()
-            .filter_map(|&(name, mirrored, pairs)| {
-                let opcode = Opcode::by_name(name)?;
-                let commuted_fma = FMA_COMMUTED.iter().any(|(from, _)| *from == name);
-                let moves = CONDITIONAL_MOVES.contains(&name);
+            .map(|&(opcode, mirrored, pairs)| {
+                let commuted_fma = FMA_COMMUTED.iter().any(|(from, _)| *from == opcode);
+                let moves = CONDITIONAL_MOVES.contains(&opcode);
                 let swaps = pairs
                     .iter()
                     .enumerate()
@@ -320,7 +319,7 @@ fn commutations() -> &'static HashMap<Opcode, Commutations> {
                         }
                     })
                     .collect();
-                Some((opcode, Commutations { mirrored, swaps }))
+                (opcode, Commutations { mirrored, swaps })
             })
             .collect()
     })
@@ -703,11 +702,6 @@ fn whole_register_folds() -> &'static HashSet<Opcode> {
     FOLDS.get_or_init(|| {
         let mut names = HashSet::from_iter([TEST64rr]);
         for &(register, _, memory, _) in RELOAD_FOLDS {
-            let (Some(register), Some(memory)) =
-                (Opcode::by_name(register), Opcode::by_name(memory))
-            else {
-                continue;
-            };
             if memory
                 .info()
                 .operands()
@@ -1208,11 +1202,8 @@ fn reload_folds() -> &'static ReloadFolds {
     FOLDS.get_or_init(|| {
         RELOAD_FOLDS
             .iter()
-            .filter_map(|&(register, operand, memory, renames)| {
-                Some((
-                    (Opcode::by_name(register)?, operand),
-                    (Opcode::by_name(memory)?, renames.to_vec()),
-                ))
+            .map(|&(register, operand, memory, renames)| {
+                ((register, operand), (memory, renames.to_vec()))
             })
             .collect()
     })

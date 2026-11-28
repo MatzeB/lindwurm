@@ -68,11 +68,11 @@ fn flag_producer_result(cx: &Context, operation: OperationId) -> ValueId {
     cx.operation(operation).results()[index]
 }
 
-fn lookup2(table: &[(&str, &str)], opcode: Opcode) -> Option<Opcode> {
+fn lookup2(table: &[(Opcode, Opcode)], opcode: Opcode) -> Option<Opcode> {
     table
         .iter()
-        .find(|(from, _)| *from == opcode.name())
-        .and_then(|(_, to)| Opcode::by_name(to))
+        .find(|(from, _)| *from == opcode)
+        .map(|&(_, to)| to)
 }
 
 /// The address of `source`'s address operand `name` as builder input, with its frame state.
@@ -119,16 +119,11 @@ fn with_address(
 pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<ValueId> {
     let operation = owner_of(cx, flags)?;
     let opcode = opcode_of(cx, operation)?;
-    if UNFOLD_READ_MODIFY_WRITE
-        .iter()
-        .any(|(m, ..)| *m == opcode.name())
-    {
+    if UNFOLD_READ_MODIFY_WRITE.iter().any(|(m, ..)| *m == opcode) {
         return unfold_read_modify_write(cx, operation, flags);
     }
-    let &(_, load, compare, memory_left) = UNFOLD_COMPARISON
-        .iter()
-        .find(|(m, ..)| *m == opcode.name())?;
-    let (load_opcode, compare_opcode) = (Opcode::by_name(load)?, Opcode::by_name(compare)?);
+    let &(_, load, compare, memory_left) = UNFOLD_COMPARISON.iter().find(|(m, ..)| *m == opcode)?;
+    let (load_opcode, compare_opcode) = (load, compare);
     let results = cx.operation(operation).results().to_vec();
     if results.len() != 2 || flags != results[1] {
         return None;
@@ -203,12 +198,8 @@ fn unfold_read_modify_write(
     }
     let &(_, load, compute, store) = UNFOLD_READ_MODIFY_WRITE
         .iter()
-        .find(|(m, ..)| *m == opcode.name())?;
-    let (load_opcode, register_opcode, store_opcode) = (
-        Opcode::by_name(load)?,
-        Opcode::by_name(compute)?,
-        Opcode::by_name(store)?,
-    );
+        .find(|(m, ..)| *m == opcode)?;
+    let (load_opcode, register_opcode, store_opcode) = (load, compute, store);
     let block = block_of(cx, operation);
     let (address, frame) = address_input(cx, operation, "src1");
     let state = value_of(

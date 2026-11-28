@@ -427,7 +427,7 @@ impl X86Cse {
     /// out, or an operand is not a register of a class (Python `_commutative_key`).
     fn commutative_key(cx: &Context, operation: OperationId) -> Option<String> {
         let opcode = opcode_of(cx, operation)?;
-        if !crate::x86::gen_tables::folds::COMMUTATIVE.contains(&opcode.name())
+        if !crate::x86::gen_tables::folds::COMMUTATIVE.contains(&opcode)
             || !opcode.info().properties().is_empty()
         {
             return None;
