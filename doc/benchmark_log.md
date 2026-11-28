@@ -46,6 +46,35 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-28 18:11 UTC — early return duplication without the join filter (claude_3_return_dup 71de2894 on 70e52dcf)
+
+Base `70e52dcf`, new `71de2894`: before allocation, return blocks are
+copied into their jump predecessors whether or not values join in them.
+The reports are in `~/bench_reports_keep/claude3_return_dup`.
+
+**Counts** (DynamoRIO, exact), the 30 programs of
+`claude3_simplify_pipeline/programs.txt`, new against base:
+
+| Program | Base Ir | Change | Static instructions |
+| --- | ---: | ---: | ---: |
+| Ptrdist/anagram | 4,869,105,490 | -14,942,666 (-0.307%) | 1,112 → 1,123 |
+| Olden/perimeter | 795,056,079 | -1,398,111 (-0.176%) | 560 → 573 |
+| Ptrdist/bc | 2,244,991,606 | -574,170 (-0.026%) | 13,606 → 13,833 |
+| MiBench/telecomm-gsm | 547,743,610 | -27,114 (-0.005%) | 10,289 → 10,368 |
+| MiBench/consumer-jpeg | 14,343,538 | -2,580 (-0.018%) | 46,932 → 48,034 |
+| Ptrdist/yacr2 | 4,199,491,498 | +2,885 (+0.000%) | 8,966 → 9,032 |
+| all 30 | 63,133,412,311 | -16,941,818 (-0.027%) | 112,657 → 114,394 (+1.5%) |
+
+The other programs change by at most 32 instructions. perimeter's gain is
+exactly what generic simplification had cost it (+0.18%). anagram's is
+mostly `vzeroupper`: its `BuildWord` returned through one block that
+needed it for every path, while the copies need it only on the paths
+that used YMM registers (11.5M → 0.15M executed). Elsewhere a `jmp` per
+returning path goes. yacr2's rise is `MaxNetsAssign`'s layout: 46k more
+taken branches and a two-byte nop in place of a one-byte one. The cost
+is code size, +1.5% instructions over the 30 programs, +2.3% in
+consumer-jpeg. Cycles not yet measured.
+
 ## 2026-11-28 11:22 UTC — cmov conversion only where the critical path carries over (claude_2_cmov_pressure b04ede84 on e2e404dd)
 
 Base `e2e404dd`, new `b04ede84` (LLVM's clause for loops whose gain stays
