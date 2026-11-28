@@ -330,89 +330,13 @@ func @run scheduled {
 // 	jmpq	*%rax
 // 	.p2align	4
 // .LBB0_2:
-// .LBA3_run_h0:
-// 	movq	(%r13), %r14
-// 	leaq	1(%r14), %rdi
-// 	movq	%rdi, (%r13)
-// 	cmpq	$1000, %r14
-// 	je	.LBB0_28
-// .LBB0_3:
-// 	leaq	1(%r12,%r14), %r12
-// 	addq	%r14, %rbp
-// 	movq	(%rsp), %rax
-// 	leaq	1(%rax,%r14), %rax
-// 	movq	8(%rsp), %rcx
-// 	addq	%r14, %rcx
-// 	movq	16(%rsp), %rdx
-// 	leaq	1(%rdx,%r14), %r14
-// 	incq	%r15
-// 	subq	$8, %r13
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
-// 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
-// 	movq	(%r14,%rax,8), %rax
-// 	jmpq	*%rax
-// 	.p2align	4
-// .LBB0_4:
-// .LBA3_run_h1:
-// 	movq	(%r13), %r14
-// 	leaq	2(%r14), %rdi
-// 	movq	%rdi, (%r13)
-// 	cmpq	$1001, %r14
-// 	je	.LBB0_26
-// .LBB0_5:
-// 	addq	%r14, %r12
-// 	leaq	2(%rbp,%r14), %rbp
-// 	movq	(%rsp), %rax
-// 	addq	%r14, %rax
-// 	movq	8(%rsp), %rcx
-// 	leaq	2(%rcx,%r14), %rcx
-// 	addq	16(%rsp), %r14
-// 	addq	$2, %r15
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
-// 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
-// 	movq	(%r14,%rax,8), %rax
-// 	jmpq	*%rax
-// 	.p2align	4
-// .LBB0_6:
-// .LBA3_run_h2:
-// 	movq	(%r13), %r14
-// 	leaq	3(%r14), %rdi
-// 	movq	%rdi, (%r13)
-// 	cmpq	$1002, %r14
-// 	je	.LBB0_24
-// .LBB0_7:
-// 	leaq	3(%r12,%r14), %r12
-// 	addq	%r14, %rbp
-// 	movq	(%rsp), %rax
-// 	leaq	3(%rax,%r14), %rax
-// 	movq	8(%rsp), %rcx
-// 	addq	%r14, %rcx
-// 	movq	16(%rsp), %rdx
-// 	leaq	3(%rdx,%r14), %r14
-// 	incq	%r15
-// 	addq	$8, %r13
-// 	movq	%r14, 16(%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rax, (%rsp)
-// 	leaq	run.targets(%rip), %r14
-// 	movzbl	(%r15), %eax
-// 	movq	(%r14,%rax,8), %rax
-// 	jmpq	*%rax
-// 	.p2align	4
-// .LBB0_8:
 // .LBA3_run_h3:
 // 	movq	(%r13), %r14
 // 	leaq	4(%r14), %rdi
 // 	movq	%rdi, (%r13)
 // 	cmpq	$1003, %r14
-// 	je	.LBB0_22
-// .LBB0_9:
+// 	je	.LBB0_16
+// .LBB0_3:
 // 	addq	%r14, %r12
 // 	leaq	4(%rbp,%r14), %rbp
 // 	movq	(%rsp), %rax
@@ -430,14 +354,14 @@ func @run scheduled {
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
-// .LBB0_10:
+// .LBB0_4:
 // .LBA3_run_h4:
 // 	movq	(%r13), %r14
 // 	leaq	5(%r14), %rdi
 // 	movq	%rdi, (%r13)
 // 	cmpq	$1004, %r14
-// 	je	.LBB0_20
-// .LBB0_11:
+// 	je	.LBB0_14
+// .LBB0_5:
 // 	leaq	5(%r12,%r14), %r12
 // 	addq	%r14, %rbp
 // 	movq	(%rsp), %rax
@@ -455,14 +379,14 @@ func @run scheduled {
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
-// .LBB0_12:
+// .LBB0_6:
 // .LBA3_run_h5:
 // 	movq	(%r13), %r14
 // 	leaq	6(%r14), %rdi
 // 	movq	%rdi, (%r13)
 // 	cmpq	$1005, %r14
-// 	je	.LBB0_18
-// .LBB0_13:
+// 	je	.LBB0_12
+// .LBB0_7:
 // 	addq	%r14, %r12
 // 	leaq	6(%rbp,%r14), %rbp
 // 	movq	(%rsp), %rax
@@ -480,14 +404,14 @@ func @run scheduled {
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
 // 	.p2align	4
-// .LBB0_14:
+// .LBB0_8:
 // .LBA3_run_h6:
 // 	movq	(%r13), %r14
 // 	leaq	7(%r14), %rdi
 // 	movq	%rdi, (%r13)
 // 	cmpq	$1006, %r14
-// 	je	.LBB0_16
-// .LBB0_15:
+// 	je	.LBB0_10
+// .LBB0_9:
 // 	leaq	7(%r12,%r14), %r12
 // 	addq	%r14, %rbp
 // 	movq	(%rsp), %rax
@@ -505,48 +429,124 @@ func @run scheduled {
 // 	movzbl	(%r15), %eax
 // 	movq	(%r14,%rax,8), %rax
 // 	jmpq	*%rax
-// .LBB0_16:
-// 	cmpq	%rbx, %rdi
-// 	jne	.LBB0_15
-// 	movq	%r14, %rsi
-// 	callq	note@PLT
-// 	jmp	.LBB0_15
-// .LBB0_18:
-// 	cmpq	%rbx, %rdi
-// 	jne	.LBB0_13
-// 	movq	%r14, %rsi
-// 	callq	note@PLT
-// 	jmp	.LBB0_13
-// .LBB0_20:
-// 	cmpq	%rbx, %rdi
-// 	jne	.LBB0_11
-// 	movq	%r14, %rsi
-// 	callq	note@PLT
-// 	jmp	.LBB0_11
-// .LBB0_22:
+// .LBB0_10:
 // 	cmpq	%rbx, %rdi
 // 	jne	.LBB0_9
 // 	movq	%r14, %rsi
 // 	callq	note@PLT
 // 	jmp	.LBB0_9
-// .LBB0_24:
+// .LBB0_12:
 // 	cmpq	%rbx, %rdi
 // 	jne	.LBB0_7
 // 	movq	%r14, %rsi
 // 	callq	note@PLT
 // 	jmp	.LBB0_7
-// .LBB0_26:
+// .LBB0_14:
 // 	cmpq	%rbx, %rdi
 // 	jne	.LBB0_5
 // 	movq	%r14, %rsi
 // 	callq	note@PLT
 // 	jmp	.LBB0_5
-// .LBB0_28:
+// .LBB0_16:
 // 	cmpq	%rbx, %rdi
 // 	jne	.LBB0_3
 // 	movq	%r14, %rsi
 // 	callq	note@PLT
 // 	jmp	.LBB0_3
+// 	.p2align	4
+// .LBB0_18:
+// .LBA3_run_h2:
+// 	movq	(%r13), %r14
+// 	leaq	3(%r14), %rdi
+// 	movq	%rdi, (%r13)
+// 	cmpq	$1002, %r14
+// 	je	.LBB0_20
+// .LBB0_19:
+// 	leaq	3(%r12,%r14), %r12
+// 	addq	%r14, %rbp
+// 	movq	(%rsp), %rax
+// 	leaq	3(%rax,%r14), %rax
+// 	movq	8(%rsp), %rcx
+// 	addq	%r14, %rcx
+// 	movq	16(%rsp), %rdx
+// 	leaq	3(%rdx,%r14), %r14
+// 	incq	%r15
+// 	addq	$8, %r13
+// 	movq	%r14, 16(%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	movq	%rax, (%rsp)
+// 	leaq	run.targets(%rip), %r14
+// 	movzbl	(%r15), %eax
+// 	movq	(%r14,%rax,8), %rax
+// 	jmpq	*%rax
+// .LBB0_20:
+// 	cmpq	%rbx, %rdi
+// 	jne	.LBB0_19
+// 	movq	%r14, %rsi
+// 	callq	note@PLT
+// 	jmp	.LBB0_19
+// 	.p2align	4
+// .LBB0_22:
+// .LBA3_run_h1:
+// 	movq	(%r13), %r14
+// 	leaq	2(%r14), %rdi
+// 	movq	%rdi, (%r13)
+// 	cmpq	$1001, %r14
+// 	je	.LBB0_24
+// .LBB0_23:
+// 	addq	%r14, %r12
+// 	leaq	2(%rbp,%r14), %rbp
+// 	movq	(%rsp), %rax
+// 	addq	%r14, %rax
+// 	movq	8(%rsp), %rcx
+// 	leaq	2(%rcx,%r14), %rcx
+// 	addq	16(%rsp), %r14
+// 	addq	$2, %r15
+// 	movq	%r14, 16(%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	movq	%rax, (%rsp)
+// 	leaq	run.targets(%rip), %r14
+// 	movzbl	(%r15), %eax
+// 	movq	(%r14,%rax,8), %rax
+// 	jmpq	*%rax
+// .LBB0_24:
+// 	cmpq	%rbx, %rdi
+// 	jne	.LBB0_23
+// 	movq	%r14, %rsi
+// 	callq	note@PLT
+// 	jmp	.LBB0_23
+// 	.p2align	4
+// .LBB0_26:
+// .LBA3_run_h0:
+// 	movq	(%r13), %r14
+// 	leaq	1(%r14), %rdi
+// 	movq	%rdi, (%r13)
+// 	cmpq	$1000, %r14
+// 	je	.LBB0_28
+// .LBB0_27:
+// 	leaq	1(%r12,%r14), %r12
+// 	addq	%r14, %rbp
+// 	movq	(%rsp), %rax
+// 	leaq	1(%rax,%r14), %rax
+// 	movq	8(%rsp), %rcx
+// 	addq	%r14, %rcx
+// 	movq	16(%rsp), %rdx
+// 	leaq	1(%rdx,%r14), %r14
+// 	incq	%r15
+// 	subq	$8, %r13
+// 	movq	%r14, 16(%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	movq	%rax, (%rsp)
+// 	leaq	run.targets(%rip), %r14
+// 	movzbl	(%r15), %eax
+// 	movq	(%r14,%rax,8), %rax
+// 	jmpq	*%rax
+// .LBB0_28:
+// 	cmpq	%rbx, %rdi
+// 	jne	.LBB0_27
+// 	movq	%r14, %rsi
+// 	callq	note@PLT
+// 	jmp	.LBB0_27
 // .LBB0_30:
 // .LBA3_run_h7:
 // 	movzbl	(%r15), %r15d

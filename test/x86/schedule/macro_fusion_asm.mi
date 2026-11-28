@@ -51,19 +51,19 @@ func @list_sum {
 // 	movaps	%xmm0, %xmm1
 // 	xorps	%xmm0, %xmm0
 // 	testq	%rdi, %rdi
-// 	jne	.LBB0_3
-// 	retq
+// 	jne	.LBB0_2
+// 	jmp	.LBB0_4
 // 	.p2align	4
-// .LBB0_2:
+// .LBB0_1:
 // 	movq	(%rdi), %rdi
 // 	testq	%rdi, %rdi
-// 	je	.LBB0_5
-// .LBB0_3:
+// 	je	.LBB0_4
+// .LBB0_2:
 // 	cmpq	%rsi, 8(%rdi)
-// 	jne	.LBB0_2
+// 	jne	.LBB0_1
 // 	addss	%xmm1, %xmm0
-// 	jmp	.LBB0_2
-// .LBB0_5:
+// 	jmp	.LBB0_1
+// .LBB0_4:
 // 	retq
 // 	.cfi_endproc
 // ```

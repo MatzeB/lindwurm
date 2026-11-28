@@ -249,15 +249,14 @@ func @crc64_loop {
 // 	xorl	%ecx, %ecx
 // 	movq	%rdi, %rax
 // 	testq	%rdx, %rdx
-// 	je	.LBB12_3
+// 	je	.LBB12_2
 // 	.p2align	5
 // .LBB12_1:
 // 	crc32q	(%rsi,%rcx,8), %rax
 // 	incq	%rcx
 // 	cmpq	%rcx, %rdx
 // 	jne	.LBB12_1
-// 	retq
-// .LBB12_3:
+// .LBB12_2:
 // 	retq
 // ```
 func @crc8_loop {

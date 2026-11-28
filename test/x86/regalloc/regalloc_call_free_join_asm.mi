@@ -66,7 +66,7 @@ func @member {
 // member:
 // 	.cfi_startproc
 // 	testq	%rdi, %rdi
-// 	je	.LBB0_6
+// 	je	.LBB0_7
 // 	pushq	%r15
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %r15, -16
@@ -87,10 +87,10 @@ func @member {
 // 	movq	%r13, %rdx
 // 	callq	member@PLT
 // 	cmpl	$0, (%r13)
-// 	jne	.LBB0_7
+// 	jne	.LBB0_6
 // 	movq	16(%r15), %r15
 // 	testq	%r15, %r15
-// 	je	.LBB0_8
+// 	je	.LBB0_6
 // .LBB0_4:
 // 	cmpl	%r14d, (%r15)
 // 	jne	.LBB0_2
@@ -103,30 +103,18 @@ func @member {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_6:
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_7:
 // 	.cfi_restore %r15
 // 	.cfi_restore %r14
 // 	.cfi_restore %r13
-// 	retq
-// .LBB0_7:
-// 	.cfi_def_cfa_offset 32
-// 	.cfi_offset %r15, -16
-// 	.cfi_offset %r14, -24
-// 	.cfi_offset %r13, -32
-// 	popq	%r13
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 16
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_8:
-// 	.cfi_def_cfa_offset 32
-// 	popq	%r13
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 16
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
 // ```

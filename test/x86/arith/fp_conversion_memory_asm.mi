@@ -60,7 +60,7 @@ func @convert_sse2_i32_f32 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	testq	%rdx, %rdx
-// 	je	.LBB0_3
+// 	je	.LBB0_2
 // 	.p2align	5
 // .LBB0_1:
 // 	xorps	%xmm1, %xmm1
@@ -70,8 +70,7 @@ func @convert_sse2_i32_f32 {
 // 	incq	%rax
 // 	cmpq	%rax, %rdx
 // 	jne	.LBB0_1
-// 	retq
-// .LBB0_3:
+// .LBB0_2:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -117,7 +116,7 @@ func @convert_sse2_i32_f64 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	testq	%rdx, %rdx
-// 	je	.LBB1_3
+// 	je	.LBB1_2
 // 	.p2align	5
 // .LBB1_1:
 // 	xorps	%xmm1, %xmm1
@@ -127,8 +126,7 @@ func @convert_sse2_i32_f64 {
 // 	incq	%rax
 // 	cmpq	%rax, %rdx
 // 	jne	.LBB1_1
-// 	retq
-// .LBB1_3:
+// .LBB1_2:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -174,7 +172,7 @@ func @convert_sse2_i64_f32 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	testq	%rdx, %rdx
-// 	je	.LBB2_3
+// 	je	.LBB2_2
 // 	.p2align	5
 // .LBB2_1:
 // 	xorps	%xmm1, %xmm1
@@ -184,8 +182,7 @@ func @convert_sse2_i64_f32 {
 // 	incq	%rax
 // 	cmpq	%rax, %rdx
 // 	jne	.LBB2_1
-// 	retq
-// .LBB2_3:
+// .LBB2_2:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -231,7 +228,7 @@ func @convert_sse2_i64_f64 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	testq	%rdx, %rdx
-// 	je	.LBB3_3
+// 	je	.LBB3_2
 // 	.p2align	5
 // .LBB3_1:
 // 	xorps	%xmm1, %xmm1
@@ -241,8 +238,7 @@ func @convert_sse2_i64_f64 {
 // 	incq	%rax
 // 	cmpq	%rax, %rdx
 // 	jne	.LBB3_1
-// 	retq
-// .LBB3_3:
+// .LBB3_2:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -288,7 +284,7 @@ func @convert_avx_i32_f32 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	testq	%rdx, %rdx
-// 	je	.LBB4_3
+// 	je	.LBB4_2
 // 	.p2align	5
 // .LBB4_1:
 // 	vcvtsi2ssl	(%rdi,%rax,4), %xmm15, %xmm1
@@ -297,8 +293,7 @@ func @convert_avx_i32_f32 {
 // 	incq	%rax
 // 	cmpq	%rax, %rdx
 // 	jne	.LBB4_1
-// 	retq
-// .LBB4_3:
+// .LBB4_2:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -344,7 +339,7 @@ func @convert_avx_i32_f64 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	testq	%rdx, %rdx
-// 	je	.LBB5_3
+// 	je	.LBB5_2
 // 	.p2align	5
 // .LBB5_1:
 // 	vcvtsi2sdl	(%rdi,%rax,4), %xmm15, %xmm1
@@ -353,8 +348,7 @@ func @convert_avx_i32_f64 {
 // 	incq	%rax
 // 	cmpq	%rax, %rdx
 // 	jne	.LBB5_1
-// 	retq
-// .LBB5_3:
+// .LBB5_2:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -400,7 +394,7 @@ func @convert_avx_i64_f32 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	testq	%rdx, %rdx
-// 	je	.LBB6_3
+// 	je	.LBB6_2
 // 	.p2align	5
 // .LBB6_1:
 // 	vcvtsi2ssq	(%rdi,%rax,8), %xmm15, %xmm1
@@ -409,8 +403,7 @@ func @convert_avx_i64_f32 {
 // 	incq	%rax
 // 	cmpq	%rax, %rdx
 // 	jne	.LBB6_1
-// 	retq
-// .LBB6_3:
+// .LBB6_2:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -456,7 +449,7 @@ func @convert_avx_i64_f64 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	testq	%rdx, %rdx
-// 	je	.LBB7_3
+// 	je	.LBB7_2
 // 	.p2align	5
 // .LBB7_1:
 // 	vcvtsi2sdq	(%rdi,%rax,8), %xmm15, %xmm1
@@ -465,8 +458,7 @@ func @convert_avx_i64_f64 {
 // 	incq	%rax
 // 	cmpq	%rax, %rdx
 // 	jne	.LBB7_1
-// 	retq
-// .LBB7_3:
+// .LBB7_2:
 // 	retq
 // 	.cfi_endproc
 // ```

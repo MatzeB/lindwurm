@@ -41,7 +41,7 @@ lowering, ABI and scalar legalization, late simplification on generic
 MIR → `x86_select_instructions` → combine, critical edge splitting, placement
 with CSE, cmov conversion → scheduling, reassociation → register
 allocation → frame layout, prologue/epilogue → late combine, tail
-duplication, block layout, false dependencies → emission.
+duplication, block merging, block layout, false dependencies → emission.
 `check_function()` of `mir/verify.py` checks the result of every MIR pass,
 of merged passes once after the last (each of those with `--verify-each`,
 for debugging).

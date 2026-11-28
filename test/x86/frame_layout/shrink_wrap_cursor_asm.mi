@@ -115,6 +115,7 @@ func @sqlite3VdbeCursorMoveto {
 // 	callq	sqlite3BtreeMoveto@PLT
 // 	testl	%eax, %eax
 // 	je	.LBB0_4
+// .LBB0_2:
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -144,12 +145,7 @@ func @sqlite3VdbeCursorMoveto {
 // 	movq	%rsp, %rsi
 // 	callq	sqlite3BtreeNext@PLT
 // 	testl	%eax, %eax
-// 	je	.LBB0_8
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_8:
-// 	.cfi_def_cfa_offset 32
+// 	jne	.LBB0_2
 // 	movq	8(%rsp), %rax
 // 	movb	$0, 39(%rax)
 // 	movl	$0, 136(%rax)

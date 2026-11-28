@@ -435,6 +435,15 @@ def _states_at_entry(function: MIFunction) -> dict[Block, _State]:
     }
 
 
+def unwind_entry_states(function: MIFunction) -> dict[Block, object]:
+    """What `cfi_rows()` starts from at the top of each block reachable from
+    the entry: how far the stack and frame pointers are from the CFA, and
+    where the callers' values of the callee-saved registers are. Blocks
+    with equal states and equal instructions have the same rows, so one can
+    stand for the other (scheduler/block_merging.py)."""
+    return dict(_states_at_entry(function))
+
+
 def _instructions(block: Block) -> Iterable[Operation]:
     return (op for op in block.operations if not op.has_trait(UNSCHEDULED))
 

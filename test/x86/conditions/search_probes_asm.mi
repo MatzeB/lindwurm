@@ -55,23 +55,23 @@ func @lower_bound {
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
 // 	testq	%rsi, %rsi
-// 	jg	.LBB0_3
-// 	retq
+// 	jg	.LBB0_2
+// 	jmp	.LBB0_4
 // 	.p2align	4
-// .LBB0_2:
+// .LBB0_1:
 // 	movq	%rcx, %rsi
 // 	testq	%rcx, %rcx
-// 	jle	.LBB0_5
-// .LBB0_3:
+// 	jle	.LBB0_4
+// .LBB0_2:
 // 	movq	%rsi, %rcx
 // 	shrq	$1, %rcx
 // 	cmpl	%edx, (%rax,%rcx,4)
-// 	jge	.LBB0_2
+// 	jge	.LBB0_1
 // 	leaq	4(%rax,%rcx,4), %rax
 // 	notq	%rcx
 // 	addq	%rsi, %rcx
-// 	jmp	.LBB0_2
-// .LBB0_5:
+// 	jmp	.LBB0_1
+// .LBB0_4:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -138,15 +138,12 @@ func @tree_find {
 // 	testq	%rax, %rax
 // 	jne	.LBB1_1
 // 	cmpq	%rsi, %rcx
-// 	je	.LBB1_5
+// 	je	.LBB1_4
 // 	cmpl	32(%rcx), %edx
 // 	movq	%rcx, %rax
 // 	cmovlq	%rsi, %rax
 // 	retq
 // .LBB1_4:
-// 	movq	%rsi, %rax
-// 	retq
-// .LBB1_5:
 // 	movq	%rsi, %rax
 // 	retq
 // 	.cfi_endproc

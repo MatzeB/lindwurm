@@ -258,17 +258,17 @@ func @rare_reads scheduled {
 // 	jmpq	*%rsi
 // 	.p2align	4
 // .LBB0_1:
-// .LBA10_rare_reads_h7:
+// .LBA10_rare_reads_h1:
 // 	addq	%r15, %rdx
 // 	addq	%rbp, %rdx
 // 	addq	%r13, %rdx
 // 	addq	%r12, %rdx
 // 	addq	%rax, %rdx
 // 	leaq	(%rdx,%rcx), %rsi
-// 	movq	24(%rsp), %rdi
+// 	movq	64(%rsp), %rdi
 // 	callq	work@PLT
 // 	cmpb	$0, (%rbx)
-// 	je	.LBB0_24
+// 	je	.LBB0_17
 // 	incq	%rbx
 // 	movq	(%rsp), %rcx
 // 	movq	8(%rsp), %rax
@@ -277,17 +277,17 @@ func @rare_reads scheduled {
 // 	jmpq	*%rsi
 // 	.p2align	4
 // .LBB0_3:
-// .LBA10_rare_reads_h6:
+// .LBA10_rare_reads_h2:
 // 	addq	%r15, %rdx
 // 	addq	%rbp, %rdx
 // 	addq	%r13, %rdx
 // 	addq	%r12, %rdx
 // 	addq	%rax, %rdx
 // 	leaq	(%rdx,%rcx), %rsi
-// 	movq	32(%rsp), %rdi
+// 	movq	16(%rsp), %rdi
 // 	callq	work@PLT
 // 	cmpb	$0, (%rbx)
-// 	je	.LBB0_23
+// 	je	.LBB0_17
 // 	incq	%rbx
 // 	movq	(%rsp), %rcx
 // 	movq	8(%rsp), %rax
@@ -296,17 +296,17 @@ func @rare_reads scheduled {
 // 	jmpq	*%rsi
 // 	.p2align	4
 // .LBB0_5:
-// .LBA10_rare_reads_h5:
+// .LBA10_rare_reads_h3:
 // 	addq	%r15, %rdx
 // 	addq	%rbp, %rdx
 // 	addq	%r13, %rdx
 // 	addq	%r12, %rdx
 // 	addq	%rax, %rdx
 // 	leaq	(%rdx,%rcx), %rsi
-// 	movq	40(%rsp), %rdi
+// 	movq	56(%rsp), %rdi
 // 	callq	work@PLT
 // 	cmpb	$0, (%rbx)
-// 	je	.LBB0_22
+// 	je	.LBB0_17
 // 	incq	%rbx
 // 	movq	(%rsp), %rcx
 // 	movq	8(%rsp), %rax
@@ -325,7 +325,7 @@ func @rare_reads scheduled {
 // 	movq	48(%rsp), %rdi
 // 	callq	work@PLT
 // 	cmpb	$0, (%rbx)
-// 	je	.LBB0_21
+// 	je	.LBB0_17
 // 	incq	%rbx
 // 	movq	(%rsp), %rcx
 // 	movq	8(%rsp), %rax
@@ -334,17 +334,17 @@ func @rare_reads scheduled {
 // 	jmpq	*%rsi
 // 	.p2align	4
 // .LBB0_9:
-// .LBA10_rare_reads_h3:
+// .LBA10_rare_reads_h5:
 // 	addq	%r15, %rdx
 // 	addq	%rbp, %rdx
 // 	addq	%r13, %rdx
 // 	addq	%r12, %rdx
 // 	addq	%rax, %rdx
 // 	leaq	(%rdx,%rcx), %rsi
-// 	movq	56(%rsp), %rdi
+// 	movq	40(%rsp), %rdi
 // 	callq	work@PLT
 // 	cmpb	$0, (%rbx)
-// 	je	.LBB0_20
+// 	je	.LBB0_17
 // 	incq	%rbx
 // 	movq	(%rsp), %rcx
 // 	movq	8(%rsp), %rax
@@ -353,17 +353,17 @@ func @rare_reads scheduled {
 // 	jmpq	*%rsi
 // 	.p2align	4
 // .LBB0_11:
-// .LBA10_rare_reads_h2:
+// .LBA10_rare_reads_h6:
 // 	addq	%r15, %rdx
 // 	addq	%rbp, %rdx
 // 	addq	%r13, %rdx
 // 	addq	%r12, %rdx
 // 	addq	%rax, %rdx
 // 	leaq	(%rdx,%rcx), %rsi
-// 	movq	16(%rsp), %rdi
+// 	movq	32(%rsp), %rdi
 // 	callq	work@PLT
 // 	cmpb	$0, (%rbx)
-// 	je	.LBB0_19
+// 	je	.LBB0_17
 // 	incq	%rbx
 // 	movq	(%rsp), %rcx
 // 	movq	8(%rsp), %rax
@@ -372,17 +372,17 @@ func @rare_reads scheduled {
 // 	jmpq	*%rsi
 // 	.p2align	4
 // .LBB0_13:
-// .LBA10_rare_reads_h1:
+// .LBA10_rare_reads_h7:
 // 	addq	%r15, %rdx
 // 	addq	%rbp, %rdx
 // 	addq	%r13, %rdx
 // 	addq	%r12, %rdx
 // 	addq	%rax, %rdx
 // 	leaq	(%rdx,%rcx), %rsi
-// 	movq	64(%rsp), %rdi
+// 	movq	24(%rsp), %rdi
 // 	callq	work@PLT
 // 	cmpb	$0, (%rbx)
-// 	je	.LBB0_18
+// 	je	.LBB0_17
 // 	incq	%rbx
 // 	movq	(%rsp), %rcx
 // 	movq	8(%rsp), %rax
@@ -409,132 +409,6 @@ func @rare_reads scheduled {
 // 	movq	(%r14,%rdx,8), %rsi
 // 	jmpq	*%rsi
 // .LBB0_17:
-// 	movq	%r15, %rax
-// 	addq	$88, %rsp
-// 	.cfi_def_cfa_offset 56
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 48
-// 	popq	%r12
-// 	.cfi_def_cfa_offset 40
-// 	popq	%r13
-// 	.cfi_def_cfa_offset 32
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbp
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_18:
-// 	.cfi_def_cfa_offset 144
-// 	movq	%r15, %rax
-// 	addq	$88, %rsp
-// 	.cfi_def_cfa_offset 56
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 48
-// 	popq	%r12
-// 	.cfi_def_cfa_offset 40
-// 	popq	%r13
-// 	.cfi_def_cfa_offset 32
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbp
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_19:
-// 	.cfi_def_cfa_offset 144
-// 	movq	%r15, %rax
-// 	addq	$88, %rsp
-// 	.cfi_def_cfa_offset 56
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 48
-// 	popq	%r12
-// 	.cfi_def_cfa_offset 40
-// 	popq	%r13
-// 	.cfi_def_cfa_offset 32
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbp
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_20:
-// 	.cfi_def_cfa_offset 144
-// 	movq	%r15, %rax
-// 	addq	$88, %rsp
-// 	.cfi_def_cfa_offset 56
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 48
-// 	popq	%r12
-// 	.cfi_def_cfa_offset 40
-// 	popq	%r13
-// 	.cfi_def_cfa_offset 32
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbp
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_21:
-// 	.cfi_def_cfa_offset 144
-// 	movq	%r15, %rax
-// 	addq	$88, %rsp
-// 	.cfi_def_cfa_offset 56
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 48
-// 	popq	%r12
-// 	.cfi_def_cfa_offset 40
-// 	popq	%r13
-// 	.cfi_def_cfa_offset 32
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbp
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_22:
-// 	.cfi_def_cfa_offset 144
-// 	movq	%r15, %rax
-// 	addq	$88, %rsp
-// 	.cfi_def_cfa_offset 56
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 48
-// 	popq	%r12
-// 	.cfi_def_cfa_offset 40
-// 	popq	%r13
-// 	.cfi_def_cfa_offset 32
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbp
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_23:
-// 	.cfi_def_cfa_offset 144
-// 	movq	%r15, %rax
-// 	addq	$88, %rsp
-// 	.cfi_def_cfa_offset 56
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 48
-// 	popq	%r12
-// 	.cfi_def_cfa_offset 40
-// 	popq	%r13
-// 	.cfi_def_cfa_offset 32
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbp
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_24:
-// 	.cfi_def_cfa_offset 144
 // 	movq	%r15, %rax
 // 	addq	$88, %rsp
 // 	.cfi_def_cfa_offset 56

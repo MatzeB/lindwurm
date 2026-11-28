@@ -42,6 +42,7 @@ from passes.run import (
     run_pass_transform,
 )
 from scheduler.block_layout import layout_blocks
+from scheduler.block_merging import merge_identical_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, schedule_pressure
 from scheduler.schedule import (
@@ -94,6 +95,7 @@ from x86.register_pressure import x86_pressure_banks
 from x86.setcc import widen_setcc
 from x86.stack_ssa import x86_reconstruct_stack_contents
 from x86.strength_reduction import x86_strength_reduce
+from x86.unwind import unwind_entry_states
 from x86.vzeroupper import x86_insert_vzeroupper
 
 
@@ -144,6 +146,13 @@ def x86_duplicate_return_blocks(
         min_frequency=frame_frequency if calls else 0.0,
         calls=False,
     )
+
+
+def x86_merge_identical_blocks(function: MIFunction, enabled: bool = True) -> None:
+    """Keep one copy of the blocks that emit the same instructions, lead to
+    the same blocks and are described the same to the unwinder."""
+    if enabled:
+        merge_identical_blocks(function, partial(unwind_entry_states, function))
 
 
 def x86_duplicate_jump_targets(function: MIFunction, limit: int) -> None:
@@ -299,6 +308,7 @@ class X86PipelineOptions:
     x86_isel_am_latency_folds: bool = True
     x86_stack_argument_homes: bool = False
     cmov_conversion: bool = True
+    merge_blocks: bool = True
     # Reassociate scheduled sums for the critical path
     # (ir_transform/reassociate.py).
     reassociate: bool = True
@@ -542,6 +552,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             ),
             _mir_stage(x86_insert_vzeroupper),
             _mir_stage(
+                x86_merge_identical_blocks,
+                arguments=lambda state: (state.policy.merge_blocks,),
+            ),
+            _mir_stage(
                 layout_blocks,
                 arguments=lambda state: (
                     state.policy.loop_alignment,
@@ -575,6 +589,8 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, select_diamonds=False)
     if not ctx.cmov_conversion:
         policy = replace(policy, cmov_conversion=False)
+    if not ctx.merge_blocks:
+        policy = replace(policy, merge_blocks=False)
     if ctx.tls_descriptors:
         policy = replace(policy, tls_descriptors=True)
     if ctx.early_tail_duplication is not None:

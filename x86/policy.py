@@ -108,6 +108,9 @@ class X86Policy:
     # where the count includes the epilogue. 0 copies nothing.
     early_tail_duplication: int = 3
     tail_duplication: int = 2
+    # Keep one copy of blocks that emit the same instructions and lead to
+    # the same blocks (scheduler/block_merging.py).
+    merge_blocks: bool = True
     # Unfactor computed-goto dispatches after allocation, when calls and
     # shared landing-register assignments are fixed. Count the terminator.
     indirect_tail_duplication: int = 10

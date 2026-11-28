@@ -39,13 +39,12 @@ func @list_walk scheduled {
 // 	.p2align	5
 // .LBB0_1:
 // 	cmpl	%edx, (%rax)
-// 	je	.LBB0_4
+// 	je	.LBB0_3
 // 	movq	%rdi, %rax
 // 	movq	8(%rdi), %rdi
 // 	cmpq	%rsi, %rdi
 // 	jne	.LBB0_1
-// 	retq
-// .LBB0_4:
+// .LBB0_3:
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -126,19 +126,19 @@ func @sum_matching {
 // 	.cfi_startproc
 // 	xorps	%xmm0, %xmm0
 // 	testq	%rdi, %rdi
-// 	jne	.LBB1_3
-// 	retq
+// 	jne	.LBB1_2
+// 	jmp	.LBB1_4
 // 	.p2align	5
-// .LBB1_2:
+// .LBB1_1:
 // 	movq	(%rdi), %rdi
 // 	testq	%rdi, %rdi
-// 	je	.LBB1_5
-// .LBB1_3:
+// 	je	.LBB1_4
+// .LBB1_2:
 // 	cmpq	%rsi, 8(%rdi)
-// 	jne	.LBB1_2
+// 	jne	.LBB1_1
 // 	addss	16(%rdi), %xmm0
-// 	jmp	.LBB1_2
-// .LBB1_5:
+// 	jmp	.LBB1_1
+// .LBB1_4:
 // 	retq
 // 	.cfi_endproc
 // ```

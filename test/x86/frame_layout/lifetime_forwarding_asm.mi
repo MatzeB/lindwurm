@@ -68,24 +68,23 @@ func @forward {
 // 	subq	$40, %rsp
 // 	.cfi_def_cfa_offset 48
 // 	testb	$1, %dil
-// 	jne	.LBB0_4
+// 	jne	.LBB0_2
 // 	leaq	16(%rsp), %rdi
 // 	callq	use@PLT
 // 	testb	$1, %al
-// 	jne	.LBB0_3
-// 	callq	g@PLT
+// 	jne	.LBB0_4
+// 	jmp	.LBB0_3
+// .LBB0_2:
+// 	movq	%rsp, %rdi
+// 	callq	use@PLT
+// 	testb	$1, %al
+// 	jne	.LBB0_4
 // .LBB0_3:
+// 	callq	g@PLT
+// .LBB0_4:
 // 	callq	g@PLT
 // 	addq	$40, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_4:
-// 	.cfi_def_cfa_offset 48
-// 	movq	%rsp, %rdi
-// 	callq	use@PLT
-// 	testb	$1, %al
-// 	jne	.LBB0_3
-// 	callq	g@PLT
-// 	jmp	.LBB0_3
 // 	.cfi_endproc
 // ```

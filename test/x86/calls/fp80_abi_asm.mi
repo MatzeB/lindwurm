@@ -777,14 +777,7 @@ func @invoke_phi80 {
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
 // 	testb	$1, %dil
-// 	jne	.LBB14_2
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
-// 	addq	$72, %rsp
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB14_2:
-// 	.cfi_def_cfa_offset 80
+// 	je	.LBB14_2
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	fstpt	(%rsp)
@@ -793,12 +786,13 @@ func @invoke_phi80 {
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
 // .Leh14_2:
+// .LBB14_2:
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB14_4:
+// .LBB14_3:
 // 	.cfi_def_cfa_offset 80
 // 	xorps	%xmm0, %xmm0
 // 	movups	%xmm0, 16(%rsp)
@@ -818,7 +812,7 @@ func @invoke_phi80 {
 // .Lcst_begin14:
 // 	.uleb128 .Leh14_1-.Lfunc_begin14
 // 	.uleb128 .Leh14_2-.Leh14_1
-// 	.uleb128 .LBB14_4-.Lfunc_begin14
+// 	.uleb128 .LBB14_3-.Lfunc_begin14
 // 	.uleb128 0
 // .Lcst_end14:
 // ```

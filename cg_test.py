@@ -1311,6 +1311,12 @@ def main(argv: list[str] | None = None) -> None:
         help="keep every cmov instead of branching in hot loops",
     )
     parser.add_argument(
+        "--no-merge-blocks",
+        dest="merge_blocks",
+        action="store_false",
+        help="keep every copy of blocks that emit the same instructions",
+    )
+    parser.add_argument(
         "--enable-tlsdesc",
         dest="tls_descriptors",
         action="store_true",
@@ -1540,6 +1546,7 @@ def main(argv: list[str] | None = None) -> None:
             x86_isel_am_latency_folds=args.x86_isel_am_latency_folds,
             x86_stack_argument_homes=args.x86_stack_argument_homes,
             cmov_conversion=args.cmov_conversion,
+            merge_blocks=args.merge_blocks,
             reassociate=args.reassociate,
             carried_readers_unreached=args.carried_readers_unreached,
             tls_descriptors=args.tls_descriptors,

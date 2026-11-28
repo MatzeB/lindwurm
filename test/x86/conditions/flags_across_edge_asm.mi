@@ -69,18 +69,15 @@ func @first_greater {
 // 	movl	%esi, %esi
 // 	movzbl	(%rdi,%rdx), %eax
 // 	cmpb	%al, (%rdi,%rsi)
-// 	je	.LBB0_2
-// 	seta	%al
-// 	movzbl	%al, %eax
-// 	retq
-// .LBB0_2:
+// 	jne	.LBB0_2
 // 	movzbl	1(%rdi,%rdx), %eax
 // 	cmpb	%al, 1(%rdi,%rsi)
-// 	je	.LBB0_4
+// 	je	.LBB0_3
+// .LBB0_2:
 // 	seta	%al
 // 	movzbl	%al, %eax
 // 	retq
-// .LBB0_4:
+// .LBB0_3:
 // 	movzbl	2(%rdi,%rsi), %esi
 // 	xorl	%eax, %eax
 // 	cmpb	2(%rdi,%rdx), %sil

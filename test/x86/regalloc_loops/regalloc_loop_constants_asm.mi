@@ -92,7 +92,7 @@ func @walk {
 // walk:
 // 	.cfi_startproc
 // 	testq	%rdi, %rdi
-// 	je	.LBB0_11
+// 	je	.LBB0_10
 // 	pushq	%r15
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %r15, -16
@@ -125,11 +125,12 @@ func @walk {
 // 	movq	(%rax), %rax
 // .LBB0_7:
 // 	testq	%rax, %rax
-// 	je	.LBB0_10
+// 	je	.LBB0_9
 // .LBB0_8:
 // 	movl	8(%rax), %ecx
 // 	cmpl	$7, %ecx
 // 	jbe	.LBB0_5
+// .LBB0_9:
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 24
 // 	popq	%r14
@@ -138,15 +139,6 @@ func @walk {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_10:
-// 	.cfi_def_cfa_offset 32
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 24
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 16
-// 	popq	%r15
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_11:
 // 	.cfi_restore %r15
 // 	.cfi_restore %r14
 // 	.cfi_restore %rbx
