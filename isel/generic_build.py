@@ -56,7 +56,6 @@ from llvm_ir.types import (
 )
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import type_state
 
 
 def _result_type(
@@ -111,7 +110,7 @@ def build_value(
         found = simplifier.simplified(function, operation, values, _result_type(typ))
         if found is not None:
             return found
-    return _finish(operation, values, typ, None).results[0]
+    return _finish(operation, values, typ).results[0]
 
 
 def function_of(where: Block | Operation) -> MIFunction:
@@ -198,33 +197,28 @@ def build(
     typ: Type | LegalizedScalarType,
     operands: Iterable[Value | Operation],
     properties: MIOperationProperties,
-    *,
-    state: Value | None = None,
 ) -> Operation:
     """Build an operation with its opcode's typed properties.
 
     `typ` is the logical result type or a legalized carrier. `typ_void`
-    makes no data result. A state input adds a matching state result.
+    adds no result. Pass state with the operands and add its result
+    explicitly where the operation defines one.
     """
     assert type(properties) is name.properties_type, name.name
     operation = Operation(name, block, properties)
-    return _finish(operation, [g.result_value(value) for value in operands], typ, state)
+    return _finish(operation, [g.result_value(value) for value in operands], typ)
 
 
 def _finish(
     operation: Operation,
     operands: Sequence[Value],
     typ: Type | LegalizedScalarType,
-    state: Value | None,
 ) -> Operation:
-    """Give `operation` its operands, result and state and put it into its
+    """Give `operation` its operands and data result and put it into its
     block."""
     for value in operands:
         operation.add_operand(value)
     if typ is not typ_void:
         operation.add_result(_result_type(typ))
-    if state is not None:
-        operation.add_operand(state)
-        operation.add_result(type_state)
     append_operation(operation.block, operation)
     return operation

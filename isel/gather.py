@@ -66,7 +66,7 @@ from llvm_ir.types import (
     VectorType,
 )
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import input_state, state_result
+from mir.mistate import input_state, state_result, type_state
 
 _SCALES = (1, 2, 4, 8)
 
@@ -408,12 +408,11 @@ def form_gather(
         call.block,
         I_Gather,
         typ,
-        (base, index, mask, passthru),
+        (base, index, mask, passthru, state),
         GatherProperties(scale=scale, align=align),
-        state=state,
     )
+    new_state = gather.add_result(type_state)
     value = gather.results[0]
-    new_state = state_result(gather)
     replace_uses_with(call.results[0], value)
     replace_uses_with(state_result(call), new_state)
     invalidate_operation(call)

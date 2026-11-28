@@ -51,7 +51,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from mir.mifunction import MIFunction
-from mir.mistate import STATE_JOIN, input_state, state_result
+from mir.mistate import STATE_JOIN, input_state, state_result, type_state
 
 # Stores of a run taken together, which bounds the pairs of stores checked.
 _MAX_RUN = 64
@@ -294,11 +294,10 @@ def _merge(parts: list[_Store]) -> None:
         last.block,
         ops.I_Store,
         typ_void,
-        (value, pointer),
+        (value, pointer, input_state(last)),
         StoreProperties(align=first.props(MemoryAccessProperties).align),
-        state=input_state(last),
     )
-    replace_uses_with(state_result(last), state_result(merged))
+    replace_uses_with(state_result(last), merged.add_result(type_state))
     invalidate_operation(last)
 
 
@@ -520,19 +519,18 @@ def _merge_copy(
         block,
         ops.I_Load,
         vector_type,
-        (source_load.operands[0].value,),
+        (source_load.operands[0].value, start),
         LoadProperties(align=source_load.props(MemoryAccessProperties).align),
-        state=start,
     )
+    copied_state = copy.add_result(type_state)
     merged = build(
         block,
         ops.I_Store,
         typ_void,
-        (copy.results[0], target_store.operands[1].value),
+        (copy.results[0], target_store.operands[1].value, copied_state),
         StoreProperties(align=target_store.props(MemoryAccessProperties).align),
-        state=state_result(copy),
     )
-    replace_uses_with(state_result(second), state_result(merged))
+    replace_uses_with(state_result(second), merged.add_result(type_state))
     for operation in (second, first, *loads):
         invalidate_operation(operation)
     if (

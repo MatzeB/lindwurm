@@ -92,7 +92,7 @@ from llvm_ir.types import (
 )
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
-from mir.mistate import join_states, state_operand, state_result
+from mir.mistate import join_states, state_operand, state_result, type_state
 
 
 class MaskedKind(Enum):
@@ -323,20 +323,18 @@ class _Lanes:
                 block,
                 ops.I_Store,
                 typ_void,
-                [element, address],
+                [element, address, state],
                 ops.StoreProperties(align=align),
-                state=state,
             )
-            return store.results[0], None
+            return store.add_result(type_state), None
         load = build(
             block,
             ops.I_Load,
             self.typ.element_type,
-            [address],
+            [address, state],
             ops.LoadProperties(align=align),
-            state=state,
         )
-        return load.results[1], load.results[0]
+        return load.add_result(type_state), load.results[0]
 
     def skipped(self, block: Block, number: int) -> Value:
         """A load's value of a lane the mask turns off."""
@@ -441,22 +439,20 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
                 block,
                 ops.I_Store,
                 typ_void,
-                [lanes.stored, lanes.pointer],
+                [lanes.stored, lanes.pointer, state],
                 ops.StoreProperties(align=lanes.align),
-                state=state,
             )
         else:
             access = build(
                 block,
                 ops.I_Load,
                 lanes.typ,
-                [lanes.pointer],
+                [lanes.pointer, state],
                 ops.LoadProperties(align=lanes.align),
-                state=state,
             )
         _finish(
             call,
-            access.results[-1],
+            access.add_result(type_state),
             None if lanes.stored is not None else access.results[0],
         )
         return

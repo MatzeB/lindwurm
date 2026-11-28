@@ -397,11 +397,11 @@ def _expand(
                 ctx.anchor.block,
                 ops.I_Load,
                 access.type,
-                (_address(ctx, source, offset),),
+                (_address(ctx, source, offset), incoming if parallel_loads else state),
                 ops.LoadProperties(align=gcd(source_alignment, offset)),
-                state=incoming if parallel_loads else state,
             )
-            value, state = load.results
+            state = load.add_result(type_state)
+            value = load.results[0]
             values.append(value)
             reads.append(state)
         if parallel_loads:
@@ -418,11 +418,11 @@ def _expand(
                 ctx.anchor.block,
                 ops.I_Load,
                 access.type,
-                (_address(ctx, source, offset),),
+                (_address(ctx, source, offset), state),
                 ops.LoadProperties(align=gcd(source_alignment, offset)),
-                state=state,
             )
-            value, state = load.results
+            state = load.add_result(type_state)
+            value = load.results[0]
         elif routine == "memset":
             value = _fill(ctx, source, access.type)
         else:
@@ -431,11 +431,10 @@ def _expand(
             ctx.anchor.block,
             ops.I_Store,
             typ_void,
-            (value, _address(ctx, destination, offset)),
+            (value, _address(ctx, destination, offset), state),
             ops.StoreProperties(align=gcd(destination_alignment, offset)),
-            state=state,
         )
-        state = store.results[0]
+        state = store.add_result(type_state)
         writes.append(state)
     if parallel_stores:
         state = join_states(call.block, writes, fallback=incoming)

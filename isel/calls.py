@@ -123,11 +123,9 @@ def build_call(
     typ: Type | LegalizedScalarType,
     operands: Iterable[Value | Operation],
     properties: CallProperties,
-    *,
-    state: Value | None = None,
 ) -> Operation:
     """Build a callee-first call and specialize builtin or inline asm targets."""
-    operation = build(block, ops.I_Call, typ, operands, properties, state=state)
+    operation = build(block, ops.I_Call, typ, operands, properties)
     specialize_call(operation)
     return operation
 

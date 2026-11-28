@@ -589,14 +589,9 @@ def _integer(anchor: Operation, value: int, bits: int = 32) -> Value:
     return _constant(anchor, ConstantInt(IntegerType(bits), signed_index(value, bits)))
 
 
-def _record_split_state(
-    ctx: Context, anchor: Operation, piece: Value | Operation, incoming: Value | None
-) -> None:
+def _record_split_state(ctx: Context, anchor: Operation, outgoing: Value) -> None:
     """Track a stateful piece for the next piece and the final state join."""
-    if incoming is None:
-        return
-    operation = g.operation(piece) if isinstance(piece, Value) else piece
-    ctx.states.setdefault(anchor, []).append(state_result(operation))
+    ctx.states.setdefault(anchor, []).append(outgoing)
 
 
 def _address(ctx: Context, anchor: Operation, base: Value, offset: int) -> Value:
@@ -861,10 +856,16 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         if state is None:
             result = build_value(anchor.block, name, part_type, operands, properties)
         else:
-            result = build(
-                anchor.block, name, part_type, operands, properties, state=state
-            ).results[0]
-        _record_split_state(ctx, anchor, result, state)
+            built = build(
+                anchor.block,
+                name,
+                part_type,
+                (*operands, state),
+                properties,
+            )
+            result = built.results[0]
+            outgoing = built.add_result(type_state)
+            _record_split_state(ctx, anchor, outgoing)
     else:
         raise ValueError(f"Cannot legalize vector source {name.name}")
     ctx.cache[key] = result
@@ -1009,15 +1010,16 @@ def _load_part(
                 anchor.block, ops.I_Load, part_type, operands, properties
             )
         else:
-            piece = build(
+            built = build(
                 anchor.block,
                 ops.I_Load,
                 part_type,
-                operands,
+                (*operands, piece_state),
                 properties,
-                state=piece_state,
-            ).results[0]
-        _record_split_state(ctx, anchor, piece, piece_state)
+            )
+            piece = built.results[0]
+            outgoing = built.add_result(type_state)
+            _record_split_state(ctx, anchor, outgoing)
         return piece
     element = part_type.element_type
     size = ctx.layout.store_size(element)
@@ -1034,10 +1036,16 @@ def _load_part(
         if piece_state is None:
             loaded = build_value(anchor.block, ops.I_Load, typ, operands, properties)
         else:
-            loaded = build(
-                anchor.block, ops.I_Load, typ, operands, properties, state=piece_state
-            ).results[0]
-        _record_split_state(ctx, anchor, loaded, piece_state)
+            built = build(
+                anchor.block,
+                ops.I_Load,
+                typ,
+                (*operands, piece_state),
+                properties,
+            )
+            loaded = built.results[0]
+            outgoing = built.add_result(type_state)
+            _record_split_state(ctx, anchor, outgoing)
         if count == 1:
             if result is None:
                 result = _constant(anchor, PoisonValue(part_type))
@@ -1115,12 +1123,11 @@ def _store_part(
             anchor.block,
             ops.I_Store,
             typ_void,
-            [value, _address(ctx, anchor, base, offset + at)],
+            [value, _address(ctx, anchor, base, offset + at), state],
             piece_properties(ops.I_Store, anchor, align=gcd(align, offset + at)),
-            state=state,
         )
-        _record_split_state(ctx, anchor, piece, state)
-        state = piece.results[0]
+        state = piece.add_result(type_state)
+        _record_split_state(ctx, anchor, state)
     return state
 
 
@@ -1148,17 +1155,21 @@ def _masked_part(
     state = optional_input_state(anchor)
     if state is not None and ctx.states.get(anchor):
         state = ctx.states[anchor][-1]
+    operands = [_constant(anchor, callee), *arguments]
+    if state is not None:
+        operands.append(state)
     call = build_call(
         anchor.block,
         typ_void if stored is not None else part_type,
-        [_constant(anchor, callee), *arguments],
+        operands,
         build_call_properties(
             ops.I_BuiltinCall,
             {"num_arguments": len(arguments), "function_type": function_type},
         ),
-        state=state,
     )
-    _record_split_state(ctx, anchor, call, state)
+    if state is not None:
+        outgoing = call.add_result(type_state)
+        _record_split_state(ctx, anchor, outgoing)
     return None if stored is not None else call.results[0]
 
 
@@ -1381,10 +1392,16 @@ def _chunked(
         if state is None:
             piece = build_value(anchor.block, name, chunk_type, operands, properties)
         else:
-            piece = build(
-                anchor.block, name, chunk_type, operands, properties, state=state
-            ).results[0]
-        _record_split_state(ctx, anchor, piece, state)
+            built = build(
+                anchor.block,
+                name,
+                chunk_type,
+                (*operands, state),
+                properties,
+            )
+            piece = built.results[0]
+            outgoing = built.add_result(type_state)
+            _record_split_state(ctx, anchor, outgoing)
         chunks.append(piece)
     return _concat(anchor, chunks)
 
@@ -1488,15 +1505,16 @@ def _chunk_by_lanes(
                 properties,
             )
         else:
-            scalar = build(
+            built = build(
                 anchor.block,
                 name,
                 result_type.element_type,
-                operands,
+                (*operands, state),
                 properties,
-                state=state,
-            ).results[0]
-        _record_split_state(ctx, anchor, scalar, state)
+            )
+            scalar = built.results[0]
+            outgoing = built.add_result(type_state)
+            _record_split_state(ctx, anchor, outgoing)
         result = build_value(
             anchor.block,
             ops.I_InsertElement,
@@ -1556,10 +1574,16 @@ def _narrowed_load(ctx: Context, value: Value, start: int, typ: Type) -> Value:
         if piece_state is None:
             piece = build_value(owner.block, ops.I_Load, typ, operands, properties)
         else:
-            piece = build(
-                owner.block, ops.I_Load, typ, operands, properties, state=piece_state
-            ).results[0]
-        _record_split_state(ctx, owner, piece, piece_state)
+            built = build(
+                owner.block,
+                ops.I_Load,
+                typ,
+                (*operands, piece_state),
+                properties,
+            )
+            piece = built.results[0]
+            outgoing = built.add_result(type_state)
+            _record_split_state(ctx, owner, outgoing)
         ctx.chunks[key] = piece
     return ctx.chunks[key]
 
@@ -1696,16 +1720,21 @@ def _scalar_call(
     state = optional_input_state(anchor)
     if state is not None and ctx.states.get(anchor):
         state = ctx.states[anchor][-1]
-    piece = build_call(
+    operands = [_constant(anchor, callee), *arguments]
+    if state is not None:
+        operands.append(state)
+    built = build_call(
         anchor.block,
         typ,
-        [_constant(anchor, callee), *arguments],
+        operands,
         build_call_properties(
             ops.I_BuiltinCall, {**attributes, "function_type": function_type}
         ),
-        state=state,
-    ).results[0]
-    _record_split_state(ctx, anchor, piece, state)
+    )
+    piece = built.results[0]
+    if state is not None:
+        outgoing = built.add_result(type_state)
+        _record_split_state(ctx, anchor, outgoing)
     return piece
 
 
@@ -1856,15 +1885,16 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
                     owner.block, ops.I_Load, typ.element_type, operands, properties
                 )
             else:
-                piece = build(
+                built = build(
                     owner.block,
                     ops.I_Load,
                     typ.element_type,
-                    operands,
+                    (*operands, piece_state),
                     properties,
-                    state=piece_state,
-                ).results[0]
-            _record_split_state(ctx, owner, piece, piece_state)
+                )
+                piece = built.results[0]
+                outgoing = built.add_result(type_state)
+                _record_split_state(ctx, owner, outgoing)
             ctx.cache[key] = piece
         return ctx.cache[key]
     piece, index = _lane(ctx, anchor, value, number)
@@ -2479,15 +2509,16 @@ def _stack_extract(ctx: Context, operation: Operation, lanes: bool) -> Value:
     `ExpandExtractFromVectorThroughStack()`)."""
     _, align, address, state = _stack_store(ctx, operation, lanes)
     typ = g.value_type(operation.results[0])
-    piece = build(
+    built = build(
         operation.block,
         ops.I_Load,
         typ,
-        [address],
+        [address, state],
         LoadProperties(align=gcd(align, ctx.layout.store_size(typ))),
-        state=state,
-    ).results[0]
-    _record_split_state(ctx, operation, piece, state)
+    )
+    piece = built.results[0]
+    outgoing = built.add_result(type_state)
+    _record_split_state(ctx, operation, outgoing)
     return piece
 
 
@@ -2504,12 +2535,11 @@ def _stack_insert(ctx: Context, operation: Operation, lanes: bool) -> list[Value
         operation.block,
         ops.I_Store,
         typ_void,
-        [lane, address],
+        [lane, address, state],
         StoreProperties(align=gcd(align, ctx.layout.store_size(g.value_type(lane)))),
-        state=state,
     )
-    _record_split_state(ctx, operation, piece, state)
-    state = piece.results[0]
+    state = piece.add_result(type_state)
+    _record_split_state(ctx, operation, state)
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType)
     parts: list[Value] = []

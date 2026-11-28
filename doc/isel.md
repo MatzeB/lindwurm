@@ -1732,11 +1732,12 @@ between a comparison and its branch; the lists do not say on which side
 it stood.
 
 Both builders take the completed typed property record, including an explicit
-`MIOperationProperties()` for opcodes with no semantic fields. A rewrite
-constructs its own record for each new operation. To copy semantic fields
-when splitting an opcode, pass the result of `piece_properties()`. A memory
-piece supplies its own alignment and restates any alias facts that still
-apply. The helper clears the original TBAA and alias scopes by default.
+`MIOperationProperties()` for opcodes with no semantic fields. Pass state
+inputs in the operand list and append state results explicitly after the
+data results. A rewrite constructs its own record for each new operation.
+To copy semantic fields when splitting an opcode, pass the result of
+`piece_properties()`. A memory piece supplies its own alignment and
+restates any alias facts that still apply. The helper clears the original TBAA and alias scopes by default.
 
 Call creators prepare a `CallProperties` record with
 `build_call_properties()`. For callee-first operands, `build_call()`

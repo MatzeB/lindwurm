@@ -29,7 +29,7 @@ from isel.masked_memory import MaskedAccess, MaskedKind, MaskedMemoryLegality
 from isel.memcmp import MemCmpPolicy
 from isel.rewrite import RewriteContext, RewriteRule
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
-from mir.mistate import input_state, state_result
+from mir.mistate import input_state, state_result, type_state
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy
 
@@ -196,12 +196,12 @@ def _unaligned_load(
         call.block,
         ops.I_Load,
         g.call_properties(call).function_type.return_type,
-        [pointer],
+        [pointer, input_state(call)],
         ops.LoadProperties(align=1),
-        state=input_state(call),
     )
+    outgoing = load.add_result(type_state)
     replace_uses_with(g.result_value(call), g.result_value(load))
-    replace_uses_with(state_result(call), state_result(load))
+    replace_uses_with(state_result(call), outgoing)
     invalidate_operation(call)
     return True
 

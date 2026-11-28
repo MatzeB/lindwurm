@@ -318,11 +318,10 @@ def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -
         block,
         ops.I_Load,
         typ,
-        (first.operands[0].value,),
+        (first.operands[0].value, input_state(plan.later)),
         LoadProperties(align=first.props(MemoryAccessProperties).align or 1),
-        state=input_state(plan.later),
     )
-    output = state_result(load)
+    output = load.add_result(type_state)
     earlier = plan.high if plan.later is plan.low else plan.low
     replace_uses_with(state_result(plan.later), output)
     if input_state(earlier) is input_state(load):
@@ -488,11 +487,10 @@ def load_vector_as_integer(operation: Operation, layout: DataLayout) -> bool:
         load.block,
         ops.I_Load,
         typ,
-        (load.operands[0].value,),
+        (load.operands[0].value, input_state(load)),
         LoadProperties(align=props.align or 1),
-        state=input_state(load),
     )
-    replace_uses_with(state_result(load), state_result(word))
+    replace_uses_with(state_result(load), word.add_result(type_state))
     for cast in casts:
         replace_uses_with(cast.results[0], word.results[0])
         invalidate_operation(cast)
