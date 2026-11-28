@@ -335,9 +335,36 @@ fn scalar_pool_users(
     (!users.is_empty()).then_some(users)
 }
 
+/// The kinds of constant load [`fold_constant_loads`] makes (Python's `vector`, `scalar_local`
+/// and `scalar_loop`).
+#[derive(Clone, Copy, Debug)]
+pub struct ConstantLoadFolds {
+    /// A vector constant into its sole reader.
+    pub vector: bool,
+    /// A scalar constant into its sole reader in its block.
+    pub scalar_local: bool,
+    /// A scalar constant into the readers in loops that clobber registers.
+    pub scalar_loop: bool,
+}
+
+impl Default for ConstantLoadFolds {
+    fn default() -> Self {
+        Self {
+            vector: true,
+            scalar_local: true,
+            scalar_loop: true,
+        }
+    }
+}
+
 /// Read a constant from the pool in the instruction that uses it, where that is its only use and
-/// in its block: `paddd .Lconst(%rip)` in place of a `movups` to a register.
-pub fn fold_constant_loads(cx: &mut Context, function: &MIFunction) -> bool {
+/// in its block: `paddd .Lconst(%rip)` in place of a `movups` to a register. `folds` allows the
+/// kinds.
+pub fn fold_constant_loads(
+    cx: &mut Context,
+    function: &MIFunction,
+    folds: ConstantLoadFolds,
+) -> bool {
     let mut changed = false;
     let mut clobbering: Option<HashSet<BlockId>> = None;
     for block in function.blocks(cx).to_vec() {
@@ -350,6 +377,13 @@ pub fn fold_constant_loads(cx: &mut Context, function: &MIFunction) -> bool {
             };
             let scalar = is_scalar_pool_load(opcode);
             if (!is_pool_load(opcode) && !scalar) || cx.operation(load).operands().len() != 1 {
+                continue;
+            }
+            if !(if scalar {
+                folds.scalar_local || folds.scalar_loop
+            } else {
+                folds.vector
+            }) {
                 continue;
             }
             let state = operand_value(cx, load, 0);
@@ -405,6 +439,13 @@ pub fn fold_constant_loads(cx: &mut Context, function: &MIFunction) -> bool {
                 };
                 let single_here = uses.len() == 1
                     && matches!(cx.operand(uses[0]).owner, OperandOwner::Operation(o) if cx.operation(o).block == Some(block));
+                if !(if single_here {
+                    folds.scalar_local
+                } else {
+                    folds.scalar_loop
+                }) {
+                    continue;
+                }
                 if !single_here {
                     if clobbering.is_none() {
                         clobbering = Some(clobbering_loop_blocks(cx, function));

@@ -43,11 +43,16 @@ pub struct AsmWriter {
     pub debug: Option<crate::debuginfo::module::ModuleDebug>,
     /// Why the module's debug information cannot be written, such as DWARF 3.
     pub debug_error: Option<String>,
+    /// `--no-fp80-stack-regions` makes it false: no shared extended values kept on the x87 stack.
+    pub fp80_stack_regions: bool,
 }
 
 impl AsmWriter {
     pub fn new(module: &Module) -> Self {
-        let mut writer = Self::default();
+        let mut writer = Self {
+            fp80_stack_regions: true,
+            ..Self::default()
+        };
         if module.data.is_none() && !module.data_blocks.is_empty() {
             let text: Vec<&str> = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
             writer.data_ir = crate::llvm_parse::parse_module_unverified_with_options(
@@ -167,6 +172,7 @@ pub fn emit_function(
             function_number: writer.function_number,
             debug: writer.debug.as_mut(),
             data: module.data.as_ref().or(writer.data_ir.as_ref()),
+            fp80_stack_regions: writer.fp80_stack_regions,
         },
     )?;
     text.push_str(&pool_text);

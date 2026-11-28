@@ -61,6 +61,11 @@ pub struct X86Policy {
     /// Before register allocation, copy joins that return, of at most this many instructions
     /// with the terminator, into their predecessors (0: none).
     pub early_tail_duplication: usize,
+    /// Before allocation, in a function with calls, where each copy gets an epilogue: copy a join
+    /// only when every predecessor jumping to it runs at least this often per call of the
+    /// function. 0 copies regardless, which measured fastest; a threshold trades some of that for
+    /// code size.
+    pub early_tail_duplication_frame_frequency: f64,
     /// The same after allocation (`x86_duplicate_return_blocks` the second time and
     /// `x86_duplicate_jump_targets`).
     pub tail_duplication: usize,
@@ -103,6 +108,15 @@ pub enum FramePointerKind {
 pub struct PolicyOverrides {
     pub cmov_conversion: Option<bool>,
     pub early_tail_duplication: Option<usize>,
+    /// `--early-tail-duplication-frame-frequency`.
+    pub early_tail_duplication_frame_frequency: Option<f64>,
+    /// `--no-select-diamonds`: Some(false) keeps selects branchless.
+    pub select_diamonds: Option<bool>,
+    /// `--no-place-fold`: the load folds after placement (`PLACE_FOLDS`) not to make.
+    pub disabled_place_folds: Vec<String>,
+    /// `--fp80-stack-regions` / `--no-fp80-stack-regions` (default on): retain profitable shared
+    /// extended values on the x87 stack.
+    pub fp80_stack_regions: Option<bool>,
     pub tail_duplication: Option<usize>,
     /// `--scheduler`: whether the pressure scheduler follows the normal one (the default).
     pub pressure_scheduler: Option<bool>,
@@ -193,6 +207,12 @@ impl PolicyOverrides {
         }
         if let Some(limit) = self.early_tail_duplication {
             policy.early_tail_duplication = limit;
+        }
+        if let Some(frequency) = self.early_tail_duplication_frame_frequency {
+            policy.early_tail_duplication_frame_frequency = frequency;
+        }
+        if self.select_diamonds == Some(false) {
+            policy.select_diamonds = false;
         }
     }
 }
@@ -322,6 +342,7 @@ impl X86Policy {
             rtlib_use_got: false,
             cmov_conversion: true,
             early_tail_duplication: 3,
+            early_tail_duplication_frame_frequency: 0.0,
             tail_duplication: 2,
             indirect_tail_duplication: 10,
             function_alignment,

@@ -62,6 +62,8 @@ fn parse_arguments(
             | "--start-after"
             | "--run-pass"
             | "--early-tail-duplication"
+            | "--early-tail-duplication-frame-frequency"
+            | "--no-place-fold"
             | "--tail-duplication"
             | "--disambiguation"
             | "--scheduler"
@@ -128,6 +130,7 @@ fn parse_arguments(
     );
     let strip_debug_info = selection.strip_debug_info || explicit_selection.strip_debug_info;
     let dwarf_dump = selection.dwarf_dump || explicit_selection.dwarf_dump;
+    let verify_each = selection.verify_each || explicit_selection.verify_each;
     let (header_policy, explicit_policy) =
         (selection.policy.clone(), explicit_selection.policy.clone());
     options.selection = if any_explicit {
@@ -140,6 +143,7 @@ fn parse_arguments(
     }
     options.selection.strip_debug_info = strip_debug_info;
     options.selection.dwarf_dump = dwarf_dump;
+    options.selection.verify_each = verify_each;
     // Policy choices combine: an explicit one replaces the header's.
     options.selection.policy = header_policy;
     options.selection.policy.tls_descriptors |= explicit_policy.tls_descriptors;
@@ -201,6 +205,27 @@ fn parse_arguments(
     if explicit_policy.early_tail_duplication.is_some() {
         options.selection.policy.early_tail_duplication = explicit_policy.early_tail_duplication;
     }
+    if explicit_policy
+        .early_tail_duplication_frame_frequency
+        .is_some()
+    {
+        options
+            .selection
+            .policy
+            .early_tail_duplication_frame_frequency =
+            explicit_policy.early_tail_duplication_frame_frequency;
+    }
+    if explicit_policy.select_diamonds.is_some() {
+        options.selection.policy.select_diamonds = explicit_policy.select_diamonds;
+    }
+    if explicit_policy.fp80_stack_regions.is_some() {
+        options.selection.policy.fp80_stack_regions = explicit_policy.fp80_stack_regions;
+    }
+    options
+        .selection
+        .policy
+        .disabled_place_folds
+        .extend(explicit_policy.disabled_place_folds.iter().cloned());
     if (preamble || postamble) && !(check || update) {
         return Err("--preamble/--postamble require --check or --update".into());
     }

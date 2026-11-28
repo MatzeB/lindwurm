@@ -30,6 +30,7 @@ pub fn duplicate_return_blocks_allocated(
         with_arguments: false,
         calls: true,
         forward: forwarding_blocks(cx, function),
+        min_frequency: 0.0,
     };
     duplicate_return_blocks_with(cx, function, limit, &options);
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);

@@ -341,6 +341,9 @@ pub(crate) fn remove_block(context: &mut Context, block: BlockId) {
 }
 
 /// What `duplicate_return_blocks` copies (the keyword arguments of Python's pass).
+/// The load folds after placement that `--no-place-fold` can leave out.
+pub const PLACE_FOLDS: [&str; 4] = ["vector", "scalar-local", "scalar-loop", "compare"];
+
 pub struct DuplicateOptions {
     /// Copy only a block with at least that many predecessors that end in a jump to it.
     pub min_predecessors: usize,
@@ -350,17 +353,33 @@ pub struct DuplicateOptions {
     pub calls: bool,
     /// The jump-only blocks of block layout, which a jump may lead through.
     pub forward: HashMap<BlockId, BlockId>,
+    /// Copy only a block whose predecessors that jump to it all run at least this often per call
+    /// of the function (0: any).
+    pub min_frequency: f64,
 }
 
 /// Copy each small block that leaves the function into the predecessors that jump to it: before
 /// register allocation only joins of values with several such predecessors, whose copies need no
 /// join copies. `limit` bounds the instructions of a copied block, terminator included.
-pub fn duplicate_return_blocks(context: &mut Context, function: &MIFunction, limit: usize) {
+pub fn duplicate_return_blocks(
+    context: &mut Context,
+    function: &MIFunction,
+    limit: usize,
+    frame_frequency: f64,
+) {
+    // A function with calls most likely saves registers, and each copy of a return gets its own
+    // epilogue then.
+    let calls = function.blocks(context).iter().any(|&block| {
+        context.block(block).operations().iter().any(|&o| {
+            opcode_of(context, o).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
+        })
+    });
     let options = DuplicateOptions {
         min_predecessors: 2,
         with_arguments: true,
         calls: false,
         forward: HashMap::default(),
+        min_frequency: if calls { frame_frequency } else { 0.0 },
     };
     duplicate_return_blocks_with(context, function, limit, &options);
 }
@@ -375,6 +394,16 @@ pub fn duplicate_return_blocks_with(
         return;
     }
     let entry = function.entry(context).expect("an entry block");
+    let frequencies = (options.min_frequency > 0.0).then(|| {
+        let loops = crate::graph::loops::compute_loopinfo(
+            entry,
+            |b| context.predecessors(b),
+            |b| context.successors(b),
+        );
+        let probabilities =
+            crate::mir::branch_probability::mir_branch_probabilities(context, function, &loops);
+        crate::graph::block_frequency::compute_block_frequencies(&loops, &probabilities)
+    });
     for block in function.blocks(context).to_vec() {
         if block == entry
             || !function.blocks(context).contains(&block)
@@ -404,6 +433,14 @@ pub fn duplicate_return_blocks_with(
         }
         let predecessors = jump_predecessors(context, block, &options.forward);
         if predecessors.len() < options.min_predecessors {
+            continue;
+        }
+        // All or none: a join left to cold predecessors can do worse than the original.
+        if let Some(frequencies) = &frequencies
+            && predecessors
+                .iter()
+                .any(|(predecessor, _)| frequencies.frequency(*predecessor) < options.min_frequency)
+        {
             continue;
         }
         if !self_contained(context, block) || !clonable(context, block) {

@@ -1467,6 +1467,8 @@ pub struct FunctionContext<'a> {
     /// subprogram gets its entry's line-table row and is recorded for the debug sections.
     pub debug: Option<&'a mut crate::debuginfo::module::ModuleDebug>,
     pub data: Option<&'a crate::llvm_ir::Module>,
+    /// Plan the x87 stack regions; without, none.
+    pub fp80_stack_regions: bool,
 }
 
 /// Emit the assembly of function `index` (Python `x86_emit_function` with `footer=False`).
@@ -1570,7 +1572,11 @@ pub fn emit_function_text(
         .copied()
         .filter(|&b| !never_reached(cx, b))
         .collect();
-    let mut region_plan = fp80_plan(cx, function)?;
+    let mut region_plan = if writer.fp80_stack_regions {
+        fp80_plan(cx, function)?
+    } else {
+        RegionPlan::default()
+    };
     // Where the stack still holds a mirror on the way out: the block pops it in front of its
     // terminator, or a block of its own does on the edges that leave the region.
     let mut bridge_edges: Vec<EdgeId> = Vec::new();

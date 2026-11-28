@@ -594,6 +594,7 @@ fn cg_test_accepts_both_forms_of_boolean_options() {
         "x86-isel-am-latency-folds",
         "x86-isel-am-protect",
         "carry-loop-invariants",
+        "fp80-stack-regions",
     ] {
         for option in [format!("--{name}"), format!("--no-{name}")] {
             let output = run(&option);
@@ -604,6 +605,22 @@ fn cg_test_accepts_both_forms_of_boolean_options() {
             );
         }
     }
+    for option in [
+        "--no-select-diamonds",
+        "--verify-each",
+        "--no-place-fold=vector",
+        "--no-place-fold=compare",
+        "--early-tail-duplication-frame-frequency=0.5",
+    ] {
+        let output = run(option);
+        assert!(
+            output.status.success(),
+            "{option}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let output = run("--no-place-fold=everything");
+    assert!(!output.status.success());
     let output = run("--no-such-option");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown option --no-such-option"));

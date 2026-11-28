@@ -102,6 +102,9 @@ pub struct Selection {
     /// `--dwarf-dump`: assemble the output and put the dump of its DWARF in place of the
     /// module's assembly.
     pub dwarf_dump: bool,
+    /// `--verify-each` (or `LLPARSE_VERIFY_EACH=1`): verify the result of every pass, whatever
+    /// `LLPARSE_VERIFY` says.
+    pub verify_each: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -286,6 +289,27 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 };
             }
             "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
+            "--no-select-diamonds" => selection.policy.select_diamonds = Some(false),
+            "--fp80-stack-regions" => selection.policy.fp80_stack_regions = Some(true),
+            "--no-fp80-stack-regions" => selection.policy.fp80_stack_regions = Some(false),
+            "--verify-each" => selection.verify_each = true,
+            "--no-place-fold" => {
+                let fold = value(&mut iter)?;
+                if !crate::x86::passes::PLACE_FOLDS.contains(&fold.as_str()) {
+                    return fail(format!(
+                        "{name}: '{fold}' is not one of {}",
+                        crate::x86::passes::PLACE_FOLDS.join(", ")
+                    ));
+                }
+                selection.policy.disabled_place_folds.push(fold);
+            }
+            "--early-tail-duplication-frame-frequency" => {
+                let text = value(&mut iter)?;
+                let frequency = text
+                    .parse()
+                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                selection.policy.early_tail_duplication_frame_frequency = Some(frequency);
+            }
             "--strip-debug-info" => selection.strip_debug_info = true,
             "--dwarf-dump" => selection.dwarf_dump = true,
             "--early-tail-duplication" => {
@@ -310,6 +334,9 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
 pub type OutputMarks = Vec<(Option<String>, usize)>;
 
 fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)> {
+    if options.selection.verify_each {
+        VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     let selection = &options.selection;
     if selection.run_pass.is_some() {
         return fail("--run-pass takes MIR input");
@@ -530,6 +557,7 @@ fn write_functions(
     let asm_body = selection.asm_body.unwrap_or(from_mir);
     writer.asm_body = asm_body && !selection.dwarf_dump;
     writer.llvm_input = !from_mir;
+    writer.fp80_stack_regions = selection.policy.fp80_stack_regions.unwrap_or(true);
     writer.numbers = numbers;
     // MIR that starts after the ABI planning stage but is still generic gets its plan first.
     let plan_stage = STAGES
@@ -683,12 +711,21 @@ pub mod timing {
 /// variable `LLPARSE_VERIFY` (`1`/`0`) overrides the default.
 pub(crate) fn verify_between_passes() -> bool {
     static CHOICE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *CHOICE.get_or_init(|| match std::env::var("LLPARSE_VERIFY").as_deref() {
-        Ok("1") => true,
-        Ok("0") => false,
-        _ => cfg!(debug_assertions),
-    })
+    VERIFY_EACH.load(std::sync::atomic::Ordering::Relaxed)
+        || *CHOICE.get_or_init(|| {
+            !matches!(
+                std::env::var("LLPARSE_VERIFY_EACH").as_deref(),
+                Err(_) | Ok("" | "0")
+            ) || match std::env::var("LLPARSE_VERIFY").as_deref() {
+                Ok("1") => true,
+                Ok("0") => false,
+                _ => cfg!(debug_assertions),
+            }
+        })
 }
+
+/// `--verify-each`: verify between passes from now on.
+static VERIFY_EACH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn run_stages(
     module: &mut mir::Module,
@@ -866,11 +903,11 @@ fn run_stage(
             let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
                 .map_err(DriverError)?;
             overrides.apply(&mut policy);
-            // A frame frequency of 0 copies regardless.
             crate::x86::passes::duplicate_return_blocks(
                 context,
                 &functions[function],
                 policy.early_tail_duplication,
+                policy.early_tail_duplication_frame_frequency,
             );
         }
         "x86.passes.x86_place_operations" => {
@@ -883,8 +920,20 @@ fn run_stage(
                 overrides.demand_placement,
                 overrides.merge_equal_arguments.unwrap_or(true),
             );
-            crate::x86::fold::fold_constant_loads(context, &functions[function]);
-            crate::x86::fold::fold_compared_loads(context, &functions[function]);
+            let disabled = &overrides.disabled_place_folds;
+            let enabled = |fold: &str| !disabled.iter().any(|d| d == fold);
+            crate::x86::fold::fold_constant_loads(
+                context,
+                &functions[function],
+                crate::x86::fold::ConstantLoadFolds {
+                    vector: enabled("vector"),
+                    scalar_local: enabled("scalar-local"),
+                    scalar_loop: enabled("scalar-loop"),
+                },
+            );
+            if enabled("compare") {
+                crate::x86::fold::fold_compared_loads(context, &functions[function]);
+            }
         }
         "x86.cmov_conversion.x86_convert_cmovs" => {
             let mir::Module {
@@ -1126,6 +1175,9 @@ pub fn run_mir(text: &str, options: &Options) -> Result<String> {
 }
 
 fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)> {
+    if options.selection.verify_each {
+        VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     let selection = &options.selection;
     let index = |name: &Option<String>| {
         name.as_deref()
