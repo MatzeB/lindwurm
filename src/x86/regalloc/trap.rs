@@ -23,7 +23,7 @@ use crate::isel::rewrite::builder::insert_before;
 use crate::mir::x86_instructions::instruction_op;
 use crate::mir::{Context, MIFunction, OperationProperties, add_mi_operand};
 use crate::x86::access::{block_of, operand_value};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::TRAP_KEEP;
 use crate::x86::registers::CLS_GR64;
 

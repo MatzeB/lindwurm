@@ -14,7 +14,7 @@ count per file and per function; a pass is right when every function is `exact`.
 
 | Stage | Module | Notes |
 | --- | --- | --- |
-| `x86.combine.x86_combine` | `x86/combine.rs`, `x86/extension.rs`, `isel/extension.rs` | three rounds per block |
+| `x86.combine.x86_combine` | `x86/combine.rs`, `x86/extension_analysis.rs` | three rounds per block |
 | `x86.passes.x86_split_critical_edges` | `x86/passes.rs` | |
 | `x86.passes.x86_duplicate_return_blocks` | `x86/passes.rs` | limit from `early_tail_duplication`; the frame-frequency threshold is not ported (0 copies regardless) |
 | `x86.passes.x86_place_operations` | `x86/placement.rs`, `x86/fold.rs` | also folds constant and compared loads |

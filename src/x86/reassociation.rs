@@ -26,7 +26,7 @@ use crate::graph::loops::compute_loopinfo;
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, Type};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::operands::{AddressTarget, Relocation};

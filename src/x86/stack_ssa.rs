@@ -13,7 +13,7 @@ use crate::mir::{
     remove_mi_operands,
 };
 use crate::x86::access::{block_of, operand_value};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::gen_tables::folds::{is_bounded_access, is_full_store};
 use crate::x86::instructions::{LIFETIME_END, LIFETIME_START, Opcode, OperandSpec, traits};
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue, Relocation};

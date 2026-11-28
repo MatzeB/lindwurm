@@ -412,9 +412,9 @@ impl<'a> Parser<'a> {
                 if let Some(name) = item.strip_prefix("x.") {
                     register = Some(name.to_string());
                 } else if let Some(kind) = match item.as_str() {
-                    "signext" => Some(crate::mir::ExtendKind::Sign),
-                    "zeroext" => Some(crate::mir::ExtendKind::Zero),
-                    "bothext" => Some(crate::mir::ExtendKind::Both),
+                    "signext" => Some(crate::mir::ExtensionKind::Sign),
+                    "zeroext" => Some(crate::mir::ExtensionKind::Zero),
+                    "bothext" => Some(crate::mir::ExtensionKind::Both),
                     _ => None,
                 } {
                     self.expect('=')?;

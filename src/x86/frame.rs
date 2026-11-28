@@ -15,7 +15,7 @@ use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::{Context, FunctionProperty, MIFunction, StackModel, Type};
 use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::callee_saves::{CalleeSave, SpillSlot, callee_saves, overlaps, saved_value};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::{
     ControlFlow, LEA32r, LEA64_32r, LEA64r, LIFETIME_END, LIFETIME_START, MOV64mr, MOV64rm, traits,
 };

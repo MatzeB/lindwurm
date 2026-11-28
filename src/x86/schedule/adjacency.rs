@@ -6,7 +6,7 @@
 use crate::ir::{OperationId, Trait};
 use crate::mir::{Context, Type};
 use crate::x86::access::{owner_of, value_of_operand as value_of};
-use crate::x86::extension::{memory_property, opcode_of, property};
+use crate::x86::extension_analysis::{memory_property, opcode_of, property};
 use crate::x86::features::Features;
 use crate::x86::gen_tables::features::{TuningBranchFusion, TuningMacroFusion};
 use crate::x86::gen_tables::folds::{is_integer_comparison, macro_fusion_kind};

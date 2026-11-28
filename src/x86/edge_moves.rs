@@ -10,7 +10,7 @@ use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::{owner_of, value_of_operand};
-use crate::x86::extension::{opcode_of, property};
+use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::operands::PropValue;
 use crate::x86::regalloc::alloc::assigned_register;

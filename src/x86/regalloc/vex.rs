@@ -2,7 +2,7 @@
 //! before allocation (`select_vex`) is not part of the allocator.
 
 use crate::mir::{Context, MIFunction};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::features::FeatureAVX;
 use crate::x86::instructions::*;
 use crate::x86::policy::X86Policy;

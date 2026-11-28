@@ -8,11 +8,11 @@
 //! subtraction, shared LEAs fold into memory users, repeated vector zeroes are reused, widened
 //! SETCCs get a pre-zeroed register, and an adjustment of RSP by one slot becomes a push or pop.
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
-use crate::isel::extension::{ExtensionKind, KnownExtensions};
 use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type, add_mi_operand};
 use crate::x86::access::{block_of, operand_value, owner_of, value_of_operand};
 use crate::x86::builder::{Built, MachineBuilder};
-use crate::x86::extension::{
+use crate::x86::extension_analysis::{ExtensionKind, KnownExtensions};
+use crate::x86::extension_analysis::{
     int_property, memory_property, opcode_of, property, x86_extension_rule,
 };
 use crate::x86::flags_late::reuse_surviving_comparisons;

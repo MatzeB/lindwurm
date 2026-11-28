@@ -19,7 +19,7 @@ use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::equal_arguments::merge_equal_arguments;
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, GenericOp, MIFunction, OperationProperties, Type, add_mi_operand};
-use crate::x86::extension::{opcode_of, register_extension_of};
+use crate::x86::extension_analysis::{opcode_of, register_extension_of};
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::{R_EFLAGS, Register};
@@ -354,7 +354,7 @@ fn condition_users(cx: &Context, value: ValueId) -> Option<Vec<OperationId>> {
             return None;
         };
         if !matches!(
-            crate::x86::extension::property(cx, owner, "cond"),
+            crate::x86::extension_analysis::property(cx, owner, "cond"),
             Some(PropValue::Cond(_))
         ) {
             return None;
@@ -365,7 +365,7 @@ fn condition_users(cx: &Context, value: ValueId) -> Option<Vec<OperationId>> {
 }
 
 fn user_condition(cx: &Context, user: OperationId) -> crate::x86::operands::CondCode {
-    match crate::x86::extension::property(cx, user, "cond") {
+    match crate::x86::extension_analysis::property(cx, user, "cond") {
         Some(PropValue::Cond(cond)) => *cond,
         _ => unreachable!("a condition user"),
     }
@@ -487,7 +487,7 @@ impl CsePolicy for X86Cse {
             set.dedup();
             return Some(format!("sub|{}|{set:?}", subtraction.0));
         }
-        let immediate = crate::x86::extension::int_property(cx, operation, "src2");
+        let immediate = crate::x86::extension_analysis::int_property(cx, operation, "src2");
         Some(format!(
             "sub|{}|{:?}|{immediate:?}",
             subtraction.0, values[0]

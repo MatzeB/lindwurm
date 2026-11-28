@@ -621,9 +621,9 @@ fn extension(ty: &LlvmType, attributes: &Names) -> Result<Option<Extension>, Str
     Ok(match (sign || zero, extent) {
         (true, Some(extent_bits)) => Some(Extension {
             kind: if sign {
-                crate::mir::ExtendKind::Sign
+                crate::mir::ExtensionKind::Sign
             } else {
-                crate::mir::ExtendKind::Zero
+                crate::mir::ExtensionKind::Zero
             },
             source_bits: *bits,
             extent_bits,
@@ -983,7 +983,7 @@ fn extend_argument(
             scope,
             anchor,
             value,
-            e.kind == crate::mir::ExtendKind::Sign,
+            e.kind == crate::mir::ExtensionKind::Sign,
             e.extent_bits,
         ),
     }

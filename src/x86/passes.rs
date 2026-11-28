@@ -91,7 +91,7 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
 use crate::hash::HashMap;
 use crate::ir::{OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{OperationProperties, add_mi_operand};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::operands::PropValue;
 

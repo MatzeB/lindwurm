@@ -192,7 +192,7 @@ use crate::graph::loops::compute_loopinfo;
 use crate::ir::{BlockId, EdgeId, OperationId, ValueId, ValueProducer};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::{Context, MIFunction};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::gen_tables::folds::{fp80_program, is_fp80_pseudo, is_x87_stack_barrier};
 use crate::x86::instructions::*;
 use crate::x86::regalloc::support::bounded_weight;

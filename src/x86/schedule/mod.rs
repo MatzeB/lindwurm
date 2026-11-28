@@ -10,7 +10,7 @@ mod pressure_schedule;
 
 use crate::ir::OperationId;
 use crate::mir::{Context, MIFunction};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::gen_tables::folds::COMMUTATIONS;
 use crate::x86::instructions::OperandSpec;
 use crate::x86::placement::can_invert_ccode_uses;

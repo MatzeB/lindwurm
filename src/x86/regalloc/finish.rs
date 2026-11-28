@@ -1353,7 +1353,7 @@ pub fn record_join_preferences(env: &mut Env, block: BlockId, joins: &HashSet<Bl
         let bypass = env.cx.edge(edge).dest;
         let is_jump = |cx: &Context, b: BlockId| {
             cx.block(b).terminator().is_some_and(|t| {
-                crate::x86::extension::opcode_of(cx, t).is_some_and(|o| {
+                crate::x86::extension_analysis::opcode_of(cx, t).is_some_and(|o| {
                     o.info().control_flow == crate::x86::instructions::ControlFlow::Jump
                 })
             })

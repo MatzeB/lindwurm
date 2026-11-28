@@ -312,6 +312,9 @@ impl MIFunction {
                 if let GenericProps::Load(load) = &p.generic
                     && load.extension.is_some()
                 {
+                    if load.extension == Some(generic::ExtensionKind::Both) {
+                        report(&mut errors, &ctx, "Load extension must be sign or zero");
+                    }
                     let logical =
                         op.results()
                             .first()

@@ -9,7 +9,7 @@ use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::operand_value;
 use crate::x86::builder::{Address, Input, MachineBuilder, operand_constraint};
-use crate::x86::extension::{memory_property, opcode_of};
+use crate::x86::extension_analysis::{memory_property, opcode_of};
 use crate::x86::gen_tables::folds::{FOLD_COMPARISON, RELOAD_FOLDS};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, PropValue, Relocation};
@@ -638,7 +638,7 @@ fn replace_with_memory_comparison(
             .filter(|c| c.relocation == Relocation::StackAddress)
             .and_then(|_| last.and_then(|l| cx.operand(l).value))
     };
-    let immediate = crate::x86::extension::property(cx, compare, "src2").cloned();
+    let immediate = crate::x86::extension_analysis::property(cx, compare, "src2").cloned();
     let block = cx.operation(compare).block.expect("a placed comparison");
     let memory_is_immediate = memory
         .info()

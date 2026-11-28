@@ -10,7 +10,7 @@ use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::value_of_operand;
 use crate::x86::access::{block_of, operand_value, owner_of};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::extension::{opcode_of, property};
+use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;

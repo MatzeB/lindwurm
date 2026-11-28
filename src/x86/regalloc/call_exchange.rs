@@ -12,7 +12,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::{Context, MIFunction};
 use crate::x86::access::{block_of, value_of_operand};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 

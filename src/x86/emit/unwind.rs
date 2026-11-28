@@ -22,7 +22,7 @@ use crate::mir::notes::{NoteItem, Notes};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
 use crate::x86::access::operand_value;
 use crate::x86::callee_saves::{PUSH_ORDER, register_operand, register_result};
-use crate::x86::extension::{int_property, memory_property, opcode_of};
+use crate::x86::extension_analysis::{int_property, memory_property, opcode_of};
 use crate::x86::instructions::{
     ADD64ri32, LEA64r, MOV64mr, MOV64rm, MOV64rr, OperandSpec, POP64r, PUSH64r, SUB64ri32, traits,
 };

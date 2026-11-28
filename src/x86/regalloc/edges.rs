@@ -927,25 +927,26 @@ fn reaches_call_or_loop(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> 
     let mut cache = ctx.reaching_calls.borrow_mut();
     let reaching = cache.get_or_insert_with(|| {
         let region = cx.block(block).parent;
-        let mut reaching: HashSet<BlockId> = cx
-            .region(region)
-            .blocks()
-            .iter()
-            .copied()
-            .filter(|&candidate| {
-                // The loop forest holds only the reachable blocks.
-                flow.loops.node_to_loop.get(&candidate).is_some_and(|l| {
-                    flow.loops.loops[l.0].depth > 0
-                        || cx.block(candidate).operations().iter().any(|&operation| {
-                            crate::x86::extension::opcode_of(cx, operation).is_some_and(|opcode| {
-                                opcode
-                                    .info()
-                                    .has_trait(crate::x86::instructions::traits::IS_CALL)
+        let mut reaching: HashSet<BlockId> =
+            cx.region(region)
+                .blocks()
+                .iter()
+                .copied()
+                .filter(|&candidate| {
+                    // The loop forest holds only the reachable blocks.
+                    flow.loops.node_to_loop.get(&candidate).is_some_and(|l| {
+                        flow.loops.loops[l.0].depth > 0
+                            || cx.block(candidate).operations().iter().any(|&operation| {
+                                crate::x86::extension_analysis::opcode_of(cx, operation)
+                                    .is_some_and(|opcode| {
+                                        opcode
+                                            .info()
+                                            .has_trait(crate::x86::instructions::traits::IS_CALL)
+                                    })
                             })
-                        })
+                    })
                 })
-            })
-            .collect();
+                .collect();
         let mut work: Vec<BlockId> = reaching.iter().copied().collect();
         while let Some(next) = work.pop() {
             for predecessor in cx.predecessors(next) {

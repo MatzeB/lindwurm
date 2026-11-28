@@ -617,7 +617,7 @@ pub fn lost_before_use(
 fn loop_calls(cx: &Context, ctx: &RegAllocContext, loop_id: LoopId) -> bool {
     ctx.loop_members[&loop_id].iter().any(|member| {
         cx.block(member).operations().iter().any(|&operation| {
-            crate::x86::extension::opcode_of(cx, operation).is_some_and(|opcode| {
+            crate::x86::extension_analysis::opcode_of(cx, operation).is_some_and(|opcode| {
                 opcode
                     .info()
                     .has_trait(crate::x86::instructions::traits::IS_CALL)
@@ -1409,7 +1409,7 @@ fn place_loop_live_in(
                     *m == block
                         || (env.cx.block(*m).operations().len() == 1 && {
                             let terminator = env.cx.block(*m).terminator().expect("a terminator");
-                            crate::x86::extension::opcode_of(env.cx, terminator)
+                            crate::x86::extension_analysis::opcode_of(env.cx, terminator)
                                 .is_some_and(|o| o.info().control_flow == ControlFlow::Jump)
                         })
                 }

@@ -7,7 +7,7 @@ use crate::ir::{BlockId, OperationId};
 use crate::mir::notes::NoteItem;
 use crate::mir::notes::Notes;
 use crate::mir::{Context, MIFunction};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::ControlFlow;
 
 /// An entry of the call-site table: the range between two labels, the landing pad's label or

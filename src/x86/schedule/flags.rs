@@ -7,7 +7,7 @@ use crate::mir::{Context, OperationProperties};
 use crate::x86::access::{block_of, owner_of, value_of_operand as value_of};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::combine::frame_state_of;
-use crate::x86::extension::{int_property, memory_property, opcode_of, property};
+use crate::x86::extension_analysis::{int_property, memory_property, opcode_of, property};
 use crate::x86::gen_tables::folds::{
     COMPARISON_OF_SUBTRACTION, UNFOLD_COMPARISON, UNFOLD_READ_MODIFY_WRITE, is_carry_flag_user,
 };

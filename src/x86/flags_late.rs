@@ -3,7 +3,7 @@
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::{Context, MIFunction};
 use crate::x86::access::value_of_operand;
-use crate::x86::extension::{opcode_of, property};
+use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::*;
 use crate::x86::regalloc::alloc::assigned_register;
 use crate::x86::regalloc::support::operand_constraints;

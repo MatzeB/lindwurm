@@ -36,7 +36,7 @@ use crate::mir::{
 };
 use crate::x86::access::{block_of, operand_value, operand_values, owner_of};
 use crate::x86::builder::{Address, Input, MachineBuilder, operand_constraint, result_constraint};
-use crate::x86::extension::{memory_property, opcode_of, property};
+use crate::x86::extension_analysis::{memory_property, opcode_of, property};
 use crate::x86::gen_tables::folds::{COMMUTATIONS, CONDITIONAL_MOVES, FMA_COMMUTED, RELOAD_FOLDS};
 use crate::x86::instructions::*;
 use crate::x86::operands::{

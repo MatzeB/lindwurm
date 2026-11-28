@@ -19,7 +19,7 @@ use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::generic::{ControlFlow as GenericFlow, GenericOp, GenericTrait};
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::access::{operand_value, value_of_operand};
-use crate::x86::extension::{opcode_of, property};
+use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::{
     CALL64pcrel32, CALL64pcrel32_INVOKE, ControlFlow, OperandSpec, traits,
 };

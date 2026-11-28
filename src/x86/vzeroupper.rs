@@ -9,7 +9,7 @@ use crate::graph::loops::{LoopId, LoopInfo, compute_loopinfo};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::{Context, FunctionProperty, MIFunction, OperationProperties, Type};
-use crate::x86::extension::{opcode_of, property};
+use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::{AVX_SET0, ControlFlow, VZEROUPPER, traits};
 use crate::x86::operands::PropValue;
 use crate::x86::regalloc::support::bounded_weight;

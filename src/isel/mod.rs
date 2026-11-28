@@ -12,7 +12,6 @@ pub mod constant_expr;
 pub mod cse;
 pub mod debug_records;
 pub mod expand;
-pub mod extension;
 pub mod extracted_lanes;
 pub mod float_bits;
 pub mod gather;

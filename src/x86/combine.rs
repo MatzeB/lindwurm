@@ -10,11 +10,11 @@
 
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::isel::cse::block_rpo;
-use crate::isel::extension::{Extension, ExtensionKind, KnownExtensions, implies_all};
 use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::{operand_value, owner_of};
 use crate::x86::builder::{Address, Input, MachineBuilder};
-use crate::x86::extension::{
+use crate::x86::extension_analysis::{Extension, ExtensionKind, KnownExtensions, implies_all};
+use crate::x86::extension_analysis::{
     int_property, memory_property, opcode_of, property, register_extension_of, x86_extension_rule,
 };
 use crate::x86::gen_tables::folds::is_full_store;

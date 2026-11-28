@@ -12,7 +12,7 @@ use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, FixedRegister, MIFunction, Type};
 use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::builder::MachineBuilder;
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::features::*;
 use crate::x86::instructions::*;
 use crate::x86::policy::X86Policy;

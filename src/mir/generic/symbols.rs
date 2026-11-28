@@ -130,17 +130,19 @@ impl Symbol for AtomicOrdering {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ExtensionKind {
-    Zero,
     Sign,
+    Zero,
+    Both,
 }
 impl Symbol for ExtensionKind {
     const KIND: &'static str = "extension";
     const UNQUALIFIED: bool = false;
-    const ALL: &'static [Self] = &[Self::Zero, Self::Sign];
+    const ALL: &'static [Self] = &[Self::Sign, Self::Zero, Self::Both];
     fn name(self) -> &'static str {
         match self {
-            Self::Zero => "zero",
             Self::Sign => "sign",
+            Self::Zero => "zero",
+            Self::Both => "both",
         }
     }
 }

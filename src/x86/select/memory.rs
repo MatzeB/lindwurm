@@ -385,10 +385,11 @@ impl Selector<'_> {
         let ValueProducer::Operation(operation) = self.cx.value(value).owner else {
             return None;
         };
-        if crate::x86::extension::opcode_of(self.cx, operation) != Some(LEA64r) {
+        if crate::x86::extension_analysis::opcode_of(self.cx, operation) != Some(LEA64r) {
             return None;
         }
-        let properties = crate::x86::extension::memory_property(self.cx, operation, "src")?;
+        let properties =
+            crate::x86::extension_analysis::memory_property(self.cx, operation, "src")?;
         let address = properties.address.as_ref()?;
         let total = address.offset.checked_add(offset)?;
         if properties.base >= 0

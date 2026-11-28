@@ -1,6 +1,6 @@
-//! What a register holds above the bits a value needs (Python's `isel/extension.py` with
-//! `x86/extension.py`): zero or sign extension facts of selected values, and the casts they make
-//! free (`zext`, `sext`, `trunc`).
+//! What a register holds above the bits a value needs (Python's `x86/extension_analysis.py`):
+//! zero or sign extension facts of selected values, and the casts they make free (`zext`, `sext`,
+//! `trunc`).
 use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId, ValueProducer};

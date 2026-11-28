@@ -6,7 +6,7 @@
 //! encoding; no selected instruction here gains a false-dependency breaker later.
 use crate::ir::{BlockId, OperationId};
 use crate::mir::{Context, OperationProperties};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, PropValue};

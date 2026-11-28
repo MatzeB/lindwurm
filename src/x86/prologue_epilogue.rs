@@ -27,7 +27,7 @@ use crate::x86::builder::{Address, Built, Input, MachineBuilder};
 use crate::x86::callee_saves::{
     CalleeSave, SpillSlot, callee_saves, overlaps, remove_spills, remove_unused, saved_value,
 };
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::frame::{PUSH_SIZE, dominated, flags_live_into};
 use crate::x86::instructions::{
     ADD64ri32, ControlFlow, LEA64r, MOV64rr, Opcode, OperandSpec, POP64r, PUSH64r, PropKind,
@@ -883,7 +883,7 @@ fn discard_lifetimes(cx: &mut Context, function: &MIFunction) {
     use crate::x86::instructions::{LIFETIME_CONTENTS, LIFETIME_END, LIFETIME_START};
     for block in function.blocks(cx).to_vec() {
         for operation in cx.block(block).operations().to_vec() {
-            let opcode = crate::x86::extension::opcode_of(cx, operation);
+            let opcode = crate::x86::extension_analysis::opcode_of(cx, operation);
             if opcode != Some(LIFETIME_START) && opcode != Some(LIFETIME_END) {
                 continue;
             }

@@ -449,7 +449,7 @@ fn signed(value: i64) -> String {
 /// Which control flow shape an operation has, for the emitter: machine instructions and the
 /// generic `loop_infinite`.
 fn shape_of(cx: &Context, operation: OperationId) -> Option<ControlFlow> {
-    if let Some(opcode) = crate::x86::extension::opcode_of(cx, operation) {
+    if let Some(opcode) = crate::x86::extension_analysis::opcode_of(cx, operation) {
         return Some(opcode.info().control_flow);
     }
     if cx.operation(operation).name == GenericOp::LoopInfinite.id() {
@@ -459,7 +459,7 @@ fn shape_of(cx: &Context, operation: OperationId) -> Option<ControlFlow> {
 }
 
 fn is_call(cx: &Context, operation: OperationId) -> bool {
-    crate::x86::extension::opcode_of(cx, operation)
+    crate::x86::extension_analysis::opcode_of(cx, operation)
         .is_some_and(|o| o.info().has_trait(traits::IS_CALL))
 }
 
@@ -888,7 +888,7 @@ impl<'a> Emitter<'a> {
 
     fn emit_operation(&mut self, operation: OperationId, next_block: Option<BlockId>) -> Res<()> {
         let cx = self.cx;
-        let machine = crate::x86::extension::opcode_of(cx, operation);
+        let machine = crate::x86::extension_analysis::opcode_of(cx, operation);
         let flow = shape_of(cx, operation);
         if machine.is_none() && flow.is_none() {
             // ARBITRARY and the markers emit no code; anything else generic was never lowered.

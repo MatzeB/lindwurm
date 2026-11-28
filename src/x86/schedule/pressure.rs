@@ -6,7 +6,7 @@ use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::value_of_operand as value_of;
-use crate::x86::extension::property;
+use crate::x86::extension_analysis::property;
 use crate::x86::instructions::OperandSpec;
 use crate::x86::operands::PropValue;
 use crate::x86::policy::X86Policy;
@@ -87,7 +87,7 @@ pub fn tied_result(opcode: crate::x86::instructions::Opcode, operand: usize) -> 
 /// The result tied to operand `number` of `operation`: by the description, or for inline
 /// assembly by the ties its properties record.
 pub fn operand_tied_result(cx: &Context, operation: OperationId, number: usize) -> Option<usize> {
-    let opcode = crate::x86::extension::opcode_of(cx, operation)?;
+    let opcode = crate::x86::extension_analysis::opcode_of(cx, operation)?;
     if let Some(PropValue::Asm(asm)) = property(cx, operation, "asm") {
         return asm
             .ties

@@ -305,7 +305,7 @@ fn masked_value(cx: Scx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
     );
     // The mask clears the carrier above the source bits, which the result declares.
     let declared = crate::mir::Extension {
-        kind: crate::mir::ExtendKind::Zero,
+        kind: crate::mir::ExtensionKind::Zero,
         source_bits,
         extent_bits: carrier,
     };
@@ -544,9 +544,9 @@ pub fn known_extended(context: &Context, value: ValueId, sign: bool, width: u32)
         return true;
     }
     let kind = if sign {
-        crate::mir::ExtendKind::Sign
+        crate::mir::ExtensionKind::Sign
     } else {
-        crate::mir::ExtendKind::Zero
+        crate::mir::ExtensionKind::Zero
     };
     value_extension(context, value)
         .is_some_and(|extension| extension.source_bits == bits && extension.covers(kind, width))
@@ -637,7 +637,7 @@ enum Held {
 /// What two extensions of one source width both hold; `Any` holds whatever the other does
 /// (Python's `_meet`).
 fn meet(first: Held, second: Held) -> Held {
-    use crate::mir::ExtendKind::Both;
+    use crate::mir::ExtensionKind::Both;
     let (Held::Extended(a), Held::Extended(b)) = (first, second) else {
         return match (first, second) {
             (Held::Unknown, _) | (_, Held::Unknown) => Held::Unknown,

@@ -14,7 +14,7 @@ use crate::mir::state::join_states;
 use crate::mir::{BlockProperties, Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::{operand_value, owner_of};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::extension::{opcode_of, property};
+use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::gen_tables::folds::{instruction_latency as table_latency, is_latency_scalar_move};
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue};

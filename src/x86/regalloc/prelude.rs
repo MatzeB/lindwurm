@@ -5,9 +5,9 @@
 use crate::hash::HashSet;
 
 use crate::ir::{OperandId, OperandOwner, ValueId, ValueProducer};
-use crate::isel::extension::{ExtensionKind, KnownExtensions};
 use crate::mir::{Context, MIFunction, Type};
-use crate::x86::extension::x86_extension_rule;
+use crate::x86::extension_analysis::x86_extension_rule;
+use crate::x86::extension_analysis::{ExtensionKind, KnownExtensions};
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
 
@@ -166,7 +166,7 @@ pub fn narrow_arguments(
 /// register value.
 ///
 /// Combining removes a sign extension of an argument whose incoming values all are
-/// sign-extended already (x86/extension.py), and the readers then take the argument's whole
+/// sign-extended already (x86/extension_analysis.py), and the readers then take the argument's whole
 /// register. The narrow copies, spills and reloads of x86/mutate.py would clear its upper half
 /// instead. Facts of zeros above the value survive them, and any other narrow value's facts lie
 /// within 32 bits: only an argument, the meet of its incoming values, can have a 32-bit type and

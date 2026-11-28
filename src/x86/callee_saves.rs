@@ -15,7 +15,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::access::{operand_value, value_of_operand};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::{MOV64mr, MOV64rm, MOV64rr, Opcode, OperandSpec};
 use crate::x86::regalloc::ordered::OrderedMap;
 use crate::x86::regalloc::support::assigned_register;

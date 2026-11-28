@@ -10,7 +10,7 @@ use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::ir::{BlockId, Trait, ValueProducer};
 use crate::mir::{Context, MIFunction};
 use crate::x86::access::value_of_operand;
-use crate::x86::extension::{int_property, opcode_of};
+use crate::x86::extension_analysis::{int_property, opcode_of};
 use crate::x86::instructions::*;
 use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;
 use crate::x86::regalloc::alloc::assigned_register;

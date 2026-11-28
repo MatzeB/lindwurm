@@ -256,7 +256,7 @@ fn feeds_critical_use(
                     if user_block != Some(block) && !in_loop(loops, user_block, loop_id) {
                         continue;
                     }
-                    if crate::x86::extension::opcode_of(cx, user)
+                    if crate::x86::extension_analysis::opcode_of(cx, user)
                         .is_some_and(|op| op.info().has_trait(traits::IS_CALL))
                     {
                         continue;

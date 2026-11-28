@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::ir::{OperationId, ValueId};
 use crate::mir::{Context, MIFunction, Type};
-use crate::x86::extension::opcode_of;
+use crate::x86::extension_analysis::opcode_of;
 use crate::x86::features::*;
 use crate::x86::instructions::*;
 use crate::x86::policy::X86Policy;

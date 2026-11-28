@@ -14,7 +14,7 @@ use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::{owner_of, value_of_operand as value_of};
-use crate::x86::extension::property;
+use crate::x86::extension_analysis::property;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::RegisterUnits;
 use std::cell::RefCell;

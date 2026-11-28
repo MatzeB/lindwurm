@@ -380,7 +380,7 @@ fn narrow(c: &Context, value: ValueId, width: u32) -> Option<u32> {
     (source_bits < width).then_some(source_bits)
 }
 
-fn covers(c: &Context, value: ValueId, kind: crate::mir::ExtendKind, width: u32) -> bool {
+fn covers(c: &Context, value: ValueId, kind: crate::mir::ExtensionKind, width: u32) -> bool {
     crate::isel::legalize::value_extension(c, value)
         .is_some_and(|extension| extension.covers(kind, width))
 }
@@ -394,7 +394,7 @@ fn check_compared_extensions(
     shape: &Shape,
     errors: &mut Vec<String>,
 ) {
-    use crate::mir::ExtendKind;
+    use crate::mir::ExtensionKind;
     use crate::mir::generic::Predicate;
     let Some(width) = operation_bits(c, operation) else {
         return;
@@ -415,10 +415,10 @@ fn check_compared_extensions(
         Some(GenericProps::Compare(record))
             if matches!(record.pred, Predicate::Slt | Predicate::Sle | Predicate::Sgt | Predicate::Sge)
     );
-    let kinds: &[ExtendKind] = if signed {
-        &[ExtendKind::Sign]
+    let kinds: &[ExtensionKind] = if signed {
+        &[ExtensionKind::Sign]
     } else {
-        &[ExtendKind::Zero, ExtendKind::Sign]
+        &[ExtensionKind::Zero, ExtensionKind::Sign]
     };
     if kinds
         .iter()
@@ -457,7 +457,9 @@ fn check_store(c: &Context, operation: OperationId, errors: &mut Vec<String>) {
     let Some(value) = c.operand(operand).value else {
         return;
     };
-    if narrow(c, value, width).is_some() && !covers(c, value, crate::mir::ExtendKind::Zero, width) {
+    if narrow(c, value, width).is_some()
+        && !covers(c, value, crate::mir::ExtensionKind::Zero, width)
+    {
         errors.push(format!(
             "A {width}-bit store writes its value's carrier above its source bits, which hold no \
              zero extension of it"

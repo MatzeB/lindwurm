@@ -76,21 +76,13 @@ impl ClassConstraint {
 
 /// How a carrier's bits above its source bits copy them (Python's `ExtensionKind` of
 /// `isel/abi_extensions.py`): the sign bit, zeros, or both at once, as a nonnegative value whose
-/// top source bit is clear has. Both is never an ABI requirement, which names one kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExtendKind {
-    Sign,
-    Zero,
-    Both,
-}
+/// top source bit is clear has. Both is never an ABI requirement, which names one kind; a load
+/// extends by sign or with zeros.
+pub use generic::ExtensionKind;
 
-impl ExtendKind {
+impl ExtensionKind {
     pub fn text(self) -> &'static str {
-        match self {
-            Self::Sign => "sign",
-            Self::Zero => "zero",
-            Self::Both => "both",
-        }
+        generic::Symbol::name(self)
     }
 }
 
@@ -98,7 +90,7 @@ impl ExtendKind {
 /// `Extension`): the ABI's promise of an argument or result, or a carrier's declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Extension {
-    pub kind: ExtendKind,
+    pub kind: ExtensionKind,
     pub source_bits: u32,
     pub extent_bits: u32,
 }
@@ -106,8 +98,8 @@ pub struct Extension {
 impl Extension {
     /// Whether the value is extended by `kind` to at least `width` bits: the same kind, or both,
     /// which covers either.
-    pub fn covers(&self, kind: ExtendKind, width: u32) -> bool {
-        (self.kind == kind || self.kind == ExtendKind::Both) && self.extent_bits >= width
+    pub fn covers(&self, kind: ExtensionKind, width: u32) -> bool {
+        (self.kind == kind || self.kind == ExtensionKind::Both) && self.extent_bits >= width
     }
 }
 
@@ -121,11 +113,11 @@ pub fn constant_extension(
     carrier_bits: u32,
 ) -> Extension {
     let kind = if value.sign() == num_bigint::Sign::Minus {
-        ExtendKind::Sign
+        ExtensionKind::Sign
     } else if (value >> (source_bits.max(1) - 1)) != num_bigint::BigInt::from(0) {
-        ExtendKind::Zero
+        ExtensionKind::Zero
     } else {
-        ExtendKind::Both
+        ExtensionKind::Both
     };
     Extension {
         kind,
