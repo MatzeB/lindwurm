@@ -60,7 +60,7 @@ func @two_arms {
 //     %10:llvm<<4 x i32>> = g.or %6, %9
 //     %11:state = g.store [align=4] %10, %out, %1
 //     %12:llvm<<4 x float>> = g.bitcast %4
-//     %13:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %12
+//     %13:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %12
 //     %14:llvm<i8> = g.trunc %13
 //     %15:llvm<i8> = g.iconst [1]
 //     %16:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]

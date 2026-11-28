@@ -1,7 +1,7 @@
 Generic terminators have the edges their opcode declares
 (doc/mir_verify.md, "Control flow"): `return` one to the exit block,
-`unreachable` and `resume` none, `invoke` a normal edge and then a landing
-pad. A `br` and a `switch` have as many as their operands say.
+`unreachable` and `resume` none. A `br` and a `switch` have as many as
+their operands say. A landing pad is the second edge of its invoke.
 
   $ PATH=${TESTDIR}/../..:$PATH
   $ cat > flow.mi <<'MIR'
@@ -79,6 +79,5 @@ pad. A `br` and a `switch` have as many as their operands say.
   [1]
   $ check '/^    > ^y %12$/{N;s/\(.*\)\n\(.*\)/\2\n\1/}'
   Function check failed:
-    after parsing: Block ^x: Operation g.invoke: INVOKE needs a normal successor, then a landing pad
     after parsing: Block ^lp.pad: A landing pad is entered by the second edge of its invoke
   [1]

@@ -183,13 +183,13 @@ func @first_above {
 //     %19:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %1, %18
 //     %20:llvm<<2 x i64>> = g.sext %19
 //     %21:llvm<<2 x double>> = g.bitcast %20
-//     %22:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %21
+//     %22:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %21
 //     %23:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 0>"]
 //     %24:llvm<<2 x double>> = g.shuffle_vector %16, %16, %23
 //     %25:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %5, %24
 //     %26:llvm<<2 x i64>> = g.sext %25
 //     %27:llvm<<2 x double>> = g.bitcast %26
-//     %28:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %27
+//     %28:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %27
 //     %29:llvm<i32> = g.iconst [2]
 //     %30:llvm<i32> = g.shl %28, %29
 //     %31:llvm<i32> = g.or %22, %30

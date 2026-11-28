@@ -65,7 +65,7 @@ func @shuffle_zero {
 //   attributes nounwind "target-features"="+sse4.1"
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %v:llvm<<2 x i64>>, %1:state = g.load [align=8] %p, %0
-//     %2:llvm<i64> = g.builtin_call [callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v
+//     %2:llvm<i64> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v
 //     %3:llvm<i64> = g.iconst [0]
 //     %z:llvm<i1> = g.icmp [pred=$g.eq] %2, %3
 //     %4:llvm<i32> = g.iconst [1]
@@ -109,7 +109,7 @@ func @shuffle_any_ne {
 //     %b:llvm<<2 x i64>>, %2:state = g.load [align=8] %q, %0
 //     %3:state = g.state_join %1:state, %2:state
 //     %4:llvm<<2 x i64>> = g.xor %a, %b
-//     %5:llvm<i64> = g.builtin_call [callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %4
+//     %5:llvm<i64> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %4
 //     %6:llvm<i64> = g.iconst [0]
 //     %e:llvm<i1> = g.icmp [pred=$g.ne] %5, %6
 //     %r:llvm<i32> = g.zext %e
@@ -148,7 +148,7 @@ func @shuffle_zero_v4i32 {
 //   attributes nounwind "target-features"="+sse4.1"
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %v:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
-//     %2:llvm<i32> = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v
+//     %2:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v
 //     %3:llvm<i32> = g.iconst [0]
 //     %z:llvm<i1> = g.icmp [pred=$g.ne] %2, %3
 //     %r:llvm<i32> = g.zext %z
@@ -237,7 +237,7 @@ func @bitcast_zero {
 //   attributes nounwind "target-features"="+sse4.1"
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %v:llvm<<2 x i64>>, %1:state = g.load [align=8] %p, %0
-//     %2:llvm<i64> = g.builtin_call [callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v
+//     %2:llvm<i64> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v
 //     %3:llvm<i64> = g.iconst [0]
 //     %z:llvm<i1> = g.icmp [pred=$g.eq] %2, %3
 //     %r:llvm<i32> = g.zext %z
@@ -272,7 +272,7 @@ func @bitcast_equal {
 //     %b:llvm<<8 x i16>>, %2:state = g.load [align=2] %q, %0
 //     %3:state = g.state_join %1:state, %2:state
 //     %4:llvm<<8 x i16>> = g.xor %a, %b
-//     %5:llvm<i16> = g.builtin_call [callee_name="llvm.vector.reduce.or.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %4
+//     %5:llvm<i16> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %4
 //     %6:llvm<i16> = g.iconst [0]
 //     %e:llvm<i1> = g.icmp [pred=$g.eq] %5, %6
 //     %r:llvm<i32> = g.zext %e
@@ -303,7 +303,7 @@ func @mask_none_ne_zero {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %v:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
 //     %f:llvm<<8 x i16>> = g.freeze %v
-//     %2:llvm<i16> = g.builtin_call [callee_name="llvm.vector.reduce.or.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %f
+//     %2:llvm<i16> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %f
 //     %3:llvm<i16> = g.iconst [0]
 //     %z:llvm<i1> = g.icmp [pred=$g.eq] %2, %3
 //     %r:llvm<i32> = g.zext %z
@@ -336,7 +336,7 @@ func @mask_all_eq {
 //     %b:llvm<<4 x i32>>, %2:state = g.load [align=4] %q, %0
 //     %3:state = g.state_join %1:state, %2:state
 //     %4:llvm<<4 x i32>> = g.xor %a, %b
-//     %5:llvm<i32> = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %4
+//     %5:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %4
 //     %6:llvm<i32> = g.iconst [0]
 //     %all:llvm<i1> = g.icmp [pred=$g.eq] %5, %6
 //     %r:llvm<i32> = g.zext %all
@@ -369,7 +369,7 @@ func @mask_not_all_eq {
 //     %b:llvm<<4 x i32>>, %2:state = g.load [align=4] %q, %0
 //     %3:state = g.state_join %1:state, %2:state
 //     %4:llvm<<4 x i32>> = g.xor %a, %b
-//     %5:llvm<i32> = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %4
+//     %5:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %4
 //     %6:llvm<i32> = g.iconst [0]
 //     %all:llvm<i1> = g.icmp [pred=$g.ne] %5, %6
 //     %r:llvm<i32> = g.zext %all
@@ -400,7 +400,7 @@ func @reduce_any_ne {
 //     %b:llvm<<4 x i32>>, %2:state = g.load [align=4] %q, %0
 //     %3:state = g.state_join %1:state, %2:state
 //     %4:llvm<<4 x i32>> = g.xor %a, %b
-//     %5:llvm<i32> = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %4
+//     %5:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %4
 //     %6:llvm<i32> = g.iconst [0]
 //     %any:llvm<i1> = g.icmp [pred=$g.ne] %5, %6
 //     %r:llvm<i32> = g.zext %any
@@ -431,7 +431,7 @@ func @reduce_all_eq {
 //     %b:llvm<<4 x i32>>, %2:state = g.load [align=4] %q, %0
 //     %3:state = g.state_join %1:state, %2:state
 //     %4:llvm<<4 x i32>> = g.xor %a, %b
-//     %5:llvm<i32> = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %4
+//     %5:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %4
 //     %6:llvm<i32> = g.iconst [0]
 //     %all:llvm<i1> = g.icmp [pred=$g.eq] %5, %6
 //     %r:llvm<i32> = g.zext %all
@@ -469,7 +469,7 @@ func @mask_any_eq {
 //     %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
 //     %4:llvm<<4 x i32>> = g.sext %c
 //     %5:llvm<<4 x float>> = g.bitcast %4
-//     %6:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %5
+//     %6:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %5
 //     %7:llvm<i8> = g.trunc %6
 //     %8:llvm<i4> = g.trunc %7
 //     %9:llvm<i4> = g.iconst [0]
@@ -507,7 +507,7 @@ func @mask_any_ne_v32i8 {
 //     %b:llvm<<32 x i8>>, %2:state = g.load [align=1] %q, %0
 //     %3:state = g.state_join %1:state, %2:state
 //     %4:llvm<<32 x i8>> = g.xor %a, %b
-//     %5:llvm<i8> = g.builtin_call [callee_name="llvm.vector.reduce.or.v32i8", function_type=llvm<"i8 (<32 x i8>)">] %4
+//     %5:llvm<i8> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v32i8", function_type=llvm<"i8 (<32 x i8>)">] %4
 //     %6:llvm<i8> = g.iconst [0]
 //     %any:llvm<i1> = g.icmp [pred=$g.ne] %5, %6
 //     %r:llvm<i32> = g.zext %any
@@ -618,7 +618,7 @@ func @mask_or_any {
 //     %9:llvm<<4 x i32>> = g.sext %y
 //     %10:llvm<<4 x i32>> = g.or %8, %9
 //     %11:llvm<<4 x i32>> = g.freeze %10
-//     %12:llvm<i32> = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %11
+//     %12:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %11
 //     %13:llvm<i32> = g.iconst [0]
 //     %any:llvm<i1> = g.icmp [pred=$g.ne] %12, %13
 //     %r:llvm<i32> = g.zext %any
@@ -670,7 +670,7 @@ func @mask_select_none {
 //     %y:llvm<<2 x i1>> = g.icmp [pred=$g.eq] %c, %d
 //     %9:llvm<<2 x i64>> = g.sext %y
 //     %10:llvm<<2 x i64>> = g.and %8, %9
-//     %11:llvm<i64> = g.builtin_call [callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %10
+//     %11:llvm<i64> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %10
 //     %12:llvm<i64> = g.iconst [0]
 //     %none:llvm<i1> = g.icmp [pred=$g.eq] %11, %12
 //     %r:llvm<i32> = g.zext %none
@@ -710,7 +710,7 @@ func @reduce_or_masks_v4i64 {
 //     %y:llvm<<4 x i1>> = g.icmp [pred=$g.ugt] %a, %b
 //     %5:llvm<<4 x i64>> = g.sext %y
 //     %6:llvm<<4 x i64>> = g.or %4, %5
-//     %7:llvm<i64> = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %6
+//     %7:llvm<i64> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %6
 //     %8:llvm<i64> = g.iconst [0]
 //     %any:llvm<i1> = g.icmp [pred=$g.ne] %7, %8
 //     %r:llvm<i32> = g.zext %any
@@ -781,7 +781,7 @@ func @mask_all_eq_sse2 {
 //     %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
 //     %4:llvm<<4 x i32>> = g.sext %c
 //     %5:llvm<<4 x float>> = g.bitcast %4
-//     %6:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %5
+//     %6:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %5
 //     %7:llvm<i8> = g.trunc %6
 //     %8:llvm<i4> = g.trunc %7
 //     %9:llvm<i4> = g.iconst [-1]
@@ -841,7 +841,7 @@ func @bitcast_or_xor_sse2 {
 //     %14:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %12, %13
 //     %15:llvm<<16 x i8>> = g.sext %14
 //     %16:llvm<<16 x i8>> = g.and %11, %15
-//     %17:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %16
+//     %17:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %16
 //     %18:llvm<i16> = g.trunc %17
 //     %19:llvm<i16> = g.iconst [-1]
 //     %z:llvm<i1> = g.icmp [pred=$g.eq] %18, %19
@@ -875,7 +875,7 @@ func @bitcast_zero_sse2 {
 //     %3:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
 //     %4:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %2, %3
 //     %5:llvm<<16 x i8>> = g.sext %4
-//     %6:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %5
+//     %6:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %5
 //     %7:llvm<i16> = g.trunc %6
 //     %8:llvm<i16> = g.iconst [-1]
 //     %z:llvm<i1> = g.icmp [pred=$g.ne] %7, %8

@@ -206,7 +206,7 @@ func @bits_v16i8 {
     %7:llvm<<16 x i8>> = g.poison
     %8:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
     %9:llvm<<16 x i8>> = g.shuffle_vector %6, %7, %8
-    %10:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %9
+    %10:i32 = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %9
     %11:i32<i16> = g.trunc %10
     %bz:i64 = g.zext %11
     %12:state = g.store [align=1] %bz, %out, %13
