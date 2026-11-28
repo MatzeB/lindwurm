@@ -277,7 +277,6 @@ def _address(ctx: Context, base: Value, offset: int) -> Value:
         g.value_type(base),
         (base, index),
         MIOperationProperties(),
-        simplify=False,
     )
 
 
@@ -333,7 +332,6 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
                 typ,
                 (ctx.fills[larger],),
                 CastProperties(),
-                simplify=False,
             )
         else:
             byte = build_value(
@@ -342,7 +340,6 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
                 typ,
                 (source,),
                 CastProperties(),
-                simplify=False,
             )
             multiplier = _constant(ctx, ConstantInt(typ, ((1 << typ.bits) - 1) // 255))
             value = build_value(
@@ -351,7 +348,6 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
                 typ,
                 (byte, multiplier),
                 BinOpProperties(),
-                simplify=False,
             )
     ctx.fills[typ] = value
     return value

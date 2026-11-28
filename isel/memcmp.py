@@ -186,7 +186,11 @@ class _Builder:
     ) -> Value:
         values = tuple(self.value(o) for o in operands)
         operation = build_value(
-            self.block, name, typ, values, properties, simplify=False
+            self.block,
+            name,
+            typ,
+            values,
+            properties,
         )
         return operation
 

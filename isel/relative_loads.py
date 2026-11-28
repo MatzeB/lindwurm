@@ -61,7 +61,6 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
         pointer_type,
         (base, _index(call, offset, index_type)),
         MIOperationProperties(),
-        simplify=False,
     )
     word, state = build_values(
         block,

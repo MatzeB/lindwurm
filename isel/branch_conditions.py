@@ -539,7 +539,6 @@ def _frozen(block: Block, part: Value, branch: Operation) -> Value:
         _I1,
         (part,),
         piece_properties(ops.I_Freeze, branch),
-        simplify=False,
     )
 
 

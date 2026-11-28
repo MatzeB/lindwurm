@@ -133,7 +133,6 @@ def expand_integer_intrinsic(value: Operation) -> Value | None:
             typ,
             (argument,),
             MIOperationProperties(),
-            simplify=False,
         )
         for argument in arguments
     ]
@@ -240,7 +239,6 @@ def expand_deposit_extract(value: Operation) -> Value | None:
             typ,
             (argument,),
             MIOperationProperties(),
-            simplify=False,
         )
         for argument in arguments
     )
@@ -561,7 +559,6 @@ def expand_minmax(value: Operation) -> Value | None:
                 typ,
                 (argument,),
                 MIOperationProperties(),
-                simplify=False,
             )
 
         operands.append(argument)
@@ -628,7 +625,6 @@ def expand_three_way_compare(value: Operation) -> Value | None:
                 operand_type,
                 (argument,),
                 MIOperationProperties(),
-                simplify=False,
             )
         operands.append(argument)
     lhs, rhs = operands
@@ -877,7 +873,6 @@ def expand_is_fpclass(value: Operation) -> Value | None:
             boolean,
             (build_iconst(function, boolean, 0),),
             MIOperationProperties(),
-            simplify=False,
         )
     result = tests[0]
     for test in tests[1:]:
@@ -918,7 +913,6 @@ def expand_abs_difference(value: Operation) -> Value | None:
         typ,
         (lhs,),
         MIOperationProperties(),
-        simplify=False,
     )
     rhs = build_value(
         block,
@@ -926,7 +920,6 @@ def expand_abs_difference(value: Operation) -> Value | None:
         typ,
         (rhs,),
         MIOperationProperties(),
-        simplify=False,
     )
     forward = build_value(
         block,

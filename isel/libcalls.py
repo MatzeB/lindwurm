@@ -52,7 +52,6 @@ def expand_memory_intrinsic(
             int_type,
             (source,),
             CastProperties(),
-            simplify=False,
         )
 
     if length_type.bits < size_type.bits:
@@ -62,7 +61,6 @@ def expand_memory_intrinsic(
             size_type,
             (length,),
             CastProperties(),
-            simplify=False,
         )
 
     parameters = (pointer_type, g.value_type(source), size_type)

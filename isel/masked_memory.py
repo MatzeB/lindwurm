@@ -500,7 +500,6 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None
             typ_i1,
             [bit],
             MIOperationProperties(),
-            simplify=False,
         )
         build(current, ops.I_Br, typ_void, [bit], BranchProperties())
         skipped = [lanes.skipped(current, number)] if lanes.stored is None else []

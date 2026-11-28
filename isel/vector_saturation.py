@@ -365,7 +365,6 @@ def expand_saturating_arithmetic(
             typ,
             (argument,),
             MIOperationProperties(),
-            simplify=False,
         )
         for argument in g.call_arguments(operation)
     )

@@ -289,7 +289,6 @@ def _lower(
             typ_i1,
             (condition,),
             MIOperationProperties(),
-            simplify=False,
         )
     build(block, ops.I_Br, typ_void, (condition,), BranchProperties())
     for destination, value in zip(destinations, (true_value, false_value), strict=True):

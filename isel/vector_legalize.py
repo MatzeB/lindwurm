@@ -3199,7 +3199,6 @@ def _shift_abs(operation: Operation) -> Value:
             typ,
             (argument,),
             MIOperationProperties(),
-            simplify=False,
         )
     )
     bits = typ.element_type.bits
@@ -3252,7 +3251,6 @@ def _compare_select_minmax(operation: Operation) -> Value:
                     typ,
                     (argument,),
                     MIOperationProperties(),
-                    simplify=False,
                 )
             )
     a, b = inputs
