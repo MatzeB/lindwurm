@@ -46,6 +46,69 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-28 11:22 UTC — cmov conversion only where the critical path carries over (claude_2_cmov_pressure b04ede84 on e2e404dd)
+
+Base `e2e404dd`, new `b04ede84` (LLVM's clause for loops whose gain stays
+the same from one iteration to the next is dropped). Cycles: CPU 2 (a
+performance core), perf 7.2.9, averaged over positions; the reports are in
+`~/bench_reports_keep/claude2_cmov_pressure`.
+
+**What made PAQ8 slower.** PAQ8p PGO+ThinLTO, `ContextMap::mix1`: one
+innermost loop of 174 blocks whose estimated depth is 76 cycles as is and
+66 converted in both iterations, its gain on paths that run in 0.2% of
+the iterations. With the loop accepted, all 14 groups converted. Each
+group converted alone, from a scratch build that converts only the named
+groups ("none": no group of mix1), timed 08:19-08:35 UTC:
+
+| config | mix1 Ir vs none | stack accesses | cycles | vs none | branch misses vs none |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| none | 0 | 0 | 43.10G | 1.0000 | 0 (251.5M) |
+| all (base) | +470.2M | +65.1M | 44.68G | 1.0368 | +46.1M |
+| bb113 (93/7, 59% of iterations) | +6.6M | 0 | 43.19G | 1.0021 | +2.8M |
+| bb112 (66/34, 41%) | +134.1M | -227.6M | 44.11G | 1.0236 | +30.6M |
+| bb16 (1.6%) | +200.6M | +219.2M | 42.94G | 0.9964 | +0.2M |
+| bb38 (10%) | +118.2M | +69.2M | 43.08G | 0.9995 | +6.3M |
+
+The spill code that bb16 and bb38 move around the whole loop costs nothing
+measurable; bb112's mispredictions, about 33 cycles each, are two thirds
+of the loss. So the change drops the clause rather than adding a term for
+register pressure.
+
+**Counts** (DynamoRIO, exact), new against base:
+
+| Programs | Base Ir | Change |
+| --- | ---: | ---: |
+| PAQ8p PGO+ThinLTO | 85,295,553,356 | -470,197,896 (-0.55%), all in mix1 |
+| PAQ8p plain | 88,963,934,253 | +4,194,384 (`Mixer::p`) |
+| fbench PGO+ThinLTO / plain | 976,000,316 / 1,019,000,330 | 0 / +20 |
+| CPython PGO+ThinLTO, 26 kernels | | -135K to +4K each, in address-hashing dict, set and dealloc code |
+
+Unchanged in static and executed counts: Lua, Adobe-C++/functionobjects,
+Misc-C++/stepanov_container, Shootout-C++/moments, Polybench nussinov
+(plain and PGO+ThinLTO), bzip2 (both), OpenSSL PGO+ThinLTO, zstd plain.
+Every heap sift, OpenSSL's bignum loops and nussinov keep their branches.
+CPython's two flat loops (`datetime_astimezone`, `_PyExc_PrepReraiseStar`)
+do not run in the kernels.
+
+**Cycles**, 10:40-11:22 UTC:
+
+| Programs | Base | New | Ratio |
+| --- | ---: | ---: | ---: |
+| PAQ8p PGO+ThinLTO | 44.68G | 42.65G | 0.9545 |
+| PAQ8p plain | 44.63G | 44.70G | 1.0018 |
+| fbench PGO+ThinLTO (perf stat, 20 runs) | 1650.4M | 1648.4M | 0.9988 |
+| fbench plain (perf stat, 20 runs) | 1636.8M | 1636.9M | 1.0001 |
+| bzip2 PGO+ThinLTO, 3 workloads | 34.32G | 34.32G | 1.0000 |
+| CPython PGO+ThinLTO, 26 kernels | 41.78G | 41.83G | 1.0011 |
+| OpenSSL PGO+ThinLTO, 22 workloads | 47.149G | 47.152G | 1.0001 |
+
+PAQ8p PGO+ThinLTO takes 46.2M fewer branch misses (297.6M to 251.4M), the
+ablation's "none". Plain PAQ8p's ranges overlap (44.08-45.58G against
+44.21-45.54G). No CPython kernel moves by more than its spread: the
+largest is unpack-list at 1.0207 with a range of 2.80-3.39G. Lua,
+functionobjects, stepanov_container and bzip2 build to identical
+executables.
+
 ## 2026-11-27 04:35 UTC — generic simplification in the pipeline, step 3 (claude_3_simplify_pipeline c5979166 on 114d073c)
 
 Instruction counts only (DynamoRIO, `-e ''`), frozen base `114d073c`,
