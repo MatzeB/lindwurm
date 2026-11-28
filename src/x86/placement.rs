@@ -456,7 +456,7 @@ impl X86Cse {
             .collect();
         Some(format!(
             "commutative|{}|{swappable:?}|{others:?}|{:?}",
-            opcode.name(),
+            opcode.0,
             Self::result_classes(cx, operation)
         ))
     }
@@ -485,13 +485,12 @@ impl CsePolicy for X86Cse {
             let mut set: Vec<usize> = values.iter().flatten().map(|v| v.index()).collect();
             set.sort_unstable();
             set.dedup();
-            return Some(format!("sub|{}|{set:?}", subtraction.name()));
+            return Some(format!("sub|{}|{set:?}", subtraction.0));
         }
         let immediate = crate::x86::extension::int_property(cx, operation, "src2");
         Some(format!(
             "sub|{}|{:?}|{immediate:?}",
-            subtraction.name(),
-            values[0]
+            subtraction.0, values[0]
         ))
     }
 

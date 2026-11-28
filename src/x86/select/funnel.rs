@@ -273,7 +273,7 @@ impl Selector<'_> {
                     operand,
                     constraint: crate::x86::instructions::Constraint::Register(r),
                     ..
-                } if r.name() == "CL" => Some(usize::from(*operand)),
+                } if *r == crate::x86::registers::R_CL => Some(usize::from(*operand)),
                 _ => None,
             })
             .expect("a shift by CL reads CL");

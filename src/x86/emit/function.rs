@@ -1066,8 +1066,9 @@ impl<'a> Emitter<'a> {
                 }
             }
         }
-        if opcode.name().starts_with("X87_CALL__") {
-            // The results the table lacks: `fpresult<N>` is result N + 1, in an XMM register.
+        if asmstring.contains("$fpresult") {
+            // The results the table lacks of the x87 call pseudos: `fpresult<N>` is result
+            // N + 1, in an XMM register.
             for number in 0..8 {
                 let name = format!("$fpresult{number}");
                 if asmstring.contains(&name) {
