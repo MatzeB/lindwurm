@@ -49,12 +49,8 @@ func @product2 {
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
 // 	movaps	%xmm0, %xmm1
-// 	mulsd	.Lconst.product2.f64.3ff0000000000000(%rip), %xmm1
-// 	psrldq	$8, %xmm0
+// 	psrldq	$8, %xmm1
 // 	mulsd	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.product2.f64.3ff0000000000000:
-// 	.quad	4607182418800017408
 // ```

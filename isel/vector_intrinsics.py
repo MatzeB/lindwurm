@@ -101,7 +101,6 @@ def _ordered_reduction(operation: Operation) -> Value:
             element,
             (vector, build_iconst(function_of(operation), IntegerType(64), n)),
             MIOperationProperties(),
-            simplify=False,
         )
         result = build_value(
             operation.block,
@@ -109,7 +108,6 @@ def _ordered_reduction(operation: Operation) -> Value:
             element,
             (result, lane),
             BinOpProperties(),
-            simplify=False,
         )
     return result
 
@@ -145,7 +143,6 @@ def _first_set_lane(operation: Operation) -> Value:
             build_constant(function, ConstantAggregateZero(counts_type)),
         ),
         SelectProperties(),
-        simplify=False,
     )
     reduction_type = FunctionType(typ, (counts_type,), False)
     reduction = declare_function(
@@ -172,7 +169,6 @@ def _first_set_lane(operation: Operation) -> Value:
         typ,
         (build_iconst(function, typ, lanes), maximum.results[0]),
         BinOpProperties(),
-        simplify=False,
     )
 
 
@@ -192,13 +188,16 @@ def _count_mask_bits(
         IntegerType(lanes),
         (mask,),
         CastProperties(),
-        simplify=False,
     )
     count_type = IntegerType(max(lanes, 32))
     flag = zero_is_poison
     if lanes < 32:
         bits = build_value(
-            block, ops.I_ZExt, count_type, (bits,), CastProperties(), simplify=False
+            block,
+            ops.I_ZExt,
+            count_type,
+            (bits,),
+            CastProperties(),
         )
         if g.int_constant(zero_is_poison) != 1:
             bits = build_value(
@@ -210,7 +209,6 @@ def _count_mask_bits(
                     build_iconst(function_of(operation), count_type, 1 << lanes),
                 ),
                 BinOpProperties(),
-                simplify=False,
             )
         flag = build_iconst(function_of(operation), IntegerType(1), 1)
     function_type = FunctionType(count_type, (count_type, IntegerType(1)), False)
@@ -234,7 +232,11 @@ def _count_mask_bits(
         return count.results[0]
     extend = ops.I_ZExt if typ.bits > count_type.bits else ops.I_Trunc
     return build_value(
-        block, extend, typ, (count.results[0],), CastProperties(), simplify=False
+        block,
+        extend,
+        typ,
+        (count.results[0],),
+        CastProperties(),
     )
 
 
@@ -263,7 +265,6 @@ def _last_active_lane(operation: Operation) -> Value:
             element,
             (vector, build_constant(function, index)),
             MIOperationProperties(),
-            simplify=False,
         )
         active = build_value(
             block,
@@ -271,7 +272,6 @@ def _last_active_lane(operation: Operation) -> Value:
             IntegerType(1),
             (mask, build_constant(function, index)),
             MIOperationProperties(),
-            simplify=False,
         )
         result = build_value(
             block,
@@ -279,7 +279,6 @@ def _last_active_lane(operation: Operation) -> Value:
             element,
             (active, lane, result),
             SelectProperties(),
-            simplify=False,
         )
     return result
 
@@ -320,7 +319,6 @@ def _with_overflow(operation: Operation) -> None:
             vector_type,
             (a, b),
             BinOpProperties(),
-            simplify=False,
         )
         if kind == "uadd":
             overflow = _compare(operation.block, Predicate.ULT, result, a)
@@ -343,7 +341,6 @@ def _with_overflow(operation: Operation) -> None:
                 mask_type,
                 (below, sign),
                 BinOpProperties(),
-                simplify=False,
             )
     parts = (result, overflow)
     for use in list(g.result_value(operation).uses):
@@ -364,7 +361,6 @@ def _with_overflow(operation: Operation) -> None:
             typ,
             (build_undef(function_of(operation), typ), result),
             IndicesProperties(indices=(0,)),
-            simplify=False,
         )
         replace_pure(
             operation,
@@ -374,7 +370,6 @@ def _with_overflow(operation: Operation) -> None:
                 typ,
                 (pair, overflow),
                 IndicesProperties(indices=(1,)),
-                simplify=False,
             ),
         )
     else:
@@ -421,7 +416,6 @@ def _compare(
         mask_type,
         (left, right),
         CompareProperties(pred=predicate),
-        simplify=False,
     )
 
 
@@ -442,14 +436,29 @@ def _wide_product(
         ops.I_Mul,
         wide,
         (
-            build_value(block, extend, wide, (a,), CastProperties(), simplify=False),
-            build_value(block, extend, wide, (b,), CastProperties(), simplify=False),
+            build_value(
+                block,
+                extend,
+                wide,
+                (a,),
+                CastProperties(),
+            ),
+            build_value(
+                block,
+                extend,
+                wide,
+                (b,),
+                CastProperties(),
+            ),
         ),
         BinOpProperties(),
-        simplify=False,
     )
     low = build_value(
-        block, ops.I_Trunc, typ, (product,), CastProperties(), simplify=False
+        block,
+        ops.I_Trunc,
+        typ,
+        (product,),
+        CastProperties(),
     )
     shift = ConstantVector(wide, [ConstantInt(wide_element, bits)] * typ.num_elements)
     high = build_value(
@@ -463,11 +472,9 @@ def _wide_product(
                 wide,
                 (product, build_constant(function, shift)),
                 BinOpProperties(),
-                simplify=False,
             ),
         ),
         CastProperties(),
-        simplify=False,
     )
     if not signed:
         zero = build_constant(function, ConstantAggregateZero(typ))
@@ -481,7 +488,6 @@ def _wide_product(
         typ,
         (low, build_constant(function, sign_shift)),
         BinOpProperties(),
-        simplify=False,
     )
     return low, _compare(block, Predicate.NE, high, sign)
 
@@ -514,7 +520,6 @@ def _lane_products(block: Block, name: str, a: Value, b: Value) -> tuple[Value, 
                     element,
                     (a, build_constant(function_of(block), index)),
                     MIOperationProperties(),
-                    simplify=False,
                 ),
                 build_value(
                     block,
@@ -522,7 +527,6 @@ def _lane_products(block: Block, name: str, a: Value, b: Value) -> tuple[Value, 
                     element,
                     (b, build_constant(function_of(block), index)),
                     MIOperationProperties(),
-                    simplify=False,
                 ),
             ),
             build_call_properties(
@@ -540,7 +544,6 @@ def _lane_products(block: Block, name: str, a: Value, b: Value) -> tuple[Value, 
             element,
             (call.results[0],),
             IndicesProperties(indices=(0,)),
-            simplify=False,
         )
         bit = build_value(
             block,
@@ -548,7 +551,6 @@ def _lane_products(block: Block, name: str, a: Value, b: Value) -> tuple[Value, 
             flag,
             (call.results[0],),
             IndicesProperties(indices=(1,)),
-            simplify=False,
         )
         result = build_value(
             block,
@@ -560,7 +562,6 @@ def _lane_products(block: Block, name: str, a: Value, b: Value) -> tuple[Value, 
                 build_constant(function_of(block), index),
             ),
             MIOperationProperties(),
-            simplify=False,
         )
         overflow = build_value(
             block,
@@ -572,7 +573,6 @@ def _lane_products(block: Block, name: str, a: Value, b: Value) -> tuple[Value, 
                 build_constant(function_of(block), index),
             ),
             MIOperationProperties(),
-            simplify=False,
         )
     return result, overflow
 

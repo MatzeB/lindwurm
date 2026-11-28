@@ -392,7 +392,6 @@ def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (vector,),
             CastProperties(),
-            simplify=False,
         )
     signature = FunctionType(IntegerType(32), (typ,), False)
     replace_pure(
@@ -1597,7 +1596,6 @@ def _serialized_scalar_bytes(ctx: RewriteContext, operation: Operation) -> bool:
             scalar_type,
             (scalar,),
             MIOperationProperties(),
-            simplify=False,
         )
     replace_pure(
         operation,
@@ -1607,7 +1605,6 @@ def _serialized_scalar_bytes(ctx: RewriteContext, operation: Operation) -> bool:
             typ,
             (replacement,),
             CastProperties(),
-            simplify=False,
         ),
     )
     return True
@@ -1669,7 +1666,6 @@ def _convert_through_dwords(function: MIFunction) -> None:
                     dwords,
                     (operation.operands[0].value,),
                     CastProperties(flags=0),
-                    simplify=False,
                 )
                 replacement = build_value(
                     operation.block,
@@ -1677,7 +1673,6 @@ def _convert_through_dwords(function: MIFunction) -> None:
                     typ,
                     (extension,),
                     CastProperties(flags=0),
-                    simplify=False,
                 )
             else:
                 converted = build_value(
@@ -1686,7 +1681,6 @@ def _convert_through_dwords(function: MIFunction) -> None:
                     dwords,
                     (operation.operands[0].value,),
                     CastProperties(flags=0),
-                    simplify=False,
                 )
                 replacement = build_value(
                     operation.block,
@@ -1694,7 +1688,6 @@ def _convert_through_dwords(function: MIFunction) -> None:
                     typ,
                     (converted,),
                     CastProperties(flags=0),
-                    simplify=False,
                 )
             replace_pure(operation, replacement)
 
@@ -1822,7 +1815,6 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
                 typ,
                 (inputs[0],),
                 CastProperties(flags=0),
-                simplify=False,
             )
             narrowed = [operand, operand]
         else:
@@ -1833,7 +1825,6 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
                     typ,
                     (value,),
                     CastProperties(flags=0),
-                    simplify=False,
                 )
                 if constant is None
                 else build_constant(function_of(user), constant)
@@ -1847,7 +1838,6 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
                 typ,
                 narrowed,
                 BinOpProperties(flags=0),
-                simplify=False,
             ),
         )
     invalidate_operation(operation)
@@ -1886,7 +1876,6 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
         dwords,
         (source,),
         CastProperties(),
-        simplify=False,
     )
     index = IntegerType(32)
     mask = ConstantVector(
@@ -1903,7 +1892,6 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
             build_constant(function_of(operation), mask),
         ),
         MIOperationProperties(),
-        simplify=False,
     )
     replace_pure(operation, shuffle)
     return True

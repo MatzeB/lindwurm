@@ -306,7 +306,6 @@ def _narrow(operation: Operation, policy: VectorLegalizationPolicy) -> bool:
             typ,
             (clamped.results[0],),
             CastProperties(flags=0),
-            simplify=False,
         )
     for user in users:
         if lanes is not None:
@@ -377,7 +376,6 @@ def expand_saturating_arithmetic(
                 typ,
                 (maximum.results[0], b),
                 BinOpProperties(),
-                simplify=False,
             )
         difference = build_value(
             block,
@@ -385,7 +383,6 @@ def expand_saturating_arithmetic(
             typ,
             (a, b),
             BinOpProperties(),
-            simplify=False,
         )
         borrow = build_value(
             block,
@@ -393,7 +390,6 @@ def expand_saturating_arithmetic(
             mask,
             (a, b),
             CompareProperties(pred=Predicate.UGT),
-            simplify=False,
         )
         return build_value(
             block,
@@ -401,7 +397,6 @@ def expand_saturating_arithmetic(
             typ,
             (borrow, difference, _splat(function, typ, 0)),
             SelectProperties(),
-            simplify=False,
         )
     if kind == "uadd":
         if policy.native_minmax("umin", typ):
@@ -415,7 +410,6 @@ def expand_saturating_arithmetic(
                     typ,
                     (b, _splat(function, typ, -1)),
                     BinOpProperties(),
-                    simplify=False,
                 )
             )
             minimum = _call(block, "umin", typ, [a, inverse])
@@ -425,7 +419,6 @@ def expand_saturating_arithmetic(
                 typ,
                 (minimum.results[0], b),
                 BinOpProperties(),
-                simplify=False,
             )
         total = build_value(
             block,
@@ -433,7 +426,6 @@ def expand_saturating_arithmetic(
             typ,
             (a, b),
             BinOpProperties(),
-            simplify=False,
         )
         carry = build_value(
             block,
@@ -441,7 +433,6 @@ def expand_saturating_arithmetic(
             mask,
             (a, total),
             CompareProperties(pred=Predicate.UGT),
-            simplify=False,
         )
         return build_value(
             block,
@@ -449,7 +440,6 @@ def expand_saturating_arithmetic(
             typ,
             (carry, _splat(function, typ, -1), total),
             SelectProperties(),
-            simplify=False,
         )
     add = kind == "sadd"
     result = build_value(
@@ -458,7 +448,6 @@ def expand_saturating_arithmetic(
         typ,
         (a, b),
         BinOpProperties(),
-        simplify=False,
     )
     below = build_value(
         block,
@@ -466,7 +455,6 @@ def expand_saturating_arithmetic(
         mask,
         (result, a),
         CompareProperties(pred=Predicate.SLT),
-        simplify=False,
     )
     side = build_value(
         block,
@@ -474,10 +462,13 @@ def expand_saturating_arithmetic(
         mask,
         (b, _splat(function, typ, 0)),
         CompareProperties(pred=Predicate.SLT if add else Predicate.SGT),
-        simplify=False,
     )
     overflow = build_value(
-        block, ops.I_Xor, mask, (below, side), BinOpProperties(), simplify=False
+        block,
+        ops.I_Xor,
+        mask,
+        (below, side),
+        BinOpProperties(),
     )
     sign = build_value(
         block,
@@ -485,7 +476,6 @@ def expand_saturating_arithmetic(
         typ,
         (result, _splat(function, typ, bits - 1)),
         BinOpProperties(),
-        simplify=False,
     )
     bound = build_value(
         block,
@@ -493,7 +483,6 @@ def expand_saturating_arithmetic(
         typ,
         (sign, _splat(function, typ, 1 << (bits - 1))),
         BinOpProperties(),
-        simplify=False,
     )
     return build_value(
         block,
@@ -501,5 +490,4 @@ def expand_saturating_arithmetic(
         typ,
         (overflow, bound, result),
         SelectProperties(),
-        simplify=False,
     )

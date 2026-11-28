@@ -3166,14 +3166,17 @@ def _packed_memory(operation: Operation) -> bool:
             integer,
             (value,),
             CastProperties(),
-            simplify=False,
         )
         operation.operands[0].set(packed)
         return True
     uses = list(value.uses)
     value.type = LLVMValueType(integer)
     vector = build_value(
-        operation.block, ops.I_BitCast, typ, (value,), CastProperties(), simplify=False
+        operation.block,
+        ops.I_BitCast,
+        typ,
+        (value,),
+        CastProperties(),
     )
     for use in uses:
         use.set(vector)
@@ -3211,13 +3214,20 @@ def _shift_abs(operation: Operation) -> Value:
         typ,
         (x, build_constant(function_of(operation), count)),
         BinOpProperties(),
-        simplify=False,
     )
     flipped = build_value(
-        block, ops.I_Xor, typ, (x, sign), BinOpProperties(), simplify=False
+        block,
+        ops.I_Xor,
+        typ,
+        (x, sign),
+        BinOpProperties(),
     )
     return build_value(
-        block, ops.I_Sub, typ, (flipped, sign), BinOpProperties(), simplify=False
+        block,
+        ops.I_Sub,
+        typ,
+        (flipped, sign),
+        BinOpProperties(),
     )
 
 
@@ -3260,7 +3270,6 @@ def _compare_select_minmax(operation: Operation) -> Value:
         VectorType(IntegerType(1), typ.num_elements),
         (a, b),
         CompareProperties(pred=_MINMAX_PREDICATES[kind]),
-        simplify=False,
     )
     return build_value(
         block,
@@ -3268,7 +3277,6 @@ def _compare_select_minmax(operation: Operation) -> Value:
         typ,
         (condition, a, b),
         SelectProperties(),
-        simplify=False,
     )
 
 
@@ -3308,7 +3316,6 @@ def _shuffle_reduction(
                         build_constant(function, _lane_range(start, width)),
                     ),
                     MIOperationProperties(),
-                    simplify=False,
                 )
                 for start in (0, width)
             )
@@ -3333,7 +3340,6 @@ def _shuffle_reduction(
                     build_constant(function, mask),
                 ),
                 MIOperationProperties(),
-                simplify=False,
             )
         if kind in _MINMAX_REDUCTIONS:
             assert isinstance(typ.element_type, IntegerType)
@@ -3367,7 +3373,6 @@ def _shuffle_reduction(
                 typ,
                 (value, upper),
                 BinOpProperties(),
-                simplify=False,
             )
     return build_value(
         block,
@@ -3375,7 +3380,6 @@ def _shuffle_reduction(
         typ.element_type,
         (value, build_iconst(function, IntegerType(64), 0)),
         MIOperationProperties(),
-        simplify=False,
     )
 
 
