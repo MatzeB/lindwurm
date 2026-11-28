@@ -100,6 +100,9 @@ from mir.mistate import type_state
 
 from .rewrite_utils import declare_function
 
+_I1 = LLVMValueType(typ_i1)
+_I32 = LLVMValueType(IntegerType(32))
+
 
 class MaskTarget:
     """What the target compares and how it reads a mask's sign bits."""
@@ -575,6 +578,10 @@ def _conversions(
     return len(converted)
 
 
+def _integer_vector(bits: int, lanes: int) -> LLVMValueType:
+    return LLVMValueType(VectorType(IntegerType(bits), lanes))
+
+
 def _constant(block: Block, constant: Constant) -> Value:
     return build_constant(function_of(block), constant)
 
@@ -627,7 +634,7 @@ def _mask(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
     result = build_value(
         _at_definition(ctx, value),
         ops.I_SExt if bits > width else ops.I_Trunc,
-        VectorType(IntegerType(bits), typ.num_elements),
+        _integer_vector(bits, typ.num_elements),
         [base],
         CastProperties(),
     )
@@ -640,13 +647,15 @@ def _not(block: Block, mask: Value) -> Value:
     assert isinstance(typ, VectorType)
     assert isinstance(typ.element_type, IntegerType)
     ones = _splat(block, typ.num_elements, typ.element_type.bits, -1)
-    return build_value(block, ops.I_Xor, typ, [mask, ones], BinOpProperties())
+    return build_value(
+        block, ops.I_Xor, LLVMValueType(typ), [mask, ones], BinOpProperties()
+    )
 
 
 def _blend(block: Block, mask: Value, a: Value, b: Value) -> Value:
     """`(mask & a) | (~mask & b)`, with simpler forms for zero or all-ones
     operands."""
-    typ = g.value_type(a)
+    typ = LLVMValueType(g.value_type(a))
     a_lanes = _constant_mask_int(a)
     b_lanes = _constant_mask_int(b)
     if b_lanes == "zero":
@@ -689,7 +698,7 @@ def _make(ctx: _Context, value: Value) -> None:
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
     width = ctx.width[value]
-    mask_type = VectorType(IntegerType(width), typ.num_elements)
+    mask_type = _integer_vector(width, typ.num_elements)
     if isinstance(owner, Block):
         return  # Made with the block arguments.
     assert isinstance(owner, Operation)
@@ -733,7 +742,11 @@ def _make(ctx: _Context, value: Value) -> None:
         )
     elif name is ops.I_InsertElement:
         element = build_value(
-            owner.block, ops.I_SExt, IntegerType(width), [inputs[1]], CastProperties()
+            owner.block,
+            ops.I_SExt,
+            LLVMValueType(IntegerType(width)),
+            [inputs[1]],
+            CastProperties(),
         )
         ctx.new[value] = build_value(
             owner.block,
@@ -782,7 +795,8 @@ def _sign_bits(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
     name, operand_type = movmsk
     mask = _mask(ctx, block, value, target_width)
     per_chunk = 128 // target_width
-    result_type = IntegerType(bits)
+    result_type = LLVMValueType(IntegerType(bits))
+    chunk_type = _integer_vector(target_width, per_chunk)
     parts: list[Value] = []
     for first in range(0, lanes, per_chunk):
         count = min(per_chunk, lanes - first)
@@ -795,7 +809,7 @@ def _sign_bits(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
         chunk = build_value(
             block,
             ops.I_ShuffleVector,
-            VectorType(IntegerType(target_width), per_chunk),
+            chunk_type,
             [
                 mask,
                 _constant(block, PoisonValue(g.value_type(mask))),
@@ -808,14 +822,18 @@ def _sign_bits(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
         )
         if g.value_type(chunk) != operand_type:
             chunk = build_value(
-                block, ops.I_BitCast, operand_type, [chunk], CastProperties()
+                block,
+                ops.I_BitCast,
+                LLVMValueType(operand_type),
+                [chunk],
+                CastProperties(),
             )
-        part = _call(block, name, IntegerType(32), [chunk])
+        part = _call(block, name, _I32.llvm_type, [chunk])
         if count < per_chunk:
             part = build_value(
                 block,
                 ops.I_And,
-                IntegerType(32),
+                _I32,
                 [part, _int(block, 32, (1 << count) - 1)],
                 BinOpProperties(),
             )
@@ -823,12 +841,12 @@ def _sign_bits(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
             high = build_value(
                 block,
                 ops.I_Shl,
-                IntegerType(32),
+                _I32,
                 [part, _int(block, 32, per_chunk)],
                 BinOpProperties(),
             )
             parts[-1] = build_value(
-                block, ops.I_Or, IntegerType(32), [parts[-1], high], BinOpProperties()
+                block, ops.I_Or, _I32, [parts[-1], high], BinOpProperties()
             )
         else:
             parts.append(part)
@@ -886,15 +904,19 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         assert isinstance(typ, VectorType)
         bits = _element_bits(typ.element_type)
         assert bits is not None
-        integer = VectorType(IntegerType(bits), typ.num_elements)
+        integer = _integer_vector(bits, typ.num_elements)
         a, b = inputs[1:]
-        if typ != integer:
+        if typ != integer.llvm_type:
             a = build_value(block, ops.I_BitCast, integer, [a], CastProperties())
             b = build_value(block, ops.I_BitCast, integer, [b], CastProperties())
         replacement = _blend(block, _mask(ctx, block, value, bits), a, b)
-        if typ != integer:
+        if typ != integer.llvm_type:
             replacement = build_value(
-                block, ops.I_BitCast, typ, [replacement], CastProperties()
+                block,
+                ops.I_BitCast,
+                LLVMValueType(typ),
+                [replacement],
+                CastProperties(),
             )
     elif name in (ops.I_ZExt, ops.I_SExt):
         assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
@@ -904,7 +926,7 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
             replacement = build_value(
                 block,
                 ops.I_And,
-                typ,
+                LLVMValueType(typ),
                 [replacement, _splat(block, typ.num_elements, bits, 1)],
                 BinOpProperties(),
             )
@@ -923,17 +945,17 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
             word = build_value(
                 block,
                 ops.I_LShr,
-                IntegerType(bits),
+                LLVMValueType(IntegerType(bits)),
                 [word, _int(block, bits, index)],
                 BinOpProperties(),
             )
-        replacement = build_value(block, ops.I_Trunc, typ_i1, [word], CastProperties())
+        replacement = build_value(block, ops.I_Trunc, _I1, [word], CastProperties())
     elif name is ops.I_BitCast:
         assert isinstance(typ, IntegerType)
         replacement = _sign_bits(ctx, block, value, max(typ.bits, 8))
         if g.value_type(replacement) != typ:
             replacement = build_value(
-                block, ops.I_Trunc, typ, [replacement], CastProperties()
+                block, ops.I_Trunc, LLVMValueType(typ), [replacement], CastProperties()
             )
     else:
         assert name is ops.I_BuiltinCall
@@ -951,7 +973,7 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
             replacement = build_value(
                 block,
                 ops.I_ICmp,
-                typ_i1,
+                _I1,
                 [word, _int(block, bits, 0)],
                 CompareProperties(pred=Predicate.NE),
             )
@@ -959,14 +981,14 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
             replacement = build_value(
                 block,
                 ops.I_ICmp,
-                typ_i1,
+                _I1,
                 [word, _int(block, bits, (1 << lanes) - 1)],
                 CompareProperties(pred=Predicate.EQ),
             )
         else:
             count = _call(block, f"llvm.ctpop.i{bits}", word_type, [word])
             replacement = build_value(
-                block, ops.I_Trunc, typ_i1, [count], CastProperties()
+                block, ops.I_Trunc, _I1, [count], CastProperties()
             )
     replace_uses_with(result, replacement)
     # A reduction orders nothing: what came after it follows what came before.
@@ -991,7 +1013,7 @@ def _fold_chunks(
     if typ.num_elements <= per_chunk or typ.num_elements % per_chunk:
         return None
     mask = _mask(ctx, block, value, width)
-    chunk_type = VectorType(IntegerType(width), per_chunk)
+    chunk_type = _integer_vector(width, per_chunk)
     index_type = IntegerType(32)
     result: Value | None = None
     for first in range(0, typ.num_elements, per_chunk):
@@ -1056,9 +1078,9 @@ def _constant_selects(ctx: _Context) -> bool:
             elif all(lane is not True for lane in lanes):
                 replacement = b
             else:
-                integer = VectorType(IntegerType(bits), typ.num_elements)
+                integer = _integer_vector(bits, typ.num_elements)
                 x, y = a, b
-                if typ != integer:
+                if typ != integer.llvm_type:
                     x = build_value(
                         operation.block, ops.I_BitCast, integer, [x], CastProperties()
                     )
@@ -1071,11 +1093,11 @@ def _constant_selects(ctx: _Context) -> bool:
                     x,
                     y,
                 )
-                if typ != integer:
+                if typ != integer.llvm_type:
                     replacement = build_value(
                         operation.block,
                         ops.I_BitCast,
-                        typ,
+                        LLVMValueType(typ),
                         [replacement],
                         CastProperties(),
                     )
@@ -1110,9 +1132,7 @@ def lower_vector_masks(
                 typ = g.value_type(value)
                 assert isinstance(typ, VectorType)
                 ctx.new[value] = value.owner.add_argument(
-                    LLVMValueType(
-                        VectorType(IntegerType(ctx.width[value]), typ.num_elements)
-                    )
+                    _integer_vector(ctx.width[value], typ.num_elements)
                 )
                 arguments.append(value)
     # In group order: the readers found from it are rewritten in turn.
