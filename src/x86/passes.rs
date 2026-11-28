@@ -90,7 +90,7 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
 
 use crate::hash::HashMap;
 use crate::ir::{OperandOwner, OperationId, Trait, ValueId, ValueProducer};
-use crate::mir::{OperationProperties, Type, add_mi_operand};
+use crate::mir::{OperationProperties, add_mi_operand};
 use crate::x86::extension::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::operands::PropValue;
@@ -347,8 +347,6 @@ pub const PLACE_FOLDS: [&str; 4] = ["vector", "scalar-local", "scalar-loop", "co
 pub struct DuplicateOptions {
     /// Copy only a block with at least that many predecessors that end in a jump to it.
     pub min_predecessors: usize,
-    /// Copy only a block with arguments other than its state.
-    pub with_arguments: bool,
     /// Whether a block with a call may be copied.
     pub calls: bool,
     /// The jump-only blocks of block layout, which a jump may lead through.
@@ -359,8 +357,8 @@ pub struct DuplicateOptions {
 }
 
 /// Copy each small block that leaves the function into the predecessors that jump to it: before
-/// register allocation only joins of values with several such predecessors, whose copies need no
-/// join copies. `limit` bounds the instructions of a copied block, terminator included.
+/// register allocation those with several such predecessors, whose copies return what each path
+/// brings in place. `limit` bounds the instructions of a copied block, terminator included.
 pub fn duplicate_return_blocks(
     context: &mut Context,
     function: &MIFunction,
@@ -376,7 +374,6 @@ pub fn duplicate_return_blocks(
     });
     let options = DuplicateOptions {
         min_predecessors: 2,
-        with_arguments: true,
         calls: false,
         forward: HashMap::default(),
         min_frequency: if calls { frame_frequency } else { 0.0 },
@@ -418,16 +415,6 @@ pub fn duplicate_return_blocks_with(
             && context.block(block).operations().iter().any(|&o| {
                 opcode_of(context, o).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
             })
-        {
-            continue;
-        }
-        // Only a join of values: a block with arguments other than its state.
-        if options.with_arguments
-            && context
-                .block(block)
-                .arguments()
-                .iter()
-                .all(|&a| context.value(a).ty == Type::State)
         {
             continue;
         }

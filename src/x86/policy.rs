@@ -58,10 +58,10 @@ pub struct X86Policy {
     /// Turn CMOV groups of innermost loops into branches where that shortens the loop's
     /// critical path (`--no-cmov-conversion` turns it off).
     pub cmov_conversion: bool,
-    /// Before register allocation, copy joins that return, of at most this many instructions
+    /// Before register allocation, copy blocks that return, of at most this many instructions
     /// with the terminator, into their predecessors (0: none).
     pub early_tail_duplication: usize,
-    /// Before allocation, in a function with calls, where each copy gets an epilogue: copy a join
+    /// Before allocation, in a function with calls, where each copy gets an epilogue: copy a return
     /// only when every predecessor jumping to it runs at least this often per call of the
     /// function. 0 copies regardless, which measured fastest; a threshold trades some of that for
     /// code size.

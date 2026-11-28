@@ -27,7 +27,6 @@ pub fn duplicate_return_blocks_allocated(
     }
     let options = DuplicateOptions {
         min_predecessors: 1,
-        with_arguments: false,
         calls: true,
         forward: forwarding_blocks(cx, function),
         min_frequency: 0.0,
