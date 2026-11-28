@@ -224,22 +224,44 @@ pub fn gep_lanes(count: usize, element: &LlvmType, text: &str) -> Option<Vec<Con
 }
 
 /// The members of a struct constant, `zeroinitializer` or `{ type value, ... }`.
+/// Python's `_zero`: the zero of a member type.
+fn zero_member(t: &LlvmType) -> Const {
+    match t {
+        LlvmType::Integer(_) => Const::Int(t.clone(), BigInt::from(0)),
+        LlvmType::Pointer { .. } => Const::Null(t.clone()),
+        LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 => {
+            Const::Float(t.clone(), "0x0p+0".to_string())
+        }
+        _ => Const::Text(t.clone(), "zeroinitializer".to_string()),
+    }
+}
+
+/// The members of an array constant, which lowering builds with `insertvalue` as selection
+/// takes aggregates (Python's `_aggregate_elements`): its elements, those of `zeroinitializer`,
+/// or the bytes of an `i8` array spelled as a string.
+fn array_elements(element: &LlvmType, count: u64, text: &str) -> Option<Vec<Const>> {
+    use crate::isel::simplify::constant::Const as C;
+    let constant = C::parse_typed(text)?;
+    match &*constant {
+        C::Array { elements, .. } => elements
+            .iter()
+            .map(|e| operand_const(e.ty(), &e.value_text()))
+            .collect(),
+        C::Zero { .. } => Some((0..count).map(|_| zero_member(element)).collect()),
+        C::DataArray { bytes, .. } if *element == LlvmType::Integer(8) => Some(
+            bytes
+                .iter()
+                .map(|&byte| Const::Int(element.clone(), BigInt::from(byte as i8)))
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
 fn struct_elements(ty: &LlvmType, fields: &[LlvmType], text: &str) -> Option<Vec<Const>> {
     let value = text.strip_prefix(&ty.mir_text())?.trim();
     if value == "zeroinitializer" {
-        return Some(
-            fields
-                .iter()
-                .map(|t| match t {
-                    LlvmType::Integer(_) => Const::Int(t.clone(), BigInt::from(0)),
-                    LlvmType::Pointer { .. } => Const::Null(t.clone()),
-                    LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 => {
-                        Const::Float(t.clone(), "0x0p+0".to_string())
-                    }
-                    _ => Const::Text(t.clone(), "zeroinitializer".to_string()),
-                })
-                .collect(),
-        );
+        return Some(fields.iter().map(zero_member).collect());
     }
     let inner = value.strip_prefix('{')?.strip_suffix('}')?;
     // Split at the commas outside brackets.
@@ -332,12 +354,15 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     // A named struct type is resolved for its fields and stays the type of the values.
     let resolved =
         crate::mir::with_identified_types(cx.data.as_ref(), || ty.resolved().into_owned());
-    if let LlvmType::Struct {
-        fields,
-        packed: false,
-    } = &resolved
-        && let Some(elements) = struct_elements(&ty, fields, &text)
-    {
+    let elements = match &resolved {
+        LlvmType::Struct {
+            fields,
+            packed: false,
+        } => struct_elements(&ty, fields, &text),
+        LlvmType::Array { count, element } => array_elements(element, *count, &text),
+        _ => None,
+    };
+    if let Some(elements) = elements {
         let mut result = Arg::Const(Const::Undef(ty.clone()));
         for (index, element) in elements.into_iter().enumerate() {
             let insert = cx
