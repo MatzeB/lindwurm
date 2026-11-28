@@ -18,19 +18,24 @@ const FLAG_NSW: u32 = 1;
 const FLAG_NUW: u32 = 2;
 const FLAG_DISJOINT: u32 = 8;
 
-/// What the generic rules know of the target and of their own work.
-#[derive(Default)]
-pub struct GenericExtra {
+/// What a target tells the generic rules and the combining steps of [`rewrite_generic_mir`]
+/// (Python's `GenericRewritePolicy`). One policy serves every run of a function, so a rule reads
+/// the same target in whichever registry it is listed.
+#[derive(Clone, Debug, Default)]
+pub struct GenericRewritePolicy {
     /// Width an integer register operation may be narrowed to for free: its truncation costs
-    /// nothing and its result is zero-extended. Zero: none.
+    /// nothing (a register subset) and its result is zero-extended. Zero: none, which disables the
+    /// rules that need it.
     pub free_narrow_bits: u32,
-    /// Constant factors the target multiplies by in one cheap instruction.
+    /// Constant factors the target multiplies by in one cheap instruction (x86: 3, 5 and 9, by
+    /// LEA); larger products of them and powers of two split into those.
     pub cheap_factors: Vec<i64>,
-    /// Whether a load with an extension among its users becomes the extension's alone, the other
-    /// users truncating it, which is free.
+    /// Whether the target folds an extension into a load: a load with an extension among its
+    /// users becomes the extension's alone, the other users truncating it, and an extended load
+    /// costs nothing more.
     pub free_load_extensions: bool,
-    /// The loop tree, computed when a rule first asks; no rule changes the CFG.
-    pub loops: Option<LoopInfo<BlockId>>,
+    /// The proofs and work limits of the memory queries (`isel/memory_disambiguate`).
+    pub disambiguation: crate::isel::memory_disambiguate::DisambiguationPolicy,
     /// Whether `((x >> c) & m) << s` with c > s becomes `(x >> (c - s)) & (m << s)`, one
     /// instruction fewer where nothing else absorbs the left shift (LLVM's
     /// shouldFoldConstantShiftPairToMask()).
@@ -39,10 +44,87 @@ pub struct GenericExtra {
     /// its narrow mask and the scale.
     pub index_scale_shifts: Vec<u32>,
     /// The largest access, in bytes, that may combine narrower ones, also where unaligned
-    /// (`combined_halves`). Zero: none.
+    /// (`combined_halves`, `byte_combine`). Zero: none.
     pub combine_access_bytes: u32,
+    /// The widest store, in bytes, that constant stores merge into after GEP expansion
+    /// (`store_merging`). Zero: none.
+    pub merge_store_bytes: u32,
+    /// The size of a zero vector store that runs of zero bytes may merge into, beyond
+    /// `merge_store_bytes`.
+    pub merge_zero_vector_bytes: u32,
+    /// The widest vector, in bytes, that two adjacent field copies may merge into.
+    pub merge_copy_bytes: u32,
+    /// Whether address-only joins of one common pointer plus constant displacements become a
+    /// join of offsets, for 64-bit targets that can address memory with a base and an index
+    /// register.
+    pub fold_pointer_offsets: bool,
+}
+
+/// The generic rules' part of a rewrite context (Python's `GenericRewriteContext`): the policy and
+/// what the rules learn on the way.
+#[derive(Default)]
+pub struct GenericExtra {
+    pub policy: GenericRewritePolicy,
+    /// The loop tree, computed when a rule first asks; no rule changes the CFG.
+    pub loops: Option<LoopInfo<BlockId>>,
     /// Whether a rule removed an insert, whose scalar may be a load nothing reads any more.
     pub removed_inserts: bool,
+}
+
+/// A context for the generic rules over `function` (Python's `GenericRewriteContext(function,
+/// layout, policy)`); the memory queries take the policy's disambiguation.
+pub fn generic_rewrite_context<'a>(
+    context: &'a mut crate::mir::Context,
+    function: &'a crate::mir::MIFunction,
+    data: &'a mut Option<crate::llvm_ir::Module>,
+    layout: crate::llvm_ir::DataLayout,
+    policy: &GenericRewritePolicy,
+) -> RewriteContext<'a, GenericExtra> {
+    let mut cx = RewriteContext::new(
+        context,
+        function,
+        data,
+        GenericExtra {
+            policy: policy.clone(),
+            ..GenericExtra::default()
+        },
+    )
+    .with_layout(layout);
+    cx.disambiguation = policy.disambiguation;
+    cx
+}
+
+/// Rewrite supported generic operations in place; return whether MIR changed (Python's
+/// `rewrite_generic_mir`). `rewrites` are the local rules; the policy is the context's.
+///
+/// Around the fixpoint of the rules run the steps over the whole function: equal and offset
+/// block arguments merge before it; after it come pointer offset factoring, vector induction
+/// scaling, byte access combining, which assumes profitable unaligned accesses, and the merging
+/// of constant stores and field copies.
+pub fn rewrite_generic_mir(
+    cx: Cx<'_, '_>,
+    rewrites: &super::rewrite::Rewrites<GenericExtra>,
+) -> Result<bool, String> {
+    let policy = cx.extra.policy.clone();
+    let mut changed = crate::isel::block_arguments::merge_offset_arguments(cx);
+    changed |= crate::isel::block_arguments::merge_congruent_arguments(cx);
+    changed |= super::rewrite::apply_rewrites(rewrites, cx, true)?;
+    if cx.extra.removed_inserts {
+        // The scalars of removed inserts, loaded and read by nothing else.
+        crate::isel::unread_loads::remove_unread_loads(cx.context, cx.function);
+    }
+    if policy.fold_pointer_offsets {
+        changed |= crate::isel::address_arguments::factor_address_arguments(cx);
+    }
+    changed |= crate::isel::block_arguments::scale_vector_inductions(cx);
+    changed |= crate::isel::byte_combine::combine_byte_accesses(cx, policy.combine_access_bytes);
+    changed |= crate::isel::store_merging::merge_constant_stores(
+        cx,
+        policy.merge_store_bytes,
+        policy.merge_zero_vector_bytes,
+    );
+    changed |= crate::isel::store_merging::merge_field_copies(cx, policy.merge_copy_bytes);
+    Ok(changed)
 }
 
 pub type Cx<'a, 'b> = &'a mut RewriteContext<'b, GenericExtra>;
@@ -955,7 +1037,7 @@ fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     };
     let cheap_magnitude = magnitude & (magnitude - 1) == 0
-        || i64::try_from(magnitude).is_ok_and(|m| cheap(m, &cx.extra.cheap_factors));
+        || i64::try_from(magnitude).is_ok_and(|m| cheap(m, &cx.extra.policy.cheap_factors));
     if difference == BigInt::from(0) || !cheap_magnitude {
         return false;
     }
@@ -1527,7 +1609,7 @@ pub fn rule_stored_load() -> RewriteRule<GenericExtra> {
 /// separately proves the common snapshot and adjacency.
 pub fn rule_combine_halves() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx: Cx<'_, '_>, op| {
-        let max_bytes = cx.extra.combine_access_bytes;
+        let max_bytes = cx.extra.policy.combine_access_bytes;
         super::combined_halves::combine_halves(cx, op, max_bytes)
     })
     .on_operations(&[GenericOp::Or, GenericOp::Add])
@@ -1538,7 +1620,7 @@ pub fn rule_combine_halves() -> RewriteRule<GenericExtra> {
 /// additionally proves that the underlying memory accesses can be fused.
 pub fn rule_combine_half_test() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx: Cx<'_, '_>, op| {
-        let max_bytes = cx.extra.combine_access_bytes;
+        let max_bytes = cx.extra.policy.combine_access_bytes;
         super::combined_halves::combine_half_test(cx, op, max_bytes)
     })
     .on_operations(&[GenericOp::Icmp])
@@ -2130,7 +2212,7 @@ pub fn rule_combine_repeated_adds() -> RewriteRule<GenericExtra> {
 /// cheaply, becomes those multiplications and a shift, as in LLVM's x86 combineMul: two LEAs or a
 /// LEA and a shift beat `imul`, and an address scales away the shift.
 fn split_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    if cx.extra.cheap_factors.is_empty() {
+    if cx.extra.policy.cheap_factors.is_empty() {
         return false;
     }
     let inputs = matchers::data_inputs(cx.context, operation);
@@ -2151,7 +2233,7 @@ fn split_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let Ok(masked) = i64::try_from(&masked) else {
         return false;
     };
-    let cheap_factors = cx.extra.cheap_factors.clone();
+    let cheap_factors = cx.extra.policy.cheap_factors.clone();
     let Some((first, rest)) = split_factor(masked, &cheap_factors) else {
         return false;
     };
@@ -2869,7 +2951,7 @@ fn extends_for_free(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &Ll
 
 /// Whether the target folds a sign extension of `value` into its load.
 fn can_extend_load(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
-    cx.extra.free_load_extensions
+    cx.extra.policy.free_load_extensions
         && matchers::defining_op(cx.context, value).is_some_and(|load| {
             cx.context.opcode(load) == GenericOp::Load.id()
                 && matches!(cx.value_type(value), LlvmType::Integer(8 | 16 | 32))
@@ -3870,14 +3952,14 @@ fn folds_shift_pair(
     let Some(width) = width else {
         return false;
     };
-    if !cx.extra.shift_pair_masks || scale == 0 {
+    if !cx.extra.policy.shift_pair_masks || scale == 0 {
         return false;
     }
     if shift + width >= field_bits || scale + width > field_bits.min(31) {
         return false;
     }
     let result = cx.result(operation);
-    !cx.extra.index_scale_shifts.contains(&scale)
+    !cx.extra.policy.index_scale_shifts.contains(&scale)
         || !cx.context.value(result).uses().iter().all(|&u| {
             let operand = cx.context.operand(u);
             matches!(operand.owner, crate::ir::OperandOwner::Operation(owner)
@@ -3895,7 +3977,7 @@ pub fn rule_shift_scaled_field_mask() -> RewriteRule<GenericExtra> {
 /// extended: it leaves n bits, so it needs no mask (DES's S-box indices `(x >> 26) & 63` become
 /// one `shrl $26`).
 fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    let narrow = cx.extra.free_narrow_bits;
+    let narrow = cx.extra.policy.free_narrow_bits;
     let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else {
         return false;
     };
@@ -3984,7 +4066,7 @@ fn free_width_value(
 /// in range. New operations drop overflow/exact/disjoint flags.
 fn narrow_bitwise(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     use super::generic_analysis::known_bits::value_known_bits as known_bits;
-    let bits = cx.extra.free_narrow_bits;
+    let bits = cx.extra.policy.free_narrow_bits;
     let ty = cx.value_type(cx.result(operation));
     let LlvmType::Integer(width) = ty else {
         return false;

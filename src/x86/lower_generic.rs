@@ -17,14 +17,14 @@ use crate::isel::expand::{
     expand_three_way_compare,
 };
 use crate::isel::generic_rewrite::{
-    GenericExtra, rule_abs, rule_bswap, rule_combine_constant_adds, rule_combine_repeated_adds,
-    rule_distribute_multiply, rule_double_fmul, rule_extend_through_add, rule_fold_constant_cast,
-    rule_fold_constant_select, rule_fold_extension_chain, rule_fold_masked_extension,
-    rule_fold_negation, rule_freeze, rule_gep, rule_icmp_merge_bit_tests, rule_mask_odd_truncation,
-    rule_mul_cheap_factor_split, rule_narrow_demanded_multiply, rule_narrow_extended_comparison,
-    rule_narrow_loaded_bits, rule_narrow_ptradd, rule_narrow_shifted_load, rule_peel_ptradd_offset,
-    rule_relative_load, rule_shift_free_width_mask, rule_shift_scaled_field_mask,
-    rule_sign_extend_in_register,
+    GenericExtra, GenericRewritePolicy, generic_rewrite_context, rewrite_generic_mir, rule_abs,
+    rule_bswap, rule_combine_constant_adds, rule_combine_repeated_adds, rule_distribute_multiply,
+    rule_double_fmul, rule_extend_through_add, rule_fold_constant_cast, rule_fold_constant_select,
+    rule_fold_extension_chain, rule_fold_masked_extension, rule_fold_negation, rule_freeze,
+    rule_gep, rule_icmp_merge_bit_tests, rule_mask_odd_truncation, rule_mul_cheap_factor_split,
+    rule_narrow_demanded_multiply, rule_narrow_extended_comparison, rule_narrow_loaded_bits,
+    rule_narrow_ptradd, rule_narrow_shifted_load, rule_peel_ptradd_offset, rule_relative_load,
+    rule_shift_free_width_mask, rule_shift_scaled_field_mask, rule_sign_extend_in_register,
 };
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
 use crate::isel::lower_memops::memory_intrinsic;
@@ -2215,8 +2215,35 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
     true
 }
 
-/// Expose all expansion-created operations before ABI/type legalization: the lowering and the
-/// generic rewrites in one fixpoint, with x86's limits for the generic ones.
+/// x86's numbers and choices for the generic rules (Python's `x86_rewrite_policy`).
+pub fn x86_rewrite_policy(policy: &X86Policy) -> GenericRewritePolicy {
+    GenericRewritePolicy {
+        merge_store_bytes: 8,
+        // Sixteen zero bytes are one store of a zeroed XMM register.
+        merge_zero_vector_bytes: 16,
+        // Two fields copied as one XMM register of 8 or 16 bytes.
+        merge_copy_bytes: 16,
+        combine_access_bytes: 8,
+        free_narrow_bits: 32,
+        cheap_factors: vec![3, 5, 9],
+        free_load_extensions: true,
+        fold_pointer_offsets: true,
+        // LLVM's x86 shouldFoldConstantShiftPairToMask(): unless shifts are as cheap as masks on
+        // the CPU, a shift pair becomes shift and mask.
+        shift_pair_masks: !policy
+            .features
+            .contains(super::features::TuningFastScalarShiftMasks),
+        index_scale_shifts: vec![1, 2, 3],
+        disambiguation: policy.disambiguation,
+    }
+}
+
+/// Expose all expansion-created operations before ABI/type legalization: the preparation steps,
+/// then the lowering and the generic rewrites in one fixpoint, with x86's policy for the generic
+/// ones and for the two runs after it.
+///
+/// What the rewrites make follows the order in which they visit the operations, so the lists are
+/// put into the definition order first.
 pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, String> {
     let Module {
         context,
@@ -2227,61 +2254,37 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     } = module;
     let policy = X86Policy::for_function_parts(functions, function, target, data.as_ref())?;
     let layout = module_layout(target, data.as_ref());
-    let extra = GenericExtra {
-        free_narrow_bits: 32,
-        cheap_factors: vec![3, 5, 9],
-        free_load_extensions: true,
-        // LLVM's x86 shouldFoldConstantShiftPairToMask(): unless shifts are as cheap as masks on
-        // the CPU, a shift pair becomes shift and mask.
-        shift_pair_masks: !policy
-            .features
-            .contains(super::features::TuningFastScalarShiftMasks),
-        index_scale_shifts: vec![1, 2, 3],
-        combine_access_bytes: 8,
-        ..GenericExtra::default()
-    };
-    let mut cx =
-        RewriteContext::new(context, &functions[function], data, extra).with_layout(layout);
-    cx.disambiguation = policy.disambiguation;
-    // What the rewrites make follows the order in which they visit the operations, so the
-    // lists are put into the definition order first.
+    let rewrite_policy = x86_rewrite_policy(&policy);
+    let mut cx = generic_rewrite_context(
+        context,
+        &functions[function],
+        data,
+        layout.clone(),
+        &rewrite_policy,
+    );
     crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
     lower_dynamic_allocas(&mut cx);
     crate::isel::negation::fold_subtracted_constant_divisions(&mut cx);
     if policy.features.contains(super::features::FeatureFMA) {
         crate::isel::negation::push_negations(&mut cx);
     }
-    let mut changed = crate::isel::block_arguments::merge_offset_arguments(&mut cx);
-    changed |= crate::isel::block_arguments::merge_congruent_arguments(&mut cx);
-    changed |= apply_rewrites(&x86_rewrites(&policy), &mut cx, true)?;
-    if cx.extra.removed_inserts {
-        // The scalars of removed inserts, loaded and read by nothing else.
-        crate::isel::unread_loads::remove_unread_loads(cx.context, cx.function);
-    }
-    changed |= crate::isel::address_arguments::factor_address_arguments(&mut cx);
-    changed |= crate::isel::block_arguments::scale_vector_inductions(&mut cx);
-    changed |= crate::isel::byte_combine::combine_byte_accesses(&mut cx, 8);
-    // Sixteen zero bytes are one store of a zeroed XMM register.
-    changed |= crate::isel::store_merging::merge_constant_stores(&mut cx, 8, 16);
-    // Two fields copied as one XMM register of 8 or 16 bytes.
-    changed |= crate::isel::store_merging::merge_field_copies(&mut cx, 16);
+    let mut changed = rewrite_generic_mir(&mut cx, &x86_rewrites(&policy))?;
     // Preserve complete word idioms before choosing their free-width parts.
-    let layout = cx.layout.clone();
-    let extra = GenericExtra {
-        free_narrow_bits: 32,
-        ..GenericExtra::default()
-    };
-    let mut cx =
-        RewriteContext::new(context, &functions[function], data, extra).with_layout(layout);
+    let mut cx = generic_rewrite_context(
+        context,
+        &functions[function],
+        data,
+        layout.clone(),
+        &rewrite_policy,
+    );
     changed |= apply_rewrites(
         &rewrites_of(crate::isel::generic_rewrite::free_width_rules()),
         &mut cx,
         true,
     )?;
     // Recover whole-word memory operations after the narrowing fixpoint.
-    let layout = cx.layout.clone();
-    let mut cx = RewriteContext::new(context, &functions[function], data, GenericExtra::default())
-        .with_layout(layout);
+    let mut cx =
+        generic_rewrite_context(context, &functions[function], data, layout, &rewrite_policy);
     changed |= apply_rewrites(
         &rewrites_of({
             let mut rules = vec![super::word_rewrites::rule_widen_masked_rmw()];
