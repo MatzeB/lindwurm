@@ -7704,23 +7704,39 @@ impl Module {
         Ok(true)
     }
 
+    /// Whether every function-local value the metadata `node` reaches belongs to `function`:
+    /// the values of the nodes reachable from it, not a scan of the module's operands.
     fn check_metadata_attachment_scope(
         &self,
         node: MetadataId,
         function: Option<FunctionId>,
     ) -> Result<(), IrError> {
-        for operand in self.operands.iter().flatten() {
-            let OperandOwner::Metadata(owner) = operand.owner else {
+        let mut pending = vec![node];
+        let mut seen = HashSet::default();
+        while let Some(current) = pending.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            let Some(data) = self.metadata_node(current)?.data.as_ref() else {
                 continue;
             };
-            let Some(value) = operand.value else { continue };
-            let Some(local_function) = self.value_function(value)? else {
-                continue;
-            };
-            if self.metadata_reaches(node, owner, &mut HashSet::default())?
-                && function != Some(local_function)
-            {
-                return Err(IrError::CrossFunction);
+            for value in data.values() {
+                match value {
+                    MetadataValue::Node(child) => pending.push(*child),
+                    MetadataValue::TypedValue { operand, .. } => {
+                        let operand = self.operand(*operand)?;
+                        if operand.owner != OperandOwner::Metadata(current) {
+                            continue;
+                        }
+                        let Some(value) = operand.value else { continue };
+                        if let Some(local) = self.value_function(value)?
+                            && function != Some(local)
+                        {
+                            return Err(IrError::CrossFunction);
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
         Ok(())
