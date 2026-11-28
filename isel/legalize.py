@@ -409,7 +409,6 @@ def _form_extending_load(ctx: ScalarLegalizationContext, cast: Operation) -> boo
             narrow_type if isinstance(narrow_type, LegalizedScalarType) else narrow,
             (source,),
             ops.CastProperties(),
-            simplify=False,
         )
         # Preserve any ABI information on the original narrow view.
         truncated.type = narrow_type
