@@ -572,7 +572,7 @@ depend on how far legalization got and are left to the late pass. Being
 derived from the function, the simplifier is the same whether the MIR came
 from the transfer or was read back from text mid-pipeline. `build()`, which
 returns the operation, does not ask: callers that use only its result call
-`build_value()` (vector legalization's `_build_value()`), and a rule that
+`build_value()`, and a rule that
 builds a form on purpose that simplification would undo uses `build()`, as
 `_extend_load_for_its_users()` does for the truncation of its extended load.
 
