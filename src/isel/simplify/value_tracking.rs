@@ -209,10 +209,13 @@ pub fn is_known_nonzero(sx: &Sx<'_>, term: &Term, depth: usize) -> bool {
             .map(|(_source, v)| v)
             .filter(|&v| v != value)
             .collect();
+        // The PHI counts as a level, as LLVM's Depth++ on entry: PHIs that feed each other end
+        // at the limit.
+        let depth = (depth + 1).max(MAX_DEPTH - 1);
         return !values.is_empty()
             && values
                 .iter()
-                .all(|&v| is_known_nonzero(sx, &Term::Value(v), MAX_DEPTH - 1));
+                .all(|&v| is_known_nonzero(sx, &Term::Value(v), depth));
     }
     let ValueProducer::Operation(operation) = sx.mir.value(value).owner else {
         return false;
