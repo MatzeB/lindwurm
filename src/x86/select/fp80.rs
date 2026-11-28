@@ -687,23 +687,17 @@ impl Selector<'_> {
                 return Err("The x87 result ABI requires x87 and SSE2".into());
             }
         }
-        let kinds: Vec<String> = positions
+        let kinds: Vec<u32> = positions
             .iter()
-            .map(|&i| {
-                match types.get(i) {
-                    Some(LlvmType::X86Fp80) => "80",
-                    Some(LlvmType::Float) => "32",
-                    _ => "64",
-                }
-                .to_string()
+            .map(|&i| match types.get(i) {
+                Some(LlvmType::X86Fp80) => 80,
+                Some(LlvmType::Float) => 32,
+                _ => 64,
             })
             .collect();
-        let name = format!(
-            "X87_{}_ABI{}",
-            if returning { "TO" } else { "FROM" },
-            kinds.join("_")
-        );
-        let opcode = Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))?;
+        let (to, from) = crate::x86::gen_tables::folds::x87_abi_forms(&kinds)
+            .ok_or_else(|| format!("no x87 ABI form of {kinds:?}"))?;
+        let opcode = if returning { to } else { from };
         let mut builder = MachineBuilder::new(opcode, block).state(self.input_of(state));
         for (number, &position) in positions.iter().enumerate() {
             builder = builder.reg(

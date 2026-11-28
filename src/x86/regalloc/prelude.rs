@@ -20,9 +20,10 @@ use super::support::{operand_constraints, result_tied_operand, set_operand_const
 /// register class comes straight from the LLVM tables and lists them regardless.
 pub fn reserved() -> Vec<Register> {
     let mut registers = vec![R_RSP, R_EIP, R_RIP];
-    registers.extend(
-        (16..32).map(|number| Register::by_name(&format!("R{number}")).expect("an APX register")),
-    );
+    registers.extend([
+        R_R16, R_R17, R_R18, R_R19, R_R20, R_R21, R_R22, R_R23, R_R24, R_R25, R_R26, R_R27, R_R28,
+        R_R29, R_R30, R_R31,
+    ]);
     registers
 }
 

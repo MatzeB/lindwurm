@@ -123,19 +123,52 @@ pub struct FlagOperands {
     pub address: Option<AddressMatch>,
 }
 
-fn flag_opcode(prefix: &str, bits: u32, form: &str) -> Result<Opcode> {
-    let suffix = match (bits, form) {
-        (64, "ri") => "ri32",
-        (64, "mi") => "mi32",
-        (_, form) => form,
-    };
-    let suffix = if prefix == "TEST" && bits == 64 && form == "ri" {
-        "ri32"
-    } else {
-        suffix
-    };
-    let name = format!("{prefix}{bits}{suffix}");
-    Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))
+/// The forms of `cmp` and `test` (Python's `_CMP_FORMS` and `_TEST_FORMS`), by operand width.
+/// `rm` reads its second operand from memory, `mr` and `mi` their first; `test` is commutative and
+/// has no `rm`.
+fn flag_opcode(test: bool, bits: u32, form: &str) -> Result<Opcode> {
+    Ok(match (test, bits, form) {
+        (false, 8, "rr") => CMP8rr,
+        (false, 8, "ri") => CMP8ri,
+        (false, 8, "rm") => CMP8rm,
+        (false, 8, "mr") => CMP8mr,
+        (false, 8, "mi") => CMP8mi,
+        (false, 16, "rr") => CMP16rr,
+        (false, 16, "ri") => CMP16ri,
+        (false, 16, "rm") => CMP16rm,
+        (false, 16, "mr") => CMP16mr,
+        (false, 16, "mi") => CMP16mi,
+        (false, 32, "rr") => CMP32rr,
+        (false, 32, "ri") => CMP32ri,
+        (false, 32, "rm") => CMP32rm,
+        (false, 32, "mr") => CMP32mr,
+        (false, 32, "mi") => CMP32mi,
+        (false, 64, "rr") => CMP64rr,
+        (false, 64, "ri") => CMP64ri32,
+        (false, 64, "rm") => CMP64rm,
+        (false, 64, "mr") => CMP64mr,
+        (false, 64, "mi") => CMP64mi32,
+        (true, 8, "rr") => TEST8rr,
+        (true, 8, "ri") => TEST8ri,
+        (true, 8, "mr") => TEST8mr,
+        (true, 8, "mi") => TEST8mi,
+        (true, 16, "rr") => TEST16rr,
+        (true, 16, "ri") => TEST16ri,
+        (true, 16, "mr") => TEST16mr,
+        (true, 16, "mi") => TEST16mi,
+        (true, 32, "rr") => TEST32rr,
+        (true, 32, "ri") => TEST32ri,
+        (true, 32, "mr") => TEST32mr,
+        (true, 32, "mi") => TEST32mi,
+        (true, 64, "rr") => TEST64rr,
+        (true, 64, "ri") => TEST64ri32,
+        (true, 64, "mr") => TEST64mr,
+        (true, 64, "mi") => TEST64mi32,
+        _ => {
+            let stem = if test { "TEST" } else { "CMP" };
+            return Err(format!("no {stem} form {form} of {bits} bits"));
+        }
+    })
 }
 
 /// The flags and width an instruction's result are describing, if its flags can stand in for a
@@ -245,7 +278,7 @@ impl Selector<'_> {
         bits: u32,
         operands: FlagOperands,
     ) -> Result<ValueId> {
-        let opcode = flag_opcode(if test { "TEST" } else { "CMP" }, bits, operands.form)?;
+        let opcode = flag_opcode(test, bits, operands.form)?;
         let mut builder = MachineBuilder::new(opcode, block);
         if let Some(immediate) = operands.immediate {
             builder = builder.imm("src2", immediate);
@@ -1065,7 +1098,7 @@ impl Selector<'_> {
             );
             let first = self.extended(block, lhs, bits, comparison_bits, signed)?;
             let second = self.extended(block, rhs, bits, comparison_bits, signed)?;
-            let opcode = flag_opcode("CMP", comparison_bits, "rr")?;
+            let opcode = flag_opcode(false, comparison_bits, "rr")?;
             let builder = MachineBuilder::new(opcode, block)
                 .reg("src1", Input::Now(first))
                 .reg("src2", Input::Now(second));

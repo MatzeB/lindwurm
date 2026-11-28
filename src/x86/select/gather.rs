@@ -210,23 +210,7 @@ impl Selector<'_> {
             return Err("a gather with non-integer indices".into());
         };
         let ymm = lanes as u32 > gather_lanes(lane_bits, index_bits, false);
-        let precision = if lane_bits == 64 { "PD" } else { "PS" };
-        let name = if floating {
-            format!(
-                "VGATHER{}{}{}rm",
-                if index_bits == 32 { "D" } else { "Q" },
-                precision,
-                if ymm { "Y" } else { "" }
-            )
-        } else {
-            format!(
-                "VPGATHER{}{}{}rm",
-                if index_bits == 32 { "D" } else { "Q" },
-                if lane_bits == 64 { "Q" } else { "D" },
-                if ymm { "Y" } else { "" }
-            )
-        };
-        let opcode = Opcode::by_name(&name).ok_or_else(|| format!("no gather form {name}"))?;
+        let opcode = gather_form(lane_bits, floating, index_bits == 32, ymm);
         let width = gather_lanes(lane_bits, index_bits, ymm);
         let bits = data_bits(lane_bits, index_bits, ymm);
         let active = self.mask_lanes(mask, lanes);
@@ -344,5 +328,28 @@ impl Selector<'_> {
         let value = built.result("dst");
         self.map_value(result, value);
         Ok((state, value))
+    }
+}
+
+/// The gather instruction (Python's `_FORMS`) by lane bits (64, else 32), whether the lanes are
+/// floating point, whether the indices are dwords (else qwords) and whether it is the Y form.
+fn gather_form(lane_bits: u32, floating: bool, dword_indices: bool, ymm: bool) -> Opcode {
+    match (lane_bits, floating, dword_indices, ymm) {
+        (64, true, true, false) => VGATHERDPDrm,
+        (64, true, true, true) => VGATHERDPDYrm,
+        (64, true, false, false) => VGATHERQPDrm,
+        (64, true, false, true) => VGATHERQPDYrm,
+        (_, true, true, false) => VGATHERDPSrm,
+        (_, true, true, true) => VGATHERDPSYrm,
+        (_, true, false, false) => VGATHERQPSrm,
+        (_, true, false, true) => VGATHERQPSYrm,
+        (64, false, true, false) => VPGATHERDQrm,
+        (64, false, true, true) => VPGATHERDQYrm,
+        (64, false, false, false) => VPGATHERQQrm,
+        (64, false, false, true) => VPGATHERQQYrm,
+        (_, false, true, false) => VPGATHERDDrm,
+        (_, false, true, true) => VPGATHERDDYrm,
+        (_, false, false, false) => VPGATHERQDrm,
+        (_, false, false, true) => VPGATHERQDYrm,
     }
 }

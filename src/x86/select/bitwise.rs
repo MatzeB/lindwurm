@@ -143,20 +143,14 @@ impl Selector<'_> {
         } else {
             return Err("Bitwise operation width not supported".into());
         };
-        let name = match logic {
-            Logic::And => "AND",
-            Logic::Or => "OR",
-            Logic::Xor => "XOR",
+        let (immediate, memory, register) = match (logic, wide) {
+            (Logic::And, false) => (AND32ri, AND32rm, AND32rr),
+            (Logic::And, true) => (AND64ri32, AND64rm, AND64rr),
+            (Logic::Or, false) => (OR32ri, OR32rm, OR32rr),
+            (Logic::Or, true) => (OR64ri32, OR64rm, OR64rr),
+            (Logic::Xor, false) => (XOR32ri, XOR32rm, XOR32rr),
+            (Logic::Xor, true) => (XOR64ri32, XOR64rm, XOR64rr),
         };
-        let opcode = |suffix: &str| {
-            let spelled = format!("{name}{}{suffix}", if wide { "64" } else { "32" });
-            Opcode::by_name(&spelled).unwrap_or_else(|| panic!("no instruction {spelled}"))
-        };
-        let (immediate, memory, register) = (
-            opcode(if wide { "ri32" } else { "ri" }),
-            opcode("rm"),
-            opcode("rr"),
-        );
         let imm = self.arithmetic_immediate(rhs);
         // A memory operand would be read at the instruction's width, past the end of a narrow
         // value.

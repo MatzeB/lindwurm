@@ -296,12 +296,12 @@ impl Selector<'_> {
             if x87_results.is_empty() {
                 return Ok(native);
             }
-            let layout: Vec<String> = x87_results
-                .iter()
-                .map(|(index, bits)| format!("{index}F{bits}"))
-                .collect();
-            let name = format!("X87_CALL__{}__{}", native.name(), layout.join("_"));
-            Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))
+            crate::x86::gen_tables::folds::x87_call_form(native, &x87_results).ok_or_else(|| {
+                format!(
+                    "no x87 call form of {} with results {x87_results:?}",
+                    native.name()
+                )
+            })
         };
         if convention.return_values.len() > 1 && result_parts.is_none() {
             return Err("calls returning several registers are not selected yet".into());

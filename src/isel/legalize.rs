@@ -477,8 +477,7 @@ fn form_extending_load(cx: &mut RewriteContext<'_, ()>, cast: OperationId) -> bo
         };
         let properties =
             GenericProps::from_attributes(GenericOp::Trunc.info().props, Fields::new().0).unwrap();
-        let truncated =
-            cx.build_value(block, GenericOp::Trunc, properties, &[source], build_type);
+        let truncated = cx.build_value(block, GenericOp::Trunc, properties, &[source], build_type);
         // The original narrow view's type, with any ABI information it has (also on a value the
         // simplifier answered with, as Python sets it).
         cx.context.set_value_type(truncated, narrow_type);

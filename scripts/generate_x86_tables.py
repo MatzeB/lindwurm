@@ -654,13 +654,8 @@ def x87_instructions(repo: Path, supported):
     natives = {name: s for name in ("CALL64pcrel32", "CALL64r", "CALL64m", "CALL64pcrel32_INVOKE",
                                     "CALL64r_INVOKE", "CALL64m_INVOKE")
                for s in supported if s[0] == name}
-    # The results on the x87 stack are among the first four returned values (two XMM registers,
-    # then ST0 and ST1): one or two of them, at any positions.
-    layouts = [((index, bits),) for index in range(4) for bits in (32, 64, 80)] + [
-        ((first, a), (second, b)) for first in range(4) for second in range(first + 1, 4)
-        for a in (32, 64, 80) for b in (32, 64, 80)]
     for native_name, (_, instance, operands, flow, traits) in natives.items():
-        for results in layouts:
+        for results in x87_call_layouts():
             name = f"X87_CALL__{native_name}__" + "_".join(f"{index}F{bits}" for index, bits in results)
             assembly = [instance["AsmString"]]
             for (index, bits), slot in zip(results, ("a", "b")):
@@ -1027,6 +1022,115 @@ def instruction_groups() -> list[str]:
     out.append("}")
     out.append("")
     del compares
+    out.extend(selection_forms())
+    return out
+
+
+def x87_call_layouts() -> list[tuple[tuple[int, int], ...]]:
+    """The x87 result layouts of the native calls that have an `X87_CALL__` form: one or two results
+    on the x87 stack among the first four returned values (two XMM registers, then ST0 and ST1), at
+    any positions. Python's `X87_CALL_NAMES` names these and more."""
+    return [((index, bits),) for index in range(4) for bits in (32, 64, 80)] + [
+        ((first, a), (second, b)) for first in range(4) for second in range(first + 1, 4)
+        for a in (32, 64, 80) for b in (32, 64, 80)]
+
+
+def selection_forms() -> list[str]:
+    """The opcode maps of vector, memory and x87 selection that `x86/llvmtables/instruction_groups.py`
+    generates (Python's `YMM_FORMS`, `PACKED_EXTEND_FORMS`, ..., `X87_CALL_NAMES`), as matches."""
+    from x86.gen import instructions as gen  # noqa: PLC0415
+
+    out: list[str] = []
+
+    def rust(value: object) -> str:
+        if isinstance(value, bool):
+            return str(value).lower()
+        if isinstance(value, str):
+            return rust_str(value)
+        if isinstance(value, int):
+            return str(value)
+        if isinstance(value, tuple):
+            return "(" + ", ".join(rust(v) for v in value) + ")"
+        name = getattr(value, "name", None)
+        assert isinstance(name, str), value
+        return f"i::{name}"
+
+    def emit(function: str, doc: str, parameters: str, ty: str, items, key=rust, value=rust,
+             exhaustive: bool = False) -> None:
+        out.append(f"/// {doc}")
+        names = re.findall(r"(\w+):", parameters)
+        arguments = names[0] if len(names) == 1 else "(" + ", ".join(names) + ")"
+        if exhaustive:
+            out.append(f"pub fn {function}({parameters}) -> {ty} {{")
+            out.append(f"    match {arguments} {{")
+        else:
+            out.append(f"pub fn {function}({parameters}) -> Option<{ty}> {{")
+            out.append(f"    Some(match {arguments} {{")
+        for k, v in items:
+            out.append(f"        {key(k)} => {value(v)},")
+        if exhaustive:
+            out.append("    }")
+        else:
+            out.append("        _ => return None,")
+            out.append("    })")
+        out.append("}")
+        out.append("")
+
+    emit("ymm_form_of", "Python's `YMM_FORMS`: the AVX/AVX2 256-bit form of a 128-bit vector instruction.",
+         "opcode: Opcode", "Opcode", sorted(gen.YMM_FORMS.items(), key=lambda item: item[0].name))
+    emit("packed_extend_forms", "Python's `PACKED_EXTEND_FORMS`: (register, memory) PMOVSX/PMOVZX by"
+         " (signed, source lane bits, target lane bits).",
+         "signed: bool, source: u32, target: u32", "(Opcode, Opcode)", gen.PACKED_EXTEND_FORMS.items())
+    emit("masked_move_forms", "Python's `MASKED_MOVE_FORMS`: (load, store) masked moves by (integer, 64-bit"
+         " lanes).", "integer: bool, wide: bool", "(Opcode, Opcode)", gen.MASKED_MOVE_FORMS.items(),
+         exhaustive=True)
+    emit("packed_minmax_form", "Python's `PACKED_MINMAX_FORMS`: by (intrinsic kind, lane bits).",
+         "kind: &str, width: u32", "Opcode", gen.PACKED_MINMAX_FORMS.items())
+    emit("packed_saturation_form", "Python's `PACKED_SATURATION_FORMS`: by (intrinsic kind, lane bits).",
+         "kind: &str, width: u32", "Opcode", gen.PACKED_SATURATION_FORMS.items())
+    emit("packed_abs_form", "Python's `PACKED_ABS_FORMS`: by lane bits.", "width: u32", "Opcode",
+         gen.PACKED_ABS_FORMS.items())
+    emit("movmsk_intrinsic", "Python's `MOVMSK_INTRINSICS`.", "name: &str", "Opcode",
+         gen.MOVMSK_INTRINSICS.items())
+    emit("target_instruction", "Python's `TARGET_INSTRUCTIONS`: target intrinsics that are one instruction,"
+         " by its SSE form, and their vector width.", "name: &str", "(Opcode, u32)",
+         gen.TARGET_INSTRUCTIONS.items())
+    emit("aes_instruction", "Python's `AES_INSTRUCTIONS`: (register form, vector width, memory form, vector"
+         " operand count, whether an immediate comes last).", "name: &str",
+         "(Opcode, u32, Opcode, usize, bool)", gen.AES_INSTRUCTIONS.items())
+    for table, function in (
+        ("ATOMIC_CMPXCHG_FORMS", "atomic_cmpxchg_form"),
+        ("ATOMIC_XADD_FORMS", "atomic_xadd_form"),
+        ("ATOMIC_XCHG_FORMS", "atomic_xchg_form"),
+    ):
+        emit(function, f"Python's `{table}`: by operand bits.", "bits: u32", "Opcode", getattr(gen, table).items())
+    emit("locked_memory_forms", "Python's `LOCKED_MEMORY_FORMS`: (register, immediate) LOCK forms on memory by"
+         " (atomicrmw operation, bits).", "kind: &str, bits: u32", "(Opcode, Opcode)",
+         gen.LOCKED_MEMORY_FORMS.items())
+    emit("memory_rmw_forms", "Python's `MEMORY_RMW_FORMS`: (register, immediate) forms updating memory by"
+         " (32-bit register form of the operation, bits).", "family: Opcode, bits: u32", "(Opcode, Opcode)",
+         gen.MEMORY_RMW_FORMS.items())
+    emit("fma_forms", "Python's `FMA_FORMS`: the 213 register and addend-memory forms and the 132"
+         " factor-memory form by (precision, negative product, negative addend).",
+         "precision: &str, negative_product: bool, negative_addend: bool", "(Opcode, Opcode, Opcode)",
+         gen.FMA_FORMS.items())
+
+    def kinds_pattern(kinds: tuple[int, ...]) -> str:
+        return "[" + ", ".join(map(str, kinds)) + "]"
+
+    emit("x87_abi_forms", "Python's `X87_ABI_NAMES`: the (X87_TO_ABI, X87_FROM_ABI) pseudos by the widths"
+         " of the values.", "kinds: &[u32]", "(Opcode, Opcode)", gen.X87_ABI_NAMES.items(),
+         key=kinds_pattern, value=lambda names: "(" + ", ".join(f"i::{n}" for n in names) + ")")
+    natives = ("CALL64pcrel32", "CALL64r", "CALL64m", "CALL64pcrel32_INVOKE", "CALL64r_INVOKE", "CALL64m_INVOKE")
+    by_name = {(native.name, layout): name for (native, layout), name in gen.X87_CALL_NAMES.items()}
+    rows = []
+    for native in natives:
+        for layout in x87_call_layouts():
+            rows.append(((native, layout), by_name[native, layout]))
+    emit("x87_call_form", "The call that drains its x87 results (Python's `X87_CALL_NAMES`) by native call and"
+         " the (position, bits) of the results.", "native: Opcode, layout: &[(usize, u32)]", "Opcode", rows,
+         key=lambda k: f"(i::{k[0]}, [" + ", ".join(f"({a}, {b})" for a, b in k[1]) + "])",
+         value=lambda name: f"i::{name}")
     return out
 
 

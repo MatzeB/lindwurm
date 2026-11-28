@@ -15,6 +15,10 @@ use crate::x86::features::{
     FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureFMA, FeatureSSE3, FeatureSSE41, FeatureSSSE3,
     FeatureVLX,
 };
+use crate::x86::gen_tables::folds::{
+    aes_instruction, masked_move_forms, movmsk_intrinsic, packed_abs_form, packed_extend_forms,
+    packed_minmax_form, packed_saturation_form, target_instruction, ymm_form_of,
+};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 
@@ -79,55 +83,10 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (XORPSrr, XORPSrm),
 ];
 
-/// 256-bit forms whose names do not follow from the 128-bit ones.
-const YMM_FORMS: &[(Opcode, Opcode)] = &[
-    (VCVTUDQ2PSZ128rr, VCVTUDQ2PSZ256rr),
-    (VCVTUDQ2PDZ128rr, VCVTUDQ2PDZ256rr),
-    (VCVTTPS2UDQZ128rr, VCVTTPS2UDQZ256rr),
-    (VCVTTPD2UDQZ128rr, VCVTTPD2UDQZ256rr),
-    (PBLENDVBrr0, VPBLENDVBYrrr),
-    (VPBLENDVBrrr, VPBLENDVBYrrr),
-    (V_SET0, AVX_SET0),
-    (V_SETALLONES, AVX2_SETALLONES),
-    (VPABSQZ128rr, VPABSQZ256rr),
-    (VPSRAQZ128ri, VPSRAQZ256ri),
-    (VPSRAQZ128rr, VPSRAQZ256rr),
-    (VPSRAVQZ128rr, VPSRAVQZ256rr),
-    (VPSLLVWZ128rr, VPSLLVWZ256rr),
-    (VPSRLVWZ128rr, VPSRLVWZ256rr),
-    (VPSRAVWZ128rr, VPSRAVWZ256rr),
-    (VPMULLQZ128rr, VPMULLQZ256rr),
-    (VPMULLQZ128rm, VPMULLQZ256rm),
-    (VPROLDZ128ri, VPROLDZ256ri),
-    (VPROLQZ128ri, VPROLQZ256ri),
-    (VPRORDZ128ri, VPRORDZ256ri),
-    (VPRORQZ128ri, VPRORQZ256ri),
-    (VPROLVDZ128rr, VPROLVDZ256rr),
-    (VPROLVQZ128rr, VPROLVQZ256rr),
-    (VPRORVDZ128rr, VPRORVDZ256rr),
-    (VPRORVQZ128rr, VPRORVQZ256rr),
-    (VPROLVDZ128rm, VPROLVDZ256rm),
-    (VPROLVQZ128rm, VPROLVQZ256rm),
-    (VPRORVDZ128rm, VPRORVDZ256rm),
-    (VPRORVQZ128rm, VPRORVQZ256rm),
-];
-
 /// The AVX/AVX2 256-bit form of a 128-bit vector instruction: VEX `V` in front, `Y` before the
 /// operand kinds.
 pub fn ymm_form(opcode: Opcode) -> Result<Opcode> {
-    if let Some(&(_, wide)) = YMM_FORMS.iter().find(|(from, _)| *from == opcode) {
-        return Ok(wide);
-    }
-    let name = opcode.name();
-    let stem = name.trim_end_matches(['r', 'm', 'i']);
-    let form = &name[stem.len()..];
-    let stem = if stem.starts_with('V') {
-        stem.to_string()
-    } else {
-        format!("V{stem}")
-    };
-    let wide = format!("{stem}Y{form}");
-    Opcode::by_name(&wide).ok_or_else(|| format!("No 256-bit form of {name}"))
+    ymm_form_of(opcode).ok_or_else(|| format!("No 256-bit form of {}", opcode.name()))
 }
 
 /// The lane count and element of a fixed vector type.
@@ -1479,18 +1438,7 @@ impl Selector<'_> {
                 arguments[1],
             )?));
         }
-        let target = match name {
-            "llvm.x86.ssse3.pshuf.b.128" => Some((PSHUFBrr, 128)),
-            "llvm.x86.avx2.pshuf.b" => Some((PSHUFBrr, 256)),
-            "llvm.x86.sse2.pmulhu.w" => Some((PMULHUWrr, 128)),
-            "llvm.x86.avx2.pmulhu.w" => Some((PMULHUWrr, 256)),
-            "llvm.x86.sse2.pmulh.w" => Some((PMULHWrr, 128)),
-            "llvm.x86.avx2.pmulh.w" => Some((PMULHWrr, 256)),
-            "llvm.x86.sse41.pblendvb" => Some((PBLENDVBrr0, 128)),
-            "llvm.x86.avx2.pblendvb" => Some((PBLENDVBrr0, 256)),
-            _ => None,
-        };
-        if let Some((opcode, bits)) = target {
+        if let Some((opcode, bits)) = target_instruction(name) {
             if vector_bits(return_type).ok() != Some(bits)
                 || arguments
                     .iter()
@@ -1546,15 +1494,14 @@ impl Selector<'_> {
                 bits,
             )?));
         }
-        if let Some((stem, bits)) = aes_instruction(name) {
+        if let Some(forms) = aes_instruction(name) {
             return Ok(Some(self.aes(
                 call,
                 name,
                 arguments,
                 block,
                 return_type,
-                stem,
-                bits,
+                forms,
             )?));
         }
         if let Some(bits) = ternary_logic_bits(name) {
@@ -1567,16 +1514,7 @@ impl Selector<'_> {
                 bits,
             )?));
         }
-        let movmsk = match name {
-            "llvm.x86.sse2.pmovmskb.128" => Some(PMOVMSKBrr),
-            "llvm.x86.sse.movmsk.ps" => Some(MOVMSKPSrr),
-            "llvm.x86.sse2.movmsk.pd" => Some(MOVMSKPDrr),
-            "llvm.x86.avx2.pmovmskb" => Some(VPMOVMSKBYrr),
-            "llvm.x86.avx.movmsk.ps.256" => Some(VMOVMSKPSYrr),
-            "llvm.x86.avx.movmsk.pd.256" => Some(VMOVMSKPDYrr),
-            _ => None,
-        };
-        if let Some(opcode) = movmsk {
+        if let Some(opcode) = movmsk_intrinsic(name) {
             // The sign bits of the lanes, in a 32-bit register.
             return Ok(Some(self.register_move(block, opcode, arguments[0])?));
         }
@@ -1623,26 +1561,17 @@ impl Selector<'_> {
             return self.vector_funnel_shift(call, first_part, return_type, arguments);
         }
         if integer && first_part == "abs" {
-            let opcode =
-                if width == 64 && features.contains(FeatureAVX512) && features.contains(FeatureVLX)
-                {
-                    Some("VPABSQZ128rr".to_string())
-                } else if matches!(width, 8 | 16 | 32) && features.contains(FeatureSSSE3) {
-                    Some(format!(
-                        "PABS{}rr",
-                        match width {
-                            8 => "B",
-                            16 => "W",
-                            _ => "D",
-                        }
-                    ))
-                } else {
-                    None
-                };
+            let available =
+                (width == 64 && features.contains(FeatureAVX512) && features.contains(FeatureVLX))
+                    || (matches!(width, 8 | 16 | 32) && features.contains(FeatureSSSE3));
+            let opcode = if available {
+                packed_abs_form(width)
+            } else {
+                None
+            };
             let Some(opcode) = opcode else {
                 return Ok(None);
             };
-            let opcode = Opcode::by_name(&opcode).ok_or("an abs form")?;
             let source = if opcode == VPABSQZ128rr {
                 "src1"
             } else {
@@ -1660,13 +1589,8 @@ impl Selector<'_> {
             let kind = kind.rsplit_once('.').map_or(kind, |(k, _)| k);
             let saturating = matches!(kind, "sadd.sat" | "uadd.sat" | "ssub.sat" | "usub.sat")
                 && matches!(width, 8 | 16);
-            let opcode_name = if saturating {
-                let arithmetic = if &kind[1..4] == "add" { "ADD" } else { "SUB" };
-                let saturation = if kind.starts_with('s') { "S" } else { "US" };
-                Some(format!(
-                    "P{arithmetic}{saturation}{}rr",
-                    if width == 8 { "B" } else { "W" }
-                ))
+            let opcode = if saturating {
+                packed_saturation_form(kind, width)
             } else if matches!(kind, "smin" | "smax" | "umin" | "umax")
                 && matches!(width, 8 | 16 | 32)
             {
@@ -1674,28 +1598,20 @@ impl Selector<'_> {
                 let available = (signed, width) == (true, 16)
                     || (!signed && width == 8)
                     || features.contains(FeatureSSE41);
-                available.then(|| {
-                    format!(
-                        "P{}{}{}rr",
-                        if kind.ends_with("min") { "MIN" } else { "MAX" },
-                        if signed { "S" } else { "U" },
-                        match width {
-                            8 => "B",
-                            16 => "W",
-                            _ => "D",
-                        }
-                    )
-                })
+                if available {
+                    packed_minmax_form(kind, width)
+                } else {
+                    None
+                }
             } else {
                 None
             };
-            let Some(opcode_name) = opcode_name else {
+            let Some(opcode) = opcode else {
                 return Ok(None);
             };
             if name != format!("llvm.{kind}.v{count}i{width}") || arguments.len() != 2 {
                 return Err(format!("Invalid vector intrinsic: {name}"));
             }
-            let opcode = Opcode::by_name(&opcode_name).ok_or("a packed form")?;
             if saturating {
                 let commutative = &kind[1..4] == "add";
                 if let Some(Selected::Value(folded)) = self.fold_binary_load(
@@ -1960,17 +1876,9 @@ impl Selector<'_> {
             let wide = element_bits(element)? == 64;
             let floating = matches!(element, LlvmType::Float | LlvmType::Double);
             let address = self.match_address(pointer, 64, false, true)?;
-            let stem = if floating || !self.policy.features.contains(FeatureAVX2) {
-                if wide { "VMASKMOVPD" } else { "VMASKMOVPS" }
-            } else if wide {
-                "VPMASKMOVQ"
-            } else {
-                "VPMASKMOVD"
-            };
-            let opcode = self.form(
-                Opcode::by_name(&format!("{stem}{}", if store { "mr" } else { "rm" }))
-                    .ok_or("a masked move")?,
-            )?;
+            let integer = !floating && self.policy.features.contains(FeatureAVX2);
+            let (load_form, store_form) = masked_move_forms(integer, wide);
+            let opcode = self.form(if store { store_form } else { load_form })?;
             let state = self.state_input(call);
             let mut builder = MachineBuilder::new(opcode, block)
                 .state(Input::Later(state))
@@ -3361,28 +3269,16 @@ impl Selector<'_> {
         }
         if width < target_width && self.policy.features.contains(FeatureSSE41) {
             // pmovsx/pmovzx extend the low lanes to any wider size at once.
-            let letter = |w: u32| match w {
-                8 => "B",
-                16 => "W",
-                32 => "D",
-                _ => "Q",
-            };
-            let stem = if signed { "PMOVSX" } else { "PMOVZX" };
-            let pair = format!("{}{}", letter(width), letter(target_width));
+            let (register, memory) =
+                packed_extend_forms(signed, width, target_width).ok_or("a pmovx form")?;
             if !in_register
-                && let Some(folded) = self.extend_load(
-                    operation,
-                    block,
-                    &format!("{stem}{pair}rm"),
-                    width,
-                    target_width,
-                )?
+                && let Some(folded) =
+                    self.extend_load(operation, block, memory, width, target_width)?
             {
                 return Ok(folded);
             }
-            let opcode = Opcode::by_name(&format!("{stem}{pair}rr")).ok_or("a pmovx form")?;
             return Ok(Selected::Value(
-                self.vector_unary(block, opcode, "src", result, None)?,
+                self.vector_unary(block, register, "src", result, None)?,
             ));
         }
         while width < target_width {
@@ -3492,7 +3388,7 @@ impl Selector<'_> {
         &mut self,
         operation: OperationId,
         block: crate::ir::BlockId,
-        name: &str,
+        memory: Opcode,
         width: u32,
         target_width: u32,
     ) -> Result<Option<Selected>> {
@@ -3512,7 +3408,7 @@ impl Selector<'_> {
         let Some((load, address)) = self.match_load_address_operand(source, &fold)? else {
             return Ok(None);
         };
-        let opcode = self.form(Opcode::by_name(name).ok_or("a pmovx form")?)?;
+        let opcode = self.form(memory)?;
         let state = self.state_input(load);
         let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
         let builder = self.with_address(builder, "src", &address, false)?;
@@ -4514,12 +4410,11 @@ impl Selector<'_> {
         arguments: &[ValueId],
         block: crate::ir::BlockId,
         return_type: &LlvmType,
-        stem: &str,
-        bits: u32,
+        (register, bits, memory, operands, has_immediate): (Opcode, u32, Opcode, usize, bool),
     ) -> Result<ValueId> {
         let mut immediate = None;
         let mut vectors = arguments;
-        if stem == "AESKEYGENASSIST" {
+        if has_immediate {
             let Some((selector, rest)) = arguments.split_last() else {
                 return Err(format!("Invalid vector intrinsic: {name}"));
             };
@@ -4531,11 +4426,6 @@ impl Selector<'_> {
             immediate =
                 Some(i128::try_from(((value % &modulus) + &modulus) % &modulus).expect("a byte"));
         }
-        let operands = if matches!(stem, "AESIMC" | "AESKEYGENASSIST") {
-            1
-        } else {
-            2
-        };
         if vector_bits(return_type).ok() != Some(bits)
             || vectors.len() != operands
             || vectors
@@ -4553,9 +4443,6 @@ impl Selector<'_> {
             return Err(format!("{name} requires the {spelling} target feature"));
         }
         let unary = vectors.len() == 1;
-        let suffix = if immediate.is_some() { "i" } else { "" };
-        let register = Opcode::by_name(&format!("{stem}rr{suffix}")).ok_or("an AES form")?;
-        let memory = Opcode::by_name(&format!("{stem}rm{suffix}")).ok_or("an AES form")?;
         let fold = Fold {
             hoist_consumer: Some(call),
             ..Fold::default()
@@ -4761,25 +4648,6 @@ fn permuted_table(table: u8, order: [usize; 3]) -> u8 {
         }
     }
     result
-}
-
-/// AES-NI rounds, by intrinsic: the stem of the instruction and the vector width. AESENC and its
-/// kin take a round key second; AESIMC and AESKEYGENASSIST one operand. The 256-bit forms are
-/// VAES's.
-fn aes_instruction(name: &str) -> Option<(&'static str, u32)> {
-    Some(match name {
-        "llvm.x86.aesni.aesenc" => ("AESENC", 128),
-        "llvm.x86.aesni.aesenclast" => ("AESENCLAST", 128),
-        "llvm.x86.aesni.aesdec" => ("AESDEC", 128),
-        "llvm.x86.aesni.aesdeclast" => ("AESDECLAST", 128),
-        "llvm.x86.aesni.aesenc.256" => ("AESENC", 256),
-        "llvm.x86.aesni.aesenclast.256" => ("AESENCLAST", 256),
-        "llvm.x86.aesni.aesdec.256" => ("AESDEC", 256),
-        "llvm.x86.aesni.aesdeclast.256" => ("AESDECLAST", 256),
-        "llvm.x86.aesni.aesimc" => ("AESIMC", 128),
-        "llvm.x86.aesni.aeskeygenassist" => ("AESKEYGENASSIST", 128),
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

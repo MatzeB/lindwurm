@@ -11,24 +11,14 @@ use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
 
 /// The register 213, memory-addend 213 and memory-factor 132 forms by precision (`SS`, `SD`,
-/// `PS`, `PD`), product sign and addend sign.
+/// `PS`, `PD`), product sign and addend sign: Python's `FMA_FORMS`.
 pub fn fma_forms(
     precision: &str,
     negative_product: bool,
     negative_addend: bool,
 ) -> Result<(Opcode, Opcode, Opcode)> {
-    let stem = format!(
-        "VF{}{}",
-        if negative_product { "N" } else { "" },
-        if negative_addend { "MSUB" } else { "MADD" }
-    );
-    let by_name =
-        |name: String| Opcode::by_name(&name).ok_or_else(|| format!("no FMA form {name}"));
-    Ok((
-        by_name(format!("{stem}213{precision}r"))?,
-        by_name(format!("{stem}213{precision}m"))?,
-        by_name(format!("{stem}132{precision}m"))?,
-    ))
+    crate::x86::gen_tables::folds::fma_forms(precision, negative_product, negative_addend)
+        .ok_or_else(|| format!("no FMA form of {precision}"))
 }
 
 impl Selector<'_> {

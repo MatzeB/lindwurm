@@ -40,20 +40,14 @@ impl PressureBank {
     }
 }
 
-/// The registers the allocator does not assign.
-fn reserved() -> Vec<Register> {
-    let mut result = vec![R_RSP, R_EIP, R_RIP];
-    result.extend((16..32).map(|n| Register::by_name(&format!("R{n}")).expect("an APX register")));
-    result
-}
-
 /// GPR/XMM banks for the x86 allocator's whole-register model.
 pub fn x86_pressure_banks(
     context: &Context,
     function: &MIFunction,
     policy: &X86Policy,
 ) -> Vec<PressureBank> {
-    let mut excluded = reserved();
+    // The registers the allocator does not assign (Python imports `RESERVED`).
+    let mut excluded = crate::x86::regalloc::prelude::reserved();
     if policy.reserve_frame_pointer(context, function) {
         excluded.push(R_RBP);
     }

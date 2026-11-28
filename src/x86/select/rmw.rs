@@ -6,6 +6,7 @@ use crate::isel::rewrite::matchers;
 use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Input, MachineBuilder};
+use crate::x86::gen_tables::folds::memory_rmw_forms;
 use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
 
@@ -14,7 +15,8 @@ pub struct ReadModifyWrite {
     pub store: OperationId,
     pub load: OperationId,
     pub value: ValueId,
-    pub name: &'static str,
+    /// The operation's 32-bit register form, which names its family (Python's `family`).
+    pub family: Opcode,
     pub other: ValueId,
     pub input_state: ValueId,
     /// Comparisons of the value that read its flags (not selected yet).
@@ -178,15 +180,14 @@ impl Selector<'_> {
         let Some(operation) = matchers::defining_op(self.cx, value) else {
             return Ok(None);
         };
-        let (name, logic): (&'static str, bool) =
-            match GenericOp::from_id(self.cx.opcode(operation)) {
-                Some(GenericOp::Add) => ("ADD", false),
-                Some(GenericOp::Sub) => ("SUB", false),
-                Some(GenericOp::And) => ("AND", true),
-                Some(GenericOp::Or) => ("OR", true),
-                Some(GenericOp::Xor) => ("XOR", true),
-                _ => return Ok(None),
-            };
+        let (family, logic): (Opcode, bool) = match GenericOp::from_id(self.cx.opcode(operation)) {
+            Some(GenericOp::Add) => (ADD32rr, false),
+            Some(GenericOp::Sub) => (SUB32rr, false),
+            Some(GenericOp::And) => (AND32rr, true),
+            Some(GenericOp::Or) => (OR32rr, true),
+            Some(GenericOp::Xor) => (XOR32rr, true),
+            _ => return Ok(None),
+        };
         let LlvmType::Integer(bits) = matchers::value_type(self.cx, value) else {
             return Ok(None);
         };
@@ -221,7 +222,9 @@ impl Selector<'_> {
                 return Ok(None);
             }
             compared = true;
-            if name == "ADD" && (bits == 32 || bits == 64) && self.carry_sum_of(user) == Some(value)
+            if family == ADD32rr
+                && (bits == 32 || bits == 64)
+                && self.carry_sum_of(user) == Some(value)
             {
                 continue;
             }
@@ -256,7 +259,7 @@ impl Selector<'_> {
         let load_result = matchers::result_value(self.cx, load);
         let inputs = matchers::data_inputs(self.cx, operation);
         let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
-        if rhs == load_result && name != "SUB" {
+        if rhs == load_result && family != SUB32rr {
             std::mem::swap(&mut lhs, &mut rhs);
         }
         if lhs != load_result || rhs == load_result {
@@ -269,7 +272,7 @@ impl Selector<'_> {
             if user == operation {
                 continue;
             }
-            if name != "ADD"
+            if family != ADD32rr
                 || !(bits == 32 || bits == 64)
                 || GenericOp::from_id(self.cx.opcode(user)) != Some(GenericOp::Icmp)
                 || self.cx.operation(user).block != self.cx.operation(store).block
@@ -292,7 +295,7 @@ impl Selector<'_> {
             store,
             load,
             value,
-            name,
+            family,
             other: rhs,
             input_state,
             compared,
@@ -373,7 +376,7 @@ impl Selector<'_> {
             store,
             load,
             value,
-            name,
+            family,
             other,
             input_state,
             ..
@@ -387,7 +390,13 @@ impl Selector<'_> {
         } else {
             self.immediate(other, bits)
         };
-        let opcode = rmw_opcode(name, bits, imm.is_some());
+        let (register_form, immediate_form) =
+            memory_rmw_forms(family, bits).expect("a form updating memory");
+        let opcode = if imm.is_some() {
+            immediate_form
+        } else {
+            register_form
+        };
         let block = self.parent(store);
         let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(input_state));
         match imm {
@@ -412,12 +421,4 @@ impl Selector<'_> {
     pub fn carry_sum_of(&self, icmp: OperationId) -> Option<ValueId> {
         self.carry_sum_public(icmp)
     }
-}
-
-fn rmw_opcode(name: &str, bits: u32, immediate: bool) -> Opcode {
-    let by_name = |register: &str, imm: &str| {
-        format!("{name}{bits}{}", if immediate { imm } else { register })
-    };
-    let spelled = by_name("mr", if bits == 64 { "mi32" } else { "mi" });
-    Opcode::by_name(&spelled).unwrap_or_else(|| panic!("no instruction {spelled}"))
 }

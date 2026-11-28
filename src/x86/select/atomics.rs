@@ -6,6 +6,9 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{FixedRegister, GenericProps, LlvmType, OperationProperties, Type};
 use crate::x86::builder::{Input, MachineBuilder};
+use crate::x86::gen_tables::folds::{
+    atomic_cmpxchg_form, atomic_xadd_form, atomic_xchg_form, locked_memory_forms,
+};
 use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
 use crate::x86::registers::{CLS_GR64, Register, SubRegIndex, sub_8bit, sub_16bit, sub_32bit};
@@ -27,9 +30,9 @@ fn sub_register(bits: u32) -> Option<SubRegIndex> {
     }
 }
 
-fn opcode(stem: &str, bits: u32, suffix: &str) -> Result<Opcode> {
-    let name = format!("{stem}{bits}{suffix}");
-    Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))
+/// A form of an atomic operation by its width (Python's `ATOMIC_*_FORMS`).
+fn form(forms: fn(u32) -> Option<Opcode>, bits: u32) -> Result<Opcode> {
+    forms(bits).ok_or_else(|| format!("no atomic form of {bits} bits"))
 }
 
 impl Selector<'_> {
@@ -55,7 +58,7 @@ impl Selector<'_> {
         let bits = atomic_bits(&fields[0], "cmpxchg")?;
         let inputs = matchers::data_inputs(self.cx, cmpxchg);
         let (pointer, expected, new) = (inputs[0], inputs[1], inputs[2]);
-        let op = opcode("LCMPXCHG", bits, "")?;
+        let op = form(atomic_cmpxchg_form, bits)?;
         let block = self.parent(cmpxchg);
         let state = self.state_input(cmpxchg);
         let register = match bits {
@@ -134,17 +137,17 @@ impl Selector<'_> {
         let input_state = self.state_input(rmw);
         let read = !self.cx.value(old_value).uses().is_empty();
         let (state, old);
-        if matches!(kind, "add" | "sub" | "and" | "or" | "xor") && !read {
+        if locked_memory_forms(kind, bits).is_some() && !read {
             state = self.locked(rmw, kind, bits, pointer, value, input_state)?;
             // Nothing reads it; any register does.
             old = self.undef_value(CLS_GR64, block);
         } else {
             let (op, tied_flags);
             if kind == "xchg" {
-                op = opcode("XCHG", bits, "rm")?;
+                op = form(atomic_xchg_form, bits)?;
                 tied_flags = false;
             } else if kind == "add" || kind == "sub" {
-                op = opcode("LXADD", bits, "")?;
+                op = form(atomic_xadd_form, bits)?;
                 tied_flags = true;
             } else {
                 return Err(format!(
@@ -183,7 +186,8 @@ impl Selector<'_> {
         value: ValueId,
         input_state: ValueId,
     ) -> Result<ValueId> {
-        let stem = format!("LOCK_{}", kind.to_ascii_uppercase());
+        let (register_form, immediate_form) = locked_memory_forms(kind, bits)
+            .ok_or_else(|| format!("no LOCK form of atomicrmw {kind}"))?;
         let immediate = if bits >= 32 {
             self.arithmetic_immediate(value)
         } else {
@@ -192,13 +196,11 @@ impl Selector<'_> {
         let block = self.parent(rmw);
         let builder;
         if let Some(immediate) = immediate {
-            let op = opcode(&stem, bits, if bits == 64 { "mi32" } else { "mi" })?;
-            builder = MachineBuilder::new(op, block)
+            builder = MachineBuilder::new(immediate_form, block)
                 .state(Input::Later(input_state))
                 .imm("src2", immediate);
         } else {
-            let op = opcode(&stem, bits, "mr")?;
-            builder = MachineBuilder::new(op, block)
+            builder = MachineBuilder::new(register_form, block)
                 .state(Input::Later(input_state))
                 .reg("src2", self.input_of(value));
         }
@@ -223,7 +225,7 @@ impl Selector<'_> {
             return Ok(None);
         }
         let bits = atomic_bits(&ty, "a seq_cst store")?;
-        let op = opcode("XCHG", bits, "rm")?;
+        let op = form(atomic_xchg_form, bits)?;
         let block = self.parent(store);
         let state = self.state_input(store);
         let builder = MachineBuilder::new(op, block)
