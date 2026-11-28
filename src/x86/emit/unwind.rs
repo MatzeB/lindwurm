@@ -689,10 +689,7 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
         return Ok(rows);
     };
     let at_entry = states_at_entry(cx, entry);
-    let frame_pointer = crate::x86::policy::X86Policy::from_attributes(
-        function.attributes.as_deref(),
-    )
-    .is_ok_and(|policy| {
+    let frame_pointer = crate::x86::policy::X86Policy::of_function(function).is_ok_and(|policy| {
         policy.decide_frame_pointer(cx, function) == crate::x86::policy::FramePointerKind::All
     });
     let mut emitted = initial_row();

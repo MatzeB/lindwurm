@@ -125,9 +125,7 @@ fn profitable(
 
 /// Keep small expressions and FP-conditioned patterns branchless.
 pub fn lower_x86_selects(module: &mut Module, function: usize) -> Result<bool, String> {
-    let policy = crate::x86::policy::X86Policy::from_attributes(
-        module.functions[function].attributes.as_deref(),
-    )?;
+    let policy = crate::x86::policy::X86Policy::of_function(&module.functions[function])?;
     if !policy.select_diamonds {
         return Ok(false);
     }
@@ -147,9 +145,7 @@ pub fn lower_x86_selects(module: &mut Module, function: usize) -> Result<bool, S
 /// Choose x86 switch strategies and materialize their CFG before legalization (Python's
 /// `x86/isel/lower_switch.py`).
 pub fn lower_x86_switches(module: &mut Module, function: usize) -> Result<bool, String> {
-    let policy = crate::x86::policy::X86Policy::from_attributes(
-        module.functions[function].attributes.as_deref(),
-    )?;
+    let policy = crate::x86::policy::X86Policy::of_function(&module.functions[function])?;
     let Module {
         context,
         functions,

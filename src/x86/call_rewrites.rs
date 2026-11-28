@@ -182,7 +182,7 @@ pub fn masked_memory_legality(policy: &X86Policy) -> impl Fn(&MaskedAccess) -> b
 
 /// Expand memory intrinsics, then masked accesses, after tail returns.
 pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<bool, String> {
-    let policy = X86Policy::from_attributes(module.functions[function].attributes.as_deref())?;
+    let policy = X86Policy::of_function(&module.functions[function])?;
     let memory = rewrites_of(vec![memory_intrinsic_rule(
         memory_lowering_policy(&policy),
         true,
@@ -258,7 +258,7 @@ fn unaligned_load_rule(
 
 /// Rewrite scalar libcalls, then memcmp, before duplicating tail returns.
 pub fn x86_rewrite_libcalls(module: &mut Module, function: usize) -> Result<bool, String> {
-    let policy = X86Policy::from_attributes(module.functions[function].attributes.as_deref())?;
+    let policy = X86Policy::of_function(&module.functions[function])?;
     let sqrt = rewrites_of(vec![partial_libcall_rule(x86_fast_sqrt)]);
     let memcmp = rewrites_of(memcmp_rules(memcmp_policy(&policy)));
     rewrite_families(module, function, &[sqrt, memcmp])

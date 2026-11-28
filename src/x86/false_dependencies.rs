@@ -382,7 +382,7 @@ pub fn x86_break_false_dependencies(
     cx: &mut Context,
     function: &mut MIFunction,
 ) -> Result<(), String> {
-    let policy = X86Policy::from_attributes(function.attributes.as_deref())?;
+    let policy = X86Policy::of_function(function)?;
     let function = &*function;
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
     let forms = crate::x86::regalloc::evex::evex_forms(&policy.features);

@@ -450,6 +450,9 @@ pub struct MIFunction {
     pub frame_size: u64,
     /// The ABI plan `plan_x86_abi` made, which `materialize_x86_abi` carries out.
     pub abi_plan: Option<crate::x86::abi::AbiPlan>,
+    /// The function's x86 policy, decided once as Python's `function.policy`: its attributes, the
+    /// module's triple and flags, and the driver's overrides (`X86Policy::for_function`).
+    pub policy: Option<crate::x86::policy::X86Policy>,
 }
 impl MIFunction {
     pub fn new(context: &mut Context, name: impl Into<String>) -> Self {
@@ -468,6 +471,7 @@ impl MIFunction {
             slots_named: true,
             frame_size: 0,
             abi_plan: None,
+            policy: None,
         }
     }
     pub fn blocks<'a>(&self, context: &'a Context) -> &'a [BlockId] {

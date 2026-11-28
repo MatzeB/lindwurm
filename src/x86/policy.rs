@@ -397,6 +397,27 @@ impl X86Policy {
         target: &crate::mir::MIRTarget,
         data: Option<&crate::llvm_ir::Module>,
     ) -> Result<Self, String> {
+        match &functions[index].policy {
+            Some(policy) => Ok(policy.clone()),
+            None => Self::decide_for_function(functions, index, target, data),
+        }
+    }
+
+    /// The policy of a function: the one decided for it, or that of its attributes alone.
+    pub fn of_function(function: &crate::mir::MIFunction) -> Result<Self, String> {
+        match &function.policy {
+            Some(policy) => Ok(policy.clone()),
+            None => Self::from_attributes(function.attributes.as_deref()),
+        }
+    }
+
+    /// [`Self::for_function_parts`] computed afresh, which the driver stores in the function.
+    pub fn decide_for_function(
+        functions: &[crate::mir::MIFunction],
+        index: usize,
+        target: &crate::mir::MIRTarget,
+        data: Option<&crate::llvm_ir::Module>,
+    ) -> Result<Self, String> {
         let mut policy = Self::from_attributes(functions[index].attributes.as_deref())?;
         let triple = &target.triple;
         policy.object_format = object_format(triple);
