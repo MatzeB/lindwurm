@@ -62,6 +62,14 @@ takes O(n^2), so for the walk over the blocks `check_function()` sets
 first time it is asked about. Nothing changes the function during the walk,
 and the index is dropped at its end; a context used without it scans.
 
+Generic loads, stores, atomics, fences, gathers and `va_arg` declare
+fixed trailing state slots in their opcode's `ReadState` and `WriteState`
+descriptors. The verifier checks the operand and result counts and checks
+that each declared slot holds the only state value in its list. Generic
+operands use semantic value types. Machine instructions instead describe
+their state slots with operand constraints. Calls, allocas, and division
+have context-dependent state shapes.
+
 State operand constraints require state values, including on `StateJoin`.
 A join must have at least one state input and exactly one state result;
 singleton and duplicate inputs are valid, though the builder simplifies them.

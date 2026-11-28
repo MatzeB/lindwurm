@@ -47,7 +47,14 @@ from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value as LLVMValue
 from llvm_ir.visibility import Visibility
 from mir.block_address import BLOCK_ADDRESS_BRANCH
-from mir.mioperation import MIOperationName, MIOperationProperties, RegisterValueType
+from mir.mioperation import (
+    MIOperandSpec,
+    MIOperationName,
+    MIOperationProperties,
+    ReadState,
+    RegisterValueType,
+    WriteState,
+)
 from mir.module_data import constant_globals
 from mir.symbol import SymbolName
 
@@ -319,9 +326,15 @@ def _name(
     traits: Sequence[Trait] = (),
     *,
     properties_type: type = MIOperationProperties,
+    state: tuple[int, int] | None = None,
 ) -> MIOperationName:
-    # Generic operands use semantic types rather than fixed register specs.
-    result = MIOperationName(name, None, properties_type, [], namespace="generic")
+    # Generic data has semantic types. A fixed state pair is described by
+    # its operand and result indices, respectively.
+    specs: list[MIOperandSpec] = []
+    if state is not None:
+        operand, result_index = state
+        specs.extend((ReadState(None, operand), WriteState(None, result_index)))
+    result = MIOperationName(name, None, properties_type, specs, namespace="generic")
     result.traits.update(traits)
     return result
 
@@ -343,11 +356,13 @@ I_Br = _name("br", (TERMINATOR,), properties_type=BranchProperties)
 I_Switch = _name("switch", (TERMINATOR,), properties_type=BranchProperties)
 # Reverse bytes within the logical integer width, independently of its carrier.
 I_BSwap = _name("bswap")
-I_Load = _name("load", properties_type=LoadProperties)
-I_Store = _name("store", properties_type=StoreProperties)
-I_AtomicCmpXchg = _name("atomic_cmp_xchg", properties_type=AtomicCmpXchgProperties)
-I_AtomicRMW = _name("atomic_rmw", properties_type=AtomicRMWProperties)
-I_Fence = _name("fence", properties_type=FenceProperties)
+I_Load = _name("load", properties_type=LoadProperties, state=(1, 1))
+I_Store = _name("store", properties_type=StoreProperties, state=(2, 0))
+I_AtomicCmpXchg = _name(
+    "atomic_cmp_xchg", properties_type=AtomicCmpXchgProperties, state=(3, 1)
+)
+I_AtomicRMW = _name("atomic_rmw", properties_type=AtomicRMWProperties, state=(2, 1))
+I_Fence = _name("fence", properties_type=FenceProperties, state=(0, 0))
 I_DbgRecord = _name("dbg_record", properties_type=DbgRecordProperties)
 I_Call = _name("call", properties_type=CallProperties)
 I_BuiltinCall = _name("builtin_call", properties_type=BuiltinCallProperties)
@@ -387,7 +402,7 @@ COMPARE_ALLOWED_FLAGS: dict[OperationName, int] = {
 I_FNeg = _name("fneg", properties_type=FNegProperties)
 FNEG_ALLOWED_FLAGS = llvm_instructions.ALLOWED_FLAGS[llvm_instructions.FNeg]
 I_Freeze = _name("freeze")
-I_VAArg = _name("va_arg")
+I_VAArg = _name("va_arg", state=(1, 1))
 I_ExtractValue = _name("extract_value", properties_type=IndicesProperties)
 I_InsertValue = _name("insert_value", properties_type=IndicesProperties)
 I_Trunc = _name("trunc", properties_type=CastProperties)

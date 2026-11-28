@@ -49,7 +49,7 @@ I_PtrAdd = _name("ptr_add")
 
 # A masked gather the target selects as it is (isel/gather.py): lane i loads
 # from `base + sext(index[i]) * scale` where the mask is set.
-I_Gather = _name("gather", properties_type=GatherProperties)
+I_Gather = _name("gather", properties_type=GatherProperties, state=(4, 1))
 
 
 # Little-endian integer parts, retained at CFG and calling-convention boundaries.

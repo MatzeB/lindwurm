@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 from io import StringIO
+from pathlib import Path
 from typing import assert_type
 
 import pytest
 
 from ir.ir import Block, Operation
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build
@@ -21,10 +23,11 @@ from isel.generic_ops import (
 from isel.generic_simplify import simplify, simplify_context
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from llvm_ir.instructions import AtomicOrdering
-from llvm_ir.types import IntegerType, PointerType
+from llvm_ir.types import IntegerType, PointerType, typ_void
 from llvm_ir.types import Type as LLVMType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from mir.mistate import input_state, state_result, type_state
 from mir.verify import MIVerifyContext, check_function
 from mir_parse.parse import ParseError
 from mir_print.print import print_function
@@ -85,6 +88,46 @@ def test_load_store_transfer_and_enum_identity(atomic: bool, volatile: bool) -> 
         assert replace(parsed.props(MemoryAccessProperties)) == original.properties
     assert not hasattr(write, "nonnull") and not hasattr(write, "range")
     assert not hasattr(read, "source") and not hasattr(read, "attributes")
+
+
+@pytest.mark.parametrize(
+    ("variant", "errors"),
+    [
+        ("valid", ()),
+        ("missing", ("state operand", "state result")),
+        ("first", ("state operand",)),
+        ("wrong_type", ("state operand",)),
+        ("duplicate", ("state operand", "state result")),
+    ],
+)
+def test_store_state_layout(variant: str, errors: tuple[str, ...]) -> None:
+    path = Path(__file__).resolve().parents[1] / "x86/isel/isel_store.mi"
+    with path.open() as source:
+        function, *_ = parse_mir_fragment(source)
+    old = function.entry().operations[0]
+    assert old.name is ops.I_Store
+    value, pointer = g.data_inputs(old)
+    state = input_state(old)
+    operands = {
+        "valid": (value, pointer, state),
+        "missing": (value, pointer),
+        "first": (state, value, pointer),
+        "wrong_type": (value, pointer, value),
+        "duplicate": (value, pointer, state, state),
+    }[variant]
+    store = build(
+        old.block, ops.I_Store, typ_void, operands, StoreProperties(volatile=True)
+    )
+    outgoing = state if variant == "missing" else store.add_result(type_state)
+    if variant == "duplicate":
+        store.add_result(type_state)
+    replace_uses_with(state_result(old), outgoing)
+    invalidate_operation(old)
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert len(context.errors) == len(errors)
+    for expected, error in zip(errors, context.errors, strict=True):
+        assert expected in error
 
 
 def test_load_value_facts_are_materialized() -> None:

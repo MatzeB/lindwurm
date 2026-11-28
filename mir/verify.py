@@ -562,6 +562,37 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
             )
 
 
+def _check_generic_state(
+    ctx: MIVerifyContext, operation: Operation, name: MIOperationName
+) -> None:
+    """Check the fixed trailing state slots declared by a generic opcode."""
+    for spec in name.operands_results:
+        if isinstance(spec, ReadState):
+            indices = [
+                index
+                for index, operand in enumerate(operation.operands)
+                if isinstance(operand.value.type, StateType)
+            ]
+            if len(operation.operands) != spec.operand_index + 1 or indices != [
+                spec.operand_index
+            ]:
+                ctx.error(
+                    f"Expected exactly one state operand, at index {spec.operand_index}"
+                )
+        elif isinstance(spec, WriteState):
+            indices = [
+                index
+                for index, result in enumerate(operation.results)
+                if isinstance(result.type, StateType)
+            ]
+            if len(operation.results) != spec.result_index + 1 or indices != [
+                spec.result_index
+            ]:
+                ctx.error(
+                    f"Expected exactly one state result, at index {spec.result_index}"
+                )
+
+
 def _check_operation(
     ctx: MIVerifyContext, block: Block, operation: Operation, is_last: bool
 ) -> None:
@@ -607,6 +638,12 @@ def _check_operation(
             _check_op_operand(ctx, operation, operand, constraint)
         if is_mi_operation(operation):
             _check_operand_specs(ctx, operation)
+        elif (
+            isinstance(name, MIOperationName)
+            and name.operands_results
+            and name.namespace == "generic"
+        ):
+            _check_generic_state(ctx, operation, name)
 
         function = block.parent
         assert isinstance(function, MIFunction)
