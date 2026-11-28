@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from math import gcd
 
-from ir.ir import Operation, OperationName, Value
+from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -41,7 +41,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import TailCallKind
-from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_void
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_void
 from mir.mifunction import MIFunction
 from mir.mistate import input_state, join_states, type_state
 
@@ -256,20 +256,6 @@ class Context:
     )
 
 
-def _build(
-    ctx: Context,
-    name: OperationName,
-    typ: Type,
-    operands: tuple[Value, ...],
-    *,
-    state: Value | None = None,
-    properties: ops.MemoryAccessProperties | None = None,
-) -> Operation:
-    return build(
-        ctx.anchor.block, name, typ, operands, state=state, properties=properties
-    )
-
-
 def _constant(ctx: Context, constant: Constant) -> Value:
     return build_constant(function_of(ctx.anchor), constant)
 
@@ -278,7 +264,9 @@ def _address(ctx: Context, base: Value, offset: int) -> Value:
     if offset == 0:
         return base
     index = _constant(ctx, ConstantInt(ctx.index_type, offset))
-    return _build(ctx, I_PtrAdd, g.value_type(base), (base, index)).results[0]
+    return build(ctx.anchor.block, I_PtrAdd, g.value_type(base), (base, index)).results[
+        0
+    ]
 
 
 def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
@@ -296,15 +284,15 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
         else:
             undefined = _constant(ctx, UndefValue(typ))
             zero = _constant(ctx, ConstantInt(IntegerType(32), 0))
-            inserted = _build(
-                ctx, ops.I_InsertElement, typ, (undefined, scalar, zero)
+            inserted = build(
+                ctx.anchor.block, ops.I_InsertElement, typ, (undefined, scalar, zero)
             ).results[0]
             mask = _constant(
                 ctx,
                 ConstantAggregateZero(VectorType(IntegerType(32), typ.num_elements)),
             )
-            value = _build(
-                ctx, ops.I_ShuffleVector, typ, (inserted, undefined, mask)
+            value = build(
+                ctx.anchor.block, ops.I_ShuffleVector, typ, (inserted, undefined, mask)
             ).results[0]
     elif (constant := g.int_constant(source)) is not None:
         bits = (constant & 255) * ((1 << typ.bits) - 1) // 255
@@ -317,11 +305,15 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
             None,
         )
         if larger is not None:
-            value = _build(ctx, ops.I_Trunc, typ, (ctx.fills[larger],)).results[0]
+            value = build(
+                ctx.anchor.block, ops.I_Trunc, typ, (ctx.fills[larger],)
+            ).results[0]
         else:
-            byte = _build(ctx, ops.I_ZExt, typ, (source,)).results[0]
+            byte = build(ctx.anchor.block, ops.I_ZExt, typ, (source,)).results[0]
             multiplier = _constant(ctx, ConstantInt(typ, ((1 << typ.bits) - 1) // 255))
-            value = _build(ctx, ops.I_Mul, typ, (byte, multiplier)).results[0]
+            value = build(ctx.anchor.block, ops.I_Mul, typ, (byte, multiplier)).results[
+                0
+            ]
     ctx.fills[typ] = value
     return value
 
@@ -381,8 +373,8 @@ def _expand(
             if index in constants:
                 values.append(_constant(ctx, constants[index]))
                 continue
-            load = _build(
-                ctx,
+            load = build(
+                ctx.anchor.block,
                 ops.I_Load,
                 access.type,
                 (_address(ctx, source, offset),),
@@ -402,8 +394,8 @@ def _expand(
         if index in constants and routine == "memcpy":
             value = _constant(ctx, constants[index])
         elif routine == "memcpy":
-            load = _build(
-                ctx,
+            load = build(
+                ctx.anchor.block,
                 ops.I_Load,
                 access.type,
                 (_address(ctx, source, offset),),
@@ -415,8 +407,8 @@ def _expand(
             value = _fill(ctx, source, access.type)
         else:
             value = values[index]
-        store = _build(
-            ctx,
+        store = build(
+            ctx.anchor.block,
             ops.I_Store,
             typ_void,
             (value, _address(ctx, destination, offset)),

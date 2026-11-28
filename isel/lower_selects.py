@@ -19,7 +19,7 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel.generic_build import build
 from isel.rewrite_utils import move_operation
@@ -98,16 +98,6 @@ def _new_block(ctx: Context, suffix: str) -> Block:
     set_value_name(block, name)
     block.add_argument(type_state)
     return block
-
-
-def _build(
-    block: Block, name: OperationName, anchor: Operation, values: tuple[Value, ...]
-) -> Operation:
-    # The opcode determines which of the two shapes this pass emits.
-    assert name is ops.I_Br or name is ops.I_Freeze
-    return build(
-        block, name, typ_void if name is ops.I_Br else typ_i1, values, source=anchor
-    )
 
 
 def _slice(select: Operation, arm: int, limit: int) -> tuple[Operation, ...]:
@@ -288,11 +278,11 @@ def _lower(
         destinations.append(arm)
         for instruction in instructions:
             move_operation(instruction, arm)
-        _build(arm, ops.I_Br, select, ())
+        build(arm, ops.I_Br, typ_void, ())
         arm.add_successor(merge, (arm.arguments[0], value))
     if not g.matches(condition, ops.I_Freeze):
-        condition = _build(block, ops.I_Freeze, select, (condition,)).results[0]
-    _build(block, ops.I_Br, select, (condition,))
+        condition = build(block, ops.I_Freeze, typ_i1, (condition,)).results[0]
+    build(block, ops.I_Br, typ_void, (condition,))
     for destination, value in zip(destinations, (true_value, false_value), strict=True):
         block.add_successor(
             destination, (state, value) if destination is merge else (state,)

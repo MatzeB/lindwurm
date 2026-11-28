@@ -37,7 +37,6 @@ See doc/load_store_combining.md.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
@@ -289,19 +288,6 @@ def _match_word(
     return match, plan
 
 
-def _build_value(
-    block: Block,
-    name: OperationName,
-    typ: IntegerType,
-    operands: tuple[Value, ...],
-    **attributes: Any,
-) -> Value:
-    """A new operation in `block` with only the given attributes: it copies
-    no flags from an operation of its opcode."""
-    operation = build(block, name, typ, operands, **attributes)
-    return operation.results[0]
-
-
 def _build(match: _Match, plan: _Plan, block: Block) -> Value:
     typ = IntegerType(2 * match.bits)
     if isinstance(plan, _WordConstant):
@@ -312,7 +298,7 @@ def _build(match: _Match, plan: _Plan, block: Block) -> Value:
         return _load_word(match, plan, typ, block)
     left = _build(match, plan.left, block)
     right = _build(match, plan.right, block)
-    return _build_value(block, plan.name, typ, (left, right))
+    return build(block, plan.name, typ, (left, right)).results[0]
 
 
 def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -> Value:
@@ -444,7 +430,9 @@ def combine_half_test(
         word = _build(match, plan, block)
         typ = IntegerType(2 * match.bits)
         bound = build_iconst(function_of(block), typ, value)
-        test = _build_value(block, ops.I_ICmp, typ_i1, (word, bound), pred=predicate)
+        test = build(block, ops.I_ICmp, typ_i1, (word, bound), pred=predicate).results[
+            0
+        ]
         _finish(operation, test, [join, *match.nodes])
         return True
     return False

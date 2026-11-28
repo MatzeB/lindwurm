@@ -55,7 +55,6 @@ from ir.ir import (
     Block,
     BlockEdgeOperand,
     Operation,
-    OperationName,
     OpOperand,
     Value,
     value_block,
@@ -567,19 +566,6 @@ def _conversions(
     return len(converted)
 
 
-def _build(
-    block: Block,
-    name: OperationName,
-    typ: Type,
-    inputs: list[Value],
-    attributes: dict[str, object] | None = None,
-) -> Value:
-    """The value of a new mask operation, or what it computes where the
-    builder finds that already there (build_value()). It starts from its
-    opcode's defaults: no flags of the operation it stands for."""
-    return build_value(block, name, typ, inputs, **dict(attributes or {}))
-
-
 def _constant(block: Block, constant: Constant) -> Value:
     return build_constant(function_of(block), constant)
 
@@ -629,7 +615,7 @@ def _mask(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
     assert isinstance(typ, VectorType)
     # The lanes are all ones or zeros: truncation and sign extension keep that.
     # Every reader shares the conversion.
-    result = _build(
+    result = build_value(
         _at_definition(ctx, value),
         ops.I_SExt if bits > width else ops.I_Trunc,
         VectorType(IntegerType(bits), typ.num_elements),
@@ -644,7 +630,7 @@ def _not(block: Block, mask: Value) -> Value:
     assert isinstance(typ, VectorType)
     assert isinstance(typ.element_type, IntegerType)
     ones = _splat(block, typ.num_elements, typ.element_type.bits, -1)
-    return _build(block, ops.I_Xor, typ, [mask, ones])
+    return build_value(block, ops.I_Xor, typ, [mask, ones])
 
 
 def _blend(block: Block, mask: Value, a: Value, b: Value) -> Value:
@@ -654,16 +640,16 @@ def _blend(block: Block, mask: Value, a: Value, b: Value) -> Value:
     a_lanes = _constant_mask_int(a)
     b_lanes = _constant_mask_int(b)
     if b_lanes == "zero":
-        return _build(block, ops.I_And, typ, [mask, a])
+        return build_value(block, ops.I_And, typ, [mask, a])
     if a_lanes == "zero":
-        return _build(block, ops.I_And, typ, [_not(block, mask), b])
+        return build_value(block, ops.I_And, typ, [_not(block, mask), b])
     if a_lanes == "ones":
-        return _build(block, ops.I_Or, typ, [mask, b])
+        return build_value(block, ops.I_Or, typ, [mask, b])
     if b_lanes == "ones":
-        return _build(block, ops.I_Or, typ, [_not(block, mask), a])
-    taken = _build(block, ops.I_And, typ, [mask, a])
-    other = _build(block, ops.I_And, typ, [_not(block, mask), b])
-    return _build(block, ops.I_Or, typ, [taken, other])
+        return build_value(block, ops.I_Or, typ, [_not(block, mask), a])
+    taken = build_value(block, ops.I_And, typ, [mask, a])
+    other = build_value(block, ops.I_And, typ, [_not(block, mask), b])
+    return build_value(block, ops.I_Or, typ, [taken, other])
 
 
 def _constant_mask_int(value: Value) -> str | None:
@@ -694,30 +680,30 @@ def _make(ctx: _Context, value: Value) -> None:
     name = owner.name
     inputs = g.data_inputs(owner)
     if name in (ops.I_ICmp, ops.I_FCmp):
-        ctx.new[value] = _build(owner.block, ops.I_SExt, mask_type, [value])
+        ctx.new[value] = build_value(owner.block, ops.I_SExt, mask_type, [value])
         return
     ctx.dead.append(owner)
     if name is ops.I_Trunc:
-        low = _build(
+        low = build_value(
             owner.block,
             ops.I_And,
             mask_type,
             [inputs[0], _splat(owner.block, typ.num_elements, width, 1)],
         )
         zero = _splat(owner.block, typ.num_elements, width, 0)
-        ctx.new[value] = _build(owner.block, ops.I_Sub, mask_type, [zero, low])
+        ctx.new[value] = build_value(owner.block, ops.I_Sub, mask_type, [zero, low])
     elif name in _MASK_LOGIC:
         operands = [_mask(ctx, owner.block, v, width) for v in inputs]
-        ctx.new[value] = _build(owner.block, name, mask_type, operands)
+        ctx.new[value] = build_value(owner.block, name, mask_type, operands)
     elif name is ops.I_Select:
         c, a, b = (_mask(ctx, owner.block, v, width) for v in inputs)
         ctx.new[value] = _blend(owner.block, c, a, b)
     elif name is ops.I_ShuffleVector:
         a, b = (_mask(ctx, owner.block, v, width) for v in inputs[:2])
-        ctx.new[value] = _build(owner.block, name, mask_type, [a, b, inputs[2]])
+        ctx.new[value] = build_value(owner.block, name, mask_type, [a, b, inputs[2]])
     elif name is ops.I_InsertElement:
-        element = _build(owner.block, ops.I_SExt, IntegerType(width), [inputs[1]])
-        ctx.new[value] = _build(
+        element = build_value(owner.block, ops.I_SExt, IntegerType(width), [inputs[1]])
+        ctx.new[value] = build_value(
             owner.block,
             name,
             mask_type,
@@ -730,16 +716,14 @@ def _make(ctx: _Context, value: Value) -> None:
 def _call(block: Block, name: str, typ: Type, arguments: list[Value]) -> Value:
     function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
     callee = declare_function(function_of(block), name, function_type)
-    return _build(
+    return build_value(
         block,
         ops.I_BuiltinCall,
         typ,
         [_constant(block, callee), *arguments],
-        {
-            "function_type": function_type,
-            "num_arguments": len(arguments),
-            "argument_attributes": (),
-        },
+        function_type=function_type,
+        num_arguments=len(arguments),
+        argument_attributes=(),
     )
 
 
@@ -770,7 +754,7 @@ def _sign_bits(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
             else UndefValue(IntegerType(32))
             for i in range(per_chunk)
         ]
-        chunk = _build(
+        chunk = build_value(
             block,
             ops.I_ShuffleVector,
             VectorType(IntegerType(target_width), per_chunk),
@@ -784,30 +768,30 @@ def _sign_bits(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
             ],
         )
         if g.value_type(chunk) != operand_type:
-            chunk = _build(block, ops.I_BitCast, operand_type, [chunk])
+            chunk = build_value(block, ops.I_BitCast, operand_type, [chunk])
         part = _call(block, name, IntegerType(32), [chunk])
         if count < per_chunk:
-            part = _build(
+            part = build_value(
                 block,
                 ops.I_And,
                 IntegerType(32),
                 [part, _int(block, 32, (1 << count) - 1)],
             )
         if first // per_chunk % 2:
-            high = _build(
+            high = build_value(
                 block, ops.I_Shl, IntegerType(32), [part, _int(block, 32, per_chunk)]
             )
-            parts[-1] = _build(block, ops.I_Or, IntegerType(32), [parts[-1], high])
+            parts[-1] = build_value(block, ops.I_Or, IntegerType(32), [parts[-1], high])
         else:
             parts.append(part)
     result: Value | None = None
     for n, part in enumerate(parts):
         if bits != 32:
-            part = _build(
+            part = build_value(
                 block, ops.I_ZExt if bits > 32 else ops.I_Trunc, result_type, [part]
             )
         if n:
-            part = _build(
+            part = build_value(
                 block,
                 ops.I_Shl,
                 result_type,
@@ -816,7 +800,7 @@ def _sign_bits(ctx: _Context, block: Block, value: Value, bits: int) -> Value:
         result = (
             part
             if result is None
-            else _build(block, ops.I_Or, result_type, [result, part])
+            else build_value(block, ops.I_Or, result_type, [result, part])
         )
     assert result is not None
     return result
@@ -850,17 +834,17 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         integer = VectorType(IntegerType(bits), typ.num_elements)
         a, b = inputs[1:]
         if typ != integer:
-            a = _build(block, ops.I_BitCast, integer, [a])
-            b = _build(block, ops.I_BitCast, integer, [b])
+            a = build_value(block, ops.I_BitCast, integer, [a])
+            b = build_value(block, ops.I_BitCast, integer, [b])
         replacement = _blend(block, _mask(ctx, block, value, bits), a, b)
         if typ != integer:
-            replacement = _build(block, ops.I_BitCast, typ, [replacement])
+            replacement = build_value(block, ops.I_BitCast, typ, [replacement])
     elif name in (ops.I_ZExt, ops.I_SExt):
         assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
         bits = typ.element_type.bits
         replacement = _mask(ctx, block, value, bits)
         if name is ops.I_ZExt:
-            replacement = _build(
+            replacement = build_value(
                 block,
                 ops.I_And,
                 typ,
@@ -878,18 +862,15 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         index = g.int_constant(inputs[1])
         assert index is not None
         if index:
-            word = _build(
-                block,
-                ops.I_LShr,
-                IntegerType(bits),
-                [word, _int(block, bits, index)],
+            word = build_value(
+                block, ops.I_LShr, IntegerType(bits), [word, _int(block, bits, index)]
             )
-        replacement = _build(block, ops.I_Trunc, typ_i1, [word])
+        replacement = build_value(block, ops.I_Trunc, typ_i1, [word])
     elif name is ops.I_BitCast:
         assert isinstance(typ, IntegerType)
         replacement = _sign_bits(ctx, block, value, max(typ.bits, 8))
         if g.value_type(replacement) != typ:
-            replacement = _build(block, ops.I_Trunc, typ, [replacement])
+            replacement = build_value(block, ops.I_Trunc, typ, [replacement])
     else:
         assert name is ops.I_BuiltinCall
         kind = user.props(BuiltinCallProperties).callee_name.split(".")[3]
@@ -903,24 +884,24 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         word = _sign_bits(ctx, block, value, bits)
         word_type = IntegerType(bits)
         if kind == "or":
-            replacement = _build(
+            replacement = build_value(
                 block,
                 ops.I_ICmp,
                 typ_i1,
                 [word, _int(block, bits, 0)],
-                {"pred": Predicate.NE},
+                pred=Predicate.NE,
             )
         elif kind == "and":
-            replacement = _build(
+            replacement = build_value(
                 block,
                 ops.I_ICmp,
                 typ_i1,
                 [word, _int(block, bits, (1 << lanes) - 1)],
-                {"pred": Predicate.EQ},
+                pred=Predicate.EQ,
             )
         else:
             count = _call(block, f"llvm.ctpop.i{bits}", word_type, [word])
-            replacement = _build(block, ops.I_Trunc, typ_i1, [count])
+            replacement = build_value(block, ops.I_Trunc, typ_i1, [count])
     replace_uses_with(result, replacement)
     # A reduction orders nothing: what came after it follows what came before.
     states = [r for r in user.results if r.type is type_state]
@@ -948,7 +929,7 @@ def _fold_chunks(
     index_type = IntegerType(32)
     result: Value | None = None
     for first in range(0, typ.num_elements, per_chunk):
-        chunk = _build(
+        chunk = build_value(
             block,
             ops.I_ShuffleVector,
             chunk_type,
@@ -967,7 +948,7 @@ def _fold_chunks(
         result = (
             chunk
             if result is None
-            else _build(
+            else build_value(
                 block,
                 ops.I_Or if kind == "or" else ops.I_And,
                 chunk_type,
@@ -976,7 +957,7 @@ def _fold_chunks(
         )
     assert result is not None
     # A new mask of the same width, for _sign_bits() to read.
-    folded = _build(block, ops.I_Freeze, chunk_type, [result])
+    folded = build_value(block, ops.I_Freeze, chunk_type, [result])
     ctx.width[folded] = width
     ctx.new[folded] = folded
     return folded, per_chunk
@@ -1008,8 +989,8 @@ def _constant_selects(ctx: _Context) -> bool:
                 integer = VectorType(IntegerType(bits), typ.num_elements)
                 x, y = a, b
                 if typ != integer:
-                    x = _build(operation.block, ops.I_BitCast, integer, [x])
-                    y = _build(operation.block, ops.I_BitCast, integer, [y])
+                    x = build_value(operation.block, ops.I_BitCast, integer, [x])
+                    y = build_value(operation.block, ops.I_BitCast, integer, [y])
                 replacement = _blend(
                     operation.block,
                     _integer_constant(operation.block, lanes, bits),
@@ -1017,7 +998,7 @@ def _constant_selects(ctx: _Context) -> bool:
                     y,
                 )
                 if typ != integer:
-                    replacement = _build(
+                    replacement = build_value(
                         operation.block, ops.I_BitCast, typ, [replacement]
                     )
             replace_uses_with(operation.results[0], replacement)
