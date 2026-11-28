@@ -698,22 +698,29 @@ def _check_trailing_state(
 ) -> None:
     """A state last among the operands and, if the opcode writes one, the
     results; with `optional` none at all. Reading the arbitrary state
-    orders nothing, so the operation then need not write one."""
+    orders nothing, so the operation then need not write one. Where the
+    opcode says which operations have nothing to order (`unordered`), only
+    those may go without a state or read the arbitrary one."""
+    unordered = spec.unordered
     if not read:
-        if not spec.optional:
+        if spec.optional or (unordered is not None and unordered(operation)):
+            if written:
+                ctx.error("A state result needs a state operand")
+        elif unordered is not None:
+            ctx.error("Its attributes leave the call ordered: expected a state operand")
+        else:
             ctx.error("Expected a state operand, the last")
-        elif written:
-            ctx.error("A state result needs a state operand")
         return
     if read != [len(operation.operands) - 1]:
         ctx.error("Expected exactly one state operand, the last")
+    arbitrary = is_arbitrary(operation.operands[read[-1]].value)
+    if arbitrary and unordered is not None and not unordered(operation):
+        ctx.error("Its attributes leave the call ordered: it reads the arbitrary state")
     last_result = [len(operation.results) - 1]
     if not spec.writes:
         if written:
             ctx.error("The opcode writes no state")
-    elif written != last_result and (
-        written or not is_arbitrary(operation.operands[read[-1]].value)
-    ):
+    elif written != last_result and (written or not arbitrary):
         ctx.error("Expected exactly one state result, the last")
 
 

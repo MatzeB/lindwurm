@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
@@ -155,6 +155,11 @@ class TrailingState(MIOperandSpec):
 
     writes: bool = True
     optional: bool = False
+    # Whether an operation of the opcode has nothing to order, which lets
+    # it go without a state or read the arbitrary one, and nothing else
+    # may: a call by its attributes (isel/call_state.py). Without it, only
+    # `optional` permits no state, and an arbitrary read is not checked.
+    unordered: Callable[[Operation], bool] | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True, frozen=True)

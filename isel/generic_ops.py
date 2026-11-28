@@ -28,12 +28,14 @@ from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from ir.ir import KEEP, TERMINATOR, Operation, OperationName, Trait
+from isel.call_state import CallOrder, call_order
 from isel.extension import ExtensionKind
 from llvm_ir import instructions as llvm_instructions
 from llvm_ir.alias_metadata import Scopes, TBAATag
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
+from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     AtomicOrdering,
@@ -41,6 +43,7 @@ from llvm_ir.instructions import (
     Predicate,
     TailCallKind,
 )
+from llvm_ir.intrinsics import function_attributes, intrinsic_attributes
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
@@ -58,6 +61,7 @@ from mir.mioperation import (
     TrailingState,
     WriteState,
 )
+from mir.mistate import StateType
 from mir.module_data import constant_globals
 from mir.symbol import SymbolName
 
@@ -330,6 +334,39 @@ class InlineAsmCallProperties(CallProperties):
     can_unwind: bool = False
 
 
+def generic_call_order(call: Operation) -> CallOrder:
+    """`call_order()` of a generic call: its call site's attributes with its
+    callee's, those LLVM gives an intrinsic by its name, or those of the
+    function its `g.global` callee names. Inline assembly and an unknown
+    callee are ordered."""
+    properties = call.properties
+    callee: str | None = None
+    attributes: tuple[Attribute, ...] = ()
+    if isinstance(properties, InlineAsmCallProperties) or not isinstance(
+        properties, CallProperties
+    ):
+        return CallOrder.ORDERED
+    if isinstance(properties, BuiltinCallProperties):
+        callee = properties.callee_name
+        attributes = intrinsic_attributes(callee) or ()
+    elif call.operands:
+        target = call.operands[0].value.owner.properties
+        function = target.value if isinstance(target, LLVMSourceProperties) else None
+        if isinstance(function, Function):
+            callee = function.name
+            attributes = function_attributes(function)
+    return call_order(
+        callee,
+        (*properties.attributes, *attributes),
+        bundles=bool(properties.bundles),
+        void=all(isinstance(result.type, StateType) for result in call.results),
+    )
+
+
+def _unordered_call(call: Operation) -> bool:
+    return generic_call_order(call) is not CallOrder.ORDERED
+
+
 def _name(
     name: str,
     traits: Sequence[Trait] = (),
@@ -379,14 +416,15 @@ def _binop(
 
 
 # What the state forms below are for: an effect is ordered through the
-# state it reads and writes (doc/state_dag.md). A call, its state last,
-# keeps it even when LLVM's attributes make the call pure, as it then
-# reads the arbitrary state; an intrinsic that makes no code takes none at
-# all, nor does an entry alloca of fixed size. A division may trap, so it
-# reads the state of its place, unless it cannot, when it reads the
-# arbitrary state and writes none. A terminator without edges reads the
-# state that all preceding effects lead to, so that they stay.
-_CALL_STATE = TrailingState(None)
+# state it reads and writes (doc/state_dag.md). A call has it last, unless
+# its attributes leave nothing to order (`generic_call_order()`): then it
+# may read the arbitrary state or have none, as an intrinsic that makes no
+# code does. An entry alloca of fixed size needs none either. A division
+# may trap, so it reads the state of its place, unless it cannot, when it
+# reads the arbitrary state and writes none. A terminator without edges
+# reads the state that all preceding effects lead to, so that they stay.
+_CALL_STATE = TrailingState(None, unordered=_unordered_call)
+_ORDERED_STATE = TrailingState(None)
 _OPTIONAL_STATE = TrailingState(None, optional=True)
 _EXIT_STATE = TrailingState(None, writes=False)
 I_Alloca = _name("alloca", properties_type=AllocaProperties, state=_OPTIONAL_STATE)
@@ -411,7 +449,7 @@ I_Fence = _name("fence", properties_type=FenceProperties, state=(0, 0))
 I_DbgRecord = _name("dbg_record", properties_type=DbgRecordProperties)
 I_Call = _name("call", properties_type=CallProperties, state=_CALL_STATE)
 I_BuiltinCall = _name(
-    "builtin_call", properties_type=BuiltinCallProperties, state=_OPTIONAL_STATE
+    "builtin_call", properties_type=BuiltinCallProperties, state=_CALL_STATE
 )
 I_InlineAsmCall = _name(
     "inline_asm_call", properties_type=InlineAsmCallProperties, state=_CALL_STATE
@@ -449,8 +487,8 @@ I_IndirectBr = _name(
 I_CatchSwitch = _name(
     "catch_switch", (TERMINATOR,), properties_type=CatchSwitchProperties
 )
-I_CatchPad = _name("catch_pad", (KEEP,), state=_CALL_STATE)
-I_CleanupPad = _name("cleanup_pad", (KEEP,), state=_CALL_STATE)
+I_CatchPad = _name("catch_pad", (KEEP,), state=_ORDERED_STATE)
+I_CleanupPad = _name("cleanup_pad", (KEEP,), state=_ORDERED_STATE)
 I_CatchRet = _name("catch_ret", (TERMINATOR,))
 # Reads a state where it unwinds to the caller, without an edge.
 I_CleanupRet = _name(
@@ -501,11 +539,11 @@ I_FAdd = _binop("fadd", llvm_instructions.FAdd)
 I_FSub = _binop("fsub", llvm_instructions.FSub)
 I_Mul = _binop("mul", llvm_instructions.Mul)
 I_FMul = _binop("fmul", llvm_instructions.FMul)
-I_UDiv = _binop("udiv", llvm_instructions.UDiv, _CALL_STATE)
-I_SDiv = _binop("sdiv", llvm_instructions.SDiv, _CALL_STATE)
+I_UDiv = _binop("udiv", llvm_instructions.UDiv, _ORDERED_STATE)
+I_SDiv = _binop("sdiv", llvm_instructions.SDiv, _ORDERED_STATE)
 I_FDiv = _binop("fdiv", llvm_instructions.FDiv)
-I_URem = _binop("urem", llvm_instructions.URem, _CALL_STATE)
-I_SRem = _binop("srem", llvm_instructions.SRem, _CALL_STATE)
+I_URem = _binop("urem", llvm_instructions.URem, _ORDERED_STATE)
+I_SRem = _binop("srem", llvm_instructions.SRem, _ORDERED_STATE)
 I_FRem = _binop("frem", llvm_instructions.FRem)
 I_Shl = _binop("shl", llvm_instructions.Shl)
 I_LShr = _binop("lshr", llvm_instructions.LShr)

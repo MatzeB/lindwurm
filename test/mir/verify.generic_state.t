@@ -1,8 +1,9 @@
 Generic operations take the state their opcode declares and no other
 (doc/mir_verify.md, "State"). A call, an invoke and inline assembly have it
-last among operands and results; an alloca or an intrinsic may have none; a
-division that reads the arbitrary state writes none; a terminator without
-edges reads one and writes none; anything else is pure.
+last among operands and results, unless the call's attributes leave nothing
+to order; an alloca may have none; a division that reads the arbitrary
+state writes none; a terminator without edges reads one and writes none;
+anything else is pure.
 
   $ PATH=${TESTDIR}/../..:$PATH
   $ cat > state.mi <<'MIR'
@@ -62,12 +63,24 @@ A call needs its state, as the last operand.
   $ sed 's/%g, %q, %2$/%g, %q/' state.mi > bad.mi
   $ cg_test.py -o out.mi bad.mi
   Function check failed:
-    after parsing: Block ^entry: Operation g.call: Expected a state operand, the last
+    after parsing: Block ^entry: Operation g.call: Its attributes leave the call ordered: expected a state operand
   [1]
   $ sed 's/%g, %q, %2$/%g, %2, %q/' state.mi > bad.mi
   $ cg_test.py -o out.mi bad.mi
   Function check failed:
     after parsing: Block ^entry: Operation g.call: Expected exactly one state operand, the last
+  [1]
+
+A call whose attributes and callee's leave nothing to order (@h is
+speculatable, willreturn, nounwind and memory(none)) may read the arbitrary
+state, or have none at all; any other call may do neither.
+
+  $ sed 's/%k:llvm<i32>, %9:state = g.call \(.*\) %h, %d, %7$/%k:llvm<i32> = g.call \1 %h, %d/' state.mi > pure.mi
+  $ cg_test.py -o out.mi pure.mi
+  $ sed 's/%h, %d, %7$/%g, %d, %7/' state.mi > bad.mi
+  $ cg_test.py -o out.mi bad.mi
+  Function check failed:
+    after parsing: Block ^entry: Operation g.call: Its attributes leave the call ordered: it reads the arbitrary state
   [1]
 
 A division that may trap writes the state it reads; one that reads the
@@ -103,5 +116,5 @@ needs one.
   $ sed 's/%g, %p, %10$/%g, %p/' state.mi > bad.mi
   $ cg_test.py -o out.mi bad.mi
   Function check failed:
-    after parsing: Block ^x: Operation g.invoke: Expected a state operand, the last
+    after parsing: Block ^x: Operation g.invoke: Its attributes leave the call ordered: expected a state operand
   [1]

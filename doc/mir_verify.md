@@ -76,8 +76,16 @@ without a list to keep in step. There are three forms:
 - A trailing state, `TrailingState`, for operand lists that vary: the
   state is the last operand and, for an opcode that writes one, the last
   result. Calls, inline assembly, invokes, call-branches and EH pads must
-  have it. An intrinsic call and an alloca may have no state at all: LLVM's
-  attributes, or a fixed size in the entry block, leave them unordered.
+  have it, unless the opcode's `unordered` predicate says the operation has
+  nothing to order: a call whose attributes and its callee's make it
+  `speculatable`, `willreturn`, `nounwind` and `memory(none)`, or an
+  intrinsic that makes no code (`llvm.assume`, `llvm.dbg.*`). Only such a
+  call may read the arbitrary state or have none. One rule decides it,
+  `call_order()` of isel/call_state.py, which the transfer follows when it
+  gives a call its state and the verifier asks through
+  `generic_call_order()`, so the two cannot drift apart. Inline assembly is
+  always ordered. An alloca may have no state: a fixed size in the entry
+  block leaves it unordered.
   Division and remainder always read a state, since they may trap. One
   that reads the arbitrary state (mir/arbitrary.py) orders against nothing
   and need not write one, which is how a division that cannot trap is

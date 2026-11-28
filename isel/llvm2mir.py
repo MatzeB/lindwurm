@@ -114,6 +114,7 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import STATE_JOIN, StateType, join_states, type_state
 
 from . import generic_ops as ops
+from .call_state import CallOrder, call_order
 from .generic_build import build_constant, build_undef
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .generic_print import OMIT_FIELDS, is_default_attribute
@@ -282,16 +283,28 @@ def _direct_call_attributes(instruction: Instruction) -> set[tuple[str, object]]
     )
 
 
-def _state_free_call(instruction: Instruction) -> bool:
-    attrs = _direct_call_attributes(instruction)
-    if attrs is None:
-        return False
-    return (
-        ("speculatable", None) in attrs
-        and ("willreturn", None) in attrs
-        and ("nounwind", None) in attrs
-        and (("memory", "none") in attrs or ("readnone", None) in attrs)
+def _call_order(instruction: Instruction) -> CallOrder | None:
+    """What `call_order()` says of a call, or None for other instructions;
+    the verifier asks the same of the call it becomes."""
+    if not isinstance(instruction, llvm_instructions.Call):
+        return None
+    target = instruction.operands[CallBase.OP_target]
+    if not isinstance(target, Function):
+        return CallOrder.ORDERED
+    return call_order(
+        target.name,
+        (
+            *function_attributes(target),
+            *instruction.attributes,
+            *(a for group in instruction.attribute_groups for a in group.attributes),
+        ),
+        bundles=bool(instruction.bundles),
+        void=instruction.type is typ_void,
     )
+
+
+def _state_free_call(instruction: Instruction) -> bool:
+    return _call_order(instruction) is CallOrder.UNORDERED
 
 
 def _parallel_read_call(instruction: Instruction) -> bool:
@@ -380,19 +393,7 @@ def _validate_lifetime_intrinsic(instruction: Instruction) -> None:
 
 
 def _no_code_intrinsic(instruction: Instruction) -> bool:
-    if (
-        not isinstance(instruction, llvm_instructions.Call)
-        or instruction.type is not typ_void
-        or instruction.bundles
-    ):
-        return False
-    target = instruction.operands[CallBase.OP_target]
-    if not isinstance(target, Function):
-        return False
-    name = target.name
-    # Lifetime boundaries must order memory operations even though they emit
-    # no instructions: stack coloring can reuse storage across a boundary.
-    return name == "llvm.assume" or name.startswith("llvm.dbg.")
+    return _call_order(instruction) is CallOrder.NONE
 
 
 def _threadlocal_address(instruction: Instruction) -> bool:

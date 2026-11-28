@@ -25,6 +25,7 @@ from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_state import CallOrder
 from isel.calls import build_call, build_call_properties, callee_name, callee_properties
 from isel.expand import (
     expand_abs_difference,
@@ -61,6 +62,7 @@ from isel.generic_ops import (
     LoadProperties,
     MemoryAccessProperties,
     StoreProperties,
+    generic_call_order,
     piece_properties,
 )
 from isel.generic_rewrite import (
@@ -93,6 +95,7 @@ from isel.rewrite_utils import (
     replace_pure,
 )
 from isel.vector_legalize import constant_lane
+from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -123,7 +126,7 @@ from llvm_ir.types import (
     typ_void,
     typ_x86_fp80,
 )
-from mir.arbitrary import arbitrary_state
+from mir.arbitrary import arbitrary_state, is_arbitrary
 from mir.definition_order import sort_into_definition_order
 from mir.exceptions import exception_type_ids
 from mir.mifunction import MIFunction, landing_pads
@@ -160,9 +163,27 @@ _LIBM = frozenset(
 )
 
 
+# The attributes of a runtime call that stands for an operation ordering
+# against nothing, as `frem` or `llvm.sin`: what lets it read the arbitrary
+# state (isel/call_state.py), though the function's declaration says none.
+_UNORDERED_ATTRIBUTES = (
+    Attribute("memory", "none"),
+    Attribute("nounwind"),
+    Attribute("speculatable"),
+    Attribute("willreturn"),
+)
+
+
 def _build_runtime_call(
-    block: Block, name: str, typ: Type, arguments: tuple[Value | Operation, ...]
+    block: Block,
+    name: str,
+    typ: Type,
+    arguments: tuple[Value | Operation, ...],
+    *,
+    unordered: bool = False,
 ) -> Operation:
+    """A call of the runtime function `name`; `unordered` when it stands for
+    an operation with nothing to order, and so reads the arbitrary state."""
     function_type = FunctionType(
         typ, tuple(g.value_type(g.result_value(v)) for v in arguments), False
     )
@@ -183,7 +204,7 @@ def _build_runtime_call(
                 "runtime_call": True,
                 "argument_attributes": (),
                 "return_attributes": (),
-                "attributes": (),
+                "attributes": _UNORDERED_ATTRIBUTES if unordered else (),
                 "calling_convention": 0,
                 "bundles": [],
                 "forwards_variadic_arguments": False,
@@ -249,6 +270,8 @@ def _lower_libm_call(
         parts[1] + ("f" if typ is typ_float else "l" if typ is typ_x86_fp80 else ""),
         typ,
         tuple(arguments),
+        # It keeps the state of the intrinsic it stands for.
+        unordered=generic_call_order(operation) is not CallOrder.ORDERED,
     )
     replace_call(operation, call)
     return True
@@ -549,7 +572,13 @@ def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
         else:
             prefix = "fix" if name is ops.I_FPToSI else "fixuns"
             helper = f"__{prefix}{suffix}ti"
-    call = _build_runtime_call(operation.block, helper, typ, arguments)
+    call = _build_runtime_call(
+        operation.block,
+        helper,
+        typ,
+        arguments,
+        unordered=name not in _I128_DIVISION,
+    )
     if name in _I128_DIVISION:
         replace_call(operation, call)
     else:
@@ -737,7 +766,14 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
     call = _build_runtime_call(
         block, "modf" if typ is typ_double else "modff", typ, (argument, slot)
     )
-    call.add_operand(input_state(operation))
+    # The call writes the slot, which is its own: where `llvm.modf` orders
+    # against nothing, call and load go in a chain of their own from the
+    # block's state rather than from the arbitrary one, which a call that
+    # writes memory may not read (isel/call_state.py).
+    state = input_state(operation)
+    if is_arbitrary(state):
+        state = block.arguments[0]
+    call.add_operand(state)
     state = call.add_result(type_state)
     integral, after = build_values(
         block,
@@ -885,6 +921,7 @@ def _lower_frem(ctx: RewriteContext, operation: Operation) -> bool:
         "fmod" if typ is typ_double else "fmodl" if typ is typ_x86_fp80 else "fmodf",
         typ,
         (operation.operands[0].value, operation.operands[1].value),
+        unordered=True,
     )
     call.add_operand(arbitrary_state(function))
     call.add_result(type_state)
