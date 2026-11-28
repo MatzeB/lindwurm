@@ -1883,12 +1883,7 @@ impl Legalizer<'_> {
             {
                 panic!("Cannot scalarize a vector cast that changes lane count");
             }
-            let mut state = crate::mir::state::optional_input_state(cx.context, anchor);
-            if state.is_some()
-                && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
-            {
-                state = Some(*last);
-            }
+            let state = self.piece_state(cx, anchor);
             let lane_inputs: Vec<ValueId> = inputs
                 .iter()
                 .map(|&v| self.get_lane(cx, anchor, v, number))
@@ -2081,12 +2076,7 @@ impl Legalizer<'_> {
             variadic: false,
         };
         cx.declare_function(name, &function_type);
-        let mut state = crate::mir::state::optional_input_state(cx.context, anchor);
-        if state.is_some()
-            && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
-        {
-            state = Some(*last);
-        }
+        let state = self.piece_state(cx, anchor);
         let mut fields = Fields::new()
             .function_type(&function_type)
             .num_arguments(arguments.len());
@@ -2287,12 +2277,7 @@ impl Legalizer<'_> {
                     // Each chunk reads from the gather's state, as the pieces of a split load do.
                     self.load_state(cx, anchor)
                 } else {
-                    let mut state = crate::mir::state::optional_input_state(cx.context, anchor);
-                    if state.is_some()
-                        && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
-                    {
-                        state = Some(*last);
-                    }
+                    let state = self.piece_state(cx, anchor);
                     state
                 };
                 let made = self.value(
@@ -2553,6 +2538,21 @@ impl Legalizer<'_> {
 impl Legalizer<'_> {
     fn input_state(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<ValueId> {
         crate::mir::state::optional_input_state(cx.context, operation)
+    }
+
+    /// The state a piece of `anchor` reads: the one the piece before it wrote, in the chain of
+    /// `anchor`'s pieces, or `anchor`'s own for the first. The pieces of what reads the arbitrary
+    /// state, an unordered call or a division that cannot trap, all read it: chained, all but the
+    /// first would seem ordered, never to be removed or moved (Python's `_piece_state`).
+    fn piece_state(&self, cx: &RewriteContext<'_, ()>, anchor: OperationId) -> Option<ValueId> {
+        let state = Self::input_state(cx, anchor);
+        if let Some(own) = state
+            && !crate::mir::state::is_arbitrary(cx.context, own)
+            && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
+        {
+            return Some(*last);
+        }
+        state
     }
 
     /// Rewrite `operation` to the parts its readers take.
@@ -3054,12 +3054,7 @@ impl Legalizer<'_> {
                     }
                 })
                 .collect();
-            let mut state = crate::mir::state::optional_input_state(cx.context, anchor);
-            if state.is_some()
-                && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
-            {
-                state = Some(*last);
-            }
+            let state = self.piece_state(cx, anchor);
             let scalar = self.value(
                 cx,
                 anchor,
@@ -3283,12 +3278,7 @@ impl Legalizer<'_> {
         if let Some(passthru) = parts.passthru {
             arguments.push(self.get_piece(cx, passthru, number as i64));
         }
-        let mut state = Self::input_state(cx, anchor);
-        if state.is_some()
-            && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
-        {
-            state = Some(*last);
-        }
+        let state = self.piece_state(cx, anchor);
         // The callee's address, a definition nothing reads.
         constant(
             cx,
