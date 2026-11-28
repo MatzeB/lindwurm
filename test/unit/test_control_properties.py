@@ -172,26 +172,26 @@ def test_builders_copy_only_same_opcode_and_reject_unknown_fields(
     opcode: MIOperationName, properties: MIOperationProperties
 ) -> None:
     anchor = Operation(opcode, Block(), properties)
-    copied = ops.generic_properties(opcode, {}, anchor)
+    copied = ops.piece_properties(opcode, anchor)
     assert copied == properties and copied is not properties
     assert not hasattr(copied, "source") and not hasattr(copied, "attributes")
     with pytest.raises(TypeError, match="unexpected_field"):
-        ops.generic_properties(opcode, {"unexpected_field": True}, anchor)
+        ops.piece_properties(opcode, anchor, unexpected_field=True)
     with pytest.raises(AttributeError, match="unexpected_field"):
         anchor.properties.unexpected_field = True  # ty: ignore[unresolved-attribute]
-    assert ops.generic_properties(ops.I_Freeze, {}, anchor) == MIOperationProperties()
+    assert ops.piece_properties(ops.I_Freeze, anchor) == MIOperationProperties()
 
 
 def test_different_indexed_opcode_requires_its_own_path() -> None:
     anchor = Operation(ops.I_InsertValue, Block(), ops.IndicesProperties((1, 0)))
     with pytest.raises(TypeError, match="indices"):
-        ops.generic_properties(ops.I_ExtractValue, {}, anchor)
-    assert ops.generic_properties(ops.I_ExtractValue, {"indices": (0,)}, anchor) == (
+        ops.piece_properties(ops.I_ExtractValue, anchor)
+    assert ops.piece_properties(ops.I_ExtractValue, anchor, indices=(0,)) == (
         ops.IndicesProperties((0,))
     )
     branch = Operation(ops.I_Br, Block(), ops.BranchProperties(True))
-    assert ops.generic_properties(ops.I_Switch, {}, branch) == ops.BranchProperties()
-    assert ops.generic_properties(ops.I_Br, {"unpredictable": False}, branch) == (
+    assert ops.piece_properties(ops.I_Switch, branch) == ops.BranchProperties()
+    assert ops.piece_properties(ops.I_Br, branch, unpredictable=False) == (
         replace(branch.props(ops.BranchProperties), unpredictable=False)
     )
     assert branch.props(ops.BranchProperties).unpredictable is True

@@ -83,9 +83,9 @@ def test_builders_copy_same_opcode_and_drop_other_sources() -> None:
     properties = ops.SelectProperties(FLAG_NNAN, PROBABILITIES, True)
     select = Operation(ops.I_Select, block, properties)
     block.operations.append(select)
-    copied = ops.generic_properties(ops.I_Select, {}, select)
+    copied = ops.piece_properties(ops.I_Select, select)
     assert copied == properties and copied is not properties
-    changed = ops.generic_properties(ops.I_Select, {"unpredictable": False}, select)
+    changed = ops.piece_properties(ops.I_Select, select, unpredictable=False)
     assert changed == ops.SelectProperties(FLAG_NNAN, PROBABILITIES, False)
     assert properties.unpredictable is True
     negative = build(select.block, ops.I_FNeg, typ_double, (value,))
@@ -93,13 +93,13 @@ def test_builders_copy_same_opcode_and_drop_other_sources() -> None:
     assert not hasattr(negative.properties, "probabilities")
     assert not hasattr(negative.properties, "unpredictable")
     negative.props(ops.FNegProperties).flags = FLAG_NSZ
-    same = ops.generic_properties(ops.I_FNeg, {}, negative)
+    same = ops.piece_properties(ops.I_FNeg, negative)
     assert same == ops.FNegProperties(FLAG_NSZ) and same is not negative.properties
-    new_select = ops.generic_properties(ops.I_Select, {}, negative)
+    new_select = ops.piece_properties(ops.I_Select, negative)
     assert new_select == ops.SelectProperties()
     for opcode, anchor in ((ops.I_Select, select), (ops.I_FNeg, negative)):
         with pytest.raises(TypeError, match="function_type"):
-            ops.generic_properties(opcode, {"function_type": 0}, anchor)
+            ops.piece_properties(opcode, anchor, function_type=0)
         with pytest.raises(AttributeError, match="num_arguments"):
             anchor.properties.num_arguments = 0  # ty: ignore[unresolved-attribute]
 

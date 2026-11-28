@@ -134,14 +134,14 @@ def test_builders_copy_records_without_accepting_other_fields(
     opcode: MIOperationName, properties: MIOperationProperties
 ) -> None:
     anchor = Operation(opcode, Block(), properties)
-    copied = ops.generic_properties(opcode, {}, anchor)
+    copied = ops.piece_properties(opcode, anchor)
     assert copied == properties and copied is not properties
     with pytest.raises(TypeError, match="function_type"):
-        ops.generic_properties(opcode, {"function_type": 0}, anchor)
+        ops.piece_properties(opcode, anchor, function_type=0)
     with pytest.raises(AttributeError, match="callee_name"):
         anchor.properties.callee_name = "llvm.example"  # ty: ignore[unresolved-attribute]
-    assert ops.generic_properties(ops.I_Load, {}, anchor) == ops.LoadProperties()
-    assert ops.generic_properties(ops.I_Freeze, {}, anchor) == MIOperationProperties()
+    assert ops.piece_properties(ops.I_Load, anchor) == ops.LoadProperties()
+    assert ops.piece_properties(ops.I_Freeze, anchor) == MIOperationProperties()
 
 
 @pytest.mark.parametrize("operation", sorted(ATOMIC_RMW_OPERATIONS))

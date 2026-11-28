@@ -47,6 +47,7 @@ from isel.generic_ops import (
     constant_operation_name,
     constant_properties,
     generic_properties,
+    piece_properties,
 )
 from isel.rewrite_utils import append_operation
 from llvm_ir.constants import Constant, ConstantInt, ConstantVector
@@ -253,7 +254,9 @@ def _new_operation(
                 source.properties if isinstance(source, Operation) else source,
             )
             if _makes_call_properties(name)
-            else generic_properties(name, attributes, source)
+            else piece_properties(name, source, **attributes)
+            if isinstance(source, Operation)
+            else generic_properties(name, attributes)
         )
     else:
         assert source is None and not attributes, name.name

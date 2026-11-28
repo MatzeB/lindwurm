@@ -129,8 +129,8 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     assert stated.props(CompareProperties) == CompareProperties(Predicate.EQ)
     assert properties.pred is Predicate.SLT
     with pytest.raises(TypeError, match="pred"):
-        ops.generic_properties(ops.I_FCmp, {}, anchor)
-    other = ops.generic_properties(ops.I_FCmp, {"pred": Predicate.OEQ}, anchor)
+        ops.piece_properties(ops.I_FCmp, anchor)
+    other = ops.piece_properties(ops.I_FCmp, anchor, pred=Predicate.OEQ)
     assert other == CompareProperties(Predicate.OEQ)
     binary = build(anchor.block, ops.I_Add, IntegerType(32), (lhs, rhs))
     assert binary.props(BinOpProperties) == BinOpProperties()

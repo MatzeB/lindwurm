@@ -187,7 +187,7 @@ def duplicate_over_invariant_phi(
         copy = Operation(
             operation.name,
             source,
-            ops.generic_properties(operation.name, {}, operation),
+            ops.piece_properties(operation.name, operation),
         )
         for value in operands:
             copy.add_operand(value)

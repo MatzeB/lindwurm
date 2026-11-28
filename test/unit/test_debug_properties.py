@@ -54,9 +54,9 @@ def test_debug_records_name_variables_and_transfer_to_no_operation() -> None:
 def test_debug_record_builders_require_kind_and_copy_records() -> None:
     properties = ops.DbgRecordProperties("dbg_value")
     origin = Operation(ops.I_DbgRecord, Block(), properties)
-    copied = ops.generic_properties(ops.I_DbgRecord, {}, origin)
+    copied = ops.piece_properties(ops.I_DbgRecord, origin)
     assert copied == properties and copied is not properties
-    changed = ops.generic_properties(ops.I_DbgRecord, {"kind": "dbg_assign"}, origin)
+    changed = ops.piece_properties(ops.I_DbgRecord, origin, kind="dbg_assign")
     assert changed == replace(properties, kind="dbg_assign")
     origin.props(ops.DbgRecordProperties).kind = "dbg_label"
     assert properties.kind == "dbg_label"
@@ -65,10 +65,10 @@ def test_debug_record_builders_require_kind_and_copy_records() -> None:
     assert origin.properties is properties
     foreign = Operation(ops.I_Select, origin.block, ops.SelectProperties())
     with pytest.raises(TypeError, match="kind"):
-        ops.generic_properties(ops.I_DbgRecord, {}, foreign)
+        ops.piece_properties(ops.I_DbgRecord, foreign)
     with pytest.raises(TypeError, match="source"):
         ops.generic_properties(ops.I_DbgRecord, {"kind": "dbg_value", "source": origin})
-    assert ops.generic_properties(ops.I_Select, {}, origin) == ops.SelectProperties()
+    assert ops.piece_properties(ops.I_Select, origin) == ops.SelectProperties()
 
 
 def test_missing_debug_record_kind_is_a_parse_error() -> None:
@@ -152,15 +152,15 @@ def test_x86_preparation_records_preserve_symbol_references_and_hints() -> None:
     assert offset.model is ThreadLocalMode.INITIAL_EXEC
     assert list(offset.symbol_references(xg.I_TLSOffset)) == ["variable"]
     source = Operation(xg.I_TLSOffset, Block(), offset)
-    cloned = ops.generic_properties(xg.I_TLSOffset, {}, source)
+    cloned = ops.piece_properties(xg.I_TLSOffset, source)
     assert cloned == offset and cloned is not offset
-    symbol = ops.generic_properties(xg.I_TLSAddress, {"symbol": "variable"}, source)
+    symbol = ops.piece_properties(xg.I_TLSAddress, source, symbol="variable")
     assert isinstance(symbol, xg.TLSSymbolProperties)
     assert not hasattr(symbol, "model")
     assert list(symbol.symbol_references(xg.I_TLSAddress)) == ["variable"]
     pointer = ops.generic_properties(xg.I_ThreadPointer, {"segment": True})
     assert pointer == xg.ThreadPointerProperties(True)
-    empty = ops.generic_properties(xg.I_FloatNeg, {}, source)
+    empty = ops.piece_properties(xg.I_FloatNeg, source)
     assert type(empty) is MIOperationProperties
     for opcode in (xg.I_FloatNeg, xg.I_TLSOffset, xg.I_TLSAddress, xg.I_ThreadPointer):
         assert opcode.asmstring is None and not opcode.has_trait(MI_OPERATION)

@@ -33,15 +33,15 @@ def test_empty_properties_drop_origins_and_reject_attributes(
     opcode: ops.MIOperationName,
 ) -> None:
     anchor = Operation(ops.I_Select, Block(), ops.SelectProperties(flags=FLAG_NNAN))
-    first = ops.generic_properties(opcode, {}, anchor)
-    second = ops.generic_properties(opcode, {}, anchor)
+    first = ops.piece_properties(opcode, anchor)
+    second = ops.piece_properties(opcode, anchor)
     assert type(first) is MIOperationProperties
     assert not hasattr(Operation(opcode, anchor.block, first).properties, "flags")
     assert not hasattr(first, "source") and not hasattr(first, "attributes")
     first.operand_constraints.append(None)
     assert not second.operand_constraints
     with pytest.raises(TypeError, match="flags"):
-        ops.generic_properties(opcode, {"flags": FLAG_NUW}, anchor)
+        ops.piece_properties(opcode, anchor, flags=FLAG_NUW)
 
 
 def test_rewrite_freeze_does_not_inherit_call_properties() -> None:

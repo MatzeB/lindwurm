@@ -136,7 +136,7 @@ def test_builder_copy_and_store_field_isolation() -> None:
     # Without a source nothing is taken from an operation of the same opcode.
     plain = build(anchor.block, ops.I_Load, IntegerType(32), (pointer,))
     assert plain.props(LoadProperties) == LoadProperties()
-    stored = ops.generic_properties(ops.I_Store, {}, anchor)
+    stored = ops.piece_properties(ops.I_Store, anchor)
     assert stored == StoreProperties()
     with pytest.raises(TypeError, match="nonnull"):
         ops.generic_properties(ops.I_Store, {"nonnull": True})
@@ -195,7 +195,7 @@ def test_alloca_required_type_and_roundtrip() -> None:
         op for block in restored for op in block if op.name is ops.I_Alloca
     ]
     assert replace(restored_alloca.props(ops.AllocaProperties)) == properties
-    copied = ops.generic_properties(ops.I_Alloca, {"align": 64}, allocation)
+    copied = ops.piece_properties(ops.I_Alloca, allocation, align=64)
     assert isinstance(copied, ops.AllocaProperties)
     assert copied.align == 64 and properties.align == 32
     assert copied.allocated_type is properties.allocated_type
@@ -293,7 +293,7 @@ def test_gep_required_type_flags_and_view(promises: str, vector: bool) -> None:
         op for block in restored for op in block if op.name is ops.I_GetElementPtr
     ]
     assert replace(gep.props(ops.GetElementPtrProperties)) == properties
-    copied = ops.generic_properties(ops.I_GetElementPtr, {"nuw": True}, gep)
+    copied = ops.piece_properties(ops.I_GetElementPtr, gep, nuw=True)
     assert isinstance(copied, ops.GetElementPtrProperties)
     assert copied is not properties and copied.nuw
 

@@ -214,7 +214,7 @@ class MemoryAccessProperties(MIOperationProperties):
     """Load/store access attributes and an optional legalized memory width.
 
     `tbaa`, `alias_scopes` and `noalias_scopes` are LLVM's alias metadata
-    (llvm_ir/alias_metadata.py). A copy through generic_properties() leaves
+    (llvm_ir/alias_metadata.py). A copy through piece_properties() leaves
     them out unless given: a merged access may not keep one part's facts.
     """
 
@@ -560,30 +560,31 @@ def constant_properties(value: Constant) -> MIOperationProperties:
 
 
 def generic_properties(
-    name: OperationName,
-    attributes: dict[str, Any],
-    source: object = None,
+    name: OperationName, attributes: dict[str, Any]
 ) -> MIOperationProperties:
-    """Build an opcode's declared record from builder/parser fields.
-
-    Rebuilding the same opcode copies semantic fields into a fresh record.
-    Another opcode starts from its own constructor defaults and requires
-    explicit mandatory fields. No provenance, dictionary or opcode tag is
-    stored. Constant and call helpers supply their specialized construction.
-    """
+    """Decode the opcode's fields from MIR text or LLVM-to-MIR transfer."""
     if not isinstance(name, MIOperationName):
         raise TypeError(f"No property schema for {name.name}")
-    if isinstance(source, Operation) and source.name is name:
-        properties = source.props(MIOperationProperties)
-        if isinstance(properties, MemoryAccessProperties):
-            # Alias facts describe the source's bytes; the copy states its own.
-            attributes = {
-                "tbaa": None,
-                "alias_scopes": None,
-                "noalias_scopes": None,
-                **attributes,
-            }
-        return replace(properties, **attributes)
-    # Opcode construction validates the class; its constructor signatures
-    # vary, so properties_type is deliberately a bare type on the descriptor.
+    # Each opcode checks its own schema. Constructor signatures vary.
     return cast(MIOperationProperties, name.properties_type(**attributes))
+
+
+def piece_properties(
+    name: OperationName, source: Operation, **changes: Any
+) -> MIOperationProperties:
+    """Copy semantic fields for a piece of the same opcode and apply changes.
+
+    A different opcode starts from its own defaults. Alias facts describe
+    the original access's bytes, so a memory piece must restate its own.
+    """
+    if source.name is not name:
+        return generic_properties(name, changes)
+    properties = source.props(MIOperationProperties)
+    if isinstance(properties, MemoryAccessProperties):
+        changes = {
+            "tbaa": None,
+            "alias_scopes": None,
+            "noalias_scopes": None,
+            **changes,
+        }
+    return replace(properties, **changes)
