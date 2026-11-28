@@ -341,7 +341,9 @@ impl Selector<'_> {
                 // Users that read only the low `demanded` bits see the divisor as that many
                 // bits, signed: `x % 255` stored as a byte is `x + q`.
                 let mut factor = divisor;
+                // No bit demanded: whatever the remainder, keep the divisor.
                 if let Some(demanded) = demanded
+                    && 0 < demanded
                     && demanded < width
                 {
                     let low = to_i128(&magic::signed_low_bits(&big(divisor), demanded));
