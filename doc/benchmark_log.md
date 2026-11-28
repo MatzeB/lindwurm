@@ -73,7 +73,22 @@ that used YMM registers (11.5M → 0.15M executed). Elsewhere a `jmp` per
 returning path goes. yacr2's rise is `MaxNetsAssign`'s layout: 46k more
 taken branches and a two-byte nop in place of a one-byte one. The cost
 is code size, +1.5% instructions over the 30 programs, +2.3% in
-consumer-jpeg. Cycles not yet measured.
+consumer-jpeg.
+
+**Cycles** (perf, CPU 0, a performance core; 18:12-18:16 UTC), from a
+copy of the catalog without the four programs' `untimed` marks, twice:
+5 runs at 4 code offsets, then 10 at 8.
+
+| Program | Base cycles | 5×4 | 10×8 |
+| --- | ---: | ---: | ---: |
+| Olden/perimeter | 266.6M | -0.89% | -0.72% |
+| Ptrdist/anagram | 1.553G | -0.12% | -0.31% |
+| Ptrdist/bc | 645.8M | -0.00% | +0.18% |
+| MiBench/consumer-jpeg | 4.85M | -2.66% | -0.66% |
+
+perimeter gains more than its instructions do; anagram and bc are
+within their spread of about ±2% and ±1%, and consumer-jpeg runs too
+briefly (±10%) to show what its larger code costs.
 
 ## 2026-11-28 11:22 UTC — cmov conversion only where the critical path carries over (claude_2_cmov_pressure b04ede84 on e2e404dd)
 
