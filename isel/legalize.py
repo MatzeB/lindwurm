@@ -21,7 +21,15 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
-from ir.ir import Block, Operand, Operation, OperationName, OpOperand, Value
+from ir.ir import (
+    Block,
+    BlockEdgeOperand,
+    Operand,
+    Operation,
+    OperationName,
+    OpOperand,
+    Value,
+)
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
@@ -30,7 +38,7 @@ from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.definition_order import sort_into_definition_order
-from mir.mifunction import MIFunction, inherit_value_name
+from mir.mifunction import MIFunction, inherit_value_name, is_landing_pad
 
 from . import generic_ops as ops
 from . import matchers as g
@@ -490,4 +498,102 @@ def legalize_scalar_operations(
     operations in their definition order: what the rules make follows the
     order in which they are visited."""
     sort_into_definition_order(function.blocks)
-    return apply_rewrites(policy.rewrites, ScalarLegalizationContext(function, policy))
+    changed = declare_argument_extensions(function)
+    return (
+        apply_rewrites(policy.rewrites, ScalarLegalizationContext(function, policy))
+        or changed
+    )
+
+
+def _meet(first: Extension | None, second: Extension | None) -> Extension | None:
+    """What two extensions of one source width both hold; `_ANY` holds
+    whatever the other does."""
+    if first is None or second is None:
+        return None
+    if first is _ANY:
+        return second
+    if second is _ANY:
+        return first
+    if first.kind is second.kind or second.kind is ExtensionKind.BOTH:
+        kind = first.kind
+    elif first.kind is ExtensionKind.BOTH:
+        kind = second.kind
+    else:
+        return None
+    return Extension(
+        kind, first.source_bits, min(first.extent_bits, second.extent_bits)
+    )
+
+
+def _extends(argument: Value) -> bool:
+    """Whether a block argument could declare an extension: a narrow integer
+    carrier that its edges set, not the function's interface or what the
+    unwinder sets."""
+    typ = argument.type
+    block = argument.owner
+    return (
+        isinstance(typ, LegalizedScalarType)
+        and typ.register_constraint is None
+        and isinstance(typ.source_type, IntegerType)
+        and typ.source_type.bits < typ.carrier_bits
+        and isinstance(block, Block)
+        and bool(block.ins)
+        and not is_landing_pad(block)
+    )
+
+
+# What an argument holds before any edge has said: anything, the top.
+_ANY = Extension(ExtensionKind.BOTH, 0, 1 << 30)
+
+
+def declare_argument_extensions(function: MIFunction) -> bool:
+    """Give each narrow block argument the extension that every value its
+    edges pass holds (`value_extension()`), solved from the top, so that a
+    loop's arguments may keep one: each starts at anything and only goes
+    down with what its edges pass. Return whether a declaration changed."""
+    arguments = [
+        argument
+        for block in function.blocks
+        for argument in block.arguments
+        if _extends(argument)
+    ]
+    solved: dict[Value, Extension | None] = dict.fromkeys(arguments, _ANY)
+    pending = list(reversed(arguments))
+    while pending:
+        argument = pending.pop()
+        block = argument.owner
+        assert isinstance(block, Block)
+        typ = argument.type
+        assert isinstance(typ, LegalizedScalarType)
+        assert isinstance(typ.source_type, IntegerType)
+        held: Extension | None = _ANY
+        for edge in block.ins:
+            value = edge.operands[argument.number].value
+            extension = solved[value] if value in solved else value_extension(value)
+            if extension is not None and extension.source_bits not in (
+                0,
+                typ.source_type.bits,
+            ):
+                extension = None
+            held = _meet(held, extension)
+        if held != solved[argument]:
+            solved[argument] = held
+            pending.extend(
+                use.owner.dest.arguments[use.number]
+                for use in argument.uses
+                if isinstance(use, BlockEdgeOperand)
+                and use.owner.dest.arguments[use.number] in solved
+            )
+    changed = False
+    for argument in arguments:
+        typ = argument.type
+        assert isinstance(typ, LegalizedScalarType)
+        extension = solved[argument]
+        if extension is _ANY:
+            extension = None  # nothing reaches it
+        if extension is not None:
+            extension = replace(extension, source_bits=typ.source_type.bits)
+        if extension != typ.extension:
+            argument.type = replace(typ, extension=extension)
+            changed = True
+    return changed

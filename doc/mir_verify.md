@@ -203,8 +203,12 @@ disagree with it; MIR text stays as it was.
 
 What declares one: ABI arguments and call results with `signext` or
 `zeroext` (x86/isel/abi_phases.py), the masks that clear a carrier above
-the source bits (`_masked_value()` in isel/legalize.py), and constants.
-Everything else declares none. `known_extended()` asks nothing but this,
+the source bits (`_masked_value()` in isel/legalize.py), constants, and
+block arguments whose edges all pass values extended alike, which
+`declare_argument_extensions()` solves before the operation rules run, from
+the top so that loops may keep one. Everything else declares none: a
+truncation, a comparison's result, arithmetic, a plain narrow load, as the
+selected instruction may leave the carrier's upper bits as they were. `known_extended()` asks nothing but this,
 so legalization extends what does not declare the extension it needs.
 
 What reads the carrier above the source bits, which the verifier checks
