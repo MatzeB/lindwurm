@@ -22,7 +22,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 
 from analysis.branch_probability import DENOMINATOR, probabilities_from_masses
-from ir.ir import Block, Operation, OperationName, Value
+from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -68,7 +68,7 @@ from mir.mifunction import (
     set_value_name,
     successor_probabilities,
 )
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
 
 # Selector values as inclusive signed intervals, sorted and disjoint.
@@ -164,7 +164,7 @@ def _cast(block: Block, value: Value, bits: int) -> Value:
 
 def _binary(
     block: Block,
-    name: OperationName,
+    name: MIOperationName,
     value: Value,
     rhs: int,
 ) -> Value:

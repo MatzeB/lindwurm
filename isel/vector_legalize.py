@@ -105,7 +105,7 @@ from llvm_ir.types import (
 from llvm_ir.values import Value as LLVMValue
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import join_states, optional_input_state, state_result, type_state
 
 from .rewrite_utils import declare_function
@@ -726,6 +726,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
     source = g.payload(value)
     inputs = g.data_inputs(anchor)
     name = anchor.name
+    assert isinstance(name, MIOperationName)
     if anchor in ctx.stacked:
         result = _stack_insert(ctx, anchor, lanes)[number]
     elif isinstance(source, ConstantAggregateZero):
@@ -1227,17 +1228,19 @@ def _subvector(
         # A compare's mask, made chunk by chunk where its extension reads it.
         key = (value, -1 - start * 1024 - lanes, False)
         if key not in ctx.cache:
+            name = owner.name
+            assert isinstance(name, MIOperationName)
             a, b = g.data_inputs(owner)
             ctx.cache[key] = build_value(
                 anchor.block,
-                owner.name,
+                name,
                 part,
                 [
                     _subvector(ctx, anchor, a, start, lanes),
                     _subvector(ctx, anchor, b, start, lanes),
                 ],
                 piece_properties(
-                    owner.name, anchor, pred=owner.props(CompareProperties).pred
+                    name, anchor, pred=owner.props(CompareProperties).pred
                 ),
             )
         return ctx.cache[key]
@@ -1334,7 +1337,9 @@ def _chunked(
         ctx.policy.narrow_lanes(anchor, ctx.layout) or part_type.num_elements,
     )
     assert part_type.num_elements % lanes == 0
-    is_call = anchor.name is ops.I_BuiltinCall
+    name = anchor.name
+    assert isinstance(name, MIOperationName)
+    is_call = name is ops.I_BuiltinCall
     inputs = g.call_arguments(anchor) if is_call else g.data_inputs(anchor)
     if (
         not is_call
@@ -1355,16 +1360,16 @@ def _chunked(
         ]
         chunk_type = VectorType(result_type.element_type, lanes)
         if is_call:
-            name = re.sub(
+            callee = re.sub(
                 r"\.v\d+",
                 f".v{lanes}",
                 anchor.props(BuiltinCallProperties).callee_name,
             )
             chunks.append(
-                _scalar_call(ctx, anchor, name, chunk_type, operands, lanewise=True)
+                _scalar_call(ctx, anchor, callee, chunk_type, operands, lanewise=True)
             )
             continue
-        if anchor.name is I_Gather:
+        if name is I_Gather:
             # Each chunk reads from the gather's state, as the pieces of a
             # split load do.
             state = _load_state(ctx, anchor)
@@ -1372,14 +1377,12 @@ def _chunked(
             state = optional_input_state(anchor)
             if state is not None and ctx.states.get(anchor):
                 state = ctx.states[anchor][-1]
-        properties = piece_properties(anchor.name, anchor)
+        properties = piece_properties(name, anchor)
         if state is None:
-            piece = build_value(
-                anchor.block, anchor.name, chunk_type, operands, properties
-            )
+            piece = build_value(anchor.block, name, chunk_type, operands, properties)
         else:
             piece = build(
-                anchor.block, anchor.name, chunk_type, operands, properties, state=state
+                anchor.block, name, chunk_type, operands, properties, state=state
             ).results[0]
         _record_split_state(ctx, anchor, piece, state)
         chunks.append(piece)
@@ -1457,6 +1460,8 @@ def _chunk_by_lanes(
     lane where its chunks would be too narrow (`_narrow_chunk()`): each
     lane of the vector operands taken out, the operation on the scalars,
     the results put into the piece."""
+    name = anchor.name
+    assert isinstance(name, MIOperationName)
     result_type = g.value_type(anchor.results[0])
     assert isinstance(result_type, VectorType)
     result = _constant(anchor, PoisonValue(part_type))
@@ -1473,11 +1478,11 @@ def _chunk_by_lanes(
         state = optional_input_state(anchor)
         if state is not None and ctx.states.get(anchor):
             state = ctx.states[anchor][-1]
-        properties = piece_properties(anchor.name, anchor)
+        properties = piece_properties(name, anchor)
         if state is None:
             scalar = build_value(
                 anchor.block,
-                anchor.name,
+                name,
                 result_type.element_type,
                 operands,
                 properties,
@@ -1485,7 +1490,7 @@ def _chunk_by_lanes(
         else:
             scalar = build(
                 anchor.block,
-                anchor.name,
+                name,
                 result_type.element_type,
                 operands,
                 properties,

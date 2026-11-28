@@ -38,7 +38,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -61,6 +61,7 @@ from llvm_ir.constant_pool import signed_integer
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, VectorType, typ_i1
+from mir.mioperation import MIOperationName
 from mir.mistate import input_state, optional_input_state, state_result, type_state
 
 _LOGIC = (ops.I_And, ops.I_Or, ops.I_Xor)
@@ -97,7 +98,7 @@ class _Word:
 
 @dataclass(slots=True, frozen=True)
 class _WordLogic:
-    name: OperationName
+    name: MIOperationName
     left: _Plan
     right: _Plan
 
@@ -175,6 +176,8 @@ def _match_pair(match: _Match, low: Value, high: Value) -> _Plan | None:
 
 def _match_logic(match: _Match, low: Operation, high: Operation) -> _Plan | None:
     """The same operation on pairs of operands, in either order."""
+    name = low.name
+    assert isinstance(name, MIOperationName)
     a, b = g.data_inputs(low)
     c, d = g.data_inputs(high)
     nodes, loads = len(match.nodes), len(match.loads)
@@ -182,7 +185,7 @@ def _match_logic(match: _Match, low: Operation, high: Operation) -> _Plan | None
         left = _match_pair(match, a, x)
         right = None if left is None else _match_pair(match, b, y)
         if left is not None and right is not None:
-            return _WordLogic(low.name, left, right)
+            return _WordLogic(name, left, right)
         match.undo(nodes, loads)
     return None
 

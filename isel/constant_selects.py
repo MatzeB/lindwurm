@@ -33,6 +33,7 @@ from isel.generic_build import function_of
 from isel.generic_ops import BinOpProperties, CastProperties, CompareProperties
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_i1
+from mir.mioperation import MIOperationName
 
 from . import generic_ops as ops
 from . import matchers as g
@@ -204,9 +205,11 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
         return False
     if inverse is not None:
         inverted, predicate = inverse
+        name = inverted.name
+        assert isinstance(name, MIOperationName)
         condition = build_value(
             block,
-            inverted.name,
+            name,
             typ_i1,
             tuple(g.data_inputs(inverted)),
             CompareProperties(

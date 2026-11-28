@@ -32,7 +32,7 @@ from functools import partial
 from itertools import pairwise
 from math import gcd
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -67,7 +67,7 @@ from llvm_ir.types import (
 )
 from mir.arbitrary import arbitrary_state
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import input_state, join_states, type_state
 
 I8 = IntegerType(8)
@@ -173,7 +173,7 @@ class _Builder:
 
     def op(
         self,
-        name: OperationName,
+        name: MIOperationName,
         typ: Type,
         operands: tuple[Value | Constant, ...],
         properties: MIOperationProperties,

@@ -39,7 +39,7 @@ bits say which lanes load.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OperationName, Value
+from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -65,7 +65,7 @@ from llvm_ir.types import (
     Type,
     VectorType,
 )
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import input_state, state_result
 
 _SCALES = (1, 2, 4, 8)
@@ -210,7 +210,7 @@ class _Builder:
 
     def build(
         self,
-        name: OperationName,
+        name: MIOperationName,
         typ: Type,
         inputs: list[Value],
         properties: MIOperationProperties,

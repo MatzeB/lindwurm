@@ -67,7 +67,7 @@ from llvm_ir.types import (
     typ_i1,
 )
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
@@ -1788,6 +1788,8 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
     square = operation.name is ops.I_Mul and inputs[0] is inputs[1]
     if constants[0] is None and constants[1] is None and not square:
         return False
+    name = operation.name
+    assert isinstance(name, MIOperationName)
     for user in users:
         if square:
             operand = build(
@@ -1803,7 +1805,7 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
             ]
         replace_pure(
             user,
-            build(user.block, operation.name, typ, narrowed, BinOpProperties(flags=0)),
+            build(user.block, name, typ, narrowed, BinOpProperties(flags=0)),
         )
     invalidate_operation(operation)
     return True

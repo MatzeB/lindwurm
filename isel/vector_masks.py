@@ -94,7 +94,7 @@ from llvm_ir.types import (
     typ_i1,
 )
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
 
 from .rewrite_utils import declare_function
@@ -713,6 +713,7 @@ def _make(ctx: _Context, value: Value) -> None:
             owner.block, ops.I_Sub, mask_type, [zero, low], BinOpProperties()
         )
     elif name in _MASK_LOGIC:
+        assert isinstance(name, MIOperationName)
         operands = [_mask(ctx, owner.block, v, width) for v in inputs]
         ctx.new[value] = build_value(
             owner.block,

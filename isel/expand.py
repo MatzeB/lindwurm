@@ -8,7 +8,7 @@ that precondition. Callee/type checks still select among the expansion families.
 
 from __future__ import annotations
 
-from ir.ir import Block, Operation, OperationName, Value
+from ir.ir import Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
@@ -31,7 +31,7 @@ from llvm_ir.types import (
     typ_float,
     typ_x86_fp80,
 )
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 
 _SATURATING = ("llvm.uadd.sat", "llvm.usub.sat", "llvm.sadd.sat", "llvm.ssub.sat")
 
@@ -213,7 +213,7 @@ def _not(block: Block, operand: Operation, typ: IntegerType) -> Operation:
 
 def _binary(
     block: Block,
-    name: OperationName,
+    name: MIOperationName,
     lhs: Operation,
     rhs: Operation | int,
     typ: IntegerType,

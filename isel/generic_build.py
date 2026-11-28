@@ -96,7 +96,7 @@ def _simplifier(function: MIFunction) -> BuildSimplifier | None:
 
 def build_value(
     block: Block,
-    name: OperationName,
+    name: MIOperationName,
     typ: Type | LegalizedScalarType,
     operands: Iterable[Value | Operation],
     properties: MIOperationProperties,
@@ -105,7 +105,8 @@ def build_value(
     function = function_of(block)
     simplifier = _simplifier(function)
     values = [g.result_value(value) for value in operands]
-    operation = _new_operation(block, name, properties)
+    assert type(properties) is name.properties_type, name.name
+    operation = Operation(name, block, properties)
     if simplifier is not None:
         found = simplifier.simplified(function, operation, values, _result_type(typ))
         if found is not None:
@@ -193,7 +194,7 @@ def build_poison(function: MIFunction, typ: Type) -> Value:
 
 def build(
     block: Block,
-    name: OperationName,
+    name: MIOperationName,
     typ: Type | LegalizedScalarType,
     operands: Iterable[Value | Operation],
     properties: MIOperationProperties,
@@ -205,19 +206,9 @@ def build(
     `typ` is the logical result type or a legalized carrier. `typ_void`
     makes no data result. A state input adds a matching state result.
     """
-    operation = _new_operation(block, name, properties)
+    assert type(properties) is name.properties_type, name.name
+    operation = Operation(name, block, properties)
     return _finish(operation, [g.result_value(value) for value in operands], typ, state)
-
-
-def _new_operation(
-    block: Block, name: OperationName, properties: MIOperationProperties
-) -> Operation:
-    assert isinstance(name, MIOperationName), name.name
-    if name.properties_type is MIOperationProperties:
-        assert type(properties) is MIOperationProperties, name.name
-    else:
-        assert isinstance(properties, name.properties_type), name.name
-    return Operation(name, block, properties)
 
 
 def _finish(

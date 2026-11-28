@@ -57,7 +57,7 @@ from llvm_ir.instructions import (
 )
 from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_i1
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import StateType
 
 from . import generic_ops as ops
@@ -874,8 +874,10 @@ def _narrow_bitwise(ctx: GenericRewriteContext, operation: Operation) -> bool:
     elif operation.name is ops.I_And and g.int_constant(first) == (1 << bits) - 1:
         value = right
     else:
+        name = operation.name
+        assert isinstance(name, MIOperationName)
         value = build_value(
-            operation.block, operation.name, narrow, (left, right), BinOpProperties()
+            operation.block, name, narrow, (left, right), BinOpProperties()
         )
     replace_pure(
         operation,
@@ -1027,6 +1029,7 @@ def _combine_repeated_adds(_ctx: GenericRewriteContext, operation: Operation) ->
     if not isinstance(typ, IntegerType) or typ.bits > 64:
         return False
     name = operation.name
+    assert isinstance(name, MIOperationName)
     left, right = g.data_inputs(operation)
     sides = ((left, right),) if name is ops.I_Sub else ((left, right), (right, left))
     for inner_value, step in sides:
@@ -1190,7 +1193,7 @@ R_DISTRIBUTE_MULTIPLY = RewriteRule(_distribute_multiply, operations=(ops.I_Mul,
 # Two comparisons of values with the same constant, joined by `and` or `or`,
 # as one comparison of the values joined bitwise (DAGCombiner's
 # foldLogicOfSetCCs): (whether `and`, predicate, constant) -> the join.
-_LOGIC_OF_COMPARISONS: dict[tuple[bool, Predicate, int], OperationName] = {
+_LOGIC_OF_COMPARISONS: dict[tuple[bool, Predicate, int], MIOperationName] = {
     (True, Predicate.EQ, 0): ops.I_Or,  # every bit of both clear
     (False, Predicate.NE, 0): ops.I_Or,  # some bit of either set
     (True, Predicate.SGT, -1): ops.I_Or,  # both signs clear
@@ -2080,12 +2083,15 @@ def _fold_extension_chain(_ctx: GenericRewriteContext, operation: Operation) -> 
     these; expansions and legalization make them (`movsbl` and `movslq`
     where `movsbq` does)."""
     block = operation.block
-    if operation.name not in (ops.I_SExt, ops.I_ZExt, ops.I_Trunc):
+    name = operation.name
+    if name not in (ops.I_SExt, ops.I_ZExt, ops.I_Trunc):
         return False
     inner = operation.operands[0].value
     if not g.matches(inner, ops.I_SExt, ops.I_ZExt):
         return False
     inner_operation = g.operation(inner)
+    inner_name = inner_operation.name
+    assert isinstance(inner_name, MIOperationName)
     source = inner_operation.operands[0].value
     source_type = g.value_type(source)
     result_type = g.value_type(operation.results[0])
@@ -2103,7 +2109,7 @@ def _fold_extension_chain(_ctx: GenericRewriteContext, operation: Operation) -> 
         elif result_type.bits > source_type.bits:
             replacement = build_value(
                 block,
-                inner_operation.name,
+                inner_name,
                 result_type,
                 (source,),
                 CastProperties(),
@@ -2113,7 +2119,8 @@ def _fold_extension_chain(_ctx: GenericRewriteContext, operation: Operation) -> 
                 block, ops.I_Trunc, result_type, (source,), CastProperties()
             )
     else:
-        name = ops.I_ZExt if inner_operation.name is ops.I_ZExt else operation.name
+        name = ops.I_ZExt if inner_name is ops.I_ZExt else name
+        assert isinstance(name, MIOperationName)
         if operation.name is ops.I_ZExt and inner_operation.name is ops.I_SExt:
             # zext(sext x) keeps the sign bits only up to the inner width.
             return False

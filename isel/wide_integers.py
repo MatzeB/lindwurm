@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import gcd
 
-from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -75,7 +75,7 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, VectorType, typ_void
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import input_state, join_states, type_state
 
 I1 = IntegerType(1)
@@ -311,10 +311,12 @@ def _select(
 
 def _bitwise(operation: Operation, lhs: Value, rhs: Value) -> Value:
     block = operation.block
+    name = operation.name
+    assert isinstance(name, MIOperationName)
     return _join(
         operation,
         [
-            build_value(block, operation.name, I64, (left, right), BinOpProperties())
+            build_value(block, name, I64, (left, right), BinOpProperties())
             for left, right in zip(_parts(block, lhs), _parts(block, rhs), strict=True)
         ],
     )
@@ -329,6 +331,7 @@ def _add_sub(
     operations."""
     block = operation.block
     name = operation.name
+    assert isinstance(name, MIOperationName)
     add = name is ops.I_Add
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, IntegerType)
@@ -409,7 +412,7 @@ def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:
 
 
 def _shift_limbs(
-    operation: Operation, name: OperationName, words: list[Value], count: Value
+    operation: Operation, name: MIOperationName, words: list[Value], count: Value
 ) -> list[Value]:
     """Shift limbs by `count`, below their total width, by halves as LLVM's
     ExpandShiftWithUnknownAmountBit: whether the count reaches the low
@@ -485,7 +488,7 @@ def _wide_constant(value: Value) -> int | None:
 
 def _shift_by_constant(
     operation: Operation,
-    name: OperationName,
+    name: MIOperationName,
     words: list[Value],
     count: int,
     demanded: int,
@@ -566,6 +569,8 @@ def _shift_by_constant(
 
 def _shift(operation: Operation, value: Value, amount: Value) -> Value:
     block = operation.block
+    name = operation.name
+    assert isinstance(name, MIOperationName)
     words = _parts(block, value)
     if operation.name is ops.I_AShr:
         words = _signed_top(block, words, value)
@@ -576,7 +581,7 @@ def _shift(operation: Operation, value: Value, amount: Value) -> Value:
         demanded = demanded_low_bits(operation.results[0])
         return _join(
             operation,
-            _shift_by_constant(operation, operation.name, words, count, demanded),
+            _shift_by_constant(operation, name, words, count, demanded),
         )
     # Counts outside the type's width make poison, so may do anything.
     count = _parts(block, amount)[0]
@@ -587,7 +592,7 @@ def _shift(operation: Operation, value: Value, amount: Value) -> Value:
         (count, _constant(block, 64 * len(words) - 1)),
         BinOpProperties(),
     )
-    return _join(operation, _shift_limbs(operation, operation.name, words, count))
+    return _join(operation, _shift_limbs(operation, name, words, count))
 
 
 def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
@@ -739,7 +744,7 @@ def _split_memory(
             operands = [word, address, state]
         part = build(
             block,
-            operation.name,
+            ops.I_Load if load else ops.I_Store,
             piece_type if load else typ_void,
             operands,
             LoadProperties(
@@ -817,6 +822,7 @@ def _rewrite(
 ) -> None:
     block = operation.block
     name = operation.name
+    assert isinstance(name, MIOperationName)
     inputs = g.data_inputs(operation)
     if (typ := _too_wide(operation)) is not None:
         raise ValueError(
