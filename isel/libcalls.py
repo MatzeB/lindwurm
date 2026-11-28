@@ -61,7 +61,12 @@ def expand_memory_intrinsic(
     call = build_call(
         block,
         function_type.return_type,
-        (build_constant(function_of(value), function), destination, source, length),
+        (
+            build_constant(function_of(value), function),
+            destination,
+            g.result_value(source),
+            g.result_value(length),
+        ),
         build_call_properties(
             generic_ops.I_Call,
             {

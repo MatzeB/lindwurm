@@ -110,7 +110,7 @@ def _call(
     block: Block,
     stem: str,
     typ: VectorType,
-    arguments: list[Value | Operation],
+    arguments: list[Value],
 ) -> Operation:
     """A call of the lane-wise intrinsic `llvm.{stem}` on `typ`, without
     state, as the other expansions make them."""
@@ -121,7 +121,10 @@ def _call(
     return build_call(
         block,
         typ,
-        (build_constant(function_of(block), callee), *arguments),
+        (
+            build_constant(function_of(block), callee),
+            *arguments,
+        ),
         build_call_properties(
             ops.I_BuiltinCall,
             {
@@ -282,7 +285,7 @@ def _narrow(operation: Operation, policy: VectorLegalizationPolicy) -> bool:
     source = _operation(y, ops.I_ZExt)
     constant = _lane_constant(y)
     # A constant bound is made for each user, a value read by all of them.
-    bound: Value | Operation | None = None
+    bound: Value | None = None
     lanes: int | None = None
     if source is not None and g.value_type(source.operands[0].value) == typ:
         bound = source.operands[0].value
@@ -293,8 +296,12 @@ def _narrow(operation: Operation, policy: VectorLegalizationPolicy) -> bool:
         limits = _splat(function_of(operation), wide, limit)
         clamped = _call(operation.block, "umin", wide, [y, limits])
         bound = build(
-            operation.block, ops.I_Trunc, typ, (clamped,), CastProperties(flags=0)
-        )
+            operation.block,
+            ops.I_Trunc,
+            typ,
+            (clamped.results[0],),
+            CastProperties(flags=0),
+        ).results[0]
     for user in users:
         if lanes is not None:
             bound = _splat(function_of(user), typ, lanes)
@@ -346,27 +353,45 @@ def expand_saturating_arithmetic(
     a, b = (
         argument
         if g.matches(argument, ops.I_Constant)
-        else build(block, ops.I_Freeze, typ, (argument,), MIOperationProperties())
+        else build(
+            block, ops.I_Freeze, typ, (argument,), MIOperationProperties()
+        ).results[0]
         for argument in g.call_arguments(operation)
     )
     if kind == "usub":
         if policy.native_minmax("umax", typ):
             maximum = _call(block, "umax", typ, [a, b])
-            return build(block, ops.I_Sub, typ, (maximum, b), BinOpProperties())
-        difference = build(block, ops.I_Sub, typ, (a, b), BinOpProperties())
+            return build(
+                block,
+                ops.I_Sub,
+                typ,
+                (maximum.results[0], b),
+                BinOpProperties(),
+            )
+        difference = build(
+            block,
+            ops.I_Sub,
+            typ,
+            (a, b),
+            BinOpProperties(),
+        )
         borrow = build(
-            block, ops.I_ICmp, mask, (a, b), CompareProperties(pred=Predicate.UGT)
+            block,
+            ops.I_ICmp,
+            mask,
+            (a, b),
+            CompareProperties(pred=Predicate.UGT),
         )
         return build(
             block,
             ops.I_Select,
             typ,
-            (borrow, difference, _splat(function, typ, 0)),
+            (borrow.results[0], difference.results[0], _splat(function, typ, 0)),
             SelectProperties(),
         )
     if kind == "uadd":
         if policy.native_minmax("umin", typ):
-            constant = _lane_constant(g.result_value(b))
+            constant = _lane_constant(b)
             inverse = (
                 _splat(function, typ, ~constant)
                 if constant is not None
@@ -376,27 +401,51 @@ def expand_saturating_arithmetic(
                     typ,
                     (b, _splat(function, typ, -1)),
                     BinOpProperties(),
-                )
+                ).results[0]
             )
             minimum = _call(block, "umin", typ, [a, inverse])
-            return build(block, ops.I_Add, typ, (minimum, b), BinOpProperties())
-        total = build(block, ops.I_Add, typ, (a, b), BinOpProperties())
+            return build(
+                block,
+                ops.I_Add,
+                typ,
+                (minimum.results[0], b),
+                BinOpProperties(),
+            )
+        total = build(
+            block,
+            ops.I_Add,
+            typ,
+            (a, b),
+            BinOpProperties(),
+        )
         carry = build(
-            block, ops.I_ICmp, mask, (a, total), CompareProperties(pred=Predicate.UGT)
+            block,
+            ops.I_ICmp,
+            mask,
+            (a, total.results[0]),
+            CompareProperties(pred=Predicate.UGT),
         )
         return build(
             block,
             ops.I_Select,
             typ,
-            (carry, _splat(function, typ, -1), total),
+            (carry.results[0], _splat(function, typ, -1), total.results[0]),
             SelectProperties(),
         )
     add = kind == "sadd"
     result = build(
-        block, ops.I_Add if add else ops.I_Sub, typ, (a, b), BinOpProperties()
+        block,
+        ops.I_Add if add else ops.I_Sub,
+        typ,
+        (a, b),
+        BinOpProperties(),
     )
     below = build(
-        block, ops.I_ICmp, mask, (result, a), CompareProperties(pred=Predicate.SLT)
+        block,
+        ops.I_ICmp,
+        mask,
+        (result.results[0], a),
+        CompareProperties(pred=Predicate.SLT),
     )
     side = build(
         block,
@@ -405,21 +454,27 @@ def expand_saturating_arithmetic(
         (b, _splat(function, typ, 0)),
         CompareProperties(pred=Predicate.SLT if add else Predicate.SGT),
     )
-    overflow = build(block, ops.I_Xor, mask, (below, side), BinOpProperties())
+    overflow = build(
+        block, ops.I_Xor, mask, (below.results[0], side.results[0]), BinOpProperties()
+    )
     sign = build(
         block,
         ops.I_AShr,
         typ,
-        (result, _splat(function, typ, bits - 1)),
+        (result.results[0], _splat(function, typ, bits - 1)),
         BinOpProperties(),
     )
     bound = build(
         block,
         ops.I_Xor,
         typ,
-        (sign, _splat(function, typ, 1 << (bits - 1))),
+        (sign.results[0], _splat(function, typ, 1 << (bits - 1))),
         BinOpProperties(),
     )
     return build(
-        block, ops.I_Select, typ, (overflow, bound, result), SelectProperties()
+        block,
+        ops.I_Select,
+        typ,
+        (overflow.results[0], bound.results[0], result.results[0]),
+        SelectProperties(),
     )

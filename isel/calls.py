@@ -121,7 +121,7 @@ def callee_properties(
 def build_call(
     block: Block,
     typ: Type | LegalizedScalarType,
-    operands: Iterable[Value | Operation],
+    operands: Iterable[Value],
     properties: CallProperties,
 ) -> Operation:
     """Build a callee-first call and specialize builtin or inline asm targets."""

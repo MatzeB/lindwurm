@@ -120,7 +120,11 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
     shuffled = build_call(
         block,
         _BYTES,
-        (build_constant(function, target), bytes_, build_constant(function, mask)),
+        (
+            build_constant(function, target),
+            g.result_value(bytes_),
+            build_constant(function, mask),
+        ),
         build_call_properties(
             I_Call,
             {
@@ -130,7 +134,10 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
             },
         ),
     )
-    replace_pure(operation, build(block, I_BitCast, typ, (shuffled,), CastProperties()))
+    replace_pure(
+        operation,
+        build(block, I_BitCast, typ, (shuffled.results[0],), CastProperties()),
+    )
     for dead in chain[1:]:
         if not any(value.uses for value in dead.results):
             invalidate_operation(dead)

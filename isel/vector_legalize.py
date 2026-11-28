@@ -3201,10 +3201,12 @@ def _shift_abs(operation: Operation) -> Operation:
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
     argument = g.call_arguments(operation)[0]
-    x: Value | Operation = (
+    x = (
         argument
         if g.matches(argument, ops.I_Constant)
-        else build(block, ops.I_Freeze, typ, (argument,), MIOperationProperties())
+        else build(
+            block, ops.I_Freeze, typ, (argument,), MIOperationProperties()
+        ).results[0]
     )
     bits = typ.element_type.bits
     count = ConstantVector(
@@ -3217,8 +3219,10 @@ def _shift_abs(operation: Operation) -> Operation:
         (x, build_constant(function_of(operation), count)),
         BinOpProperties(),
     )
-    flipped = build(block, ops.I_Xor, typ, (x, sign), BinOpProperties())
-    return build(block, ops.I_Sub, typ, (flipped, sign), BinOpProperties())
+    flipped = build(block, ops.I_Xor, typ, (x, sign.results[0]), BinOpProperties())
+    return build(
+        block, ops.I_Sub, typ, (flipped.results[0], sign.results[0]), BinOpProperties()
+    )
 
 
 _MINMAX_PREDICATES = {
@@ -3239,13 +3243,15 @@ def _compare_select_minmax(operation: Operation) -> Operation:
     kind = operation.props(BuiltinCallProperties).callee_name.split(".")[1]
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType)
-    inputs: list[Value | Operation] = []
+    inputs: list[Value] = []
     for argument in g.call_arguments(operation):
         if g.matches(argument, ops.I_Constant):
             inputs.append(argument)
         else:
             inputs.append(
-                build(block, ops.I_Freeze, typ, (argument,), MIOperationProperties())
+                build(
+                    block, ops.I_Freeze, typ, (argument,), MIOperationProperties()
+                ).results[0]
             )
     a, b = inputs
     condition = build(
@@ -3255,7 +3261,13 @@ def _compare_select_minmax(operation: Operation) -> Operation:
         (a, b),
         CompareProperties(pred=_MINMAX_PREDICATES[kind]),
     )
-    return build(block, ops.I_Select, typ, (condition, a, b), SelectProperties())
+    return build(
+        block,
+        ops.I_Select,
+        typ,
+        (condition.results[0], a, b),
+        SelectProperties(),
+    )
 
 
 def _shuffle_reduction(
@@ -3277,7 +3289,7 @@ def _shuffle_reduction(
     lanes = typ.num_elements
     assert lanes > 1 and lanes & (lanes - 1) == 0
     index_type = IntegerType(32)
-    value: Value | Operation = vector
+    value = vector
     width = lanes
     while width > 1:
         width //= 2
@@ -3297,7 +3309,7 @@ def _shuffle_reduction(
                 )
                 for start in (0, width)
             )
-            value, typ, lanes = lower, half, width
+            value, typ, lanes = lower.results[0], half, width
         else:
             mask = ConstantVector(
                 VectorType(index_type, lanes),
@@ -3330,7 +3342,11 @@ def _shuffle_reduction(
             value = build_call(
                 block,
                 typ,
-                (build_constant(function, target), value, upper),
+                (
+                    build_constant(function, target),
+                    value,
+                    upper.results[0],
+                ),
                 build_call_properties(
                     ops.I_BuiltinCall,
                     {
@@ -3339,11 +3355,15 @@ def _shuffle_reduction(
                         "argument_attributes": ((), ()),
                     },
                 ),
-            )
+            ).results[0]
         else:
             value = build(
-                block, _REDUCTIONS[kind], typ, (value, upper), BinOpProperties()
-            )
+                block,
+                _REDUCTIONS[kind],
+                typ,
+                (value, upper.results[0]),
+                BinOpProperties(),
+            ).results[0]
     return build(
         block,
         ops.I_ExtractElement,

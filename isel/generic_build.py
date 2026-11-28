@@ -5,7 +5,7 @@ them needs a rewrite context: a block says where the new operation goes,
 the function where a new constant goes.
 
 - `build()` makes an operation in a block, `build_value()` the one value of
-  a pure operation; their operands are MIR values or operations.
+  a pure operation. Their operands are MIR values.
   `build_value()` first asks the function's construction-time simplifier
   (`BuildSimplifier`, isel/generic_simplify.py): what InstSimplify's rules
   find is an existing value or an integer constant is returned instead of
@@ -38,7 +38,6 @@ from typing import Protocol, cast
 
 from ir.ir import Block, Operation, OperationName, Value
 from isel import generic_ops as ops
-from isel import matchers as g
 from isel.generic_ops import (
     LegalizedScalarType,
     LLVMSourceProperties,
@@ -97,13 +96,13 @@ def build_value(
     block: Block,
     name: MIOperationName,
     typ: Type | LegalizedScalarType,
-    operands: Iterable[Value | Operation],
+    operands: Iterable[Value],
     properties: MIOperationProperties,
 ) -> Value:
     """Build a pure operation's value, or reuse what it simplifies to."""
     function = function_of(block)
     simplifier = _simplifier(function)
-    values = [g.result_value(value) for value in operands]
+    values = list(operands)
     assert type(properties) is name.properties_type, name.name
     operation = Operation(name, block, properties)
     if simplifier is not None:
@@ -195,7 +194,7 @@ def build(
     block: Block,
     name: MIOperationName,
     typ: Type | LegalizedScalarType,
-    operands: Iterable[Value | Operation],
+    operands: Iterable[Value],
     properties: MIOperationProperties,
 ) -> Operation:
     """Build an operation with its opcode's typed properties.
@@ -206,12 +205,12 @@ def build(
     """
     assert type(properties) is name.properties_type, name.name
     operation = Operation(name, block, properties)
-    return _finish(operation, [g.result_value(value) for value in operands], typ)
+    return _finish(operation, operands, typ)
 
 
 def _finish(
     operation: Operation,
-    operands: Sequence[Value],
+    operands: Iterable[Value],
     typ: Type | LegalizedScalarType,
 ) -> Operation:
     """Give `operation` its operands and data result and put it into its

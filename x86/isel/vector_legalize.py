@@ -393,7 +393,7 @@ def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
                     function_of(operation),
                     declare_function(function_of(operation), name, signature),
                 ),
-                vector,
+                g.result_value(vector),
             ),
             build_call_properties(
                 ops.I_BuiltinCall,
@@ -1588,7 +1588,13 @@ def _serialized_scalar_bytes(ctx: RewriteContext, operation: Operation) -> bool:
         )
     replace_pure(
         operation,
-        build(operation.block, ops.I_BitCast, typ, (replacement,), CastProperties()),
+        build(
+            operation.block,
+            ops.I_BitCast,
+            typ,
+            (g.result_value(replacement),),
+            CastProperties(),
+        ),
     )
     return True
 
@@ -1654,7 +1660,7 @@ def _convert_through_dwords(function: MIFunction) -> None:
                     operation.block,
                     ops.I_SIToFP,
                     typ,
-                    (extension,),
+                    (extension.results[0],),
                     CastProperties(flags=0),
                 )
             else:
@@ -1669,7 +1675,7 @@ def _convert_through_dwords(function: MIFunction) -> None:
                     operation.block,
                     ops.I_Trunc,
                     typ,
-                    (converted,),
+                    (converted.results[0],),
                     CastProperties(flags=0),
                 )
             replace_pure(operation, replacement)
@@ -1794,11 +1800,13 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
         if square:
             operand = build(
                 user.block, ops.I_Trunc, typ, (inputs[0],), CastProperties(flags=0)
-            )
+            ).results[0]
             narrowed = [operand, operand]
         else:
             narrowed = [
-                build(user.block, ops.I_Trunc, typ, (value,), CastProperties(flags=0))
+                build(
+                    user.block, ops.I_Trunc, typ, (value,), CastProperties(flags=0)
+                ).results[0]
                 if constant is None
                 else build_constant(function_of(user), constant)
                 for value, constant in zip(inputs, constants, strict=True)
@@ -1848,7 +1856,7 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
         ops.I_ShuffleVector,
         typ,
         (
-            cast,
+            cast.results[0],
             build_poison(function_of(operation), dwords),
             build_constant(function_of(operation), mask),
         ),

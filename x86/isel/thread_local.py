@@ -108,7 +108,11 @@ def _expand(
                 TLSSymbolProperties(symbol=symbol),
             )
             return build(
-                operation.block, I_PtrAdd, typ, (base, offset), MIOperationProperties()
+                operation.block,
+                I_PtrAdd,
+                typ,
+                (base.results[0], offset.results[0]),
+                MIOperationProperties(),
             )
         return build(
             operation.block, I_TLSAddress, typ, (), TLSSymbolProperties(symbol=symbol)
@@ -149,10 +153,18 @@ def _expand(
             TLSSymbolProperties(symbol=TLS_MODULE_BASE),
         )
         offset = build(
-            operation.block, ops.I_Add, i64, (block, offset), BinOpProperties()
+            operation.block,
+            ops.I_Add,
+            i64,
+            (block.results[0], offset.results[0]),
+            BinOpProperties(),
         )
     return build(
-        operation.block, I_PtrAdd, typ, (base, offset), MIOperationProperties()
+        operation.block,
+        I_PtrAdd,
+        typ,
+        (base.results[0], offset.results[0]),
+        MIOperationProperties(),
     )
 
 

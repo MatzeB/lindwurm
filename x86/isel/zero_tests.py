@@ -379,7 +379,7 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
         ops.I_ICmp,
         IntegerType(1),
         (
-            build(block, ops.I_BitCast, bits, (mask,), CastProperties()),
+            build(block, ops.I_BitCast, bits, (mask,), CastProperties()).results[0],
             build_iconst(function, bits, -1),
         ),
         CompareProperties(pred=Predicate.EQ if zero else Predicate.NE),
@@ -444,7 +444,7 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
         block,
         ops.I_ICmp,
         IntegerType(1),
-        (reduction, build_iconst(function, element, 0)),
+        (reduction.results[0], build_iconst(function, element, 0)),
         CompareProperties(pred=Predicate.EQ if zero else Predicate.NE),
     )
     inputs = list(g.data_inputs(anchor))

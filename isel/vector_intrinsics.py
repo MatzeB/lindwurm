@@ -106,7 +106,7 @@ def _ordered_reduction(operation: Operation) -> Operation:
             operation.block,
             step,
             element,
-            (start if result is None else result, lane),
+            (g.result_value(start if result is None else result), lane.results[0]),
             BinOpProperties(),
         )
     assert result is not None
@@ -154,7 +154,7 @@ def _first_set_lane(operation: Operation) -> Operation:
     maximum = build_call(
         block,
         typ,
-        (build_constant(function, reduction), selected),
+        (build_constant(function, reduction), selected.results[0]),
         build_call_properties(
             ops.I_BuiltinCall,
             {
@@ -168,7 +168,7 @@ def _first_set_lane(operation: Operation) -> Operation:
         block,
         ops.I_Sub,
         typ,
-        (build_iconst(function, typ, lanes), maximum),
+        (build_iconst(function, typ, lanes), maximum.results[0]),
         BinOpProperties(),
     )
 
@@ -189,13 +189,18 @@ def _count_mask_bits(
     count_type = IntegerType(max(lanes, 32))
     flag = zero_is_poison
     if lanes < 32:
-        bits = build(block, ops.I_ZExt, count_type, (bits,), CastProperties())
+        bits = build(
+            block, ops.I_ZExt, count_type, (bits.results[0],), CastProperties()
+        )
         if g.int_constant(zero_is_poison) != 1:
             bits = build(
                 block,
                 ops.I_Or,
                 count_type,
-                (bits, build_iconst(function_of(operation), count_type, 1 << lanes)),
+                (
+                    bits.results[0],
+                    build_iconst(function_of(operation), count_type, 1 << lanes),
+                ),
                 BinOpProperties(),
             )
         flag = build_iconst(function_of(operation), IntegerType(1), 1)
@@ -206,7 +211,7 @@ def _count_mask_bits(
     count = build_call(
         block,
         count_type,
-        (build_constant(function_of(operation), function), bits, flag),
+        (build_constant(function_of(operation), function), bits.results[0], flag),
         build_call_properties(
             ops.I_BuiltinCall,
             {
@@ -219,7 +224,7 @@ def _count_mask_bits(
     if typ.bits == count_type.bits:
         return count
     extend = ops.I_ZExt if typ.bits > count_type.bits else ops.I_Trunc
-    return build(block, extend, typ, (count,), CastProperties())
+    return build(block, extend, typ, (count.results[0],), CastProperties())
 
 
 def _last_active_lane(operation: Operation) -> Operation:
@@ -256,7 +261,11 @@ def _last_active_lane(operation: Operation) -> Operation:
             MIOperationProperties(),
         )
         result = build(
-            block, ops.I_Select, element, (active, lane, result), SelectProperties()
+            block,
+            ops.I_Select,
+            element,
+            (active.results[0], lane.results[0], g.result_value(result)),
+            SelectProperties(),
         )
     assert isinstance(result, Operation)
     return result
@@ -311,7 +320,11 @@ def _with_overflow(operation: Operation) -> None:
                 zero,
             )
             overflow = build(
-                operation.block, ops.I_Xor, mask_type, (below, sign), BinOpProperties()
+                operation.block,
+                ops.I_Xor,
+                mask_type,
+                (below.results[0], sign.results[0]),
+                BinOpProperties(),
             )
     parts = (result, overflow)
     for use in list(g.result_value(operation).uses):
@@ -330,7 +343,7 @@ def _with_overflow(operation: Operation) -> None:
             operation.block,
             ops.I_InsertValue,
             typ,
-            (build_undef(function_of(operation), typ), result),
+            (build_undef(function_of(operation), typ), result.results[0]),
             IndicesProperties(indices=(0,)),
         )
         replace_pure(
@@ -339,7 +352,7 @@ def _with_overflow(operation: Operation) -> None:
                 operation.block,
                 ops.I_InsertValue,
                 typ,
-                (pair, overflow),
+                (pair.results[0], overflow.results[0]),
                 IndicesProperties(indices=(1,)),
             ),
         )
@@ -378,11 +391,16 @@ def _compare(
     left: Value | Operation,
     right: Value | Operation,
 ) -> Operation:
-    typ = g.value_type(g.result_value(left))
+    lhs = g.result_value(left)
+    typ = g.value_type(lhs)
     assert isinstance(typ, VectorType)
     mask_type = VectorType(IntegerType(1), typ.num_elements)
     return build(
-        block, ops.I_ICmp, mask_type, (left, right), CompareProperties(pred=predicate)
+        block,
+        ops.I_ICmp,
+        mask_type,
+        (lhs, g.result_value(right)),
+        CompareProperties(pred=predicate),
     )
 
 
@@ -403,12 +421,12 @@ def _wide_product(
         ops.I_Mul,
         wide,
         (
-            build(block, extend, wide, (a,), CastProperties()),
-            build(block, extend, wide, (b,), CastProperties()),
+            build(block, extend, wide, (a,), CastProperties()).results[0],
+            build(block, extend, wide, (b,), CastProperties()).results[0],
         ),
         BinOpProperties(),
     )
-    low = build(block, ops.I_Trunc, typ, (product,), CastProperties())
+    low = build(block, ops.I_Trunc, typ, (product.results[0],), CastProperties())
     shift = ConstantVector(wide, [ConstantInt(wide_element, bits)] * typ.num_elements)
     high = build(
         block,
@@ -419,9 +437,9 @@ def _wide_product(
                 block,
                 ops.I_LShr,
                 wide,
-                (product, build_constant(function, shift)),
+                (product.results[0], build_constant(function, shift)),
                 BinOpProperties(),
-            ),
+            ).results[0],
         ),
         CastProperties(),
     )
@@ -435,7 +453,7 @@ def _wide_product(
         block,
         ops.I_AShr,
         typ,
-        (low, build_constant(function, sign_shift)),
+        (low.results[0], build_constant(function, sign_shift)),
         BinOpProperties(),
     )
     return low, _compare(block, Predicate.NE, high, sign)
@@ -471,14 +489,14 @@ def _lane_products(
                     element,
                     (a, build_constant(function_of(block), index)),
                     MIOperationProperties(),
-                ),
+                ).results[0],
                 build(
                     block,
                     ops.I_ExtractElement,
                     element,
                     (b, build_constant(function_of(block), index)),
                     MIOperationProperties(),
-                ),
+                ).results[0],
             ),
             build_call_properties(
                 ops.I_BuiltinCall,
@@ -490,23 +508,39 @@ def _lane_products(
             ),
         )
         lane = build(
-            block, ops.I_ExtractValue, element, (call,), IndicesProperties(indices=(0,))
+            block,
+            ops.I_ExtractValue,
+            element,
+            (call.results[0],),
+            IndicesProperties(indices=(0,)),
         )
         bit = build(
-            block, ops.I_ExtractValue, flag, (call,), IndicesProperties(indices=(1,))
+            block,
+            ops.I_ExtractValue,
+            flag,
+            (call.results[0],),
+            IndicesProperties(indices=(1,)),
         )
         result = build(
             block,
             ops.I_InsertElement,
             typ,
-            (result, lane, build_constant(function_of(block), index)),
+            (
+                g.result_value(result),
+                lane.results[0],
+                build_constant(function_of(block), index),
+            ),
             MIOperationProperties(),
         )
         overflow = build(
             block,
             ops.I_InsertElement,
             mask_type,
-            (overflow, bit, build_constant(function_of(block), index)),
+            (
+                g.result_value(overflow),
+                bit.results[0],
+                build_constant(function_of(block), index),
+            ),
             MIOperationProperties(),
         )
     assert isinstance(result, Operation) and isinstance(overflow, Operation)

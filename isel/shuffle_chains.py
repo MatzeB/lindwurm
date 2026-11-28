@@ -108,7 +108,7 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
             ops.I_ShuffleVector,
             typ,
             (
-                inserted,
+                inserted.results[0],
                 build_poison(function, typ),
                 build_constant(
                     function,
@@ -132,7 +132,7 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 ops.I_ShuffleVector,
                 typ,
                 (
-                    splat,
+                    splat.results[0],
                     build_constant(function, constant),
                     build_constant(
                         function,

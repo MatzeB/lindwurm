@@ -68,7 +68,7 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
     reversed_ = build_call(
         block,
         wide,
-        (build_constant(function, callee), operand),
+        (build_constant(function, callee), operand.results[0]),
         build_call_properties(
             generic_ops.I_Call,
             {
@@ -82,10 +82,12 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
         block,
         generic_ops.I_LShr,
         wide,
-        (reversed_, build_iconst(function, wide, width - typ.bits)),
+        (reversed_.results[0], build_iconst(function, wide, width - typ.bits)),
         BinOpProperties(),
     )
-    return build(block, generic_ops.I_Trunc, typ, (shifted,), CastProperties())
+    return build(
+        block, generic_ops.I_Trunc, typ, (shifted.results[0],), CastProperties()
+    )
 
 
 def expand_integer_intrinsic(value: Operation) -> Operation | None:
@@ -130,9 +132,13 @@ def _population_count(block: Block, operand: Operation, typ: IntegerType) -> Ope
     width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
     if width != typ.bits:
         wide = IntegerType(width)
-        operand = build(block, generic_ops.I_ZExt, wide, (operand,), CastProperties())
+        operand = build(
+            block, generic_ops.I_ZExt, wide, (operand.results[0],), CastProperties()
+        )
         counted = _population_count(block, operand, wide)
-        return build(block, generic_ops.I_Trunc, typ, (counted,), CastProperties())
+        return build(
+            block, generic_ops.I_Trunc, typ, (counted.results[0],), CastProperties()
+        )
     result = operand
     shift = 1
     while shift < typ.bits:
@@ -141,24 +147,30 @@ def _population_count(block: Block, operand: Operation, typ: IntegerType) -> Ope
             block,
             generic_ops.I_LShr,
             typ,
-            (result, build_iconst(function, typ, shift)),
+            (result.results[0], build_iconst(function, typ, shift)),
             BinOpProperties(),
         )
         lower = build(
             block,
             generic_ops.I_And,
             typ,
-            (result, build_iconst(function, typ, mask)),
+            (result.results[0], build_iconst(function, typ, mask)),
             BinOpProperties(),
         )
         upper = build(
             block,
             generic_ops.I_And,
             typ,
-            (upper, build_iconst(function, typ, mask)),
+            (upper.results[0], build_iconst(function, typ, mask)),
             BinOpProperties(),
         )
-        result = build(block, generic_ops.I_Add, typ, (lower, upper), BinOpProperties())
+        result = build(
+            block,
+            generic_ops.I_Add,
+            typ,
+            (lower.results[0], upper.results[0]),
+            BinOpProperties(),
+        )
         shift *= 2
     return result
 
@@ -206,7 +218,7 @@ def _not(block: Block, operand: Operation, typ: IntegerType) -> Operation:
         block,
         generic_ops.I_Xor,
         typ,
-        (operand, build_iconst(function_of(block), typ, -1)),
+        (operand.results[0], build_iconst(function_of(block), typ, -1)),
         BinOpProperties(),
     )
 
@@ -219,9 +231,11 @@ def _binary(
     typ: IntegerType,
 ) -> Operation:
     operand = (
-        build_iconst(function_of(block), typ, rhs) if isinstance(rhs, int) else rhs
+        build_iconst(function_of(block), typ, rhs)
+        if isinstance(rhs, int)
+        else rhs.results[0]
     )
-    return build(block, name, typ, (lhs, operand), BinOpProperties())
+    return build(block, name, typ, (lhs.results[0], operand), BinOpProperties())
 
 
 def _parallel_suffix(block: Block, operand: Operation, typ: IntegerType) -> Operation:
@@ -303,11 +317,15 @@ def _select(
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
-        (lhs, rhs),
+        (g.result_value(lhs), g.result_value(rhs)),
         CompareProperties(pred=predicate),
     )
     return build(
-        block, generic_ops.I_Select, typ, (condition, chosen, other), SelectProperties()
+        block,
+        generic_ops.I_Select,
+        typ,
+        (condition.results[0], g.result_value(chosen), g.result_value(other)),
+        SelectProperties(),
     )
 
 
@@ -319,7 +337,9 @@ def _saturating(
     adding = stem.endswith("add.sat")
     arithmetic = generic_ops.I_Add if adding else generic_ops.I_Sub
     bits = typ.bits
-    result = build(block, arithmetic, typ, (lhs, rhs), BinOpProperties())
+    result = build(
+        block, arithmetic, typ, (lhs.results[0], rhs.results[0]), BinOpProperties()
+    )
     if not signed:
         # The sum wrapped if it is below an operand, the difference if the
         # subtrahend exceeds the minuend.
@@ -330,29 +350,43 @@ def _saturating(
         return _select(block, Predicate.ULT, lhs, rhs, zero, result, typ)
     # Overflow if the operands' signs agree (for a sum) or differ (for a
     # difference) and the result's sign differs from the first operand's.
-    flipped = build(block, generic_ops.I_Xor, typ, (lhs, result), BinOpProperties())
+    flipped = build(
+        block,
+        generic_ops.I_Xor,
+        typ,
+        (lhs.results[0], result.results[0]),
+        BinOpProperties(),
+    )
     other = build(
         block,
         generic_ops.I_Xor,
         typ,
-        (rhs, result) if adding else (lhs, rhs),
+        (rhs.results[0], result.results[0])
+        if adding
+        else (lhs.results[0], rhs.results[0]),
         BinOpProperties(),
     )
-    overflow = build(block, generic_ops.I_And, typ, (flipped, other), BinOpProperties())
+    overflow = build(
+        block,
+        generic_ops.I_And,
+        typ,
+        (flipped.results[0], other.results[0]),
+        BinOpProperties(),
+    )
     # The bound on the first operand's side: its sign smeared, the largest
     # value flipped by it.
     sign = build(
         block,
         generic_ops.I_AShr,
         typ,
-        (lhs, build_iconst(function, typ, bits - 1)),
+        (lhs.results[0], build_iconst(function, typ, bits - 1)),
         BinOpProperties(),
     )
     bound = build(
         block,
         generic_ops.I_Xor,
         typ,
-        (sign, build_iconst(function, typ, (1 << (bits - 1)) - 1)),
+        (sign.results[0], build_iconst(function, typ, (1 << (bits - 1)) - 1)),
         BinOpProperties(),
     )
     zero = build_iconst(function, typ, 0)
@@ -435,7 +469,11 @@ def expand_fmuladd(value: Operation) -> Operation | None:
         value.block, generic_ops.I_FMul, typ, (a, b), BinOpProperties(flags=flags)
     )
     return build(
-        value.block, generic_ops.I_FAdd, typ, (product, c), BinOpProperties(flags=flags)
+        value.block,
+        generic_ops.I_FAdd,
+        typ,
+        (product.results[0], c),
+        BinOpProperties(flags=flags),
     )
 
 
@@ -466,14 +504,14 @@ def expand_minmax(value: Operation) -> Operation | None:
         or g.call_properties(value).function_type.variable_arguments
     ):
         raise ValueError(f"Invalid integer min/max intrinsic {name}")
-    operands: list[Value | Operation] = []
+    operands: list[Value] = []
     for argument in arguments:
         # The comparison and select must see the same choice for undef.
         # Keep integer constants visible to immediate-operand matching.
         if g.int_constant(argument) is None:
             argument = build(
                 block, generic_ops.I_Freeze, typ, (argument,), MIOperationProperties()
-            )
+            ).results[0]
 
         operands.append(argument)
     lhs, rhs = operands
@@ -493,7 +531,7 @@ def expand_minmax(value: Operation) -> Operation | None:
         generic_ops.I_Select,
         typ,
         (
-            condition,
+            condition.results[0],
             lhs,
             rhs,
         ),
@@ -528,7 +566,7 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
         or g.call_properties(value).function_type.variable_arguments
     ):
         raise ValueError(f"Invalid three-way comparison {name}")
-    operands: list[Value | Operation] = []
+    operands: list[Value] = []
     for argument in arguments:
         if g.int_constant(argument) is None:
             argument = build(
@@ -537,7 +575,7 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
                 operand_type,
                 (argument,),
                 MIOperationProperties(),
-            )
+            ).results[0]
         operands.append(argument)
     lhs, rhs = operands
     flags = []
@@ -552,9 +590,21 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
             CompareProperties(pred=predicate),
         )
         flags.append(
-            build(block, generic_ops.I_ZExt, typ, (condition,), CastProperties())
+            build(
+                block,
+                generic_ops.I_ZExt,
+                typ,
+                (condition.results[0],),
+                CastProperties(),
+            )
         )
-    return build(block, generic_ops.I_Sub, typ, (flags[0], flags[1]), BinOpProperties())
+    return build(
+        block,
+        generic_ops.I_Sub,
+        typ,
+        (flags[0].results[0], flags[1].results[0]),
+        BinOpProperties(),
+    )
 
 
 def expand_byte_funnel_shift(value: Operation) -> Operation | None:
@@ -582,41 +632,60 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
         block,
         generic_ops.I_Shl,
         wide,
-        (high, build_iconst(function, wide, 8)),
+        (high.results[0], build_iconst(function, wide, 8)),
         BinOpProperties(),
     )
     low = build(block, generic_ops.I_ZExt, wide, (second,), CastProperties())
-    both = build(block, generic_ops.I_Or, wide, (high, low), BinOpProperties())
+    both = build(
+        block,
+        generic_ops.I_Or,
+        wide,
+        (high.results[0], low.results[0]),
+        BinOpProperties(),
+    )
     constant = g.int_constant(count)
-    amount: Operation | Value
     if constant is not None:
         amount = build_iconst(function, wide, constant & 7)
     else:
-        amount = build(block, generic_ops.I_ZExt, wide, (count,), CastProperties())
+        amount = build(
+            block, generic_ops.I_ZExt, wide, (count,), CastProperties()
+        ).results[0]
         amount = build(
             block,
             generic_ops.I_And,
             wide,
             (amount, build_iconst(function, wide, 7)),
             BinOpProperties(),
-        )
+        ).results[0]
     if name == "llvm.fshl.i8":
         shifted = build(
-            block, generic_ops.I_Shl, wide, (both, amount), BinOpProperties()
+            block,
+            generic_ops.I_Shl,
+            wide,
+            (both.results[0], amount),
+            BinOpProperties(),
         )
         shifted = build(
             block,
             generic_ops.I_LShr,
             wide,
-            (shifted, build_iconst(function, wide, 8)),
+            (shifted.results[0], build_iconst(function, wide, 8)),
             BinOpProperties(),
         )
     else:
         shifted = build(
-            block, generic_ops.I_LShr, wide, (both, amount), BinOpProperties()
+            block,
+            generic_ops.I_LShr,
+            wide,
+            (both.results[0], amount),
+            BinOpProperties(),
         )
     return build(
-        block, generic_ops.I_Trunc, IntegerType(8), (shifted,), CastProperties()
+        block,
+        generic_ops.I_Trunc,
+        IntegerType(8),
+        (shifted.results[0],),
+        CastProperties(),
     )
 
 
@@ -635,7 +704,7 @@ def _compare(
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
-        (lhs, build_iconst(function_of(block), typ, bound)),
+        (lhs.results[0], build_iconst(function_of(block), typ, bound)),
         CompareProperties(pred=predicate),
     )
 
@@ -648,7 +717,7 @@ def _in_range(block: Block, value: Operation, low: int, high: int) -> Operation:
         block,
         generic_ops.I_Sub,
         typ,
-        (value, build_iconst(function_of(block), typ, low)),
+        (value.results[0], build_iconst(function_of(block), typ, low)),
         BinOpProperties(),
     )
     return _compare(block, Predicate.ULT, shifted, high - low)
@@ -684,7 +753,7 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
         block,
         generic_ops.I_And,
         integer,
-        (pattern, build_iconst(function, integer, (1 << (bits - 1)) - 1)),
+        (pattern.results[0], build_iconst(function, integer, (1 << (bits - 1)) - 1)),
         BinOpProperties(),
     )
 
@@ -719,7 +788,11 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
                 block, Predicate.SLT if wanted[0] else Predicate.SGE, pattern, 0
             )
             test = build(
-                block, generic_ops.I_And, boolean, (test, sign), BinOpProperties()
+                block,
+                generic_ops.I_And,
+                boolean,
+                (test.results[0], sign.results[0]),
+                BinOpProperties(),
             )
         tests.append(test)
     if not tests:
@@ -733,7 +806,11 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
     result = tests[0]
     for test in tests[1:]:
         result = build(
-            block, generic_ops.I_Or, boolean, (result, test), BinOpProperties()
+            block,
+            generic_ops.I_Or,
+            boolean,
+            (result.results[0], test.results[0]),
+            BinOpProperties(),
         )
     return result
 
@@ -760,10 +837,22 @@ def expand_abs_difference(value: Operation) -> Operation | None:
     # Duplicated operands must have consistent values even if they are undef.
     lhs = build(block, generic_ops.I_Freeze, typ, (lhs,), MIOperationProperties())
     rhs = build(block, generic_ops.I_Freeze, typ, (rhs,), MIOperationProperties())
-    forward = build(block, generic_ops.I_Sub, typ, (lhs, rhs), BinOpProperties())
+    forward = build(
+        block,
+        generic_ops.I_Sub,
+        typ,
+        (lhs.results[0], rhs.results[0]),
+        BinOpProperties(),
+    )
     # The reverse subtraction must wrap: even a non-overflowing a-b may be
     # INT_MIN, whose negation is INT_MIN when abs's poison flag is false.
-    reverse = build(block, generic_ops.I_Sub, typ, (rhs, lhs), BinOpProperties())
+    reverse = build(
+        block,
+        generic_ops.I_Sub,
+        typ,
+        (rhs.results[0], lhs.results[0]),
+        BinOpProperties(),
+    )
     # Test the result's sign so selection can reuse the subtraction's flags.
     # For INT_MIN both differences are equal, so either arm is correct.
     zero = build_iconst(function_of(block), typ, 0)
@@ -771,13 +860,13 @@ def expand_abs_difference(value: Operation) -> Operation | None:
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
-        (reverse, zero),
+        (reverse.results[0], zero),
         CompareProperties(pred=Predicate.SLT),
     )
     return build(
         block,
         generic_ops.I_Select,
         typ,
-        (condition, forward, reverse),
+        (condition.results[0], forward.results[0], reverse.results[0]),
         SelectProperties(),
     )
