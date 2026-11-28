@@ -10,7 +10,6 @@ from isel import matchers as g
 from isel.generic_build import build
 from isel.generic_ops import BranchProperties
 from isel.split_block import BlockNames, split_after
-from llvm_ir.types import typ_void
 from mir.mifunction import (
     MIBlockProperties,
     MIFunction,
@@ -146,7 +145,7 @@ def test_split_suffix_moves_probabilities_with_the_outgoing_edges() -> None:
     block = function.entry()
     pivot = block.operations[0]
     final, _ = split_after(pivot, BlockNames(function), "split")
-    build(block, ops.I_Br, typ_void, (), BranchProperties())
+    build(block, ops.I_Br, (), BranchProperties())
     block.add_successor(final, (pivot.results[-1],))
     assert successor_probabilities(block) is None
     assert successor_probabilities(final) == EDGE_PROBABILITIES

@@ -64,7 +64,7 @@ from isel.switch import (
     plan_switch,
 )
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, typ_i1, typ_void
+from llvm_ir.types import IntegerType, typ_i1
 from mir.jump_table import MIJumpTable, set_block_jump_table
 from mir.mifunction import (
     MIFunction,
@@ -284,7 +284,7 @@ def _branch(
     """Branch to two new blocks, which the selector values in `yes_reach`
     and `no_reach` get to."""
     yes, no = _child(ctx), _child(ctx)
-    build(block, ops.I_Br, typ_void, (condition,), BranchProperties())
+    build(block, ops.I_Br, (condition,), BranchProperties())
     block.add_successor(yes, [_state(ctx, block)])
     block.add_successor(no, [_state(ctx, block)])
     masses = ctx.masses
@@ -386,7 +386,7 @@ def _jump_table(
             masses[actions[action]] += ctx.masses.mass(_intersect(reach, value, value))
     index = _cast(block, index, 64)
     set_block_jump_table(block, MIJumpTable(tuple(slots)))
-    build(block, I_JumpTable, typ_void, (index,), MIOperationProperties())
+    build(block, I_JumpTable, (index,), MIOperationProperties())
     if ctx.masses is not None and len(masses) > 1:
         set_successor_probabilities(
             block, probabilities_from_masses(masses), ctx.profiled
@@ -401,14 +401,13 @@ def _materialize(
         build(
             block,
             ops.I_Unreachable,
-            typ_void,
             (_state(ctx, block),),
             MIOperationProperties(),
         )
         return
     if isinstance(node, Transfer):
         _transfer(ctx, block, node)
-        build(block, ops.I_Br, typ_void, (), BranchProperties())
+        build(block, ops.I_Br, (), BranchProperties())
         return
     masses = ctx.masses
     if isinstance(node, If):
@@ -482,7 +481,7 @@ def _materialize(
     ]
     assert len(values) + 1 == len(node.destination.arguments)
     block.add_successor(node.destination, [_state(ctx, block), *values])
-    build(block, ops.I_Br, typ_void, (), BranchProperties())
+    build(block, ops.I_Br, (), BranchProperties())
 
 
 def _switch_masses(

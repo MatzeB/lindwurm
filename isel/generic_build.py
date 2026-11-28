@@ -4,8 +4,9 @@ These are the builders that rule bodies and expansion passes call. None of
 them needs a rewrite context: a block says where the new operation goes,
 the function where a new constant goes.
 
-- `build()` makes an operation in a block, `build_value()` the one value of
-  a pure operation. Their operands are MIR values.
+- `build()` makes an operation without results in a block. The caller can
+  add results explicitly. `build_value()` makes the one value of a pure
+  operation. Their operands are MIR values.
   `build_value()` first asks the function's construction-time simplifier
   (`BuildSimplifier`, isel/generic_simplify.py): what InstSimplify's rules
   find is an existing value or an integer constant is returned instead of
@@ -112,7 +113,9 @@ def build_value(
         found = simplifier.simplified(function, operation, values, _result_type(typ))
         if found is not None:
             return found
-    return _finish(operation, values, typ).results[0]
+    assert typ is not typ_void, name.name
+    _finish(operation, values)
+    return operation.add_result(_result_type(typ))
 
 
 def function_of(where: Block | Operation) -> MIFunction:
@@ -196,19 +199,14 @@ def build_poison(function: MIFunction, typ: Type) -> Value:
 def build(
     block: Block,
     name: MIOperationName,
-    typ: Type | LegalizedScalarType,
     operands: Iterable[Value],
     properties: MIOperationProperties,
 ) -> Operation:
-    """Build an operation with its opcode's typed properties.
-
-    `typ` is the logical result type or a legalized carrier. `typ_void`
-    adds no result. Pass state with the operands and add its result
-    explicitly where the operation defines one.
-    """
+    """Build an operation with typed properties and no results."""
     assert type(properties) is name.properties_type, name.name
     operation = Operation(name, block, properties)
-    return _finish(operation, operands, typ)
+    _finish(operation, operands)
+    return operation
 
 
 def build_values(
@@ -223,7 +221,7 @@ def build_values(
     LLVM types become generic MIR types, and MIR types such as `type_state`
     are used directly. Supply an empty iterable for no results.
     """
-    operation = build(block, name, typ_void, operands, properties)
+    operation = build(block, name, operands, properties)
     for typ in types:
         assert typ is not typ_void, name.name
         operation.add_result(LLVMValueType(typ) if isinstance(typ, Type) else typ)
@@ -233,13 +231,8 @@ def build_values(
 def _finish(
     operation: Operation,
     operands: Iterable[Value],
-    typ: Type | LegalizedScalarType,
-) -> Operation:
-    """Give `operation` its operands and data result and put it into its
-    block."""
+) -> None:
+    """Give `operation` its operands and put it into its block."""
     for value in operands:
         operation.add_operand(value)
-    if typ is not typ_void:
-        operation.add_result(_result_type(typ))
     append_operation(operation.block, operation)
-    return operation

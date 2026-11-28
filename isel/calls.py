@@ -21,12 +21,13 @@ from isel.generic_ops import (
     CallProperties,
     InlineAsmCallProperties,
     LegalizedScalarType,
+    LLVMValueType,
 )
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.instructions import InlineAsm, TailCallKind
 from llvm_ir.linkage import Linkage
-from llvm_ir.types import FunctionType, Type
+from llvm_ir.types import FunctionType, Type, typ_void
 from mir.mifunction import operation_function
 from mir.mioperation import MIOperationName, remap_mi_operands
 from mir.mistate import StateType
@@ -125,7 +126,11 @@ def build_call(
     properties: CallProperties,
 ) -> Operation:
     """Build a callee-first call and specialize builtin or inline asm targets."""
-    operation = build(block, ops.I_Call, typ, operands, properties)
+    operation = build(block, ops.I_Call, operands, properties)
+    if typ is not typ_void:
+        operation.add_result(
+            typ if isinstance(typ, LegalizedScalarType) else LLVMValueType(typ)
+        )
     specialize_call(operation)
     return operation
 

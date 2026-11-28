@@ -498,12 +498,12 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None
             [bit],
             MIOperationProperties(),
         )
-        build(current, ops.I_Br, typ_void, [bit], BranchProperties())
+        build(current, ops.I_Br, [bit], BranchProperties())
         skipped = [lanes.skipped(current, number)] if lanes.stored is None else []
         current.add_successor(access, (state,))
         current.add_successor(join, (state, *skipped))
         lane_state, loaded = lanes.access(access, number, access.arguments[0])
-        build(access, ops.I_Br, typ_void, [], BranchProperties())
+        build(access, ops.I_Br, [], BranchProperties())
         access.add_successor(
             join, (lane_state, *([loaded] if loaded is not None else []))
         )

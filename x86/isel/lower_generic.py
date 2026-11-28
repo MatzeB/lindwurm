@@ -746,7 +746,7 @@ def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
     state = call.add_result(type_state)
     # Build a fresh terminator rather than retaining parsed Resume operand
     # constraints after replacing its exception/state operands by one state.
-    build(block, ops.I_Unreachable, typ_void, (state,), MIOperationProperties())
+    build(block, ops.I_Unreachable, (state,), MIOperationProperties())
     invalidate_operation(operation)
     return True
 

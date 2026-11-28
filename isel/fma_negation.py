@@ -34,7 +34,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build
 from isel.generic_ext_ops import I_FMA, FMAProperties
-from isel.generic_ops import BuiltinCallProperties, FNegProperties
+from isel.generic_ops import BuiltinCallProperties, FNegProperties, LLVMValueType
 
 
 def fma_operands(
@@ -133,12 +133,12 @@ def _negate_result(operation: Operation) -> Operation | None:
     replacement = build(
         operation.block,
         ops.I_FNeg,
-        g.value_type(operation.results[0]),
         (result,),
         FNegProperties(flags=0),
     )
+    negated = replacement.add_result(LLVMValueType(g.value_type(result)))
     for use in remaining:
-        use.set(replacement.results[0])
+        use.set(negated)
     return replacement
 
 

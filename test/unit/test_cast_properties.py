@@ -96,31 +96,30 @@ def test_builders_copy_only_same_opcode_fields_and_allow_overrides() -> None:
     same = build(
         block,
         ops.I_ZExt,
-        IntegerType(32),
         (value,),
         piece_properties(ops.I_ZExt, anchor),
     )
+    same.add_result(LLVMValueType(IntegerType(32)))
     assert same.props(CastProperties) == properties
     assert same.properties is not properties
     cleared = build(
         block,
         ops.I_ZExt,
-        IntegerType(32),
         (value,),
         piece_properties(ops.I_ZExt, anchor, flags=0),
     )
+    cleared.add_result(LLVMValueType(IntegerType(32)))
     assert cleared.props(CastProperties).flags == 0
     assert cleared.props(CastProperties).operation_bits == 32
     # Without a source nothing is taken from an operation of the same opcode.
-    plain = build(anchor.block, ops.I_ZExt, IntegerType(32), (value,), CastProperties())
+    plain = build(anchor.block, ops.I_ZExt, (value,), CastProperties())
+    plain.add_result(LLVMValueType(IntegerType(32)))
     assert plain.props(CastProperties) == CastProperties()
-    different = build(
-        anchor.block, ops.I_SExt, IntegerType(32), (value,), CastProperties()
-    )
+    different = build(anchor.block, ops.I_SExt, (value,), CastProperties())
+    different.add_result(LLVMValueType(IntegerType(32)))
     assert different.props(CastProperties) == CastProperties()
-    arithmetic = build(
-        anchor.block, ops.I_Add, IntegerType(8), (value, value), BinOpProperties()
-    )
+    arithmetic = build(anchor.block, ops.I_Add, (value, value), BinOpProperties())
+    arithmetic.add_result(LLVMValueType(IntegerType(8)))
     assert arithmetic.props(ops.BinOpProperties).flags == 0
     assert arithmetic.props(ops.BinOpProperties).operation_bits is None
     assert properties.flags == FLAG_NNEG

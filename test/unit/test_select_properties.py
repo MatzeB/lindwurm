@@ -11,7 +11,7 @@ from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build
-from isel.generic_ops import FNegProperties
+from isel.generic_ops import FNegProperties, LLVMValueType
 from llvm_ir.instructions import FAST_MATH_FLAGS, FLAG_NNAN, FLAG_NSW, FLAG_NSZ
 from llvm_ir.types import typ_double
 from llvm_parse.parser import parse
@@ -89,7 +89,8 @@ def test_builders_copy_same_opcode_and_drop_other_sources() -> None:
     changed = ops.piece_properties(ops.I_Select, select, unpredictable=False)
     assert changed == ops.SelectProperties(FLAG_NNAN, PROBABILITIES, False)
     assert properties.unpredictable is True
-    negative = build(select.block, ops.I_FNeg, typ_double, (value,), FNegProperties())
+    negative = build(select.block, ops.I_FNeg, (value,), FNegProperties())
+    negative.add_result(LLVMValueType(typ_double))
     assert negative.props(ops.FNegProperties) == ops.FNegProperties()
     assert not hasattr(negative.properties, "probabilities")
     assert not hasattr(negative.properties, "unpredictable")

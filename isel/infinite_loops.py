@@ -20,7 +20,6 @@ from graph.dfs import postorder
 from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
 from ir.mutate import invalidate_operation
 from isel.generic_ops import BranchProperties
-from llvm_ir.types import typ_void
 from mir.critical_edges import split_edge
 from mir.infinite_loops import LOOP_INFINITE, NEVER_PROBABILITY
 from mir.mifunction import (
@@ -57,7 +56,7 @@ def end_infinite_loops(function: MIFunction) -> None:
                 edge for source in loop for edge in source.outs if edge.dest in loop
             )
             block = split_edge(function, edge)
-            build(block, ops.I_Br, typ_void, (), BranchProperties())
+            build(block, ops.I_Br, (), BranchProperties())
         _never_taken_exit(function, block)
 
 
@@ -123,7 +122,7 @@ def _never_taken_exit(function: MIFunction, block: Block) -> None:
     function.blocks.insert(-1, never)
     never_state = never.add_argument(type_state)
     block.add_successor(never).add_operand(state)
-    build(never, ops.I_Unreachable, typ_void, (never_state,), MIOperationProperties())
+    build(never, ops.I_Unreachable, (never_state,), MIOperationProperties())
     set_successor_probabilities(
         block, ((1 << 31) - NEVER_PROBABILITY, NEVER_PROBABILITY)
     )

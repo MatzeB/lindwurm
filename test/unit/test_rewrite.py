@@ -30,7 +30,12 @@ from isel.generic_build import (
     build_value,
     function_of,
 )
-from isel.generic_ops import BinOpProperties, CastProperties, piece_properties
+from isel.generic_ops import (
+    BinOpProperties,
+    CastProperties,
+    LLVMValueType,
+    piece_properties,
+)
 from isel.lower_memops import memory_intrinsic_rule
 from isel.masked_memory import masked_memory_rules
 from isel.memcmp import memcmp_rules
@@ -397,10 +402,10 @@ def _expand_add(ctx: ArithmeticContext, operation: Operation) -> bool:
     replacement = build(
         operation.block,
         ops.I_Sub,
-        I64,
         (operand.value for operand in operation.operands),
         BinOpProperties(),
     )
+    replacement.add_result(LLVMValueType(I64))
     replace_pure(operation, replacement)
     return True
 
@@ -485,10 +490,9 @@ def _expand_into_later_block(ctx: ArithmeticContext, operation: Operation) -> bo
     build(
         later.block,
         ops.I_Sub,
-        I64,
         (operand.value for operand in operation.operands),
         BinOpProperties(),
-    )
+    ).add_result(LLVMValueType(I64))
     replace_pure(operation, operation.operands[0].value)
     return True
 
@@ -512,8 +516,8 @@ def _add_to_sub(_ctx: RewriteContext, operation: Operation) -> bool:
     replace_pure(
         operation,
         build(
-            operation.block, ops.I_Sub, I64, g.data_inputs(operation), BinOpProperties()
-        ),
+            operation.block, ops.I_Sub, g.data_inputs(operation), BinOpProperties()
+        ).add_result(LLVMValueType(I64)),
     )
     return True
 
@@ -522,8 +526,8 @@ def _sub_to_add(_ctx: RewriteContext, operation: Operation) -> bool:
     replace_pure(
         operation,
         build(
-            operation.block, ops.I_Add, I64, g.data_inputs(operation), BinOpProperties()
-        ),
+            operation.block, ops.I_Add, g.data_inputs(operation), BinOpProperties()
+        ).add_result(LLVMValueType(I64)),
     )
     return True
 
@@ -634,13 +638,16 @@ def test_build_takes_properties_from_a_stated_source_only() -> None:
     (add,) = (op for block in function for op in block if op.name is ops.I_Add)
     assert add.props(ops.BinOpProperties).flags == FLAG_NSW
     inputs = g.data_inputs(add)
-    plain = build(add.block, ops.I_Add, I64, inputs, BinOpProperties())
+    plain = build(add.block, ops.I_Add, inputs, BinOpProperties())
+    plain.add_result(LLVMValueType(I64))
     assert plain.props(ops.BinOpProperties).flags == 0
-    piece = build(add.block, ops.I_Add, I64, inputs, piece_properties(ops.I_Add, add))
+    piece = build(add.block, ops.I_Add, inputs, piece_properties(ops.I_Add, add))
+    piece.add_result(LLVMValueType(I64))
     assert piece.props(ops.BinOpProperties).flags == FLAG_NSW
     stated = build(
-        add.block, ops.I_Add, I64, inputs, piece_properties(ops.I_Add, add, flags=0)
+        add.block, ops.I_Add, inputs, piece_properties(ops.I_Add, add, flags=0)
     )
+    stated.add_result(LLVMValueType(I64))
     assert stated.props(ops.BinOpProperties).flags == 0
 
 
@@ -819,7 +826,9 @@ def test_a_limit_skips_the_rule_after_its_applications() -> None:
 
 
 def _decline_after_emitting(_ctx: RewriteContext, operation: Operation) -> bool:
-    build(operation.block, ops.I_Sub, I64, g.data_inputs(operation), BinOpProperties())
+    build(
+        operation.block, ops.I_Sub, g.data_inputs(operation), BinOpProperties()
+    ).add_result(LLVMValueType(I64))
     return False
 
 

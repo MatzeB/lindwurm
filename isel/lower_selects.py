@@ -24,7 +24,7 @@ from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel.generic_build import build, build_value
 from isel.generic_ops import BranchProperties
 from isel.rewrite_utils import move_operation
-from llvm_ir.types import IntegerType, VectorType, typ_i1, typ_void
+from llvm_ir.types import IntegerType, VectorType, typ_i1
 from mir.definition_order import sort_into_definition_order
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import (
@@ -280,7 +280,7 @@ def _lower(
         destinations.append(arm)
         for instruction in instructions:
             move_operation(instruction, arm)
-        build(arm, ops.I_Br, typ_void, (), BranchProperties())
+        build(arm, ops.I_Br, (), BranchProperties())
         arm.add_successor(merge, (arm.arguments[0], value))
     if not g.matches(condition, ops.I_Freeze):
         condition = build_value(
@@ -290,7 +290,7 @@ def _lower(
             (condition,),
             MIOperationProperties(),
         )
-    build(block, ops.I_Br, typ_void, (condition,), BranchProperties())
+    build(block, ops.I_Br, (condition,), BranchProperties())
     for destination, value in zip(destinations, (true_value, false_value), strict=True):
         block.add_successor(
             destination, (state, value) if destination is merge else (state,)

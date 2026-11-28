@@ -68,7 +68,7 @@ from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, move_operation
 from isel.split_block import BlockNames, split_after
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import FunctionType, Type, typ_double, typ_float, typ_i1, typ_void
+from llvm_ir.types import FunctionType, Type, typ_double, typ_float, typ_i1
 from mir.arbitrary import arbitrary_state
 from mir.mifunction import (
     MIFunction,
@@ -142,13 +142,13 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     replace_uses_with(call.results[0], result)
     replace_uses_with(state_result(call), join.arguments[0])
 
-    build(block, ops.I_Br, typ_void, (condition,), BranchProperties())
+    build(block, ops.I_Br, (condition,), BranchProperties())
     block.add_successor(join, (state, fast))
     block.add_successor(library, (state,))
     set_successor_probabilities(
         block, taken_probabilities(FPH_ORD_WEIGHT, FPH_UNO_WEIGHT)
     )
-    build(library, ops.I_Br, typ_void, (), BranchProperties())
+    build(library, ops.I_Br, (), BranchProperties())
     library.add_successor(join, (state_result(call), call.results[0]))
     function = names.function
     function.blocks.insert(function.blocks.index(join) + 1, library)

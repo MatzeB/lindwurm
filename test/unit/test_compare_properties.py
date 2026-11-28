@@ -114,10 +114,10 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     same = build(
         block,
         ops.I_ICmp,
-        IntegerType(1),
         (lhs, rhs),
         piece_properties(ops.I_ICmp, anchor),
     )
+    same.add_result(LLVMValueType(IntegerType(1)))
     assert (
         same.props(CompareProperties) == properties
         and same.properties is not properties
@@ -125,10 +125,10 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     changed = build(
         block,
         ops.I_ICmp,
-        IntegerType(1),
         (lhs, rhs),
         piece_properties(ops.I_ICmp, anchor, pred=Predicate.EQ),
     )
+    changed.add_result(LLVMValueType(IntegerType(1)))
     assert changed.props(CompareProperties).pred is Predicate.EQ
     assert changed.props(CompareProperties).flags == FLAG_SAMESIGN
     # The builder requires the opcode's property record.
@@ -136,7 +136,6 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
         build(
             anchor.block,
             ops.I_ICmp,
-            IntegerType(1),
             (lhs, rhs),
             MIOperationProperties(),
         )
@@ -144,23 +143,21 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     stated = build(
         anchor.block,
         ops.I_ICmp,
-        IntegerType(1),
         (lhs, rhs),
         CompareProperties(pred=Predicate.EQ),
     )
+    stated.add_result(LLVMValueType(IntegerType(1)))
     assert stated.props(CompareProperties) == CompareProperties(Predicate.EQ)
     assert properties.pred is Predicate.SLT
     with pytest.raises(TypeError, match="pred"):
         ops.piece_properties(ops.I_FCmp, anchor)
     other = ops.piece_properties(ops.I_FCmp, anchor, pred=Predicate.OEQ)
     assert other == CompareProperties(Predicate.OEQ)
-    binary = build(
-        anchor.block, ops.I_Add, IntegerType(32), (lhs, rhs), BinOpProperties()
-    )
+    binary = build(anchor.block, ops.I_Add, (lhs, rhs), BinOpProperties())
+    binary.add_result(LLVMValueType(IntegerType(32)))
     assert binary.props(BinOpProperties) == BinOpProperties()
-    freeze = build(
-        anchor.block, ops.I_Freeze, IntegerType(32), (lhs,), MIOperationProperties()
-    )
+    freeze = build(anchor.block, ops.I_Freeze, (lhs,), MIOperationProperties())
+    freeze.add_result(LLVMValueType(IntegerType(32)))
     assert not hasattr(freeze.properties, "pred")
     assert not hasattr(freeze.properties, "flags")
 

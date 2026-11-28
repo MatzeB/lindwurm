@@ -16,6 +16,7 @@ from isel import matchers as g
 from isel.extensions import ExtensionKind
 from isel.generic_build import build
 from isel.generic_ops import (
+    LLVMValueType,
     LoadProperties,
     MemoryAccessProperties,
     StoreProperties,
@@ -24,7 +25,7 @@ from isel.generic_ops import (
 from isel.generic_simplify import simplify, simplify_context
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from llvm_ir.instructions import AtomicOrdering
-from llvm_ir.types import IntegerType, PointerType, typ_void
+from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -133,9 +134,7 @@ def test_store_state_layout(variant: str, errors: tuple[str, ...]) -> None:
         "wrong_type": (value, pointer, value),
         "duplicate": (value, pointer, state, state),
     }[variant]
-    store = build(
-        old.block, ops.I_Store, typ_void, operands, StoreProperties(volatile=True)
-    )
+    store = build(old.block, ops.I_Store, operands, StoreProperties(volatile=True))
     outgoing = state if variant == "missing" else store.add_result(type_state)
     if variant == "duplicate":
         store.add_result(type_state)
@@ -197,18 +196,17 @@ def test_builder_copy_and_store_field_isolation() -> None:
     copied = build(
         block,
         ops.I_Load,
-        IntegerType(32),
         (pointer,),
         piece_properties(ops.I_Load, anchor),
     )
+    copied.add_result(LLVMValueType(IntegerType(32)))
     assert (
         copied.props(LoadProperties) == properties
         and copied.properties is not properties
     )
     # Without a source nothing is taken from an operation of the same opcode.
-    plain = build(
-        anchor.block, ops.I_Load, IntegerType(32), (pointer,), LoadProperties()
-    )
+    plain = build(anchor.block, ops.I_Load, (pointer,), LoadProperties())
+    plain.add_result(LLVMValueType(IntegerType(32)))
     assert plain.props(LoadProperties) == LoadProperties()
     stored = ops.piece_properties(ops.I_Store, anchor)
     assert stored == StoreProperties()

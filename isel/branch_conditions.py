@@ -38,6 +38,7 @@ from isel.generic_build import build, build_value
 from isel.generic_ops import (
     BranchProperties,
     CompareProperties,
+    LLVMValueType,
     SelectProperties,
     piece_properties,
 )
@@ -45,7 +46,7 @@ from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import move_operation
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float, typ_void
+from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float
 from mir.mifunction import (
     MIFunction,
     get_value_name,
@@ -141,13 +142,13 @@ def _split_select(_ctx: RewriteContext, root: Operation) -> bool:
         inner = build(
             select.block,
             ops.I_Select,
-            typ,
             (second, true_value, false_value),
             SelectProperties(),
         )
+        inner_value = inner.add_result(LLVMValueType(typ))
         _split_select_hints(select, inner, is_and)
         select.operands[0].set(first)
-        select.operands[1 if is_and else 2].set(inner.results[0])
+        select.operands[1 if is_and else 2].set(inner_value)
         invalidate_operation(g.operation(condition))
         worklist += (select, inner)
         changed = True
@@ -608,7 +609,6 @@ def _split(
             build(
                 source,
                 ops.I_Br,
-                typ_void,
                 (_frozen(source, leaf, branch),),
                 piece_properties(ops.I_Br, branch),
             )

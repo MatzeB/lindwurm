@@ -561,8 +561,9 @@ The builders of `isel/generic_build.py` ask before they build:
 in its block yet, to the function's `ConstructionSimplifier`, made on first
 use from the function's layout and attributes and kept in
 `MIFunction.simplification`, and returns what that finds instead of
-building. The caller uses `build()` for operations with state or no data
-result, and `build_call()` for callee-first calls.
+building. Callers use `build_values()` for explicit results including state,
+`build()` for an operation to which they can add results, and
+`build_call()` for callee-first calls.
 The simplifier's context has no function: dominance, assumptions and
 argument attributes need a CFG that the building passes change, and are the
 late pass's. It answers with existing values and with integer constants,
@@ -571,10 +572,9 @@ other constants (floating point, undef, vectors, pointers) take forms that
 depend on how far legalization got and are left to the late pass. Being
 derived from the function, the simplifier is the same whether the MIR came
 from the transfer or was read back from text mid-pipeline. `build()`, which
-returns the operation, does not ask: callers that use only its result call
-`build_value()`, and a rule that
-builds a form on purpose that simplification would undo uses `build()`, as
-`_extend_load_for_its_users()` does for the truncation of its extended load.
+returns an operation without results, does not ask. Callers that want a
+simplified result use `build_value()`. Callers that need the operation
+itself or want to preserve its form can add results explicitly.
 
 `simplify_legalized_mir()` is the late pass. It runs on
 legalized generic MIR right before instruction selection, after

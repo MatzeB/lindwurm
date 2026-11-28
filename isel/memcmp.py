@@ -69,7 +69,6 @@ from llvm_ir.types import (
     Type,
     VectorType,
     typ_i1,
-    typ_void,
 )
 from mir.arbitrary import arbitrary_state
 from mir.mifunction import MIFunction
@@ -457,7 +456,6 @@ def _branch(
     build(
         block,
         ops.I_Br,
-        typ_void,
         () if condition is None else (condition,),
         BranchProperties(),
     )

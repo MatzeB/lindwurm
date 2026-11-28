@@ -1692,7 +1692,8 @@ whichever registry it is listed; the context reaches it as `ctx.policy`.
 
 A context holds what a run shares and nothing that builds: the builders of
 `isel/generic_build.py` are plain functions of a block or a function.
-`build()` makes an operation in a block. `build_value()` returns a single
+`build()` makes an operation without results. Callers that need the
+operation can add its results explicitly. `build_value()` returns a single
 data value and simplifies during construction.
 `build_values()` returns the results of one operation in the requested
 type order, including state when requested. `build_iconst()`,

@@ -117,33 +117,32 @@ def test_builder_fields_are_independent_and_do_not_cross_opcodes() -> None:
     same = build(
         block,
         ops.I_Add,
-        IntegerType(32),
         (left, right),
         piece_properties(ops.I_Add, anchor),
     )
+    same.add_result(LLVMValueType(IntegerType(32)))
     assert same.props(BinOpProperties) == properties
     assert same.properties is not properties
     # Without a source nothing is taken from an operation of the same opcode.
-    plain = build(
-        anchor.block, ops.I_Add, IntegerType(32), (left, right), BinOpProperties()
-    )
+    plain = build(anchor.block, ops.I_Add, (left, right), BinOpProperties())
+    plain.add_result(LLVMValueType(IntegerType(32)))
     assert plain.props(BinOpProperties) == BinOpProperties()
     same.props(BinOpProperties).flags = 0
     assert same.props(BinOpProperties).flags == 0
     assert properties.flags == FLAG_NSW
-    other = build(
-        anchor.block, ops.I_Sub, IntegerType(32), (left, right), BinOpProperties()
-    )
+    other = build(anchor.block, ops.I_Sub, (left, right), BinOpProperties())
+    other.add_result(LLVMValueType(IntegerType(32)))
     assert other.props(BinOpProperties) == BinOpProperties()
-    cast = build(anchor.block, ops.I_Trunc, IntegerType(8), (left,), CastProperties())
+    cast = build(anchor.block, ops.I_Trunc, (left,), CastProperties())
+    cast.add_result(LLVMValueType(IntegerType(8)))
     assert cast.props(CastProperties) == CastProperties()
     comparison = build(
         anchor.block,
         ops.I_ICmp,
-        IntegerType(1),
         (left, right),
         CompareProperties(pred=Predicate.EQ),
     )
+    comparison.add_result(LLVMValueType(IntegerType(1)))
     assert comparison.props(ops.CompareProperties).flags == 0
     assert comparison.props(ops.CompareProperties).operation_bits is None
     assert comparison.props(ops.CompareProperties).range is None
