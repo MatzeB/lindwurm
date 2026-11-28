@@ -45,8 +45,8 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.known_bits import num_sign_bits
 from isel.generic_ext_ops import GatherProperties, I_Gather, I_PtrAdd
-from isel.generic_ops import CastProperties, GetElementPtrProperties, LLVMValueType
-from isel.rewrite_utils import append_operation, emit_constant, function_of
+from isel.generic_ops import CastProperties, GetElementPtrProperties
+from isel.rewrite_utils import emit, emit_constant, emit_value, function_of
 from llvm_ir.constants import (
     Constant,
     ConstantInt,
@@ -65,7 +65,7 @@ from llvm_ir.types import (
     Type,
     VectorType,
 )
-from mir.mistate import input_state, state_result, type_state
+from mir.mistate import input_state, state_result
 
 _SCALES = (1, 2, 4, 8)
 
@@ -207,14 +207,8 @@ class _Emitter:
         block = call.block
         self.block = block
 
-    def emit(self, name: object, typ: Type, inputs: list[Value]) -> Value:
-        assert isinstance(name, OperationName)
-        operation = Operation(name, self.block, ops.generic_properties(name, {}))
-        for value in inputs:
-            operation.add_operand(value)
-        result = operation.add_result(LLVMValueType(typ))
-        append_operation(self.block, operation)
-        return result
+    def emit(self, name: OperationName, typ: Type, inputs: list[Value]) -> Value:
+        return emit_value(self.block, name, typ, inputs)
 
     def constant(self, constant: Constant) -> Value:
         return emit_constant(function_of(self.block), constant)
@@ -397,16 +391,16 @@ def form_gather(
     base = _base(emitter, address, bits)
     index, scale = _index(emitter, address, typ.num_elements, bits)
     state = input_state(call)
-    gather = Operation(
-        I_Gather,
+    gather = emit(
         call.block,
-        GatherProperties(scale=scale, align=align),
+        I_Gather,
+        typ,
+        (base, index, mask, passthru),
+        state=state,
+        properties=GatherProperties(scale=scale, align=align),
     )
-    for value in (base, index, mask, passthru, state):
-        gather.add_operand(value)
-    value = gather.add_result(LLVMValueType(typ))
-    new_state = gather.add_result(type_state)
-    append_operation(call.block, gather)
+    value = gather.results[0]
+    new_state = state_result(gather)
     replace_uses_with(call.results[0], value)
     replace_uses_with(state_result(call), new_state)
     invalidate_operation(call)
