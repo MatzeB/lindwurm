@@ -86,11 +86,25 @@ passes over the blocks.
 
 With `D[i]` the loop depth and `O[i]` the optimized depth after iteration
 `i`, and the gain `G[i] = D[i] - O[i]`, the loop is worth converting when
-`G[1]` reaches 4 cycles and either `G[1] == G[0]` and `8 G[0] >= D[0]` (the
-critical path does not carry over to the next iteration, and the first
-iteration gains an eighth), or `G[1] > G[0]`, `2 (G[1] - G[0]) >= D[1] -
-D[0]` and `8 G[1] >= D[1]` (it carries over, and the gain grows at least
-half as fast as the depth).
+`G[1]` reaches 4 cycles, `G[1] > G[0]`, `2 (G[1] - G[0]) >= D[1] - D[0]`
+and `8 G[1] >= D[1]`: the critical path carries over to the next
+iteration, and the gain grows at least half as fast as the depth.
+
+LLVM also converts where the gain stays the same, `G[1] == G[0]`, if
+`8 G[0] >= D[0]`: the critical path does not carry over, and the first
+iteration gains an eighth. We leave such loops alone. Their iterations do
+not wait for each other, so the processor runs the next one while the
+current one's comparison is pending, CMOV or not; a shorter path inside
+one iteration shows up as a gain in the estimate but not in the run, while
+each misprediction still costs its penalty. Where the critical path
+carries, as a heap sift's index does from one level to the next, the
+branch lets the next iteration start early, which is the gain the
+conversion is for. The case that showed it is a loop of many paths whose
+estimated gain lay on paths that rarely run, with its frequent groups
+converting on gains of a few cycles (PAQ8's `ContextMap::mix1`; measured
+in doc/benchmark_log.md). Spill code that the extra blocks cause was
+measured there as well and cost nothing noticeable, so the model has no
+term for register pressure.
 
 In a profitable loop, a group converts when each of its CMOVs gains at least
 a quarter of a misprediction: the depth of its condition must exceed the
@@ -169,6 +183,8 @@ first one with its flags live across it.
 
 ## Differences from LLVM
 
+- **Loops that do not carry their critical path** keep their CMOVs (see
+  "Profitability").
 - **Memory operands.** LLVM's `x86-cmov-converter-force-mem-operand`
   converts every CMOV with a folded load, anywhere, moving the load behind
   the branch. Our selection does not fold loads into CMOVs, so there are

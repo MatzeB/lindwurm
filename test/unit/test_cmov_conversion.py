@@ -20,9 +20,12 @@ def test_optimized_cmov_depth_weights_one_side_three_quarters(
 @pytest.mark.parametrize(
     ("depths", "expected"),
     [
-        # Independent iterations: the gain must take an eighth of the depth.
-        ([(32, 28), (32, 28)], True),
+        # Independent iterations: the processor overlaps them, so a shorter
+        # path inside one gains nothing, however large (LLVM converts the
+        # first, whose gain takes an eighth of the depth).
+        ([(32, 28), (32, 28)], False),
         ([(40, 36), (40, 36)], False),
+        ([(76, 66), (76, 66)], False),
         # Below the threshold of 4 cycles.
         ([(9, 6), (9, 6)], False),
         # Carried over: the gain must grow half as fast as the depth.
