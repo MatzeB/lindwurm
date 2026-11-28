@@ -18,12 +18,12 @@ use super::ordered::OrderedMap;
 use super::support::{RegisterPressure, bounded_weight};
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::loops::{LoopId, LoopInfo, Member};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::registers::RegisterClass;
-use std::collections::{HashMap, HashSet};
 
 /// A header argument standing in for a value throughout `loop_id`: `value` is what the edge into
 /// the loop passes it, holding the same bits.
@@ -41,7 +41,7 @@ fn members(
     if let Some(found) = cache.get(&id) {
         return found.clone();
     }
-    let mut result = HashSet::new();
+    let mut result = HashSet::default();
     for member in &info.loops[id.0].members {
         match *member {
             Member::Loop(inner) => result.extend(members(info, inner, cache)),
@@ -123,8 +123,8 @@ pub fn carry_loop_invariants(
 ) -> (OrderedMap<ValueId, CarriedValue>, bool) {
     let banks = &pressure.banks;
     let liveness = super::super::schedule::pressure::compute_liveness(cx, function);
-    let mut cache: HashMap<LoopId, HashSet<BlockId>> = HashMap::new();
-    let mut order: HashMap<ValueId, usize> = HashMap::new();
+    let mut cache: HashMap<LoopId, HashSet<BlockId>> = HashMap::default();
+    let mut order: HashMap<ValueId, usize> = HashMap::default();
     for &block in function.blocks(cx) {
         let values = cx.block(block).arguments().iter().copied().chain(
             cx.block(block)
@@ -139,7 +139,7 @@ pub fn carry_loop_invariants(
     }
     let mut chosen: Vec<(LoopId, ValueId)> = Vec::new();
     let mut left_out: Vec<(LoopId, ValueId)> = Vec::new();
-    let mut carried_in: HashMap<LoopId, HashSet<ValueId>> = HashMap::new();
+    let mut carried_in: HashMap<LoopId, HashSet<ValueId>> = HashMap::default();
 
     let mut pending = vec![loop_info.root];
     while let Some(id) = pending.pop() {
@@ -170,7 +170,7 @@ pub fn carry_loop_invariants(
         }
         let outer: HashSet<ValueId> = match loop_info.loops[id.0].parent {
             Some(parent) => carried_in.get(&parent).cloned().unwrap_or_default(),
-            None => HashSet::new(),
+            None => HashSet::default(),
         };
         carried_in.insert(id, outer.clone());
         if entries.len() != 1 || cx.edge(entries[0]).dest != header {
@@ -322,7 +322,7 @@ fn rebuild(
     value: ValueId,
     rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId,
 ) {
-    let loop_members = members(loop_info, id, &mut HashMap::new());
+    let loop_members = members(loop_info, id, &mut HashMap::default());
     let mut entries = Vec::new();
     for &member in &loop_members {
         for &edge in cx.block(member).incoming() {
@@ -393,7 +393,7 @@ fn split(
         let ValueProducer::Block(header) = cx.value(argument).owner else {
             panic!("an argument")
         };
-        let loop_members = members(loop_info, id, &mut HashMap::new());
+        let loop_members = members(loop_info, id, &mut HashMap::default());
         let mut entry: Option<ValueId> = None;
         for edge in cx.block(header).incoming().to_vec() {
             let source = cx.edge(edge).source;

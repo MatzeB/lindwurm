@@ -24,7 +24,7 @@ impl Module {
         let function = self.block(instruction.parent)?.parent;
         let result = instruction.result.ok_or(IrError::TypeMismatch)?;
         let ty = &self.value(result)?.ty;
-        let mut predecessors = HashMap::new();
+        let mut predecessors = HashMap::default();
         let mut values = Vec::new();
         for &(value, predecessor) in incoming {
             if &self.value(value)?.ty != ty {

@@ -4,37 +4,13 @@ pub mod ssa_construction;
 mod verify;
 pub use verify::LazyStr;
 
-/// A fast hasher for the integer ids that identify values, operations and operands: SipHash
-/// dominated the verifier's time, and ids need no protection against collisions attacks.
-#[derive(Default, Clone, Copy)]
-pub struct IdHasher(u64);
-
-impl std::hash::Hasher for IdHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.write_u64(u64::from(b));
-        }
-    }
-    fn write_u64(&mut self, n: u64) {
-        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-    fn write_usize(&mut self, n: usize) {
-        self.write_u64(n as u64);
-    }
-    fn write_u32(&mut self, n: u32) {
-        self.write_u64(u64::from(n));
-    }
-}
-
-pub type FastBuild = std::hash::BuildHasherDefault<IdHasher>;
-pub type FastSet<T> = std::collections::HashSet<T, FastBuild>;
-pub type FastMap<K, V> = std::collections::HashMap<K, V, FastBuild>;
+pub use crate::hash::{FastBuild, IdHasher};
+pub type FastSet<T> = crate::hash::HashSet<T>;
+pub type FastMap<K, V> = crate::hash::HashMap<K, V>;
+use crate::hash::HashMap;
 use std::any::Any;
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 pub use verify::{VerifyError, VerifyOptions};

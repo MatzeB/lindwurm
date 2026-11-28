@@ -30,7 +30,7 @@ impl CandidatePlan {
         policy: &impl StrengthReductionPolicy,
     ) -> Result<(), GenerationError> {
         let mut families: Vec<OffsetFamily> = Vec::new();
-        let mut by_base: HashMap<Register, usize> = HashMap::new();
+        let mut by_base: HashMap<Register, usize> = HashMap::default();
         for register in self.register_uses.registers() {
             let (immediate, rest) =
                 Registers::new(analysis, self.header)?.extract_immediate(register)?;
@@ -48,7 +48,7 @@ impl CandidatePlan {
                 .extend(self.register_uses.indices(register).unwrap());
         }
         let mut work = Vec::new();
-        let mut unique = HashSet::new();
+        let mut unique = HashSet::default();
         for family in families {
             if family.offsets.len() == 1 {
                 continue;

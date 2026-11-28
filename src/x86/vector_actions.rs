@@ -572,10 +572,7 @@ impl X86VectorLegalization {
                     || uniform_shift(name, bits, &self.features)
                         && scalar_splat(cx, count_value).is_some());
             };
-            let distinct = counts
-                .iter()
-                .collect::<std::collections::HashSet<_>>()
-                .len();
+            let distinct = counts.iter().collect::<crate::hash::HashSet<_>>().len();
             if !variable && distinct != 1 {
                 let lanes = self.policy.chunk_lanes(&vectors);
                 if !(bits == 64 && name != GenericOp::Ashr && lanes.min(lanes_of(&ty)) == 2) {

@@ -1,6 +1,7 @@
 //! `hoist_edge_moves` (Python `scheduler/edge_moves.py`): hoist the moves out of split edge
 //! blocks into the conditional branch's block, after register allocation.
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::hash::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::loops::compute_loopinfo;

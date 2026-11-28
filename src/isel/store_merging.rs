@@ -18,13 +18,13 @@ use super::memory_disambiguate::{
 };
 use super::rewrite::builder::{Arg, Const};
 use super::rewrite::{RewriteContext, matchers};
+use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::state::{input_state, state_result};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::Zero;
-use std::collections::HashSet;
 
 /// Stores of a run taken together, which bounds the pairs of stores checked.
 const MAX_RUN: usize = 64;
@@ -144,7 +144,7 @@ fn next_store<X>(cx: &RewriteContext<'_, X>, store: OperationId) -> Option<Opera
 /// least two stores.
 fn runs<X>(cx: &RewriteContext<'_, X>, block: BlockId) -> Vec<Vec<OperationId>> {
     let operations = cx.context.block(block).operations();
-    let mut linked = HashSet::new();
+    let mut linked = HashSet::default();
     for &operation in operations {
         if is_store(cx, operation)
             && ordinary(cx, operation)
@@ -482,7 +482,7 @@ fn copy_start<X>(
                 .iter()
                 .map(|&operand| c.operand(operand).value.and_then(|value| owner(cx, value)))
                 .collect();
-            owners == HashSet::from([Some(a), Some(b)])
+            owners == HashSet::from_iter([Some(a), Some(b)])
         }
         && input(a) == input(b)
         && user(output(a)) == Some(join)

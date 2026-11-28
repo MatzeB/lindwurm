@@ -194,7 +194,7 @@ fn result_producing_normal_edges_prepare_without_a_critical_edge() {
             .unwrap()
             .is_empty()
     );
-    let reads = std::collections::HashSet::from([slot]);
+    let reads = llparse::hash::HashSet::from_iter([slot]);
     let edges =
         llparse::llvm_transform::prepare_lsr_phi_edges_reading(&mut m, f, &[slot], &reads).unwrap();
     assert_eq!(edges.len(), 1);
@@ -316,7 +316,7 @@ indirect:
     // Python's `_rewrite_phi` splits a normal edge for an invoke whose result the formula
     // reads, never for a `callbr`.
     let normal_source = m.phi_incoming_edge(normal_slot).unwrap().source;
-    let reads = std::collections::HashSet::from([normal_slot]);
+    let reads = llparse::hash::HashSet::from_iter([normal_slot]);
     let edges = llparse::llvm_transform::prepare_lsr_phi_edges_reading(
         &mut m,
         g,

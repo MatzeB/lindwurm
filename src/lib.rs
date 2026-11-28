@@ -4,6 +4,7 @@ pub mod debuginfo;
 pub mod deep_stack;
 pub mod driver;
 pub mod graph;
+pub mod hash;
 pub mod ir;
 pub mod isel;
 pub mod llvm_analysis;

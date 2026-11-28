@@ -1,9 +1,9 @@
+use llparse::hash::HashSet;
 use llparse::llvm_ir::{
     CastProperties, FastMathFlags, InstructionData, InstructionForm, IntegerFlags, Module, Opcode,
     Type,
 };
 use llparse::{llvm_parse, llvm_print};
-use std::collections::HashSet;
 
 fn stable(module: &Module) {
     module.verify().unwrap();
@@ -16,7 +16,7 @@ fn stable(module: &Module) {
 
 #[test]
 fn known_spellings_are_unique_and_classification_uses_enum_tags() {
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     for opcode in Opcode::ALL {
         assert!(names.insert(opcode.as_str()));
         assert_eq!(Opcode::from_keyword(opcode.as_str()), Some(*opcode));

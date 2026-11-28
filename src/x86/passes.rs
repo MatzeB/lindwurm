@@ -34,7 +34,7 @@ pub(crate) fn split_edge(
     );
     let mut label = stem.clone();
     let mut counter = 0;
-    let taken: std::collections::HashSet<String> = function
+    let taken: crate::hash::HashSet<String> = function
         .blocks(context)
         .iter()
         .map(|&b| context.block(b).label.clone())
@@ -88,12 +88,12 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
 
 // Tail duplication of returns (Python `scheduler/tail_duplication.py`, `x86_duplicate_return_blocks`).
 
+use crate::hash::HashMap;
 use crate::ir::{OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{OperationProperties, Type, add_mi_operand};
 use crate::x86::extension::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::operands::PropValue;
-use std::collections::HashMap;
 
 /// The instructions `block` emits, its terminator included: all but those that emit nothing.
 pub(crate) fn instruction_count(context: &Context, block: BlockId) -> usize {
@@ -169,7 +169,7 @@ pub(crate) fn jump_predecessors(
             )
         })
         .collect();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::hash::HashSet::default();
     while let Some((source, values)) = pending.pop() {
         if !seen.insert(source) || source == block {
             continue;
@@ -257,7 +257,7 @@ pub(crate) fn copy_into(
         context.remove_edge(edge);
     }
     context.invalidate_operation(jump);
-    let mut mapping: HashMap<ValueId, ValueId> = HashMap::new();
+    let mut mapping: HashMap<ValueId, ValueId> = HashMap::default();
     for (&argument, value) in context.block(block).arguments().iter().zip(values) {
         if let Some(value) = value {
             mapping.insert(argument, *value);
@@ -360,7 +360,7 @@ pub fn duplicate_return_blocks(context: &mut Context, function: &MIFunction, lim
         min_predecessors: 2,
         with_arguments: true,
         calls: false,
-        forward: HashMap::new(),
+        forward: HashMap::default(),
     };
     duplicate_return_blocks_with(context, function, limit, &options);
 }

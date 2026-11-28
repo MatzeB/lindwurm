@@ -67,7 +67,7 @@ impl Selector<'_> {
                 }
             })
             .collect();
-        let register_values: std::collections::HashMap<String, ValueId> = used
+        let register_values: crate::hash::HashMap<String, ValueId> = used
             .iter()
             .cloned()
             .zip(self.arguments.iter().copied())

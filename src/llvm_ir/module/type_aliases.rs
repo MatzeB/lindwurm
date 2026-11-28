@@ -1,6 +1,6 @@
 //! Bind nominal structs while expanding transparent reader type aliases.
 use super::{IrError, NamedTypeDefinition, NamedTypeId, Type, TypeName};
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 pub(super) struct AliasResolver<'a> {
     module: u64,
@@ -26,8 +26,8 @@ impl<'a> AliasResolver<'a> {
             names,
             allow_unknown,
             keep_names,
-            active: HashSet::new(),
-            resolved: HashMap::new(),
+            active: HashSet::default(),
+            resolved: HashMap::default(),
         }
     }
 

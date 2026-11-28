@@ -5,6 +5,7 @@
 //! or an unencodable displacement leaves that value to be computed separately. Matching is
 //! bounded and does not reassociate the MIR or transfer overflow flags to other operations.
 use super::Result;
+use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::isel::masked_memory::{MaskedKind, masked_kind_in};
 use crate::isel::rewrite::matchers;
@@ -14,7 +15,6 @@ use crate::mir::x86_ops::X86Op;
 use crate::mir::{Context, DataValue, GenericOp, GenericProps, LlvmType};
 use crate::x86::operands::{ConstantAddress, Relocation, Segment};
 use num_traits::ToPrimitive;
-use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddressMatch {
@@ -82,7 +82,7 @@ fn addresses_memory(cx: &Context, user: OperationId, number: usize) -> bool {
 /// Whether a pointer and its constant-offset descendants only address memory (bounded walk).
 pub fn only_addressed(cx: &Context, value: ValueId) -> bool {
     let mut pending = vec![value];
-    let mut visited: HashSet<ValueId> = HashSet::new();
+    let mut visited: HashSet<ValueId> = HashSet::default();
     while let Some(pointer) = pending.pop() {
         if visited.contains(&pointer) {
             continue;
@@ -126,8 +126,8 @@ fn must_materialize(
     edges: &HashSet<crate::ir::EdgeId>,
 ) -> bool {
     let mut pending = vec![(definition, false)];
-    let mut active: HashSet<BlockId> = HashSet::new();
-    let mut complete: HashSet<BlockId> = HashSet::new();
+    let mut active: HashSet<BlockId> = HashSet::default();
+    let mut complete: HashSet<BlockId> = HashSet::default();
     while let Some((block, closing)) = pending.pop() {
         if complete.contains(&block) {
             continue;
@@ -167,7 +167,7 @@ fn must_materialize(
 /// Pointer sums guaranteed to materialize as register values: those with register uses that
 /// cover every path from the definition (Python's `protected_addresses`).
 pub fn protected_addresses(cx: &Context, function: &crate::mir::MIFunction) -> HashSet<ValueId> {
-    let mut protected = HashSet::new();
+    let mut protected = HashSet::default();
     for &block in function.blocks(cx) {
         for &operation in cx.block(block).operations() {
             if opcode(cx, operation) == Some(GenericOp::Add) {
@@ -190,8 +190,8 @@ pub fn protected_addresses(cx: &Context, function: &crate::mir::MIFunction) -> H
                 continue;
             }
             let value = matchers::result_value(cx, operation);
-            let mut blocks = HashSet::new();
-            let mut edges = HashSet::new();
+            let mut blocks = HashSet::default();
+            let mut edges = HashSet::default();
             for &use_ in cx.value(value).uses() {
                 match cx.operand(use_).owner {
                     OperandOwner::Edge(edge) => {

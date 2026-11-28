@@ -8,11 +8,11 @@
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::graph::loops::LoopInfo;
+use crate::hash::HashSet;
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
-use std::collections::HashSet;
 
 const FLAG_NSW: u32 = 1;
 const FLAG_NUW: u32 = 2;
@@ -1440,7 +1440,7 @@ fn skip_unread_inserts(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
         return false;
     };
     let lanes = count as usize;
-    let mut reads: [HashSet<usize>; 2] = [HashSet::new(), HashSet::new()];
+    let mut reads: [HashSet<usize>; 2] = [HashSet::default(), HashSet::default()];
     for lane in mask.into_iter().flatten() {
         reads[lane / lanes].insert(lane % lanes);
     }
@@ -3519,8 +3519,8 @@ fn calls_waited_for(
     limit: usize,
 ) -> Option<HashSet<OperationId>> {
     let block = cx.context.operation(root).block;
-    let mut calls: HashSet<OperationId> = HashSet::new();
-    let mut seen: HashSet<OperationId> = HashSet::from([root]);
+    let mut calls: HashSet<OperationId> = HashSet::default();
+    let mut seen: HashSet<OperationId> = HashSet::from_iter([root]);
     let mut work = vec![root];
     while let Some(operation) = work.pop() {
         for &operand in cx.context.operation(operation).operands() {

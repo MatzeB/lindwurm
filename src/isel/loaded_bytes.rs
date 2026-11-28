@@ -15,13 +15,13 @@ use super::memory_disambiguate::{
 use super::rewrite::RewriteContext;
 use super::rewrite::builder::{Arg, Const, replace_pure};
 use super::rewrite::matchers::{self, IntLane};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::state::{input_state, join_states, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
-use std::collections::{HashMap, HashSet};
 
 /// A known zero byte, or a loaded byte: its original access and memory offset.
 type Byte = Option<(OperationId, usize)>;
@@ -193,7 +193,7 @@ fn bytes<X>(cx: &RewriteContext<'_, X>, operation: OperationId, max_bytes: usize
         block: cx.context.operation(operation).block,
         remaining: 512,
         depth: 0,
-        cache: HashMap::new(),
+        cache: HashMap::default(),
     };
     let ty = cx.value_type(result);
     let vector = matches!(ty, LlvmType::Vector { .. });
@@ -287,7 +287,7 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
     // outgoing observations are being joined.
     let block = cx.context.operation(operation).block;
     let mut pending = vec![address];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some(value) = pending.pop() {
         if !seen.insert(value) {
             continue;
@@ -381,7 +381,7 @@ fn state_ancestors<X>(
     budget: i64,
 ) -> Option<HashSet<ValueId>> {
     let mut pending = values.to_vec();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some(value) = pending.pop() {
         if !seen.insert(value) {
             continue;
@@ -408,7 +408,7 @@ fn last_reader<X>(
     loads: &HashSet<OperationId>,
 ) -> Option<OperationId> {
     let budget = cx.disambiguation.move_work;
-    let mut tried: HashSet<OperationId> = HashSet::new();
+    let mut tried: HashSet<OperationId> = HashSet::default();
     for &(candidate, _) in loaded.iter().rev() {
         if !tried.insert(candidate) {
             continue;

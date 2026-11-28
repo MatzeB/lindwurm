@@ -14,13 +14,13 @@
 //! unaligned-access limit.
 use super::rewrite::{RewriteContext, matchers};
 use super::store_merging::base_offset;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::state::input_state;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
-use std::collections::{HashMap, HashSet};
 
 type Cx<'a, 'b, X> = &'a mut RewriteContext<'b, X>;
 
@@ -56,7 +56,7 @@ pub fn depends_on<X>(
     mut values: Vec<ValueId>,
     operations: &HashSet<OperationId>,
 ) -> bool {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some(value) = values.pop() {
         if !seen.insert(value) {
             continue;
@@ -119,7 +119,7 @@ fn load_tree<X>(
     let block = cx.block_of(root);
     let mut pending = vec![root_result];
     let mut nodes = Vec::new();
-    let mut leaves: HashMap<u32, OperationId> = HashMap::new();
+    let mut leaves: HashMap<u32, OperationId> = HashMap::default();
     while let Some(mut value) = pending.pop() {
         let mut op = matchers::defining_op(cx.context, value)?;
         if cx.block_of(op) != block {
@@ -410,7 +410,7 @@ pub fn rewrite_integer_slices<X>(cx: Cx<'_, '_, X>, operation: OperationId) -> b
     let little = cx.layout.little_endian();
     let mut value = result;
     let mut source: Option<ValueId> = None;
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for _ in 0..count {
         if !matchers::matches(cx.context, value, &[GenericOp::InsertElement]) {
             return false;

@@ -15,7 +15,7 @@
 //! Only arguments in a register class take part, each with a leader in the same class and of
 //! the same bits. An argument that some edge passes an uncommitted `arbitrary` value is left
 //! alone: it is undefined on that edge.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use crate::graph::dfs::postorder;
 use crate::ir::{BlockId, ValueId};
@@ -84,7 +84,7 @@ pub fn equal_arguments(
         .collect();
     // The numbers in the order of their first assignment, as Python's dict has them.
     let mut numbered: Vec<ValueId> = Vec::new();
-    let mut numbers: HashMap<ValueId, ValueId> = HashMap::new();
+    let mut numbers: HashMap<ValueId, ValueId> = HashMap::default();
     for _ in 0..order.len() + SPARE_WALKS {
         let mut changed = false;
         for (block, arguments) in &joined {

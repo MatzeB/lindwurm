@@ -19,8 +19,8 @@ use super::{Context, MIFunction};
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree, dominance_frontiers};
 use crate::graph::loops::compute_loopinfo;
+use crate::hash::HashMap;
 use crate::ir::BlockId;
-use std::collections::HashMap;
 use std::hash::Hash;
 
 fn name(context: &Context, block: BlockId) -> String {

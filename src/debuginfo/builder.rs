@@ -11,9 +11,9 @@ use super::leb128::{sleb128, uleb128};
 use super::metadata::{DI, is_kind};
 use super::module::FileTable;
 use super::target::DebugTarget;
+use crate::hash::HashMap;
 use crate::llvm_ir::{DebugNodeKind as K, GlobalId, MetadataId, MetadataValue, Module};
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 /// What emission says about one function with a subprogram: the subprogram, the local
 /// variables its records name, and its code's labels and section.
@@ -135,7 +135,7 @@ impl<'m, 't> UnitBuilder<'m, 't> {
             target,
             language,
             minimal,
-            nodes: HashMap::new(),
+            nodes: HashMap::default(),
             index_type: None,
             tree,
             die,

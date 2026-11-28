@@ -23,7 +23,7 @@
 //!
 //! Not ported, as only the value-flow checker (`regalloc/check.py`) uses them:
 //! `commutable_operands`, `replacement_operands`, `recreated_constants`, `value_bits`.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
@@ -701,7 +701,7 @@ pub fn make_spill_slot(
 fn whole_register_folds() -> &'static HashSet<Opcode> {
     static FOLDS: OnceLock<HashSet<Opcode>> = OnceLock::new();
     FOLDS.get_or_init(|| {
-        let mut names = HashSet::from([TEST64rr]);
+        let mut names = HashSet::from_iter([TEST64rr]);
         for &(register, _, memory, _) in RELOAD_FOLDS {
             let (Some(register), Some(memory)) =
                 (Opcode::by_name(register), Opcode::by_name(memory))
@@ -725,7 +725,7 @@ fn whole_register_folds() -> &'static HashSet<Opcode> {
 /// `i32` added to an `i64`, where `fold_reload()` could read them from a spill slot: their slot
 /// keeps 8 bytes, so that it still can.
 pub fn folded_whole_reads(cx: &Context, function: &MIFunction) -> HashSet<ValueId> {
-    let mut values = HashSet::new();
+    let mut values = HashSet::default();
     let folds = whole_register_folds();
     for &block in function.blocks(cx) {
         for &operation in cx.block(block).operations() {
@@ -795,7 +795,7 @@ pub fn operand_bits(cx: &Context, operation: OperationId, index: usize) -> Optio
 /// values reaching a removed argument, so a loop's arguments that read only each other stay
 /// narrow.
 pub fn narrow_reads(cx: &Context, function: &MIFunction) -> HashSet<ValueId> {
-    let mut candidates: HashSet<ValueId> = HashSet::new();
+    let mut candidates: HashSet<ValueId> = HashSet::default();
     let exit = function.exit(cx);
     for &block in function.blocks(cx) {
         // The exit's arguments are what the function returns and keeps.
@@ -1363,7 +1363,7 @@ fn fold_lea(
         return None;
     }
     let replacement = begin(cx, memory, operation);
-    let mut moved = HashMap::new();
+    let mut moved = HashMap::default();
     for spec in memory.info().operands() {
         match *spec {
             OperandSpec::ReadState { .. } => {
@@ -1537,7 +1537,7 @@ fn fold_operand(
         })
         .collect();
     old_results.reverse();
-    let mut moved = HashMap::new();
+    let mut moved = HashMap::default();
     let mut sources = sources.into_iter();
     for spec in memory.info().operands() {
         match *spec {

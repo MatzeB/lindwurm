@@ -21,7 +21,7 @@ impl Module {
         roots: &[ValueId],
         mapping: &[(ValueId, ValueId)],
     ) -> Result<Vec<ValueId>, IrError> {
-        let mut mapped = HashMap::new();
+        let mut mapped = HashMap::default();
         for &(old, new) in mapping {
             if self.value(old)?.ty != self.value(new)?.ty {
                 return Err(IrError::TypeMismatch);
@@ -36,7 +36,7 @@ impl Module {
         }
         // Explicit stack keeps deeply nested expressions off the Rust call stack.
         // Gray nodes detect cycles; black nodes and terminal symbols are shared.
-        let mut states = HashMap::new();
+        let mut states = HashMap::default();
         let mut plans = vec![];
         for &root in roots {
             let mut pending = vec![(root, false)];
@@ -99,7 +99,7 @@ impl Module {
             .iter()
             .map(|hint| hint.discarded)
             .collect();
-        let mut uses = HashMap::new();
+        let mut uses = HashMap::default();
         let result: Result<Vec<ValueId>, IrError> = (|| {
             for (original, inputs) in plans {
                 let remapped: Vec<_> = inputs

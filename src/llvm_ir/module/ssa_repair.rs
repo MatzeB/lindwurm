@@ -74,7 +74,7 @@ impl Module {
         {
             return Err(IrError::InvalidEntryBlock);
         }
-        let mut available = HashMap::new();
+        let mut available = HashMap::default();
         for &(block, value) in definitions {
             if self.block(block)?.parent != function
                 || self.value_function(value)?.is_some_and(|f| f != function)
@@ -96,9 +96,9 @@ impl Module {
                 }
             }
         }
-        let mut selected = HashSet::new();
+        let mut selected = HashSet::default();
         let mut locations = Vec::new();
-        let mut live = HashSet::new();
+        let mut live = HashSet::default();
         let mut pending = Vec::new();
         for &slot in uses {
             let operand = self.operand(slot)?;
@@ -162,8 +162,8 @@ impl Module {
         let live: Vec<_> = live.into_iter().collect();
         let placements = info.iterated_dominance_frontier(&seeds, Some(&live))?;
         let phi_blocks: HashSet<_> = placements.iter().copied().collect();
-        let mut incoming = HashMap::new();
-        let mut outgoing = HashMap::new();
+        let mut incoming = HashMap::default();
+        let mut outgoing = HashMap::default();
         let existing = |value: ValueId| {
             if matches!(self.values[value.slot].constant, Some(Constant::Undef)) {
                 PlannedValue::Undef
@@ -219,7 +219,7 @@ impl Module {
             })
             .collect();
         // Collapse equal-input/self-referential equations before graph edits.
-        let mut aliases = HashMap::new();
+        let mut aliases = HashMap::default();
         loop {
             let mut changed = false;
             for (block, inputs) in &phis {
@@ -294,7 +294,7 @@ impl Module {
                 (*block, data.instructions.clone(), data.items.clone())
             })
             .collect();
-        let mut touched = HashSet::new();
+        let mut touched = HashSet::default();
         for (_, inputs) in &phis {
             for &(value, predecessor) in inputs {
                 touched.insert(self.block(predecessor)?.value);
@@ -337,7 +337,7 @@ impl Module {
             let undef = needs_undef
                 .then(|| self.add_constant_value(ty.clone(), Constant::Undef))
                 .transpose()?;
-            let mut materialized = HashMap::new();
+            let mut materialized = HashMap::default();
             let mut added = Vec::new();
             for (block, _) in &phis {
                 let anchor = self.block(*block)?.instructions()[0];
@@ -365,8 +365,8 @@ impl Module {
                 .map(|&(slot, v)| (slot, value(v)))
                 .collect();
             self.set_operands(&assignments)?;
-            let mut owners = HashSet::new();
-            let mut affected_blocks = HashSet::new();
+            let mut owners = HashSet::default();
+            let mut affected_blocks = HashSet::default();
             for &(slot, _) in &assignments {
                 let OperandOwner::Instruction(owner) = self.operand(slot)?.owner else {
                     unreachable!()

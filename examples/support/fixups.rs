@@ -1,6 +1,6 @@
+use llparse::hash::HashMap;
 use llparse::llvm_analysis::{lsr_fixups::FixupGroups, recurrence::LoopRecurrences};
 use llparse::llvm_ir::InstructionId;
-use std::collections::HashMap;
 #[path = "recurrence.rs"]
 pub(crate) mod recurrence_format;
 pub fn rows(

@@ -4,7 +4,7 @@ use super::{
     Attribute, CallProperties, Constant, InstructionData, IrError, MetadataAsValueData,
     MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName, ValueKind,
 };
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 fn remap_type(
     ty: &mut Type,

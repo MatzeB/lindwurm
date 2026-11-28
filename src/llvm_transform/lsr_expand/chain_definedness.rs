@@ -154,7 +154,7 @@ fn known_dependencies(
     root: ValueId,
     mode: DependencyMode,
 ) -> Result<bool, ExpansionError> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut pending = vec![root];
     while let Some(value) = pending.pop() {
         if !seen.insert(value) || non_poison_leaf(module, value)? {

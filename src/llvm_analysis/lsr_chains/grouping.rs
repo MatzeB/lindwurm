@@ -243,8 +243,8 @@ fn add_use(
         chains.push(Chain {
             base: key,
             increments: Vec::new(),
-            far_users: HashSet::new(),
-            near_users: HashSet::new(),
+            far_users: HashSet::default(),
+            near_users: HashSet::default(),
             profitable: false,
             source: None,
         });

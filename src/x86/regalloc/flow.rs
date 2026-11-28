@@ -19,6 +19,7 @@ use super::support::bounded_weight;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::dfs::postorder;
 use crate::graph::loops::LoopInfo;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
@@ -26,7 +27,7 @@ use crate::x86::access::value_of_operand;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::{BlockLiveness, operand_tied_result};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 /// Four positions per instruction: fixed-input conflicts, reads, writes, defs.
@@ -266,7 +267,7 @@ fn block_events(
         }
     }
     let operations = cx.block(block).operations();
-    let mut positions: HashMap<OperationId, i64> = HashMap::new();
+    let mut positions: HashMap<OperationId, i64> = HashMap::default();
     let mut end = 0i64;
     for &operation in operations {
         positions.insert(operation, end);
@@ -387,8 +388,8 @@ fn block_events(
             .copied()
             .filter(|&a| nonzero(a).is_some())
             .collect(),
-        suffixes: HashMap::new(),
-        at_exit: HashMap::new(),
+        suffixes: HashMap::default(),
+        at_exit: HashMap::default(),
     }
 }
 
@@ -432,7 +433,7 @@ impl FlowInfo {
     }
 
     fn exit(&self, block: &BlockFlow) -> HashMap<ValueId, Summary> {
-        let mut result: HashMap<ValueId, Summary> = HashMap::new();
+        let mut result: HashMap<ValueId, Summary> = HashMap::default();
         let empty = Summary::empty();
         let weight = self.weight(block.block);
         for (target, transfers) in &block.outgoing {
@@ -483,8 +484,8 @@ impl FlowInfo {
                 .iter()
                 .map(|(&v, s)| (v, (s.clone(), block.end)))
                 .collect();
-            let mut definitions: HashMap<ValueId, Summary> = HashMap::new();
-            let mut suffixes: HashMap<ValueId, Suffix> = HashMap::new();
+            let mut definitions: HashMap<ValueId, Summary> = HashMap::default();
+            let mut suffixes: HashMap<ValueId, Suffix> = HashMap::default();
             for event in &block.events {
                 let (value, position) = (event.value, event.position);
                 let summary = {
@@ -545,7 +546,7 @@ impl FlowInfo {
                 positions.reverse();
                 summaries.reverse();
             }
-            let mut entry = HashMap::new();
+            let mut entry = HashMap::default();
             for &value in block.live_in.iter().chain(&block.arguments) {
                 let (summary, anchor) = match current.get(&value) {
                     Some((s, a)) => (s, *a),
@@ -617,7 +618,7 @@ pub fn compute_flow(
     copy_register_class: Option<RegisterClassOf>,
 ) -> FlowInfo {
     let blocks = function.blocks(cx);
-    let mut possible_units: HashMap<ValueId, RegisterUnits> = HashMap::new();
+    let mut possible_units: HashMap<ValueId, RegisterUnits> = HashMap::default();
     for &block in blocks {
         for &argument in cx.block(block).arguments() {
             possible_units.insert(argument, units_of(cx, argument, copy_register_class));
@@ -633,7 +634,7 @@ pub fn compute_flow(
             .iter()
             .map(|&b| (b, block_events(cx, b, liveness, &possible_units)))
             .collect(),
-        entries: blocks.iter().map(|&b| (b, HashMap::new())).collect(),
+        entries: blocks.iter().map(|&b| (b, HashMap::default())).collect(),
         loops,
         frequencies,
     };

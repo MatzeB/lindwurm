@@ -160,7 +160,7 @@ impl Module {
         profile: &FunctionEntryProfile,
         edit: impl FnOnce(&mut Self) -> Result<T, IrError>,
     ) -> Result<T, IrError> {
-        let mut uses = HashMap::new();
+        let mut uses = HashMap::default();
         for &value in std::iter::once(&profile.count).chain(&profile.import_guids) {
             self.check_entry_profile_integer(value)?;
             uses.entry(value)

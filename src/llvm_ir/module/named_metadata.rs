@@ -112,7 +112,7 @@ impl Module {
     }
 
     pub(super) fn verify_named_metadata_links(&self) -> Result<(), IrError> {
-        let mut names = HashSet::new();
+        let mut names = HashSet::default();
         for (id, entry) in self.named_metadata_entries() {
             if entry.name.is_empty() || !names.insert(&entry.name) {
                 return Err(IrError::InvalidMetadata);

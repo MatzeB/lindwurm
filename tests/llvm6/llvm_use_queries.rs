@@ -1,6 +1,6 @@
+use llparse::hash::HashSet;
 use llparse::llvm_ir::{IrError, Module, Opcode, OperandOwner, Type, ValueId};
 use llparse::{llvm_parse, llvm_print};
-use std::collections::HashSet;
 
 const SOURCE: &str = include_str!("../fixtures/use_queries.ll");
 
@@ -67,7 +67,7 @@ fn snapshots_distinguish_repeated_operands_from_unique_users_of_every_owner_kind
             _ => unreachable!(),
         }));
     }
-    let mut first = HashSet::new();
+    let mut first = HashSet::default();
     assert_eq!(
         users,
         uses.iter()

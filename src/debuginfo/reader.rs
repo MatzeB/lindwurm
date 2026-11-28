@@ -10,7 +10,7 @@
 //! Python decompresses `SHF_COMPRESSED` sections (zlib, zstd); this port has no zlib and
 //! reports them as an error: `--dwarf-dump` asks the assembler for uncompressed sections.
 use super::dwarf::FORM;
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 const SHT_SYMTAB: u32 = 2;
 const SHT_RELA: u32 = 4;
@@ -183,7 +183,7 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
         .iter()
         .map(|h| name_at(data, names_offset, h.name))
         .collect();
-    let mut raw: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut raw: HashMap<String, Vec<u8>> = HashMap::default();
     for (name, header) in section_names.iter().zip(&headers) {
         let contents = if header.kind == SHT_NOBITS {
             vec![0; header.size]
@@ -450,7 +450,7 @@ impl Unit {
 
 pub fn read_abbreviations(data: &[u8], offset: usize) -> Result<HashMap<u128, Abbreviation>> {
     let mut cursor = Cursor::new(data, offset);
-    let mut table = HashMap::new();
+    let mut table = HashMap::default();
     loop {
         let code = cursor.uleb()?;
         if code == 0 {
@@ -581,7 +581,7 @@ fn form_value(
 pub fn read_units(obj: &ElfObject) -> Result<Vec<Unit>> {
     let info = obj.section(".debug_info");
     let abbrev = obj.section(".debug_abbrev");
-    let empty = HashMap::new();
+    let empty = HashMap::default();
     let targets = obj.targets_of(".debug_info").unwrap_or(&empty);
     let mut units = Vec::new();
     let mut offset = 0;
@@ -611,7 +611,7 @@ pub fn read_units(obj: &ElfObject) -> Result<Vec<Unit>> {
             version,
             address_size,
             dies: Vec::new(),
-            by_offset: HashMap::new(),
+            by_offset: HashMap::default(),
             problems: Vec::new(),
         };
         let mut stack: Vec<DieIndex> = Vec::new();
@@ -767,7 +767,7 @@ pub fn read_line_files(obj: &ElfObject, offset: usize) -> Result<Vec<Option<Line
         }
         let mut result = Vec::new();
         for _ in 0..cursor.uleb()? {
-            let mut entry = HashMap::new();
+            let mut entry = HashMap::default();
             for &(content, form) in &formats {
                 let value = if form == FORM.get("line_strp") {
                     let at = cursor.fixed(4)? as usize;

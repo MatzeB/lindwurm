@@ -639,8 +639,7 @@ pub fn resolve_operands(
     let mut dying: Vec<(ValueId, Register)> = Vec::new();
     // Values whose register a tied operand at its last use passed to the result, by origin:
     // another operand reading the same value reads that register before the operation writes it.
-    let mut handed_over: std::collections::HashMap<ValueId, ValueId> =
-        std::collections::HashMap::new();
+    let mut handed_over: crate::hash::HashMap<ValueId, ValueId> = crate::hash::HashMap::default();
     for index in 0..num_constraints {
         let operand = operands[index];
         let constraint = &constraints[index];

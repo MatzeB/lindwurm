@@ -7,12 +7,12 @@ mod props;
 mod records;
 mod symbols;
 mod tables;
+use crate::hash::HashMap;
 use crate::ir::{OpId, OperationName, Trait};
 pub use props::{
     Attributes, Bytes, FConst, Field, Fields, Flags, IConst, LlvmSource, LlvmType, Plain, Record,
 };
 pub use records::*;
-use std::collections::HashMap;
 use std::sync::OnceLock;
 pub use symbols::*;
 pub use tables::*;

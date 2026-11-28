@@ -20,9 +20,9 @@ use super::dwarf::{AT, FORM, LNCT};
 use super::emit::{EncodedUnit, asm_string, ranges_label, write_units};
 use super::metadata::{DI, debug_units, dwarf_version, is_kind};
 use super::target::DebugTarget;
+use crate::hash::HashMap;
 use crate::llvm_ir::{DebugNodeKind as K, GlobalId, MetadataId, Module};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fmt::Write;
 
 /// A file of the table: (index, directory, name, checksum).
@@ -139,7 +139,7 @@ impl ModuleDebug {
                 version,
                 md5,
                 unit_file,
-                files: HashMap::new(),
+                files: HashMap::default(),
                 pending: Vec::new(),
                 entries: Vec::new(),
             }),
@@ -480,7 +480,7 @@ type Locations = HashMap<MetadataId, Vec<(Option<GlobalId>, Option<MetadataId>)>
 
 /// For each `DIGlobalVariable`, the globals that carry it as `!dbg` with their expressions.
 fn global_locations(module: &Module) -> Locations {
-    let mut result: Locations = HashMap::new();
+    let mut result: Locations = HashMap::default();
     for (id, global) in module.globals() {
         for attachment in global.metadata() {
             if attachment.kind.as_bytes() != b"dbg"

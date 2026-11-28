@@ -1,3 +1,4 @@
+use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_analysis::{
     iv_users::collect_counter_uses,
     lsr_candidates::{
@@ -13,7 +14,6 @@ use llparse::llvm_ir::{BlockId, DataLayout, FunctionId, Module, Type, ValueId};
 use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
-use std::collections::{HashMap, HashSet};
 #[path = "../examples/support/local_candidates.rs"]
 mod local_candidates;
 #[path = "support/recurrence_eval.rs"]
@@ -38,7 +38,7 @@ fn inventory_plan(
     )
 }
 fn check_candidates(analysis: &mut LoopRecurrences<'_>, plan: &CandidatePlan) {
-    let mut expected: HashMap<_, std::collections::BTreeSet<usize>> = HashMap::new();
+    let mut expected: HashMap<_, std::collections::BTreeSet<usize>> = HashMap::default();
     for (index, use_) in plan.uses().iter().enumerate() {
         for register in use_.formulas().iter().flat_map(Formula::registers) {
             expected.entry(register).or_default().insert(index);
@@ -125,7 +125,7 @@ fn seven_stage_candidates_match_pinned_python_inventory_and_reconstruct() {
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
             let fname = module.name(data.value).unwrap().unwrap();
-            let mut labels = HashMap::new();
+            let mut labels = HashMap::default();
             for &block in data.blocks() {
                 let name = module
                     .name(module.block(block).unwrap().value)

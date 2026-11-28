@@ -1,6 +1,6 @@
+use llparse::hash::HashMap;
 use llparse::llvm_ir::{BlockId, Constant, IrError, Module, Opcode, OperandId, Type, ValueId};
 use llparse::{llvm_parse, llvm_print};
-use std::collections::HashMap;
 
 fn stable(module: &Module) -> String {
     module.verify().unwrap();
@@ -398,7 +398,7 @@ fn generated_cycles_and_merges_preserve_reaching_definitions_along_cfg_walks() {
             )
             .unwrap();
         module.verify().unwrap();
-        let mut pending = vec![(0, None, None, HashMap::new(), 0)];
+        let mut pending = vec![(0, None, None, HashMap::default(), 0)];
         while let Some((block, predecessor, expected, mut registers, depth)) = pending.pop() {
             let mut simultaneous = Vec::new();
             for &id in module.block(b[block]).unwrap().instructions() {

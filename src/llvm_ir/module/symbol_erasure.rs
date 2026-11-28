@@ -53,16 +53,16 @@ impl Module {
         retained_function: Option<FunctionId>,
     ) -> Result<usize, IrError> {
         let mut function_ids = Vec::new();
-        let mut globals = HashSet::new();
-        let mut indirect = HashSet::new();
-        let mut symbol_set = HashSet::new();
-        let mut selected = HashSet::new();
+        let mut globals = HashSet::default();
+        let mut indirect = HashSet::default();
+        let mut symbol_set = HashSet::default();
+        let mut selected = HashSet::default();
         let mut ordered = Vec::new();
         let mut values = Vec::new();
         let mut owners = Vec::new();
-        let mut blocks = HashSet::new();
-        let mut instructions = HashSet::new();
-        let mut records = HashSet::new();
+        let mut blocks = HashSet::default();
+        let mut instructions = HashSet::default();
+        let mut records = HashSet::default();
         let mut names = Vec::new();
         for &value in symbols {
             let kind = self.value(value)?.kind;
@@ -202,7 +202,7 @@ impl Module {
         // Discover constant/wrapper users of doomed values. They can disappear
         // only when their entire user graph is internal to the deletion set.
         let mut value_set: HashSet<_> = values.iter().copied().collect();
-        let mut wrappers = HashSet::new();
+        let mut wrappers = HashSet::default();
         let mut cursor = 0;
         while cursor < values.len() {
             let value = values[cursor];
@@ -247,8 +247,8 @@ impl Module {
                 }
             }
         }
-        let mut slots = HashSet::new();
-        let mut disconnect: HashMap<ValueId, HashSet<OperandId>> = HashMap::new();
+        let mut slots = HashSet::default();
+        let mut disconnect: HashMap<ValueId, HashSet<OperandId>> = HashMap::default();
         for owner in owners {
             for (index, slot) in self.owner_operands(owner)?.enumerate() {
                 let operand = self.operand(slot)?;
@@ -271,7 +271,7 @@ impl Module {
         // Validate reverse links, including repeated inputs and retained inputs,
         // before teardown. Grouped filtering preserves surviving use order.
         for (&input, removed) in &disconnect {
-            let mut found = HashSet::new();
+            let mut found = HashSet::default();
             for &slot in self.value(input)?.uses() {
                 if removed.contains(&slot) && !found.insert(slot) {
                     return Err(IrError::BrokenLink);

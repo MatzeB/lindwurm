@@ -8,6 +8,7 @@
 use super::flags::{prepare_rematerialization, recompute_flags};
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, OperationProperties, Type, add_mi_operand};
 use crate::x86::access::{block_of, operand_values, owner_of, value_of_operand};
@@ -16,7 +17,6 @@ use crate::x86::instructions::traits;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::{Register, RegisterUnits};
 use crate::x86::schedule::pressure::PressureBank;
-use std::collections::{HashMap, HashSet};
 
 pub type Failure = String;
 
@@ -266,7 +266,7 @@ pub fn fix_unspillable_register_ranges(cx: &mut Context, block: BlockId, registe
         return;
     }
     let mut operations = cx.block(block).operations().to_vec();
-    let mut seen_orders: HashSet<Vec<OperationId>> = HashSet::new();
+    let mut seen_orders: HashSet<Vec<OperationId>> = HashSet::default();
     loop {
         if !seen_orders.insert(operations.clone()) {
             break;
@@ -992,7 +992,7 @@ fn reached(
     operation: OperationId,
     before: &HashMap<OperationId, Vec<OperationId>>,
 ) -> HashSet<OperationId> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut stack = before[&operation].clone();
     while let Some(current) = stack.pop() {
         if seen.insert(current) {
@@ -1100,7 +1100,7 @@ fn depends_on(
     definition: OperationId,
     before: &HashMap<OperationId, Vec<OperationId>>,
 ) -> bool {
-    let mut seen: HashSet<OperationId> = HashSet::new();
+    let mut seen: HashSet<OperationId> = HashSet::default();
     let mut stack = vec![operation];
     while let Some(current) = stack.pop() {
         if current == definition {
@@ -1258,7 +1258,7 @@ fn add_flag_chain_order(
     before: &mut HashMap<OperationId, Vec<OperationId>>,
     registers: &Registers,
 ) {
-    let mut readers: HashMap<OperationId, Vec<OperationId>> = HashMap::new();
+    let mut readers: HashMap<OperationId, Vec<OperationId>> = HashMap::default();
     let mut carrying: Vec<OperationId> = Vec::new();
     for &operation in cx.block(block).operations() {
         let Some(producer) = flag_input(cx, operation, block, registers) else {
@@ -1274,7 +1274,7 @@ fn add_flag_chain_order(
             carrying.push(operation);
         }
     }
-    let mut chained: HashSet<OperationId> = HashSet::new();
+    let mut chained: HashSet<OperationId> = HashSet::default();
     for link in carrying {
         if chained.contains(&link) {
             continue;
@@ -1368,13 +1368,13 @@ fn schedule_dependencies(
         .map(|&o| (o, local_definitions(cx, o)))
         .collect();
 
-    let mut need: HashMap<OperationId, i32> = HashMap::new();
+    let mut need: HashMap<OperationId, i32> = HashMap::default();
     for operation in postorder(operations.iter().copied(), |o| definitions[&o].clone()) {
         let value = register_need(cx, operation, &definitions[&operation], &need, registers);
         need.insert(operation, value);
     }
 
-    let mut before: HashMap<OperationId, Vec<OperationId>> = HashMap::new();
+    let mut before: HashMap<OperationId, Vec<OperationId>> = HashMap::default();
     for &operation in &operations {
         let local = &definitions[&operation];
         let mut tie_order: HashMap<OperationId, usize> =
@@ -1422,7 +1422,7 @@ fn schedule_dependencies(
         block,
         registers,
         banks: reached_reader_banks,
-        reached: HashMap::new(),
+        reached: HashMap::default(),
     });
     add_loop_carried_order(cx, block, &mut before, &index, reached_readers);
     if !registers.is_empty() {

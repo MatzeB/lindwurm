@@ -1,11 +1,11 @@
 //! Audit retained source instructions by native identity, not assembly names.
+use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_ir::{
     BlockId, Constant, FunctionId, IcmpPredicate, InstructionData, InstructionId, IrError,
     MetadataAttachment, Module, Opcode, OperandId, OperandOwner, Type, ValueId, ValueKind,
 };
 use llparse::{llvm_parse, llvm_print, llvm_transform};
 use num_bigint::BigInt;
-use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ConstantInteger {
@@ -167,8 +167,8 @@ impl Snapshot {
             .iter()
             .copied()
             .collect();
-        let mut instructions = HashMap::new();
-        let mut leaves = HashMap::new();
+        let mut instructions = HashMap::default();
+        let mut leaves = HashMap::default();
         for (block_index, &block) in module.function(function)?.blocks().iter().enumerate() {
             for (position, &id) in module.block(block)?.instructions().iter().enumerate() {
                 let inst = module.instruction(id)?;
@@ -243,7 +243,7 @@ impl Snapshot {
         module: &Module,
         mut block: BlockId,
     ) -> Result<Option<BlockId>, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while !self.blocks.contains(&block) {
             if !seen.insert(block) {
                 return Ok(None);
@@ -420,7 +420,7 @@ impl Snapshot {
                 module,
                 inst.parent,
                 (pair[0], block, (OperandOwner::Instruction(id), index * 2)),
-                &mut HashSet::new(),
+                &mut HashSet::default(),
             )?
             else {
                 return Ok(None);
@@ -430,7 +430,7 @@ impl Snapshot {
         Ok(Some(result))
     }
     fn original_phi_inputs(&self, source: &Source) -> Option<HashMap<BlockId, (ValueId, usize)>> {
-        let mut result = HashMap::new();
+        let mut result = HashMap::default();
         for (index, pair) in source.inputs.chunks_exact(2).enumerate() {
             let ValueKind::Block(block) = self.leaves.get(&pair[1])?.kind else {
                 return None;
@@ -452,7 +452,7 @@ impl Snapshot {
         let Some(value) = module.instruction(id)?.result else {
             return Ok(false);
         };
-        let mut aliases = HashMap::new();
+        let mut aliases = HashMap::default();
         for (&phi, old) in &self.instructions {
             if old.opcode != Opcode::Phi
                 || module.instruction(phi).is_err()
@@ -571,7 +571,7 @@ impl Snapshot {
         transport: bool,
     ) -> Result<Option<String>, IrError> {
         let mut pending = vec![root];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
                 continue;
@@ -618,7 +618,7 @@ impl Snapshot {
                 if old.inputs.len() != now.len() {
                     return Ok(Some(format!("{location} incoming count changed")));
                 }
-                let mut original = HashMap::new();
+                let mut original = HashMap::default();
                 for pair in old.inputs.chunks_exact(2) {
                     let Some(leaf) = self.leaves.get(&pair[1]) else {
                         return Ok(Some(format!("{location} original incoming block missing")));

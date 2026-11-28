@@ -81,7 +81,7 @@ impl Module {
             return Ok(vec![]);
         };
         let mut flags = Vec::new();
-        let mut keys = HashSet::new();
+        let mut keys = HashSet::default();
         for &node in &self.named_metadata(root)?.operands {
             let flag = self.read_module_flag(node)?;
             self.check_module_flag_payload(flag.behavior, &flag.key, &flag.value, true)?;

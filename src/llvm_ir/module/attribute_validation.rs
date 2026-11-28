@@ -82,7 +82,7 @@ impl Module {
         allow_function_alignment: bool,
     ) -> Result<(), IrError> {
         use AttributeKind::*;
-        let mut kinds = HashSet::new();
+        let mut kinds = HashSet::default();
         for &attribute in attributes {
             if !attribute.is_well_formed() {
                 return Err(IrError::InvalidAttribute);
@@ -181,7 +181,7 @@ impl Module {
     }
 
     fn nofpclass_type_is_compatible<'a>(&'a self, mut ty: &'a Type) -> Result<bool, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         loop {
             if !seen.insert(ty as *const Type) {
                 return Err(IrError::InvalidType);

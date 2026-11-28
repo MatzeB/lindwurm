@@ -1,9 +1,9 @@
+use llparse::hash::HashSet;
 use llparse::llvm_ir::{
     CatchSwitchProperties, InstructionOperands as Roles, IrError, Module, Opcode, OperandId, Type,
     ValueId,
 };
 use llparse::{llvm_parse, llvm_print};
-use std::collections::HashSet;
 
 fn value(module: &Module, slot: OperandId) -> ValueId {
     module.operand(slot).unwrap().value.unwrap()
@@ -172,7 +172,7 @@ fn unified_view_covers_all_supported_instruction_families() {
         .into_iter()
         .map(|source| llvm_parse::parse(source).unwrap())
         .collect();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for module in &modules {
         for (_, function) in module.functions() {
             for &block in function.blocks() {

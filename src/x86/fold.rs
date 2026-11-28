@@ -3,6 +3,7 @@
 //! `gen_tables/folds.rs`.
 
 use crate::graph::loops::compute_loopinfo;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
@@ -13,7 +14,6 @@ use crate::x86::gen_tables::folds::{FOLD_COMPARISON, RELOAD_FOLDS};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, PropValue, Relocation};
 use crate::x86::registers::{CLS_VR128, RegisterUnits, sub_8bit_hi, sub_xmm};
-use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 type Renames = Vec<(&'static str, &'static str)>;
@@ -264,11 +264,11 @@ fn clobbering_loop_blocks(cx: &Context, function: &MIFunction) -> HashSet<BlockI
         .filter(|&b| cx.block(b).operations().iter().any(|&o| clobbers_bank(o)))
         .collect();
     if clobbering.is_empty() {
-        return HashSet::new();
+        return HashSet::default();
     }
     let entry = function.entry(cx).expect("an entry block");
     let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
-    let mut affected = HashSet::new();
+    let mut affected = HashSet::default();
     for block in clobbering {
         let mut current = loops.node_to_loop.get(&block).copied();
         while let Some(id) = current {
@@ -294,7 +294,7 @@ fn scalar_pool_users(
     width: i16,
 ) -> Option<Vec<crate::ir::OperandId>> {
     let mut users = Vec::new();
-    let mut blocks: HashSet<BlockId> = HashSet::new();
+    let mut blocks: HashSet<BlockId> = HashSet::default();
     for &use_ in cx.value(result).uses() {
         let OperandOwner::Operation(user) = cx.operand(use_).owner else {
             return None;
@@ -458,7 +458,7 @@ pub fn fold_constant_loads(cx: &mut Context, function: &MIFunction) -> bool {
 /// Whether one of `values` is computed from a result of `operation` in its block.
 fn depends_on_operation(cx: &Context, values: &[ValueId], operation: OperationId) -> bool {
     let block = cx.operation(operation).block;
-    let mut seen: HashSet<OperationId> = HashSet::new();
+    let mut seen: HashSet<OperationId> = HashSet::default();
     let mut work: Vec<ValueId> = values.to_vec();
     while let Some(value) = work.pop() {
         let crate::ir::ValueProducer::Operation(owner) = cx.value(value).owner else {

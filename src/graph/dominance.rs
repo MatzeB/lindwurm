@@ -1,5 +1,5 @@
 use super::dfs::pre_and_postorder;
-use std::collections::HashMap;
+use crate::hash::HashMap;
 use std::hash::Hash;
 
 #[derive(Clone, Debug)]

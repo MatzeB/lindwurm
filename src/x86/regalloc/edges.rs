@@ -4,12 +4,12 @@
 use super::alloc::*;
 use super::hooks::{self, SlotId};
 use super::ordered::OrderedMap;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, EdgeId, OperationId, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, owner_of, value_of_operand};
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
-use std::collections::{HashMap, HashSet};
 
 /// Store `value`'s register into `target`'s slot, creating it if needed.
 ///
@@ -469,9 +469,9 @@ pub fn reconcile_edge(
         reserved_units,
         copied: OrderedMap::new(),
         arrived_units: RegisterUnits::EMPTY,
-        written_slots: HashSet::new(),
-        saved_slots: HashMap::new(),
-        parked: HashMap::new(),
+        written_slots: HashSet::default(),
+        saved_slots: HashMap::default(),
+        parked: HashMap::default(),
     };
 
     for transfer in &transfers {
@@ -535,7 +535,7 @@ pub fn reconcile_edge(
     }
 
     while !r.stores.is_empty() || !r.memory_moves.is_empty() {
-        let mut reads: HashSet<SlotId> = HashSet::new();
+        let mut reads: HashSet<SlotId> = HashSet::default();
         let readers: Vec<ValueId> = r
             .memory_moves
             .iter()
@@ -603,7 +603,7 @@ pub fn reconcile_edge(
         }
         // Slot cycles, or a load whose register still feeds a pending store: preserve one old slot
         // and redirect every remaining read of it.
-        let mut destinations: HashSet<SlotId> = HashSet::new();
+        let mut destinations: HashSet<SlotId> = HashSet::default();
         let targets: Vec<ValueId> = r
             .stores
             .iter()

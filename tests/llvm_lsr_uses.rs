@@ -1,3 +1,4 @@
+use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_analysis::{
     iv_users::{CounterUses, collect_counter_uses},
     lsr_uses::{
@@ -11,7 +12,6 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
-use std::collections::{HashMap, HashSet};
 #[path = "../examples/support/recurrence.rs"]
 mod recurrence_format;
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -60,7 +60,7 @@ fn user_named(module: &Module, use_: &ClassifiedCounterUse, name: &str) -> bool 
         .is_some_and(|v| module.name(v).unwrap() == Some(name))
 }
 fn labels(module: &Module, f: FunctionId) -> HashMap<InstructionId, (usize, String)> {
-    let mut map = HashMap::new();
+    let mut map = HashMap::default();
     for &b in module.function(f).unwrap().blocks() {
         let name = module
             .name(module.block(b).unwrap().value)

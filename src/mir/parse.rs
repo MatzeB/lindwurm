@@ -1,7 +1,7 @@
 use super::generic::PropsKind;
 use super::scan::{Kind, Token, scan};
 use super::*;
-use std::collections::HashMap;
+use crate::hash::HashMap;
 use std::error::Error;
 
 mod machine;
@@ -234,7 +234,7 @@ impl<'a> Parser<'a> {
     fn jump_tables(&mut self, s: &mut FunctionState) -> Result<()> {
         self.expect('{')?;
         self.skip_lines();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = crate::hash::HashSet::default();
         while !self.is('}') {
             let index = self.u64()?;
             if !seen.insert(index) {
@@ -1087,8 +1087,8 @@ impl<'a> Parser<'a> {
         let function = MIFunction::new(&mut self.module.context, name);
         let mut s = FunctionState {
             function,
-            values: HashMap::new(),
-            blocks: HashMap::new(),
+            values: HashMap::default(),
+            blocks: HashMap::default(),
             order: Vec::new(),
             deferred: Vec::new(),
             has_context: false,
@@ -1250,7 +1250,7 @@ impl<'a> Parser<'a> {
     }
     fn parse(mut self) -> Result<Module> {
         self.skip_lines();
-        let mut target = HashMap::new();
+        let mut target = HashMap::default();
         while self.eat_word("target") {
             let key = self.name()?;
             if key != "triple" && key != "datalayout" {
@@ -1343,7 +1343,7 @@ pub fn parse_file(input: &str) -> Result<Module> {
             triple: String::new(),
             data_layout: String::new(),
         }),
-        aliases: HashMap::new(),
+        aliases: HashMap::default(),
     }
     .parse()
 }

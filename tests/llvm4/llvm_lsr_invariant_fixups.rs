@@ -1,3 +1,4 @@
+use llparse::hash::HashSet;
 use llparse::llvm_analysis::{
     iv_users::collect_counter_uses,
     lsr_candidates::{CandidateInputs, CandidatePlan, GenerationError},
@@ -14,7 +15,6 @@ use llparse::llvm_transform::{
     lsr_expand::{ApplicationPlan, ExpansionInputs, ExpressionExpander},
 };
 use llparse::{llvm_parse, llvm_print};
-use std::collections::HashSet;
 const SOURCE: &str = include_str!("../fixtures/lsr_invariant_fixups.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
@@ -72,7 +72,7 @@ fn discovery_tracks_repeated_native_slots_and_classifies_phi_edges() {
             expected,
             "{name}"
         );
-        let mut slots = HashSet::new();
+        let mut slots = HashSet::default();
         let mut additional = vec![];
         for (index, use_) in plan.uses().iter().enumerate() {
             for fixup in use_.group.fixups.iter().flat_map(|f| f.per_slot()) {
@@ -151,9 +151,9 @@ fn discovery_walks_nested_algebra_and_enclosing_recurrence_inputs() {
         assert_eq!(
             names,
             if name == "complex" {
-                HashSet::from(["x", "loaded"])
+                HashSet::from_iter(["x", "loaded"])
             } else {
-                HashSet::from(["x"])
+                HashSet::from_iter(["x"])
             }
         );
     }

@@ -13,7 +13,8 @@
 //! register, a slot in preference, then the register itself, then another register, keeping the
 //! location it named before while that stays valid. At a call the row has to hold after it too.
 
-use std::collections::{BTreeSet, HashMap};
+use crate::hash::HashMap;
+use std::collections::BTreeSet;
 
 use crate::graph::dfs::postorder;
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
@@ -444,7 +445,7 @@ fn solve<T: Clone + PartialEq>(
 ) -> HashMap<BlockId, T> {
     let mut order = postorder([entry_block], |b| cx.successors(b));
     order.reverse();
-    let mut at_entry: HashMap<BlockId, T> = HashMap::from([(entry_block, entry)]);
+    let mut at_entry: HashMap<BlockId, T> = HashMap::from_iter([(entry_block, entry)]);
     let mut changed = true;
     while changed {
         changed = false;

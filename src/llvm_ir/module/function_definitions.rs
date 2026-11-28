@@ -58,7 +58,7 @@ impl Module {
 
     fn check_definition_users(&self, function: FunctionId) -> Result<(), IrError> {
         let mut pending = vec![self.function(function)?.value];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
                 continue;

@@ -58,7 +58,7 @@ fn run() -> Result<(), String> {
                     f.parse::<usize>().map_err(|e| e.to_string())?,
                 ))
             })
-            .collect::<Result<std::collections::HashMap<_, _>, String>>()?;
+            .collect::<Result<llparse::hash::HashMap<_, _>, String>>()?;
         let report = apply_formulas::apply(&mut m, f, header, &layout, &choices)?;
         eprintln!(
             "rewrote {} slots; emitted {} instructions",

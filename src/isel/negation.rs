@@ -6,9 +6,9 @@
 //! rounding stays the same. Multiplication and lane splats commute with sign flips; other uses
 //! keep the original negation. No reassociation of floating-point arithmetic is involved.
 use super::rewrite::{RewriteContext, matchers};
+use crate::hash::HashSet;
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::GenericOp;
-use std::collections::HashSet;
 
 /// The operation using a value and the operand's position.
 fn user_of<X>(
@@ -66,7 +66,7 @@ fn splat_of<X>(
 /// Every use must lead to a fused multiply-add operand, without phi cycles.
 fn absorbed<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
     let mut pending = vec![value];
-    let mut visited = HashSet::new();
+    let mut visited = HashSet::default();
     while let Some(current) = pending.pop() {
         if !visited.insert(current) {
             continue;

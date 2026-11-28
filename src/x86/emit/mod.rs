@@ -38,7 +38,7 @@ pub struct AsmWriter {
     /// undefined (their blocks are consumed), so their declarations' directives follow the module.
     pub llvm_input: bool,
     /// The functions emitted so far.
-    pub compiled: std::collections::HashSet<String>,
+    pub compiled: crate::hash::HashSet<String>,
     /// The module's debug information, whose sections follow its globals (ELF only).
     pub debug: Option<crate::debuginfo::module::ModuleDebug>,
     /// Why the module's debug information cannot be written, such as DWARF 3.
@@ -205,7 +205,7 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
     };
     let layout = crate::isel::rewrite::module_layout(&module.target, Some(ir));
     // The functions the module only declares: those that no function of it defines.
-    let defined: std::collections::HashSet<&str> = module
+    let defined: crate::hash::HashSet<&str> = module
         .functions
         .iter()
         .map(|f| f.name.as_str())

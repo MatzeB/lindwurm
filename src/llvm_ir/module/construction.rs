@@ -3,8 +3,8 @@ use super::{
     BlockId, BlockItem, InstructionData, InstructionForm, InstructionId, IrError, Module, Opcode,
     Type, ValueId,
 };
+use crate::hash::HashMap;
 use crate::llvm_ir::ValueName;
-use std::collections::HashMap;
 
 impl Module {
     /// Append an instruction with all properties and operands supplied together.
@@ -53,7 +53,7 @@ impl Module {
         data: InstructionData,
         values: &[ValueId],
     ) -> Result<InstructionId, IrError> {
-        let mut original_uses = HashMap::new();
+        let mut original_uses = HashMap::default();
         for &value in values {
             let entry = self.value(value)?;
             original_uses

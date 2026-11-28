@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use crate::hash::HashSet;
 use std::hash::Hash;
 
 /// Iterative DFS, preserving root and successor order, including overlapping roots.
@@ -8,7 +8,7 @@ pub fn pre_and_postorder<N: Copy + Eq + Hash>(
 ) -> (Vec<N>, Vec<N>) {
     let mut pre = Vec::new();
     let mut post = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for root in roots {
         if !seen.insert(root) {
             continue;

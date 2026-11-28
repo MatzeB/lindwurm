@@ -17,7 +17,7 @@ impl Module {
         declaration: bool,
     ) -> Result<(), IrError> {
         let mut pending = vec![value];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
                 continue;
@@ -66,14 +66,14 @@ impl Module {
         if alias.kind != IndirectSymbolKind::Alias {
             return Err(IrError::InvalidIndirectSymbol);
         }
-        let mut aliases = HashSet::new();
+        let mut aliases = HashSet::default();
         let mut tasks = vec![ObjectTask::Visit(
             self.operand(alias.target)?
                 .value
                 .ok_or(IrError::BrokenLink)?,
         )];
         let mut results: Vec<Option<ValueId>> = vec![];
-        let mut active = HashSet::new();
+        let mut active = HashSet::default();
         while let Some(task) = tasks.pop() {
             match task {
                 ObjectTask::Leave(value) => {
@@ -214,8 +214,8 @@ impl Module {
         }
         let available = root.properties.linkage == Linkage::AvailableExternally;
         let mut pending = vec![(target, false)];
-        let mut active = HashSet::from([root.value]);
-        let mut finished = HashSet::new();
+        let mut active = HashSet::from_iter([root.value]);
+        let mut finished = HashSet::default();
         while let Some((value, leaving)) = pending.pop() {
             if leaving {
                 active.remove(&value);

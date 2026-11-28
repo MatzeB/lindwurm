@@ -13,7 +13,7 @@ impl Selector<'_> {
     /// `full_product_low` takes from the same instruction.
     fn low_product(&self, source: OperationId) -> Option<OperationId> {
         let inputs = matchers::data_inputs(self.cx, source);
-        let ours: std::collections::HashSet<_> = inputs.iter().copied().collect();
+        let ours: crate::hash::HashSet<_> = inputs.iter().copied().collect();
         for &use_ in self.cx.value(inputs[0]).uses() {
             let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
                 continue;
@@ -23,7 +23,7 @@ impl Selector<'_> {
                 && self.gpr_bits(matchers::result_value(self.cx, user)).ok() == Some(64)
                 && matchers::data_inputs(self.cx, user)
                     .into_iter()
-                    .collect::<std::collections::HashSet<_>>()
+                    .collect::<crate::hash::HashSet<_>>()
                     == ours
             {
                 return Some(user);
@@ -39,7 +39,7 @@ impl Selector<'_> {
         if self.gpr_bits(matchers::result_value(self.cx, mul))? != 64 {
             return Ok(None);
         }
-        let ours: std::collections::HashSet<_> = inputs.iter().copied().collect();
+        let ours: crate::hash::HashSet<_> = inputs.iter().copied().collect();
         for &use_ in self.cx.value(inputs[0]).uses().to_vec().iter() {
             let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
                 continue;
@@ -48,7 +48,7 @@ impl Selector<'_> {
                 && self.cx.operation(user).block == self.cx.operation(mul).block
                 && matchers::data_inputs(self.cx, user)
                     .into_iter()
-                    .collect::<std::collections::HashSet<_>>()
+                    .collect::<crate::hash::HashSet<_>>()
                     == ours
             {
                 if !self.full_products.contains_key(&user) {

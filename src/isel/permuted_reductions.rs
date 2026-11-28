@@ -6,9 +6,9 @@ use super::rewrite::builder::{Arg, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use super::vector_intrinsics::builtin;
 use super::vector_legalize::lane_intrinsic;
+use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId};
 use crate::mir::{GenericOp, LlvmType};
-use std::collections::HashMap;
 
 type Cx<'a, 'b> = &'a mut RewriteContext<'b, ()>;
 
@@ -89,7 +89,7 @@ fn same_vector(cx: &RewriteContext<'_, ()>, a: ValueId, b: ValueId) -> bool {
 /// The vector whose lanes the shuffles `leaves` take, each exactly once among them.
 fn permuted_source(cx: &RewriteContext<'_, ()>, leaf_values: &[ValueId]) -> Option<ValueId> {
     let mut source: Option<ValueId> = None;
-    let mut taken: HashMap<usize, usize> = HashMap::new();
+    let mut taken: HashMap<usize, usize> = HashMap::default();
     for &leaf in leaf_values {
         let shuffle = matchers::defining_op(cx.context, leaf)?;
         if cx.context.opcode(shuffle) != GenericOp::ShuffleVector.id() {

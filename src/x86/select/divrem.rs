@@ -4,13 +4,13 @@
 //! 64-bit unsigned value are not selected yet.
 use super::fold::Fold;
 use super::{Result, Selected, Selector};
+use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::isel::mir_bounds::unsigned_upper_bound;
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
-use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DivisionPair {
@@ -41,7 +41,7 @@ fn ordinary_memory(cx: &crate::mir::Context, operation: OperationId) -> bool {
 }
 
 fn follows(cx: &crate::mir::Context, first: OperationId, incoming: Option<ValueId>) -> bool {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::hash::HashSet::default();
     let mut incoming = incoming;
     while let Some(value) = incoming {
         if !seen.insert(value) {
@@ -87,7 +87,7 @@ pub fn division_pairs(
     cx: &crate::mir::Context,
     function: &crate::mir::MIFunction,
 ) -> HashMap<OperationId, DivisionPair> {
-    let mut result = HashMap::new();
+    let mut result = HashMap::default();
     for &block in function.blocks(cx) {
         let mut previous: Option<OperationId> = None;
         for &operation in cx.block(block).operations() {

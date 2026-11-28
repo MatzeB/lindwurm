@@ -255,7 +255,7 @@ impl LoopRecurrences<'_> {
     /// Python's `_mentions`: whether `wanted` occurs in `linear`, nested in other terms too.
     fn mentions(&self, linear: &Linear, wanted: Pending) -> Result<bool, RecurrenceError> {
         let mut pending: Vec<_> = linear.terms.iter().map(|(term, _)| *term).collect();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(term) = pending.pop() {
             if !seen.insert(term) {
                 continue;

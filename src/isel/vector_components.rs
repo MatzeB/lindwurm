@@ -3,9 +3,9 @@
 //! arguments by the values their edges pass. Constants join nothing, each user takes its own
 //! pieces of them.
 use super::rewrite::{RewriteContext, matchers};
+use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId};
 use crate::mir::{GenericOp, LlvmType, Type};
-use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Node {
@@ -123,7 +123,7 @@ pub fn vector_components<X>(cx: &RewriteContext<'_, X>) -> Vec<(Vec<OperationId>
         }
     }
     let mut order: Vec<Node> = Vec::new();
-    let mut groups: HashMap<Node, (Vec<OperationId>, Vec<ValueId>)> = HashMap::new();
+    let mut groups: HashMap<Node, (Vec<OperationId>, Vec<ValueId>)> = HashMap::default();
     for &op in &operations {
         let root = sets.find(Node::Operation(op));
         groups

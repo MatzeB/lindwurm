@@ -1,7 +1,7 @@
 //! Post-dominance including virtual exits and reverse-unreachable regions.
 use super::{BlockId, ControlFlowGraph, FunctionId, IrError, Module};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 /// Immutable function-local post-dominance analysis, rebuilt after CFG edits.
 /// Includes every block, even entry-unreachable regions. Exitless regions use
@@ -27,7 +27,7 @@ fn find_roots(
     predecessors: &HashMap<BlockId, Vec<BlockId>>,
 ) -> Vec<BlockId> {
     let mut roots = vec![];
-    let mut covered = HashSet::new();
+    let mut covered = HashSet::default();
     let cover = |root, covered: &mut HashSet<BlockId>| {
         let mut pending = vec![root];
         while let Some(block) = pending.pop() {
@@ -47,7 +47,7 @@ fn find_roots(
         if covered.contains(&block) {
             continue;
         }
-        let mut visited = HashSet::new();
+        let mut visited = HashSet::default();
         let mut pending = vec![block];
         let mut furthest = block;
         while let Some(block) = pending.pop() {
@@ -69,7 +69,7 @@ fn find_roots(
             index += 1;
             continue;
         }
-        let mut visited = HashSet::from([root]);
+        let mut visited = HashSet::from_iter([root]);
         let mut pending = successors[&root].clone();
         let mut redundant = false;
         while let Some(block) = pending.pop() {

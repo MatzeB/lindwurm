@@ -2,7 +2,7 @@ use super::{
     BlockId, Constant, InstructionData, InstructionForm, InstructionId, InstructionOperands,
     IrError, Module, Opcode, Operand, OperandId, OperandOwner, Type, ValueId, ValueKind,
 };
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 struct PhiPlan {
     instruction: InstructionId,
@@ -94,7 +94,7 @@ impl Module {
         }
         let case_index = operands.cases().len();
         let plans = self.plan_phi_edge_retention(source, &[destination], |_, _| true)?;
-        let mut inputs = HashMap::new();
+        let mut inputs = HashMap::default();
         for &(phi, value) in incoming {
             self.instruction(phi)?;
             self.value(value)?;
@@ -257,7 +257,7 @@ impl Module {
             .filter(|plan| plan.retained.is_empty())
             .map(|plan| self.instruction(plan.instruction).unwrap().result.unwrap())
             .collect();
-        let mut inputs = HashMap::new();
+        let mut inputs = HashMap::default();
         for &(phi, value) in incoming {
             self.instruction(phi)?;
             self.value(value)?;
@@ -399,12 +399,12 @@ impl Module {
         let function = block.parent;
         let source_value = block.value;
         let successors = self.successors(source)?;
-        let mut multiplicities = HashMap::new();
+        let mut multiplicities = HashMap::default();
         for &successor in &successors {
             *multiplicities.entry(successor).or_insert(0usize) += 1;
         }
         let mut plans = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for destination in destinations
             .iter()
             .copied()
@@ -420,7 +420,7 @@ impl Module {
             ) {
                 return Err(IrError::InvalidEdgeSelection);
             }
-            let mut expected = HashMap::new();
+            let mut expected = HashMap::default();
             for predecessor in self.predecessors(destination)? {
                 *expected.entry(predecessor).or_insert(0usize) += 1;
             }
@@ -435,8 +435,8 @@ impl Module {
                     return Err(IrError::InvalidPhi);
                 }
                 self.instruction_form(id)?;
-                let mut incoming = HashMap::new();
-                let mut common_values = HashMap::new();
+                let mut incoming = HashMap::default();
+                let mut common_values = HashMap::default();
                 let mut retained = Vec::new();
                 let mut source_occurrence = 0;
                 for input in phi.phi_incomings().ok_or(IrError::InvalidPhi)? {
@@ -506,7 +506,7 @@ impl Module {
         // restores links; remove any newly interned poison literals as well.
         let value_count = self.values.len();
         let replacement = (|| {
-            let mut replacements = HashMap::new();
+            let mut replacements = HashMap::default();
             let mut assignments = Vec::new();
             for plan in plans.iter().filter(|plan| plan.retained.is_empty()) {
                 let result = self

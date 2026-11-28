@@ -14,9 +14,9 @@
 //!   (Python `_symbol_name`, including block-address labels).
 //! * [`block_address_assembly_label`], [`jump_table_label`], [`function_comdat_group`],
 //!   [`symbol_directives`], [`begin_function`].
+use crate::hash::HashMap;
 use crate::llvm_ir::{ComdatId, ComdatSelectionKind, Linkage, Module as IrModule, Visibility};
 use crate::x86::policy::ObjectFormat;
-use std::collections::HashMap;
 
 #[derive(Debug)]
 pub struct AssemblyFormat {
@@ -229,7 +229,7 @@ impl SymbolNames {
 /// The name of the unnamed global number `n` (1-based among unnamed ones): `__unnamed_N`.
 /// `names` are the names in module order, `""` for an unnamed one; returns the new names.
 pub fn name_unnamed_globals(names: &[String]) -> Vec<String> {
-    let taken: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
+    let taken: crate::hash::HashSet<&str> = names.iter().map(String::as_str).collect();
     let mut number = 1;
     let mut result = Vec::with_capacity(names.len());
     for name in names {

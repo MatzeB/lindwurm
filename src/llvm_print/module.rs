@@ -3,6 +3,7 @@ mod constant_plan;
 mod global_summary;
 mod metadata_slots;
 mod type_summary;
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, AttributeKind, BlockItem, CallingConvention, Constant,
     DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, InstructionOperands, IrError,
@@ -11,7 +12,6 @@ use crate::llvm_ir::{
     UseListTarget, ValueId, ValueKind, ValueName, Visibility,
 };
 use crate::llvm_print::{format_llvm_bytes, format_llvm_string};
-use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 /// Assembly slots are derived from current module order, never value identity.
@@ -38,7 +38,7 @@ impl<'a> ValuePrintContext<'a> {
         let metadata = metadata_slots::MetadataSlots::new(module)?;
         let mut context = Self {
             module,
-            names: HashMap::new(),
+            names: HashMap::default(),
             metadata,
             constants: std::cell::OnceCell::new(),
         };
@@ -61,14 +61,14 @@ impl<'a> ValuePrintContext<'a> {
                     locals.extend(module.instruction(instruction)?.result);
                 }
             }
-            let mut reserved = HashSet::new();
+            let mut reserved = HashSet::default();
             for &value in &locals {
                 if let Some(ValueName::Named(bytes)) = module.value_name(value)? {
                     reserved.insert(bytes.clone());
                 }
             }
-            let mut used = HashSet::new();
-            let mut suffixes = HashMap::new();
+            let mut used = HashSet::default();
+            let mut suffixes = HashMap::default();
             for value in locals {
                 let Some(ValueName::Named(bytes)) = module.value_name(value)? else {
                     continue;
@@ -2168,7 +2168,7 @@ fn has_block_address(module: &Module, items: &[ModuleItem]) -> Result<bool, IrEr
             _ => {}
         }
     }
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some(value) = pending.pop() {
         if !seen.insert(value) {
             continue;
@@ -2232,7 +2232,7 @@ impl DataPrinter {
         first: bool,
     ) -> Result<String, IrError> {
         // The closure.
-        let mut selected: HashSet<ValueId> = HashSet::new();
+        let mut selected: HashSet<ValueId> = HashSet::default();
         let mut worklist: Vec<ValueId> = roots.to_vec();
         while let Some(global) = worklist.pop() {
             if !selected.insert(global) {
@@ -2250,7 +2250,7 @@ impl DataPrinter {
                 ValueKind::IndirectSymbol(id) => constants.push(module.indirect_symbol(id)?.target),
                 _ => {}
             }
-            let mut seen_constants = HashSet::new();
+            let mut seen_constants = HashSet::default();
             while let Some(operand) = constants.pop() {
                 let Some(value) = module.operand(operand)?.value else {
                     continue;
@@ -2292,8 +2292,8 @@ impl DataPrinter {
             .collect();
         self.printed.extend(chosen.iter().filter_map(global_of));
         // Comdats and attribute groups the chosen globals use.
-        let mut comdats = HashSet::new();
-        let mut groups = HashSet::new();
+        let mut comdats = HashSet::default();
+        let mut groups = HashSet::default();
         for item in &chosen {
             match *item {
                 ModuleItem::Function(id) => {
@@ -2408,7 +2408,7 @@ impl DataPrinter {
             }
         }
         let mut nodes: Vec<MetadataId> = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut pending = flags_roots;
         while let Some(node) = pending.pop() {
             if !seen.insert(node) {
@@ -2445,7 +2445,7 @@ impl DataPrinter {
 /// The numbered nodes that `roots` reach, by number (Python's `_reached_nodes`).
 fn reached_nodes(module: &Module, roots: Vec<MetadataId>) -> Result<Vec<MetadataId>, IrError> {
     let mut nodes: Vec<MetadataId> = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut pending = roots;
     while let Some(node) = pending.pop() {
         if !seen.insert(node) {

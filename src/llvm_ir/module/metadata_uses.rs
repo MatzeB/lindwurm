@@ -91,7 +91,7 @@ impl Module {
 
     /// Distinct immediate owners in first-use order; no transitive traversal.
     pub fn metadata_users(&self, node: MetadataId) -> Result<Vec<MetadataUseOwner>, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         Ok(self
             .metadata_uses(node)?
             .into_iter()
@@ -218,7 +218,7 @@ impl Module {
         &mut self,
         assignments: &[(MetadataUse, MetadataId)],
     ) -> Result<usize, IrError> {
-        let mut seen = HashMap::new();
+        let mut seen = HashMap::default();
         let mut changes = vec![];
         for &(use_, new) in assignments {
             self.metadata_node(use_.node)?;
@@ -289,7 +289,7 @@ impl Module {
             };
             self.check_metadata_attachment_scope(new, scope)?;
         }
-        let mut visited = HashSet::new();
+        let mut visited = HashSet::default();
         while let Some(node) = pending.pop() {
             if !visited.insert(node) {
                 continue;

@@ -1,8 +1,8 @@
 //! Inspect native LSR register any-extension choices.
+use llparse::hash::HashSet;
 use llparse::llvm_analysis::recurrence::LoopRecurrences;
 use llparse::llvm_ir::DataLayout;
 use llparse::{llvm_parse, llvm_transform};
-use std::collections::HashSet;
 #[path = "support/extension_operations.rs"]
 mod extension_operations;
 fn main() -> Result<(), String> {

@@ -33,12 +33,12 @@ use super::memory_disambiguate::{
 };
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
+use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::state::{input_state, optional_input_state, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
-use std::collections::HashSet;
 
 type Cx<'a, 'b, X> = &'a mut RewriteContext<'b, X>;
 

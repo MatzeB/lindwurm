@@ -83,7 +83,7 @@ pub(super) fn capture(
         }
     }
     let mut result = vec![];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for (header, value, guard) in candidates {
         if !seen.insert((header, value, guard)) {
             continue;
@@ -107,7 +107,7 @@ pub(super) fn index(
     nodes: &mut Nodes,
     emitter: &InstructionEmitter<'_, '_>,
 ) -> Result<HashMap<NodeId, Vec<GuardedSource>>, ExpansionError> {
-    let mut result: HashMap<NodeId, Vec<GuardedSource>> = HashMap::new();
+    let mut result: HashMap<NodeId, Vec<GuardedSource>> = HashMap::default();
     for candidate in &inputs.tested {
         let root = match nodes.project(
             &candidate.expression,

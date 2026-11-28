@@ -1,4 +1,5 @@
 //! Inspect native counter-user order, operand slots and processed instructions.
+use llparse::hash::HashMap;
 use llparse::llvm_analysis::{
     iv_users::collect_counter_uses,
     lsr_candidates::{CandidateInputs, GenerationOptions},
@@ -9,7 +10,6 @@ use llparse::llvm_analysis::{
 };
 use llparse::llvm_ir::{DataLayout, InstructionId, Module};
 use llparse::{llvm_parse, llvm_transform};
-use std::collections::HashMap;
 #[path = "support/fixups.rs"]
 mod fixup_format;
 #[path = "support/initial_formulas.rs"]
@@ -193,7 +193,7 @@ fn labels(
     module: &Module,
     blocks: &[llparse::llvm_ir::BlockId],
 ) -> HashMap<InstructionId, (usize, String)> {
-    let mut labels = HashMap::new();
+    let mut labels = HashMap::default();
     for &block in blocks {
         let name = module
             .name(module.block(block).unwrap().value)

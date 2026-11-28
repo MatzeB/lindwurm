@@ -3,9 +3,9 @@ use super::{
     Constant, ConstantPredicate, IcmpPredicate, IntegerValue, IrError, Module, Opcode, OperandId,
     Type, ValueId, ValueKind,
 };
+use crate::hash::{HashMap, HashSet};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
-use std::collections::{HashMap, HashSet};
 
 /// A replacement/refinement following LLVM's constant construction rules.
 /// Values use the module's signed, width-normalized IntegerValue convention
@@ -135,8 +135,8 @@ impl<'a> IntegerFolder<'a> {
     pub(super) fn new(module: &'a Module) -> Self {
         Self {
             module,
-            memo: HashMap::new(),
-            poison_masks: HashMap::new(),
+            memo: HashMap::default(),
+            poison_masks: HashMap::default(),
         }
     }
 
@@ -160,7 +160,7 @@ impl<'a> IntegerFolder<'a> {
 
     fn fold_key(&mut self, root: FoldKey) -> Result<IntegerConstantFold, IrError> {
         let mut pending = vec![(root, false)];
-        let mut active = HashSet::new();
+        let mut active = HashSet::default();
         while let Some((id, expanded)) = pending.pop() {
             if self.memo.contains_key(&id) {
                 continue;
@@ -329,7 +329,7 @@ impl<'a> IntegerFolder<'a> {
     // leaving later runtime lanes different, so lane sampling is insufficient.
     pub(super) fn uniform_vector_expression(&self, root: ValueId) -> Result<bool, IrError> {
         let mut pending = vec![root];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(id) = pending.pop() {
             if !seen.insert(id) {
                 continue;

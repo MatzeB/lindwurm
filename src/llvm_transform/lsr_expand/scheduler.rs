@@ -101,19 +101,19 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             source_data: &inputs.data,
             nodes,
             options: Vec::new(),
-            expanded: HashMap::new(),
-            emitted_counters: HashMap::new(),
-            offset_sources: HashMap::new(),
-            offset_deltas: HashMap::new(),
-            existing: HashMap::new(),
+            expanded: HashMap::default(),
+            emitted_counters: HashMap::default(),
+            offset_sources: HashMap::default(),
+            offset_deltas: HashMap::default(),
+            existing: HashMap::default(),
             reused: std::cell::RefCell::new(Vec::new()),
             alternatives,
-            shared_poison: HashMap::new(),
+            shared_poison: HashMap::default(),
             assumed: Default::default(),
             flagged: Default::default(),
             flagged_reuse: false,
             tested,
-            post_shifted: HashMap::new(),
+            post_shifted: HashMap::default(),
         };
         result.existing = result.reusable_counters()?;
         result.index_offset_sources();
@@ -123,7 +123,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
     fn reusable_counters(&self) -> Result<HashMap<NodeId, ExistingCounter>, ExpansionError> {
         let mut nodes: Vec<_> = self.alternatives.keys().copied().collect();
         nodes.sort_unstable();
-        let mut found = HashMap::new();
+        let mut found = HashMap::default();
         for node in nodes {
             if let Some((counter, _)) = self.reusable_counter(node)? {
                 found.insert(node, counter);

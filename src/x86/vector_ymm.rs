@@ -153,9 +153,9 @@ fn column_lanes(
         if chunk.iter().any(Option::is_none) {
             return None;
         }
-        let pieces: std::collections::HashSet<usize> =
+        let pieces: crate::hash::HashSet<usize> =
             chunk.iter().flatten().map(|l| l / lanes as usize).collect();
-        let positions: std::collections::HashSet<usize> =
+        let positions: crate::hash::HashSet<usize> =
             chunk.iter().flatten().map(|l| l % lanes as usize).collect();
         if pieces.len() as u64 != lanes || positions.len() != 1 {
             return None;
@@ -315,7 +315,7 @@ fn shuffle_cost(
         .filter_map(|t| vector(t).map(|(c, _)| c))
         .max()
         .unwrap_or(1);
-    let read: std::collections::HashSet<(u64, u64)> = mask
+    let read: crate::hash::HashSet<(u64, u64)> = mask
         .iter()
         .flatten()
         .map(|&lane| {
@@ -391,7 +391,7 @@ fn cost(
     let joined = if policy.policy.ymm {
         joined_movmsk_halves(cx, component)
     } else {
-        std::collections::HashSet::new()
+        crate::hash::HashSet::default()
     };
     for &operation in component {
         if is_constant_operation(cx.context.opcode(operation)) || joined.contains(&operation) {
@@ -608,10 +608,10 @@ fn halves_cost(
 ) -> usize {
     let half = lanes / 2;
     let count = lanes_of_vector_ty(&cx.value_type(inputs[0])) as usize;
-    let mut upper = std::collections::HashSet::new();
+    let mut upper = crate::hash::HashSet::default();
     let mut total = mask.len() / lanes;
     for start in (0..mask.len()).step_by(half) {
-        let read: std::collections::HashSet<(usize, usize)> = mask[start..start + half]
+        let read: crate::hash::HashSet<(usize, usize)> = mask[start..start + half]
             .iter()
             .flatten()
             .filter(|&&lane| !matchers::is_undef_or_poison(cx.context, inputs[lane / count]))
@@ -734,9 +734,9 @@ fn only_reader(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<OperationI
 fn joined_movmsk_halves(
     cx: &RewriteContext<'_, ()>,
     component: &[OperationId],
-) -> std::collections::HashSet<OperationId> {
-    let members: std::collections::HashSet<OperationId> = component.iter().copied().collect();
-    let mut joined = std::collections::HashSet::new();
+) -> crate::hash::HashSet<OperationId> {
+    let members: crate::hash::HashSet<OperationId> = component.iter().copied().collect();
+    let mut joined = crate::hash::HashSet::default();
     for &operation in component {
         if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
             continue;

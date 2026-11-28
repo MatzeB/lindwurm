@@ -5,8 +5,8 @@
 //! (their output state), LLVM blocks (their incoming state), or joins of references. This
 //! side table does not mutate the LLVM module.
 use super::Error;
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{BlockId, InstructionId, IrError, Module, Opcode, Type};
-use std::collections::{HashMap, HashSet};
 
 /// A join of states, identified by its position in `StatePlan::joins`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -293,7 +293,7 @@ impl Module {
         if self.preallocated_call_kind(id, view)? == Some(PreallocatedIntrinsic::Setup)
             && let Some(token) = self.instruction(id)?.result
         {
-            let mut checked = HashSet::new();
+            let mut checked = HashSet::default();
             for &slot in self.value(token)?.uses() {
                 if view.input(self, slot)? != Some(token) {
                     continue;

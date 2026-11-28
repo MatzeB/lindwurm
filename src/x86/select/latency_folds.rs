@@ -13,12 +13,13 @@
 use super::Selector;
 use super::address::call_address_operand;
 use crate::graph::loops::{LoopId, LoopInfo};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::branch_probability::successor_weights;
 use crate::mir::{Context, GenericOp, Type};
 use crate::x86::instructions::traits;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 
 /// An edge into a block is cold below this share of its source's successors.
 const COLD_EDGE: f64 = 1.0 / 16.0;
@@ -155,7 +156,7 @@ fn passes_to(
     loops: &LoopInfo<BlockId>,
 ) -> bool {
     let mut pending = vec![value];
-    let mut visited = HashSet::from([value]);
+    let mut visited = HashSet::from_iter([value]);
     while let Some(current) = pending.pop() {
         for &use_ in cx.value(current).uses() {
             let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
@@ -214,7 +215,7 @@ fn feeds_critical_use(
     loop_id: LoopId,
     loops: &LoopInfo<BlockId>,
 ) -> bool {
-    let mut headers = HashSet::new();
+    let mut headers = HashSet::default();
     let mut current = Some(loop_id);
     while let Some(id) = current {
         if loops.loops[id.0].depth == 0 {
@@ -226,7 +227,7 @@ fn feeds_critical_use(
     let terminator = cx.block(block).terminator();
     // Breadth first: the nearest uses decide before the limit does.
     let mut pending = VecDeque::from([value]);
-    let mut visited = HashSet::from([value]);
+    let mut visited = HashSet::from_iter([value]);
     while let Some(current) = pending.pop_front() {
         for &use_ in cx.value(current).uses() {
             match cx.operand(use_).owner {
@@ -281,7 +282,7 @@ impl Selector<'_> {
     /// The loads that take shared pointer sums of their block into their address, by the sums
     /// (see the module documentation).
     pub(super) fn latency_address_folds(&mut self) -> HashMap<OperationId, HashSet<ValueId>> {
-        let mut result = HashMap::new();
+        let mut result = HashMap::default();
         let blocks = self.source.blocks(self.cx).to_vec();
         let exit = self.source.exit(self.cx).expect("a source exit block");
         for block in blocks {

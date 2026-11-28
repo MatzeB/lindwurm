@@ -145,8 +145,8 @@ impl Module {
 
     pub(super) fn verify_convergence(&self, cfg: &ControlFlowGraph<'_>) -> Result<(), IrError> {
         use ConvergenceControlKind as Kind;
-        let mut controls = HashMap::new();
-        let mut tokens = HashMap::new();
+        let mut controls = HashMap::default();
+        let mut tokens = HashMap::default();
         let mut convergence = None;
         let function_convergent = self
             .function_attributes(cfg.function())?
@@ -213,8 +213,8 @@ impl Module {
         }
         let cycles = self.cycle_info(cfg.function())?;
         let tree = cfg.dominator_tree().ok_or(IrError::InvalidConvergence)?;
-        let mut live_in: HashMap<BlockId, Vec<InstructionId>> = HashMap::new();
-        let mut hearts = HashSet::new();
+        let mut live_in: HashMap<BlockId, Vec<InstructionId>> = HashMap::default();
+        let mut hearts = HashSet::default();
         let order = postorder(cfg.entry(), |b| cfg.successors(b).unwrap().to_vec());
         for block in order.into_iter().rev() {
             let mut live = live_in.remove(&block).unwrap_or_default();

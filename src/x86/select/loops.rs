@@ -2,9 +2,9 @@
 //! `_source_loops`, `_loop_calls`, `_flags_pin_into_loop`).
 use super::Selector;
 use crate::graph::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
+use crate::hash::HashMap;
 use crate::ir::{BlockId, ValueId};
 use crate::mir::GenericOp;
-use std::collections::HashMap;
 
 pub struct SourceLoops {
     pub info: LoopInfo<BlockId>,
@@ -24,7 +24,7 @@ impl Selector<'_> {
                     .map(|&e| cx.edge(e).dest)
                     .collect()
             };
-            let mut predecessors: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+            let mut predecessors: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
             for &block in blocks {
                 for successor in successors(block) {
                     predecessors.entry(successor).or_default().push(block);
@@ -38,7 +38,7 @@ impl Selector<'_> {
             );
             self.loops = Some(SourceLoops {
                 info,
-                calls: HashMap::new(),
+                calls: HashMap::default(),
             });
         }
         self.loops.as_mut().expect("loops")
@@ -129,7 +129,7 @@ impl Selector<'_> {
         use crate::ir::ValueProducer;
         self.source_loops();
         let mut pending = vec![index];
-        let mut seen: std::collections::HashSet<ValueId> = std::collections::HashSet::new();
+        let mut seen: crate::hash::HashSet<ValueId> = crate::hash::HashSet::default();
         while !pending.is_empty() && seen.len() < 16 {
             let value = pending.pop().expect("pending");
             if !seen.insert(value) {

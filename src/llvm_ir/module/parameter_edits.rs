@@ -118,10 +118,10 @@ impl Module {
         let attributes = remap_attributes(&original.attributes, &mapping)?;
         let mut effective = attributes.clone();
         let mut groups = Vec::new();
-        let mut occupied = HashSet::new();
+        let mut occupied = HashSet::default();
         let mut number =
             u64::try_from(self.attribute_groups.len()).map_err(|_| IrError::InvalidAttribute)?;
-        let mut copies = HashMap::new();
+        let mut copies = HashMap::default();
         for &group in &original.attribute_groups {
             let original = self
                 .attribute_group(group)?

@@ -46,7 +46,7 @@ pub enum LlvmType {
 std::thread_local! {
     /// The bodies of the module's identified struct types by name, set while a pass that has to
     /// look through them runs (`with_identified_types`).
-    static IDENTIFIED: std::cell::RefCell<std::collections::HashMap<String, LlvmType>> = Default::default();
+    static IDENTIFIED: std::cell::RefCell<crate::hash::HashMap<String, LlvmType>> = Default::default();
 }
 
 /// Run `body` with the identified types of `data` resolvable through [`LlvmType::resolved`].
@@ -55,7 +55,7 @@ pub fn with_identified_types<R>(
     body: impl FnOnce() -> R,
 ) -> R {
     use crate::llvm_ir::TypeName;
-    let mut table = std::collections::HashMap::new();
+    let mut table = crate::hash::HashMap::default();
     for definition in data.map(|d| d.named_types()).unwrap_or_default() {
         let Some(crate::llvm_ir::Type::Struct { fields, packed }) = &definition.body else {
             continue;

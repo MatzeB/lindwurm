@@ -1,5 +1,5 @@
+use llparse::hash::HashSet;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
-use std::collections::HashSet;
 const SOURCE: &str = include_str!("../fixtures/post_dominance.ll");
 fn function(module: &Module, name: &str) -> FunctionId {
     module
@@ -93,7 +93,7 @@ fn infinite_and_disconnected_regions_have_explicit_deterministic_roots() {
 // an extra edge to the virtual exit. Node avoidance answers all-path dominance
 // without computing a tree, a frontier or immediate/common dominators.
 fn avoids(module: &Module, start: BlockId, avoid: BlockId, roots: &HashSet<BlockId>) -> bool {
-    let mut seen = HashSet::from([avoid]);
+    let mut seen = HashSet::from_iter([avoid]);
     let mut pending = vec![start];
     while let Some(b) = pending.pop() {
         if !seen.insert(b) {

@@ -82,7 +82,7 @@ pub fn classify_counter_uses(
         .loop_info()
         .loop_for_header(header)?
         .ok_or(RecurrenceError::InvalidLoop(header))?;
-    let members: std::collections::HashSet<_> = natural.blocks().iter().copied().collect();
+    let members: crate::hash::HashSet<_> = natural.blocks().iter().copied().collect();
     let mut result = Vec::with_capacity(uses.len());
     for use_ in uses {
         validate_snapshot(analysis, header, use_)?;

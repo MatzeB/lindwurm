@@ -9,6 +9,7 @@
 use super::adjacency::{adjacent, clustered_order, emits_instruction, requested_pairs};
 use super::normal::{Registers, clobbered_register_units};
 use super::pressure::{PressureBank, compute_liveness, instruction_pressure, operand_tied_result};
+use crate::hash::HashMap;
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
@@ -17,7 +18,6 @@ use crate::x86::extension::property;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::RegisterUnits;
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 pub type Policy<'a> = &'a dyn Fn(&Context, OperationId, OperationId) -> bool;
 /// Make the first operation of a pair read the result of `mover`, an instruction between the pair,
@@ -623,7 +623,7 @@ fn build_problem(
         cx,
         banks,
         values: Vec::new(),
-        value_bits: HashMap::new(),
+        value_bits: HashMap::default(),
         bank_values: vec![Bits::default(); banks.len()],
         unspillable_values: Vec::new(),
         unspillable_units: unspillable.units,
@@ -712,9 +712,9 @@ fn build_problem(
         clobbers,
         ties,
         clobbered_banks,
-        adjacency_predecessors: HashMap::new(),
+        adjacency_predecessors: HashMap::default(),
         carried,
-        footprints: RefCell::new(HashMap::new()),
+        footprints: RefCell::new(HashMap::default()),
     };
     let initial = State {
         remaining: Bits::full(problem.operations.len()),

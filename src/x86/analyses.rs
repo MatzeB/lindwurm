@@ -58,7 +58,7 @@ pub fn run(
 }
 
 fn names_of(
-    names: &std::collections::HashMap<crate::ir::ValueId, String>,
+    names: &crate::hash::HashMap<crate::ir::ValueId, String>,
     values: &LiveValues,
 ) -> String {
     values

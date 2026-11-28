@@ -20,7 +20,7 @@ impl Module {
     /// Does not follow aliases, instruction casts or layout-offset cancellation.
     /// Missing inputs and cyclic identities are errors.
     pub fn strip_constant_identities(&self, mut value: ValueId) -> Result<ValueId, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while self.value(value)?.kind == ValueKind::Constant {
             if !seen.insert(value) {
                 return Err(IrError::InvalidConstant);
@@ -73,7 +73,7 @@ impl Module {
         } = constant
         {
             let mut input = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
-            let mut seen = HashSet::from([root]);
+            let mut seen = HashSet::from_iter([root]);
             while let Some(Constant::Cast {
                 opcode: Opcode::AddrSpaceCast,
                 operand,
@@ -304,7 +304,7 @@ impl Module {
         let ty = &self.value(root)?.ty;
         let bits = float_width(ty).ok_or(IrError::TypeMismatch)?;
         let mut current = root;
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while seen.insert(current) {
             let value = self.value(current)?;
             match &value.constant {

@@ -13,7 +13,7 @@
 //! the frame needs; tearing down adds that back and pops them in reverse, the pops defining the
 //! values the returns and edges hand on. The spills and reloads the pushes and pops replace go.
 //! Symbolic frame addresses become numeric displacements with explicit RSP/RBP bases.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId};
@@ -418,7 +418,7 @@ fn insert_epilogues(
     let mut rsp_argument = arguments(cx)
         .into_iter()
         .find(|&a| assigned_register(cx, a) == Some(R_RSP));
-    let mut exit_indices: HashMap<Option<Register>, usize> = HashMap::new();
+    let mut exit_indices: HashMap<Option<Register>, usize> = HashMap::default();
     for argument in arguments(cx) {
         exit_indices.insert(assigned_register(cx, argument), cx.value(argument).number);
     }
@@ -692,7 +692,7 @@ fn shrink_wrapped_frame(
         .collect();
 
     // Teardown on the edges into blocks that paths without a frame reach too.
-    let mut at_end: HashMap<BlockId, ValueId> = HashMap::new();
+    let mut at_end: HashMap<BlockId, ValueId> = HashMap::default();
     let blocks = function.blocks(cx).to_vec();
     for &block in &blocks {
         if !region.contains(&block) {
@@ -743,7 +743,7 @@ fn shrink_wrapped_frame(
         body_rsp,
         region: &region,
         at_end,
-        at_entry: HashMap::new(),
+        at_entry: HashMap::default(),
     };
     for use_ in old_uses {
         match values.cx.operand(use_).owner {

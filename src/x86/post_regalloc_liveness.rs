@@ -6,7 +6,7 @@
 //! backward cursor, reset when blocks change. Requires scheduled, correctly allocated MIR.
 //! Rebuild after mutation unless it preserves the cached boundary and cursor facts for tracked
 //! units.
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 use crate::ir::{BlockId, OperationId};
 use crate::mir::Context;
@@ -45,11 +45,11 @@ impl RegisterLivenessQuery {
         }
         Self {
             units,
-            summaries: HashMap::new(),
-            edges: HashMap::new(),
-            exits: HashMap::new(),
-            live_in: HashMap::new(),
-            dead_in: HashMap::new(),
+            summaries: HashMap::default(),
+            edges: HashMap::default(),
+            exits: HashMap::default(),
+            live_in: HashMap::default(),
+            dead_in: HashMap::default(),
             cursor_block: None,
             cursor_index: 0,
             cursor_length: 0,
@@ -122,7 +122,7 @@ impl RegisterLivenessQuery {
         mut pending: Vec<(BlockId, RegisterUnits)>,
         parents: &HashMap<BlockId, Vec<(BlockId, RegisterUnits)>>,
     ) {
-        let mut visited: HashMap<BlockId, RegisterUnits> = HashMap::new();
+        let mut visited: HashMap<BlockId, RegisterUnits> = HashMap::default();
         while let Some((block, units)) = pending.pop() {
             let units = units.without(visited.get(&block).unwrap_or(&RegisterUnits::EMPTY));
             if units.is_empty() {
@@ -166,9 +166,9 @@ impl RegisterLivenessQuery {
                 .map(|&edge| (cx.edge(edge).dest, remaining))
                 .collect()
         };
-        let mut visited: HashMap<BlockId, RegisterUnits> = HashMap::new();
+        let mut visited: HashMap<BlockId, RegisterUnits> = HashMap::default();
         let mut visit_order: Vec<BlockId> = Vec::new();
-        let mut parents: HashMap<BlockId, Vec<(BlockId, RegisterUnits)>> = HashMap::new();
+        let mut parents: HashMap<BlockId, Vec<(BlockId, RegisterUnits)>> = HashMap::default();
         let mut witnesses: Vec<(BlockId, RegisterUnits)> = Vec::new();
         while !pending.is_empty() && live != self.units {
             let (current, units) = pending.pop().unwrap();

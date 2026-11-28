@@ -9,10 +9,10 @@ use super::masked_memory::{MaskedKind, masked_kind};
 use super::rewrite::builder::{Arg, Const, as_value};
 use super::rewrite::{RewriteContext, matchers};
 use crate::graph::dominance::compute_dominator_tree;
+use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
-use std::collections::HashSet;
 
 /// The operand number of the address that an intrinsic call accesses in its address mode, as a
 /// load does: a masked load or store, or a prefetch.
@@ -33,7 +33,7 @@ fn call_address_operand(
 /// because a shared address graph can otherwise be visited for every memory access.
 pub fn only_addressed(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
     let mut pending = vec![value];
-    let mut visited: HashSet<ValueId> = HashSet::new();
+    let mut visited: HashSet<ValueId> = HashSet::default();
     while let Some(pointer) = pending.pop() {
         if visited.contains(&pointer) {
             continue;

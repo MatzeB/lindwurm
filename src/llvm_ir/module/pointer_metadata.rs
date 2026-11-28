@@ -198,7 +198,7 @@ impl Module {
     ) -> Result<PointerResultMetadata, IrError> {
         let instruction = self.instruction(id)?;
         let mut result = PointerResultMetadata::default();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for attachment in instruction.metadata() {
             let Some(kind) = Kind::from_bytes(attachment.kind.as_bytes()) else {
                 continue;
@@ -283,7 +283,7 @@ impl Module {
             New(Fact),
         }
         let mut planned = vec![];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for attachment in instruction.metadata() {
             let Some(kind) = Kind::from_bytes(attachment.kind.as_bytes()) else {
                 planned.push(Planned::Existing(attachment.clone()));

@@ -7,8 +7,8 @@
 //! the base names and `name_new_values` makes them unique afterwards, in creation order: the
 //! same names as long as it runs before a pass deletes any of the new values (see the list
 //! of adaptations in `strength_reduction`).
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{FunctionId, IrError, Module, ValueId, ValueName};
-use std::collections::{HashMap, HashSet};
 
 fn local_values(module: &Module, function: FunctionId) -> Result<Vec<ValueId>, IrError> {
     let data = module.function(function)?;
@@ -35,7 +35,7 @@ pub fn uniquify_new_names(
     before: &HashSet<ValueId>,
 ) -> Result<(), IrError> {
     let values = local_values(module, function)?;
-    let mut names: HashSet<Vec<u8>> = HashSet::new();
+    let mut names: HashSet<Vec<u8>> = HashSet::default();
     for &value in values.iter().filter(|v| before.contains(v)) {
         if let Some(ValueName::Named(name)) = module.value_name(value)? {
             names.insert(name.clone());
@@ -43,7 +43,7 @@ pub fn uniquify_new_names(
     }
     let mut added: Vec<ValueId> = values.into_iter().filter(|v| !before.contains(v)).collect();
     added.sort_by_key(|v| v.creation_index());
-    let mut serials: HashMap<Vec<u8>, usize> = HashMap::new();
+    let mut serials: HashMap<Vec<u8>, usize> = HashMap::default();
     for value in added {
         let Some(ValueName::Named(base)) = module.value_name(value)?.cloned() else {
             continue;
@@ -89,7 +89,7 @@ fn next_value_index(module: &Module) -> usize {
 pub(crate) struct Naming(Option<Namer>);
 impl Naming {
     pub(crate) fn start(module: &Module, function: FunctionId) -> Result<Self, IrError> {
-        let mut names = HashSet::new();
+        let mut names = HashSet::default();
         for value in local_values(module, function)? {
             if let Some(ValueName::Named(name)) = module.value_name(value)? {
                 names.insert(name.clone());
@@ -97,7 +97,7 @@ impl Naming {
         }
         let namer = Namer {
             names,
-            serials: HashMap::new(),
+            serials: HashMap::default(),
             watermark: next_value_index(module),
         };
         Ok(Self(NAMER.with(|cell| cell.replace(Some(namer)))))

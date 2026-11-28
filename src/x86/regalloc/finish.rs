@@ -16,6 +16,7 @@ use crate::graph::block_frequency::{compute_block_frequencies, py_sum};
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::graph::loops::{LoopId, Member, compute_loopinfo};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{
     BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer,
 };
@@ -26,7 +27,6 @@ use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::compute_liveness;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Read an operand straight from its stack slot rather than reloading it.
@@ -236,7 +236,7 @@ fn block_demand(
     bank: &crate::x86::schedule::pressure::PressureBank,
     read: &HashSet<ValueId>,
 ) -> Option<usize> {
-    let mut live: HashSet<ValueId> = HashSet::new();
+    let mut live: HashSet<ValueId> = HashSet::default();
     let counted = |value: ValueId| {
         let original = origin(ctx, value);
         if read.contains(&original) {
@@ -285,7 +285,7 @@ fn turn_out_unread(env: &mut Env, state: &mut RegAllocState, block: BlockId) {
     {
         return;
     }
-    let mut reads: HashSet<ValueId> = HashSet::new();
+    let mut reads: HashSet<ValueId> = HashSet::default();
     for &operation in env.cx.block(block).operations() {
         for &operand in env.cx.operation(operation).operands() {
             if let Some(value) = env.cx.operand(operand).value {
@@ -404,7 +404,7 @@ pub fn seed_state(
         block,
         assigned_units: env.ctx.unallocatable_units,
         next_uses,
-        regunit2value: HashMap::new(),
+        regunit2value: HashMap::default(),
         register: OrderedMap::new(),
         current: OrderedMap::new(),
         in_memory: entry.in_memory.clone(),
@@ -715,7 +715,7 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
         candidates.insert(b);
     }
     let mut conflicts: HashMap<ValueId, HashSet<ValueId>> =
-        candidates.iter().map(|v| (v, HashSet::new())).collect();
+        candidates.iter().map(|v| (v, HashSet::default())).collect();
     fn interfere(conflicts: &mut HashMap<ValueId, HashSet<ValueId>>, live: &HashSet<ValueId>) {
         for &value in live {
             let entry = conflicts.get_mut(&value).expect("a candidate");
@@ -796,7 +796,7 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
     // Members in the order of `pairs`, not of the merges: `stack_object()` makes the slot of the
     // first largest member.
     let mut spill_groups: OrderedMap<ValueId, Vec<ValueId>> = OrderedMap::new();
-    let mut listed: HashSet<ValueId> = HashSet::new();
+    let mut listed: HashSet<ValueId> = HashSet::default();
     for value in pairs.iter().flat_map(|&(a, b)| [a, b]) {
         if !listed.insert(value) {
             continue;
@@ -814,7 +814,7 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
 
 /// Number every value by where it appears, for use as a tiebreak.
 pub fn value_order(cx: &Context, function: &MIFunction) -> HashMap<ValueId, usize> {
-    let mut order: HashMap<ValueId, usize> = HashMap::new();
+    let mut order: HashMap<ValueId, usize> = HashMap::default();
     for &block in function.blocks(cx) {
         for &argument in cx.block(block).arguments() {
             let n = order.len();
@@ -851,7 +851,7 @@ fn fold_allocated_reloads(env: &mut Env) {
     if env.ctx.local_reloads.is_empty() {
         return;
     }
-    let mut assigned: HashSet<Register> = HashSet::new();
+    let mut assigned: HashSet<Register> = HashSet::default();
     for &block in env.function.blocks(env.cx) {
         let data = env.cx.block(block);
         let mut values: Vec<ValueId> = data.arguments().to_vec();
@@ -864,7 +864,7 @@ fn fold_allocated_reloads(env: &mut Env) {
                 .filter_map(|value| super::support::assigned_register(env.cx, value)),
         );
     }
-    let mut live_after: HashMap<BlockId, HashMap<OperationId, RegisterUnits>> = HashMap::new();
+    let mut live_after: HashMap<BlockId, HashMap<OperationId, RegisterUnits>> = HashMap::default();
     let reloads: Vec<(ValueId, hooks::SlotId)> = env
         .ctx
         .local_reloads
@@ -969,7 +969,7 @@ fn registers_live_after(
     for register in assigned {
         live.insert(&register.units());
     }
-    let mut after = HashMap::new();
+    let mut after = HashMap::default();
     for &operation in cx.block(block).operations().iter().rev() {
         after.insert(operation, live);
         live = crate::x86::edge_moves::step_backward(cx, operation, live);
@@ -1029,10 +1029,10 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
 /// use.
 pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
     let flow = env.ctx.flow.clone().expect("lookahead");
-    let mut reads: HashMap<BlockId, HashSet<ValueId>> = HashMap::new();
+    let mut reads: HashMap<BlockId, HashSet<ValueId>> = HashMap::default();
     for &block in env.ctx.entry_states.keys().collect::<Vec<_>>() {
         let (cx, ctx) = (&*env.cx, &env.ctx);
-        let mut set: HashSet<ValueId> = HashSet::new();
+        let mut set: HashSet<ValueId> = HashSet::default();
         for &operation in cx.block(block).operations() {
             set.extend(
                 operand_values(cx, operation)
@@ -1102,7 +1102,7 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         // In loop tree order: the entry weight is summed and the restores are made in it.
         let members: Vec<BlockId> = env.ctx.loop_members[&loop_id].iter().collect();
         let member_set: HashSet<BlockId> = members.iter().copied().collect();
-        let mut used: HashSet<ValueId> = HashSet::new();
+        let mut used: HashSet<ValueId> = HashSet::default();
         for block in &members {
             used.extend(reads[block].iter().copied());
         }
@@ -1280,7 +1280,7 @@ pub fn hammock_joins(cx: &Context, entry: BlockId) -> HashSet<BlockId> {
     let positions: HashMap<BlockId, usize> =
         order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
     let dominators = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
-    let mut joins: HashSet<BlockId> = HashSet::new();
+    let mut joins: HashSet<BlockId> = HashSet::default();
     for &join in &order {
         let ins = cx.block(join).incoming().len();
         if !(2..=8).contains(&ins) {
@@ -1301,7 +1301,7 @@ pub fn hammock_joins(cx: &Context, entry: BlockId) -> HashSet<BlockId> {
             continue;
         }
         let mut pending = vec![head];
-        let mut seen: HashSet<BlockId> = HashSet::new();
+        let mut seen: HashSet<BlockId> = HashSet::default();
         let mut valid = true;
         while !pending.is_empty() && valid {
             let block = pending.pop().unwrap();
@@ -1461,7 +1461,7 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
             }
         }
     }
-    let mut moved_sources: HashSet<ValueId> = HashSet::new();
+    let mut moved_sources: HashSet<ValueId> = HashSet::default();
     for argument in block_arguments(env.cx, &env.ctx, block) {
         let Type::Class(constraint) = env.cx.value(argument).ty.clone() else {
             continue;

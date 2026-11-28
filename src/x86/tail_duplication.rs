@@ -1,7 +1,7 @@
 //! After-allocation tail duplication (Python `scheduler/tail_duplication.py`, `x86/passes.py`):
 //! `x86_duplicate_return_blocks` (the second one, with registers assigned),
 //! `x86_duplicate_indirect_branches` and `x86_duplicate_jump_targets`.
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandOwner, ValueId};
@@ -226,7 +226,7 @@ pub fn duplicate_indirect_branches(
         {
             continue;
         }
-        let predecessors = jump_predecessors(cx, block, &HashMap::new());
+        let predecessors = jump_predecessors(cx, block, &HashMap::default());
         if predecessors.is_empty() {
             continue;
         }

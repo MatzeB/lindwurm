@@ -11,6 +11,7 @@ use crate::graph::block_frequency::{BlockFrequencyInfo, compute_block_frequencie
 use crate::graph::demand_placement::{DemandPlacementIndex, PlacementBudget};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::graph::loops::compute_loopinfo;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::isel::cse::block_rpo;
@@ -22,7 +23,6 @@ use crate::x86::extension::{opcode_of, register_extension_of};
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::{R_EFLAGS, Register};
-use std::collections::{HashMap, HashSet};
 
 type Registers = [Register];
 
@@ -154,7 +154,7 @@ fn hoist(
     parked: &HashSet<OperationId>,
 ) {
     let entry = function.entry(cx).expect("an entry block");
-    let mut visited: HashSet<OperationId> = HashSet::new();
+    let mut visited: HashSet<OperationId> = HashSet::default();
     for &start_block in &tree.preorder {
         for start in cx.block(start_block).operations().to_vec() {
             if !visited.insert(start) {
@@ -547,7 +547,7 @@ fn cse_function<P: CsePolicy>(
     tree: &DominatorTree<BlockId>,
     reconsider: bool,
 ) {
-    let mut table: HashMap<String, Vec<OperationId>> = HashMap::new();
+    let mut table: HashMap<String, Vec<OperationId>> = HashMap::default();
     for &block in &tree.preorder {
         let roots = cx.block(block).operations().to_vec();
         for operation in block_rpo(cx, &roots) {
@@ -881,9 +881,9 @@ fn constant_sites(
     budget: &mut i64,
 ) -> Vec<(BlockId, Uses)> {
     let early = cx.operation(operation).block.expect("a placed operation");
-    let mut own: HashMap<BlockId, Uses> = HashMap::new();
-    let mut children: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
-    let mut linked: HashSet<BlockId> = HashSet::new();
+    let mut own: HashMap<BlockId, Uses> = HashMap::default();
+    let mut children: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
+    let mut linked: HashSet<BlockId> = HashSet::default();
     for &result in cx.operation(operation).results() {
         for &use_ in cx.value(result).uses() {
             let mut block = use_block(cx, use_);
@@ -913,8 +913,8 @@ fn constant_sites(
             stack.extend(below.iter().copied());
         }
     }
-    let mut cost: HashMap<BlockId, f64> = HashMap::new();
-    let mut holds: HashSet<BlockId> = HashSet::new();
+    let mut cost: HashMap<BlockId, f64> = HashMap::default();
+    let mut holds: HashSet<BlockId> = HashSet::default();
     for &block in order.iter().rev() {
         let frequency = frequencies.frequency(block);
         if own.contains_key(&block) {
@@ -1169,7 +1169,7 @@ fn sink(
     budget: &mut PlacementBudget,
     parked: &HashSet<OperationId>,
 ) {
-    let mut visited: HashSet<OperationId> = HashSet::new();
+    let mut visited: HashSet<OperationId> = HashSet::default();
     let mut site_budget = SITE_SEARCH_BUDGET;
     for &start_block in tree.preorder.iter().rev() {
         let mut operations = cx.block(start_block).operations().to_vec();
@@ -1369,8 +1369,8 @@ pub fn place_operations(
             registers: &registers,
             parked: &parked,
             reconsider: Some(is_sign_extension),
-            blocks: HashMap::new(),
-            lates: HashMap::new(),
+            blocks: HashMap::default(),
+            lates: HashMap::default(),
             search_budget: SPECULATION_SEARCH_BUDGET,
             survivor_moved: false,
         };

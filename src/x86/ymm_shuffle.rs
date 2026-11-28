@@ -5,8 +5,8 @@
 //! width, and returns the cheapest plan it finds, or none: a `vperm2i128` of halves, a `vpermq`
 //! or `vpermd` of one input, or one instruction that keeps every lane in its 128-bit half, alone
 //! or after a `vperm2i128`, or before a `vpermq`, or two permutes and a blend.
+use crate::hash::HashSet;
 use num_bigint::BigInt;
-use std::collections::HashSet;
 
 pub type Mask = Vec<Option<usize>>;
 
@@ -43,7 +43,7 @@ fn source(index: usize) -> Plan {
 
 /// The instructions `plan` takes, each value computed once.
 pub fn cost(plan: &Plan) -> usize {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     steps(plan, &mut seen)
 }
 

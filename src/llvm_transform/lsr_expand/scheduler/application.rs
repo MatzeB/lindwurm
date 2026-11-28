@@ -165,7 +165,7 @@ impl ApplicationPlan {
             return Err(RecurrenceError::InvalidLoop(header).into());
         }
         let mut prepared = Vec::new();
-        let mut claimed = HashSet::new();
+        let mut claimed = HashSet::default();
         let mut expected = Vec::new();
         for (group, formula) in selected {
             if !formula.is_canonical() || !formula.legal_for(analysis, header, group, policy)? {
@@ -555,12 +555,12 @@ impl ExpressionExpander<'_, '_, '_> {
         let integer = Type::Integer(bits);
         let options = ExpansionOptions {
             post_increment: if fixup.source.post_increment {
-                HashSet::from([header])
+                HashSet::from_iter([header])
             } else {
-                HashSet::new()
+                HashSet::default()
             },
             increment_positions: increment_position
-                .map(|position| HashMap::from([(header, position)]))
+                .map(|position| HashMap::from_iter([(header, position)]))
                 .unwrap_or_default(),
         };
         let option = self
@@ -710,7 +710,7 @@ impl ExpressionExpander<'_, '_, '_> {
         plan: &ApplicationPlan,
     ) -> Result<HashMap<NodeId, Vec<ValueId>>, ApplicationError> {
         let mut nodes = self.nodes.clone();
-        let mut shared: HashMap<NodeId, Vec<ValueId>> = HashMap::new();
+        let mut shared: HashMap<NodeId, Vec<ValueId>> = HashMap::default();
         for group in &plan.selected {
             let mut found = Vec::new();
             let registers = group
@@ -784,7 +784,7 @@ impl ExpressionExpander<'_, '_, '_> {
             let mut rewritten_slots = 0;
             // What took the place of an operand of an instruction (Python's
             // `expanded_operands`: not recorded for phis and compares against zero).
-            let mut rewritten = HashMap::new();
+            let mut rewritten = HashMap::default();
             // Python rewrites the fixups in use order, whatever their phase.
             for group in &plan.selected {
                 for fixup in &group.fixups {

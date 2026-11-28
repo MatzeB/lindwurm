@@ -82,7 +82,7 @@ impl Module {
                 _ => None,
             })
             .collect();
-        let mut new_slots = HashSet::new();
+        let mut new_slots = HashSet::default();
         let mut positions = Vec::new();
         for (index, value) in data.values().enumerate() {
             match value {
@@ -101,7 +101,7 @@ impl Module {
                 _ => {}
             }
         }
-        let mut requested = HashMap::new();
+        let mut requested = HashMap::default();
         let mut normalized = Vec::new();
         for &(slot, value) in assignments {
             self.operand(slot)?;
@@ -147,7 +147,7 @@ impl Module {
             .copied()
             .chain(changes.iter().map(|&(slot, _)| slot))
             .collect();
-        let mut original_uses = HashMap::new();
+        let mut original_uses = HashMap::default();
         for value in detached
             .iter()
             .filter_map(|slot| self.operands[slot.slot].as_ref().unwrap().value)
@@ -185,7 +185,7 @@ impl Module {
             self.check_metadata_class_users(id)?;
             self.check_metadata_contract_users(id, self.metadata_node(id)?.data.as_ref(), None)?;
             let mut pending = vec![id];
-            let mut seen = HashSet::new();
+            let mut seen = HashSet::default();
             while let Some(owner) = pending.pop() {
                 if !seen.insert(owner) {
                     continue;

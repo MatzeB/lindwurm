@@ -82,7 +82,7 @@ fn plan(
     analysis: &mut LoopRecurrences<'_>,
     header: BlockId,
     condition: InstructionId,
-    loop_blocks: &std::collections::HashSet<BlockId>,
+    loop_blocks: &crate::hash::HashSet<BlockId>,
 ) -> Result<Option<MaximumBoundRewrite>, ExitPreparationError> {
     use IcmpPredicate::*;
     let module = analysis.module();
@@ -183,7 +183,7 @@ pub fn simplify_lsr_maximum_bounds(
         .dominator_tree()
         .ok_or(IrError::BrokenLink)?;
     let mut candidates = vec![];
-    let loop_blocks: std::collections::HashSet<BlockId> = module
+    let loop_blocks: crate::hash::HashSet<BlockId> = module
         .function(function)?
         .blocks()
         .iter()

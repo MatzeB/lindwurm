@@ -185,6 +185,7 @@ impl MemoryCx for MemoryView<'_> {
         self.layout
     }
 }
+use crate::hash::HashSet;
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::mir::generic::GenericProps;
 use crate::mir::state::{input_state, optional_input_state};
@@ -192,7 +193,6 @@ use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 use std::collections::BTreeMap;
-use std::collections::HashSet;
 
 pub struct MemoryAddress {
     pub base: ValueId,
@@ -786,7 +786,7 @@ const ESCAPE_WORK: i64 = 64;
 pub fn never_escapes(cx: &impl MemoryCx, base: ValueId) -> bool {
     let context = cx.context();
     let mut pending = vec![base];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut remaining = ESCAPE_WORK;
     while let Some(value) = pending.pop() {
         if !seen.insert(value) {
@@ -926,7 +926,7 @@ fn reaching_stores(
     let size = store_size(cx, &cx.value_type(cx.result(load)))?;
     let block = cx.context().operation(load).block;
     let mut pending = vec![after];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut stores = Vec::new();
     let mut remaining = cx.policy().state_work;
     while !pending.is_empty() {

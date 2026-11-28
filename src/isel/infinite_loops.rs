@@ -5,12 +5,12 @@
 //! taken, leads to a block holding an `unreachable` and nothing else. A loop whose blocks all
 //! end in conditional branches gets a block of its own on one of its edges for the way out.
 use crate::graph::dfs::postorder;
+use crate::hash::HashSet;
 use crate::ir::{BlockId, EdgeId};
 use crate::mir::{
     BlockProperties, Context, GenericOp, GenericProps, MIFunction, OperationProperties, Type,
     add_mi_operand, generic::Plain,
 };
-use std::collections::HashSet;
 
 /// What the never-taken edge gets, as a numerator over 2^31: 1 in 4096.
 const NEVER_PROBABILITY: u32 = (1 << 31) / 4096;
@@ -69,7 +69,7 @@ fn ending_blocks(context: &Context, function: &MIFunction) -> HashSet<BlockId> {
 /// which `block` is part of.
 fn inescapable_loop(context: &Context, block: BlockId) -> Option<Vec<BlockId>> {
     let mut reached = vec![block];
-    let mut seen: HashSet<_> = [block].into();
+    let mut seen: HashSet<_> = HashSet::from_iter([block]);
     let mut worklist = vec![block];
     while let Some(current) = worklist.pop() {
         for successor in context.successors(current) {
@@ -79,7 +79,7 @@ fn inescapable_loop(context: &Context, block: BlockId) -> Option<Vec<BlockId>> {
             }
         }
     }
-    let mut back: HashSet<_> = [block].into();
+    let mut back: HashSet<_> = HashSet::from_iter([block]);
     worklist.push(block);
     while let Some(current) = worklist.pop() {
         for predecessor in context.predecessors(current) {

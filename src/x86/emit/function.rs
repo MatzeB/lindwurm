@@ -3,7 +3,7 @@
 //!
 //! The text is written to a `String`; `emit_function` in the parent module adds the pool and the
 //! frame-line filter.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use super::format::{
     AssemblyFormat, SymbolNames, assembly_format, begin_function, block_address_assembly_label,
@@ -503,7 +503,7 @@ fn never_reached(cx: &Context, block: BlockId) -> bool {
 /// The blocks some branch names, which are the ones that need a label (Python
 /// `_referenced_blocks`).
 fn referenced_blocks(cx: &Context, layout: &[BlockId]) -> HashSet<BlockId> {
-    let mut referenced = HashSet::new();
+    let mut referenced = HashSet::default();
     for (index, &block) in layout.iter().enumerate() {
         let next = layout.get(index + 1).copied();
         let targets = block_targets(cx, block);

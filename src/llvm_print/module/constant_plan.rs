@@ -137,10 +137,10 @@ impl ConstantPlan {
                 .copied()
                 .map(Visit::Metadata),
         );
-        let mut metadata_seen = HashSet::new();
-        let mut finished = HashSet::new();
-        let mut active = HashSet::new();
-        let mut expressions = HashMap::new();
+        let mut metadata_seen = HashSet::default();
+        let mut finished = HashSet::default();
+        let mut active = HashSet::default();
+        let mut expressions = HashMap::default();
         while let Some(visit) = pending.pop() {
             match visit {
                 Visit::Metadata(id) => {
@@ -203,7 +203,7 @@ impl ConstantPlan {
         // Parsing uniques structurally identical expressions after their
         // children normalize. Each source User has one set of operand slots,
         // even when several native expression handles serialize to that User.
-        let mut emitted_inputs = HashSet::new();
+        let mut emitted_inputs = HashSet::default();
         for (slot, key) in std::mem::take(&mut plan.observations) {
             if let OperandOwner::Constant(owner) = module.operand(slot)?.owner {
                 let owner_key = plan.keys.get(&owner).ok_or(IrError::InvalidConstant)?;
@@ -302,7 +302,7 @@ impl ConstantPlan {
     fn canonical(&mut self, module: &Module, value: ValueId) -> Result<CanonicalValue, IrError> {
         let mut current = value;
         let mut path = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let key = loop {
             if let Some(key) = self.keys.get(&current) {
                 break key.clone();

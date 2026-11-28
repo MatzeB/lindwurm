@@ -7,10 +7,10 @@
 //! a terminator, and from the blocks between into the join. Effects the moved operations order
 //! independently of the operation are joined into the state before it, so they stay in front of
 //! the branch.
+use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandId, OperationId, ValueId, ValueProducer};
 use crate::mir::state::{input_state, is_arbitrary, join_states, optional_state_result};
 use crate::mir::{BlockProperties, Context, MIFunction, Type};
-use std::collections::HashSet;
 
 /// Makes new blocks of a function, each with a state argument and a name of its own.
 pub struct BlockNames {
@@ -19,7 +19,7 @@ pub struct BlockNames {
 
 impl BlockNames {
     pub fn new(context: &Context, function: &MIFunction) -> Self {
-        let mut taken = HashSet::new();
+        let mut taken = HashSet::default();
         for &block in function.blocks(context) {
             let data = context.block(block);
             taken.insert(data.label.clone());

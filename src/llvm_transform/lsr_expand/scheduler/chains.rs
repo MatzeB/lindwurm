@@ -117,7 +117,7 @@ impl ChainExpansionPlan {
             chains: Vec::new(),
             expected: Vec::new(),
         };
-        let mut claimed = HashSet::new();
+        let mut claimed = HashSet::default();
         for chain in collection.chains.iter().filter(|c| c.profitable) {
             let Some(source) = chain.source else {
                 continue;
@@ -400,7 +400,7 @@ impl ExpressionExpander<'_, '_, '_> {
             module,
             tree,
             preheader,
-            &mut std::collections::HashMap::new(),
+            &mut crate::hash::HashMap::default(),
         )? {
             if !inputs.contains(&PoisonInput::Value(value)) {
                 inputs.push(PoisonInput::Value(value));
@@ -511,7 +511,7 @@ impl ExpressionExpander<'_, '_, '_> {
     ) -> Result<ChainExpansionReport, ChainExpansionError> {
         let mark = self.emitter.inserted.len();
         let result = (|| {
-            let (assignments, _) = self.materialize_chains(plan, &HashMap::new())?;
+            let (assignments, _) = self.materialize_chains(plan, &HashMap::default())?;
             let rewritten_slots = assignments
                 .iter()
                 .filter(|&&(slot, value)| {

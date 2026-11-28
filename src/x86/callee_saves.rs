@@ -10,7 +10,7 @@
 //! removes the spills, reloads and copies they replace ([`remove_spills`], [`remove_unused`]).
 //! Frame layout (`x86/frame.rs`) decides which slots are pushed; prologue/epilogue lowering emits
 //! the instructions. Slots are indices into `MIFunction::stack_objects`.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, Type};
@@ -200,7 +200,7 @@ pub fn incoming_values(
     slots: &OrderedMap<usize, SpillSlot>,
 ) -> Vec<(Register, HashSet<ValueId>)> {
     let inputs = value_inputs(cx, function, slots);
-    let mut users: HashMap<ValueId, Vec<ValueId>> = HashMap::new();
+    let mut users: HashMap<ValueId, Vec<ValueId>> = HashMap::default();
     for (&value, sources) in inputs.iter() {
         for source in sources.iter().flatten() {
             users.entry(*source).or_default().push(value);
@@ -326,7 +326,7 @@ pub fn remove_unused(cx: &mut Context, function: &MIFunction, values: &HashSet<V
         .copied()
         .filter(|&value| !matches!(cx.value(value).owner, ValueProducer::Block(b) if b == entry || b == exit))
         .collect();
-    let mut needed: HashSet<ValueId> = HashSet::new();
+    let mut needed: HashSet<ValueId> = HashSet::default();
     let mut worklist: Vec<ValueId> = Vec::new();
     let need = |value: ValueId, needed: &mut HashSet<ValueId>, worklist: &mut Vec<ValueId>| {
         if removable.contains(&value) && needed.insert(value) {

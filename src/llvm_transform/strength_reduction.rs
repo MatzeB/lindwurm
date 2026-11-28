@@ -34,7 +34,7 @@
 //!   (`plan_lsr_solution`); Python does it first thing in `implement()`.
 //! - **A loop for which no formulas are found has a plan here**, where Python has none:
 //!   `implement` then only cleans up, as Python does for a loop without a plan.
-use std::collections::HashSet;
+use crate::hash::HashSet;
 
 use super::{
     ExitConditionPreparation, ExitValueReport, SolutionOutcome, StrengthReduceError,

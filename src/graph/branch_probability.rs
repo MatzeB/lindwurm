@@ -12,7 +12,7 @@
 use super::dfs::pre_and_postorder;
 use super::dominance::{DominatorTree, compute_dominator_tree};
 use super::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -423,8 +423,8 @@ fn post_dominators<N: Copy + Eq + Hash>(
     successors: &HashMap<N, Vec<N>>,
     order: &[N],
 ) -> DominatorTree<Option<N>> {
-    let mut reverse_successors: HashMap<Option<N>, Vec<Option<N>>> = HashMap::new();
-    let mut reverse_predecessors: HashMap<Option<N>, Vec<Option<N>>> = HashMap::new();
+    let mut reverse_successors: HashMap<Option<N>, Vec<Option<N>>> = HashMap::default();
+    let mut reverse_predecessors: HashMap<Option<N>, Vec<Option<N>>> = HashMap::default();
     reverse_successors.insert(None, Vec::new());
     for &node in order {
         let targets = &successors[&node];
@@ -480,9 +480,9 @@ pub fn compute_successor_probabilities<N: Copy + Eq + Hash>(
         successors: succs.clone(),
         dominators,
         post_dominators: post,
-        block_weights: HashMap::new(),
-        loop_weights: HashMap::new(),
-        scopes: HashMap::new(),
+        block_weights: HashMap::default(),
+        loop_weights: HashMap::default(),
+        scopes: HashMap::default(),
     };
     let reverse: Vec<N> = postorder.iter().rev().copied().collect();
     estimate.estimate(&reverse, facts);

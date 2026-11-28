@@ -2,7 +2,7 @@
 use super::loop_queries::LoopData;
 use super::{BlockId, FunctionId, IrError, Module, Opcode};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -126,7 +126,7 @@ impl ControlFlowGraph<'_> {
         if edge >= self.successors(source)?.len() {
             return Err(IrError::InvalidEdgeSelection);
         }
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut pending: Vec<_> = self.entry().into_iter().collect();
         while let Some(block) = pending.pop() {
             if !seen.insert(block) {
@@ -187,7 +187,7 @@ impl Module {
             });
         }
         let blocks = self.function(function)?.blocks();
-        let mut successors = HashMap::new();
+        let mut successors = HashMap::default();
         let mut predecessors: HashMap<_, Vec<_>> = blocks
             .iter()
             .copied()

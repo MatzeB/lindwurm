@@ -8,6 +8,7 @@
 //! CMOV results. Everything in the block that depends on a CMOV result moves behind the branch.
 
 use crate::graph::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::join_states;
 use crate::mir::{BlockProperties, Context, MIFunction, OperationProperties, Type};
@@ -17,7 +18,6 @@ use crate::x86::extension::{opcode_of, property};
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue};
 use crate::x86::registers::{R_EFLAGS, sub_32bit};
-use std::collections::{HashMap, HashSet};
 
 const MISPREDICTION_PENALTY: i32 = 14;
 const LOAD_LATENCY: i32 = 5;
@@ -163,7 +163,7 @@ struct Group {
 fn block_order(cx: &Context, operations: &[OperationId]) -> Vec<OperationId> {
     let members: HashSet<OperationId> = operations.iter().copied().collect();
     let mut order = Vec::new();
-    let mut done: HashSet<OperationId> = HashSet::new();
+    let mut done: HashSet<OperationId> = HashSet::default();
     for &root in operations {
         if done.contains(&root) {
             continue;
@@ -284,7 +284,7 @@ fn collect_groups(cx: &Context, blocks: &[BlockId], p: &Positions) -> Vec<Group>
     let mut groups = Vec::new();
     for &block in blocks {
         let mut order: Vec<ValueId> = Vec::new();
-        let mut by_flags: HashMap<ValueId, Vec<OperationId>> = HashMap::new();
+        let mut by_flags: HashMap<ValueId, Vec<OperationId>> = HashMap::default();
         for &operation in cx.block(block).operations() {
             if is_cmov(opcode_of(cx, operation)) {
                 let flags = operand_value(cx, operation, p.flags);
@@ -807,7 +807,7 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
     // group reading another one's result reads that one's input on the same side.
     let mut taken: Vec<ValueId> = Vec::new();
     let mut fallthrough: Vec<ValueId> = Vec::new();
-    let mut sides: HashMap<ValueId, (ValueId, ValueId)> = HashMap::new();
+    let mut sides: HashMap<ValueId, (ValueId, ValueId)> = HashMap::default();
     for &cmov in cmovs {
         let mut true_value = operand_value(cx, cmov, p.true_value);
         let mut false_value = operand_value(cx, cmov, p.false_value);
@@ -874,8 +874,8 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
 /// results comes after it, so the earlier one's branch moves it behind itself, where it converts
 /// in turn.
 fn dependence_order(cx: &Context, groups: Vec<Group>) -> Vec<Group> {
-    let mut position: HashMap<OperationId, usize> = HashMap::new();
-    let mut seen = HashSet::new();
+    let mut position: HashMap<OperationId, usize> = HashMap::default();
+    let mut seen = HashSet::default();
     for group in &groups {
         if seen.insert(group.block) {
             let operations = cx.block(group.block).operations().to_vec();
@@ -945,7 +945,7 @@ pub fn x86_convert_cmovs(cx: &mut Context, function: &MIFunction, enabled: bool)
             }
         }
     }
-    let mut split: HashSet<BlockId> = HashSet::new();
+    let mut split: HashSet<BlockId> = HashSet::default();
     for mut group in dependence_order(cx, chosen) {
         if still_convertible(cx, &mut group, &split) {
             split.insert(group.block);

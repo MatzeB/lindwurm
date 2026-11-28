@@ -1,6 +1,6 @@
 use super::scan::{quote_block_name, quote_name, quote_string, quote_symbol};
 use super::*;
-use std::collections::HashMap;
+use crate::hash::HashMap;
 use std::fmt::Write;
 
 pub(super) fn format_data(value: &DataValue) -> String {
@@ -380,7 +380,7 @@ fn value_names_in(
     function: &MIFunction,
     printed: &HashMap<BlockId, Vec<OperationId>>,
 ) -> HashMap<ValueId, String> {
-    let mut names = HashMap::new();
+    let mut names = HashMap::default();
     let mut number = 0;
     for &b in function.blocks(context) {
         let block = context.block(b);
@@ -831,7 +831,7 @@ pub fn function_roots(
     data: &crate::llvm_ir::Module,
 ) -> Vec<crate::llvm_ir::ValueId> {
     let mut roots = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::hash::HashSet::default();
     let mut add = |name: &str, roots: &mut Vec<crate::llvm_ir::ValueId>| {
         let Some(value) = data.named_global(name.as_bytes()) else {
             return;

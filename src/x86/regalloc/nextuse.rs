@@ -14,11 +14,12 @@
 use super::ordered::OrderedMap;
 use super::support::maps_equal;
 use crate::graph::loops::LoopInfo;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction};
 use crate::x86::access::value_of_operand;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 pub const NO_NEXT_USE: i64 = 1 << 30;

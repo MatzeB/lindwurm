@@ -207,7 +207,7 @@ pub fn replace_congruent_ivs(
     // Python deletes the dead phi cycles of the rewrite (`_delete_dead_phis`) before it
     // looks for congruent phis; here dead code elimination comes later, so a counter that
     // is dead by now takes no part: merging its increment would move the live one to it.
-    let mut dead = std::collections::HashSet::new();
+    let mut dead = crate::hash::HashSet::default();
     {
         let live = super::dce::live_instructions(module, function)?;
         for (_, targets) in &groups {
@@ -522,7 +522,7 @@ fn merge_congruent_phis(
             module,
             tree,
             preheader,
-            &mut std::collections::HashMap::new(),
+            &mut crate::hash::HashMap::default(),
         )?
     };
     let mut phis = Vec::new();
@@ -539,7 +539,7 @@ fn merge_congruent_phis(
     // A stable sort, as Python's.
     keyed.sort_by_key(|&(width, _)| width);
     let phis: Vec<InstructionId> = keyed.into_iter().map(|(_, phi)| phi).collect();
-    let mut described = std::collections::HashMap::new();
+    let mut described = crate::hash::HashMap::default();
     {
         let mut analysis = super::loop_analysis::open(module, function, layout)?;
         for &phi in &phis {
@@ -547,7 +547,7 @@ fn merge_congruent_phis(
             described.insert(value, analysis.describe(header, value)?);
         }
     }
-    let mut seen = std::collections::HashMap::new();
+    let mut seen = crate::hash::HashMap::default();
     let mut replaced = 0;
     for phi in phis {
         let value = result(module, phi)?;
@@ -746,7 +746,7 @@ pub(super) fn replace_outer_congruent_phis(
 ) -> Result<usize, CongruentIvError> {
     let mut loops: Vec<(usize, BlockId)> = {
         let info = module.loop_info(function)?;
-        let parents: std::collections::HashSet<_> =
+        let parents: crate::hash::HashSet<_> =
             info.loops().iter().filter_map(|l| l.parent()).collect();
         info.loops()
             .iter()

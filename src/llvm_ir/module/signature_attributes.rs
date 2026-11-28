@@ -54,7 +54,7 @@ impl Module {
         }
         let function_value = value;
         let mut pending = vec![value];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
                 continue;
@@ -190,7 +190,7 @@ impl Module {
                 statepoint,
             } => (fixed_parameters, statepoint),
         };
-        let mut unique = HashSet::new();
+        let mut unique = HashSet::default();
         for (index, (&ty, &attributes)) in parameter_types.iter().zip(attributes).enumerate() {
             let kinds: HashSet<_> = attributes.iter().filter_map(Attribute::kind).collect();
             for &kind in &kinds {

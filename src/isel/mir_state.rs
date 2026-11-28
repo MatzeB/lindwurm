@@ -5,11 +5,11 @@ use super::memory_disambiguate::{
     MemoryCx, MemoryView, accesses_disjoint, load_unchanged_at, store_size, unordered_load,
 };
 use super::rewrite::matchers;
+use crate::hash::HashSet;
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::generic::GenericProps;
 use crate::mir::state::{join_states, optional_input_state, state_operand, state_result};
 use crate::mir::{Context, GenericOp, Type};
-use std::collections::HashSet;
 
 /// Whether what `target` depends on in the load's block reads the load's value, which moving the
 /// load to `target` would make a cycle; none when the walk runs out of budget. The load's own
@@ -24,7 +24,7 @@ fn reads_load_after(
     let incoming = optional_input_state(context, load);
     let block = context.operation(load).block;
     let mut pending = vec![target];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut remaining = work;
     while let Some(value) = pending.pop() {
         if Some(value) == incoming || !seen.insert(value) {
@@ -104,7 +104,7 @@ fn orders_before(
         .collect();
     let block = context.operation(load).block;
     let mut pending = vec![target];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut remaining = work;
     while let Some(value) = pending.pop() {
         if value == output || !seen.insert(value) {

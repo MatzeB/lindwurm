@@ -187,7 +187,7 @@ impl Module {
             return Err(IrError::InvalidOperandCount);
         }
         let allowed: HashSet<_> = old_slots.iter().copied().collect();
-        let mut retained = HashSet::new();
+        let mut retained = HashSet::default();
         for &slot in slots.iter().flatten() {
             self.operand(slot)?;
             if !allowed.contains(&slot) {
@@ -214,7 +214,7 @@ impl Module {
         {
             return self.check_linked_instruction(id).map(|()| false);
         }
-        let mut original_uses = HashMap::new();
+        let mut original_uses = HashMap::default();
         for value in old_operands
             .iter()
             .filter_map(|(_, operand)| operand.value)

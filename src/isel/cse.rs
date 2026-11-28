@@ -8,10 +8,10 @@
 use super::rewrite::matchers;
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::compute_dominator_tree;
+use crate::hash::HashMap;
 use crate::ir::{OperandOwner, OperationId};
 use crate::mir::generic::GenericProps;
 use crate::mir::{Context, GenericOp, MIFunction};
-use std::collections::HashMap;
 
 /// The operations of one block in reverse postorder of the users in the same block.
 pub fn block_rpo(context: &Context, roots: &[OperationId]) -> Vec<OperationId> {
@@ -99,7 +99,7 @@ pub fn cse_constants(context: &mut Context, function: &MIFunction) {
             |b| context.successors(b),
         )
     };
-    let mut table: HashMap<String, Vec<OperationId>> = HashMap::new();
+    let mut table: HashMap<String, Vec<OperationId>> = HashMap::default();
     for &block in &tree.preorder {
         let operations = context.block(block).operations().to_vec();
         for operation in block_rpo(context, &operations) {

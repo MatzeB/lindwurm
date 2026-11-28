@@ -88,7 +88,7 @@ fn unreachable_slots_are_poisoned_without_changing_live_phi_inputs_or_native_ide
             .collect();
         let dominance = m.dominance_info(f).unwrap();
         let tree = dominance.dominator_tree().unwrap();
-        let reachable: std::collections::HashSet<_> = before
+        let reachable: llparse::hash::HashSet<_> = before
             .iter()
             .flat_map(|(_, _, s)| s.iter())
             .filter(|(s, _)| tree.is_reachable(m.operand_use_block(*s).unwrap()))

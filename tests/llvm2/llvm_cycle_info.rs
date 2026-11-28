@@ -1,6 +1,6 @@
+use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_ir::{BlockId, IrError, Module};
 use llparse::{llvm_parse, llvm_print};
-use std::collections::{HashMap, HashSet};
 
 fn block(module: &Module, name: &str) -> BlockId {
     module
@@ -228,7 +228,7 @@ fn oracle(
             }
         }
     }
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for (i, row) in reach.iter().enumerate() {
         if !row[i] || !seen.insert(i) {
             continue;
@@ -280,7 +280,7 @@ fn generated_cycle_forests_match_an_independent_scc_decomposition() {
             edges[&b].iter().rev().copied().collect()
         });
         let rank: HashMap<_, _> = pre.iter().enumerate().map(|(i, &b)| (b, i)).collect();
-        let mut expected = HashSet::new();
+        let mut expected = HashSet::default();
         oracle(&pre, &edges, &rank, &mut expected);
         let actual: HashSet<_> = info
             .cycles()

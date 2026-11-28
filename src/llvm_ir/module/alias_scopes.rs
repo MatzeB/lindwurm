@@ -270,7 +270,7 @@ impl Module {
         self.check_instruction_metadata_for_function(function, &others)?;
         self.check_instruction_metadata_contracts(instruction, &others, true)?;
         let mut planned = vec![];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for attachment in instruction.metadata() {
             let desired = match attachment.kind.as_bytes() {
                 b"alias.scope" => &scopes.alias_scope,

@@ -77,7 +77,7 @@ impl Module {
         }
         // One setup frame belongs to at most one consuming call. Include this
         // candidate explicitly: a proposed operand has no reverse use yet.
-        let mut consumers = HashSet::from([id]);
+        let mut consumers = HashSet::from_iter([id]);
         for &usage in self.value(token)?.uses() {
             let OperandOwner::Instruction(user) = self.operand(usage)?.owner else {
                 continue;
@@ -114,9 +114,9 @@ impl Module {
         value: ValueId,
         view: StorageContractView<'_>,
     ) -> Result<(), IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut pending = vec![value];
-        let mut seen_values = HashSet::new();
+        let mut seen_values = HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen_values.insert(value) {
                 continue;

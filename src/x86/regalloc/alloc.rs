@@ -23,6 +23,7 @@ pub use super::support::assigned_register;
 pub use super::support::operand_constraints as constraints_of;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::loops::{LoopId, Member};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{
     BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer,
 };
@@ -33,7 +34,6 @@ use crate::x86::placement::is_frame_ready;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::{BlockLiveness, PressureBank};
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 pub type ValueSet = OrderedSet<ValueId>;
@@ -250,18 +250,18 @@ impl RegAllocContext {
             moves,
             cheaper_registers,
             loop_rematerialization: OrderedMap::new(),
-            loop_members: HashMap::new(),
-            loop_uses: HashMap::new(),
-            loop_clobbers: HashMap::new(),
-            allocated_blocks: HashSet::new(),
+            loop_members: HashMap::default(),
+            loop_uses: HashMap::default(),
+            loop_clobbers: HashMap::default(),
+            allocated_blocks: HashSet::default(),
             spill_infos: OrderedMap::new(),
-            spill_leader: HashMap::new(),
+            spill_leader: HashMap::default(),
             spill_groups: OrderedMap::new(),
             spill_points: OrderedMap::new(),
             local_reloads: OrderedMap::new(),
-            origin: HashMap::new(),
-            entry_states: HashMap::new(),
-            exit_states: HashMap::new(),
+            origin: HashMap::default(),
+            entry_states: HashMap::default(),
+            exit_states: HashMap::default(),
             join_preferences: OrderedMap::new(),
             pending_transfers: OrderedMap::new(),
             demoted_arguments: Vec::new(),
@@ -269,18 +269,18 @@ impl RegAllocContext {
             displaced_edges: OrderedMap::new(),
             flow: None,
             frequencies: None,
-            probabilities: HashMap::new(),
-            value_order: HashMap::new(),
+            probabilities: HashMap::default(),
+            value_order: HashMap::default(),
             boundary_parameters: OrderedMap::new(),
             pressure_banks,
             carry_loop_invariants,
-            loop_pressure: HashMap::new(),
+            loop_pressure: HashMap::default(),
             carried: OrderedMap::new(),
             filled_on_entry: ValueSet::new(),
             experiments: Vec::new(),
-            call_positions: HashMap::new(),
+            call_positions: HashMap::default(),
             call_reloads: OrderedMap::new(),
-            reachable: HashMap::new(),
+            reachable: HashMap::default(),
             dominators: None,
             reaching_calls: std::cell::RefCell::new(None),
             dispatch_reads: Default::default(),
@@ -675,7 +675,7 @@ pub fn desire(
                     votes.insert(hint.register, hint.weight);
                 }
             }
-            let mut distances: HashMap<Register, i64> = HashMap::new();
+            let mut distances: HashMap<Register, i64> = HashMap::default();
             for hint in ahead.hints.iter() {
                 distances.insert(hint.register, hint.distance);
             }
@@ -1381,7 +1381,7 @@ pub fn prepare_loop_costs(
                 }
             }
         }
-        let mut uses: HashSet<ValueId> = HashSet::new();
+        let mut uses: HashSet<ValueId> = HashSet::default();
         for block in members.iter() {
             for &operation in cx.block(block).operations() {
                 uses.extend(operand_values(cx, operation));

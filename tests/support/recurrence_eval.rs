@@ -34,8 +34,8 @@ impl<'a, 'm> Evaluator<'a, 'm> {
             analysis,
             seed,
             iteration,
-            values: HashMap::new(),
-            terms: HashMap::new(),
+            values: HashMap::default(),
+            terms: HashMap::default(),
         }
     }
     fn value(&self, value: ValueId) -> BigInt {

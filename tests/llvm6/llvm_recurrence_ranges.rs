@@ -1,10 +1,10 @@
+use llparse::hash::HashSet;
 use llparse::llvm_analysis::recurrence::{
     LoopRecurrences, RecurrenceError, RecurrenceExpressions, ValueRange,
 };
 use llparse::llvm_ir::{BlockId, FunctionId, Module, ValueId};
 use llparse::{llvm_parse, llvm_transform::x86_default_data_layout};
 use num_bigint::BigInt;
-use std::collections::HashSet;
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
@@ -194,7 +194,7 @@ fn proven_backedge_counts_bound_independent_modular_execution() {
                     if let Some(count) = count {
                         proven += 1;
                         let mut iv = start;
-                        let mut seen = HashSet::new();
+                        let mut seen = HashSet::default();
                         let mut iterations = 0;
                         while predicate(pred, iv, bound) {
                             assert!(

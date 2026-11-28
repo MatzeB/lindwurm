@@ -18,12 +18,12 @@
 //! In generic MIR the facts are the `tbaa`, `alias_scopes` and `noalias_scopes` fields of loads
 //! and stores: a `TBAATag(access=..., chain=(...), path=((n, offset), ...))` record and tuples of
 //! (scope, domain) pairs.
+use crate::hash::HashSet;
 use crate::llvm_ir::{
     IntegerConstantFold, MetadataId, MetadataNodeData, MetadataValue, Module as LlvmModule,
 };
 use crate::mir::DataValue;
 use num_traits::ToPrimitive;
-use std::collections::HashSet;
 
 /// A struct-path TBAA tag: the access type, its ancestors from itself to the root, and the types
 /// from the base at the access's offset down to the root with the offset into each, as `!N`.

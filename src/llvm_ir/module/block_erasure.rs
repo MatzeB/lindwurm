@@ -11,12 +11,12 @@ impl Module {
     /// distinct erased blocks. Surviving handles and block order remain stable.
     /// Erased block, result, instruction, and operand handles become invalid.
     pub fn erase_blocks(&mut self, blocks: &[BlockId]) -> Result<usize, IrError> {
-        let mut selected = HashSet::new();
+        let mut selected = HashSet::default();
         let mut ordered = Vec::new();
         let mut instructions = Vec::new();
         let mut records = Vec::new();
         let mut values = Vec::new();
-        let mut parents = HashSet::new();
+        let mut parents = HashSet::default();
         for &id in blocks {
             let block = self.block(id)?;
             if self.function(block.parent)?.blocks.first() == Some(&id) {

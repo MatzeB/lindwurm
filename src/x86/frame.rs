@@ -5,7 +5,7 @@
 //! callee-saved registers the prologue pushes, and in which block the frame is set up.
 //! `x86_layout_frame` decides the offsets and the pushes; prologue/epilogue lowering emits the
 //! instructions, setting the frame up in the block [`save_point`] chooses.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use crate::graph::block_frequency::{BlockFrequencyInfo, compute_block_frequencies};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
@@ -54,7 +54,7 @@ pub(crate) fn spill_slots(
     references: &[StackReference],
 ) -> OrderedMap<usize, SpillSlot> {
     let mut slots: OrderedMap<usize, SpillSlot> = OrderedMap::new();
-    let mut other: HashSet<usize> = HashSet::new();
+    let mut other: HashSet<usize> = HashSet::default();
     for reference in references {
         let address = reference
             .properties
@@ -333,10 +333,10 @@ fn lifetime_events(
                 && object.outgoing_offset.is_none()
                 && object.size_bytes > 0
         })
-        .map(|slot| (slot, HashMap::new()))
+        .map(|slot| (slot, HashMap::default()))
         .collect();
     if events.len() < 2 {
-        return HashMap::new();
+        return HashMap::default();
     }
     for reference in references {
         let properties = &reference.properties;
@@ -475,7 +475,7 @@ pub fn x86_layout_frame(
 
     // Collect objects in first-use order, which breaks ties of density.
     let mut stack_objects: Vec<usize> = Vec::new();
-    let mut seen: HashSet<usize> = HashSet::new();
+    let mut seen: HashSet<usize> = HashSet::default();
     for reference in &references {
         if seen.insert(reference.slot) {
             stack_objects.push(reference.slot);
@@ -494,7 +494,7 @@ pub fn x86_layout_frame(
         // would go: selection gives each call an area of its own instead.
         return Err("Outgoing argument slots with a dynamic stack".into());
     }
-    let mut offsets: HashMap<usize, i64> = HashMap::new();
+    let mut offsets: HashMap<usize, i64> = HashMap::default();
     let mut colors = Coloring::default();
     if stack_coloring {
         colors = color_stack_objects(cx, function, &stack_objects, &pushed)?;
@@ -519,7 +519,7 @@ pub fn x86_layout_frame(
         .max()
         .unwrap_or(0);
     let mut units: Vec<Unit> = Vec::new();
-    let mut placed: HashSet<usize> = HashSet::new();
+    let mut placed: HashSet<usize> = HashSet::default();
     for &slot in &stack_objects {
         let object = &objects[slot];
         let alignment = object.alignment as i64;
@@ -551,7 +551,7 @@ pub fn x86_layout_frame(
             }
         }
     }
-    let mut unit_offsets: HashMap<Unit, i64> = HashMap::new();
+    let mut unit_offsets: HashMap<Unit, i64> = HashMap::default();
     // Alignment padding left behind, as [start, end) ranges a later, smaller unit can take.
     let mut holes: Vec<(i64, i64)> = Vec::new();
     let from_top = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;

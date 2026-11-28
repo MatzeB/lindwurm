@@ -125,13 +125,13 @@ impl Module {
         }
         let mut blocks = vec![];
         let mut source_parent = None;
-        let mut source_membership = HashMap::<BlockId, usize>::new();
-        let mut seen_blocks = HashSet::new();
-        let mut owned = HashSet::new();
+        let mut source_membership = HashMap::<BlockId, usize>::default();
+        let mut seen_blocks = HashSet::default();
+        let mut owned = HashSet::default();
         let mut instructions = vec![];
         let mut records = vec![];
-        let mut seen_records = HashSet::new();
-        let mut seen_instructions = HashSet::new();
+        let mut seen_records = HashSet::default();
+        let mut seen_instructions = HashSet::default();
         for (source, name) in sources {
             let source = *source;
             let block = self.block(source)?;
@@ -259,7 +259,7 @@ impl Module {
                 items,
             });
         }
-        let mut mapped = HashMap::new();
+        let mut mapped = HashMap::default();
         for &(old, new) in mapping {
             if self.value(old)?.ty != self.value(new)?.ty {
                 return Err(IrError::TypeMismatch);
@@ -275,12 +275,12 @@ impl Module {
         if blocks.is_empty() {
             return Ok(RegionClone::default());
         }
-        let mut touched = HashSet::new();
+        let mut touched = HashSet::default();
         for &(old, new) in mapping {
             touched.extend([old, new]);
         }
         let mut wrappers = vec![];
-        let mut seen_wrappers = HashSet::new();
+        let mut seen_wrappers = HashSet::default();
         let mut roots = vec![];
         for plan in &instructions {
             roots.extend(plan.metadata.iter().map(|a| a.node));
@@ -353,7 +353,7 @@ impl Module {
             }
         }
         let mut pending: VecDeque<_> = roots.iter().copied().collect();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut assignments = vec![];
         while let Some(node) = pending.pop_front() {
             if !seen.insert(node) {
@@ -507,7 +507,7 @@ impl Module {
                     ),
                 );
             }
-            let mut record_map = HashMap::new();
+            let mut record_map = HashMap::default();
             for plan in &records {
                 let id = self.append_debug_record(block_map[&plan.parent], plan.kind)?;
                 operand_assignments.extend(

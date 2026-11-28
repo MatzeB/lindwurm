@@ -18,13 +18,13 @@
 //! (Wide integer bitcasts of constant expressions are not handled yet.)
 use super::rewrite::builder::{Arg, Const, as_value, replace_pure};
 use super::rewrite::{RewriteContext, matchers};
+use crate::hash::HashSet;
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::state::{input_state, join_states};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
 use num_traits::{One, ToPrimitive, Zero};
-use std::collections::HashSet;
 
 const I1: LlvmType = LlvmType::Integer(1);
 const I64: LlvmType = LlvmType::Integer(64);

@@ -1,8 +1,8 @@
 //! Exact coefficient division through enclosing recurrences, with an explicit
 //! work stack and memoization over the expression DAG.
 use super::*;
+use crate::hash::HashMap;
 use num_traits::Zero;
-use std::collections::HashMap;
 
 impl Registers<'_, '_> {
     /// A register whose product with divisor equals value modulo its width.
@@ -20,7 +20,7 @@ impl Registers<'_, '_> {
         if divisor.is_zero() || self.is_pointer(value)? {
             return Ok(None);
         }
-        let mut memo: HashMap<Linear, Option<Linear>> = HashMap::new();
+        let mut memo: HashMap<Linear, Option<Linear>> = HashMap::default();
         let mut pending = vec![(value.step.clone(), false), (value.start.clone(), false)];
         while let Some((form, finish)) = pending.pop() {
             if memo.contains_key(&form) {

@@ -16,7 +16,7 @@
 //!
 //! The numbering is optimistic (Simpson's RPO algorithm): an edge not visited yet does not speak
 //! against the others, and the walk repeats until nothing changes.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use crate::graph::dfs::postorder;
 use crate::ir::{BlockId, OperationId, ValueId};
@@ -214,7 +214,7 @@ impl Numbering<'_> {
                 let number = self.join(block, own, incoming);
                 self.assign(argument, number);
             }
-            let mut contents: HashMap<SlotId, Number> = HashMap::new();
+            let mut contents: HashMap<SlotId, Number> = HashMap::default();
             let old = self.entries.remove(&block).unwrap_or_default();
             for slot in self.needed.get(&block).cloned().unwrap_or_default() {
                 let own = self.intern(Key::Entry(block, slot));
@@ -303,10 +303,10 @@ fn candidates(
     function: &MIFunction,
     classify: &dyn Fn(&Context, OperationId) -> Option<Transfer>,
 ) -> (Events, HashSet<SlotId>) {
-    let mut events: Events = HashMap::new();
-    let mut stores: HashMap<SlotId, usize> = HashMap::new();
-    let mut widths: HashMap<SlotId, (Option<u32>, usize)> = HashMap::new();
-    let mut mixed: HashSet<SlotId> = HashSet::new();
+    let mut events: Events = HashMap::default();
+    let mut stores: HashMap<SlotId, usize> = HashMap::default();
+    let mut widths: HashMap<SlotId, (Option<u32>, usize)> = HashMap::default();
+    let mut mixed: HashSet<SlotId> = HashSet::default();
     for &block in function.blocks(cx) {
         for &operation in cx.block(block).operations() {
             let Some(transfer) = classify(cx, operation) else {
@@ -352,12 +352,12 @@ fn needed_slots(
     reachable: &HashSet<BlockId>,
     events: &Events,
 ) -> HashMap<BlockId, Vec<SlotId>> {
-    let mut stored: HashMap<BlockId, HashSet<SlotId>> = HashMap::new();
-    let mut needed: HashMap<BlockId, Vec<SlotId>> = HashMap::new();
-    let mut seen: HashSet<(BlockId, SlotId)> = HashSet::new();
+    let mut stored: HashMap<BlockId, HashSet<SlotId>> = HashMap::default();
+    let mut needed: HashMap<BlockId, Vec<SlotId>> = HashMap::default();
+    let mut seen: HashSet<(BlockId, SlotId)> = HashSet::default();
     let mut pending: Vec<(BlockId, SlotId)> = Vec::new();
     for &block in blocks {
-        let mut written: HashSet<SlotId> = HashSet::new();
+        let mut written: HashSet<SlotId> = HashSet::default();
         for (_, transfer) in events.get(&block).map_or(&[][..], |e| e) {
             let (slot, store) = match transfer {
                 Transfer::Move { .. } => continue,
@@ -407,7 +407,7 @@ pub fn remove_filled_stores(
     let mut blocks = postorder([entry], |block| cx.successors(block));
     blocks.reverse();
     let reachable: HashSet<BlockId> = blocks.iter().copied().collect();
-    let mut tracked: HashSet<ValueId> = HashSet::new();
+    let mut tracked: HashSet<ValueId> = HashSet::default();
     for &block in &blocks {
         let Some(all) = events.remove(&block) else {
             continue;
@@ -440,7 +440,7 @@ pub fn remove_filled_stores(
         }
         events.insert(block, kept);
     }
-    let mut arguments: HashMap<BlockId, Vec<ValueId>> = HashMap::new();
+    let mut arguments: HashMap<BlockId, Vec<ValueId>> = HashMap::default();
     for &block in &blocks {
         let incoming = cx.block(block).incoming();
         if incoming.is_empty() {
@@ -473,15 +473,15 @@ pub fn remove_filled_stores(
         arguments,
         needed,
         tracked,
-        numbers: HashMap::new(),
-        entries: HashMap::new(),
-        exits: HashMap::new(),
-        before: HashMap::new(),
-        written: HashMap::new(),
-        interned: HashMap::new(),
+        numbers: HashMap::default(),
+        entries: HashMap::default(),
+        exits: HashMap::default(),
+        before: HashMap::default(),
+        written: HashMap::default(),
+        interned: HashMap::default(),
         keys: Vec::new(),
-        joins: HashMap::new(),
-        widths: HashMap::new(),
+        joins: HashMap::default(),
+        widths: HashMap::default(),
         changed: false,
     };
     let mut walks = 0;

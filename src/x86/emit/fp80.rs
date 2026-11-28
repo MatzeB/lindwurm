@@ -185,7 +185,7 @@ pub fn expression_assembly(
 // existing scratch pseudo. Calls, inline assembly, opaque x87 operations and deep programs end
 // residency. No MIR, scheduling, frame or register-allocation decision is changed here.
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::loops::compute_loopinfo;
@@ -382,7 +382,7 @@ type Entries = (HashMap<BlockId, ValueId>, HashMap<BlockId, ValueId>);
 
 fn entries(cx: &Context, function: &MIFunction, programs: &Programs) -> Entries {
     let blocks = function.blocks(cx);
-    let mut entries: HashMap<BlockId, ValueId> = HashMap::new();
+    let mut entries: HashMap<BlockId, ValueId> = HashMap::default();
     if blocks.len() >= 2 {
         for &block in &blocks[1..blocks.len() - 1] {
             // A counter in insertion order, most common first.
@@ -428,8 +428,8 @@ fn entries(cx: &Context, function: &MIFunction, programs: &Programs) -> Entries 
     // Removing an unimplementable entry may invalidate a predecessor's own incoming mirror. The
     // monotone fixed point terminates after at most as many rounds as blocks.
     loop {
-        let mut remove: HashSet<BlockId> = HashSet::new();
-        let mut exits: HashMap<BlockId, ValueId> = HashMap::new();
+        let mut remove: HashSet<BlockId> = HashSet::default();
+        let mut exits: HashMap<BlockId, ValueId> = HashMap::default();
         for &target in blocks {
             let Some(&wanted) = entries.get(&target) else {
                 continue;
@@ -548,7 +548,7 @@ fn expansion_cost(template: &str) -> i64 {
 /// The plan of a laid-out function (Python `plan`).
 pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
     let blocks = function.blocks(cx);
-    let mut programs: Programs = HashMap::new();
+    let mut programs: Programs = HashMap::default();
     for &block in blocks {
         for &operation in cx.block(block).operations() {
             if let Some(code) = program_of(cx, operation) {

@@ -141,7 +141,7 @@ impl Selector<'_> {
         }
         // Retained dependencies must not consume the load's outputs.
         let mut pending = retained.clone();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = crate::hash::HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
                 continue;

@@ -1,3 +1,4 @@
+use llparse::hash::HashSet;
 use llparse::llvm_analysis::recurrence::{Expression, LoopRecurrences};
 use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module, Opcode, Type, ValueId};
 use llparse::llvm_transform::{
@@ -5,7 +6,6 @@ use llparse::llvm_transform::{
     lsr_expand::{ExpansionError, ExpansionInputs, ExpansionOptions, ExpressionExpander},
 };
 use llparse::{llvm_parse, llvm_print};
-use std::collections::HashSet;
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
         .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
@@ -224,7 +224,7 @@ fn post_increment_reads_have_separate_cache_entries_and_positions() {
         .expand(&expression, header, ret, &ExpansionOptions::default())
         .unwrap();
     let post = ExpansionOptions {
-        post_increment: HashSet::from([header]),
+        post_increment: HashSet::from_iter([header]),
         ..Default::default()
     };
     let after = e.expand(&expression, header, ret, &post).unwrap();
@@ -236,7 +236,7 @@ fn post_increment_reads_have_separate_cache_entries_and_positions() {
         pre
     );
     let alternate = ExpansionOptions {
-        increment_positions: std::collections::HashMap::from([(header, early)]),
+        increment_positions: llparse::hash::HashMap::from_iter([(header, early)]),
         ..post.clone()
     };
     let earlier = e.expand(&expression, header, ret, &alternate).unwrap();
@@ -289,7 +289,7 @@ fn newly_emitted_pre_and_post_reads_share_one_counter_and_execute_wrapping_steps
         let mut expander = ExpressionExpander::new(&mut m, f, layout, &inputs).unwrap();
         let plain = ExpansionOptions::default();
         let post = ExpansionOptions {
-            post_increment: HashSet::from([header]),
+            post_increment: HashSet::from_iter([header]),
             ..Default::default()
         };
         let (pre, after) = if post_first {
@@ -372,7 +372,7 @@ exit:
     let inputs = ExpansionInputs::capture(analysis).unwrap();
     let mut expander = ExpressionExpander::new(&mut m, f, layout, &inputs).unwrap();
     let options = ExpansionOptions {
-        post_increment: HashSet::from([header]),
+        post_increment: HashSet::from_iter([header]),
         ..Default::default()
     };
     // Python reuses only a counter that is exactly the recurrence; a shifted
@@ -427,9 +427,9 @@ fn enclosing_constant_offsets_share_a_counter_and_execute_in_both_phases() {
                 let mut expander = ExpressionExpander::new(&mut m, f, layout, &inputs).unwrap();
                 let options = ExpansionOptions {
                     post_increment: if post {
-                        HashSet::from([outer])
+                        HashSet::from_iter([outer])
                     } else {
-                        HashSet::new()
+                        HashSet::default()
                     },
                     ..Default::default()
                 };
@@ -636,9 +636,9 @@ fn enclosing_symbolic_offsets_require_a_defined_invariant() {
                 let mut expander = ExpressionExpander::new(&mut m, f, layout, &inputs).unwrap();
                 let options = ExpansionOptions {
                     post_increment: if post {
-                        HashSet::from([outer])
+                        HashSet::from_iter([outer])
                     } else {
-                        HashSet::new()
+                        HashSet::default()
                     },
                     ..Default::default()
                 };
@@ -1025,7 +1025,7 @@ fn validates_ownership_and_pointer_widths_and_caches_unbased_pointer_casts() {
     ));
     assert!(e.inserted().is_empty());
     let bad_position = ExpansionOptions {
-        increment_positions: std::collections::HashMap::from([(header, ret)]),
+        increment_positions: llparse::hash::HashMap::from_iter([(header, ret)]),
         ..Default::default()
     };
     assert!(matches!(
@@ -1171,7 +1171,7 @@ fn reused_counter_post_reads_take_the_whole_chain_or_expand_one_early_step() {
         )
         .unwrap();
         let options = ExpansionOptions {
-            post_increment: HashSet::from([header]),
+            post_increment: HashSet::from_iter([header]),
             ..Default::default()
         };
         assert_eq!(
@@ -1261,7 +1261,7 @@ fn an_outer_post_increment_changes_an_inner_counters_start_and_prevents_reuse() 
         );
         assert!(e.inserted().is_empty());
         let mut options = ExpansionOptions {
-            post_increment: HashSet::from([outer]),
+            post_increment: HashSet::from_iter([outer]),
             ..Default::default()
         };
         if post_inner {

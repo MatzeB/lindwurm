@@ -1,8 +1,8 @@
 //! Expansion points for selected PHI value operands, before analysis capture.
+use crate::hash::HashSet;
 use crate::llvm_ir::{
     BlockId, FunctionId, IrError, Module, Opcode, OperandId, OperandOwner, ValueId, ValueKind,
 };
-use std::collections::HashSet;
 
 /// Prepare incoming edges used by a selected LSR solution. Ordinary instruction
 /// slots are ignored; PHI slots must be value slots in this function. Split
@@ -25,7 +25,7 @@ pub fn prepare_lsr_phi_edges(
     function: FunctionId,
     slots: &[OperandId],
 ) -> Result<Vec<BlockId>, IrError> {
-    prepare_lsr_phi_edges_reading(module, function, slots, &HashSet::new())
+    prepare_lsr_phi_edges_reading(module, function, slots, &HashSet::default())
 }
 
 /// [`prepare_lsr_phi_edges`] where the formulas of `reads_invoke`'s slots read the result of
@@ -200,7 +200,7 @@ pub(super) fn phi_edges_to_prepare(
     reads_invoke: &HashSet<OperandId>,
 ) -> Result<Vec<OperandId>, IrError> {
     let loops = module.loop_info(function)?;
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut pending = Vec::new();
     for &slot in slots {
         let operand = module.operand(slot)?;

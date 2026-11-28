@@ -1,13 +1,13 @@
 //! Lifetime markers of static allocas (Python's `isel/alloca_lifetime.py`, the lifetime branch of
 //! `_isel_builtin` and `x86/lifetime.py`'s `discard_unused_lifetimes`).
 use super::{Result, Selected, Selector};
+use crate::hash::HashMap;
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, Type};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, PropValue};
-use std::collections::HashMap;
 
 const DEAD: u8 = 1;
 const LIVE: u8 = 2;
@@ -55,9 +55,9 @@ impl Selector<'_> {
     }
 
     fn lifetime_events(&self, pointer: ValueId, size: i128) -> Option<HashMap<OperationId, Event>> {
-        let mut events = HashMap::new();
+        let mut events = HashMap::default();
         let mut pending = vec![pointer];
-        let mut visited = std::collections::HashSet::new();
+        let mut visited = crate::hash::HashSet::default();
         while let Some(value) = pending.pop() {
             if !visited.insert(value) {
                 continue;
@@ -148,13 +148,13 @@ impl Selector<'_> {
         let Some(events) = self.lifetime_events(pointer, size) else {
             return false;
         };
-        let kinds: std::collections::HashSet<_> = events.values().map(|e| *e as u8).collect();
+        let kinds: crate::hash::HashSet<_> = events.values().map(|e| *e as u8).collect();
         if kinds.len() != 3 {
             return false;
         }
         let entry = self.source.entry(self.cx).expect("an entry");
         let exit = self.source.exit(self.cx).expect("an exit");
-        let mut states: HashMap<ValueId, u8> = HashMap::new();
+        let mut states: HashMap<ValueId, u8> = HashMap::default();
         states.insert(self.cx.block(entry).arguments()[0], DEAD);
         let blocks = self.source.blocks(self.cx).to_vec();
         let mut changed = true;
@@ -260,7 +260,7 @@ impl Selector<'_> {
 
     /// Do not allocate storage for objects referenced only by markers.
     pub(super) fn discard_unused_lifetimes(&mut self) {
-        let mut used = std::collections::HashSet::new();
+        let mut used = crate::hash::HashSet::default();
         let mut markers = Vec::new();
         for block in self.function.blocks(self.cx).to_vec() {
             for operation in self.cx.block(block).operations().to_vec() {

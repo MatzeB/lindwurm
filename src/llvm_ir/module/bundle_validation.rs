@@ -65,7 +65,7 @@ impl Module {
     pub(super) fn verify_call_bundles(&self, instruction: &Instruction) -> Result<(), IrError> {
         use OperandBundleKind as Kind;
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for (index, bundle) in properties.operand_bundles.iter().enumerate() {
             let Some(kind) = bundle.kind() else { continue };
             if !seen.insert(kind) {

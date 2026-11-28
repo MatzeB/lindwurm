@@ -545,8 +545,7 @@ fn all_minmax_kinds_emit_typed_compares_and_selects() {
     for a in 0..=255u16 {
         for b in 0..=255u16 {
             let data = [a as u8, b as u8, (a ^ b) as u8];
-            let mut values: std::collections::HashMap<_, _> =
-                args.iter().copied().zip(data).collect();
+            let mut values: llparse::hash::HashMap<_, _> = args.iter().copied().zip(data).collect();
             for &id in e.inserted() {
                 let inst = e.module().instruction(id).unwrap();
                 let inputs: Vec<_> = inst

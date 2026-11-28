@@ -23,13 +23,13 @@
 //! lives across nothing new. Where the schedule computes `c` between the two, the inner operation
 //! moves down to the outer one if it writes nothing but its result.
 use crate::graph::loops::compute_loopinfo;
+use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::extension::opcode_of;
 use crate::x86::operands::PropValue;
 use crate::x86::operands::{AddressTarget, Relocation};
 use crate::x86::schedule::pressure::operand_tied_result;
-use std::collections::HashMap;
 
 /// The associative kind of an operation (name and width) with the indices of its operand pair.
 type Family = ((&'static str, u32), usize, usize);
@@ -147,7 +147,7 @@ fn positions(cx: &Context, block: BlockId) -> HashMap<OperationId, usize> {
 
 fn reassociate_block(cx: &mut Context, block: BlockId) -> bool {
     let mut position = positions(cx, block);
-    let mut depth: HashMap<ValueId, i64> = HashMap::new();
+    let mut depth: HashMap<ValueId, i64> = HashMap::default();
     let mut changed = false;
     for operation in cx.block(block).operations().to_vec() {
         if let Some(family) = family(cx, operation)

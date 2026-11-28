@@ -53,7 +53,7 @@ impl Module {
             return Err(IrError::InvalidEdgeSplit);
         }
         let mut edges = Vec::new();
-        let mut predecessors = HashSet::new();
+        let mut predecessors = HashSet::default();
         for &source in self.function(function)?.blocks() {
             let successors = self.successors(source)?;
             if !successors.contains(&destination) {
@@ -108,7 +108,7 @@ impl Module {
         let function = self.block(plan.destination)?.parent;
         let mut splits = Vec::new();
         let mut incoming = Vec::new();
-        let mut blocks = HashMap::new();
+        let mut blocks = HashMap::default();
         for &(source, _) in &plan.edges {
             let block = self.append_block(function, None)?;
             self.move_block_before(block, plan.destination)?;

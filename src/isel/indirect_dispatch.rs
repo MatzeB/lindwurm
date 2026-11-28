@@ -18,11 +18,12 @@
 //! (the table) is used in place. The dispatch then has the read next to its jump, which selection
 //! makes the jump's memory operand.
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OpId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::{BlockProperties, Context, GenericOp, MIFunction, OperationProperties, Type};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 fn plain(op: GenericOp) -> OperationProperties {
     OperationProperties::new(
@@ -58,7 +59,7 @@ pub fn merge_indirect_branches(
     names: &mut HashSet<String>,
     unique: impl Fn(&mut HashSet<String>, &str) -> String,
 ) {
-    let mut group_of: HashMap<BlockId, usize> = HashMap::new();
+    let mut group_of: HashMap<BlockId, usize> = HashMap::default();
     let mut groups: Vec<Vec<BlockId>> = Vec::new();
     for &source in sources {
         let mut joined: Vec<usize> = cx
@@ -117,7 +118,7 @@ fn repair_dominance(cx: &mut Context, function: &MIFunction) {
         compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b))
     };
     let mut order: Vec<ValueId> = Vec::new();
-    let mut uses: HashMap<ValueId, Vec<(BlockId, OperandId)>> = HashMap::new();
+    let mut uses: HashMap<ValueId, Vec<(BlockId, OperandId)>> = HashMap::default();
     for &block in function.blocks(cx) {
         let mut operands: Vec<OperandId> = cx
             .block(block)

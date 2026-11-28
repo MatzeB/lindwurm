@@ -9,7 +9,7 @@
 //! * [`emit_constant_pool`]: the pool text of a function (LLVM global definitions, one per line)
 //!   as data, after the function (no footer); it adds the pool's symbols to `names`.
 //! * [`prune_constant_pool`]: drop the pool entries no final address refers to.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 use std::fmt::Write;
 
 use num_bigint::BigInt;
@@ -186,7 +186,7 @@ impl GlobalNames {
             .collect();
         let strings: Vec<String> = named.iter().map(|(_, n)| n.clone()).collect();
         let renamed = super::format::name_unnamed_globals(&strings);
-        let mut unnamed = HashMap::new();
+        let mut unnamed = HashMap::default();
         for ((value, old), new) in named.iter().zip(&renamed) {
             if old.is_empty() {
                 unnamed.insert(*value, new.clone());
@@ -1267,7 +1267,7 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
     let Some(pool) = function.constant_pool.clone() else {
         return;
     };
-    let mut symbols: HashSet<String> = HashSet::new();
+    let mut symbols: HashSet<String> = HashSet::default();
     for &block in function.blocks(context) {
         for &operation in context.block(block).operations() {
             let Some(properties) = context

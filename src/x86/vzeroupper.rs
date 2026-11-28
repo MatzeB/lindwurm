@@ -1,7 +1,7 @@
 //! `x86_insert_vzeroupper` (Python `x86/vzeroupper.py`): `vzeroupper` in front of the calls,
 //! returns and tail calls that some path reaches with a dirty YMM register, or on the edges into
 //! a loop that writes none; at acyclic clean/dirty joins it can clean only the dirty paths.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::demand_placement::{DemandPlacementIndex, PlacementBudget};
@@ -370,7 +370,7 @@ fn loop_entry_sites(
     points: &[OperationId],
 ) -> Vec<OperationId> {
     let loops = loops_of(cx, function);
-    let mut dirtying: HashSet<LoopId> = HashSet::new();
+    let mut dirtying: HashSet<LoopId> = HashSet::default();
     for &block in function.blocks(cx) {
         if cx
             .block(block)
@@ -410,7 +410,7 @@ fn loop_entry_sites(
     }
     let frequencies = block_frequencies(cx, function, &loops);
     let mut liveness: Option<HashMap<BlockId, BlockLiveness>> = None;
-    let mut indices: HashMap<LoopId, Option<DemandPlacementIndex<BlockId>>> = HashMap::new();
+    let mut indices: HashMap<LoopId, Option<DemandPlacementIndex<BlockId>>> = HashMap::default();
     let mut budget = PlacementBudget::default();
     let mut sites: Vec<OperationId> = Vec::new();
     for ((scope, _), calls) in &groups {
@@ -461,7 +461,7 @@ fn vzeroupper_points(cx: &Context, function: &MIFunction) -> Vec<OperationId> {
         .copied()
         .filter(|&b| !cx.block(b).operations().is_empty())
         .collect();
-    let mut points = dirty_points(cx, function, &blocks, &HashSet::new());
+    let mut points = dirty_points(cx, function, &blocks, &HashSet::default());
     if points.is_empty() {
         return points;
     }

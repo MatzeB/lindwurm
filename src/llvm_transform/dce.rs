@@ -1,5 +1,5 @@
 //! Transformations over the module-owned LLVM value graph.
-use std::collections::HashSet;
+use crate::hash::HashSet;
 
 use crate::llvm_ir::{
     BlockId, Constant, FunctionId, InstructionId, IrError, MetadataAsValueData, MetadataId,
@@ -20,7 +20,7 @@ use crate::llvm_ir::{
 /// The answers are remembered: the module must not change while one of these is in use.
 pub(crate) struct LiveInstructions {
     function: FunctionId,
-    known: std::cell::RefCell<std::collections::HashMap<usize, bool>>,
+    known: std::cell::RefCell<crate::hash::HashMap<usize, bool>>,
     all: std::cell::OnceCell<Marks>,
 }
 
@@ -32,7 +32,7 @@ impl LiveInstructions {
         if let Some(&known) = self.known.borrow().get(&id.creation_index()) {
             return Ok(known);
         }
-        let mut seen = std::collections::HashSet::from([*id]);
+        let mut seen = crate::hash::HashSet::from_iter([*id]);
         let mut work = vec![*id];
         let mut live = false;
         while let Some(current) = work.pop() {
@@ -180,7 +180,7 @@ pub(super) fn delete_dead_from(
 /// other and it, if nothing else reads any of them; at most 17 of them.
 fn dead_cycle(module: &Module, phi: InstructionId) -> Result<Option<Vec<InstructionId>>, IrError> {
     let mut members = vec![phi];
-    let mut seen: HashSet<InstructionId> = HashSet::from([phi]);
+    let mut seen: HashSet<InstructionId> = HashSet::from_iter([phi]);
     let mut index = 0;
     while index < members.len() {
         let current = members[index];

@@ -127,7 +127,7 @@ impl Nodes {
     }
     pub fn contains_counter(&self, root: NodeId) -> bool {
         let mut pending = vec![root];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(id) = pending.pop() {
             if !seen.insert(id) {
                 continue;
@@ -144,7 +144,7 @@ impl Nodes {
             return false;
         }
         let mut pending = self.node(id).kind.children();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(id) = pending.pop() {
             if !seen.insert(id) {
                 continue;
@@ -185,7 +185,7 @@ impl Nodes {
             }
         }
         let mut depth = -1;
-        let mut varies = HashSet::new();
+        let mut varies = HashSet::default();
         for child in node.kind.children() {
             depth = depth.max(self.depth(child));
             varies.extend(self.nodes[child.0].varies.iter().copied());

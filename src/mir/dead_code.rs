@@ -1,7 +1,7 @@
 //! Mark/sweep over operation operands and incoming block-argument values, including dead cycles.
 use super::*;
+use crate::hash::HashSet;
 use crate::ir::ValueProducer;
-use std::collections::HashSet;
 
 pub fn has_effect(c: &Context, o: OperationId) -> bool {
     let op = c.operation(o);
@@ -84,7 +84,7 @@ fn state_input(c: &Context, o: OperationId) -> ValueId {
 /// Drop the inputs of a state join that repeat or that another input's producer reads; one left
 /// replaces the join.
 fn merge_join_inputs(c: &mut Context, join: OperationId) {
-    let mut implied: HashSet<ValueId> = HashSet::new();
+    let mut implied: HashSet<ValueId> = HashSet::default();
     for &id in c.operation(join).operands() {
         if let Some(v) = c.operand(id).value
             && let ValueProducer::Operation(owner) = c.value(v).owner
@@ -98,7 +98,7 @@ fn merge_join_inputs(c: &mut Context, join: OperationId) {
             );
         }
     }
-    let mut seen: HashSet<ValueId> = HashSet::new();
+    let mut seen: HashSet<ValueId> = HashSet::default();
     let mut index = 0;
     while index < c.operation(join).operands().len() {
         let value = c
@@ -132,10 +132,10 @@ pub fn remove_dead_code_with(
     f: &MIFunction,
     unordered: Option<&dyn Fn(&Context, OperationId) -> bool>,
 ) -> bool {
-    let mut live_ops = HashSet::new();
-    let mut live_args = HashSet::new();
+    let mut live_ops = HashSet::default();
+    let mut live_args = HashSet::default();
     let mut pending = Vec::new();
-    let mut forwarded: std::collections::HashMap<OperationId, ValueId> = Default::default();
+    let mut forwarded: crate::hash::HashMap<OperationId, ValueId> = Default::default();
     for &b in f.blocks(c) {
         for &arg in c.block(b).arguments() {
             if Some(b) == f.entry(c) || Some(b) == f.exit(c) || c.value(arg).ty.is_ordering() {

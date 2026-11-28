@@ -1,6 +1,7 @@
 //! Native instruction emission and placement for general LSR expansion.
 //! The expression-DAG scheduler is a separate layer; this emitter owns the
 //! exclusive module borrow so its CFG/dominance snapshot cannot go stale.
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_analysis::recurrence::MinMaxKind;
 use crate::llvm_ir::{
     BlockId, CastProperties, Constant, DataLayout, FastMathFlags, FunctionId, GepProperties,
@@ -9,7 +10,6 @@ use crate::llvm_ir::{
 };
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
-use std::collections::{HashMap, HashSet};
 mod placement;
 use placement::Placement;
 mod chain_definedness;
@@ -139,7 +139,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             layout,
             placement,
             inserted: Vec::new(),
-            counters: HashMap::new(),
+            counters: HashMap::default(),
             exact: false,
             no_hoist: false,
             name_override: None,

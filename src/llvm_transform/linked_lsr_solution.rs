@@ -215,7 +215,7 @@ fn select(
         if exit.header() != header {
             return Err(IrError::BrokenLink.into());
         }
-        let mut pending: std::collections::HashSet<_> =
+        let mut pending: crate::hash::HashSet<_> =
             exit.post_increment_uses().iter().copied().collect();
         for use_ in &mut raw.uses {
             if pending.remove(&(use_.user, use_.operand)) {
@@ -274,7 +274,7 @@ fn select(
     let reserved: Vec<_> = chain_plan
         .as_ref()
         .map_or_else(Vec::new, |p| p.slots().collect());
-    let reserved_set: std::collections::HashSet<_> = reserved.iter().copied().collect();
+    let reserved_set: crate::hash::HashSet<_> = reserved.iter().copied().collect();
     let uses = classify_counter_uses(&mut analysis, header, &raw.uses)?;
     // Interesting factors and widths include chained uses, as in the reference.
     let inputs = CandidateInputs::collect_unchained(&mut analysis, header, &uses, |u| {
@@ -416,7 +416,7 @@ pub(super) fn implement_lsr_solution(
     slots.extend(reserved);
     // Python's `_formula_reads`: a formula that reads the result of the invoke ending a phi's
     // incoming block cannot be expanded in front of it.
-    let mut reads_invoke = std::collections::HashSet::new();
+    let mut reads_invoke = crate::hash::HashSet::default();
     {
         let analysis = super::loop_analysis::open(module, function, layout)?;
         for (group, formula) in &selected {

@@ -248,7 +248,7 @@ impl Module {
         weights: &[ValueId],
         edit: impl FnOnce(&mut Self) -> Result<T, IrError>,
     ) -> Result<T, IrError> {
-        let mut uses = HashMap::new();
+        let mut uses = HashMap::default();
         for &value in weights {
             self.check_profile_weight(value)?;
             uses.entry(value)

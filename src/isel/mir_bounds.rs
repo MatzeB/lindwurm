@@ -4,10 +4,10 @@
 //! block arguments take the largest bound of their inputs. A cycle, and anything else, is
 //! unbounded. The walk is limited in depth.
 use super::rewrite::matchers;
+use crate::hash::HashSet;
 use crate::ir::{ValueId, ValueProducer};
 use crate::mir::{Context, GenericOp, LlvmType};
 use num_traits::ToPrimitive;
-use std::collections::HashSet;
 
 const DEPTH: u32 = 12;
 
@@ -26,7 +26,7 @@ pub fn unsigned_upper_bound(context: &Context, value: ValueId) -> u128 {
     let LlvmType::Integer(bits) = matchers::value_type(context, value) else {
         return u128::MAX;
     };
-    bound(context, value, bits, DEPTH, &mut HashSet::new())
+    bound(context, value, bits, DEPTH, &mut HashSet::default())
 }
 
 fn bound(

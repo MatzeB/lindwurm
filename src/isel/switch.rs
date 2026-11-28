@@ -13,12 +13,13 @@
 //!
 //! (Floating-point results are not recognized as constant results yet.)
 use super::rewrite::matchers;
+use crate::hash::HashMap;
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::llvm_ir::DataLayout;
 use crate::mir::{Context, GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::{One, ToPrimitive, Zero};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 /// Target capabilities and costs; defaults describe a generic 64-bit target.
@@ -1213,7 +1214,7 @@ pub fn plan_switch(
     if !(low <= domain.low && domain.low <= domain.high && domain.high <= high) {
         return Err("Switch facts must describe a nonempty signed input range".into());
     }
-    let mut weights: HashMap<i128, f64> = HashMap::new();
+    let mut weights: HashMap<i128, f64> = HashMap::default();
     for &(value, weight) in &facts.case_weights {
         let key = signed(&BigInt::from(value), bits);
         if weights.insert(key, weight).is_some() || !weight.is_finite() || weight < 0.0 {
@@ -1228,7 +1229,7 @@ pub fn plan_switch(
     let mut cases: Vec<Case> = Vec::new();
     let mut seen: BTreeSet<i128> = BTreeSet::new();
     let mut undefined: BTreeSet<i128> = BTreeSet::new();
-    let mut outcomes: HashMap<Action, Option<Outcome>> = HashMap::new();
+    let mut outcomes: HashMap<Action, Option<Outcome>> = HashMap::default();
     let outcome =
         |target: &Action, outcomes: &mut HashMap<Action, Option<Outcome>>| -> Option<Outcome> {
             outcomes
@@ -1299,7 +1300,7 @@ pub fn plan_switch(
             },
             default_inputs: domain.size() - cases.len() as i128,
             remaining: policy.max_search_states,
-            cache: HashMap::new(),
+            cache: HashMap::default(),
         };
         planner.solve(&cases, &domain, true, true).node
     };

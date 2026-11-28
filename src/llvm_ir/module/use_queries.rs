@@ -40,7 +40,7 @@ impl Module {
     /// A user consuming a value twice appears once; no transitive traversal is
     /// performed. Metadata and debug users retain their own owner tags.
     pub fn value_users(&self, value: ValueId) -> Result<Vec<OperandOwner>, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut users = Vec::new();
         for &id in self.value(value)?.uses() {
             let owner = self.linked_value_use(value, id)?.owner;

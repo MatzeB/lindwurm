@@ -3,8 +3,8 @@
 //! lines headed by the analysis's short name. The printed MIR still parses, and a `.mi` test
 //! checks the notes like the rest of its output.
 
+use crate::hash::HashMap;
 use crate::ir::{BlockId, OperationId};
-use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NoteItem {

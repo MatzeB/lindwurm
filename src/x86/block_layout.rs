@@ -4,8 +4,9 @@
 //! comes first and the ABI exit last, and hot loop blocks mostly entered by a jump get the loop
 //! alignment. The order is libfirm's greedy block scheduler with a preference for fall-through
 //! loop exits, then loops are compacted from inner scopes outward and rotated.
+use crate::hash::{HashMap, HashSet};
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::BinaryHeap;
 
 use crate::graph::block_frequency::{
     BlockFrequencyInfo, BranchProbabilityInfo, compute_block_frequencies,
@@ -329,7 +330,7 @@ pub(crate) fn forwarding_blocks(cx: &Context, function: &MIFunction) -> HashMap<
 
     // Resolve each jump once, including paths into rings. None means that the path never
     // reaches a non-jump block, so every block on it stays.
-    let mut resolved: HashMap<BlockId, Option<BlockId>> = HashMap::new();
+    let mut resolved: HashMap<BlockId, Option<BlockId>> = HashMap::default();
     for block in jumps.keys() {
         if resolved.contains_key(&block) {
             continue;
@@ -353,7 +354,7 @@ pub(crate) fn forwarding_blocks(cx: &Context, function: &MIFunction) -> HashMap<
             resolved.insert(member, destination);
         }
     }
-    let mut forward = HashMap::new();
+    let mut forward = HashMap::default();
     for block in jumps.keys() {
         if let Some(Some(target)) = resolved.get(&block) {
             forward.insert(block, *target);
@@ -425,13 +426,13 @@ fn join_odds(
     if !function.properties.contains(&FunctionProperty::Profiled) {
         return JoinOdds {
             profiled: false,
-            triangles: HashSet::new(),
-            latches: HashMap::new(),
+            triangles: HashSet::default(),
+            latches: HashMap::default(),
         };
     }
-    let mut triangles = HashSet::new();
-    let mut latches = HashMap::new();
-    let mut entries: HashMap<LoopId, f64> = HashMap::new();
+    let mut triangles = HashSet::default();
+    let mut latches = HashMap::default();
+    let mut entries: HashMap<LoopId, f64> = HashMap::default();
     for &block in blocks {
         let targets = successors(block);
         if cx.block(block).outgoing().len() == 2 && targets.len() == 2 {
@@ -487,7 +488,7 @@ fn diamond_constraints(
     a: &Analysis,
     odds: &JoinOdds,
 ) -> (HashSet<Pair>, HashSet<Pair>) {
-    let mut outgoing: HashMap<BlockId, Vec<usize>> = HashMap::new();
+    let mut outgoing: HashMap<BlockId, Vec<usize>> = HashMap::default();
     let mut sources: Vec<BlockId> = Vec::new();
     for (i, edge) in edges.iter().enumerate() {
         let list = outgoing.entry(edge.source).or_default();
@@ -496,8 +497,8 @@ fn diamond_constraints(
         }
         list.push(i);
     }
-    let mut preferred = HashSet::new();
-    let mut rejected = HashSet::new();
+    let mut preferred = HashSet::default();
+    let mut rejected = HashSet::default();
     for source in sources {
         let branches = &outgoing[&source];
         if branches.len() != 2 {
@@ -618,7 +619,7 @@ fn align_loop_blocks(
     let entry_frequency = a.bounded_weight(placed[0]);
     let mut aligned = Vec::new();
     // The blocks whose padding runs at most once per function entry.
-    let mut jumped_to: HashSet<BlockId> = HashSet::new();
+    let mut jumped_to: HashSet<BlockId> = HashSet::default();
     for pair in placed.windows(2) {
         let (previous, block) = (pair[0], pair[1]);
         let Some(&loop_id) = a.loops.node_to_loop.get(&block) else {
@@ -995,7 +996,7 @@ fn called_loop_iterations(
 ) -> HashSet<LoopId> {
     let candidates: HashSet<LoopId> = candidates.into_iter().filter(|&l| a.innermost(l)).collect();
     if candidates.is_empty() {
-        return HashSet::new();
+        return HashSet::default();
     }
     let calls: HashSet<BlockId> = placed
         .iter()
@@ -1007,10 +1008,12 @@ fn called_loop_iterations(
         })
         .collect();
     if calls.is_empty() {
-        return HashSet::new();
+        return HashSet::default();
     }
-    let mut scopes: HashMap<LoopId, HashSet<BlockId>> =
-        candidates.iter().map(|&l| (l, HashSet::new())).collect();
+    let mut scopes: HashMap<LoopId, HashSet<BlockId>> = candidates
+        .iter()
+        .map(|&l| (l, HashSet::default()))
+        .collect();
     for (&block, &owner) in &a.loops.node_to_loop {
         for l in a.ancestors(Some(owner)) {
             if let Some(scope) = scopes.get_mut(&l) {
@@ -1019,7 +1022,7 @@ fn called_loop_iterations(
         }
     }
     let tree = compute_dominator_tree(placed[0], |b| cx.predecessors(b), |b| cx.successors(b));
-    let mut eligible = HashSet::new();
+    let mut eligible = HashSet::default();
     for (&l, inside) in &scopes {
         let header = a.loops.header(l);
         if !inside.iter().all(|&block| tree.dominates(header, block)) {
@@ -1070,7 +1073,7 @@ fn compact_loops(
     // path almost never executed. Keep that suffix out of rotation, then attach each arm after
     // the hot members of its own loop. Restrict this to innermost loops with a call on every
     // completed iteration. Loop headers, even when forwarded, stay with their scopes.
-    let mut headers: HashSet<BlockId> = HashSet::new();
+    let mut headers: HashSet<BlockId> = HashSet::default();
     for &l in a.loops.node_to_loop.values() {
         let header = a.loops.header(l);
         headers.insert(a.forward.get(&header).copied().unwrap_or(header));
@@ -1104,7 +1107,7 @@ fn compact_loops(
     let placed: Vec<BlockId> = placed[..cut].to_vec();
     let greedy_next: HashMap<BlockId, BlockId> = placed.windows(2).map(|w| (w[0], w[1])).collect();
     let greedy_prev: HashMap<BlockId, BlockId> = placed.windows(2).map(|w| (w[1], w[0])).collect();
-    let mut fallthrough_in: HashMap<BlockId, Vec<(BlockId, f64)>> = HashMap::new();
+    let mut fallthrough_in: HashMap<BlockId, Vec<(BlockId, f64)>> = HashMap::default();
     for &block in &placed {
         for index in 0..cx.block(block).outgoing().len() {
             if can_fall_through(cx, block, index) {
@@ -1135,7 +1138,7 @@ fn compact_loops(
     }
     let mut scopes: Vec<LoopId> = members.keys().collect();
     scopes.sort_by_key(|&l| std::cmp::Reverse(a.depth(l)));
-    let mut orders: HashMap<LoopId, Vec<BlockId>> = HashMap::new();
+    let mut orders: HashMap<LoopId, Vec<BlockId>> = HashMap::default();
     for scope in scopes {
         let mut pending = members[&scope].clone();
         let heads: HashMap<BlockId, Mem> = pending
@@ -1223,7 +1226,7 @@ fn compact_loops(
             .get_or_insert_with(a.loop_of(block), Vec::new)
             .push(block);
     }
-    let mut last: HashMap<LoopId, BlockId> = HashMap::new();
+    let mut last: HashMap<LoopId, BlockId> = HashMap::default();
     for &block in &orders[&root] {
         let mut scope = a.loop_of(block);
         while a.parent(scope).is_some() {
@@ -1233,7 +1236,7 @@ fn compact_loops(
             scope = a.parent(scope).unwrap();
         }
     }
-    let mut after: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+    let mut after: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
     let mut cold_scopes: Vec<LoopId> = cold_loops.keys().collect();
     cold_scopes.sort_by_key(|&l| std::cmp::Reverse(a.depth(l)));
     for scope in cold_scopes {
@@ -1262,7 +1265,7 @@ fn rewrite_forwarded_edges(
     // Resolve argument substitutions once per jump block, from the end of each chain backwards.
     // Each list expresses the final target's inputs in terms of this block's arguments or
     // definitions that dominate it.
-    let mut values: HashMap<BlockId, Vec<ValueId>> = HashMap::new();
+    let mut values: HashMap<BlockId, Vec<ValueId>> = HashMap::default();
     let mut starts: Vec<BlockId> = function
         .blocks(cx)
         .iter()
@@ -1467,7 +1470,7 @@ pub fn layout_blocks(
         }
     }
 
-    let mut hottest: HashMap<BlockId, usize> = HashMap::new();
+    let mut hottest: HashMap<BlockId, usize> = HashMap::default();
     for (i, edge) in edges.iter().enumerate() {
         // Build loop chains before attaching their preheaders. An entry edge must not steal a
         // header's fall-through from its own latch, even when many heuristic loop exits make
@@ -1488,7 +1491,7 @@ pub fn layout_blocks(
         edges[i].hottest_in = true;
     }
 
-    let mut incoming: HashMap<BlockId, Vec<usize>> = HashMap::new();
+    let mut incoming: HashMap<BlockId, Vec<usize>> = HashMap::default();
     for (i, edge) in edges.iter().enumerate() {
         incoming.entry(edge.target).or_default().push(i);
     }
@@ -1516,8 +1519,8 @@ pub fn layout_blocks(
     active.sort_by(|&x, &y| by_frequency(&edges[x], &edges[y]));
 
     // Step 3: link.
-    let mut next_block: HashMap<BlockId, BlockId> = HashMap::new();
-    let mut prev_block: HashMap<BlockId, BlockId> = HashMap::new();
+    let mut next_block: HashMap<BlockId, BlockId> = HashMap::default();
+    let mut prev_block: HashMap<BlockId, BlockId> = HashMap::default();
     fn is_free(
         edge: &Edge,
         next: &HashMap<BlockId, BlockId>,
@@ -1539,7 +1542,7 @@ pub fn layout_blocks(
     }
 
     // Run 2: loop exits, hottest loop first, one per loop.
-    let mut has_exit: HashSet<LoopId> = HashSet::new();
+    let mut has_exit: HashSet<LoopId> = HashSet::default();
     let mut exits: Vec<usize> = active
         .iter()
         .copied()
@@ -1584,12 +1587,12 @@ pub fn layout_blocks(
 
     // Step 4: place, following the links from the entry.
     let mut placed: Vec<BlockId> = Vec::new();
-    let mut visited: HashSet<BlockId> = HashSet::new();
+    let mut visited: HashSet<BlockId> = HashSet::default();
     // Chains some placed block branches to, hottest head first, then in the order they were
     // found.
     let mut worklist: BinaryHeap<Item> = BinaryHeap::new();
     let mut found = 0usize;
-    let mut chain_heads: HashMap<BlockId, BlockId> = HashMap::new();
+    let mut chain_heads: HashMap<BlockId, BlockId> = HashMap::default();
     let mut current = Some(entry);
     while let Some(block) = current {
         if !visited.insert(block) {

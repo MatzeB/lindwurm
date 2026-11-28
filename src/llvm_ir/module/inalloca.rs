@@ -69,8 +69,8 @@ impl Module {
         view: StorageContractView<'_>,
     ) -> Result<(), IrError> {
         let mut pending = vec![root];
-        let mut seen = HashSet::new();
-        let mut checked = HashSet::new();
+        let mut seen = HashSet::default();
+        let mut checked = HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
                 continue;

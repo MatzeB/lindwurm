@@ -244,7 +244,7 @@ impl Module {
     ) -> Result<LoopData, IrError> {
         let mut loops = Vec::new();
         if let Some(tree) = dominance.dominator_tree() {
-            let mut backedges: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+            let mut backedges: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
             for &source in cfg.blocks() {
                 if !tree.is_reachable(source) {
                     continue;
@@ -259,7 +259,7 @@ impl Module {
                 let Some(tails) = backedges.remove(&header) else {
                     continue;
                 };
-                let mut members = HashSet::from([header]);
+                let mut members = HashSet::from_iter([header]);
                 let mut pending = tails.clone();
                 while let Some(block) = pending.pop() {
                     if !members.insert(block) {
@@ -279,7 +279,7 @@ impl Module {
             .enumerate()
             .map(|(index, loop_)| (loop_.header, index))
             .collect();
-        let mut innermost = HashMap::new();
+        let mut innermost = HashMap::default();
         if let Some(tree) = dominance.dominator_tree() {
             let mut order: Vec<_> = (0..loops.len()).collect();
             order.sort_by_key(|&index| tree.depth(loops[index].header));
@@ -333,7 +333,7 @@ impl Module {
             None
         };
         let mut exits = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for &block in &blocks {
             for &target in cfg.successors(block)? {
                 if !members.contains(&target) && seen.insert(target) {
@@ -366,7 +366,7 @@ impl Module {
 /// them, a block's innermost loop before the loops around it not listed yet.
 fn python_order(blocks: &[BlockId], natural: LoopData) -> LoopData {
     let mut order = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for block in blocks {
         let mut current = natural.innermost.get(block).copied();
         while let Some(header) = current {

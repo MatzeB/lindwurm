@@ -26,7 +26,7 @@ fn stable(module: &Module) -> String {
 fn kind_field_and_symbol_inventories_are_bounded_and_domains_preserve_numeric_meaning() {
     for &kind in K::ALL {
         assert_eq!(K::from_keyword(kind.as_str()), Some(kind));
-        let mut fields = std::collections::HashSet::new();
+        let mut fields = llparse::hash::HashSet::default();
         for field in kind.fields() {
             assert!(fields.insert(field.field));
             assert_eq!(kind.field_schema(field.field), Some(field));

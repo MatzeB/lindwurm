@@ -1,7 +1,7 @@
 //! Non-mutating classification of constant arrays and literal aggregate folding.
 use super::integer_folding::{IntegerConstantFold, IntegerFolder};
 use super::{Constant, IrError, Module, Opcode, Type, ValueId, ValueKind};
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 /// The LLVM constant form of a literal array, without changing its graph.
 /// Unevaluated marks expressions whose constant folding is not performed here.
@@ -55,7 +55,7 @@ impl Module {
         ) {
             return Err(IrError::InvalidConstant);
         }
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut pending = vec![constant];
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
@@ -132,8 +132,8 @@ impl Module {
         use LiteralCategory::*;
         let mut folder = IntegerFolder::new(self);
         let mut pending = vec![(root, false)];
-        let mut active = HashSet::new();
-        let mut memo = HashMap::new();
+        let mut active = HashSet::default();
+        let mut memo = HashMap::default();
         while let Some((id, expanded)) = pending.pop() {
             if memo.contains_key(&id) {
                 continue;

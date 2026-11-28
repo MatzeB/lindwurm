@@ -1,9 +1,9 @@
 //! Loop-closed SSA construction using linked uses and general SSA repair.
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     BlockId, FastMathFlags, InstructionData, InstructionId, IrError, Module, Opcode, OperandId,
     OperandOwner, Type, ValueId, ValueKind,
 };
-use std::collections::{HashMap, HashSet};
 
 struct ExitPlan {
     exit: BlockId,
@@ -243,7 +243,7 @@ fn form_lcssa_with(
             } => {
                 let ty = module.value(value)?.ty.clone();
                 let mut definitions = Vec::new();
-                let mut by_exit = HashMap::new();
+                let mut by_exit = HashMap::default();
                 for exit in exits {
                     let phi = exit_phi(module, value, &exit)?;
                     let result = module.instruction(phi)?.result.unwrap();

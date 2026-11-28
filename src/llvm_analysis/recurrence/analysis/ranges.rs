@@ -39,7 +39,7 @@ impl LoopRecurrences<'_> {
     ) -> Result<&HashMap<ValueId, ValueRange>, RecurrenceError> {
         self.check_header(header)?;
         if !self.range_guards.contains_key(&header) {
-            let mut guards = Guards::new();
+            let mut guards = Guards::default();
             let predecessors = self
                 .loops
                 .loop_for_header(header)?
@@ -147,7 +147,7 @@ impl LoopRecurrences<'_> {
                     Some(known) => Some(known.clone()),
                     None => self
                         .expressions
-                        .unsigned_maximum(value, &Guards::new(), 0)?
+                        .unsigned_maximum(value, &Guards::default(), 0)?
                         .map(|high| ValueRange {
                             low: BigInt::zero(),
                             high,
@@ -248,7 +248,7 @@ impl LoopRecurrences<'_> {
             return Ok(true);
         }
         let natural = self.loops.loop_for_header(header)?.unwrap();
-        let mut seen = HashSet::from([header, block]);
+        let mut seen = HashSet::from_iter([header, block]);
         let mut stack = vec![header];
         while let Some(current) = stack.pop() {
             for successor in self.expressions.module.successors(current)? {
@@ -577,7 +577,7 @@ impl LoopRecurrences<'_> {
         signed: bool,
         guards: Option<BlockId>,
     ) -> Result<Option<ValueRange>, RecurrenceError> {
-        let empty = Guards::new();
+        let empty = Guards::default();
         let guards = guards.map_or(&empty, |header| &self.range_guards[&header]);
         self.expressions.own_range(value, signed, guards, 0)
     }

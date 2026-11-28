@@ -603,10 +603,10 @@ impl BranchFacts<BlockId> for Facts<'_> {
 pub fn llvm_branch_probabilities(
     module: &Module,
     function: FunctionId,
-    weighted: Option<&mut std::collections::HashSet<BlockId>>,
+    weighted: Option<&mut crate::hash::HashSet<BlockId>>,
 ) -> Result<Vec<(BlockId, Vec<u64>)>, IrError> {
     let blocks = module.function(function)?.blocks();
-    let mut predecessors: std::collections::HashMap<BlockId, Vec<BlockId>> =
+    let mut predecessors: crate::hash::HashMap<BlockId, Vec<BlockId>> =
         blocks.iter().map(|&b| (b, Vec::new())).collect();
     for &block in blocks {
         for successor in module.successors(block)? {

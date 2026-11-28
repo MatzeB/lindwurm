@@ -14,7 +14,7 @@
 //! EVEX where a register needs it; LLVM selects EVEX and re-encodes as VEX what does not
 //! (X86CompressEVEX), which comes to the same.
 
-use std::collections::HashMap;
+use crate::hash::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::ir::{OperationId, ValueId};
@@ -95,7 +95,7 @@ pub fn evex_forms(features: &Features) -> Arc<EvexForms> {
     if let Some(forms) = cache.get(&key) {
         return forms.clone();
     }
-    let mut forms = EvexForms::new();
+    let mut forms = EvexForms::default();
     if key.0 && key.1 {
         for &(vex, evex, predicates) in EVEX_FORMS {
             let satisfied = predicates

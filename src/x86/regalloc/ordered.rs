@@ -1,7 +1,7 @@
 //! Insertion-ordered maps and sets, as Python's dicts: iteration is in the order of insertion,
 //! overwriting a key keeps its place, and removing a key and inserting it again puts it last.
 
-use std::collections::HashMap;
+use crate::hash::HashMap;
 use std::hash::Hash;
 
 #[derive(Clone, Debug)]
@@ -14,7 +14,7 @@ impl<K, V> Default for OrderedMap<K, V> {
     fn default() -> Self {
         Self {
             entries: Vec::new(),
-            index: HashMap::new(),
+            index: HashMap::default(),
         }
     }
 }

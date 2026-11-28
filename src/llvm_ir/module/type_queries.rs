@@ -2,8 +2,8 @@ use super::{
     Attribute, AttributeKind, Instruction, InstructionOperands, IrError, Module,
     NamedTypeDefinition, NamedTypeId, Opcode, Type, TypeName,
 };
+use crate::hash::HashSet;
 use crate::llvm_ir::TypeValidationError;
-use std::collections::HashSet;
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,7 +159,7 @@ impl Module {
     /// Named; a struct body is inspected without expanding its fields or
     /// changing nominal type identity in the module.
     pub fn resolve_type<'a>(&'a self, mut ty: &'a Type) -> Result<&'a Type, TypeQueryError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some((id, definition)) = self.type_declaration(ty)? {
             if !seen.insert(id) {
                 return Err(TypeQueryError::AliasCycle(definition.name.clone()));
@@ -203,8 +203,8 @@ impl Module {
         use TypeValidationError as Error;
         ty.validate()?;
         let mut pending = vec![TypeVisit::Type(ty, 0)];
-        let mut seen = HashSet::new();
-        let mut active_aliases = HashSet::new();
+        let mut seen = HashSet::default();
+        let mut active_aliases = HashSet::default();
         while let Some(visit) = pending.pop() {
             let (ty, depth) = match visit {
                 TypeVisit::Type(ty, depth) => (ty, depth),
@@ -303,7 +303,7 @@ impl Module {
 
     pub fn type_size_kind(&self, ty: &Type) -> Result<TypeSizeKind, TypeQueryError> {
         self.validate_type(ty)?;
-        self.type_size_kind_inner(ty, &mut HashSet::new())
+        self.type_size_kind_inner(ty, &mut HashSet::default())
     }
 
     /// Scalable vectors and homogeneous structs of them are sized, even though
@@ -318,7 +318,7 @@ impl Module {
     pub fn contains_scalable_type(&self, ty: &Type) -> Result<bool, TypeQueryError> {
         self.validate_type(ty)?;
         let mut pending = vec![ty];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(ty) = pending.pop() {
             if let Some((id, _)) = self.type_declaration(ty)? {
                 if seen.insert(id) {

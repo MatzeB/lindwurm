@@ -5,8 +5,8 @@ use super::{
     Context, GenericOp, GenericProps, OperationProperties, Type, add_mi_operand, generic::Plain,
     new_mi_operation,
 };
+use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandId, OperationId, ValueId, ValueProducer};
-use std::collections::HashSet;
 
 fn is_state(context: &Context, operand: OperandId) -> bool {
     context
@@ -120,7 +120,7 @@ pub fn join_states(
     fallback: Option<ValueId>,
 ) -> ValueId {
     let mut inputs: Vec<ValueId> = Vec::new();
-    let mut visited = HashSet::new();
+    let mut visited = HashSet::default();
     let mut pending: Vec<_> = states.iter().rev().copied().collect();
     while let Some(value) = pending.pop() {
         if !visited.insert(value) {

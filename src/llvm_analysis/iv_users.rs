@@ -1,9 +1,9 @@
 //! Interesting counter users for loop strength reduction, over native use links.
 use super::recurrence::{Expression, LoopRecurrences, RecurrenceError};
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     BlockId, InstructionId, IrError, Module, Opcode, OperandId, OperandOwner, Type, ValueId,
 };
-use std::collections::{HashMap, HashSet};
 
 /// One (user, counter value) pair. Repeated occurrences remain separate operand
 /// handles in instruction operand order. This is a snapshot: revalidate links
@@ -29,7 +29,7 @@ pub fn collect_counter_uses(
     analysis: &mut LoopRecurrences<'_>,
     header: BlockId,
 ) -> Result<CounterUses, RecurrenceError> {
-    let mut processed = HashSet::new();
+    let mut processed = HashSet::default();
     let uses = collect_counter_uses_with_processed(analysis, header, &mut processed)?;
     Ok(CounterUses { uses, processed })
 }
@@ -191,7 +191,7 @@ fn ordered_users(
     positions: &Positions,
 ) -> Result<Vec<User>, RecurrenceError> {
     let mut users: Vec<User> = Vec::new();
-    let mut indices = HashMap::new();
+    let mut indices = HashMap::default();
     for use_ in module.value_uses(value)? {
         let OperandOwner::Instruction(id) = use_.owner else {
             continue;

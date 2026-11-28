@@ -1,5 +1,5 @@
 use super::dfs::pre_and_postorder;
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 use std::hash::Hash;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -58,7 +58,7 @@ pub(crate) fn components<N: Copy + Eq + Hash>(
             .filter(|s| allowed.contains(s))
             .collect()
     });
-    let mut mapping = HashMap::new();
+    let mut mapping = HashMap::default();
     let mut next = 0;
     for node in post.into_iter().rev() {
         if mapping.contains_key(&node) {
@@ -77,7 +77,7 @@ pub(crate) fn components<N: Copy + Eq + Hash>(
         next += 1;
     }
     let mut result: Vec<Vec<N>> = Vec::new();
-    let mut renumber = HashMap::new();
+    let mut renumber = HashMap::default();
     for &node in nodes {
         let i = *renumber.entry(mapping[&node]).or_insert_with(|| {
             result.push(Vec::new());
@@ -110,7 +110,7 @@ pub fn compute_loopinfo<N: Copy + Eq + Hash>(
             parent: None,
             members: Vec::new(),
         }],
-        node_to_loop: HashMap::new(),
+        node_to_loop: HashMap::default(),
         order: Vec::new(),
     };
     let mut work = vec![(root, nodes)];

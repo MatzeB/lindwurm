@@ -2,10 +2,10 @@
 //! `_match_binary_load` and `isel/mir_state.py`).
 use super::address::AddressMatch;
 use super::{Result, Selector};
+use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, Type};
-use std::collections::HashMap;
 
 fn no_standing(cx: &crate::mir::Context, operation: OperationId) -> bool {
     matches!(
@@ -61,7 +61,7 @@ pub fn stands_with_readers(cx: &crate::mir::Context, operation: OperationId) -> 
 /// How far each state made in `block` is from the states the block starts with, by the longest
 /// way: a state has a higher rank than every state it comes after (Python `_state_ranks`).
 fn state_ranks(cx: &crate::mir::Context, block: BlockId) -> HashMap<ValueId, i64> {
-    let mut ranks: HashMap<ValueId, i64> = HashMap::new();
+    let mut ranks: HashMap<ValueId, i64> = HashMap::default();
     for &operation in cx.block(block).operations() {
         for &result in cx.operation(operation).results() {
             if cx.value(result).ty != Type::State || ranks.contains_key(&result) {
@@ -162,7 +162,7 @@ pub fn standing_states(
     cx: &crate::mir::Context,
     function: &crate::mir::MIFunction,
 ) -> HashMap<OperationId, Option<ValueId>> {
-    let mut result: HashMap<OperationId, Option<ValueId>> = HashMap::new();
+    let mut result: HashMap<OperationId, Option<ValueId>> = HashMap::default();
     let blocks = function.blocks(cx);
     for &block in &blocks[..blocks.len() - 1] {
         let ranks = state_ranks(cx, block);
@@ -343,7 +343,7 @@ impl Selector<'_> {
                     && self.cx.value(v).owner != ValueProducer::Operation(load)
             })
             .collect();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = crate::hash::HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
                 continue;

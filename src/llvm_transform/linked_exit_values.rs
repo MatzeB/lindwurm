@@ -1,5 +1,6 @@
 //! Closed-form exit values for otherwise unused affine induction variables.
 use super::lsr_expand::{ExpansionError, ExpansionInputs, ExpansionOptions, ExpressionExpander};
+use crate::hash::HashSet;
 use crate::llvm_analysis::recurrence::{
     Expression, Linear, LoopRecurrences, RecurrenceError, Term,
 };
@@ -8,7 +9,6 @@ use crate::llvm_ir::{
     OperandId, OperandOwner, ValueId, ValueKind,
 };
 use num_bigint::BigInt;
-use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExitValueError {
@@ -91,7 +91,7 @@ fn counter(
     {
         id
     } else {
-        let mut phis = HashSet::new();
+        let mut phis = HashSet::default();
         for slot in module.ordinary_uses(value)? {
             if let OperandOwner::Instruction(user) = module.operand(slot)?.owner {
                 let data = module.instruction(user)?;
@@ -105,7 +105,7 @@ fn counter(
         }
         *phis.iter().next().unwrap()
     };
-    let mut updates = HashSet::new();
+    let mut updates = HashSet::default();
     for pair in module
         .instruction(phi)?
         .phi_incomings()

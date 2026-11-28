@@ -380,7 +380,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     }
     // What the debug records said, which the first stage takes off each LLVM function and the
     // transfer puts on its MIR function.
-    let mut detached = std::collections::HashMap::new();
+    let mut detached = crate::hash::HashMap::default();
     // Python compiles function by function: when it writes the first data block, the functions
     // to come still have their `llvm.dbg.*` calls, whose callees that block declares.
     let mut debug_callees = Vec::new();

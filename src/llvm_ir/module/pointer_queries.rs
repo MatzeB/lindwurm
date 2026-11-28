@@ -77,7 +77,7 @@ impl Module {
         kind: StripKind,
         view: StorageContractView<'_>,
     ) -> Result<ValueId, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         loop {
             let data = self.value(value)?;
             if !matches!(self.attribute_type(&data.ty)?, Some(Type::Pointer { .. }))

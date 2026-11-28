@@ -76,7 +76,7 @@ pub fn may_be_poison(module: &Module, value: ValueId) -> Result<bool, IrError> {
 
 /// Instructions whose poison-generating flags count as gone: Rust clears the wrap flags of a
 /// reused counter's updates later than Python does (`plain_soon`).
-pub type Plain = std::collections::HashSet<crate::llvm_ir::InstructionId>;
+pub type Plain = crate::hash::HashSet<crate::llvm_ir::InstructionId>;
 
 fn may_be_poison_at(
     module: &Module,
@@ -235,7 +235,7 @@ fn propagating(opcode: Opcode) -> bool {
 /// address arithmetic and the condition of a `select`, in Python's order.
 pub fn propagates_poison_of(module: &Module, value: ValueId) -> Result<Vec<ValueId>, IrError> {
     let mut found = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::hash::HashSet::default();
     let mut pending = vec![(value, DEPTH)];
     while let Some((current, left)) = pending.pop() {
         if !seen.insert(current) {
@@ -395,7 +395,7 @@ pub fn post_increment_adds_poison(
             module,
             tree,
             dominator,
-            &mut std::collections::HashMap::new(),
+            &mut crate::hash::HashMap::default(),
         )?,
         None => Vec::new(),
     };
@@ -444,7 +444,7 @@ pub fn poison_sources_with(
     plain: &Plain,
 ) -> Result<Vec<ValueId>, IrError> {
     let mut found: Vec<ValueId> = Vec::new();
-    let mut phis = std::collections::HashSet::new();
+    let mut phis = crate::hash::HashSet::default();
     let mut pending = vec![(value, DEPTH)];
     while let Some((current, left)) = pending.pop() {
         if found.contains(&current) || !may_be_poison_at(module, current, DEPTH, plain)? {
@@ -841,7 +841,7 @@ pub fn assumed_not_poison(
     module: &Module,
     tree: &crate::graph::dominance::DominatorTree<crate::llvm_ir::BlockId>,
     block: crate::llvm_ir::BlockId,
-    cache: &mut std::collections::HashMap<crate::llvm_ir::BlockId, Vec<ValueId>>,
+    cache: &mut crate::hash::HashMap<crate::llvm_ir::BlockId, Vec<ValueId>>,
 ) -> Result<Vec<ValueId>, IrError> {
     if let Some(found) = cache.get(&block) {
         return Ok(found.clone());

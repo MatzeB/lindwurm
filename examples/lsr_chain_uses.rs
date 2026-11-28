@@ -45,14 +45,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         block.instructions().iter().position(|&i| i == id).unwrap()
                     )
                 };
-                let ranks: std::collections::HashMap<_, _> = function
+                let ranks: llparse::hash::HashMap<_, _> = function
                     .blocks()
                     .iter()
                     .flat_map(|&b| m.block(b).unwrap().instructions().iter().copied())
                     .enumerate()
                     .map(|(i, id)| (id, i))
                     .collect();
-                let user_set = |set: &std::collections::HashSet<_>| {
+                let user_set = |set: &llparse::hash::HashSet<_>| {
                     let mut values: Vec<_> = set.iter().copied().collect();
                     values.sort_by_key(|id| ranks[id]);
                     values

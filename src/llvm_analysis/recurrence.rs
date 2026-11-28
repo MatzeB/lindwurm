@@ -4,13 +4,13 @@
 //! termination proofs. The context borrows the module, preventing graph edits
 //! during analysis. Consuming it into ExpressionData releases that borrow
 //! while retaining owned terms for expansion.
+use crate::hash::HashMap;
 use crate::llvm_ir::{
     BlockId, DataLayout, FunctionId, IntegerValue, IrError, LayoutError, LoopInfo, Module, Type,
     TypeQueryError, ValueId,
 };
 use num_bigint::BigInt;
 use num_traits::Zero;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 mod analysis;
 mod enclosing;
@@ -201,8 +201,8 @@ impl ExpressionData {
             owner: 0,
             terms: vec![],
             widths: vec![],
-            interned: HashMap::new(),
-            ranks: HashMap::new(),
+            interned: HashMap::default(),
+            ranks: HashMap::default(),
             invariant: Default::default(),
             ranges: Default::default(),
         }
@@ -254,12 +254,12 @@ impl<'m> RecurrenceExpressions<'m> {
                 owner,
                 terms: vec![],
                 widths: vec![],
-                interned: HashMap::new(),
-                ranks: HashMap::new(),
+                interned: HashMap::default(),
+                ranks: HashMap::default(),
                 invariant: Default::default(),
                 ranges: Default::default(),
             },
-            loop_forests: HashMap::new(),
+            loop_forests: HashMap::default(),
         }
     }
     /// Consume the context, releasing its module/layout borrows and moving the
@@ -279,7 +279,7 @@ impl<'m> RecurrenceExpressions<'m> {
             module,
             layout,
             data,
-            loop_forests: HashMap::new(),
+            loop_forests: HashMap::default(),
         }
     }
     pub fn term_count(&self) -> usize {
@@ -409,7 +409,7 @@ impl<'m> RecurrenceExpressions<'m> {
     ) -> Result<Linear, RecurrenceError> {
         Self::width(bits)?;
         let mut combined: Vec<(TermId, BigInt)> = Vec::new();
-        let mut indices = HashMap::new();
+        let mut indices = HashMap::default();
         for (term, factor) in terms {
             self.term(term)?;
             let term_bits = self.data.widths[term.index];
@@ -707,7 +707,7 @@ impl<'m> RecurrenceExpressions<'m> {
             }
         }
         let mut flat = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = crate::hash::HashSet::default();
         let mut constant: Option<BigInt> = None;
         for operand in operands {
             let nested = match operand.terms.as_slice() {

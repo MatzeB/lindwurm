@@ -1,8 +1,8 @@
+use llparse::hash::HashSet;
 use llparse::llvm_ir::{
     Constant, IrError, MetadataNodeData, MetadataValue, Opcode, OperandOwner, Type, ValueKind,
 };
 use llparse::{llvm_parse, llvm_print};
-use std::collections::HashSet;
 
 const SOURCE: &str = include_str!("../fixtures/use_queries.ll");
 
@@ -61,7 +61,7 @@ fn arena_and_owner_traversals_cover_every_live_link_including_non_value_users() 
             .len(),
         8
     );
-    let mut visited = HashSet::new();
+    let mut visited = HashSet::default();
     for owner in owners {
         let forward = module.owner_operands(owner).unwrap().collect::<Vec<_>>();
         assert_eq!(

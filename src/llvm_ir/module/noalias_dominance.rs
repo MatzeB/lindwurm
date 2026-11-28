@@ -83,8 +83,8 @@ impl Module {
     ) -> Result<Option<NoAliasScopeConflict>, IrError> {
         let cfg = self.control_flow_graph(function)?;
         let mut groups: Vec<Vec<Declaration>> = vec![];
-        let mut indices = HashMap::new();
-        let mut encountered = HashSet::new();
+        let mut indices = HashMap::default();
+        let mut encountered = HashSet::default();
         for &block in cfg.blocks() {
             for (position, &instruction) in self.block(block)?.instructions().iter().enumerate() {
                 let data = self.instruction(instruction)?;

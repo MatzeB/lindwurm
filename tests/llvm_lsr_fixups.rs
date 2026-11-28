@@ -1,3 +1,4 @@
+use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_analysis::{
     iv_users::collect_counter_uses,
     lsr_fixups::group_fixups,
@@ -12,7 +13,6 @@ use llparse::llvm_analysis::{
 use llparse::llvm_ir::{DataLayout, Module, Type};
 use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
-use std::collections::{HashMap, HashSet};
 #[path = "../examples/support/fixups.rs"]
 mod fixup_format;
 
@@ -39,7 +39,7 @@ fn native_groups_match_python_helpers_in_both_loop_orders_without_changing_ir() 
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
             let fname = module.name(data.value).unwrap().unwrap();
-            let mut labels = HashMap::new();
+            let mut labels = HashMap::default();
             for &block in data.blocks() {
                 let name = module
                     .name(module.block(block).unwrap().value)

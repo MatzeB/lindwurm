@@ -5,8 +5,8 @@ use super::{
     lsr_uses::{ClassifiedCounterUse, UseKind, validate_snapshot},
     recurrence::{LoopRecurrences, RecurrenceError},
 };
+use crate::hash::HashMap;
 use crate::llvm_ir::{BlockId, InstructionId, IrError, OperandId, Type, ValueId};
-use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fixup {
     pub user: InstructionId,
@@ -56,7 +56,7 @@ pub fn group_fixups(
         return Err(RecurrenceError::InvalidLoop(header));
     }
     let mut groups: Vec<FixupGroup> = Vec::new();
-    let mut map = HashMap::new();
+    let mut map = HashMap::default();
     for use_ in uses {
         if use_.header != header {
             return Err(RecurrenceError::InvalidLoop(use_.header));

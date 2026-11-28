@@ -1,3 +1,4 @@
+use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_analysis::{
     lsr_registers::Registers,
     recurrence::{LoopRecurrences, RecurrenceError, Term},
@@ -5,7 +6,6 @@ use llparse::llvm_analysis::{
 use llparse::llvm_ir::{DataLayout, FunctionId, Module, Type, ValueId};
 use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
-use std::collections::{HashMap, HashSet};
 #[path = "../examples/support/extension_operations.rs"]
 mod extension_operations;
 #[path = "support/recurrence_eval.rs"]

@@ -8,11 +8,12 @@
 //!
 //! (Blocks with a jump table are not handled: jump tables are not in the Rust MIR yet.)
 use super::rewrite::{RewriteContext, matchers};
+use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::generic::GenericProps;
 use crate::mir::state::join_states;
 use crate::mir::{Context, GenericOp, LlvmType, Type};
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 const SINKABLE: [GenericOp; 20] = [
     GenericOp::Fadd,
@@ -99,7 +100,7 @@ pub fn arm_slice(
     arm: usize,
     limit: usize,
 ) -> Vec<OperationId> {
-    let mut selected: HashSet<OperationId> = HashSet::new();
+    let mut selected: HashSet<OperationId> = HashSet::default();
     let mut result: Vec<OperationId> = Vec::new();
     let mut pending = VecDeque::from([operand_value_at(context, select, arm)]);
     let block = context.operation(select).block;
@@ -154,7 +155,7 @@ fn read_in_block(
     roots: impl IntoIterator<Item = OperationId>,
     block: BlockId,
 ) -> HashSet<OperationId> {
-    let mut read: HashSet<OperationId> = HashSet::new();
+    let mut read: HashSet<OperationId> = HashSet::default();
     let mut work: Vec<OperationId> = roots.into_iter().collect();
     while let Some(operation) = work.pop() {
         for &operand in context.operation(operation).operands() {
@@ -207,7 +208,7 @@ fn dependent_operations(context: &Context, select: OperationId) -> HashSet<Opera
     use crate::ir::Trait;
     let block = context.operation(select).block.expect("a placed select");
     let required = read_in_block(context, [select], block);
-    let mut readers: HashSet<OperationId> = HashSet::new();
+    let mut readers: HashSet<OperationId> = HashSet::default();
     add_readers(context, &mut readers, [select]);
     let awaited = read_in_block(context, readers.iter().copied(), block);
     let terminator = context.block(block).terminator();
@@ -399,7 +400,7 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
     if policy.max_diamonds == 0 || policy.max_slice_size == 0 {
         return false;
     }
-    let mut joins: HashSet<BlockId> = HashSet::new();
+    let mut joins: HashSet<BlockId> = HashSet::default();
     for block in cx.blocks() {
         if cx.context.block(block).properties.no_edge_hoist {
             joins.extend(

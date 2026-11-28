@@ -11,8 +11,8 @@ use super::{
     lsr_uses::UseKind,
     recurrence::{LoopRecurrences, RecurrenceError, Term},
 };
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::Type;
-use std::collections::{HashMap, HashSet};
 mod bounds;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,13 +270,13 @@ fn problem(
     for register in plan.chain_registers() {
         Registers::new(analysis, plan.header())?.check(register)?;
     }
-    let mut ids = HashMap::<Register, usize>::new();
+    let mut ids = HashMap::<Register, usize>::default();
     let mut registers = Vec::new();
     let mut uses = Vec::new();
     for use_ in plan.uses() {
         Registers::new(analysis, plan.header())?.check(&use_.group.expression)?;
         let mut formulas = Vec::new();
-        let mut inventory = HashSet::new();
+        let mut inventory = HashSet::default();
         for formula in use_.formulas() {
             if !formula.is_canonical()
                 || !formula.legal_for(analysis, plan.header(), &use_.group, policy)?
@@ -392,7 +392,7 @@ fn narrow_search_space(
         .iter()
         .filter_map(|register| ids.get(register).copied())
         .collect();
-    let mut taken = HashSet::new();
+    let mut taken = HashSet::default();
     while complexity(problem) >= COMPLEXITY_LIMIT {
         let count = |problem: &Problem, id: usize| {
             problem
@@ -745,7 +745,7 @@ fn narrow_by_filter_same_scaled_reg(problem: &mut Problem, less: impl Fn(Cost, C
     let count = problem.uses.len();
     for index in 0..count {
         let users: HashMap<usize, usize> = {
-            let mut users = HashMap::new();
+            let mut users = HashMap::default();
             for use_ in &problem.uses {
                 for &id in &use_.registers {
                     *users.entry(id).or_default() += 1;
@@ -755,7 +755,7 @@ fn narrow_by_filter_same_scaled_reg(problem: &mut Problem, less: impl Fn(Cost, C
         };
         let rate = |problem: &Problem, formula: &RatedFormula| {
             let mut cost = formula.local;
-            let mut seen = HashSet::new();
+            let mut seen = HashSet::default();
             for &id in &formula.registers {
                 if seen.insert(id) {
                     cost = plus(cost, problem.registers[id]);
@@ -774,7 +774,7 @@ fn narrow_by_filter_same_scaled_reg(problem: &mut Problem, less: impl Fn(Cost, C
         };
         let mut formulas = std::mem::take(&mut problem.uses[index].formulas);
         let mut original = std::mem::take(&mut problem.uses[index].original);
-        let mut best: HashMap<(usize, i64), usize> = HashMap::new();
+        let mut best: HashMap<(usize, i64), usize> = HashMap::default();
         let mut position = 0;
         while position < formulas.len() {
             let Some(key) = formulas[position].scaled else {
@@ -829,12 +829,12 @@ fn filter_out_undesirable_dedicated_registers(
             .collect();
         let mut formulas = std::mem::take(&mut problem.uses[index].formulas);
         let mut original = std::mem::take(&mut problem.uses[index].original);
-        let mut best: HashMap<Vec<(usize, usize)>, usize> = HashMap::new();
+        let mut best: HashMap<Vec<(usize, usize)>, usize> = HashMap::default();
         let mut position = 0;
         while position < formulas.len() {
             let mut cost = formulas[position].local;
-            let mut seen = HashSet::new();
-            let mut shared = HashMap::<usize, usize>::new();
+            let mut seen = HashSet::default();
+            let mut shared = HashMap::<usize, usize>::default();
             for &id in &formulas[position].registers {
                 if seen.insert(id) {
                     cost = plus(cost, problem.registers[id]);
@@ -854,7 +854,7 @@ fn filter_out_undesirable_dedicated_registers(
                 }
                 Some(first) => {
                     let mut best_cost = formulas[first].local;
-                    let mut seen = HashSet::new();
+                    let mut seen = HashSet::default();
                     for &id in &formulas[first].registers {
                         if seen.insert(id) {
                             best_cost = plus(best_cost, problem.registers[id]);

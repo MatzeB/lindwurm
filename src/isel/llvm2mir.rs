@@ -7,6 +7,7 @@
 //! the original LLVM instruction. Port of Python's `isel/llvm2mir.py`.
 use super::state::{PlanPolicy, StatePlan, StateRef, compute_state_plan};
 use super::{Error, calls};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId as MirBlock, OperationId, ValueId as MirValue};
 use crate::llvm_analysis::branch_probability::{llvm_branch_probabilities, select_probabilities};
 use crate::llvm_ir::DataLayout;
@@ -23,7 +24,6 @@ use crate::mir::{
     self, BlockProperties, Context, DataValue, GenericOp, MIFunction, OperationProperties, Type,
     add_mi_operand,
 };
-use std::collections::{HashMap, HashSet};
 
 /// Which loads, calls and divisions leave the state chain.
 #[derive(Clone, Copy, Debug)]
@@ -830,8 +830,8 @@ pub fn llvm2mir(
             .insert(crate::mir::FunctionProperty::Profiled);
     }
     let context = &mut module.context;
-    let mut block_names = HashSet::new();
-    let mut blocks = HashMap::new();
+    let mut block_names = HashSet::default();
+    let mut blocks = HashMap::default();
     for (index, &source) in layout_blocks.iter().enumerate() {
         let label = match llvm.name(llvm.block(source)?.value)? {
             Some(name) if !name.is_empty() => name.to_string(),
@@ -856,16 +856,16 @@ pub fn llvm2mir(
         context,
         entry,
         blocks,
-        values: HashMap::new(),
-        iconsts: HashMap::new(),
-        constants: HashMap::new(),
-        operations: HashMap::new(),
-        ops: HashMap::new(),
-        state_out: HashMap::new(),
+        values: HashMap::default(),
+        iconsts: HashMap::default(),
+        constants: HashMap::default(),
+        operations: HashMap::default(),
+        ops: HashMap::default(),
+        state_out: HashMap::default(),
         plan,
-        joins: HashMap::new(),
+        joins: HashMap::default(),
         arbitrary_state: None,
-        value_names: HashSet::new(),
+        value_names: HashSet::default(),
     };
     // Block arguments: the state, then the phis. A landingpad is an input of its block as its
     // phis are: the pad of each invoke that unwinds here passes on what the unwinder set.
@@ -1039,11 +1039,11 @@ pub fn llvm2mir(
                 .context
                 .add_successor(block, exit_block, &edge_values);
         }
-        let mut occurrences: HashMap<BlockId, usize> = HashMap::new();
+        let mut occurrences: HashMap<BlockId, usize> = HashMap::default();
         let mut destinations = llvm.successors(source)?;
         if data.opcode == Opcode::IndirectBr {
             // An `indirectbr` that lists a block twice still has one edge to it.
-            let mut seen = HashSet::new();
+            let mut seen = HashSet::default();
             destinations.retain(|d| seen.insert(*d));
         }
         for destination in destinations {
@@ -1138,7 +1138,7 @@ pub fn llvm2mir(
             .generic = properties.generic;
     }
     // The successors in the order of the IR's, which the edges keep.
-    let mut weighted = HashSet::new();
+    let mut weighted = HashSet::default();
     for (source, probabilities) in
         llvm_branch_probabilities(llvm, function_id, Some(&mut weighted))?
     {
@@ -1764,7 +1764,7 @@ fn transfer_block_addresses(
             continue;
         }
         let mut destinations = llvm.successors(source)?;
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         destinations.retain(|d| seen.insert(*d));
         for destination in destinations {
             if taken.contains(&destination) {
@@ -1811,7 +1811,7 @@ pub fn llvm_references(
         Ok(())
     }
     let mut roots = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for &function_id in functions {
         let function = llvm.function(function_id)?;
         roots.push(function.value);

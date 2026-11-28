@@ -1,6 +1,7 @@
 //! Register pressure of scheduled SSA MIR by bank (Python `analysis/register_pressure.py` and
 //! `x86/register_pressure.py`), and block liveness (`regalloc/liveness.py`).
 
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
@@ -10,7 +11,6 @@ use crate::x86::instructions::OperandSpec;
 use crate::x86::operands::PropValue;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
-use std::collections::{HashMap, HashSet};
 
 /// Disjoint whole registers; aliases map to the same bank position.
 #[derive(Clone, Debug)]
@@ -129,9 +129,9 @@ fn match_count(reads: &[u64], writes: &[u64]) -> i64 {
         }
         false
     }
-    let mut owners: HashMap<usize, usize> = HashMap::new();
+    let mut owners: HashMap<usize, usize> = HashMap::default();
     (0..reads.len())
-        .filter(|&read| augment(read, reads, writes, &mut HashSet::new(), &mut owners))
+        .filter(|&read| augment(read, reads, writes, &mut HashSet::default(), &mut owners))
         .count() as i64
 }
 

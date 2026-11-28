@@ -16,12 +16,12 @@ use super::switch::{
     plan_switch, py_sum,
 };
 use crate::graph::branch_probability::{DENOMINATOR, probabilities_from_masses};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{BlockProperties, GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
 use num_traits::{One, ToPrimitive};
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 type R<T> = Result<T, String>;
@@ -694,7 +694,7 @@ fn switch_masses<X>(
     let block = cx.block_of(switch);
     let probabilities = successor_probabilities(cx.context, block)?;
     let signed_high = (1i128 << (bits - 1)) - 1;
-    let mut weights: HashMap<i128, f64> = HashMap::new();
+    let mut weights: HashMap<i128, f64> = HashMap::default();
     let operands = cx.context.operation(switch).operands().to_vec();
     for (&operand, &numerator) in operands[1..].iter().zip(&probabilities[1..]) {
         let value =
@@ -799,7 +799,7 @@ fn zero_extend_selector<X>(
 }
 
 fn remove_unreachable<X>(cx: &mut RewriteContext<'_, X>) {
-    let mut reachable: HashSet<BlockId> = HashSet::new();
+    let mut reachable: HashSet<BlockId> = HashSet::default();
     let mut pending: Vec<BlockId> = cx.function.entry(cx.context).into_iter().collect();
     while let Some(block) = pending.pop() {
         if !reachable.insert(block) {

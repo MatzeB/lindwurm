@@ -6,10 +6,10 @@
 //! for an identical instruction misses it. Expressions with a recurrence are
 //! always built.
 use super::*;
+use crate::hash::HashSet;
 use crate::llvm_analysis::lsr_registers::Register;
 use crate::llvm_analysis::recurrence::{Factor, LoopRecurrences, RecurrenceError, Term};
 use crate::llvm_ir::{GepProperties, OperandOwner};
-use std::collections::HashSet;
 
 /// The values a form takes as they are, its leaves but constants (Python's `unknown_values`),
 /// in the order of Python's walk of the form's node: a stack, so the operands of a sum, product
@@ -76,7 +76,7 @@ fn flag_free(
     leaves: &HashSet<ValueId>,
 ) -> Result<bool, RecurrenceError> {
     let mut pending = vec![value];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some(current) = pending.pop() {
         // A function or global is a constant too: the callee of an intrinsic call.
         if seen.contains(&current)
@@ -165,7 +165,7 @@ pub(super) fn compared_invariant(
     let function = analysis.function();
     let compare_block = analysis.module().instruction(compare)?.parent;
     let mut found: Vec<ValueId> = Vec::new();
-    let mut seen: HashSet<InstructionId> = HashSet::new();
+    let mut seen: HashSet<InstructionId> = HashSet::default();
     // In walk order: describing users ranks new terms, and the bound on `seen` decides which
     // are looked at.
     let mut frontier: Vec<ValueId> = ordered;

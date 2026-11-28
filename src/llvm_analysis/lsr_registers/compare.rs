@@ -1,6 +1,6 @@
 //! Zero-preserving multiplication, distinct from modular coefficient division.
 use super::*;
-use std::collections::HashSet;
+use crate::hash::HashSet;
 
 impl Registers<'_, '_> {
     /// Multiply while proving that equality/inequality with zero is preserved
@@ -162,7 +162,7 @@ impl Registers<'_, '_> {
     /// feeds the address of a memory access.
     pub fn no_signed_wrap(&mut self) -> Result<HashSet<Register>, RecurrenceError> {
         use crate::llvm_ir::Opcode;
-        let mut result = HashSet::new();
+        let mut result = HashSet::default();
         let module = self.analysis.module();
         let function = self.analysis.function();
         let Some(natural) = self.analysis.loop_info().loop_for_header(self.header)? else {
@@ -195,7 +195,7 @@ impl Registers<'_, '_> {
                 };
                 // Through byte GEPs to the address of a load or store.
                 let mut worklist = vec![value];
-                let mut seen = HashSet::new();
+                let mut seen = HashSet::default();
                 let mut feeds = false;
                 while let Some(current) = worklist.pop() {
                     if !seen.insert(current) {

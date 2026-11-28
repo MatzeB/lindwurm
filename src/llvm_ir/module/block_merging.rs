@@ -64,7 +64,7 @@ impl Module {
         }
 
         let mut phis = vec![];
-        let mut incoming = HashMap::new();
+        let mut incoming = HashMap::default();
         for &id in self.block(block)?.instructions() {
             let instruction = self.instruction(id)?;
             if instruction.opcode != Opcode::Phi {
@@ -81,7 +81,7 @@ impl Module {
         for &id in &phis {
             let old = self.instruction(id)?.result.unwrap();
             let mut new = old;
-            let mut seen = HashSet::new();
+            let mut seen = HashSet::default();
             while let Some(&next) = incoming.get(&new) {
                 if !seen.insert(new) {
                     return Ok(None);

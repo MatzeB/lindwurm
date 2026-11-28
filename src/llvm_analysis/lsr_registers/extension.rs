@@ -1,7 +1,7 @@
 //! Any-extension preserves low bits, without promising particular high bits.
 //! Enclosing recurrence starts/steps use an explicit expression-DAG work stack.
 use super::*;
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 impl Registers<'_, '_> {
     /// Choose a wider integer register that truncates back to this register.
@@ -25,7 +25,7 @@ impl Registers<'_, '_> {
         if bits == value.start.bits() {
             return Ok(Some(value.clone()));
         }
-        let mut known: HashMap<Linear, Linear> = HashMap::new();
+        let mut known: HashMap<Linear, Linear> = HashMap::default();
         let mut pending = vec![(value.step.clone(), false), (value.start.clone(), false)];
         while let Some((form, finish)) = pending.pop() {
             if known.contains_key(&form) {

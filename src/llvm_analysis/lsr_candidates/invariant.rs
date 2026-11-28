@@ -216,8 +216,8 @@ impl CandidatePlan {
                         },
                         formulas: vec![],
                         registers: vec![],
-                        register_ids: HashMap::new(),
-                        seen: HashSet::new(),
+                        register_ids: HashMap::default(),
+                        seen: HashSet::default(),
                     });
                     index
                 }
@@ -264,7 +264,7 @@ impl CandidatePlan {
             .copied()
             .filter(|&b| tree.dominates(self.header, b))
             .collect();
-        let mut positions = HashMap::new();
+        let mut positions = HashMap::default();
         for &block in module.function(analysis.function())?.blocks() {
             for &id in module.block(block)?.instructions() {
                 positions.insert(id, positions.len());
@@ -279,7 +279,7 @@ impl CandidatePlan {
             .cloned()
             .map(Item::Register)
             .collect();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut collected = vec![];
         while let Some(item) = pending.pop() {
             if !seen.insert(item.clone()) {

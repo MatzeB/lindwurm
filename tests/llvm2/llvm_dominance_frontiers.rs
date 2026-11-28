@@ -1,6 +1,6 @@
+use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_ir::{BlockId, InstructionData, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
-use std::collections::{HashMap, HashSet};
 
 #[test]
 fn frontiers_find_loop_and_merge_phis_with_live_in_pruning() {
@@ -187,7 +187,7 @@ fn placement_results_drive_native_phi_construction_and_operand_repair() {
 // Removing a block provides an independent dominance oracle, without using
 // the dominator tree or the frontier traversal under test.
 fn reachable(edges: &[Vec<usize>], omitted: Option<usize>) -> HashSet<usize> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut pending = vec![0];
     while let Some(block) = pending.pop() {
         if Some(block) != omitted && seen.insert(block) {
@@ -290,7 +290,7 @@ fn exhaustive_small_cfgs_match_definition_based_frontier_and_idf_oracles() {
                         .map(|b| blocks[b])
                         .collect()
                 });
-                let mut expected = HashSet::new();
+                let mut expected = HashSet::default();
                 let mut pending: Vec<_> = (0..4).filter(|&b| definitions & (1 << b) != 0).collect();
                 while let Some(block) = pending.pop() {
                     for &target in &frontiers[&block] {

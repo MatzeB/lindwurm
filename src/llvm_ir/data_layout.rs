@@ -1,6 +1,7 @@
 //! Structured target layout and fixed/scalable module type-layout snapshots.
 use super::{Module, NamedTypeId, Type, TypeName};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use crate::hash::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,7 +215,7 @@ impl Default for DataLayout {
             mangling_mode: None,
             vectors_element_aligned: false,
             named_structs: BTreeMap::new(),
-            identified_names: HashMap::new(),
+            identified_names: HashMap::default(),
         }
     }
 }

@@ -466,7 +466,7 @@ fn minmax_ir_description_keeps_the_narrow_value_as_one_operand() {
 
 #[test]
 fn direct_extended_queries_match_reference_in_both_orders() {
-    use std::collections::HashSet;
+    use llparse::hash::HashSet;
     let rows: Vec<_> = include_str!("../fixtures/python_extended_recurrences.tsv")
         .lines()
         .map(|line| line.split('\t').collect::<Vec<_>>())

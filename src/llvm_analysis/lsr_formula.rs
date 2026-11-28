@@ -46,7 +46,7 @@ impl Formula {
         self.registers().any(|r| r == value)
     }
     pub fn register_counts(&self) -> HashMap<Register, usize> {
-        let mut counts = HashMap::new();
+        let mut counts = HashMap::default();
         for value in self.registers() {
             *counts.entry(value.clone()).or_default() += 1;
         }

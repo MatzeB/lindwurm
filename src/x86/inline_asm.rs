@@ -41,10 +41,10 @@ const VECTOR_CODES: &str = "xvY";
 
 /// The register a constraint's `{name}` names, as LLVM spells it.
 pub fn register_named(name: &str) -> Result<Register, String> {
-    static NAMES: std::sync::OnceLock<std::collections::HashMap<String, Register>> =
+    static NAMES: std::sync::OnceLock<crate::hash::HashMap<String, Register>> =
         std::sync::OnceLock::new();
     let names = NAMES.get_or_init(|| {
-        let mut map = std::collections::HashMap::new();
+        let mut map = crate::hash::HashMap::default();
         for index in 0..super::gen_tables::registers::REGISTERS.len() {
             let register = Register(index as u16);
             let asm = register.info().asm_name;

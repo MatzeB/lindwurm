@@ -8,13 +8,13 @@ use super::alloc::*;
 use super::finish::cfg_rpo;
 use super::ordered::OrderedMap;
 use crate::graph::dominance::compute_dominator_tree;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::{Context, MIFunction};
 use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::extension::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
-use std::collections::{HashMap, HashSet};
 
 /// Under call-exchange, a surviving register for `original` at the call `before`, made by
 /// spilling the caller's value that waits in it for the return, if that is cheaper than spilling
@@ -137,7 +137,7 @@ pub fn call_reloads(env: &mut Env) {
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
     let mut entries: HashMap<BlockId, Reads> = blocks
         .iter()
-        .map(|&b| (b, (HashSet::new(), HashMap::new())))
+        .map(|&b| (b, (HashSet::default(), HashMap::default())))
         .collect();
     let entry = function.entry(cx).expect("an entry block");
     let mut order = cfg_rpo(cx, entry);
@@ -164,7 +164,7 @@ pub fn call_reloads(env: &mut Env) {
         }
     }
     let mut reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>> = OrderedMap::new();
-    let mut positions: HashMap<OperationId, usize> = HashMap::new();
+    let mut positions: HashMap<OperationId, usize> = HashMap::default();
     for &block in &blocks {
         reads_before_call(
             cx,
@@ -175,7 +175,7 @@ pub fn call_reloads(env: &mut Env) {
         );
     }
     let mut reachable: HashMap<BlockId, HashSet<BlockId>> =
-        blocks.iter().map(|&b| (b, HashSet::new())).collect();
+        blocks.iter().map(|&b| (b, HashSet::default())).collect();
     let mut changed = true;
     while changed {
         changed = false;
@@ -226,8 +226,8 @@ fn reads_before_call(
         &mut HashMap<OperationId, usize>,
     )>,
 ) -> Reads {
-    let mut reads: HashSet<ValueId> = HashSet::new();
-    let mut in_register: HashMap<ValueId, f64> = HashMap::new();
+    let mut reads: HashSet<ValueId> = HashSet::default();
+    let mut in_register: HashMap<ValueId, f64> = HashMap::default();
     let w = weight(ctx, block);
     for &edge in cx.block(block).outgoing() {
         let dest = cx.edge(edge).dest;

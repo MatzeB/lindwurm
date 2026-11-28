@@ -3,6 +3,7 @@
 use super::fold::Fold;
 use super::vectors::{element_bits, vector_bits, vector_shape};
 use super::{Result, Selected, Selector};
+use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{ClassConstraint, GenericOp, LlvmType, OperationProperties, Type};
@@ -12,7 +13,6 @@ use crate::x86::instructions::*;
 use crate::x86::registers::{CLS_VR128, CLS_VR256, sub_xmm};
 use crate::x86::ymm_shuffle::{Plan, lane_splat, plan_shuffle};
 use num_traits::ToPrimitive;
-use std::collections::HashMap;
 
 impl Selector<'_> {
     /// Let operand `index` of a 128-bit instruction read the low half of a 256-bit value.
@@ -500,7 +500,8 @@ impl Selector<'_> {
                 .collect();
             if let Some(plan) = plan_shuffle(&mask, width) {
                 let floating = matches!(element, LlvmType::Float | LlvmType::Double);
-                let result = self.emit_plan(block, &plan, (a, b), floating, &mut HashMap::new())?;
+                let result =
+                    self.emit_plan(block, &plan, (a, b), floating, &mut HashMap::default())?;
                 return Ok(self.selected_or_forward(result));
             }
         }

@@ -19,7 +19,7 @@ impl Module {
         &mut self,
         functions: &[FunctionId],
     ) -> Result<usize, IrError> {
-        let mut selected = HashSet::new();
+        let mut selected = HashSet::default();
         let mut ordered = Vec::new();
         let mut values = Vec::new();
         let mut names = Vec::new();
@@ -89,7 +89,7 @@ impl Module {
             }
         }
         let mut slots = Vec::new();
-        let mut disconnect: HashMap<ValueId, HashSet<OperandId>> = HashMap::new();
+        let mut disconnect: HashMap<ValueId, HashSet<OperandId>> = HashMap::default();
         for &id in &ordered {
             for (index, data) in self.function(id)?.data.iter().enumerate() {
                 let operand = self.operand(data.operand)?;
@@ -104,7 +104,7 @@ impl Module {
             }
         }
         for (&input, removed) in &disconnect {
-            let mut found = HashSet::new();
+            let mut found = HashSet::default();
             for &slot in self.value(input)?.uses() {
                 if removed.contains(&slot) && !found.insert(slot) {
                     return Err(IrError::BrokenLink);

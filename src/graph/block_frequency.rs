@@ -6,7 +6,8 @@
 //! sum follows Python's dict orders, so that the floating-point results are the same.
 
 use super::loops::{LoopId, LoopInfo, Member};
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::hash::{HashMap, HashSet};
+use std::collections::VecDeque;
 use std::hash::Hash;
 
 /// A reachable CFG snapshot; probabilities correspond to successor slots.
@@ -127,7 +128,7 @@ impl<K: Copy + Eq + Hash> Ordered<K> {
     fn new() -> Self {
         Self {
             keys: Vec::new(),
-            values: HashMap::new(),
+            values: HashMap::default(),
         }
     }
     fn add(&mut self, key: K, value: f64) {
@@ -171,9 +172,9 @@ fn loop_scopes<N: Copy + Eq + Hash>(
             }
         }
     }
-    let mut scopes: HashMap<LoopId, HashSet<N>> = HashMap::new();
+    let mut scopes: HashMap<LoopId, HashSet<N>> = HashMap::default();
     for &id in loops.iter().rev() {
-        let mut scope = HashSet::new();
+        let mut scope = HashSet::default();
         for member in &info.loops[id.0].members {
             match member {
                 Member::Loop(inner) => scope.extend(scopes[inner].iter().copied()),
@@ -193,7 +194,7 @@ fn owners<N: Copy + Eq + Hash>(
     scopes: &HashMap<LoopId, HashSet<N>>,
     order: &[N],
 ) -> HashMap<N, Key<N>> {
-    let mut result = HashMap::new();
+    let mut result = HashMap::default();
     for member in &info.loops[id.0].members {
         match member {
             Member::Loop(inner) => {
@@ -266,7 +267,7 @@ fn summarize<N: Copy + Eq + Hash>(
     let owners = owners(info, id, scopes, &branches.order);
     let mut edges: HashMap<Key<N>, Ordered<Key<N>>> =
         members.iter().map(|&m| (m, Ordered::new())).collect();
-    let mut exits: HashMap<Key<N>, Ordered<N>> = HashMap::new();
+    let mut exits: HashMap<Key<N>, Ordered<N>> = HashMap::default();
     for &member in &members {
         let distribution: Vec<(N, f64)> = match member {
             Key::Loop(l) => summaries[&l].exits.items().collect(),
@@ -485,7 +486,7 @@ fn summarize_entered<N: Copy + Eq + Hash>(
         summaries.insert(id, summary);
         return;
     }
-    let mut owners: HashMap<N, Key<N>> = HashMap::new();
+    let mut owners: HashMap<N, Key<N>> = HashMap::default();
     for &member in &members {
         match member {
             Key::Loop(l) => owners.extend(scopes[&l].iter().map(|&n| (n, member))),
@@ -600,11 +601,11 @@ fn frequencies_with_limit<N: Copy + Eq + Hash>(
         }
     }
 
-    let mut reducible: HashMap<LoopId, bool> = HashMap::new();
-    let mut summaries: HashMap<LoopId, LoopSummary<N>> = HashMap::new();
-    let mut closed: HashSet<LoopId> = HashSet::new();
+    let mut reducible: HashMap<LoopId, bool> = HashMap::default();
+    let mut summaries: HashMap<LoopId, LoopSummary<N>> = HashMap::default();
+    let mut closed: HashSet<LoopId> = HashSet::default();
     // Loops entered at a member other than their header.
-    let mut entered: HashSet<LoopId> = HashSet::new();
+    let mut entered: HashSet<LoopId> = HashSet::default();
     for &id in loops[1..].iter().rev() {
         let scope = &scopes[&id];
         let header = info.header(id);
@@ -658,7 +659,7 @@ fn frequencies_with_limit<N: Copy + Eq + Hash>(
     }
     let mut incoming: HashMap<N, f64> = branches.order.iter().map(|&n| (n, 0.0)).collect();
     incoming.insert(entry, 1.0);
-    let mut frequencies: HashMap<N, f64> = HashMap::new();
+    let mut frequencies: HashMap<N, f64> = HashMap::default();
     // Original node order makes the fallback's pivot ties deterministic.
     let mut component_nodes: HashMap<Key<N>, Vec<N>> =
         members.iter().map(|&m| (m, Vec::new())).collect();

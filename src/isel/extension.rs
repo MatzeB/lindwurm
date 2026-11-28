@@ -6,9 +6,9 @@
 //! is the target's rule for operation results. A cache is only valid while the operations and
 //! the CFG it looked at stay the same.
 
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{ValueId, ValueProducer};
 use crate::mir::Context;
-use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtensionKind {
@@ -105,8 +105,8 @@ impl KnownExtensions {
             rule,
             infer_block_arguments: true,
             infer_argument_cycles: false,
-            cache: HashMap::new(),
-            pending: HashSet::new(),
+            cache: HashMap::default(),
+            pending: HashSet::default(),
         }
     }
 
@@ -196,9 +196,9 @@ impl KnownExtensions {
     /// or weaken register facts.
     fn argument_graph(&mut self, context: &Context, argument: ValueId) -> Vec<Extension> {
         let mut pending = vec![argument];
-        let mut seen: HashSet<ValueId> = HashSet::new();
-        let mut parents: HashMap<ValueId, HashSet<ValueId>> = HashMap::new();
-        let mut anchored: HashSet<ValueId> = HashSet::new();
+        let mut seen: HashSet<ValueId> = HashSet::default();
+        let mut parents: HashMap<ValueId, HashSet<ValueId>> = HashMap::default();
+        let mut anchored: HashSet<ValueId> = HashSet::default();
         let mut result: Option<Vec<Extension>> = None;
         while let Some(current) = pending.pop() {
             if !seen.insert(current) {

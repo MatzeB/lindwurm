@@ -10,13 +10,11 @@ use super::{
     lsr_uses::{ClassifiedCounterUse, UseKind, validate_snapshot},
     recurrence::{Linear, LoopRecurrences, RecurrenceError},
 };
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{BlockId, IcmpPredicate, IrError, OperandOwner};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
-use std::{
-    collections::{BTreeSet, HashMap, HashSet},
-    num::NonZeroI64,
-};
+use std::{collections::BTreeSet, num::NonZeroI64};
 mod cross_use;
 mod generation;
 mod invariant;
@@ -204,7 +202,7 @@ impl UseCandidates {
         &self.registers
     }
     fn remember(&mut self, formula: Formula) -> bool {
-        let mut counts: HashMap<usize, usize> = HashMap::new();
+        let mut counts: HashMap<usize, usize> = HashMap::default();
         for register in formula.registers() {
             let id = *self
                 .register_ids
@@ -363,8 +361,8 @@ impl CandidatePlan {
                 group: group.clone(),
                 formulas: Vec::new(),
                 registers: Vec::new(),
-                register_ids: HashMap::new(),
-                seen: HashSet::new(),
+                register_ids: HashMap::default(),
+                seen: HashSet::default(),
             };
             use_.remember(formula);
             for register in use_.formulas[0].registers() {
@@ -377,7 +375,7 @@ impl CandidatePlan {
             inputs,
             uses,
             register_uses,
-            chain_registers: HashSet::new(),
+            chain_registers: HashSet::default(),
             next_stage: 0,
             options,
         })
@@ -471,7 +469,7 @@ impl CandidatePlan {
                     .cloned()
                     .collect()
             } else {
-                HashSet::new()
+                HashSet::default()
             };
             let count = use_.formulas.len();
             let mut generator = Generator {

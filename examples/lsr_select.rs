@@ -59,7 +59,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 generation,
             )?;
             if invariant_fixups {
-                let original: std::collections::HashSet<_> = plan
+                let original: llparse::hash::HashSet<_> = plan
                     .uses()
                     .iter()
                     .flat_map(|u| u.group.fixups.iter().map(|f| f.slot))

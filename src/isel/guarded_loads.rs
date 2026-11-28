@@ -14,10 +14,10 @@
 use super::memory_disambiguate::{MemoryCx, load_unchanged_at, unordered_load};
 use super::rewrite::RewriteContext;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandId, OperandOwner, ValueId};
 use crate::mir::state::{input_state, is_arbitrary, join_states, state_operand, state_result};
 use crate::mir::{Context, GenericOp, Type};
-use std::collections::{HashMap, HashSet};
 
 /// The block a use reads in: an operation's, or an edge's source.
 fn use_block(cx: &Context, use_: OperandId) -> Option<BlockId> {
@@ -66,7 +66,7 @@ fn frontier(
         }
     }
     let mut pending = vec![entry];
-    let mut seen: HashSet<ValueId> = HashSet::from([entry]);
+    let mut seen: HashSet<ValueId> = HashSet::from_iter([entry]);
     let mut result = Vec::new();
     while let Some(value) = pending.pop() {
         for &use_ in context.value(value).uses() {
@@ -193,7 +193,7 @@ pub fn sink_guarded_loads(cx: &mut RewriteContext<'_, ()>) -> bool {
                 crate::isel::rewrite::builder::move_to_block(cx.context, load, target);
                 let operand = state_operand(cx.context, load);
                 cx.context.set_operand(operand, Some(target_entry));
-                let mut joined: HashMap<ValueId, ValueId> = HashMap::new();
+                let mut joined: HashMap<ValueId, ValueId> = HashMap::default();
                 for use_ in frontier {
                     let previous = cx.context.operand(use_).value.expect("a state");
                     let state = match joined.get(&previous) {

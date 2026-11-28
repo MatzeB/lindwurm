@@ -18,7 +18,7 @@
 //! in which it visits operations puts the lists into it first
 //! ([`sort_into_definition_order`]), so that it does the same before and after a dump was read
 //! back.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use crate::ir::{BlockId, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
@@ -100,7 +100,7 @@ fn walk(
 pub fn definition_order(cx: &Context, blocks: &[BlockId]) -> HashMap<BlockId, Vec<OperationId>> {
     let mut order: HashMap<BlockId, Vec<OperationId>> =
         blocks.iter().map(|&block| (block, Vec::new())).collect();
-    let mut seen: HashSet<OperationId> = HashSet::new();
+    let mut seen: HashSet<OperationId> = HashSet::default();
     let last_terminator = |block: BlockId| {
         cx.block(block)
             .operations()

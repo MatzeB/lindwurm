@@ -72,7 +72,7 @@ impl Module {
 }
 
 fn metadata(instruction: &Instruction) -> HashMap<(&[u8], MetadataId), usize> {
-    let mut entries = HashMap::new();
+    let mut entries = HashMap::default();
     for attachment in instruction
         .metadata
         .iter()

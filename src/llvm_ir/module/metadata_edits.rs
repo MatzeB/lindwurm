@@ -85,7 +85,7 @@ impl Module {
         metadata: &[MetadataAttachment],
     ) -> Result<(), IrError> {
         self.function(function)?;
-        let mut kinds = HashSet::new();
+        let mut kinds = HashSet::default();
         for attachment in metadata {
             if attachment.kind.is_empty() || !kinds.insert(&attachment.kind) {
                 return Err(IrError::InvalidMetadata);

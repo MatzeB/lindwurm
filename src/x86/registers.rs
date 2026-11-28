@@ -101,10 +101,10 @@ pub struct RegisterClassInfo {
 }
 
 fn text_names<T: Copy>(
-    names: &'static std::sync::OnceLock<std::collections::HashMap<String, T>>,
+    names: &'static std::sync::OnceLock<crate::hash::HashMap<String, T>>,
     count: usize,
     name: impl Fn(usize) -> (String, T),
-) -> &'static std::collections::HashMap<String, T> {
+) -> &'static crate::hash::HashMap<String, T> {
     names.get_or_init(|| (0..count).map(name).collect())
 }
 
@@ -126,7 +126,7 @@ impl Register {
     }
     /// The register named as the MIR text writes it after `x.`: the lowercase register name.
     pub fn by_text_name(name: &str) -> Option<Self> {
-        static NAMES: std::sync::OnceLock<std::collections::HashMap<String, Register>> =
+        static NAMES: std::sync::OnceLock<crate::hash::HashMap<String, Register>> =
             std::sync::OnceLock::new();
         text_names(&NAMES, REGISTERS.len(), |i| {
             (REGISTERS[i].name.to_lowercase(), Register(i as u16))
@@ -174,7 +174,7 @@ impl RegisterClass {
     }
     /// The class named as the MIR text writes it after `x.`: the lowercase class name.
     pub fn by_text_name(name: &str) -> Option<Self> {
-        static NAMES: std::sync::OnceLock<std::collections::HashMap<String, RegisterClass>> =
+        static NAMES: std::sync::OnceLock<crate::hash::HashMap<String, RegisterClass>> =
             std::sync::OnceLock::new();
         text_names(&NAMES, CLASSES.len(), |i| {
             (CLASSES[i].name.to_lowercase(), RegisterClass(i as u16))
@@ -219,10 +219,10 @@ mod tests {
         assert_eq!(Register::by_text_name("rdi"), Register::by_name("RDI"));
         assert_eq!(RegisterClass::by_text_name("gr64"), Some(CLS_GR64));
         assert_eq!(CLS_GR64.text_name(), "gr64");
-        let lower: std::collections::HashSet<_> =
+        let lower: crate::hash::HashSet<_> =
             CLASSES.iter().map(|c| c.name.to_lowercase()).collect();
         assert_eq!(lower.len(), CLASSES.len());
-        let lower: std::collections::HashSet<_> =
+        let lower: crate::hash::HashSet<_> =
             REGISTERS.iter().map(|r| r.name.to_lowercase()).collect();
         assert_eq!(lower.len(), REGISTERS.len());
         assert_eq!(SubRegIndex::by_name("sub_32bit"), Some(sub_32bit));

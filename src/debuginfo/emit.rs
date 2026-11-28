@@ -12,7 +12,7 @@ use super::die::{DieId, Dies, Part, Value};
 use super::dwarf::{AT, FORM, RLE, TAG, UT};
 use super::leb128::{sleb128, uleb128};
 use super::target::DebugTarget;
-use std::collections::HashMap;
+use crate::hash::HashMap;
 use std::fmt::Write;
 
 /// A unit to write: its DIEs, the compile unit's DIE, and its range list.
@@ -327,10 +327,10 @@ pub fn write_units(
         target,
         version,
         abbreviations: Vec::new(),
-        abbreviation_index: HashMap::new(),
-        die_abbreviations: HashMap::new(),
+        abbreviation_index: HashMap::default(),
+        die_abbreviations: HashMap::default(),
         strings: Vec::new(),
-        string_index: HashMap::new(),
+        string_index: HashMap::default(),
     };
     let header = if version >= 5 { 12 } else { 11 };
     for (index, unit) in units.iter_mut().enumerate() {

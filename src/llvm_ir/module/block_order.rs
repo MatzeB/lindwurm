@@ -17,7 +17,7 @@ impl Module {
         blocks: &[BlockId],
     ) -> Result<(), IrError> {
         let original = self.function(function)?.blocks();
-        let mut proposed = HashSet::new();
+        let mut proposed = HashSet::default();
         for &block in blocks {
             if self.block(block)?.parent != function {
                 return Err(IrError::CrossFunction);

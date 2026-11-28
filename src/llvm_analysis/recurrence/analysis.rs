@@ -7,13 +7,13 @@
 //! [`Recurrences`] per header; its methods take the header. A method here carries the name
 //! of the Python method it ports, without the underscore.
 use super::*;
+use crate::hash::HashSet;
 use crate::llvm_ir::{
     Constant, FunctionId, IcmpPredicate, InstructionId, InstructionOperands, IntegerConstantFold,
     LoopInfo, Opcode, OperandId, ValueKind,
 };
 use num_integer::Integer;
 use num_traits::ToPrimitive;
-use std::collections::HashSet;
 mod arithmetic;
 mod extensions;
 mod phis;
@@ -112,9 +112,9 @@ impl<'m> LoopRecurrences<'m> {
         Ok(Self {
             expressions: RecurrenceExpressions::new(module, layout),
             loops: module.loop_info(function)?,
-            analyses: HashMap::new(),
-            range_guards: HashMap::new(),
-            range_counts: HashMap::new(),
+            analyses: HashMap::default(),
+            range_guards: HashMap::default(),
+            range_counts: HashMap::default(),
         })
     }
     /// Take the analysis up again where [`Self::suspend`] left it: the terms and every cached
@@ -213,7 +213,7 @@ impl<'m> LoopRecurrences<'m> {
     fn linear_varies(&self, header: BlockId, form: &Linear) -> Result<bool, RecurrenceError> {
         self.expressions.check(form)?;
         let mut pending: Vec<_> = form.terms.iter().map(|(term, _)| *term).collect();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut varies = false;
         while let Some(term) = pending.pop() {
             if !seen.insert(term) {
@@ -371,7 +371,7 @@ impl<'m> LoopRecurrences<'m> {
     fn warm_up(&mut self, header: BlockId, value: ValueId) -> Result<(), RecurrenceError> {
         let module = self.expressions.module;
         let mut stack = vec![(value, false)];
-        let mut seen = HashSet::from([value]);
+        let mut seen = HashSet::from_iter([value]);
         while let Some((current, expanded)) = stack.pop() {
             if expanded {
                 if current != value && !self.state(header).cache.contains_key(&(current, None)) {

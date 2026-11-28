@@ -3869,7 +3869,7 @@ fn composite_constant_reuse_respects_types_opcodes_flags_and_predicates() {
             2
         );
     }
-    let distinct: std::collections::HashSet<_> = constants.iter().copied().collect();
+    let distinct: llparse::hash::HashSet<_> = constants.iter().copied().collect();
     assert_eq!(distinct.len(), cases.len());
     let output = llvm_print::print_module(&module).unwrap();
     assert_eq!(

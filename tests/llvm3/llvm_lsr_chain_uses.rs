@@ -1,3 +1,4 @@
+use llparse::hash::HashSet;
 use llparse::llvm_analysis::{
     iv_users::collect_counter_uses,
     lsr_chains::{ChainUseKind, collect_chain_uses},
@@ -126,11 +127,11 @@ fn invalid_headers_and_foreign_or_cross_function_processed_handles_are_errors() 
         LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
     let header = analysis.loop_info().loops()[0].header();
     assert_eq!(
-        collect_chain_uses(&mut analysis, header, &[id].into()),
+        collect_chain_uses(&mut analysis, header, &HashSet::from_iter([id])),
         Err(RecurrenceError::Ir(IrError::ForeignHandle))
     );
     assert_eq!(
-        collect_chain_uses(&mut analysis, header, &[cross].into()),
+        collect_chain_uses(&mut analysis, header, &HashSet::from_iter([cross])),
         Err(RecurrenceError::Ir(IrError::CrossFunction))
     );
     let entry = m.function(f).unwrap().blocks()[0];

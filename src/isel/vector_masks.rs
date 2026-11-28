@@ -15,11 +15,11 @@ use super::masked_memory::{masked_kind, masked_parts, set_masked_mask};
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use super::vector_components::{is_constant_operation, vector_components};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
-use std::collections::{HashMap, HashSet};
 
 /// What the target compares and how it reads a mask's sign bits.
 pub trait MaskTarget {
@@ -221,7 +221,7 @@ fn reads_mask<X>(cx: &RewriteContext<'_, X>, operation: OperationId, value: Valu
 fn groups<X>(cx: &RewriteContext<'_, X>) -> Vec<Vec<ValueId>> {
     let context = &*cx.context;
     let mut masks: Vec<ValueId> = Vec::new();
-    let mut parent: HashMap<ValueId, ValueId> = HashMap::new();
+    let mut parent: HashMap<ValueId, ValueId> = HashMap::default();
     for block in cx.blocks() {
         for &argument in context.block(block).arguments() {
             if is_mask(cx, argument) {
@@ -281,7 +281,7 @@ fn groups<X>(cx: &RewriteContext<'_, X>) -> Vec<Vec<ValueId>> {
         }
     }
     let mut order: Vec<ValueId> = Vec::new();
-    let mut by_root: HashMap<ValueId, Vec<ValueId>> = HashMap::new();
+    let mut by_root: HashMap<ValueId, Vec<ValueId>> = HashMap::default();
     for &value in &masks {
         let root = find(&mut parent, value);
         by_root
@@ -400,7 +400,7 @@ fn lowered_groups<X, T: MaskTarget>(
     target: &T,
     excluded: &HashSet<ValueId>,
 ) -> Vec<Vec<ValueId>> {
-    let mut graph: HashMap<ValueId, usize> = HashMap::new();
+    let mut graph: HashMap<ValueId, usize> = HashMap::default();
     for (index, (component, arguments)) in vector_components(cx).into_iter().enumerate() {
         for operation in component {
             for &result in cx.context.operation(operation).results() {
@@ -412,7 +412,7 @@ fn lowered_groups<X, T: MaskTarget>(
         }
     }
     let mut decided = Vec::new();
-    let mut packed: HashSet<usize> = HashSet::new();
+    let mut packed: HashSet<usize> = HashSet::default();
     for group in groups(cx) {
         let graphs: HashSet<usize> = group.iter().filter_map(|v| graph.get(v).copied()).collect();
         let support = if group.iter().any(|v| excluded.contains(v)) {
@@ -614,7 +614,7 @@ fn settle_widths<X>(cx: &RewriteContext<'_, X>, state: &mut State, group: &[Valu
     }
     let mut best = conversions(&state.width, &sources, &taken);
     // The made masks that are sources of one another go together.
-    let mut cluster_of: HashMap<ValueId, usize> = HashMap::new();
+    let mut cluster_of: HashMap<ValueId, usize> = HashMap::default();
     let mut clusters: Vec<Vec<ValueId>> = Vec::new();
     for &value in &made {
         cluster_of.insert(value, clusters.len());
@@ -690,7 +690,7 @@ fn conversions(
     sources: &[(ValueId, Vec<ValueId>)],
     taken: &[(ValueId, Vec<u32>)],
 ) -> usize {
-    let mut converted: HashSet<(ValueId, u32)> = HashSet::new();
+    let mut converted: HashSet<(ValueId, u32)> = HashSet::default();
     for (value, widths) in taken {
         let own = width[value];
         for &w in widths {

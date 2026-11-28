@@ -8,8 +8,8 @@ use llparse::debuginfo::dwarf::{AT, ATE, TAG};
 use llparse::debuginfo::emit::{EncodedUnit, write_units};
 use llparse::debuginfo::verify::dump_object;
 use llparse::driver::{self, Options, Selection};
+use llparse::hash::HashMap;
 use llparse::x86::debug_info::{X86DebugTarget, code_lines};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 fn python_test(path: &str) -> String {
@@ -166,7 +166,7 @@ fn hand_unit() -> EncodedUnit {
 
 fn hand_assembly(version: i128, unit: EncodedUnit, prologue: &str) -> String {
     let mut out = prologue.to_string();
-    let names = HashMap::new();
+    let names = HashMap::default();
     write_units(
         &mut out,
         &mut [unit],

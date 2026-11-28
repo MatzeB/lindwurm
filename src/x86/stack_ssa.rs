@@ -4,7 +4,7 @@
 //! values (`Type::StackContents(slot name)`), after allocation and before edge hoisting. The
 //! contents types carry the slot's name as it is at the time: `mir::finalize_frame_names` renames
 //! them together with the addresses when the provisional names become final.
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use crate::ir::OperationId;
@@ -42,7 +42,7 @@ fn is_bounded_access(name: &str) -> bool {
     }
     BOUNDED
         .get_or_init(|| {
-            let mut set = HashSet::new();
+            let mut set = HashSet::default();
             for stem in MOVES {
                 set.insert(format!("{stem}rm"));
             }
@@ -251,7 +251,7 @@ fn stack_accesses(cx: &Context, function: &mut MIFunction) -> Result<Vec<StackAc
     let references = stack_addresses(cx, function)?;
     let mut accesses = Vec::new();
     let mut candidates: Vec<usize> = Vec::new();
-    let mut rejected: HashSet<usize> = HashSet::new();
+    let mut rejected: HashSet<usize> = HashSet::default();
     for reference in &references {
         let slot = &function.stack_objects[reference.slot];
         let opaque = slot.model == StackModel::Opaque;
@@ -298,7 +298,7 @@ fn with_trap_reads(
     mut accesses: Vec<StackAccess>,
 ) -> Result<Vec<StackAccess>, String> {
     let slots = slot_indices(function);
-    let mut position: HashMap<OperationId, (usize, usize)> = HashMap::new();
+    let mut position: HashMap<OperationId, (usize, usize)> = HashMap::default();
     let mut reads = Vec::new();
     for (block_index, &block) in function.blocks(cx).iter().enumerate() {
         for (operation_index, &operation) in cx.block(block).operations().iter().enumerate() {
@@ -337,7 +337,7 @@ fn with_trap_reads(
 /// Drop contents operands/results and phis before reconstructing them. DIRECT_ACCESSES is
 /// retained so reconstruction remains possible while symbolic addresses exist.
 fn remove_stack_contents(cx: &mut Context, function: &mut MIFunction) {
-    let mut slots: HashSet<String> = HashSet::new();
+    let mut slots: HashSet<String> = HashSet::default();
     let blocks = function.blocks(cx).to_vec();
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {
@@ -394,7 +394,7 @@ fn reconstruct_stack_contents(
         return Err("Stack SSA requires scheduled, allocated, symbolic MIR".into());
     }
     let mut indices: Vec<usize> = Vec::new();
-    let mut numbers: HashMap<usize, usize> = HashMap::new();
+    let mut numbers: HashMap<usize, usize> = HashMap::default();
     for access in accesses {
         let slot = &function.stack_objects[access.slot];
         if slot.model != StackModel::DirectAccesses || !slot.does_not_escape {

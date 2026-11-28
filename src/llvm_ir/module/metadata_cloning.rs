@@ -43,7 +43,7 @@ impl Module {
         mapping: &[(ValueId, ValueId)],
         overrides: &[(MetadataId, MetadataId)],
     ) -> Result<Vec<MetadataId>, IrError> {
-        let mut replacements = HashMap::new();
+        let mut replacements = HashMap::default();
         for &(old, new) in overrides {
             let old_data = self
                 .metadata_node(old)?
@@ -66,7 +66,7 @@ impl Module {
             }
         }
         replacements.retain(|old, new| old != new);
-        let mut mapped = HashMap::new();
+        let mut mapped = HashMap::default();
         for &(old, new) in mapping {
             if self.value(old)?.ty != self.value(new)?.ty {
                 return Err(IrError::TypeMismatch);
@@ -79,9 +79,9 @@ impl Module {
             }
         }
         let mut queue: VecDeque<_> = roots.iter().copied().collect();
-        let mut visited = HashSet::new();
-        let mut parents: HashMap<MetadataId, Vec<MetadataId>> = HashMap::new();
-        let mut affected = HashSet::new();
+        let mut visited = HashSet::default();
+        let mut parents: HashMap<MetadataId, Vec<MetadataId>> = HashMap::default();
+        let mut affected = HashSet::default();
         let mut plans = vec![];
         while let Some(original) = queue.pop_front() {
             if !visited.insert(original) {
@@ -175,7 +175,7 @@ impl Module {
                 .map(|root| replacements.get(root).copied().unwrap_or(*root))
                 .collect());
         }
-        let mut uses = HashMap::new();
+        let mut uses = HashMap::default();
         for plan in plans
             .iter()
             .filter(|plan| affected.contains(&plan.original))
@@ -192,7 +192,7 @@ impl Module {
             .map(|hint| hint.discarded)
             .collect();
         let result = (|| {
-            let mut clones = HashMap::new();
+            let mut clones = HashMap::default();
             for plan in plans
                 .iter()
                 .filter(|plan| affected.contains(&plan.original))
@@ -377,15 +377,18 @@ mod tests {
             panic!()
         };
         operands.push(MetadataValue::Node(bad));
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         assert!(module.metadata_reaches(root, target, &mut seen).unwrap());
-        assert_eq!(seen, HashSet::from([root, cycle, forward]));
-        let mut seen = HashSet::new();
+        assert_eq!(seen, HashSet::from_iter([root, cycle, forward]));
+        let mut seen = HashSet::default();
         assert_eq!(
             module.metadata_reaches(root, unreachable, &mut seen),
             Err(IrError::ForeignHandle)
         );
-        assert_eq!(seen, HashSet::from([root, cycle, forward, target, bad]));
+        assert_eq!(
+            seen,
+            HashSet::from_iter([root, cycle, forward, target, bad])
+        );
     }
 
     #[test]

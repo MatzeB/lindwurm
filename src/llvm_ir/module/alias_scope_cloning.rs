@@ -16,7 +16,7 @@ impl Module {
         &self,
         instructions: &[InstructionId],
     ) -> Result<Vec<MetadataId>, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut scopes = vec![];
         for &id in instructions {
             if let Some(declaration) = self.noalias_scope_declaration(id)?
@@ -38,7 +38,7 @@ impl Module {
         &mut self,
         scopes: &[MetadataId],
     ) -> Result<Vec<(MetadataId, MetadataId)>, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut planned = vec![];
         for &id in scopes {
             let data = self.alias_scope(id)?;
@@ -54,7 +54,7 @@ impl Module {
             .map(|hint| hint.discarded)
             .collect();
         let result = (|| {
-            let mut clones = HashMap::new();
+            let mut clones = HashMap::default();
             let mut mapping = vec![];
             for (scope, key) in planned {
                 let fresh = if let Some(&fresh) = clones.get(&key) {
@@ -99,8 +99,8 @@ impl Module {
         instructions: &[InstructionId],
         mapping: &[(MetadataId, MetadataId)],
     ) -> Result<usize, IrError> {
-        let mut map = HashMap::new();
-        let mut identities = HashMap::new();
+        let mut map = HashMap::default();
+        let mut identities = HashMap::default();
         for &(old, new) in mapping {
             let old_key = self.noalias_scope_key(old)?;
             let new_key = self.noalias_scope_key(new)?;
@@ -129,7 +129,7 @@ impl Module {
                 _ => scope,
             })
         };
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut plans = vec![];
         for &id in instructions {
             let instruction = self.instruction(id)?;
@@ -186,8 +186,8 @@ impl Module {
             .map(|hint| hint.discarded)
             .collect();
         let result = (|| {
-            let mut lists = HashMap::new();
-            let mut wrappers = HashMap::new();
+            let mut lists = HashMap::default();
+            let mut wrappers = HashMap::default();
             let mut operands = vec![];
             for plan in &mut plans {
                 for (index, old, scopes) in &plan.lists {

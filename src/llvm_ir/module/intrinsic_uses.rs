@@ -161,7 +161,7 @@ impl Module {
     }
 
     fn intrinsic_cast_function(&self, mut value: ValueId) -> Result<Option<ValueId>, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         loop {
             if !seen.insert(value) {
                 return Err(IrError::InvalidConstant);
@@ -188,7 +188,7 @@ impl Module {
     }
 
     fn intrinsic_use_normal_form(&self, mut value: ValueId) -> Result<Option<ValueId>, IrError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while self.value(value)?.kind == ValueKind::Constant {
             if !seen.insert(value) {
                 return Err(IrError::InvalidConstant);
@@ -272,7 +272,7 @@ impl Module {
         // Constructor nodes may remain interned after materialization. Walk only
         // the semantic DAG at this published root, not dead context users.
         let mut pending = vec![root];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut forbidden = false;
         let mut incomplete = false;
         while let Some(value) = pending.pop() {
@@ -415,7 +415,7 @@ impl Module {
             ..StorageContractView::default()
         };
         let mut pending = vec![value];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
                 continue;

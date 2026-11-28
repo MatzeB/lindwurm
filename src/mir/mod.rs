@@ -577,8 +577,8 @@ pub mod branch_probability {
         WEIGHT_NORETURN, WEIGHT_UNWIND,
     };
     use crate::graph::loops::{LoopId, LoopInfo};
+    use crate::hash::HashMap;
     use crate::ir::BlockId;
-    use std::collections::HashMap;
 
     const TRIP_COUNT: u64 = LBH_TAKEN_WEIGHT / LBH_NONTAKEN_WEIGHT;
 
@@ -682,9 +682,9 @@ pub mod branch_probability {
         function: &MIFunction,
         loops: &LoopInfo<BlockId>,
     ) -> BranchProbabilityInfo<BlockId> {
-        let mut successors = HashMap::new();
-        let mut probabilities = HashMap::new();
-        let mut header_weights = HashMap::new();
+        let mut successors = HashMap::default();
+        let mut probabilities = HashMap::default();
+        let mut header_weights = HashMap::default();
         let exit = function.exit(context).expect("an exit block");
         for &block in &loops.order {
             if let Some(weight) = context.block(block).properties.irr_loop_weight {
@@ -728,7 +728,7 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
     let blocks = function.blocks(context).to_vec();
     let printed = definition_order::printed_operations(context, function);
     let mut order: Vec<String> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::hash::HashSet::default();
     let mut reach = |name: &String| {
         if name.starts_with('\u{1}') && seen.insert(name.clone()) {
             order.push(name.clone());
@@ -786,13 +786,12 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
         .into_iter()
         .partition(|o| !o.name.starts_with('\u{1}'));
     function.stack_objects.extend(named.iter().cloned());
-    let mut objects: std::collections::HashMap<String, StackObject> = provisional
+    let mut objects: crate::hash::HashMap<String, StackObject> = provisional
         .into_iter()
         .map(|o| (o.name.clone(), o))
         .collect();
-    let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    let mut taken: std::collections::HashSet<String> =
-        named.iter().map(|o| o.name.clone()).collect();
+    let mut names: crate::hash::HashMap<String, String> = crate::hash::HashMap::default();
+    let mut taken: crate::hash::HashSet<String> = named.iter().map(|o| o.name.clone()).collect();
     for provisional in &order {
         let Some(mut object) = objects.remove(provisional) else {
             continue;

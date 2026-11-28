@@ -2,7 +2,7 @@
 //! assembly (Python `x86/debug_info.py`). Mach-O, whose debug sections are `__DWARF,__debug_*`
 //! and whose offsets are differences from a section start label, is a later step.
 use crate::debuginfo::target::DebugTarget;
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 /// `symbols` gives the assembly spelling of an LLVM global, as emission decides it; a name it
 /// does not hold is spelled as it is.

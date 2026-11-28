@@ -106,7 +106,7 @@ impl Module {
         if instruction.result.is_none() && name.is_some() {
             return Err(IrError::InvalidName);
         }
-        let mut mapped = HashMap::new();
+        let mut mapped = HashMap::default();
         for &(old, new) in remap {
             if self.value(old)?.ty != self.value(new)?.ty {
                 return Err(IrError::TypeMismatch);

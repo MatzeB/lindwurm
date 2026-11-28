@@ -5,8 +5,9 @@ use super::{
     OperandOwner, ValueId, ValueKind,
 };
 use crate::graph::dominance::DominatorTree;
+use crate::hash::{HashMap, HashSet};
 use std::cell::RefCell;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::BinaryHeap;
 use std::sync::Arc;
 
 /// Immutable module-borrowed analysis. The CFG successors and the dominator tree are the
@@ -28,7 +29,7 @@ impl<'a> ControlFlowGraph<'a> {
         let module = self.module;
         let data = Arc::clone(&self.data);
         let tree = self.dominator_tree();
-        let mut invoke_edges = HashMap::new();
+        let mut invoke_edges = HashMap::default();
         for &block in self.blocks() {
             self.successors(block)?;
             for (position, &id) in module.block(block)?.instructions().iter().enumerate() {
@@ -72,7 +73,7 @@ impl<'a> ControlFlowGraph<'a> {
             module,
             function: self.function(),
             data,
-            positions: RefCell::new(HashMap::new()),
+            positions: RefCell::new(HashMap::default()),
             invoke_edges,
         })
     }
@@ -165,7 +166,7 @@ impl DominanceInfo<'_> {
         if !tree.is_reachable(block) {
             return Ok(Vec::new());
         }
-        let mut members = HashSet::new();
+        let mut members = HashSet::default();
         let mut pending = vec![block];
         while let Some(source) = pending.pop() {
             for &target in &self.data.successors()[&source] {
@@ -209,15 +210,15 @@ impl DominanceInfo<'_> {
         let definitions: HashSet<_> = definitions.iter().copied().collect();
         let live_in: Option<HashSet<_>> = live_in.map(|blocks| blocks.iter().copied().collect());
         let mut roots = BinaryHeap::new();
-        let mut visited_subtrees = HashSet::new();
+        let mut visited_subtrees = HashSet::default();
         for &block in &definitions {
             if tree.is_reachable(block) {
                 roots.push((tree.depth(block), tree.nodes[&block].pre));
                 visited_subtrees.insert(block);
             }
         }
-        let mut visited_frontiers = HashSet::new();
-        let mut members = HashSet::new();
+        let mut visited_frontiers = HashSet::default();
+        let mut members = HashSet::default();
         while let Some((level, position)) = roots.pop() {
             let mut pending = vec![tree.preorder[position]];
             while let Some(source) = pending.pop() {

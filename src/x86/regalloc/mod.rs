@@ -23,12 +23,12 @@ pub mod support;
 pub mod trap;
 pub mod vex;
 
+use crate::hash::HashMap;
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::{CLS_VR128, CLS_VR128X, R_RBP, R_RSP, Register};
 use crate::x86::schedule::pressure::{PressureBank, compute_liveness};
 use alloc::{Env, Moves, RegAllocContext};
-use std::collections::HashMap;
 
 /// Allocate registers for `function` (Python `x86/regalloc.py:x86_allocate_registers`, with the
 /// "current" allocator).
@@ -49,7 +49,7 @@ pub fn x86_allocate_registers(
     let moves = Moves {
         narrow,
         whole,
-        slot_classes: HashMap::new(),
+        slot_classes: HashMap::default(),
     };
     let mut unallocatable_modeled: Vec<Register> = vec![R_RSP];
     if policy.reserve_frame_pointer(cx, function) {
@@ -101,7 +101,7 @@ pub fn x86_allocate_registers(
 fn constrain(
     cx: &mut Context,
     function: &MIFunction,
-    narrow: &std::collections::HashSet<crate::ir::ValueId>,
+    narrow: &crate::hash::HashSet<crate::ir::ValueId>,
     units: &crate::x86::registers::RegisterUnits,
 ) {
     class_constraints::constrain_operand_classes(

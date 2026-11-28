@@ -142,7 +142,7 @@ impl Selector<'_> {
     fn computed_from(&self, value: ValueId, source: ValueId) -> bool {
         let block = self.cx.value_block(source);
         let mut pending = vec![value];
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = crate::hash::HashSet::default();
         while let Some(current) = pending.pop() {
             if current == source {
                 return true;

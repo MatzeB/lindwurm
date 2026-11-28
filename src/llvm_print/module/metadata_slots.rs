@@ -11,7 +11,7 @@ pub(super) struct MetadataSlots {
 impl MetadataSlots {
     pub fn new(module: &Module) -> Result<Self, IrError> {
         let mut result = Self::default();
-        let mut used = HashSet::new();
+        let mut used = HashSet::default();
         for (id, node) in module.metadata_nodes() {
             if let Some(number) = node.number {
                 result.numbers.insert(id, number);
@@ -56,13 +56,13 @@ impl MetadataSlots {
                 roots.extend(std::iter::repeat_n(*node, value.uses().len()));
             }
         }
-        let mut references = HashMap::<MetadataId, usize>::new();
+        let mut references = HashMap::<MetadataId, usize>::default();
         for &root in &roots {
             *references.entry(root).or_default() += 1;
         }
-        let mut reachable = HashSet::new();
-        let mut parents = HashMap::<MetadataId, Vec<MetadataId>>::new();
-        let mut local = HashSet::new();
+        let mut reachable = HashSet::default();
+        let mut parents = HashMap::<MetadataId, Vec<MetadataId>>::default();
+        let mut local = HashSet::default();
         let mut pending = roots;
         while let Some(id) = pending.pop() {
             if !reachable.insert(id) {
@@ -101,7 +101,7 @@ impl MetadataSlots {
         // Repeatedly remove anonymous leaves. Remaining nodes are on a cycle
         // or lead into one and need references to break recursive inlining.
         // Numbered children are already references and terminate an inline path.
-        let mut degree = HashMap::new();
+        let mut degree = HashMap::default();
         let mut leaves = Vec::new();
         for (id, node) in module.metadata_nodes() {
             if node.number.is_some() || !reachable.contains(&id) {

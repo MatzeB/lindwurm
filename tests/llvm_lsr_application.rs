@@ -1,3 +1,4 @@
+use llparse::hash::HashMap;
 use llparse::llvm_analysis::{
     lsr_fixups::{Fixup, FixupGroup},
     lsr_formula::{Formula, ScaledRegister},
@@ -13,7 +14,6 @@ use llparse::llvm_transform::{
     lsr_expand::{ApplicationPlan, ExpansionInputs, ExpressionExpander},
 };
 use llparse::{llvm_parse, llvm_print};
-use std::collections::HashMap;
 #[path = "../examples/support/apply_formulas.rs"]
 mod apply_formulas;
 fn function(m: &Module, name: &str) -> FunctionId {
@@ -141,7 +141,7 @@ fn applies_initial_formulas_to_complete_loops_and_executes_like_originals() {
             f,
             header,
             llvm_transform::x86_default_data_layout(),
-            &HashMap::new(),
+            &HashMap::default(),
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
         changed += report.rewritten_slots;
@@ -279,7 +279,7 @@ fn integerizes_pointer_compares_and_materializes_phi_values_on_incoming_edges() 
             f,
             header,
             llvm_transform::x86_default_data_layout(),
-            &HashMap::new(),
+            &HashMap::default(),
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     }

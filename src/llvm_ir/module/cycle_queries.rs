@@ -114,8 +114,8 @@ impl Module {
             return Err(IrError::InvalidEntryBlock);
         }
         let mut building: Vec<BuildingCycle> = Vec::new();
-        let mut innermost: HashMap<BlockId, usize> = HashMap::new();
-        let mut outermost: HashMap<BlockId, usize> = HashMap::new();
+        let mut innermost: HashMap<BlockId, usize> = HashMap::default();
+        let mut outermost: HashMap<BlockId, usize> = HashMap::default();
         let (pre, post) = pre_and_postorder(cfg.entry(), |b| {
             // LLVM CycleInfo's traversal uses a stack populated in successor
             // order, so it visits the last successor first.
@@ -199,7 +199,7 @@ impl Module {
             .into_iter()
             .map(|(b, i)| (b, building[i].header))
             .collect();
-        let mut children: HashMap<_, Vec<_>> = HashMap::new();
+        let mut children: HashMap<_, Vec<_>> = HashMap::default();
         for cycle in &building {
             if let Some(parent) = cycle.parent {
                 children

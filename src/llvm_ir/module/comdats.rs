@@ -1,5 +1,5 @@
 use super::{ComdatId, ComdatName, ComdatSelectionKind, IrError, Module, ModuleItem, NamedComdat};
-use std::collections::HashSet;
+use crate::hash::HashSet;
 
 impl Module {
     /// All groups, including unresolved references during staged construction.
@@ -108,7 +108,7 @@ impl Module {
         if self.comdat_indices.len() != self.comdats.len() {
             return Err(IrError::BrokenLink);
         }
-        let mut definitions = HashSet::new();
+        let mut definitions = HashSet::default();
         for item in &self.items {
             if let ModuleItem::Comdat(id) = *item
                 && (self.named_comdat(id)?.selection_kind.is_none() || !definitions.insert(id))

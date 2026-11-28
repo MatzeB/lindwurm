@@ -200,7 +200,7 @@ impl ExpansionInputs {
                 if module.value(value)?.uses().is_empty() {
                     continue;
                 }
-                let mut increments = HashSet::new();
+                let mut increments = HashSet::default();
                 for incoming in module
                     .instruction(phi)?
                     .phi_incomings()
@@ -248,7 +248,7 @@ impl ExpansionInputs {
         }
         let mut nodes = Nodes::default();
         let mut groups: Vec<(Option<ExistingCounter>, Vec<ExistingCounter>)> = vec![];
-        let mut indices = HashMap::new();
+        let mut indices = HashMap::default();
         for candidate in &self.candidates {
             let ty = e
                 .module
@@ -357,7 +357,7 @@ impl ExpansionInputs {
         if self.function.is_some_and(|f| f != e.function()) {
             return Err(IrError::CrossFunction.into());
         }
-        let mut indexed = HashMap::new();
+        let mut indexed = HashMap::default();
         for candidate in &self.candidates {
             if let Some(live) = live {
                 let ValueKind::Instruction(phi) = e.module.value(candidate.counter.phi)?.kind
@@ -470,13 +470,13 @@ fn candidate_preserves_definedness(
                 None,
                 nodes,
                 e.module,
-                &HashSet::new(),
+                &HashSet::default(),
             )?;
         }
     }
     // Reusing the counter clears the wrap flags of its plain update chain,
     // as Python does, so those flags are no obstacle.
-    let mut chain = HashSet::new();
+    let mut chain = HashSet::default();
     let mut current = candidate.counter.increment;
     while current != candidate.counter.phi && chain.len() < 8 {
         let ValueKind::Instruction(id) = e.module.value(current)?.kind else {
@@ -539,7 +539,7 @@ fn dependencies_preserve_definedness(
 ) -> Result<bool, ExpansionError> {
     let mut opaque: HashSet<_> = boundary.into_iter().collect();
     let mut pending = vec![root];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some(id) = pending.pop() {
         if !seen.insert(id) {
             continue;
@@ -550,7 +550,7 @@ fn dependencies_preserve_definedness(
         pending.extend(nodes.node(id).kind.children());
     }
     let mut pending = vec![value];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some(value) = pending.pop() {
         if opaque.contains(&value) || !seen.insert(value) {
             continue;
@@ -654,7 +654,7 @@ fn dependencies_preserve_definedness(
 /// it never equates loads/calls/freezes just from matching opcodes/arguments.
 fn structurally_congruent(module: &Module, left: ValueId, right: ValueId) -> Result<bool, IrError> {
     let mut pending = vec![(left, right)];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some((a, b)) = pending.pop() {
         if a == b || !seen.insert((a, b)) {
             continue;

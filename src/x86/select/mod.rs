@@ -7,6 +7,7 @@
 //! instruction and returns the new value, a [`Selected::Forward`] to another source value, or
 //! nothing. Blocks and their arguments are made when first needed, so the order of the worklists
 //! is the order of the output's blocks and operations, and must follow Python's.
+use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{Arbitrary, GenericProps};
 use crate::mir::state::optional_input_state;
@@ -17,7 +18,7 @@ use crate::mir::{
 use crate::x86::abi::{CallingConvention, Location};
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 mod address;
 mod aggregate;
@@ -103,10 +104,10 @@ pub struct Selector<'a> {
     pub layout: crate::llvm_ir::DataLayout,
     pub data: Option<&'a crate::llvm_ir::Module>,
     /// Pointer sums guaranteed to materialize (Python's `protected_addresses`).
-    pub protected: std::collections::HashSet<ValueId>,
+    pub protected: crate::hash::HashSet<ValueId>,
     /// The loads that open shared pointer sums of their block for latency, by the sums
     /// (Python's `latency_address_folds`).
-    pub latency_folds: HashMap<OperationId, std::collections::HashSet<ValueId>>,
+    pub latency_folds: HashMap<OperationId, crate::hash::HashSet<ValueId>>,
     /// The frame slot of each static alloca, by index in `slots`.
     alloca_slots: HashMap<OperationId, usize>,
     /// The incoming argument slot at each offset from the stack pointer of the entry, by offset
@@ -124,7 +125,7 @@ pub struct Selector<'a> {
     slots: Vec<memory::Slot>,
     frame_setup: Option<ValueId>,
     /// The labels of the new function's blocks, which are made unique (`name`, `name.0`, ...).
-    block_names: std::collections::HashSet<String>,
+    block_names: crate::hash::HashSet<String>,
     /// The state each operation stands at, a barrier for local patterns
     /// (`fold::standing_states`); state wiring follows MIR operands.
     standing: HashMap<OperationId, Option<ValueId>>,
@@ -148,7 +149,7 @@ pub struct Selector<'a> {
     pub memory_flags: HashMap<ValueId, ValueId>,
     /// The flags of a comparison several users in its block share.
     extension_cache: HashMap<ValueId, Vec<extension::Extension>>,
-    extension_pending: std::collections::HashSet<ValueId>,
+    extension_pending: crate::hash::HashSet<ValueId>,
     pub shared_flags: HashMap<OperationId, (crate::x86::operands::CondCode, ValueId)>,
     pub convention: CallingConvention,
     pub entry: BlockId,
@@ -407,7 +408,7 @@ impl<'a> Selector<'a> {
                 exit: exit_argument,
             });
         }
-        let mut block_map = HashMap::new();
+        let mut block_map = HashMap::default();
         block_map.insert(source_entry, entry);
         let standing = fold::standing_states(cx, source);
         let divrem_pairs = divrem::division_pairs(cx, source);
@@ -424,11 +425,11 @@ impl<'a> Selector<'a> {
             layout,
             data,
             protected,
-            latency_folds: HashMap::new(),
-            alloca_slots: HashMap::new(),
-            incoming_slots: HashMap::new(),
-            received_registers: HashMap::new(),
-            stack_arguments: HashMap::new(),
+            latency_folds: HashMap::default(),
+            alloca_slots: HashMap::default(),
+            incoming_slots: HashMap::default(),
+            received_registers: HashMap::default(),
+            stack_arguments: HashMap::default(),
             slots: Vec::new(),
             frame_setup: None,
             block_names: ["entry", "exit"].into_iter().map(String::from).collect(),
@@ -436,15 +437,15 @@ impl<'a> Selector<'a> {
             ymm: false,
             pool_entries: Vec::new(),
             divrem_pairs,
-            aggregate_parts: HashMap::new(),
-            carry_links: HashMap::new(),
+            aggregate_parts: HashMap::default(),
+            carry_links: HashMap::default(),
             loops: None,
             sret_index: None,
             return_pointer: None,
-            full_products: HashMap::new(),
-            memory_flags: HashMap::new(),
-            shared_flags: HashMap::new(),
-            extension_cache: HashMap::new(),
+            full_products: HashMap::default(),
+            memory_flags: HashMap::default(),
+            shared_flags: HashMap::default(),
+            extension_cache: HashMap::default(),
             extension_pending: Default::default(),
             convention,
             entry,
@@ -453,19 +454,19 @@ impl<'a> Selector<'a> {
             arguments,
             return_values,
             callee_saves,
-            stack_state_chains: HashMap::new(),
-            stack_accesses: HashMap::new(),
+            stack_state_chains: HashMap::default(),
+            stack_accesses: HashMap::default(),
             variadic: false,
             own_byval: false,
             fp80_scratch: None,
             varargs: None,
-            value_map: HashMap::new(),
+            value_map: HashMap::default(),
             block_map,
-            state_map: HashMap::new(),
+            state_map: HashMap::default(),
             worklist: VecDeque::new(),
             low_priority: VecDeque::new(),
             arbitrary_state: None,
-            state_joins: HashMap::new(),
+            state_joins: HashMap::default(),
         }
     }
 
@@ -496,7 +497,7 @@ impl<'a> Selector<'a> {
         let Some(pool) = self.function.constant_pool.clone() else {
             return;
         };
-        let mut symbols = std::collections::HashSet::new();
+        let mut symbols = crate::hash::HashSet::default();
         for block in self.function.blocks(self.cx).to_vec() {
             for operation in self.cx.block(block).operations().to_vec() {
                 let Some(properties) = self
@@ -959,7 +960,7 @@ impl<'a> Selector<'a> {
         let source_exit = self.source.exit(self.cx).expect("an exit block");
         // The blocks that lead only to the exit first, each with its predecessors; then the rest,
         // for cycles the walks from the exit cannot reach.
-        let mut covered = std::collections::HashSet::new();
+        let mut covered = crate::hash::HashSet::default();
         for &block in &source_blocks {
             let outgoing = self.cx.block(block).outgoing().to_vec();
             if outgoing
@@ -994,7 +995,7 @@ impl<'a> Selector<'a> {
         Ok(())
     }
 
-    fn mark_covered(&self, root: BlockId, covered: &mut std::collections::HashSet<BlockId>) {
+    fn mark_covered(&self, root: BlockId, covered: &mut crate::hash::HashSet<BlockId>) {
         let mut pending = vec![root];
         while let Some(block) = pending.pop() {
             if !covered.insert(block) {

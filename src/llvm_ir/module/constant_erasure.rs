@@ -14,7 +14,7 @@ impl Module {
     /// binding), or gets a fresh handle. A nonempty edit invalidates use hints;
     /// failure and empty edits preserve them. Returns the distinct erased count.
     pub fn erase_constants(&mut self, constants: &[ValueId]) -> Result<usize, IrError> {
-        let mut selected = HashSet::new();
+        let mut selected = HashSet::default();
         let mut ordered = Vec::new();
         for &id in constants {
             let value = self.value(id)?;
@@ -26,7 +26,7 @@ impl Module {
             }
         }
         let mut slots = Vec::new();
-        let mut disconnect: HashMap<ValueId, HashSet<OperandId>> = HashMap::new();
+        let mut disconnect: HashMap<ValueId, HashSet<OperandId>> = HashMap::default();
         let mut literals = Vec::new();
         for &id in &ordered {
             let value = self.value(id)?;
@@ -70,7 +70,7 @@ impl Module {
         // Check and later filter each referenced value's reverse uses once.
         // Repeated inputs in a large aggregate must not cause quadratic scans.
         for (&input, removed) in &disconnect {
-            let mut found = HashSet::new();
+            let mut found = HashSet::default();
             for &slot in self.value(input)?.uses() {
                 if removed.contains(&slot) && !found.insert(slot) {
                     return Err(IrError::BrokenLink);
@@ -159,7 +159,7 @@ impl Module {
     /// any value, including block labels with otherwise unused blockaddresses.
     pub fn remove_dead_constant_users(&mut self, value: ValueId) -> Result<usize, IrError> {
         self.value(value)?;
-        let mut candidates = HashSet::new();
+        let mut candidates = HashSet::default();
         let mut ordered = Vec::new();
         let mut pending = vec![value];
         while let Some(input) = pending.pop() {
@@ -186,7 +186,7 @@ impl Module {
         }
         // A candidate feeding a non-candidate is live. Propagate that fact back
         // through its inputs, keeping shared dependencies of retained users.
-        let mut live = HashSet::new();
+        let mut live = HashSet::default();
         for &id in &ordered {
             for &slot in self.value(id)?.uses() {
                 if !matches!(self.operand(slot)?.owner,

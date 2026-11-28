@@ -13,7 +13,7 @@
 //! Requires the operand constraints on every operation and a scheduled function; the copy hook
 //! must insert its copy in front of the operation it is given.
 
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::state::is_arbitrary;

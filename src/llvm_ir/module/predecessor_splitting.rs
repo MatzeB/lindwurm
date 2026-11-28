@@ -100,7 +100,7 @@ impl Module {
         if predecessors.is_empty() {
             return Err(IrError::InvalidEdgeSplit);
         }
-        let mut selected = HashSet::new();
+        let mut selected = HashSet::default();
         for &source in predecessors {
             if self.block(source)?.parent != function {
                 return Err(IrError::CrossFunction);

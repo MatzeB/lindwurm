@@ -2,7 +2,8 @@
 //! Attach reads to IR operands before sealing, or read again afterwards to get the canonical ID.
 //! Never change a sealed block's predecessors or remove arguments externally during construction.
 use super::*;
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::hash::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 #[derive(Default, Debug)]
 struct BlockValues {

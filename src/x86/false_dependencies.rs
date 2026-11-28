@@ -5,7 +5,7 @@
 //! for its last value, get a zeroing idiom in front when the register was written closer than
 //! the preferred distance on some path into them. Scalar VEX conversions with an ARBITRARY
 //! upper-lane source get the physical source with the greatest clearance.
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
@@ -114,7 +114,7 @@ fn distance_to_last_write(
     limit: usize,
 ) -> usize {
     let block = block_of(cx, operation);
-    let mut cache: HashMap<BlockId, Vec<OperationId>> = HashMap::new();
+    let mut cache: HashMap<BlockId, Vec<OperationId>> = HashMap::default();
     let own = instructions(cx, block);
     let at = own
         .iter()
@@ -122,7 +122,7 @@ fn distance_to_last_write(
         .expect("an instruction");
     let mut best = limit;
     let mut pending: Vec<(BlockId, Vec<OperationId>, usize)> = vec![(block, own[..at].to_vec(), 0)];
-    let mut entered: HashMap<BlockId, usize> = HashMap::new();
+    let mut entered: HashMap<BlockId, usize> = HashMap::default();
     let entry = function.entry(cx).expect("an entry block");
     let mut entry_units = RegisterUnits::EMPTY;
     for &argument in cx.block(entry).arguments() {

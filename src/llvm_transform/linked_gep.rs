@@ -1,10 +1,10 @@
 //! Scalar GEP lowering over linked LLVM values.
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     CastProperties, Constant, DataLayout, FunctionId, GepError, GepOffset, GepProperties,
     InstructionData, InstructionId, IntegerFlags, IrError, MetadataAttachment, Module, Opcode,
     Type, ValueId, ValueName, decompose_gep, decompose_gep_constant,
 };
-use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,7 +100,7 @@ fn plan(
         .flat_map(|&block| module.block(block).unwrap().instructions())
         .copied()
         .collect();
-    let mut geps = HashMap::new();
+    let mut geps = HashMap::default();
     let mut pending = Vec::new();
     for &id in &instructions {
         let instruction = module.instruction(id)?;
@@ -122,8 +122,8 @@ fn plan(
         }
     }
     let mut constants = Vec::new();
-    let mut constant_geps = HashMap::new();
-    let mut seen = HashSet::new();
+    let mut constant_geps = HashMap::default();
+    let mut seen = HashSet::default();
     while let Some((value, expanded)) = pending.pop() {
         let data = module.value(value)?;
         let Some(constant) = &data.constant else {
@@ -178,7 +178,7 @@ fn byte_properties() -> GepProperties {
 
 fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
     let mut changed = false;
-    let mut replacements = HashMap::new();
+    let mut replacements = HashMap::default();
     for original in plan.constants {
         let old = module.value(original)?;
         let ty = old.ty.clone();
@@ -210,7 +210,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
             replacements.insert(original, replacement);
         }
     }
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     let function = module.function(plan.function)?;
     for value in function
         .arguments()

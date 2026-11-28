@@ -1,7 +1,7 @@
 //! Canonical enclosing-loop recurrences, using the native natural-loop forest.
 use super::*;
+use crate::hash::HashSet;
 use crate::llvm_ir::ValueKind;
-use std::collections::HashSet;
 
 impl<'m> RecurrenceExpressions<'m> {
     /// Know the loops of `function`: terms taken over from a suspended analysis are asked
@@ -63,7 +63,7 @@ impl<'m> RecurrenceExpressions<'m> {
             .ok_or(RecurrenceError::InvalidLoop(header))?;
         let root = term;
         let mut pending = vec![term];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut invariant = true;
         while let Some(term) = pending.pop() {
             if !seen.insert(term) {

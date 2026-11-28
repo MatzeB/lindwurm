@@ -6,6 +6,7 @@
 use super::fold::Fold;
 use super::memory_arguments::ByvalSource;
 use super::{Result, Selected, Selector};
+use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{FixedRegister, GenericOp, LlvmType, Type};
@@ -15,7 +16,6 @@ use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 use crate::x86::policy::ObjectFormat;
 use crate::x86::registers::*;
-use std::collections::HashMap;
 
 impl Selector<'_> {
     /// What a call of the C convention may change: the caller-saved general registers, the flags
@@ -405,7 +405,7 @@ impl Selector<'_> {
                 &convention,
             )?
         } else {
-            HashMap::new()
+            HashMap::default()
         };
         // Arguments on the stack are stored first, in a chain of states the call then follows.
         for (index, ((argument, location), ty)) in arguments
@@ -915,7 +915,7 @@ impl Selector<'_> {
         types: &[LlvmType],
         convention: &crate::x86::abi::CallingConvention,
     ) -> Result<HashMap<usize, usize>> {
-        let mut temporaries = HashMap::new();
+        let mut temporaries = HashMap::default();
         for (position, (location, ty)) in
             convention.argument_locations.iter().zip(types).enumerate()
         {

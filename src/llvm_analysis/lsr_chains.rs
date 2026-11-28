@@ -3,10 +3,10 @@ use super::{
     lsr_scev::modeled,
     recurrence::{Expression, LoopRecurrences, RecurrenceError},
 };
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     BlockId, InstructionId, IrError, Module, Opcode, OperandId, ValueId, ValueKind,
 };
-use std::collections::{HashMap, HashSet};
 mod grouping;
 pub use grouping::{Chain, ChainBase, ChainCollection, ChainIncrement, MAX_CHAINS, collect_chains};
 
@@ -97,7 +97,7 @@ pub fn collect_chain_uses(
             }
             body_users.push(user);
             let mut groups: Vec<(ValueId, Vec<OperandId>)> = Vec::new();
-            let mut indices = HashMap::new();
+            let mut indices = HashMap::default();
             for (index, &slot) in instruction.operands().iter().enumerate() {
                 let data = module.operand(slot)?;
                 if data.owner != crate::llvm_ir::OperandOwner::Instruction(user)

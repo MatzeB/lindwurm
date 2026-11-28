@@ -113,7 +113,7 @@ impl RecurrenceExpressions<'_> {
         self.check(value)?;
         let root = Key::form(value, signed);
         let mut pending = vec![(root.clone(), false)];
-        let mut known: HashMap<Key, Option<ValueRange>> = HashMap::new();
+        let mut known: HashMap<Key, Option<ValueRange>> = HashMap::default();
         while let Some((key, expanded)) = pending.pop() {
             if known.contains_key(&key) {
                 continue;
@@ -184,7 +184,7 @@ impl RecurrenceExpressions<'_> {
                 range.fits(value.bits, key.signed).then_some(range)
             }
             Node::Term(term) => match self.term(*term)? {
-                Term::Value(value) => self.own_range(*value, key.signed, &Guards::new(), 0)?,
+                Term::Value(value) => self.own_range(*value, key.signed, &Guards::default(), 0)?,
                 Term::Extended { value, signed, .. } => Some(
                     inputs[0]
                         .clone()
@@ -386,7 +386,12 @@ impl RecurrenceExpressions<'_> {
                         .value
                         .ok_or(IrError::BrokenLink)?;
                     if input != value {
-                        ranges.push(self.own_range(input, signed, &Guards::new(), depth + 1)?);
+                        ranges.push(self.own_range(
+                            input,
+                            signed,
+                            &Guards::default(),
+                            depth + 1,
+                        )?);
                     }
                 }
                 if !ranges.is_empty() && ranges.iter().all(Option::is_some) {

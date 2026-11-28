@@ -102,6 +102,7 @@ use super::{
     SummaryDefinition, SummaryEntry, Type, TypeName,
 };
 use crate::graph::dominance::DominatorTree;
+use crate::hash::{HashMap, HashSet};
 pub use alias_scopes::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
 pub use alignment_queries::AlignmentQueryError;
 pub use assumptions::{AssumeFact, AssumeStringAttribute};
@@ -136,7 +137,6 @@ pub use post_dominance::PostDominanceInfo;
 pub use profile_weights::BranchWeightProfile;
 pub use shuffle_queries::ShuffleMaskLane;
 use signature_attributes::SignatureAttributeContext;
-use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use storage_contracts::StorageContractView;
 pub use type_queries::{TypeQueryError, TypeSizeKind};
@@ -2422,9 +2422,9 @@ impl Module {
             module_asm: Vec::new(),
             module_asm_options: Vec::new(),
             comdats: Vec::new(),
-            comdat_indices: HashMap::new(),
+            comdat_indices: HashMap::default(),
             named_types: Vec::new(),
-            type_indices: HashMap::new(),
+            type_indices: HashMap::default(),
             defer_type_binding: false,
             defer_instruction_metadata_contracts: false,
             functions: Vec::new(),
@@ -2433,24 +2433,24 @@ impl Module {
             inline_asm: Vec::new(),
             metadata_values: Vec::new(),
             sync_scopes: Vec::new(),
-            implicit_functions: HashSet::new(),
-            sync_scope_ids: HashMap::new(),
+            implicit_functions: HashSet::default(),
+            sync_scope_ids: HashMap::default(),
             debug_records: Vec::new(),
             use_list_orders: Vec::new(),
             summaries: Vec::new(),
-            summary_numbers: HashMap::new(),
+            summary_numbers: HashMap::default(),
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
-            literal_constants: HashMap::new(),
-            names: HashMap::new(),
-            global_names: HashMap::new(),
+            literal_constants: HashMap::default(),
+            names: HashMap::default(),
+            global_names: HashMap::default(),
             operands: Vec::new(),
             metadata_nodes: Vec::new(),
-            metadata_numbers: HashMap::new(),
+            metadata_numbers: HashMap::default(),
             named_metadata: Vec::new(),
             attribute_groups: Vec::new(),
-            attribute_group_numbers: HashMap::new(),
+            attribute_group_numbers: HashMap::default(),
             analyses: cfg_queries::AnalysisCache::default(),
             python_constant_pooling: false,
         }
@@ -5156,7 +5156,7 @@ impl Module {
 
     fn constant_reaches(&self, start: ValueId, target: ValueId) -> Result<bool, IrError> {
         let mut pending = vec![start];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(value) = pending.pop() {
             if value == target {
                 return Ok(true);
@@ -5545,7 +5545,7 @@ impl Module {
             }
         }
         let mut phi_labels = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for successor in self.successors(source)? {
             if !seen.insert(successor) {
                 continue;
@@ -6040,7 +6040,7 @@ impl Module {
                             }
                         }
                     }
-                    let mut seen = HashSet::new();
+                    let mut seen = HashSet::default();
                     let mut current = id;
                     loop {
                         if !seen.insert(current) {
@@ -7646,14 +7646,14 @@ impl Module {
         for wrapper in self.metadata_values.iter().flatten() {
             if let MetadataAsValueData::Node(node) = wrapper.data
                 && wrapper.scope != Some(function)
-                && self.metadata_reaches(node, target, &mut HashSet::new())?
+                && self.metadata_reaches(node, target, &mut HashSet::default())?
             {
                 return Ok(false);
             }
         }
         for named in self.named_metadata.iter().flatten() {
             for &node in &named.operands {
-                if self.metadata_reaches(node, target, &mut HashSet::new())? {
+                if self.metadata_reaches(node, target, &mut HashSet::default())? {
                     return Ok(false);
                 }
             }
@@ -7662,21 +7662,21 @@ impl Module {
         // named-metadata/attachment consumer. They cannot contain local values.
         for item in &self.items {
             if let ModuleItem::Metadata(node) = *item
-                && self.metadata_reaches(node, target, &mut HashSet::new())?
+                && self.metadata_reaches(node, target, &mut HashSet::default())?
             {
                 return Ok(false);
             }
         }
         for global in self.globals.iter().flatten() {
             for attachment in &global.metadata {
-                if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
+                if self.metadata_reaches(attachment.node, target, &mut HashSet::default())? {
                     return Ok(false);
                 }
             }
         }
         for symbol in self.indirect_symbols.iter().flatten() {
             for attachment in symbol.metadata() {
-                if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
+                if self.metadata_reaches(attachment.node, target, &mut HashSet::default())? {
                     return Ok(false);
                 }
             }
@@ -7684,7 +7684,7 @@ impl Module {
         for instruction in self.instructions.iter().flatten() {
             for attachment in &instruction.metadata {
                 if self.block(instruction.parent)?.parent != function
-                    && self.metadata_reaches(attachment.node, target, &mut HashSet::new())?
+                    && self.metadata_reaches(attachment.node, target, &mut HashSet::default())?
                 {
                     return Ok(false);
                 }
@@ -7693,7 +7693,7 @@ impl Module {
         for (id, owner) in self.functions() {
             for attachment in owner.metadata() {
                 if id != function
-                    && self.metadata_reaches(attachment.node, target, &mut HashSet::new())?
+                    && self.metadata_reaches(attachment.node, target, &mut HashSet::default())?
                 {
                     return Ok(false);
                 }
@@ -7717,7 +7717,7 @@ impl Module {
             let Some(local_function) = self.value_function(value)? else {
                 continue;
             };
-            if self.metadata_reaches(node, owner, &mut HashSet::new())?
+            if self.metadata_reaches(node, owner, &mut HashSet::default())?
                 && function != Some(local_function)
             {
                 return Err(IrError::CrossFunction);
@@ -8278,7 +8278,7 @@ impl Module {
     ) -> Result<(), IrError> {
         let data = self.function(function)?;
         let mut scope = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut whole = false;
         for &id in inserted {
             if seen.insert(id) {
@@ -8328,7 +8328,7 @@ impl Module {
         }
         self.verify_use_list_orders()?;
         let cfg = self.control_flow_graph(function)?;
-        let mut blocks = HashSet::new();
+        let mut blocks = HashSet::default();
         for &id in &scope {
             let block_id = self.instruction(id)?.parent;
             if !blocks.insert(block_id) {
@@ -8408,7 +8408,7 @@ impl Module {
         assignments: &[(OperandId, ValueId)],
         verify: OperandVerification<'_>,
     ) -> Result<(), IrError> {
-        let mut requested = HashMap::new();
+        let mut requested = HashMap::default();
         let mut normalized = Vec::new();
         for &(slot, value) in assignments {
             self.operand(slot)?;
@@ -8422,8 +8422,8 @@ impl Module {
             }
         }
         let mut changes = Vec::new();
-        let mut original_uses = HashMap::new();
-        let mut dependent_roots = HashSet::new();
+        let mut original_uses = HashMap::default();
+        let mut dependent_roots = HashSet::default();
         for &(slot, value) in &normalized {
             let operand = self.operand(slot)?;
             if operand.value == Some(value) {
@@ -8456,7 +8456,7 @@ impl Module {
             self.values[value.slot].uses.push(slot);
         }
         let validation = (|| {
-            let mut instructions = HashSet::new();
+            let mut instructions = HashSet::default();
             for &(slot, value) in &normalized {
                 self.check_operand_assignment(slot, value)?;
                 if !self.defer_instruction_metadata_contracts
@@ -8504,7 +8504,7 @@ impl Module {
         roots: impl IntoIterator<Item = ValueId>,
     ) -> Result<(), IrError> {
         let mut pending: Vec<_> = roots.into_iter().collect();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {
                 continue;
@@ -8554,7 +8554,7 @@ impl Module {
     /// IDs are ignored, and validation precedes all mutation. CFG/PHI repair
     /// beyond the erased operand links remains the transformation's job.
     pub fn erase_instructions(&mut self, ids: &[InstructionId]) -> Result<(), IrError> {
-        let mut selected = HashSet::new();
+        let mut selected = HashSet::default();
         let mut ordered = Vec::new();
         for &id in ids {
             self.instruction(id)?;
@@ -8746,7 +8746,7 @@ impl Module {
         if self.type_indices.len() != self.named_types.len() {
             return Err(IrError::BrokenLink);
         }
-        let mut type_items = HashSet::new();
+        let mut type_items = HashSet::default();
         for item in &self.items {
             if let ModuleItem::TypeDefinition(id) = item {
                 self.named_type(*id)?;
@@ -8785,7 +8785,7 @@ impl Module {
                 return Err(IrError::BrokenLink);
             }
         }
-        let mut record_items = HashSet::new();
+        let mut record_items = HashSet::default();
         for (slot, block) in self.blocks.iter().enumerate() {
             let Some(block) = block else {
                 continue;
@@ -9724,7 +9724,7 @@ impl Module {
     ) -> Result<(), IrError> {
         {
             let block = self.block(block_id)?;
-            let mut incoming_edges = HashMap::<BlockId, usize>::new();
+            let mut incoming_edges = HashMap::<BlockId, usize>::default();
             for &predecessor in cfg.predecessors(block_id)? {
                 *incoming_edges.entry(predecessor).or_default() += 1;
             }
@@ -9744,8 +9744,8 @@ impl Module {
                 if past_phis {
                     return Err(IrError::InvalidPhi);
                 }
-                let mut incoming = HashMap::<BlockId, usize>::new();
-                let mut incoming_values = HashMap::new();
+                let mut incoming = HashMap::<BlockId, usize>::default();
+                let mut incoming_values = HashMap::default();
                 for pair in instruction.operands().chunks_exact(2) {
                     let value = self.operand(pair[1])?.value.ok_or(IrError::BrokenLink)?;
                     let ValueKind::Block(predecessor) = self.value(value)?.kind else {

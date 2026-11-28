@@ -2,7 +2,7 @@
 //! without the hooks): the reserved registers, the narrowing of classes to their uses and of
 //! block arguments to 32 bits, and the cheaper registers of the EVEX classes.
 
-use std::collections::HashSet;
+use crate::hash::HashSet;
 
 use crate::ir::{OperandId, OperandOwner, ValueId, ValueProducer};
 use crate::isel::extension::{ExtensionKind, KnownExtensions};

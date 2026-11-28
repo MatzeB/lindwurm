@@ -6,6 +6,7 @@ use super::policy::X86Policy;
 use super::vector_actions::X86VectorLegalization;
 use super::vector_masks::X86MaskTarget;
 use super::vector_policy::{TypeAction, X86VectorPolicy};
+use crate::hash::HashSet;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_rewrite::signed_low_bits;
 use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
@@ -17,7 +18,6 @@ use crate::isel::vector_masks::lower_vector_masks;
 use crate::mir::generic::Fields;
 use crate::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
-use std::collections::HashSet;
 
 /// Recover a scalar word from its bytes before wide vector legalization (Python
 /// `_serialized_scalar_bytes`).
@@ -1287,7 +1287,7 @@ fn lane_bound_masks(
     vectors: &X86VectorLegalization,
 ) -> HashSet<ValueId> {
     let mut excluded: Vec<ValueId> = Vec::new();
-    let mut lane_bound: HashSet<OperationId> = HashSet::new();
+    let mut lane_bound: HashSet<OperationId> = HashSet::default();
     for block in cx.blocks() {
         for &operation in cx.context.block(block).operations() {
             let masks: Vec<ValueId> = matchers::data_inputs(cx.context, operation)

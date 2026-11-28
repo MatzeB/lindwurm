@@ -4,6 +4,7 @@ use super::{
     ParseError, TypeError, error, parse_comdat_name, parse_decimal_integer, parse_integer_literal,
     parse_literal_constant, parse_metadata_name, parse_value_name,
 };
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, AttributeKind, CallProperties, CallingConvention, CastFlags,
@@ -27,7 +28,7 @@ use crate::llvm_parse::{
     AddressSpaces, decode_llvm_bytes, decode_llvm_string,
     parse_type_with_address_spaces as parse_source_type_with_address_spaces, quoted_name_end,
 };
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 
 fn module_address_spaces(graph: &Module) -> AddressSpaces {
     let layout = graph.data_layout();
@@ -410,7 +411,7 @@ fn infer_intrinsic_declarations(
             }
         }
     }
-    let mut targets = HashMap::new();
+    let mut targets = HashMap::default();
     groups.sort_by(|left, right| left.0.cmp(&right.0));
     for (name, signatures) in groups {
         let overloaded = signatures.len() > 1;
@@ -4400,8 +4401,8 @@ fn parse_module_impl(
     graph.defer_instruction_metadata_contracts(true);
     let input = blank_block_comments(input);
     let mut lines: VecDeque<_> = value_source_statements(&input)?.into();
-    let mut function_names = HashSet::new();
-    let mut global_names = HashMap::new();
+    let mut function_names = HashSet::default();
+    let mut global_names = HashMap::default();
     let mut pending_functions = Vec::new();
     let mut pending_globals = Vec::new();
     let mut pending_indirect_symbols = Vec::new();
@@ -4835,7 +4836,7 @@ fn parse_module_impl(
         let function_value = graph.function(function).unwrap().value;
         let symbol_name = graph.value_name(function_value).unwrap().unwrap().clone();
         global_names.insert(symbol_name, function_value);
-        let mut named: HashMap<ValueName, ValueId> = HashMap::new();
+        let mut named: HashMap<ValueName, ValueId> = HashMap::default();
         let mut next_number = 0_u64;
         for (index, (ty, name, attributes)) in parameters.into_iter().enumerate() {
             let name = if declaration {
@@ -5155,8 +5156,8 @@ fn parse_module_impl(
         // a value not defined by then (a forward reference: an instruction further down or
         // the reading one itself, a block whose label comes later) when the function ends.
         // Those come last in the use list, in the order they were read.
-        let mut defined = HashSet::new();
-        let mut begun = HashSet::new();
+        let mut defined = HashSet::default();
+        let mut begun = HashSet::default();
         let mut forward = Vec::new();
         for PendingInstruction { id, operands, line } in instructions {
             begun.insert(graph.instruction(id).unwrap().parent);

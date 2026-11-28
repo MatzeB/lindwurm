@@ -12,13 +12,13 @@ use super::hooks;
 use super::nextuse::LOOP_EXIT_PENALTY;
 use super::operation::edge_weight;
 use crate::graph::loops::{LoopId, Member};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, EdgeId, OperandOwner, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, owner_block, owner_of, value_block, value_of_operand};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
-use std::collections::{HashMap, HashSet};
 
 /// Where every live value is when `block` starts.
 ///
@@ -668,7 +668,7 @@ fn header_keeps(
         return false;
     }
     let members = &ctx.loop_members[&loop_id];
-    let mut seen = std::collections::HashSet::from([block]);
+    let mut seen = crate::hash::HashSet::from_iter([block]);
     let mut work = vec![block];
     while let Some(current) = work.pop() {
         for &operation in cx.block(current).operations() {
@@ -998,7 +998,7 @@ fn header_demand(cx: &Context, ctx: &RegAllocContext, block: BlockId, bank: usiz
             && bank.domain(Some(&cx.value(value).ty)) != 0
             && !is_rematerializable(cx, value)
     };
-    let mut live: HashSet<ValueId> = HashSet::new();
+    let mut live: HashSet<ValueId> = HashSet::default();
     let add = |live: &mut HashSet<ValueId>, value: ValueId| {
         let entering = entering(ctx, value);
         if counted.contains(&entering) {
@@ -1173,17 +1173,17 @@ fn dispatch_reads(
         total += edge_weight(cx, ctx, edge);
     }
     let by_frequency = !experiment(ctx, "dispatch-counts-any-read");
-    let mut shares: HashMap<ValueId, f64> = HashMap::new();
+    let mut shares: HashMap<ValueId, f64> = HashMap::default();
     for &edge in outs {
-        let mut read: HashMap<ValueId, f64> = HashMap::new();
+        let mut read: HashMap<ValueId, f64> = HashMap::default();
         let entry = weight(ctx, cx.edge(edge).dest);
-        let mut seen: std::collections::HashSet<BlockId> = [block].into_iter().collect();
+        let mut seen: crate::hash::HashSet<BlockId> = [block].into_iter().collect();
         let mut pending = vec![cx.edge(edge).dest];
         while let Some(current) = pending.pop() {
             if !seen.insert(current) {
                 continue;
             }
-            let mut values: std::collections::HashSet<ValueId> = Default::default();
+            let mut values: crate::hash::HashSet<ValueId> = Default::default();
             for &operation in cx.block(current).operations() {
                 for &operand in cx.operation(operation).operands() {
                     if let Some(value) = cx.operand(operand).value {
@@ -1814,7 +1814,7 @@ pub fn carried_preferences(
 fn defined_registers(
     cx: &Context,
     value: ValueId,
-    allocated: &std::collections::HashSet<BlockId>,
+    allocated: &crate::hash::HashSet<BlockId>,
 ) -> Vec<(Register, f64)> {
     if let Some(home) = cx.value_block(value)
         && allocated.contains(&home)
@@ -2272,7 +2272,7 @@ fn slot_needed_after(
         return (0.0, 0.0);
     };
     let leader_of = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
-    let mut demoted: HashMap<ValueId, Vec<EdgeId>> = HashMap::new();
+    let mut demoted: HashMap<ValueId, Vec<EdgeId>> = HashMap::default();
     for (&edge, transfers) in ctx.pending_transfers.iter() {
         let (source, dest) = (cx.edge(edge).source, cx.edge(edge).dest);
         let Some(&loop_id) = flow.loops.node_to_loop.get(&dest) else {
@@ -2296,7 +2296,7 @@ fn slot_needed_after(
     }
     let mut need = 0.0;
     let mut chain: Vec<ValueId> = vec![argument];
-    let mut feeders: HashMap<ValueId, Vec<ValueId>> = HashMap::new();
+    let mut feeders: HashMap<ValueId, Vec<ValueId>> = HashMap::default();
     let mut work = vec![argument];
     while let Some(value) = work.pop() {
         for &edge in demoted.get(&value).into_iter().flatten() {
@@ -2341,7 +2341,7 @@ fn reaching_priced_edges(
     demoted: &HashMap<ValueId, Vec<EdgeId>>,
     feeders: &HashMap<ValueId, Vec<ValueId>>,
 ) -> Vec<ValueId> {
-    let mut reaching: std::collections::HashSet<ValueId> = chain
+    let mut reaching: crate::hash::HashSet<ValueId> = chain
         .iter()
         .copied()
         .filter(|value| demoted.contains_key(value))

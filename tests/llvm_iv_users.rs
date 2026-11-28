@@ -1,3 +1,4 @@
+use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_analysis::iv_users::{
     CounterUses, collect_counter_uses, collect_counter_uses_with_processed,
 };
@@ -6,7 +7,6 @@ use llparse::llvm_ir::{
     BlockId, FunctionId, InstructionId, IrError, Module, OperandOwner, ValueId, ValueKind,
 };
 use llparse::{llvm_parse, llvm_transform};
-use std::collections::{HashMap, HashSet};
 #[path = "../examples/support/recurrence.rs"]
 mod recurrence_format;
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -48,7 +48,7 @@ fn instruction(module: &Module, value: ValueId) -> InstructionId {
     id
 }
 fn labels(module: &Module, function: FunctionId) -> HashMap<InstructionId, (usize, String)> {
-    let mut labels = HashMap::new();
+    let mut labels = HashMap::default();
     for &block in module.function(function).unwrap().blocks() {
         let name = module
             .name(module.block(block).unwrap().value)
@@ -256,23 +256,23 @@ fn seeded_walks_respect_phi_skips_and_leave_the_seed_unchanged_on_errors() {
     let next = instruction(&module, value(&module, f, "next"));
     let mut analysis =
         LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
-    let mut seed = HashSet::from([phi]);
+    let mut seed = HashSet::from_iter([phi]);
     assert!(
         collect_counter_uses_with_processed(&mut analysis, header, &mut seed)
             .unwrap()
             .is_empty()
     );
-    assert_eq!(seed, HashSet::from([phi]));
-    let mut seed = HashSet::from([next]);
+    assert_eq!(seed, HashSet::from_iter([phi]));
+    let mut seed = HashSet::from_iter([next]);
     let uses = collect_counter_uses_with_processed(&mut analysis, header, &mut seed).unwrap();
     assert!(uses.iter().any(|use_| use_.user == next));
     let foreign = instruction(&module, value(&module, function(&module, "users"), "iv"));
-    let mut seed = HashSet::from([foreign]);
+    let mut seed = HashSet::from_iter([foreign]);
     assert_eq!(
         collect_counter_uses_with_processed(&mut analysis, header, &mut seed),
         Err(RecurrenceError::Ir(IrError::CrossFunction))
     );
-    assert_eq!(seed, HashSet::from([foreign]));
+    assert_eq!(seed, HashSet::from_iter([foreign]));
     assert_eq!(
         collect_counter_uses(&mut analysis, block(&module, f, "entry")),
         Err(RecurrenceError::InvalidLoop(block(&module, f, "entry")))
@@ -282,7 +282,7 @@ fn seeded_walks_respect_phi_skips_and_leave_the_seed_unchanged_on_errors() {
     module.clear_operand(slot).unwrap();
     let mut analysis =
         LoopRecurrences::new(&module, f, llvm_transform::x86_default_data_layout()).unwrap();
-    let mut seed = HashSet::new();
+    let mut seed = HashSet::default();
     assert_eq!(
         collect_counter_uses_with_processed(&mut analysis, header, &mut seed),
         Err(RecurrenceError::Ir(IrError::BrokenLink))

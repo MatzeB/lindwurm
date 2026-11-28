@@ -23,11 +23,11 @@ pub mod builder;
 pub mod matchers;
 pub mod split_block;
 
+use crate::hash::HashMap;
 use crate::ir::{BlockId, OpId, OperationId, ValueId};
 use crate::llvm_ir;
 use crate::mir::{Context, GenericOp, MIFunction};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 pub use split_block::BlockNames;
@@ -324,7 +324,7 @@ impl<X> Rewrites<X> {
     pub fn new() -> Self {
         Self {
             operations: Vec::new(),
-            exact: HashMap::new(),
+            exact: HashMap::default(),
             prefix: Vec::new(),
             cache: RefCell::default(),
         }

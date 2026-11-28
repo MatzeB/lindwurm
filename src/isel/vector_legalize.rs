@@ -4,12 +4,12 @@
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use super::vector_masks::{element_type_of, lanes_of_vector};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::BlockId;
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
-use std::collections::{HashMap, HashSet};
 
 pub use crate::x86::vector_policy::TypeAction;
 
@@ -367,17 +367,17 @@ impl<'p> Legalizer<'p> {
     pub fn new(policy: &'p dyn VectorPolicy) -> Self {
         Legalizer {
             policy,
-            unrolled: HashSet::new(),
-            lane_arguments: HashSet::new(),
-            stacked: HashSet::new(),
+            unrolled: HashSet::default(),
+            lane_arguments: HashSet::default(),
+            stacked: HashSet::default(),
             parallel_loads: true,
-            cache: HashMap::new(),
-            states: HashMap::new(),
-            built: HashMap::new(),
-            chunks: HashMap::new(),
-            narrowed_chunks: HashMap::new(),
+            cache: HashMap::default(),
+            states: HashMap::default(),
+            built: HashMap::default(),
+            chunks: HashMap::default(),
+            narrowed_chunks: HashMap::default(),
             narrowed: Vec::new(),
-            stack_parts: HashMap::new(),
+            stack_parts: HashMap::default(),
             loops: SharedLoopFacts::default(),
         }
     }
@@ -2374,7 +2374,7 @@ impl Legalizer<'_> {
             return None;
         }
         let wide = vector_of(lanes, &element_type_of(ty));
-        let mut widened = HashMap::new();
+        let mut widened = HashMap::default();
         for (&value, t) in sources.iter().zip(&types) {
             if lanes_of_vector(t) == lanes {
                 widened.insert(value, value);

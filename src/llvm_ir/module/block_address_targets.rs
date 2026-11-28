@@ -41,11 +41,11 @@ impl Module {
             blocks: Vec::new(),
             unknown: Vec::new(),
         };
-        let mut seen = HashSet::new();
-        let mut blocks = HashSet::new();
+        let mut seen = HashSet::default();
+        let mut blocks = HashSet::default();
         let mut order = Vec::new();
         let mut pending = vec![root];
-        let mut parents: HashMap<ValueId, Vec<ValueId>> = HashMap::new();
+        let mut parents: HashMap<ValueId, Vec<ValueId>> = HashMap::default();
         let mut seeds = Vec::new();
         while let Some(value) = pending.pop() {
             if !seen.insert(value) {

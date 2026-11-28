@@ -1,7 +1,8 @@
 //! Cleanup of explicitly selected temporary PHIs after loop transformations.
 use crate::graph::{dfs::postorder, loops::components};
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{InstructionId, IrError, Module, Opcode, OperandOwner};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 
 /// Collapse uniform strongly connected components in dependency order. The
 /// induced graph contains selected PHIs only; every other input is a boundary
@@ -29,7 +30,7 @@ fn fold_components(
         })
         .collect::<Result<_, IrError>>()?;
     let mut predecessors: HashMap<_, Vec<_>> = nodes.iter().map(|&id| (id, Vec::new())).collect();
-    let mut successors = HashMap::new();
+    let mut successors = HashMap::default();
     for &id in &nodes {
         let mut inputs = Vec::new();
         for incoming in module
@@ -174,7 +175,7 @@ pub(super) fn remove_trivial_phis_in_order(
 /// verified at both pass boundaries. Surviving IDs and CFG links stay stable.
 /// Returns the number erased. A no-op leaves use-list hints unchanged.
 pub fn remove_trivial_phis(module: &mut Module, phis: &[InstructionId]) -> Result<usize, IrError> {
-    let mut selected = HashSet::new();
+    let mut selected = HashSet::default();
     let mut ordered = Vec::new();
     let mut pending = VecDeque::new();
     for &id in phis {

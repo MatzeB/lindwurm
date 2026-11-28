@@ -1,5 +1,5 @@
 use super::loops::{LoopId, LoopInfo, Member};
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 use std::hash::Hash;
 
 #[derive(Debug)]
@@ -65,8 +65,8 @@ impl<N: Copy + Eq + Hash> DemandPlacementIndex<N> {
         let root = scope.unwrap_or(loops.root);
         let entry = loops.header(root);
         let mut components = Vec::new();
-        let mut component = HashMap::new();
-        let mut cyclic = HashSet::new();
+        let mut component = HashMap::default();
+        let mut cyclic = HashSet::default();
         for member in &loops.loops[root.0].members {
             let number = components.len();
             let members = match *member {

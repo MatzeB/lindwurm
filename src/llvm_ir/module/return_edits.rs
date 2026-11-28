@@ -69,7 +69,7 @@ impl Module {
         )?;
         self.check_ifunc_function_return_type(function, &return_type)?;
 
-        let mut requested = HashMap::new();
+        let mut requested = HashMap::default();
         for &(instruction, value) in returns {
             let data = self.instruction(instruction)?;
             if data.opcode != Opcode::Ret {
@@ -89,7 +89,7 @@ impl Module {
         }
 
         let mut plans = Vec::new();
-        let mut encountered = HashSet::new();
+        let mut encountered = HashSet::default();
         let expects_value = return_type != Type::Void;
         for &block in original.blocks() {
             let block_data = self.block(block)?;

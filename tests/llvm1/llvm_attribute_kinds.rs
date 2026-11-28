@@ -1,6 +1,6 @@
+use llparse::hash::HashSet;
 use llparse::llvm_ir::{Attribute, AttributeKind, IrError, Module, Type};
 use llparse::{llvm_parse, llvm_print};
-use std::collections::HashSet;
 
 fn stable(module: &Module) -> String {
     module.verify().unwrap();
@@ -12,7 +12,7 @@ fn stable(module: &Module) -> String {
 
 #[test]
 fn builtin_spellings_are_unique_and_distinct_from_string_attributes() {
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     for &kind in AttributeKind::ALL {
         assert!(names.insert(kind.as_str()));
         assert_eq!(kind.as_str().parse(), Ok(kind));

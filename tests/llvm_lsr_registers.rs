@@ -1,3 +1,4 @@
+use llparse::hash::HashSet;
 use llparse::llvm_analysis::{
     lsr_registers::Registers,
     recurrence::{Expression, Linear, LoopRecurrences, RecurrenceError, Term},
@@ -6,7 +7,6 @@ use llparse::llvm_ir::{BlockId, DataLayout, Module, Type, ValueId};
 use llparse::{llvm_parse, llvm_transform};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
-use std::collections::HashSet;
 #[path = "../examples/support/register_operations.rs"]
 mod register_operations;
 

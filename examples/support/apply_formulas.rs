@@ -1,4 +1,5 @@
 //! Diagnostic caller-selected solutions; no cost solver is implied.
+use llparse::hash::HashMap;
 use llparse::llvm_analysis::{
     iv_users::collect_counter_uses,
     lsr_candidates::{CandidateInputs, CandidatePlan},
@@ -11,7 +12,6 @@ use llparse::llvm_ir::{BlockId, DataLayout, FunctionId, Module};
 use llparse::llvm_transform::lsr_expand::{
     ApplicationPlan, ApplicationReport, ExpansionInputs, ExpressionExpander,
 };
-use std::collections::HashMap;
 pub fn apply(
     module: &mut Module,
     function: FunctionId,

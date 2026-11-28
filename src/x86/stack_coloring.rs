@@ -5,8 +5,8 @@
 //! ([`color_stack_objects`]); opaque objects with proven lifetime regions that are disjoint at every
 //! scheduled program point share one too ([`color_lifetime_regions`]). Slots are indices into
 //! `MIFunction::stack_objects`; a color reserves the maximum size and alignment of its members.
+use crate::hash::{HashMap, HashSet};
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
 
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
@@ -495,8 +495,8 @@ fn entry_masks(
     accesses: bool,
 ) -> HashMap<BlockId, u8> {
     let entry = function.entry(cx);
-    let mut incoming: HashMap<BlockId, u8> = HashMap::new();
-    let mut outgoing: HashMap<BlockId, u8> = HashMap::new();
+    let mut incoming: HashMap<BlockId, u8> = HashMap::default();
+    let mut outgoing: HashMap<BlockId, u8> = HashMap::default();
     let mut changed = true;
     while changed {
         changed = false;
@@ -548,7 +548,7 @@ fn live_points(
     // A moved direct access extends liveness from that point to an END on every path. No END on a
     // path means live through its exit.
     let incoming = entry_masks(cx, function, events, true);
-    let mut points = HashSet::new();
+    let mut points = HashSet::default();
     for &block in function.blocks(cx) {
         let mut mask = incoming[&block];
         for &operation in cx.block(block).operations() {

@@ -3,6 +3,7 @@
 
 use super::ordered::OrderedMap;
 use crate::graph::block_frequency::BlockFrequencyInfo;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::generic::{Arbitrary, GenericOp, GenericProps};
 use crate::mir::state::{arbitrary_state, is_arbitrary};
@@ -15,7 +16,6 @@ use crate::x86::registers::{Register, RegisterClass};
 use crate::x86::schedule::pressure::{
     LiveValues, PressureBank, compute_liveness, instruction_pressure,
 };
-use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 // ---- from support
@@ -341,7 +341,7 @@ pub fn compute_register_pressure(
     only: Option<&HashSet<BlockId>>,
 ) -> RegisterPressure {
     let liveness = compute_liveness(cx, function);
-    let mut blocks = HashMap::new();
+    let mut blocks = HashMap::default();
     let mut maximum = vec![0i64; banks.len()];
     for &block in function.blocks(cx) {
         if only.is_some_and(|only| !only.contains(&block)) {
