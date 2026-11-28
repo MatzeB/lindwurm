@@ -692,7 +692,12 @@ pub fn declare_argument_extensions(
     function: &crate::mir::MIFunction,
 ) -> bool {
     let mut arguments: Vec<(ValueId, u32)> = Vec::new();
+    let exit = function.exit(context);
     for &block in function.blocks(context) {
+        // The exit block's arguments are the function's results, which the ABI decides.
+        if Some(block) == exit {
+            continue;
+        }
         for &argument in context.block(block).arguments() {
             if let Some(bits) = extends(context, argument) {
                 arguments.push((argument, bits));

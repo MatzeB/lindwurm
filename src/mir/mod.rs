@@ -111,10 +111,10 @@ impl Extension {
     }
 }
 
-/// The extension of an integer constant `value`, the signed value of its `source_bits` as the
-/// parser normalizes it, in a carrier: the carrier holds that signed value (selection
-/// materializes it so), which is a sign extension, and a zero extension as well where it is not
-/// negative (Python's `constant_extension`).
+/// The extension of an integer constant `value` of `source_bits` in a carrier, which holds
+/// `value` itself (selection materializes it so): the parser's signed value, a sign extension,
+/// and a zero extension as well where it is not negative. An `i1` true stays 1, which sets the
+/// top source bit: only a zero extension (Python's `constant_extension`).
 pub fn constant_extension(
     value: &num_bigint::BigInt,
     source_bits: u32,
@@ -122,6 +122,8 @@ pub fn constant_extension(
 ) -> Extension {
     let kind = if value.sign() == num_bigint::Sign::Minus {
         ExtendKind::Sign
+    } else if (value >> (source_bits.max(1) - 1)) != num_bigint::BigInt::from(0) {
+        ExtendKind::Zero
     } else {
         ExtendKind::Both
     };
