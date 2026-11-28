@@ -5,7 +5,11 @@ numbering, use lists, terminator placement) and knows nothing about
 machines. This module owns the walk and interleaves the MIR checks (register
 constraints, ties, state types) with the generic ones. It also checks that
 every definition dominates its uses, and once the function is scheduled
-that it comes before them within a block. doc/mir_verify.md has the rules.
+that it comes before them within a block. Generic operations take the
+state their opcode declares (`_check_generic_state()`), and their types
+agree as isel/generic_type_verify.py says; scheduled and unallocated, the
+values of unspillable registers (`MIVerifyContext.unspillable`) must not
+overlap. doc/mir_verify.md has the rules and says which apply when.
 
 A verifier message names an opcode with `describe_operation()` and a block
 with `ctx.block_name(block)`. Other MIR diagnostics use

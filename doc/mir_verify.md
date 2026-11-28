@@ -1,4 +1,4 @@
-# Register allocation verification
+# MIR verification
 
 `check_function()` in `mir/verify.py` performs structural and constraint checks.
 When `REGISTERS_ASSIGNED` is set, it also runs `check_register_lifetimes()` from
@@ -8,6 +8,28 @@ MIR text preserves the property as `registers_assigned`, so a parsed allocation
 gets the same checks. `cg_test.py` verifies every pass result, the small
 passes of a merged pass together after the last of them, or one by one with
 `--verify-each` for debugging (doc/passes.md, "Merged passes").
+
+## What runs when
+
+The checks follow the function's properties, so MIR read from text gets
+the same ones as the pipeline's result at that point:
+
+- Always: structure and SSA links, dominance, typed properties, the state
+  an opcode declares, the types of generic operations, terminator shapes,
+  block arguments and their edges, frames and jump tables as their
+  properties say.
+- Before `REGISTERS_ASSIGNED`: a value fits its operand's register class,
+  and an edge passes no value of another register bank.
+- `SCHEDULED` without `REGISTERS_ASSIGNED`, where the caller names the
+  unspillable registers (`cg_test.py` does): their values do not overlap.
+- With `REGISTERS_ASSIGNED`: assignments against constraints and ties, and
+  the register lifetimes below.
+
+None of them needs a path to the exit: liveness is solved from every
+block, so the closed loops that standalone MIR and asm2mir inputs may keep
+pass as they did. asm2mir builds allocated MIR, where only the structural
+checks and those of the allocation apply; no check needs a flag to be
+turned off for it.
 
 Block names for diagnostics come from `VerifyContext.block_name`. The generic
 IR verifier defaults to the block's position in its region, or `<detached>`;

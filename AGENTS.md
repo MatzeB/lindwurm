@@ -251,7 +251,7 @@ it names, next to the code that enforces it.
 - **Verification and printing are two layers each**: `ir/verify.py` and
   `ir/print.py` know structure and format only; `mir/verify.py` and
   `mir_print/print.py` add the machine side (constraints, ties, state,
-  dominance, value names; doc/mir_verify.md). In verifier messages use
+  generic types, dominance, value names; doc/mir_verify.md). In verifier messages use
   `describe_operation()` and `ctx.block_name(block)`; other MIR diagnostics
   use `get_value_name(block)`.
 - **Function attributes are checked**: `x86_policy()` refuses a function
