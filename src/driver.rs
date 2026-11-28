@@ -249,6 +249,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.tail_duplication = Some(limit);
             }
+            "--x86-isel-am-protect" => selection.policy.isel_am_protect = Some(true),
             "--no-x86-isel-am-protect" => selection.policy.isel_am_protect = Some(false),
             "--x86-isel-am-latency-folds" => selection.policy.isel_am_latency_folds = Some(true),
             "--no-x86-isel-am-latency-folds" => {
@@ -261,6 +262,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "--demand-placement" => selection.policy.demand_placement = true,
             "--no-demand-placement" => selection.policy.demand_placement = false,
             "--no-flag-reuse" => selection.policy.reuse_flags = Some(false),
+            "--carry-loop-invariants" => selection.policy.carry_loop_invariants = Some(true),
             "--no-carry-loop-invariants" => selection.policy.carry_loop_invariants = Some(false),
             "--reassociate" => selection.policy.reassociate = Some(true),
             "--carried-readers-unreached" => {

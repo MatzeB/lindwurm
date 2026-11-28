@@ -576,3 +576,36 @@ attributes #0 = { "target-cpu"="raptorlake" "target-features"="+avx,+avx2,+bmi2,
         "{mir}"
     );
 }
+
+#[test]
+fn cg_test_accepts_both_forms_of_boolean_options() {
+    let input = std::env::temp_dir().join(format!("cg_test_options_{}.ll", std::process::id()));
+    std::fs::write(&input, ABS).unwrap();
+    let run = |option: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_cg_test"))
+            .arg(option)
+            .arg(&input)
+            .output()
+            .unwrap()
+    };
+    for name in [
+        "reassociate",
+        "carried-readers-unreached",
+        "x86-isel-am-latency-folds",
+        "x86-isel-am-protect",
+        "carry-loop-invariants",
+    ] {
+        for option in [format!("--{name}"), format!("--no-{name}")] {
+            let output = run(&option);
+            assert!(
+                output.status.success(),
+                "{option}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+    let output = run("--no-such-option");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown option --no-such-option"));
+    std::fs::remove_file(&input).unwrap();
+}

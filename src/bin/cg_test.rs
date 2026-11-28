@@ -56,23 +56,6 @@ fn parse_arguments(
                         .ok_or("--function requires a value")?,
                 );
             }
-            "--check-regalloc"
-            | "--emit-cost"
-            | "--no-cmov-conversion"
-            | "--enable-tlsdesc"
-            | "--stack-coloring"
-            | "--no-stack-coloring"
-            | "--no-x86-isel-am-protect"
-            | "--x86-stack-argument-homes"
-            | "--no-x86-stack-argument-homes"
-            | "--no-carry-loop-invariants"
-            | "--no-flag-reuse"
-            | "--demand-placement"
-            | "--merge-equal-arguments"
-            | "--no-merge-equal-arguments"
-            | "--no-demand-placement"
-            | "--strip-debug-info"
-            | "--dwarf-dump" => selection_args.push(arg.clone()),
             "--stop-before"
             | "--stop-after"
             | "--start-before"
@@ -91,9 +74,8 @@ fn parse_arguments(
                     selection_args.push(iter.next().ok_or(format!("{name} requires a value"))?);
                 }
             }
-            _ if name.starts_with('-') && name != "-" => {
-                return Err(format!("unknown option {name}"));
-            }
+            // Every other option is the driver's; `parse_selection` refuses the unknown ones.
+            _ if name.starts_with('-') && name != "-" => selection_args.push(arg.clone()),
             _ if input.is_none() => input = Some(arg),
             _ => return Err("only one input file is supported".into()),
         }
@@ -125,7 +107,11 @@ fn parse_arguments(
     }
     let explicit = driver::Selection::default();
     let mut explicit_selection = explicit;
-    driver::parse_selection(&selection_args, &mut explicit_selection).map_err(|e| e.to_string())?;
+    let unknown = driver::parse_selection(&selection_args, &mut explicit_selection)
+        .map_err(|e| e.to_string())?;
+    if let Some(name) = unknown.first() {
+        return Err(format!("unknown option {name}"));
+    }
     // Any explicit run list or start option replaces the header's pass selection.
     let any_explicit = explicit_selection.run_pass.is_some()
         || explicit_selection.start_before.is_some()
