@@ -13,6 +13,7 @@ from ir.ir import TERMINATOR, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties
 from isel.extracted_lanes import R_LOAD_WORD_FOR_LANES
 from isel.generic_build import (
@@ -409,6 +410,7 @@ def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
             build_call_properties(
                 ops.I_BuiltinCall,
                 {
+                    "attributes": UNORDERED_ATTRIBUTES,
                     "function_type": signature,
                     "num_arguments": 1,
                     "argument_attributes": ((),),

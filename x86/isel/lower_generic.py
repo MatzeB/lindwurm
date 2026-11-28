@@ -25,7 +25,7 @@ from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_state import CallOrder
+from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties, callee_name, callee_properties
 from isel.expand import (
     expand_abs_difference,
@@ -62,7 +62,6 @@ from isel.generic_ops import (
     LoadProperties,
     MemoryAccessProperties,
     StoreProperties,
-    generic_call_order,
     piece_properties,
 )
 from isel.generic_rewrite import (
@@ -95,7 +94,6 @@ from isel.rewrite_utils import (
     replace_pure,
 )
 from isel.vector_legalize import constant_lane
-from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -131,7 +129,7 @@ from mir.definition_order import sort_into_definition_order
 from mir.exceptions import exception_type_ids
 from mir.mifunction import MIFunction, landing_pads
 from mir.mioperation import MIOperationProperties
-from mir.mistate import input_state, type_state
+from mir.mistate import input_state, optional_input_state, type_state
 from x86.gen.features import X86Feature
 from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FloatOr, I_FloatSign, I_FPToUI64
 from x86.instruction_lists import ROUNDING_IMMEDIATES
@@ -163,15 +161,10 @@ _LIBM = frozenset(
 )
 
 
-# The attributes of a runtime call that stands for an operation ordering
-# against nothing, as `frem` or `llvm.sin`: what lets it read the arbitrary
-# state (isel/call_state.py), though the function's declaration says none.
-_UNORDERED_ATTRIBUTES = (
-    Attribute("memory", "none"),
-    Attribute("nounwind"),
-    Attribute("speculatable"),
-    Attribute("willreturn"),
-)
+def _reads_no_order(operation: Operation) -> bool:
+    """Whether `operation` reads no state or the arbitrary one."""
+    state = optional_input_state(operation)
+    return state is None or is_arbitrary(state)
 
 
 def _build_runtime_call(
@@ -204,7 +197,7 @@ def _build_runtime_call(
                 "runtime_call": True,
                 "argument_attributes": (),
                 "return_attributes": (),
-                "attributes": _UNORDERED_ATTRIBUTES if unordered else (),
+                "attributes": UNORDERED_ATTRIBUTES if unordered else (),
                 "calling_convention": 0,
                 "bundles": [],
                 "forwards_variadic_arguments": False,
@@ -271,7 +264,7 @@ def _lower_libm_call(
         typ,
         tuple(arguments),
         # It keeps the state of the intrinsic it stands for.
-        unordered=generic_call_order(operation) is not CallOrder.ORDERED,
+        unordered=_reads_no_order(operation),
     )
     replace_call(operation, call)
     return True

@@ -41,6 +41,7 @@ from functools import partial
 from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import matchers as g
+from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties
 from isel.generic_build import build_constant, build_value, function_of
 from isel.generic_ops import (
@@ -128,6 +129,7 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
         build_call_properties(
             I_Call,
             {
+                "attributes": UNORDERED_ATTRIBUTES,
                 "function_type": function_type,
                 "num_arguments": 2,
                 "argument_attributes": (),

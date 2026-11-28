@@ -62,6 +62,7 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties
 from isel.generic_build import build_constant, build_value, function_of
 from isel.generic_ops import (
@@ -755,6 +756,7 @@ def _call(block: Block, name: str, typ: Type, arguments: list[Value]) -> Value:
         build_call_properties(
             ops.I_BuiltinCall,
             {
+                "attributes": UNORDERED_ATTRIBUTES,
                 "function_type": function_type,
                 "num_arguments": len(arguments),
                 "argument_attributes": (),

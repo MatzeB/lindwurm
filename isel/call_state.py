@@ -7,14 +7,15 @@ is nothing to order. `call_order()` sorts it into one of three kinds:
 
 - NONE: an intrinsic that makes no code and is no boundary for memory,
   `llvm.assume` and the `llvm.dbg.*` ones, of void type; it takes no state.
-- UNORDERED: `willreturn`, `nounwind` and `memory(none)` (or `readnone`):
-  nothing to order. A call of a function also needs `speculatable`, as a
-  call that reads no real state may move to paths it was not on, where it
-  might have undefined behavior; an intrinsic does not, as it becomes an
-  instruction, whose own description orders it, or a call the lowering
-  vouches for: LLVM leaves most target intrinsics, such as
-  `llvm.x86.sse2.pmovmskb.128`, without `speculatable`. The transfer gives
-  it the arbitrary state (mir/arbitrary.py); it may also have none.
+- UNORDERED: `speculatable`, `willreturn`, `nounwind` and `memory(none)` (or
+  `readnone`): nothing to order and safe to run anywhere. The transfer
+  gives it the arbitrary state (mir/arbitrary.py); it may also have none.
+  `speculatable` matters: LLVM leaves target intrinsics such as
+  `llvm.x86.sse2.pmovmskb.128` without it, as a call behind a check of the
+  CPU's features must not move ahead of it. A call the compiler builds
+  itself says what it is on its call site (`UNORDERED_ATTRIBUTES`): an
+  intrinsic it uses only where the function's features allow, or a runtime
+  function that stands for a pure operation (`frem` as `fmod`).
 - ORDERED: anything else, including every call with operand bundles or an
   unknown callee, threads a real state.
 
@@ -29,6 +30,15 @@ from collections.abc import Iterable
 from enum import Enum, auto
 
 from llvm_ir.attributes import Attribute
+
+# The call-site attributes of a call the compiler builds that orders
+# against nothing, which its callee's declaration may not say.
+UNORDERED_ATTRIBUTES = (
+    Attribute("memory", "none"),
+    Attribute("nounwind"),
+    Attribute("speculatable"),
+    Attribute("willreturn"),
+)
 
 
 class CallOrder(Enum):
@@ -56,7 +66,7 @@ def call_order(
         if not attribute.is_string
     }
     if (
-        (("speculatable", None) in names or callee.startswith("llvm."))
+        ("speculatable", None) in names
         and ("willreturn", None) in names
         and ("nounwind", None) in names
         and (("memory", "none") in names or ("readnone", None) in names)

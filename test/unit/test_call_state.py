@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from isel.call_state import CallOrder, call_order
+from isel.call_state import UNORDERED_ATTRIBUTES, CallOrder, call_order
 from llvm_ir.attributes import Attribute
 from llvm_ir.intrinsics import intrinsic_attributes
 
@@ -18,13 +18,26 @@ _PURE = (
 @pytest.mark.parametrize(
     ("callee", "attributes", "bundles", "void", "order"),
     [
-        # A function needs `speculatable` too: it might move off its path.
         ("f", (*_PURE, Attribute("speculatable")), False, False, CallOrder.UNORDERED),
+        # Without `speculatable` it might move ahead of a check of its
+        # preconditions, as of the CPU's features for a target intrinsic.
         ("f", _PURE, False, False, CallOrder.ORDERED),
-        # An intrinsic becomes an instruction or a call the lowering vouches for.
-        ("llvm.x86.sse2.pmovmskb.128", _PURE, False, False, CallOrder.UNORDERED),
-        ("llvm.x86.sse2.pmovmskb.128", _PURE, True, False, CallOrder.ORDERED),
-        ("llvm.x86.sse2.pmovmskb.128", _PURE[1:], False, False, CallOrder.ORDERED),
+        ("llvm.x86.sse2.pmovmskb.128", _PURE, False, False, CallOrder.ORDERED),
+        # What a pass that builds the call itself says on its call site.
+        (
+            "llvm.x86.sse2.pmovmskb.128",
+            UNORDERED_ATTRIBUTES,
+            False,
+            False,
+            CallOrder.UNORDERED,
+        ),
+        (
+            "llvm.x86.sse2.pmovmskb.128",
+            UNORDERED_ATTRIBUTES,
+            True,
+            False,
+            CallOrder.ORDERED,
+        ),
         ("llvm.assume", (), False, True, CallOrder.NONE),
         ("llvm.dbg.value", (), False, True, CallOrder.NONE),
         (None, (*_PURE, Attribute("speculatable")), False, False, CallOrder.ORDERED),
@@ -47,7 +60,7 @@ def test_intrinsics_by_their_attributes() -> None:
         return call_order(name, attributes, bundles=False, void=void)
 
     assert order("llvm.fma.f64") is CallOrder.UNORDERED
-    assert order("llvm.x86.sse2.pmovmskb.128") is CallOrder.UNORDERED
+    assert order("llvm.x86.sse2.pmovmskb.128") is CallOrder.ORDERED
     # Lifetime markers make no code but order memory for stack coloring.
     assert order("llvm.lifetime.start.p0", void=True) is CallOrder.ORDERED
     assert order("llvm.memcpy.p0.p0.i64", void=True) is CallOrder.ORDERED

@@ -13,6 +13,7 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties
 from isel.generic_build import build_constant, build_value, function_of
 from isel.generic_ops import BinOpProperties
@@ -233,6 +234,7 @@ def _combine_word_product(
         build_call_properties(
             ops.I_Call,
             {
+                "attributes": UNORDERED_ATTRIBUTES,
                 "function_type": function_type,
                 "num_arguments": 2,
                 "argument_attributes": (),
@@ -315,6 +317,7 @@ def _combine_word_high_product(
         build_call_properties(
             ops.I_Call,
             {
+                "attributes": UNORDERED_ATTRIBUTES,
                 "function_type": function_type,
                 "num_arguments": 2,
                 "argument_attributes": (),

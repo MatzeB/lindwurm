@@ -101,7 +101,10 @@ without a list to keep in step. There are three forms:
   have it, unless the opcode's `unordered` predicate says the operation has
   nothing to order: a call whose attributes and its callee's make it
   `speculatable`, `willreturn`, `nounwind` and `memory(none)`, or an
-  intrinsic that makes no code (`llvm.assume`, `llvm.dbg.*`). Only such a
+  intrinsic that makes no code (`llvm.assume`, `llvm.dbg.*`). A call a pass
+  builds itself, of a target intrinsic it uses only where the function's
+  features allow or of a runtime function standing for a pure operation,
+  says so on its call site (`UNORDERED_ATTRIBUTES`). Only such a
   call may read the arbitrary state or have none. One rule decides it,
   `call_order()` of isel/call_state.py, which the transfer follows when it
   gives a call its state and the verifier asks through
