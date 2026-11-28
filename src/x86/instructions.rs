@@ -96,6 +96,9 @@ pub enum OperandSpec {
         /// The instruction writes the result before it has read its operands (the AVX2
         /// gathers): `early_clobber` of the result's constraint.
         early_clobber: bool,
+        /// An operation may leave the result out, where what it writes changes nothing the MIR
+        /// describes (Python's `OMITTED_RESULTS`); the verifier requires every other result.
+        omissible: bool,
     },
     /// An immediate of `bits` bits; a symbolic one may be the address of a symbol instead.
     Immediate {
@@ -257,6 +260,18 @@ pub mod spec {
             constraint,
             tied_to: None,
             early_clobber: false,
+            omissible: false,
+        }
+    }
+    /// An implicit register result an operation may leave out.
+    pub const fn wro(name: &'static str, result: u8, constraint: Constraint) -> OperandSpec {
+        OperandSpec::WriteRegister {
+            name,
+            result,
+            constraint,
+            tied_to: None,
+            early_clobber: false,
+            omissible: true,
         }
     }
     pub const fn wt(
@@ -271,6 +286,7 @@ pub mod spec {
             constraint,
             tied_to: Some(tied),
             early_clobber: false,
+            omissible: false,
         }
     }
     /// A result tied to operand `tied` that the instruction writes before reading its operands.
@@ -286,6 +302,7 @@ pub mod spec {
             constraint,
             tied_to: Some(tied),
             early_clobber: true,
+            omissible: false,
         }
     }
     pub const fn imm(name: &'static str, bits: u8) -> OperandSpec {

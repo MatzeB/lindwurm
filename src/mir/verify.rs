@@ -512,15 +512,15 @@ fn generic_state_errors(
             let index = usize::from(index);
             if is_result {
                 match op.results().get(index) {
-                    None => errors.push(format!("missing result {index} (None)")),
+                    None => errors.push(format!("missing result {index} (state)")),
                     Some(&v) if c.value(v).ty == Type::State => {}
-                    Some(_) => errors.push(format!("result {index} (None) must be a state")),
+                    Some(_) => errors.push(format!("result {index} (state) must be a state")),
                 }
             } else {
                 match operands.get(index) {
-                    None => errors.push(format!("missing operand {index} (None)")),
+                    None => errors.push(format!("missing operand {index} (state)")),
                     Some(Some(v)) if c.value(*v).ty == Type::State => {}
-                    Some(_) => errors.push(format!("operand {index} (None) must be a state")),
+                    Some(_) => errors.push(format!("operand {index} (state) must be a state")),
                 }
             }
         }

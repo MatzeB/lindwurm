@@ -405,7 +405,7 @@ fn machine_instructions_keep_their_state_results() {
     assert!(
         dropped
             .iter()
-            .any(|m| m.contains("missing result 0 (None)")),
+            .any(|m| m.contains("missing result 0 (state)")),
         "{dropped:?}"
     );
 }
@@ -452,6 +452,14 @@ func @f {
 }
 "#;
     assert_eq!(verify_messages(TYPES), Vec::<String>::new());
+    // An i32 comparison result gives the branch on it a wrong condition too.
+    let found = verify_messages(&TYPES.replace("%q:llvm<i1> = g.icmp", "%q:llvm<i32> = g.icmp"));
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("g.br") && m.contains("Expected an i1 condition, got i32")),
+        "{found:?}"
+    );
     for (old, new, expected) in [
         (
             "%x:llvm<i32> = g.add %a, %b",
@@ -707,4 +715,30 @@ func @lanes {
     );
     let module = llparse::mir_parse::parse_file(VALUES).unwrap();
     assert!(module.verify_with(&flags).is_empty());
+}
+
+/// An instruction has every result its opcode declares but those the opcode marks omissible: a
+/// division without its EFLAGS result would let a flags value live across it (Python's
+/// `test/mir/verify.machine_values.t`).
+#[test]
+fn instructions_keep_every_result_their_opcode_declares() {
+    const DIVIDE: &str = r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @divide {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %z:x.rdx):
+    %t:state, %q:x.rax<sub_32bit>, %r:x.rdx<sub_32bit>, %f:x.eflags = x.DIV32r %s:state, %a:x.rax<sub_32bit>, %z:x.rdx<sub_32bit>, %b:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %t, %q
+  ^exit(%xs:state, %xr:x.rax):
+}
+"#;
+    assert_eq!(verify_messages(DIVIDE), Vec::<String>::new());
+    let found = verify_messages(&DIVIDE.replace(", %f:x.eflags = x.DIV32r", " = x.DIV32r"));
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("DIV32r") && m.contains("missing result 3 (EFLAGS)")),
+        "{found:?}"
+    );
 }

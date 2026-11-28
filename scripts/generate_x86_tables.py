@@ -348,7 +348,7 @@ def register_class_of(data, value):
     return value
 
 
-def instruction_operands(data, instance):
+def instruction_operands(data, instance, omitted=None):
     """The operands and results of an instruction in Python's order (`operands_results`) as
     (key, spec) pairs, with the reasons it is unsupported. A spec is a tuple:
     ("rs", i), ("ws", i), ("ad", i), ("rr", name, i, constraint), ("wr", name, i, constraint, tied),
@@ -446,7 +446,10 @@ def instruction_operands(data, instance):
     for d in instance.get("Defs", ()):
         value = data.get(d["def"], {})
         if is_a(value, "Register"):
-            result.append((f"RES_{value['!name']}", ("wr", "", result_index, ("reg", value["!name"]), None)))
+            # Python's OMITTED_RESULTS: implicit registers the instruction may leave out.
+            omissible = value["!name"] in (omitted or {}).get(instance.get("!name", ""), (frozenset(), ""))[0]
+            spec = ("wr", "", result_index, ("reg", value["!name"]), None)
+            result.append((f"RES_{value['!name']}", spec + (False, True) if omissible else spec))
             result_index += 1
         else:
             unsupported.append(f"unknown operand for def '{d['def']}'")
@@ -503,6 +506,8 @@ def spec_to_python(spec) -> str:
         tied = f", tied_to={spec[4]}" if spec[4] is not None else ""
         if len(spec) > 5 and spec[5]:
             tied += ", early_clobber=True"
+        if len(spec) > 6 and spec[6]:
+            tied += ", omissible=True"
         return f"WriteRegister({name(spec[1])}, {spec[2]}, {constraint(spec[3])}{tied})"
     if kind == "imm":
         return f"ImmediateOperand({py_str(spec[1])}, {spec[2]}{', symbolic=True' if spec[3] else ''})"
@@ -549,7 +554,7 @@ def instruction_model(data, py):
     for name, instance in sorted(data.items()):
         if not is_a(instance, "X86Inst"):
             continue
-        operands, reasons = instruction_operands(data, instance)
+        operands, reasons = instruction_operands(data, instance, py.OMITTED_RESULTS)
         flow = py.control_flow_shape(instance)
         if flow is None:
             reasons.append("unsupported control-flow shape")
@@ -729,6 +734,8 @@ def rust_spec(spec) -> str:
     if kind == "rr":
         return f"spec::rr({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])})"
     if kind == "wr":
+        if len(spec) > 6 and spec[6]:
+            return f"spec::wro({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])})"
         if len(spec) > 5 and spec[5]:
             return f"spec::wte({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])}, {spec[4]})"
         if spec[4] is not None:

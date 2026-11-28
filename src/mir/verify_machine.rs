@@ -311,9 +311,9 @@ impl MachineCheck<'_> {
                     let index = usize::from(operand);
                     described.insert(index);
                     match constraints.get(index) {
-                        None => self.error(format!("missing operand {index} (None)")),
+                        None => self.error(format!("missing operand {index} (state)")),
                         Some(Some(Type::State)) => {}
-                        Some(_) => self.error(format!("operand {index} (None) must be a state")),
+                        Some(_) => self.error(format!("operand {index} (state) must be a state")),
                     }
                 }
                 OperandSpec::ReadRegister {
@@ -322,7 +322,7 @@ impl MachineCheck<'_> {
                     constraint,
                 } => {
                     let index = usize::from(operand);
-                    let what = format!("operand {index} ({name})");
+                    let what = format!("operand {index} ({})", spec_name(name, constraint));
                     described.insert(index);
                     match constraints.get(index) {
                         None => self.error(format!("missing {what}")),
@@ -334,12 +334,10 @@ impl MachineCheck<'_> {
                 OperandSpec::WriteState { result }
                 | OperandSpec::AntiDependencyState { result } => {
                     match results.get(usize::from(result)) {
-                        // A pass may leave out registers it knows change nothing the MIR describes
-                        // (VZEROUPPER goes without its YMM results); a state orders what comes after,
-                        // so it stays.
-                        None => self.error(format!("missing result {result} (None)")),
+                        // A state orders what comes after, so it stays.
+                        None => self.error(format!("missing result {result} (state)")),
                         Some(Type::State | Type::AntiDependency) => {}
-                        Some(_) => self.error(format!("result {result} (None) must be a state")),
+                        Some(_) => self.error(format!("result {result} (state) must be a state")),
                     }
                 }
                 OperandSpec::WriteRegister {
@@ -347,10 +345,17 @@ impl MachineCheck<'_> {
                     result,
                     constraint,
                     early_clobber,
+                    omissible,
                     ..
                 } => {
+                    let what = format!("result {result} ({})", spec_name(name, constraint));
+                    // Only what the opcode marks may be left out, as VZEROUPPER goes without its
+                    // YMM results. Without a written register the allocator would keep a value
+                    // there across.
+                    if results.get(usize::from(result)).is_none() && !omissible {
+                        self.error(format!("missing {what}"));
+                    }
                     if let Some(found) = results.get(usize::from(result)) {
-                        let what = format!("result {result} ({name})");
                         self.check_register_constraint(&what, Some(found), constraint);
                         if early_clobber && !matches!(found, Type::Class(c) if c.early_clobber) {
                             // Without the mark nothing keeps the result out of the registers of
@@ -583,4 +588,17 @@ fn check_edge_bank(argument: &Type, value_type: &Type) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// The name of what a register spec describes: its own, or that of the fixed register or class it
+/// stands for (Python's `_spec_name`).
+fn spec_name(name: &str, constraint: crate::x86::instructions::Constraint) -> String {
+    use crate::x86::instructions::Constraint;
+    if !name.is_empty() {
+        return name.to_string();
+    }
+    match constraint {
+        Constraint::Register(register) => register.name().to_string(),
+        Constraint::Class(class) => class.name().to_string(),
+    }
 }
