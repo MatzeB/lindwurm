@@ -264,3 +264,145 @@ fn store_state_layout() {
         }
     }
 }
+
+/// Generic operations take the state their opcode declares and no other (Python's
+/// `test/mir/verify.generic_state.t`): a call, an invoke and inline assembly have it last among
+/// operands and results; an alloca or an intrinsic may have none; a division that reads the
+/// arbitrary state writes none; a terminator without edges reads one and writes none; anything
+/// else is pure.
+#[test]
+fn generic_operations_take_the_state_their_opcode_declares() {
+    const STATE: &str = r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @g(ptr)
+declare i32 @h(i32) nounwind willreturn speculatable memory(none)
+declare i32 @f(i32, i32, i64)
+}
+g = import generic
+func @f {
+  personality ptr null
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %n:llvm<i64>):
+    %q:llvm<ptr>, %1:state = g.alloca [allocated_type=llvm<i8>] %n, %0
+    %d:llvm<i32>, %2:state = g.udiv %a, %b, %1
+    %g:llvm<ptr> = g.global [@g]
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %g, %q, %2
+    %4:state = g.inline_asm_call [asm_string=bytes("6e6f70"), constraints=bytes(""), function_type=llvm<"void ()">, side_effects=true] %3
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [2]
+    %p:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %5
+    %7:state = g.arbitrary_state
+    %8:llvm<i32> = g.iconst [7]
+    %e:llvm<i32> = g.udiv %a, %8, %7
+    %h:llvm<ptr> = g.global [@h]
+    %k:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (i32)">] %h, %d, %7
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %a, %5, %6
+    > ^x %4
+    > ^y %4
+    > ^z %4
+  ^x(%10:state):
+    %11:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %12:state = g.invoke [function_type=llvm<"void (ptr)">, probabilities=(0x7ffff800, 0x00000800)] %g, %p, %10
+    > ^y %12
+    > ^lp.pad %12, %11
+  ^lp.pad(%13:state, %14:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^lp %13
+  ^lp(%15:state):
+    g.resume %14, %15
+  ^y(%16:state):
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %e, %k
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^z %16
+    > ^x %16
+  ^z(%17:state):
+    g.return
+    > ^exit %17, %e
+  ^exit(%18:state, %19:llvm<i32>):
+}
+"#;
+    let errors = |text: &str| -> Vec<String> {
+        let module = llparse::mir_parse::parse_file(text).unwrap();
+        module.verify().iter().map(|e| e.to_string()).collect()
+    };
+    assert_eq!(errors(STATE), Vec::<String>::new());
+    for (old, new, expected) in [
+        // A call needs its state, as the last operand.
+        (
+            "%g, %q, %2\n",
+            "%g, %q\n",
+            "Expected a state operand, the last",
+        ),
+        (
+            "%g, %q, %2\n",
+            "%g, %2, %q\n",
+            "Expected exactly one state operand, the last",
+        ),
+        // A division that may trap writes the state it reads.
+        (
+            "%d:llvm<i32>, %2:state = g.udiv %a, %b, %1\n    %g:llvm<ptr> = g.global [@g]\n    %3:state = g.call [function_type=llvm<\"void (ptr)\">] %g, %q, %2",
+            "%d:llvm<i32> = g.udiv %a, %b, %1\n    %g:llvm<ptr> = g.global [@g]\n    %3:state = g.call [function_type=llvm<\"void (ptr)\">] %g, %q, %1",
+            "Expected exactly one state result, the last",
+        ),
+        // An alloca without state writes none, and a pure operation takes none.
+        (
+            "%p:llvm<ptr> = g.alloca",
+            "%p:llvm<ptr>, %99:state = g.alloca",
+            "A state result needs a state operand",
+        ),
+        (
+            "g.icmp [pred=$g.eq] %e, %k\n",
+            "g.icmp [pred=$g.eq] %e, %k, %16\n",
+            "The opcode reads no state",
+        ),
+        // A terminator without edges reads its state last and writes none; an invoke needs one.
+        (
+            "g.resume %14, %15",
+            "g.resume %15, %14",
+            "Expected exactly one state operand, the last",
+        ),
+        (
+            "%g, %p, %10\n",
+            "%g, %p\n",
+            "Expected a state operand, the last",
+        ),
+    ] {
+        assert_eq!(STATE.matches(old).count(), 1, "{old}");
+        let found = errors(&STATE.replace(old, new));
+        assert!(
+            found.iter().any(|m| m.contains(expected)),
+            "{new}: {found:?}"
+        );
+    }
+}
+
+/// A store goes on ordering what follows it: the state result its opcode describes stays
+/// (Python's `test_mir_verify.py`).
+#[test]
+fn machine_instructions_keep_their_state_results() {
+    let text = |store: &str| {
+        format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\ntarget datalayout = \"e-p:64:64\"\nx = import x86\n\
+             func @f {{\n  ^entry(%s:state, %a:x.gr64, %b:x.gr64):\n    {store}\n    x.RET64\n    > ^exit %s\n  \
+             ^exit(%9:state):\n}}\n"
+        )
+    };
+    let errors = |text: &str| -> Vec<String> {
+        let module = llparse::mir_parse::parse_file(text).unwrap();
+        module.verify().iter().map(|e| e.to_string()).collect()
+    };
+    let kept = errors(&text(
+        "%t:state = x.MOV64mr [(#2)] %s:state, %a:x.gr64, %b:x.gr64",
+    ));
+    assert!(
+        !kept.iter().any(|m| m.contains("missing result")),
+        "{kept:?}"
+    );
+    let dropped = errors(&text("x.MOV64mr [(#2)] %s:state, %a:x.gr64, %b:x.gr64"));
+    assert!(
+        dropped
+            .iter()
+            .any(|m| m.contains("missing result 0 (None)")),
+        "{dropped:?}"
+    );
+}

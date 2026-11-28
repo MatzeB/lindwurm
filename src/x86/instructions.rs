@@ -390,6 +390,46 @@ mod tests {
         )));
     }
 
+    /// The verifier holds each instruction to the state its opcode declares, so an effect without
+    /// one would go unordered: a load, a store or a side effect reads and writes a state, and an
+    /// instruction with none of them takes no state at all (Python's
+    /// `test_every_effect_has_state_and_nothing_else_does`, over the instructions of LLVM's records).
+    #[test]
+    fn every_effect_has_state_and_nothing_else_does() {
+        let mut wrong = Vec::new();
+        for index in 0..INSTRUCTION_COUNT {
+            let opcode = Opcode(index as u16);
+            if DEFINED_HERE.contains(&opcode) {
+                continue;
+            }
+            let info = opcode.info();
+            let reads = info
+                .operands()
+                .iter()
+                .any(|spec| matches!(spec, OperandSpec::ReadState { .. }));
+            let writes = info.operands().iter().any(|spec| {
+                matches!(
+                    spec,
+                    OperandSpec::WriteState { .. } | OperandSpec::AntiDependencyState { .. }
+                )
+            });
+            let effect = [
+                traits::MAY_LOAD,
+                traits::MAY_STORE,
+                traits::HAS_SIDE_EFFECTS,
+            ]
+            .iter()
+            .any(|&trait_| info.has_trait(trait_));
+            if (reads, writes) != (effect, effect) && !NO_STATE.contains(&opcode) {
+                wrong.push(format!(
+                    "{} reads={reads} writes={writes} effect={effect}",
+                    info.name
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn loads_stores_and_branches() {
         let load = MOV32rm.info();

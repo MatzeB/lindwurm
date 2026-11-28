@@ -200,6 +200,11 @@ impl MIFunction {
                             &ctx,
                             "only generic and x86 operations are supported",
                         );
+                    } else {
+                        // The operations of the x86 dialect declare no state.
+                        for message in generic_state_errors(c, o, &NO_STATE) {
+                            report(&mut errors, &ctx, message);
+                        }
                     }
                     continue;
                 };
@@ -230,38 +235,8 @@ impl MIFunction {
                         );
                     }
                 }
-                // The fixed state slots the opcode declares (Python's `_check_generic_state`).
-                for &(is_result, index) in generic_op.info().state_slots {
-                    let index = usize::from(index);
-                    let (values, kind): (Vec<ValueId>, &str) = if is_result {
-                        (op.results().to_vec(), "result")
-                    } else {
-                        (
-                            op.operands()
-                                .iter()
-                                .filter_map(|&operand| c.operand(operand).value)
-                                .collect(),
-                            "operand",
-                        )
-                    };
-                    let states: Vec<usize> = values
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, v)| c.value(**v).ty == Type::State)
-                        .map(|(i, _)| i)
-                        .collect();
-                    let count = if is_result {
-                        op.results().len()
-                    } else {
-                        op.operands().len()
-                    };
-                    if count != index + 1 || states != [index] {
-                        report(
-                            &mut errors,
-                            &ctx,
-                            format!("Expected exactly one state {kind}, at index {index}"),
-                        );
-                    }
+                for message in generic_state_errors(c, o, generic_op.info()) {
+                    report(&mut errors, &ctx, message);
                 }
                 if p.profiled_probabilities && p.successor_probabilities.is_none() {
                     report(
@@ -499,5 +474,133 @@ fn check_cycles(c: &Context, b: BlockId, ctx: &str, errors: &mut Vec<VerifyError
     }
     if count != operations.len() {
         report(errors, ctx, "cyclic operation dependencies within block");
+    }
+}
+
+/// What an opcode that declares no state is held to.
+const NO_STATE: generic::GenericInfo = generic::GenericInfo {
+    state_slots: &[],
+    trailing_state: None,
+    ..generic::GENERIC_INFO[0]
+};
+
+/// The state a generic opcode declares, and no other: fixed slots, a trailing state, or none
+/// (Python's `_check_generic_state`).
+fn generic_state_errors(
+    c: &Context,
+    operation: OperationId,
+    info: &generic::GenericInfo,
+) -> Vec<String> {
+    let op = c.operation(operation);
+    let operands: Vec<Option<ValueId>> =
+        op.operands().iter().map(|&o| c.operand(o).value).collect();
+    let read: Vec<usize> = operands
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.is_some_and(|v| c.value(v).ty == Type::State))
+        .map(|(i, _)| i)
+        .collect();
+    let written: Vec<usize> = op
+        .results()
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| c.value(**v).ty == Type::State)
+        .map(|(i, _)| i)
+        .collect();
+    let mut errors = Vec::new();
+    if info.traits.contains(&generic::GenericTrait::MiOperation) {
+        // The MIR layer's own operations (state joins, arbitrary states, frame setup) are held to
+        // their operand descriptions, as machine instructions are (Python's
+        // `_check_operand_specs`).
+        for &(is_result, index) in info.state_slots {
+            let index = usize::from(index);
+            if is_result {
+                match op.results().get(index) {
+                    None => errors.push(format!("missing result {index} (None)")),
+                    Some(&v) if c.value(v).ty == Type::State => {}
+                    Some(_) => errors.push(format!("result {index} (None) must be a state")),
+                }
+            } else {
+                match operands.get(index) {
+                    None => errors.push(format!("missing operand {index} (None)")),
+                    Some(Some(v)) if c.value(*v).ty == Type::State => {}
+                    Some(_) => errors.push(format!("operand {index} (None) must be a state")),
+                }
+            }
+        }
+        return errors;
+    }
+    let (mut reads, mut writes) = (false, false);
+    for &(is_result, index) in info.state_slots {
+        let index = usize::from(index);
+        if is_result {
+            writes = true;
+            if op.results().len() != index + 1 || written != [index] {
+                errors.push(format!(
+                    "Expected exactly one state result, at index {index}"
+                ));
+            }
+        } else {
+            reads = true;
+            if operands.len() != index + 1 || read != [index] {
+                errors.push(format!(
+                    "Expected exactly one state operand, at index {index}"
+                ));
+            }
+        }
+    }
+    if let Some(spec) = info.trailing_state {
+        reads = true;
+        writes = true;
+        trailing_state_errors(
+            c,
+            &operands,
+            op.results().len(),
+            spec,
+            &read,
+            &written,
+            &mut errors,
+        );
+    }
+    if !reads && !read.is_empty() {
+        errors.push("The opcode reads no state".into());
+    }
+    if !writes && !written.is_empty() {
+        errors.push("The opcode writes no state".into());
+    }
+    errors
+}
+
+/// A state last among the operands and, if the opcode writes one, the results; with `optional`
+/// none at all. Reading the arbitrary state orders nothing, so the operation then need not write
+/// one (Python's `_check_trailing_state`).
+fn trailing_state_errors(
+    c: &Context,
+    operands: &[Option<ValueId>],
+    results: usize,
+    spec: generic::TrailingState,
+    read: &[usize],
+    written: &[usize],
+    errors: &mut Vec<String>,
+) {
+    let Some(&last_read) = read.last() else {
+        if !spec.optional {
+            errors.push("Expected a state operand, the last".into());
+        } else if !written.is_empty() {
+            errors.push("A state result needs a state operand".into());
+        }
+        return;
+    };
+    if read != [operands.len() - 1] {
+        errors.push("Expected exactly one state operand, the last".into());
+    }
+    if !spec.writes {
+        if !written.is_empty() {
+            errors.push("The opcode writes no state".into());
+        }
+    } else if written != [results.wrapping_sub(1)]
+        && (!written.is_empty() || !operands[last_read].is_some_and(|v| state::is_arbitrary(c, v)))
+    {
+        errors.push("Expected exactly one state result, the last".into());
     }
 }

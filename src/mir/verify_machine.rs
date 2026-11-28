@@ -306,9 +306,9 @@ impl MachineCheck<'_> {
                     let index = usize::from(operand);
                     described.insert(index);
                     match constraints.get(index) {
-                        None => self.error(format!("missing operand {index} ()")),
+                        None => self.error(format!("missing operand {index} (None)")),
                         Some(Some(Type::State)) => {}
-                        Some(_) => self.error(format!("operand {index} () must be a state")),
+                        Some(_) => self.error(format!("operand {index} (None) must be a state")),
                     }
                 }
                 OperandSpec::ReadRegister {
@@ -328,10 +328,13 @@ impl MachineCheck<'_> {
                 }
                 OperandSpec::WriteState { result }
                 | OperandSpec::AntiDependencyState { result } => {
-                    if let Some(found) = results.get(usize::from(result))
-                        && !matches!(found, Type::State | Type::AntiDependency)
-                    {
-                        self.error(format!("result {result} () must be a state"));
+                    match results.get(usize::from(result)) {
+                        // A pass may leave out registers it knows change nothing the MIR describes
+                        // (VZEROUPPER goes without its YMM results); a state orders what comes after,
+                        // so it stays.
+                        None => self.error(format!("missing result {result} (None)")),
+                        Some(Type::State | Type::AntiDependency) => {}
+                        Some(_) => self.error(format!("result {result} (None) must be a state")),
                     }
                 }
                 OperandSpec::WriteRegister {

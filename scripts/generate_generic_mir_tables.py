@@ -99,7 +99,7 @@ def generate(python_root: Path) -> dict:
             "name": item.name,
             **{
                 key: getattr(item, key)
-                for key in ("operand_index", "result_index")
+                for key in ("operand_index", "result_index", "writes", "optional")
                 if hasattr(item, key)
             },
         }
@@ -292,6 +292,17 @@ def rust_tables(document: dict) -> str:
         "    pub predicates: PredicateSet,",
         "    /// Operands and results with a fixed state role: `(is_result, index)`.",
         "    pub state_slots: &'static [(bool, u8)],",
+        "    /// The state of an opcode whose operand list varies, last (Python's `TrailingState`).",
+        "    pub trailing_state: Option<TrailingState>,",
+        "}",
+        "",
+        "/// A state as the last operand and, if the opcode `writes` one, the last result; with",
+        "/// `optional` an operation may have none at all, and one that reads the arbitrary state need",
+        "/// not write one (Python's `TrailingState`).",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub struct TrailingState {",
+        "    pub writes: bool,",
+        "    pub optional: bool,",
         "}",
         "",
         "/// Instruction flag bits and keywords, in the order the keywords are written.",
@@ -311,6 +322,19 @@ def rust_tables(document: dict) -> str:
         slots = ", ".join(
             f"({'true' if 'result_index' in spec else 'false'}, {spec.get('result_index', spec.get('operand_index'))})"
             for spec in op["operands_results"]
+            if spec["kind"] in ("ReadState", "WriteState")
+        )
+        trailing = [spec for spec in op["operands_results"] if spec["kind"] == "TrailingState"]
+        assert all(
+            spec["kind"] in ("ReadState", "WriteState", "TrailingState")
+            for spec in op["operands_results"]
+        ), op["name"]
+        trailing_state = (
+            "Some(TrailingState { "
+            f"writes: {str(trailing[0]['writes']).lower()}, "
+            f"optional: {str(trailing[0]['optional']).lower()} }})"
+            if trailing
+            else "None"
         )
         out += [
             "    GenericInfo {",
@@ -322,6 +346,7 @@ def rust_tables(document: dict) -> str:
             f"        allowed_flags: {allowed.get(op['constant'], 0)},",
             f"        predicates: PredicateSet::{predicates},",
             f"        state_slots: &[{slots}],",
+            f"        trailing_state: {trailing_state},",
             "    },",
         ]
     out += ["];", ""]

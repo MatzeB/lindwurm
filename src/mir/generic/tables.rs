@@ -178,6 +178,17 @@ pub struct GenericInfo {
     pub predicates: PredicateSet,
     /// Operands and results with a fixed state role: `(is_result, index)`.
     pub state_slots: &'static [(bool, u8)],
+    /// The state of an opcode whose operand list varies, last (Python's `TrailingState`).
+    pub trailing_state: Option<TrailingState>,
+}
+
+/// A state as the last operand and, if the opcode `writes` one, the last result; with
+/// `optional` an operation may have none at all, and one that reads the arbitrary state need
+/// not write one (Python's `TrailingState`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrailingState {
+    pub writes: bool,
+    pub optional: bool,
 }
 
 /// Instruction flag bits and keywords, in the order the keywords are written.
@@ -208,6 +219,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: true,
+        }),
     },
     GenericInfo {
         op: GenericOp::Return,
@@ -218,6 +233,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Unreachable,
@@ -228,6 +244,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: false,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::Br,
@@ -238,6 +258,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Switch,
@@ -248,6 +269,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Bswap,
@@ -258,6 +280,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Load,
@@ -268,6 +291,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(false, 1), (true, 1)],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Store,
@@ -278,6 +302,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(false, 2), (true, 0)],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::AtomicCmpXchg,
@@ -288,6 +313,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(false, 3), (true, 1)],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::AtomicRmw,
@@ -298,6 +324,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(false, 2), (true, 1)],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fence,
@@ -308,6 +335,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(false, 0), (true, 0)],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::DbgRecord,
@@ -318,6 +346,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Call,
@@ -328,6 +357,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::BuiltinCall,
@@ -338,6 +371,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: true,
+        }),
     },
     GenericInfo {
         op: GenericOp::InlineAsmCall,
@@ -348,6 +385,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::BuiltinCallBr,
@@ -358,6 +399,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::InlineAsmCallBr,
@@ -368,6 +413,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::Invoke,
@@ -378,6 +427,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::Resume,
@@ -388,6 +441,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: false,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::IndirectBr,
@@ -398,6 +455,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::CatchSwitch,
@@ -408,6 +466,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::CatchPad,
@@ -418,6 +477,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::CleanupPad,
@@ -428,6 +491,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::CatchRet,
@@ -438,6 +505,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::CleanupRet,
@@ -448,6 +516,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: false,
+            optional: true,
+        }),
     },
     GenericInfo {
         op: GenericOp::Gep,
@@ -458,6 +530,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::ExtractElement,
@@ -468,6 +541,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::InsertElement,
@@ -478,6 +552,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::ShuffleVector,
@@ -488,6 +563,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Select,
@@ -498,6 +574,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 8128,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Icmp,
@@ -508,6 +585,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 32,
         predicates: PredicateSet::Integer,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fcmp,
@@ -518,6 +596,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 8128,
         predicates: PredicateSet::Floating,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fneg,
@@ -528,6 +607,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 8128,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Freeze,
@@ -538,6 +618,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::VaArg,
@@ -548,6 +629,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(false, 1), (true, 1)],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::ExtractValue,
@@ -558,6 +640,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::InsertValue,
@@ -568,6 +651,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Trunc,
@@ -578,6 +662,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Sext,
@@ -588,6 +673,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Zext,
@@ -598,6 +684,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fptrunc,
@@ -608,6 +695,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fpext,
@@ -618,6 +706,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Uitofp,
@@ -628,6 +717,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Sitofp,
@@ -638,6 +728,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fptoui,
@@ -648,6 +739,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fptosi,
@@ -658,6 +750,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Inttoptr,
@@ -668,6 +761,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Ptrtoint,
@@ -678,6 +772,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Ptrtoaddr,
@@ -688,6 +783,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Bitcast,
@@ -698,6 +794,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::AddrSpaceCast,
@@ -708,6 +805,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Add,
@@ -718,6 +816,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 3,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Sub,
@@ -728,6 +827,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 3,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fadd,
@@ -738,6 +838,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 8128,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fsub,
@@ -748,6 +849,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 8128,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Mul,
@@ -758,6 +860,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 3,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fmul,
@@ -768,6 +871,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 8128,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Udiv,
@@ -778,6 +882,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 4,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::Sdiv,
@@ -788,6 +896,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 4,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::Fdiv,
@@ -798,6 +910,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 8128,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Urem,
@@ -808,6 +921,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::Srem,
@@ -818,6 +935,10 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: Some(TrailingState {
+            writes: true,
+            optional: false,
+        }),
     },
     GenericInfo {
         op: GenericOp::Frem,
@@ -828,6 +949,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 8128,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Shl,
@@ -838,6 +960,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 3,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Lshr,
@@ -848,6 +971,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 4,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Ashr,
@@ -858,6 +982,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 4,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::And,
@@ -868,6 +993,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Or,
@@ -878,6 +1004,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 8,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Xor,
@@ -888,6 +1015,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Undef,
@@ -898,6 +1026,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Poison,
@@ -908,6 +1037,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Iconst,
@@ -918,6 +1048,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Fconst,
@@ -928,6 +1059,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Constant,
@@ -938,6 +1070,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Global,
@@ -948,6 +1081,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::ThreadLocal,
@@ -958,6 +1092,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::MetadataAsValue,
@@ -968,6 +1103,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::JumpTable,
@@ -978,6 +1114,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::BitTest,
@@ -988,6 +1125,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::PtrAdd,
@@ -998,6 +1136,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Gather,
@@ -1008,6 +1147,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(false, 4), (true, 1)],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::JoinIntegers,
@@ -1018,6 +1158,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::ExtractInteger,
@@ -1028,6 +1169,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::UmulHigh,
@@ -1038,6 +1180,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::AddCarry,
@@ -1048,6 +1191,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::SubBorrow,
@@ -1058,6 +1202,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::ZextInReg,
@@ -1068,6 +1213,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::SextInReg,
@@ -1078,6 +1224,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::Arbitrary,
@@ -1092,6 +1239,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::ArbitraryState,
@@ -1106,6 +1254,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::StateJoin,
@@ -1116,6 +1265,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(true, 0)],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::LoopInfinite,
@@ -1126,6 +1276,7 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],
+        trailing_state: None,
     },
     GenericInfo {
         op: GenericOp::FrameSetup,
@@ -1140,5 +1291,6 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(false, 0), (true, 0)],
+        trailing_state: None,
     },
 ];

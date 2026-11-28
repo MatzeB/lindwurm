@@ -4,7 +4,7 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'python'))
 from io import StringIO
 from x86.parse import parse_mir
-from mir.print import print_file
+from mir_print.print import print_file
 from x86.print import print_context
 out_dir = sys.argv[1]
 ok = bad = 0

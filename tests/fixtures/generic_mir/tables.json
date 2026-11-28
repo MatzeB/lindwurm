@@ -7,7 +7,14 @@
    "traits": [],
    "properties_type": "AllocaProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": true
+    }
+   ]
   },
   {
    "constant": "I_Return",
@@ -29,7 +36,14 @@
    ],
    "properties_type": "MIOperationProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": false,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_Br",
@@ -178,7 +192,14 @@
    "traits": [],
    "properties_type": "CallProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_BuiltinCall",
@@ -187,7 +208,14 @@
    "traits": [],
    "properties_type": "BuiltinCallProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": true
+    }
+   ]
   },
   {
    "constant": "I_InlineAsmCall",
@@ -196,7 +224,14 @@
    "traits": [],
    "properties_type": "InlineAsmCallProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_BuiltinCallBr",
@@ -207,7 +242,14 @@
    ],
    "properties_type": "BuiltinCallProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_InlineAsmCallBr",
@@ -218,7 +260,14 @@
    ],
    "properties_type": "InlineAsmCallProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_Invoke",
@@ -229,7 +278,14 @@
    ],
    "properties_type": "CallProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_Resume",
@@ -240,7 +296,14 @@
    ],
    "properties_type": "MIOperationProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": false,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_IndirectBr",
@@ -274,7 +337,14 @@
    ],
    "properties_type": "MIOperationProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_CleanupPad",
@@ -285,7 +355,14 @@
    ],
    "properties_type": "MIOperationProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_CatchRet",
@@ -307,7 +384,14 @@
    ],
    "properties_type": "MIOperationProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": false,
+     "optional": true
+    }
+   ]
   },
   {
    "constant": "I_GetElementPtr",
@@ -615,7 +699,14 @@
    "traits": [],
    "properties_type": "BinOpProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_SDiv",
@@ -624,7 +715,14 @@
    "traits": [],
    "properties_type": "BinOpProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_FDiv",
@@ -642,7 +740,14 @@
    "traits": [],
    "properties_type": "BinOpProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_SRem",
@@ -651,7 +756,14 @@
    "traits": [],
    "properties_type": "BinOpProperties",
    "control_flow": "NONE",
-   "operands_results": []
+   "operands_results": [
+    {
+     "kind": "TrailingState",
+     "name": null,
+     "writes": true,
+     "optional": false
+    }
+   ]
   },
   {
    "constant": "I_FRem",
@@ -3091,7 +3203,7 @@
   }
  ],
  "sources": {
-  "isel/generic_ops.py": "b19acb3f10b3dba6737ae2b52634d3b52c125003e0052be7e3a3453a6389e739",
+  "isel/generic_ops.py": "a753a19e088f25b697069e4d079cc95a85dd5c50f6ca852975d36ce9b1fb1429",
   "isel/generic_ext_ops.py": "f67dbf639bef82f950ea1a504d74f06f3a65d89f961b93251def31846eaba80c",
   "isel/generic_symbols.py": "b5fafd8f7ddbf2aeef96520695e668be536a136f2bab4848419dfa4cc8ba669d",
   "mir/arbitrary.py": "5fd3233701a8918fcbbf5ce447f1861d783fefc57412c77c0cc8d2275b67eea5",

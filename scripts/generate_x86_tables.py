@@ -746,7 +746,7 @@ def rust_spec(spec) -> str:
     return f"spec::{kind}({rust_str(spec[1])})"
 
 
-def instructions(supported, unsupported, evex) -> str:
+def instructions(supported, unsupported, evex, no_state=(), defined_here=()) -> str:
     pool: list = []
     starts: dict[tuple, int] = {}
     out = [
@@ -807,6 +807,17 @@ def instructions(supported, unsupported, evex) -> str:
         "HasBWI": "FeatureBWI",
         "HasDQI": "FeatureDQI",
     }
+    names = {entry[0] for entry in supported}
+    kept = [name for name in no_state if name in names]
+    out.append("/// Instructions to which LLVM gives memory or side effects but which take no state")
+    out.append("/// (Python's `NO_STATE` of `x86/llvmtables/make_instruction_defs.py`).")
+    out.append(f"pub const NO_STATE: [Opcode; {len(kept)}] = [{', '.join(kept)}];")
+    out.append("")
+    here = sorted(defined_here)
+    out.append("/// The instructions Python defines itself, not from LLVM's records: pseudos such as")
+    out.append("/// `INLINEASM`, the lifetime markers and the x87 forms.")
+    out.append(f"pub const DEFINED_HERE: [Opcode; {len(here)}] = [{', '.join(here)}];")
+    out.append("")
     out.append("/// VEX instructions and their EVEX forms with the features those need (x86/evex.py).")
     out.append("/// Forms with other predicates are not admitted.")
     out.append("pub const EVEX_FORMS: &[(Opcode, Opcode, &[crate::x86::features::Feature])] = &[")
@@ -1175,9 +1186,10 @@ def main() -> None:
             py = load_python_adjustments(args.check_python, args.dump, filtered)
             supported, unsupported, evex = instruction_model(filtered, py)
             check_instructions_against_python(filtered, py, supported, unsupported)
-            supported = sorted(supported + extra_instructions() + x87_instructions(args.check_python, supported),
-                               key=lambda s: s[0])
-            write("instructions.rs", instructions(supported, unsupported, evex))
+            here = extra_instructions() + x87_instructions(args.check_python, supported)
+            supported = sorted(supported + here, key=lambda s: s[0])
+            write("instructions.rs", instructions(supported, unsupported, evex, list(py.NO_STATE),
+                                                  [entry[0] for entry in here]))
     sys.stderr.write("done\n")
 
 
