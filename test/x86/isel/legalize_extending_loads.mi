@@ -1,0 +1,74 @@
+// RUN: --run-pass=isel.legalize.legalize_scalar_operations
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @signed_and_narrow(ptr, ptr)
+declare i64 @zero_and_narrow(ptr, ptr)
+declare i64 @volatile_and_narrow(ptr, ptr)
+}
+g = import generic
+x = import x86
+func @signed_and_narrow {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+    %v:i32, %1:state = g.load [align=4] %p, %0
+    %wide:i64 = g.sext %v
+    %2:i32 = g.trunc %wide
+    %3:state = g.store [align=4] %2, %q, %1
+    g.return
+    > ^exit %3, %wide
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @signed_and_narrow {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+//     %v:i64, %1:state = g.load [align=4, extension=$g.extension.sign, memory_bits=32] %p, %0
+//     %2:i32 = g.trunc %v
+//     %3:state = g.store [align=4] %2, %q, %1
+//     g.return
+//     > ^exit %3, %v
+//   ^exit(%4:state, %5:i64[x.rax]):
+// }
+// ```
+func @zero_and_narrow {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+    %v:i32<i8>, %1:state = g.load [align=1] %p, %0
+    %wide:i64 = g.zext %v
+    %2:i32<i8> = g.trunc %wide
+    %3:state = g.store [align=1] %2, %q, %1
+    g.return
+    > ^exit %3, %wide
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @zero_and_narrow {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+//     %v:i64, %1:state = g.load [align=1, extension=$g.extension.zero, memory_bits=8] %p, %0
+//     %2:i32<i8> = g.trunc %v
+//     %3:state = g.store [align=1] %2, %q, %1
+//     g.return
+//     > ^exit %3, %v
+//   ^exit(%4:state, %5:i64[x.rax]):
+// }
+// ```
+func @volatile_and_narrow {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+    %v:i32, %1:state = g.load [align=4, volatile=true] %p, %0
+    %wide:i64 = g.sext %v
+    %2:i32 = g.trunc %wide
+    %3:state = g.store [align=4] %2, %q, %1
+    g.return
+    > ^exit %3, %wide
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @volatile_and_narrow {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+//     %v:i32, %1:state = g.load [align=4, volatile=true] %p, %0
+//     %wide:i64 = g.sext %v
+//     %2:i32 = g.trunc %wide
+//     %3:state = g.store [align=4] %2, %q, %1
+//     g.return
+//     > ^exit %3, %wide
+//   ^exit(%4:state, %5:i64[x.rax]):
+// }
+// ```

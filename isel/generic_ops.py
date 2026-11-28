@@ -221,6 +221,9 @@ class AllocaProperties(MIOperationProperties):
 class MemoryAccessProperties(MIOperationProperties):
     """Load/store access attributes and an optional legalized memory width.
 
+    Passes may form an extending load or truncating store only for a form
+    supported by the target or handled by its core instruction selector.
+
     `tbaa`, `alias_scopes` and `noalias_scopes` are LLVM's alias metadata
     (llvm_ir/alias_metadata.py). A copy through piece_properties() leaves
     them out unless given: a merged access may not keep one part's facts.

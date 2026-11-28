@@ -1393,10 +1393,16 @@ implicitly describe a piece.
 An extending scalar integer load has an explicit `memory_bits` narrower than
 the logical result and an `extension` of sign or zero. Access-range queries
 use `memory_access_size()` with the access record; same-type value forwarding
-requires the access to represent the whole value. The x86 experiment forms
-extending loads at instruction selection, after generic rewrites and scalar
-legalization. A truncating store would also use `memory_bits` for the access
-size, but forming such stores requires width-aware store consumers.
+requires the access to represent the whole value. Generic passes form an
+extending load or truncating store only when the target supports the exact
+access width, value type and conversion, either natively or through its core
+instruction selector. The intended representation for a truncating store is
+a narrower `memory_bits`, with the low bits of its input written to memory.
+
+The x86 scalar legalization policy registers an extending-load rule for the
+mixed-width case. It uses the same width and extension table as core x86
+selection. The load keeps its address and state dependencies; the wide value
+replaces the cast and the narrow users keep their truncation.
 
 ## Gather and atomic properties
 

@@ -39,6 +39,8 @@ from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
 from x86.operands import SEGMENT_ADDRESS_SPACES, AddressProperties, ConstantAddress
 
+from .extending_loads import R_FORM_EXTENDING_LOAD
+
 _WIDENED_BINARY = (
     ops.I_Add,
     ops.I_Sub,
@@ -156,8 +158,11 @@ def _legalize_float_constant(
 R_POOL_FLOAT_CONSTANTS = RewriteRule(
     _legalize_float_constant, operations=(ops.I_FConst,)
 )
-# The generic rules, and nonzero float and double constants from the pool.
-X86_SCALAR_RULES = (*SCALAR_LEGALIZATION_RULES, R_POOL_FLOAT_CONSTANTS)
+X86_SCALAR_RULES = (
+    *SCALAR_LEGALIZATION_RULES,
+    R_POOL_FLOAT_CONSTANTS,
+    R_FORM_EXTENDING_LOAD,
+)
 
 
 class X86ScalarLegalization(ScalarLegalizationPolicy):

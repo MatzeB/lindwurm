@@ -7,6 +7,9 @@ Memory access and comparison widths are separate choices. Local extension
 proofs avoid creating obvious redundant SExt/ZExt operations; broader
 simplification remains a later concern.
 
+Form an extending load or truncating store only when the target supports the
+exact form directly or its core instruction selector handles that form.
+
 The operation legalizers are `R_LEGALIZE_*` rewrite rules; a policy runs the
 ones it is given, `SCALAR_LEGALIZATION_RULES` by default.
 

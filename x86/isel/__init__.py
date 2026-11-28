@@ -512,7 +512,7 @@ from ._isel_address import (
     selected_stack_address,
 )
 from .divrem import division_pairs
-from .extending_loads import EXTENDING_LOAD_FORMS, form_extending_loads
+from .extending_loads import EXTENDING_LOAD_FORMS
 from .isel_context import VarArgs, X86ISel
 from .memops import memory_lowering_policy
 from .vector import (
@@ -9012,7 +9012,6 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         raise ValueError("X86 ISel requires little-endian data and 64-bit pointers")
     require_vector_features(graph, policy)
     _isel_fp80.require_features(graph, policy)
-    form_extending_loads(graph)
     _split_undefined_reads(graph)
     ctx = isel_begin_function(
         X86ISel, calling_convention=calling_convention, source=graph
