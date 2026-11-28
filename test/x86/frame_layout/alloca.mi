@@ -82,33 +82,35 @@ func @stack_array {
     %2:i64 = g.iconst [32]
     %3:i32 = g.iconst [4]
     %slots:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i64>] %3
-    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %slots
+    %start:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %slots, %0
     %4:i64 = g.iconst [24]
     %last:i64<ptr> = g.ptr_add %slots, %4
-    %5:state = g.store %value, %last, %0
+    %5:state = g.store %value, %last, %start
     %6:state = g.call [function_type=llvm<"void (ptr)">] %fill_array, %slots:x.rdi, %5
     %first_value:i64, %7:state = g.load %slots, %6
     %last_value:i64, %8:state = g.load %last, %6
     %result:i64 = g.add %first_value, %last_value
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slots
     %9:state = g.state_join %7:state, %8:state
+    %end:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slots, %9
     g.return
-    > ^exit %9, %result
+    > ^exit %end, %result
   ^exit(%10:state, %11:i64[x.rax]):
 }
 // ```output
 // func @stack_array {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state = x.MOV64mr [slots +24] %0:state, %1:x.gr64, %9:state
-//     %11:x.gr64 = x.LEA64r [slots] %9:state
-//     %12:state = x.CALL64pcrel32 [@fill_array@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %9:state
-//     %13:state, %14:x.gr64 = x.MOV64rm [slots] %12:state, %9:state
-//     %15:state, %16:x.gr64, %17:x.eflags = x.ADD64rm [slots +24] %12:state, %14:x.gr64, %9:state
-//     %18:state = g.state_join %13:state, %15:state
+//     %10:state = x.LIFETIME_START [slots] %0:state, %9:state
+//     %11:state = x.MOV64mr [slots +24] %10:state, %1:x.gr64, %9:state
+//     %12:x.gr64 = x.LEA64r [slots] %9:state
+//     %13:state = x.CALL64pcrel32 [@fill_array@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %12:x.rdi, %9:state
+//     %14:state, %15:x.gr64 = x.MOV64rm [slots] %13:state, %9:state
+//     %16:state, %17:x.gr64, %18:x.eflags = x.ADD64rm [slots +24] %13:state, %15:x.gr64, %9:state
+//     %19:state = g.state_join %14:state, %16:state
+//     %20:state = x.LIFETIME_END [slots] %19:state, %9:state
 //     x.RET64
-//     > ^exit %18, %16, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+//     > ^exit %20, %17, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 //   frame {
 //     slots: size=32, align=16
 //   }
@@ -232,18 +234,19 @@ func @stack_markers_only {
     %1:i64 = g.iconst [-1]
     %2:i32 = g.iconst [1]
     %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %2
-    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot
+    %start:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot, %0
+    %end:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot, %start
     g.return
-    > ^exit %0
+    > ^exit %end
   ^exit(%3:state):
 }
 // ```output
 // func @stack_markers_only {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
 //     x.RET64
 //     > ^exit %0, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%8:state, %9:x.rsp, %10:x.rbx, %11:x.rbp, %12:x.r12, %13:x.r13, %14:x.r14, %15:x.r15):
+//   ^exit(%9:state, %10:x.rsp, %11:x.rbx, %12:x.rbp, %13:x.r12, %14:x.r13, %15:x.r14, %16:x.r15):
 // }
 // ```
 // Read the same stored contents on both branch return paths.
@@ -253,44 +256,47 @@ func @stack_branch {
     %2:i64 = g.iconst [8]
     %3:i32 = g.iconst [1]
     %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %3
-    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot
-    %4:state = g.store %value, %slot, %0
+    %start:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot, %0
+    %4:state = g.store %value, %slot, %start
     %cond:i32<i1> = g.icmp [pred=$g.slt] %value, %1
     g.br %cond
     > ^negative %4
     > ^positive %4
   ^negative(%5:state):
     %neg:i64, %6:state = g.load %slot, %5
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot
+    %end_neg:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot, %6
     g.return
-    > ^exit %6, %neg
+    > ^exit %end_neg, %neg
   ^positive(%7:state):
     %pos:i64, %8:state = g.load %slot, %7
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot
+    %end_pos:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot, %8
     g.return
-    > ^exit %8, %pos
+    > ^exit %end_pos, %pos
   ^exit(%9:state, %10:i64[x.rax]):
 }
 // ```output
 // func @stack_branch {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state = x.MOV64mr [slot] %0:state, %1:x.gr64, %9:state
-//     %11:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
-//     x.JCC_1 [$x.sign] %11:x.eflags
-//     > ^negative %10
-//     > ^positive %10
-//   ^negative(%12:state):
-//     %13:state, %14:x.gr64 = x.MOV64rm [slot] %12:state, %9:state
+//     %10:state = x.LIFETIME_START [slot] %0:state, %9:state
+//     %11:state = x.MOV64mr [slot] %10:state, %1:x.gr64, %9:state
+//     %12:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.sign] %12:x.eflags
+//     > ^negative %11
+//     > ^positive %11
+//   ^negative(%13:state):
+//     %14:state, %15:x.gr64 = x.MOV64rm [slot] %13:state, %9:state
+//     %16:state = x.LIFETIME_END [slot] %14:state, %9:state
 //     x.RET64
-//     > ^exit %13, %14, %2, %3, %4, %5, %6, %7, %8
-//   ^positive(%15:state):
-//     %16:state, %17:x.gr64 = x.MOV64rm [slot] %15:state, %9:state
+//     > ^exit %16, %15, %2, %3, %4, %5, %6, %7, %8
+//   ^positive(%17:state):
+//     %18:state, %19:x.gr64 = x.MOV64rm [slot] %17:state, %9:state
+//     %20:state = x.LIFETIME_END [slot] %18:state, %9:state
 //     x.RET64
-//     > ^exit %16, %17, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+//     > ^exit %20, %19, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 //   frame {
-//     slot: size=8, align=8
+//     slot: size=8, align=8, does_not_escape=true, lifetime_scoped=true
 //   }
 // }
 // ```

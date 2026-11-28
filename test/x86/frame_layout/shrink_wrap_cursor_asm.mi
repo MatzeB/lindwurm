@@ -46,10 +46,10 @@ func @sqlite3VdbeCursorMoveto {
     > ^bb6 %26, %3
     > ^bb1 %26
   ^bb1(%28:state):
-    g.builtin_call [argument_attributes=((), (Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %19, %23
-    %29:llvm<ptr>, %30:state = g.load [align=8] %1, %28
+    %start:state = g.builtin_call [argument_attributes=((), (Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %19, %23, %28
+    %29:llvm<ptr>, %30:state = g.load [align=8] %1, %start
     %31:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %18
-    %32:llvm<i64>, %33:state = g.load [align=8] %31, %28
+    %32:llvm<i64>, %33:state = g.load [align=8] %31, %start
     %34:llvm<i32>, %35:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), calling_convention=8, function_type=llvm<"i32 (ptr, ptr, i64, i32, ptr)">] %sqlite3BtreeMoveto, %29, %17, %32, %16, %23, %37
     %36:llvm<i1> = g.icmp [pred=$g.eq] %34, %15
     %37:state = g.state_join %30:state, %33:state
@@ -86,9 +86,9 @@ func @sqlite3VdbeCursorMoveto {
     g.br
     > ^bb5 %63, %2
   ^bb5(%64:state, %65:llvm<i32>):
-    g.builtin_call [argument_attributes=((), (Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %4, %23
+    %end:state = g.builtin_call [argument_attributes=((), (Attribute(name="nonnull", argument=null, is_string=false))), callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %4, %23, %64
     g.br
-    > ^bb6 %64, %65
+    > ^bb6 %end, %65
   ^bb6(%66:state, %67:llvm<i32>):
     g.return
     > ^exit %66, %67
