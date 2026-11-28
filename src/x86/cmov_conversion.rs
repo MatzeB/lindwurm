@@ -479,22 +479,18 @@ fn compute_depths(
     (per_iteration, loop_depths)
 }
 
-/// LLVM's test: the gain over two iterations reaches the threshold and takes an eighth of the
-/// loop's depth; where the critical path carries over from one iteration to the next, the gain
-/// must also grow by half as much as the depth does.
+/// LLVM's test where the critical path carries over from one iteration to the next: the gain over
+/// two iterations reaches the threshold, takes an eighth of the loop's depth and grows by half as
+/// much as the depth does. A loop whose gain stays the same from one iteration to the next is left
+/// alone, unlike in LLVM: its iterations do not wait for each other, so the processor overlaps
+/// them, and a shorter path inside one gains nothing to pay for the mispredictions with.
 fn worth_converting_loop(loop_depths: &[(i32, i32)]) -> bool {
     let ((depth0, optimized0), (depth1, optimized1)) = (loop_depths[0], loop_depths[1]);
     let (diff0, diff1) = (depth0 - optimized0, depth1 - optimized1);
-    if diff1 < GAIN_CYCLE_THRESHOLD {
+    if diff1 < GAIN_CYCLE_THRESHOLD || diff1 <= diff0 {
         return false;
     }
-    if diff1 == diff0 {
-        return diff0 * 8 >= depth0;
-    }
-    if diff1 > diff0 {
-        return (diff1 - diff0) * 2 >= depth1 - depth0 && diff1 * 8 >= depth1;
-    }
-    false
+    (diff1 - diff0) * 2 >= depth1 - depth0 && diff1 * 8 >= depth1
 }
 
 /// A result only loaded from, as a tree search's next node: LLVM's guard against branches that
