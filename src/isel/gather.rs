@@ -24,7 +24,7 @@
 //!
 //! Constant-expression vector GEPs are taken apart too: their scalar base and lane offsets are
 //! materialized, so a table-row vector never needs a vector of absolute addresses.
-use super::known_bits::num_sign_bits;
+use super::known_bits::value_num_sign_bits as num_sign_bits;
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{OperationId, ValueId, ValueProducer};

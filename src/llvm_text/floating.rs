@@ -33,51 +33,71 @@ fn round_ratio(numerator: &BigUint, denominator: &BigUint) -> (BigUint, bool) {
     )
 }
 
-fn encode(
+/// Python's `float_format.encode`: a finite value, rounded to nearest even. Returns the
+/// encoding and whether it is exact; a value too large for the format becomes infinity and one
+/// too small zero, both inexact.
+pub(crate) fn encode(
     fmt: Format,
     negative: bool,
     numerator: BigUint,
     denominator: BigUint,
-) -> Option<(u128, bool)> {
+) -> (u128, bool) {
     if numerator.is_zero() {
-        return Some((fmt.pack(negative, 0, 0), true));
+        return (fmt.pack(negative, 0, 0), true);
     }
-    let mut exponent =
-        i32::try_from(numerator.bits()).ok()? - i32::try_from(denominator.bits()).ok()?;
-    let (a, b) = binary_ratio(numerator.clone(), denominator.clone(), -exponent);
+    // The exponent e with 2**e <= magnitude < 2**(e+1).
+    let mut exponent = numerator.bits() as i64 - denominator.bits() as i64;
+    let (a, b) = binary_ratio_wide(numerator.clone(), denominator.clone(), -exponent);
     if a < b {
         exponent -= 1;
     }
-    exponent = exponent.max(1 - fmt.bias());
-    let (scaled_numerator, scaled_denominator) =
-        binary_ratio(numerator, denominator, fmt.precision as i32 - 1 - exponent);
+    let bias = i64::from(fmt.bias());
+    exponent = exponent.max(1 - bias);
+    // Rounding raises the exponent by at most one: beyond that the value overflows anyway.
+    if exponent > bias {
+        return (fmt.infinity(negative), false);
+    }
+    let (scaled_numerator, scaled_denominator) = binary_ratio_wide(
+        numerator,
+        denominator,
+        i64::from(fmt.precision) - 1 - exponent,
+    );
     let (mut significand, exact) = round_ratio(&scaled_numerator, &scaled_denominator);
     if significand.bits() > u64::from(fmt.precision) {
         significand >>= 1;
         exponent += 1;
     }
-    if exponent > fmt.bias() {
-        return None;
+    if exponent > bias {
+        return (fmt.infinity(negative), false);
     }
-    if significand.is_zero() {
-        return None;
-    }
+    // Subnormal, or rounded all the way down to zero.
     let normal = significand.bits() >= u64::from(fmt.precision);
-    let biased = if normal {
-        (exponent + fmt.bias()) as u128
-    } else {
-        0
-    };
-    let field = significand.to_u128()?;
+    let biased = if normal { (exponent + bias) as u128 } else { 0 };
+    let field = significand.to_u128().expect("a significand of the format");
     let field = if fmt.explicit_integer_bit {
         field
     } else {
         field & ((1u128 << (fmt.precision - 1)) - 1)
     };
-    Some((fmt.pack(negative, biased, field), exact))
+    (fmt.pack(negative, biased, field), exact)
 }
 
-enum Value {
+fn binary_ratio_wide(
+    mut numerator: BigUint,
+    mut denominator: BigUint,
+    shift: i64,
+) -> (BigUint, BigUint) {
+    if shift >= 0 {
+        numerator <<= shift as u64;
+    } else {
+        denominator <<= shift.unsigned_abs();
+    }
+    (numerator, denominator)
+}
+
+/// What an encoding stands for (Python's `FloatValue`): a finite value as the exact ratio
+/// `numerator / denominator`, an infinity, or a NaN with its payload below the quiet bit.
+pub(crate) enum Value {
     Finite {
         negative: bool,
         numerator: BigUint,
@@ -93,7 +113,7 @@ enum Value {
     },
 }
 
-fn decode(fmt: Format, bits: u128) -> Value {
+pub(crate) fn decode(fmt: Format, bits: u128) -> Value {
     let negative = (bits >> (fmt.bits() - 1)) != 0;
     let exponent = (bits >> fmt.field_bits()) & fmt.max_exponent();
     let field = bits & ((1u128 << fmt.field_bits()) - 1);
@@ -131,7 +151,16 @@ fn encode_value(fmt: Format, value: Value) -> Option<(u128, bool)> {
             negative,
             numerator,
             denominator,
-        } => encode(fmt, negative, numerator, denominator),
+        } => {
+            // A literal must not overflow or underflow its type.
+            let zero = numerator.is_zero();
+            let (bits, exact) = encode(fmt, negative, numerator, denominator);
+            match decode(fmt, bits) {
+                Value::Infinity { .. } => None,
+                Value::Finite { numerator, .. } if numerator.is_zero() && !zero => None,
+                _ => Some((bits, exact)),
+            }
+        }
         Value::Infinity { negative } => Some((fmt.infinity(negative), true)),
         Value::Nan {
             negative,
@@ -141,14 +170,17 @@ fn encode_value(fmt: Format, value: Value) -> Option<(u128, bool)> {
     }
 }
 
-fn convert(bits: u128, source: Format, target: Format) -> Option<(u128, bool)> {
+/// Python's `float_format.convert`: `bits` re-encoded in `target`, and whether the value
+/// survived unchanged. Finite values round to nearest even, overflowing to infinity.
+pub(crate) fn convert(bits: u128, source: Format, target: Format) -> (u128, bool) {
     if source.bits() == target.bits()
         && source.precision == target.precision
         && source.exponent_bits == target.exponent_bits
     {
-        return Some((bits, true));
+        return (bits, true);
     }
-    let value = match decode(source, bits) {
+    match decode(source, bits) {
+        Value::Infinity { negative } => (target.infinity(negative), true),
         Value::Nan {
             negative,
             payload,
@@ -158,24 +190,27 @@ fn convert(bits: u128, source: Format, target: Format) -> Option<(u128, bool)> {
             // APFloat, the NaN changes if payload bits are lost.
             let shift = target.precision as i32 - source.precision as i32;
             let (payload, exact) = if shift >= 0 {
-                (payload.checked_shl(shift as u32)?, true)
+                (payload << shift as u32, true)
             } else {
                 let lost = payload & ((1u128 << (-shift as u32)) - 1);
                 (payload >> (-shift as u32), lost == 0)
             };
-            let (bits, _) = encode_value(
-                target,
-                Value::Nan {
-                    negative,
-                    payload,
-                    signaling,
-                },
-            )?;
-            return Some((bits, exact));
+            (target.nan(negative, payload, signaling), exact)
         }
-        value => value,
-    };
-    encode_value(target, value)
+        Value::Finite {
+            negative,
+            numerator,
+            denominator,
+        } => encode(target, negative, numerator, denominator),
+    }
+}
+
+/// Python's `float_type_bits`: the width of a floating-point type, `ppc_fp128` included.
+pub(crate) fn float_type_bits(ty: &Type) -> Option<u32> {
+    if *ty == Type::PpcFp128 {
+        return Some(128);
+    }
+    Some(format(ty)?.bits())
 }
 
 fn parse_value(text: &str) -> Option<Value> {
@@ -352,7 +387,7 @@ pub fn parse_floating_bits(ty: &Type, text: &str) -> Option<u128> {
         if target.bits() > 64 {
             return None;
         }
-        let (bits, exact) = convert(double_bits, DOUBLE, target)?;
+        let (bits, exact) = convert(double_bits, DOUBLE, target);
         return exact.then_some(bits);
     }
     let value = parse_value(text)?;
@@ -420,7 +455,7 @@ fn encode_ppc(value: Value) -> Option<u128> {
         residual_negative,
         residual_numerator,
         residual_denominator,
-    )?;
+    );
     Some(high | (low << 64))
 }
 
@@ -439,7 +474,7 @@ pub fn format_floating_bits(ty: &Type, bits: u128) -> Option<String> {
         _ => {}
     }
     let fmt = format(ty)?;
-    let (double_bits, _) = convert(bits, fmt, DOUBLE)?;
+    let (double_bits, _) = convert(bits, fmt, DOUBLE);
     if matches!(decode(fmt, bits), Value::Finite { .. }) {
         let value = f64::from_bits(double_bits as u64);
         let scientific = format!("{value:.6e}");

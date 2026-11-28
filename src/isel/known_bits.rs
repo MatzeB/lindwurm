@@ -1,19 +1,77 @@
-//! Known bits and sign bits of generic MIR integer values, after LLVM's computeKnownBits and
-//! ComputeNumSignBits (Python's `isel/simplify/known_bits.py`).
+//! Known bits and sign bits of generic MIR integer terms, after LLVM's computeKnownBits and
+//! ComputeNumSignBits (Python's `isel/generic_analysis/known_bits.py`).
 //!
 //! [`known_bits`] returns which bits of an integer, or of every lane of an integer vector, are
 //! known zero and known one. It understands constants, the bitwise operations, extensions,
 //! truncation, shifts, `add`, `sub`, selects and PHIs; anything else is unknown.
 //! [`num_sign_bits`] counts the top bits known to equal the sign bit, and follows the lanes of a
-//! `shufflevector` to its inputs as well. Like LLVM both stop at depth 6. Integers of any width
-//! are understood, as in Python (vector constants with lanes wider than 128 bits read as
-//! unknown).
-use super::rewrite::matchers::{self, IntLane};
-use crate::ir::{ValueId, ValueProducer};
-use crate::mir::{Context, GenericOp, LlvmType, Type};
-use num_bigint::{BigUint, Sign};
+//! `shufflevector` to its inputs as well. Like LLVM both stop at depth 6.
+//!
+//! Both work on [`Term`]s, MIR values or constants, read through [`Terms`]: the simplifier's
+//! context, or [`Plain`] MIR for the rewrites and selection ([`value_known_bits`],
+//! [`value_num_sign_bits`]).
+use super::simplify::constant::{C, Const};
+use super::simplify::context::{self, IntLane, Sx, Term, int_lanes, scalar};
+use crate::ir::{BlockId, ValueId, ValueProducer};
+use crate::mir::{Context, GenericOp, LlvmType, MIFunction};
+use num_bigint::{BigInt, BigUint};
+use num_traits::{ToPrimitive, Zero};
 
 pub const MAX_DEPTH: usize = 6;
+
+/// What the analyses read of terms: their constants, types and PHIs.
+pub trait Terms {
+    fn mir(&self) -> &Context;
+    /// Python's `as_constant()`.
+    fn as_constant(&self, term: &Term) -> Option<C>;
+    /// Python's `term_type()`.
+    fn term_type(&self, term: &Term) -> Option<LlvmType>;
+    /// Python's `phi_block()`.
+    fn phi_block(&self, term: &Term) -> Option<BlockId>;
+}
+
+impl Terms for Sx<'_> {
+    fn mir(&self) -> &Context {
+        self.mir
+    }
+    fn as_constant(&self, term: &Term) -> Option<C> {
+        context::as_constant(self, term)
+    }
+    fn term_type(&self, term: &Term) -> Option<LlvmType> {
+        context::term_type(self, term)
+    }
+    fn phi_block(&self, term: &Term) -> Option<BlockId> {
+        context::phi_block(self, term)
+    }
+}
+
+/// MIR without a simplification context; `function` tells the exit block, whose arguments are
+/// no PHIs.
+pub struct Plain<'a> {
+    pub mir: &'a Context,
+    pub function: Option<&'a MIFunction>,
+}
+
+impl Terms for Plain<'_> {
+    fn mir(&self) -> &Context {
+        self.mir
+    }
+    fn as_constant(&self, term: &Term) -> Option<C> {
+        match term {
+            Term::Const(constant) => Some(constant.clone()),
+            Term::Value(value) => context::read_constant(self.mir, *value),
+        }
+    }
+    fn term_type(&self, term: &Term) -> Option<LlvmType> {
+        match term {
+            Term::Const(constant) => Some(constant.ty().clone()),
+            Term::Value(value) => context::logical_type(&self.mir.value(*value).ty),
+        }
+    }
+    fn phi_block(&self, term: &Term) -> Option<BlockId> {
+        context::phi_block_in(self.mir, self.function, term)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KnownBits {
@@ -58,10 +116,6 @@ impl KnownBits {
     pub fn maximum(&self) -> BigUint {
         not(&self.zero, &self.mask())
     }
-    /// The bits the value needs at most: its width less its known leading zeros.
-    pub fn count_max_active_bits(&self) -> u32 {
-        self.maximum().bits() as u32
-    }
     /// What holds for both: the facts they share.
     pub fn intersect(&self, other: &Self) -> Self {
         Self {
@@ -70,66 +124,35 @@ impl KnownBits {
             one: &self.one & &other.one,
         }
     }
+    /// The bit length of the largest possible value.
+    pub fn count_max_active_bits(&self) -> u32 {
+        self.maximum().bits() as u32
+    }
 }
 
-fn bits_of(context: &Context, value: ValueId) -> Option<u32> {
-    if context.value(value).ty == Type::State {
-        return None;
-    }
-    match matchers::value_type(context, value) {
-        LlvmType::Integer(bits) => Some(bits),
-        LlvmType::Vector {
-            element,
-            scalable: false,
-            ..
-        } => match *element {
-            LlvmType::Integer(bits) => Some(bits),
-            _ => None,
-        },
+fn bits_of<S: Terms + ?Sized>(source: &S, term: &Term) -> Option<u32> {
+    match scalar(&source.term_type(term)?) {
+        LlvmType::Integer(bits) => Some(*bits),
         _ => None,
     }
 }
 
-/// The lanes of an integer constant, each modulo 2^bits.
-fn lanes(context: &Context, value: ValueId, bits: u32) -> Option<Vec<Option<BigUint>>> {
-    let undef = |lane: IntLane| match lane {
-        IntLane::Value(v) => Some(Some(BigUint::from(v))),
-        IntLane::Undef => Some(None),
-        IntLane::Poison => None,
+fn constant(constant: &Const, bits: u32) -> KnownBits {
+    let Some(lanes) = int_lanes(constant) else {
+        return KnownBits::unknown(bits);
     };
-    if bits <= 128 {
-        // `None` lanes are undef; poison lanes are left out.
-        return matchers::int_lanes(context, value)
-            .map(|lanes| lanes.into_iter().filter_map(undef).collect());
-    }
-    if !matches!(matchers::value_type(context, value), LlvmType::Integer(_)) {
-        return None;
-    }
-    let constant = matchers::int_constant(context, value)?;
-    let modulus = BigUint::from(1u8) << bits;
-    let (sign, magnitude) = constant.clone().into_parts();
-    let magnitude = magnitude % &modulus;
-    let reduced = if sign == Sign::Minus && !is_zero(&magnitude) {
-        modulus - magnitude
-    } else {
-        magnitude
-    };
-    Some(vec![Some(reduced)])
-}
-
-fn constant(lanes: Vec<Option<BigUint>>, bits: u32) -> KnownBits {
     let mask = ones(bits);
     let (mut zero, mut one) = (mask.clone(), mask.clone());
-    let mut any = false;
     for lane in lanes {
-        let Some(v) = lane else {
-            return KnownBits::unknown(bits);
+        let value = match lane {
+            IntLane::Poison => continue,
+            IntLane::Undef => return KnownBits::unknown(bits),
+            IntLane::Int(value) => value.to_biguint().expect("a lane modulo 2^bits"),
         };
-        any = true;
-        zero &= not(&v, &mask);
-        one &= &v;
+        zero &= not(&value, &mask);
+        one &= value;
     }
-    if !any {
+    if !is_zero(&(&zero & &one)) {
         // Only poison lanes: nothing is known.
         return KnownBits::unknown(bits);
     }
@@ -209,62 +232,57 @@ const UNDERSTOOD: [GenericOp; 12] = [
     GenericOp::Select,
 ];
 
-/// The block of which `value` is a data argument fed by edges, LLVM's PHI.
-fn phi_block(
-    context: &Context,
-    function: Option<&crate::mir::MIFunction>,
-    value: ValueId,
-) -> Option<crate::ir::BlockId> {
-    let ValueProducer::Block(block) = context.value(value).owner else {
-        return None;
-    };
-    if context.value(value).number == 0 || context.block(block).incoming().is_empty() {
-        return None;
-    }
-    if function.is_some_and(|f| f.exit(context) == Some(block)) {
-        return None;
-    }
-    Some(block)
-}
-
-fn incoming(context: &Context, argument: ValueId) -> Vec<ValueId> {
-    let ValueProducer::Block(block) = context.value(argument).owner else {
+/// What each edge into the block of a block argument feeds it (Python's `incoming()`, without
+/// the predecessors).
+fn incoming_values(mir: &Context, argument: ValueId) -> Vec<ValueId> {
+    let ValueProducer::Block(block) = mir.value(argument).owner else {
         return Vec::new();
     };
-    let number = context.value(argument).number;
-    context
-        .block(block)
+    let number = mir.value(argument).number;
+    mir.block(block)
         .incoming()
         .iter()
-        .filter_map(|&edge| context.operand(context.edge(edge).operands()[number]).value)
+        .filter_map(|&edge| mir.operand(mir.edge(edge).operands()[number]).value)
         .collect()
 }
 
-/// What is known of the bits of an integer value; none for other types. `function` tells the
-/// exit block, whose arguments are no PHIs.
-pub fn known_bits(
-    context: &Context,
-    function: Option<&crate::mir::MIFunction>,
-    value: ValueId,
-    depth: usize,
-) -> Option<KnownBits> {
-    let bits = bits_of(context, value)?;
-    if let Some(lanes) = lanes(context, value, bits) {
-        return Some(constant(lanes, bits));
+/// The defining operation of a term understood by name, and its operand values.
+fn operation_of(mir: &Context, term: &Term) -> Option<(GenericOp, Vec<ValueId>)> {
+    let ValueProducer::Operation(operation) = mir.value(term.value()?).owner else {
+        return None;
+    };
+    let name = GenericOp::from_id(mir.opcode(operation))?;
+    let operands = mir
+        .operation(operation)
+        .operands()
+        .iter()
+        .map(|&o| super::rewrite::matchers::operand_value(mir, o))
+        .collect();
+    Some((name, operands))
+}
+
+/// What is known of the bits of an integer term; None for other types.
+pub fn known_bits<S: Terms + ?Sized>(source: &S, term: &Term, depth: usize) -> Option<KnownBits> {
+    let bits = bits_of(source, term)?;
+    if let Some(c) = source.as_constant(term) {
+        return Some(constant(&c, bits));
     }
     let unknown = KnownBits::unknown(bits);
+    let Term::Value(value) = term else {
+        return Some(unknown);
+    };
     if depth >= MAX_DEPTH {
         return Some(unknown);
     }
     let recurse = |v: ValueId, d: usize| {
-        known_bits(context, function, v, d).unwrap_or_else(|| unknown.clone())
+        known_bits(source, &Term::Value(v), d).unwrap_or_else(|| unknown.clone())
     };
-    if phi_block(context, function, value).is_some() {
+    if source.phi_block(term).is_some() {
         // As LLVM, the incoming values get the last level of the budget. A following PHI must
         // consume it too, including mutual PHI cycles.
         let mut result: Option<KnownBits> = None;
-        for v in incoming(context, value) {
-            if v == value {
+        for v in incoming_values(source.mir(), *value) {
+            if v == *value {
                 continue;
             }
             let known = recurse(v, (depth + 1).max(MAX_DEPTH - 1));
@@ -275,22 +293,19 @@ pub fn known_bits(
         }
         return Some(result.unwrap_or_else(|| unknown.clone()));
     }
-    let ValueProducer::Operation(operation) = context.value(value).owner else {
+    let Some((name, operands)) = operation_of(source.mir(), term) else {
         return Some(unknown);
     };
-    let name = GenericOp::from_id(context.opcode(operation))?;
     if !UNDERSTOOD.contains(&name) {
         return Some(unknown);
     }
-    let operand =
-        |i: usize| matchers::operand_value(context, context.operation(operation).operands()[i]);
     use GenericOp::*;
     Some(match name {
-        Select => recurse(operand(1), depth + 1).intersect(&recurse(operand(2), depth + 1)),
+        Select => recurse(operands[1], depth + 1).intersect(&recurse(operands[2], depth + 1)),
         And | Or | Xor => {
             let (l, r) = (
-                recurse(operand(0), depth + 1),
-                recurse(operand(1), depth + 1),
+                recurse(operands[0], depth + 1),
+                recurse(operands[1], depth + 1),
             );
             match name {
                 And => KnownBits {
@@ -312,8 +327,8 @@ pub fn known_bits(
         }
         Add | Sub => {
             let (l, r) = (
-                recurse(operand(0), depth + 1),
-                recurse(operand(1), depth + 1),
+                recurse(operands[0], depth + 1),
+                recurse(operands[1], depth + 1),
             );
             if name == Add {
                 add_carry(&l, &r, 0)
@@ -331,7 +346,7 @@ pub fn known_bits(
             }
         }
         Zext | Sext | Trunc => {
-            let Some(inner) = known_bits(context, function, operand(0), depth + 1) else {
+            let Some(inner) = known_bits(source, &Term::Value(operands[0]), depth + 1) else {
                 return Some(unknown);
             };
             let mask = unknown.mask();
@@ -364,51 +379,52 @@ pub fn known_bits(
                 }
             }
         }
+        // Shifts
         _ => shift_known(
             name,
-            &recurse(operand(0), depth + 1),
-            &recurse(operand(1), depth + 1),
+            &recurse(operands[0], depth + 1),
+            &recurse(operands[1], depth + 1),
         ),
     })
 }
 
-fn constant_sign_bits(lanes: Vec<Option<BigUint>>, bits: u32) -> u32 {
+fn constant_sign_bits(constant: &Const, bits: u32) -> Option<u32> {
+    let lanes = int_lanes(constant)?;
     let mut result = bits;
     for lane in lanes {
-        let Some(v) = lane else {
-            return 1;
+        let value = match lane {
+            IntLane::Poison => continue,
+            IntLane::Undef => return Some(1),
+            IntLane::Int(value) => value,
         };
-        let flipped = if v.bit(u64::from(bits - 1)) {
-            v ^ ones(bits)
+        let flipped = if value.bit(u64::from(bits - 1)) {
+            value ^ context::mask(bits)
         } else {
-            v
+            value
         };
         result = result.min(bits - flipped.bits() as u32);
     }
-    result
+    Some(result)
 }
 
 /// How many top bits are known to be copies of the sign bit, at least 1 (LLVM's
 /// ComputeNumSignBits).
-pub fn num_sign_bits(
-    context: &Context,
-    function: Option<&crate::mir::MIFunction>,
-    value: ValueId,
-    depth: usize,
-) -> u32 {
-    let Some(bits) = bits_of(context, value) else {
+pub fn num_sign_bits<S: Terms + ?Sized>(source: &S, term: &Term, depth: usize) -> u32 {
+    let Some(bits) = bits_of(source, term) else {
         return 1;
     };
-    if let Some(lanes) = lanes(context, value, bits) {
-        return constant_sign_bits(lanes, bits).max(1);
+    if let Some(c) = source.as_constant(term) {
+        return match constant_sign_bits(&c, bits) {
+            Some(0) | None => 1,
+            Some(result) => result,
+        };
     }
-    let first = if depth < MAX_DEPTH {
-        operation_sign_bits(context, function, value, bits, depth)
-    } else {
-        1
-    };
+    let mut first = 1;
+    if depth < MAX_DEPTH && matches!(term, Term::Value(_)) {
+        first = operation_sign_bits(source, term, bits, depth);
+    }
     let mut from_known = 1;
-    if let Some(known) = known_bits(context, function, value, depth) {
+    if let Some(known) = known_bits(source, term, depth) {
         let sign = u64::from(bits - 1);
         let mask = known.mask();
         if known.zero.bit(sign) {
@@ -420,98 +436,132 @@ pub fn num_sign_bits(
     first.max(from_known).max(1)
 }
 
+/// What Python's `shuffle_mask` raises ValueError for: a value that is no valid mask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidMask;
+
+/// Decode the mask operand of a shufflevector, as Python's `llvm_ir.instructions.shuffle_mask`:
+/// `Err` where Python raises ValueError, `Ok(None)` for a scalable mask.
+pub fn shuffle_mask(mask: &Const) -> Result<Option<Vec<Option<BigInt>>>, InvalidMask> {
+    let LlvmType::Vector {
+        count,
+        scalable,
+        element,
+    } = mask.ty()
+    else {
+        return Err(InvalidMask);
+    };
+    if **element != LlvmType::Integer(32) {
+        return Err(InvalidMask);
+    }
+    let element = match mask {
+        Const::Zero { .. } => Some(BigInt::zero()),
+        Const::Undef { .. } | Const::Poison { .. } => None,
+        Const::Vector { lanes, .. } if !*scalable => {
+            return lanes
+                .iter()
+                .map(|lane| match &**lane {
+                    Const::Int { value, .. } => Ok(Some(value.clone())),
+                    Const::Undef { .. } | Const::Poison { .. } => Ok(None),
+                    _ => Err(InvalidMask),
+                })
+                .collect::<Result<Vec<_>, InvalidMask>>()
+                .map(Some);
+        }
+        _ => return Err(InvalidMask),
+    };
+    if *scalable {
+        return Ok(None);
+    }
+    Ok(Some(vec![element; *count as usize]))
+}
+
 /// A lane of a shuffle is a lane of one of its inputs: the fewer sign bits of the inputs its mask
 /// reads. A lane the mask leaves poison takes part in nothing.
-fn shuffle_sign_bits(
-    context: &Context,
-    function: Option<&crate::mir::MIFunction>,
-    value: ValueId,
+fn shuffle_sign_bits<S: Terms + ?Sized>(
+    source: &S,
+    operands: &[ValueId],
     bits: u32,
     depth: usize,
 ) -> u32 {
-    let ValueProducer::Operation(operation) = context.value(value).owner else {
-        return 1;
-    };
-    let operand =
-        |i: usize| matchers::operand_value(context, context.operation(operation).operands()[i]);
-    let LlvmType::Vector {
-        count,
-        scalable: false,
-        ..
-    } = matchers::value_type(context, operand(0))
+    let input = source.term_type(&Term::Value(operands[0]));
+    let mask_constant = source.as_constant(&Term::Value(operands[2]));
+    let (
+        Some(LlvmType::Vector {
+            count,
+            scalable: false,
+            ..
+        }),
+        Some(mask_constant),
+    ) = (input, mask_constant)
     else {
         return 1;
     };
-    let Some(mask) = matchers::vector_mask(context, value) else {
+    // Python raises ValueError for an invalid mask; there is none in valid MIR.
+    let Ok(Some(mask)) = shuffle_mask(&mask_constant) else {
         return 1;
     };
-    let lanes = count as usize;
+    let lanes = BigInt::from(count);
     let mut result = bits;
-    if mask.iter().any(|index| index.is_some_and(|i| i < lanes)) {
-        result = result.min(num_sign_bits(context, function, operand(0), depth + 1));
+    if mask
+        .iter()
+        .any(|index| index.as_ref().is_some_and(|i| *i < lanes))
+    {
+        result = result.min(num_sign_bits(source, &Term::Value(operands[0]), depth + 1));
     }
-    if mask.iter().any(|index| index.is_some_and(|i| i >= lanes)) {
-        result = result.min(num_sign_bits(context, function, operand(1), depth + 1));
+    if mask
+        .iter()
+        .any(|index| index.as_ref().is_some_and(|i| *i >= lanes))
+    {
+        result = result.min(num_sign_bits(source, &Term::Value(operands[1]), depth + 1));
     }
     result
 }
 
-fn operation_sign_bits(
-    context: &Context,
-    function: Option<&crate::mir::MIFunction>,
-    value: ValueId,
-    bits: u32,
-    depth: usize,
-) -> u32 {
-    if phi_block(context, function, value).is_some() {
-        let values: Vec<ValueId> = incoming(context, value)
+fn operation_sign_bits<S: Terms + ?Sized>(source: &S, term: &Term, bits: u32, depth: usize) -> u32 {
+    let value = term.value().expect("not a constant");
+    if source.phi_block(term).is_some() {
+        return incoming_values(source.mir(), value)
             .into_iter()
             .filter(|&v| v != value)
-            .collect();
-        return values
-            .into_iter()
-            .map(|v| num_sign_bits(context, function, v, (depth + 1).max(MAX_DEPTH - 1)))
+            .map(|v| num_sign_bits(source, &Term::Value(v), (depth + 1).max(MAX_DEPTH - 1)))
             .min()
             .unwrap_or(1);
     }
-    let ValueProducer::Operation(operation) = context.value(value).owner else {
-        return 1;
-    };
-    let Some(name) = GenericOp::from_id(context.opcode(operation)) else {
+    let Some((name, operands)) = operation_of(source.mir(), term) else {
         return 1;
     };
     if name == GenericOp::ShuffleVector {
-        return shuffle_sign_bits(context, function, value, bits, depth);
+        return shuffle_sign_bits(source, &operands, bits, depth);
     }
     if !UNDERSTOOD.contains(&name) {
         return 1;
     }
-    let operand =
-        |i: usize| matchers::operand_value(context, context.operation(operation).operands()[i]);
-    let signs = |v: ValueId| num_sign_bits(context, function, v, depth + 1);
+    let signs = |v: ValueId| num_sign_bits(source, &Term::Value(v), depth + 1);
     use GenericOp::*;
     match name {
         Sext => {
-            let source = operand(0);
-            let source_bits = bits_of(context, source).unwrap_or(bits);
-            bits - source_bits + signs(source)
+            let input = operands[0];
+            let source_bits = bits_of(source, &Term::Value(input)).unwrap_or(bits);
+            bits - source_bits + signs(input)
         }
         Trunc => {
-            let source = operand(0);
-            let source_bits = bits_of(context, source).unwrap_or(bits);
-            (signs(source) as i64 - i64::from(source_bits - bits)).max(1) as u32
+            let input = operands[0];
+            let source_bits = bits_of(source, &Term::Value(input)).unwrap_or(bits);
+            (i64::from(signs(input)) - (i64::from(source_bits) - i64::from(bits))).max(1) as u32
         }
         Ashr | Shl => {
-            let Some(amount_known) = known_bits(context, function, operand(1), depth + 1) else {
+            let Some(amount_known) = known_bits(source, &Term::Value(operands[1]), depth + 1)
+            else {
                 return 1;
             };
             if !amount_known.is_constant() {
                 return 1;
             }
-            let Some(amount) = u32::try_from(&amount_known.one).ok().filter(|&a| a < bits) else {
+            let Some(amount) = amount_known.one.to_u32().filter(|&a| a < bits) else {
                 return 1;
             };
-            let inner = signs(operand(0));
+            let inner = signs(operands[0]);
             if name == Ashr {
                 bits.min(inner + amount)
             } else if amount < inner {
@@ -520,8 +570,28 @@ fn operation_sign_bits(
                 1
             }
         }
-        And | Or | Xor => signs(operand(0)).min(signs(operand(1))),
-        Select => signs(operand(1)).min(signs(operand(2))),
+        And | Or | Xor => signs(operands[0]).min(signs(operands[1])),
+        Select => signs(operands[1]).min(signs(operands[2])),
         _ => 1,
     }
+}
+
+/// [`known_bits`] of a MIR value outside the simplifier.
+pub fn value_known_bits(
+    mir: &Context,
+    function: Option<&MIFunction>,
+    value: ValueId,
+    depth: usize,
+) -> Option<KnownBits> {
+    known_bits(&Plain { mir, function }, &Term::Value(value), depth)
+}
+
+/// [`num_sign_bits`] of a MIR value outside the simplifier.
+pub fn value_num_sign_bits(
+    mir: &Context,
+    function: Option<&MIFunction>,
+    value: ValueId,
+    depth: usize,
+) -> u32 {
+    num_sign_bits(&Plain { mir, function }, &Term::Value(value), depth)
 }

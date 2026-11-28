@@ -45,3 +45,29 @@ those modules import.
   on the dicts of `llvm-tblgen --dump-json`), so that the generator depends on one file instead of
   the repository's modules. Less pressing since `python/` is a pinned submodule and the build
   generates the tables from it.
+
+## Generic simplifier (pin a8dd5fce)
+
+Found while porting `isel/simplify/`. Rust copies each until Python changes it.
+
+- [ ] `binary.simplify_with_replaced` (refining path) and `insert_extract_value.py` (`_indices` of
+  `extract.properties` / `insertion.properties`) pass an operation's properties where the code
+  expects the operation, so flags, predicates and indices are lost: an `icmp` never simplifies
+  there, and `insertvalue.extract-roundtrip` / `extractvalue.insert-chain` never fire. Rust marks
+  these calls `Props::Record`.
+- [ ] `binary.thread_over_select` unpacks `first, second = operation.operands` of an existing
+  operation of the same name; a division that threads state has three operands (ValueError).
+- [ ] `casts.fold_bitcast` raises `LayoutError` on a scalable-vector constant
+  (`bitcast <vscale x 4 x i32> zeroinitializer to <vscale x 2 x i64>`): `size_in_bits` does not
+  take scalable types. Rust treats the layout error as no fold.
+- [ ] `fp_arithmetic.fma_fmul` and `floating.cannot_be_negative_zero` call `fp_class` without the
+  context, so `nofpclass` arguments are not used there (LLVM's computeKnownFPClass uses them).
+- [ ] `load._element_at` calls `divmod(offset, stride)` before checking `stride == 0`
+  (ZeroDivisionError for zero-size array elements); `get_element_pointer._divisible` likewise.
+- [ ] `vectors.simplify_shufflevector` passes the inner shuffle's mask to `_no_poison_for_undef`;
+  the docstring speaks of the lanes the outer shuffle selects.
+- [ ] `constant_range.parse_range`: `int(typ[1:])` is outside the `try`, so a malformed width
+  raises; Rust returns None.
+- [x] `icmp.thread_over_select`/`thread_over_phi` swap an `fcmp` predicate with the integer
+  `swapped()` (KeyError on `olt`, `oeq`, ...; seen on corpus files): fixed in b49c01e4. The
+  RecursionError of `is_known_nonzero` over PHIs on corpus files: fixed in 2631a4a8.

@@ -157,3 +157,8 @@ pub fn drop_poison_flags(context: &mut Context, users: &[OperationId]) {
         }
     }
 }
+
+/// `constant` as a signed number of `bits` bits: what a multiplication by it does to the low
+/// `bits` bits of a product. 255 is -1 in 8 bits (Python's `signed_low_bits`, which the
+/// simplifier shares).
+pub use super::generic_rewrite::signed_low_bits;

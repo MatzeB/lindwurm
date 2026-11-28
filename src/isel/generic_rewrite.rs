@@ -686,7 +686,7 @@ fn double_fmul(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 /// Record the carry-free OR fact without prescribing target arithmetic: an `or` whose operands'
 /// known-zero bits cover every position is disjoint (Python `_mark_disjoint_or`).
 fn mark_disjoint_or(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    use super::known_bits::known_bits;
+    use super::known_bits::value_known_bits as known_bits;
     let GenericProps::BinOp(properties) = matchers::generic(cx.context, operation) else {
         return false;
     };
@@ -3817,7 +3817,7 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         let all: BigInt = (BigInt::from(1) << field_bits) - 1;
         let mut keep = &all ^ ((BigInt::from(1) << scale) - 1);
         if let Some(known) =
-            crate::isel::known_bits::known_bits(cx.context, Some(cx.function), source, 0)
+            crate::isel::known_bits::value_known_bits(cx.context, Some(cx.function), source, 0)
         {
             keep &= BigInt::from(known.maximum());
         }
@@ -4071,7 +4071,7 @@ fn free_width_value(
 /// zero source high bits or a demand that never reaches those bits. All shift counts must remain
 /// in range. New operations drop overflow/exact/disjoint flags.
 fn narrow_bitwise(cx: Cx<'_, '_>, operation: OperationId) -> bool {
-    use super::known_bits::known_bits;
+    use super::known_bits::value_known_bits as known_bits;
     let bits = cx.extra.free_narrow_bits;
     let ty = cx.value_type(cx.result(operation));
     let LlvmType::Integer(width) = ty else {

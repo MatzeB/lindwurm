@@ -290,6 +290,16 @@ impl LlvmType {
         parser.skip_space();
         (parser.pos == text.len()).then_some(ty)
     }
+    /// The type at the start of `text` and the length it takes, for text that goes on with a
+    /// value after the type (`i32 7`, `<2 x i8> <i8 1, i8 2>`).
+    pub fn parse_prefix(text: &str) -> Option<(Self, usize)> {
+        let mut parser = Parser {
+            text: text.as_bytes(),
+            pos: 0,
+        };
+        let ty = parser.base()?;
+        Some((ty, parser.pos))
+    }
     /// The type of a `Type::Llvm` text, which quotes function and target types.
     pub fn from_mir_text(text: &str) -> Self {
         let unquoted = text

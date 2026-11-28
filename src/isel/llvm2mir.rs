@@ -35,6 +35,9 @@ pub struct Options {
     pub fixed_alloca_state: bool,
     pub no_code_intrinsic_state: bool,
     pub parallel_read_calls: bool,
+    /// Keep every function attribute, as Python's transfer does without `kept_attribute`
+    /// (`simplify_test`), not only those the pipeline depends on.
+    pub all_attributes: bool,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -46,6 +49,7 @@ impl Default for Options {
             fixed_alloca_state: true,
             no_code_intrinsic_state: true,
             parallel_read_calls: true,
+            all_attributes: false,
         }
     }
 }
@@ -671,9 +675,16 @@ impl Transfer<'_> {
             ),
             _ => return unsupported("LLVM value kind without a MIR definition"),
         };
-        let operation =
-            self.context
-                .add_operation(self.entry, name.id(), OperationProperties::new(properties));
+        let mut properties = OperationProperties::new(properties);
+        if let ValueKind::MetadataAsValue(id) = value.kind
+            && let crate::llvm_ir::MetadataAsValueData::String(text) =
+                self.llvm.metadata_as_value(id)?.data()
+        {
+            properties.metadata_string = Some(String::from_utf8_lossy(text).into_owned());
+        }
+        let operation = self
+            .context
+            .add_operation(self.entry, name.id(), properties);
         self.context.move_operation(operation, self.entry, 0);
         let result = self
             .context
@@ -741,6 +752,7 @@ fn kept_attributes(
     llvm: &LlvmModule,
     printer: &ValuePrinter<'_>,
     function: FunctionId,
+    all: bool,
 ) -> Result<Option<String>, Error> {
     const KEPT: [&str; 11] = [
         "frame-pointer",
@@ -761,7 +773,7 @@ fn kept_attributes(
             Attribute::String { name, .. } => String::from_utf8_lossy(name).into_owned(),
             other => other.kind().map(|k| k.to_string()).unwrap_or_default(),
         };
-        if KEPT.contains(&name.as_str()) || name.starts_with("no-builtin-") {
+        if all || KEPT.contains(&name.as_str()) || name.starts_with("no-builtin-") {
             kept.push(printer.attribute_text(attribute)?);
         }
     }
@@ -809,7 +821,7 @@ pub fn llvm2mir(
     let plan = compute_state_plan(llvm, &layout_blocks, &policy)?;
     let name = llvm.name(function.value)?.unwrap_or_default().to_string();
     let mut mir_function = MIFunction::new(&mut module.context, name);
-    mir_function.attributes = kept_attributes(llvm, printer, function_id)?;
+    mir_function.attributes = kept_attributes(llvm, printer, function_id, options.all_attributes)?;
     mir_function.debug = crate::isel::debug_records::function_debug(llvm, function_id)?;
     for data in function.data() {
         if data.kind == crate::llvm_ir::FunctionDataKind::Personality {

@@ -13,7 +13,7 @@ use num_bigint::{BigInt, Sign};
 
 /// Whether loads from the global always see its initializer. A weak or linkonce definition may
 /// lose to another module's, and `common` and `extern_weak` have none of their own.
-fn has_definitive_constant_initializer(data: &Module, global: GlobalId) -> bool {
+pub fn has_definitive_constant_initializer(data: &Module, global: GlobalId) -> bool {
     let Ok(global) = data.global(global) else {
         return false;
     };

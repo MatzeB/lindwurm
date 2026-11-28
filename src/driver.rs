@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 42] = [
+pub const STAGES: [&str; 43] = [
     "isel.debug_records.detach_debug_records",
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
@@ -30,6 +30,7 @@ pub const STAGES: [&str; 42] = [
     "x86.isel.abi_phases.materialize_x86_abi",
     "isel.legalize.legalize_scalar_operations",
     "isel.guarded_loads.sink_guarded_loads",
+    "isel.generic_simplify.simplify_legalized_mir",
     "x86.isel.x86_select_instructions",
     "x86.combine.x86_combine",
     "x86.passes.x86_split_critical_edges",
@@ -760,17 +761,7 @@ fn run_stage(
                 crate::isel::legalize::legalize_scalar_types(&mut cx);
             }
             let entries = std::mem::take(&mut cx.new_pool_entries);
-            if !entries.is_empty() {
-                let pool = functions[function]
-                    .constant_pool
-                    .get_or_insert_with(String::new);
-                for line in entries {
-                    if !pool.is_empty() {
-                        pool.push('\n');
-                    }
-                    pool.push_str(&line);
-                }
-            }
+            append_pool_entries(&mut functions[function], entries);
         }
         "isel.guarded_loads.sink_guarded_loads" => {
             let policy = crate::x86::policy::X86Policy::for_function(module, function)
@@ -788,6 +779,23 @@ fn run_stage(
                     .with_layout(layout);
             cx.disambiguation = policy.disambiguation;
             crate::isel::guarded_loads::sink_guarded_loads(&mut cx);
+        }
+        "isel.generic_simplify.simplify_legalized_mir" => {
+            let mir::Module {
+                context,
+                functions,
+                data,
+                target,
+                ..
+            } = module;
+            let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
+            let mut cx =
+                crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
+                    .with_layout(layout);
+            crate::isel::generic_simplify::simplify_legalized_mir(&mut cx, true)
+                .map_err(DriverError)?;
+            let entries = std::mem::take(&mut cx.new_pool_entries);
+            append_pool_entries(&mut functions[function], entries);
         }
         "x86.isel.lower_switch.lower_x86_switches" => {
             crate::x86::branch_conditions::lower_x86_switches(module, function)
@@ -1392,5 +1400,91 @@ pub fn check_output_blocks(
             stderr: format!("{shown}: {error}\n"),
             ok: false,
         },
+    }
+}
+
+/// Python's `simplify_test.py`: every function defined in `text`, transferred to generic MIR on
+/// its own, simplified (`isel/generic_simplify`), freed of dead code and printed.
+pub fn simplify_test(text: &str) -> Result<String> {
+    use crate::isel::generic_simplify::{Filters, SimplifyEnv, simplify_generic_mir};
+    let llvm = llvm_parse::parse_module_with_options(
+        text,
+        llvm_parse::ParseOptions {
+            llvm_intrinsic_attributes: false,
+            python_declarations: true,
+            python_constant_pooling: true,
+            ..Default::default()
+        },
+    )
+    .ctx()?;
+    let layout = DataLayout::for_module(&llvm);
+    let target = mir::MIRTarget {
+        triple: llvm.target_triple().map_or_else(
+            || "unknown-unknown-unknown".to_string(),
+            |t| String::from_utf8_lossy(t).into_owned(),
+        ),
+        data_layout: llvm
+            .target_data_layout_text()
+            .map_or_else(|| "e".to_string(), str::to_string),
+    };
+    // Each function is transferred into a module of its own, whose data is the LLVM module.
+    let mut modules = Vec::new();
+    {
+        let printer = ValuePrinter::new(&llvm).ctx()?;
+        let functions: Vec<_> = llvm
+            .functions()
+            .filter(|(_, f)| !f.declaration)
+            .map(|(id, _)| id)
+            .collect();
+        for function in functions {
+            let mut module = mir::Module::new(target.clone());
+            llvm2mir::llvm2mir(
+                &llvm,
+                &printer,
+                function,
+                &mut module,
+                &TransferOptions {
+                    all_attributes: true,
+                    ..TransferOptions::default()
+                },
+            )
+            .map_err(|error| DriverError(error.to_string()))?;
+            modules.push(module);
+        }
+    }
+    let mut data = Some(llvm);
+    let mut out = String::new();
+    for mut module in modules {
+        let mir_function = module.functions.pop().expect("the transferred function");
+        {
+            let mut cx = crate::isel::rewrite::RewriteContext::new(
+                &mut module.context,
+                &mir_function,
+                &mut data,
+                (),
+            )
+            .with_layout(layout.clone());
+            let env = SimplifyEnv::new(&mir_function, cx.data.as_ref(), false);
+            simplify_generic_mir(&mut cx, env, None, &Filters::default()).map_err(DriverError)?;
+        }
+        mir::dead_code::remove_dead_code(&mut module.context, &mir_function);
+        // Python prints with the generic printer, which has no register class for `ARBITRARY`.
+        let text = mir::print_function(&module.context, &mir_function);
+        out.push_str(&text.replace("= g.arbitrary [state]", "= g.arbitrary"));
+    }
+    Ok(out)
+}
+
+/// Add the constant pool entries a stage made to the function's pool.
+fn append_pool_entries(function: &mut mir::MIFunction, entries: Vec<String>) {
+    if entries.is_empty() {
+        return;
+    }
+    let pool = function.constant_pool.get_or_insert_with(String::new);
+    for line in entries {
+        if !pool.is_empty() {
+            pool.push('\n');
+        }
+        pool.push_str(&line);
     }
 }
