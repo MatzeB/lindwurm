@@ -1654,15 +1654,19 @@ pub fn known_defined<X>(cx: &RewriteContext<'_, X>, operand: ValueId) -> bool {
             else {
                 return false;
             };
-            // Integers, floats, null, zeroinitializer and vectors or arrays of plain literals;
-            // not expressions, undef or poison.
-            text.ends_with(" null")
-                || text.ends_with(" zeroinitializer")
-                || !(text.contains("poison")
-                    || text.contains("undef")
-                    || text.contains('@')
-                    || text.contains(" null")
-                    || text.contains('('))
+            // Integers, floats, null, zeroinitializer and byte strings; not vectors or
+            // aggregates of them, nor expressions, undef or poison.
+            use crate::isel::simplify::constant::Const;
+            Const::parse_typed(text).is_some_and(|constant| {
+                matches!(
+                    *constant,
+                    Const::Int { .. }
+                        | Const::Fp { .. }
+                        | Const::Null { .. }
+                        | Const::Zero { .. }
+                        | Const::DataArray { .. }
+                )
+            })
         }
         Call | BuiltinCall | InlineAsmCall => {
             let Some(view) = matchers::call_view(cx.context, producer) else {
