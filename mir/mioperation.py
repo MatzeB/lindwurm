@@ -176,6 +176,10 @@ class WriteRegister(MIOperandSpec):
     # The instruction writes the result before it has read its operands:
     # `RegisterClassResult.early_clobber` of the result.
     early_clobber: bool = False
+    # An operation may leave the result out, where what it writes changes
+    # nothing the MIR describes (OMITTED_RESULTS of the x86 generator);
+    # the verifier requires every other result the opcode declares.
+    omissible: bool = False
 
 
 class ControlFlowShape(Enum):

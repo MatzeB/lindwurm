@@ -210,9 +210,15 @@ one left behind after deleting its dispatch block. See
 - Each operand an opcode describes (`ReadState`, `ReadRegister` in its
   `operands_results`) must have a constraint of that kind: a state, or
   registers sharing units with the described register or class. So must
-  each result it describes (`WriteState`, `WriteRegister`) that the
-  operation has; a pass may leave out results that change nothing the MIR
-  describes, as `VZEROUPPER` does with its YMM results. The base and index
+  each result it describes (`WriteState`, `WriteRegister`), and the
+  operation must have them all: without a written register the allocator
+  would keep a value there across it (a division without its EFLAGS
+  result), and a state orders what follows. Only a result the opcode marks
+  `omissible` may be left out, where what it writes changes nothing the MIR
+  describes; x86's generator takes those from `OMITTED_RESULTS` next to
+  `NO_STATE` (x86/llvmtables/make_instruction_defs.py), so far the YMM
+  results of `VZEROUPPER`, and fails on an entry naming a register its
+  instruction does not define. The base and index
   of an address are operands its properties name (`ReferencesOperands`,
   whose `operand_classes()` gives their class). Any operand neither
   describes, such as a call argument, must be in a fixed register or be a

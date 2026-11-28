@@ -217,7 +217,7 @@ def test_operands_match_their_opcode() -> None:
         (
             "%d:x.gr64, %f:x.eflags =",
             "%d:x.gr64, %f:x.gr64 =",
-            "result 1 (None) must be in eflags",
+            "result 1 (EFLAGS) must be in eflags",
         ),
         (
             "x.CMP64ri32 [7] %a:x.gr64",
@@ -228,7 +228,7 @@ def test_operands_match_their_opcode() -> None:
         (
             "%t:state = x.MOV64mr [(#2)] %s:state, %a:x.gr64, %b:x.gr64\n",
             "x.MOV64mr [(#2)] %s:state, %a:x.gr64, %b:x.gr64\n",
-            "missing result 0 (None)",
+            "missing result 0 (state)",
         ),
     ],
 )

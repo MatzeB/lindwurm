@@ -10,6 +10,7 @@ from mir.mioperation import (
     AntiDependencyState,
     MIOperationName,
     ReadState,
+    WriteRegister,
     WriteState,
 )
 from x86.gen import instructions as ins
@@ -18,6 +19,7 @@ from x86.llvmtables.make_instruction_defs import (
     LOAD_ONLY,
     NO_STATE,
     apply_llvm_effects,
+    check_omitted_results,
 )
 from x86.traits import HAS_SIDEEFFECTS, MAY_LOAD, MAY_STORE
 
@@ -122,3 +124,15 @@ def test_every_effect_has_state_and_nothing_else_does() -> None:
         )
         effect = any(op.has_trait(trait) for trait in effects)
         assert (reads, writes) == (effect, effect) or op.name in NO_STATE, op.name
+
+
+def test_omitted_results_are_marked_and_checked() -> None:
+    # VZEROUPPER may go without its YMM results; nothing else may drop one.
+    for spec in ins.I_VZEROUPPER.operands_results:
+        assert isinstance(spec, WriteRegister) and spec.omissible, spec
+    assert not any(
+        isinstance(spec, WriteRegister) and spec.omissible
+        for spec in ins.I_DIV32r.operands_results
+    )
+    with pytest.raises(ValueError, match="OMITTED_RESULTS lists VZEROUPPER"):
+        check_omitted_results({"VZEROUPPER": _instruction()})

@@ -83,6 +83,7 @@ from .mioperation import (
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
+    MIOperandSpec,
     MIOperation,
     MIOperationName,
     ReadRegister,
@@ -563,6 +564,16 @@ def _check_register_constraint(
         ctx.error(f"{what} must be in {expected.name.lower()}")
 
 
+def _spec_name(spec: MIOperandSpec) -> str:
+    """The name of what a spec describes: its own, or that of the state or
+    the fixed register it stands for."""
+    if spec.name is not None:
+        return spec.name
+    if isinstance(spec, (ReadRegister, WriteRegister)):
+        return spec.constraint.name
+    return "state"
+
+
 def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
     """Each operand the opcode describes, and each result it describes that
     the operation has, has a constraint of the kind described: a state, or
@@ -580,7 +591,7 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
     for spec in name.operands_results:
         if isinstance(spec, (ReadState, ReadRegister)):
             index = spec.operand_index
-            what = f"operand {index} ({spec.name})"
+            what = f"operand {index} ({_spec_name(spec)})"
             described.add(index)
             if index >= len(constraints):
                 ctx.error(f"missing {what}")
@@ -593,12 +604,13 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
                 )
         elif isinstance(spec, (WriteState, AntiDependencyState, WriteRegister)):
             index = spec.result_index
-            what = f"result {index} ({spec.name})"
+            what = f"result {index} ({_spec_name(spec)})"
             if index >= len(results):
-                # A pass may leave out registers it knows change nothing
-                # the MIR describes: VZEROUPPER goes without its YMM
-                # results. A state orders what comes after, so it stays.
-                if not isinstance(spec, WriteRegister):
+                # Only what the opcode marks may be left out, as VZEROUPPER
+                # goes without its YMM results. Without a written register
+                # the allocator would keep a value there across, and a
+                # state orders what comes after.
+                if not (isinstance(spec, WriteRegister) and spec.omissible):
                     ctx.error(f"missing {what}")
                 continue
             if isinstance(spec, WriteRegister):

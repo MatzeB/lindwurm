@@ -62,3 +62,26 @@ The second comparison overwrites the flags the branch reads.
   Function check failed:
     after parsing: Block ^entry: Operation x.CMP64rr: Overwrites %f, which cannot be copied and is still read
   [1]
+
+An instruction has every result its opcode declares but those the opcode
+marks omissible: a division without its EFLAGS result would let a flags
+value live across it (d93932bb).
+
+  $ cat > divide.mi <<'MIR'
+  > target triple = "x86_64-unknown-linux-gnu"
+  > target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+  > x = import x86
+  > func @divide {
+  >   ^entry(%s:state, %a:x.rdi, %b:x.rsi, %z:x.rdx):
+  >     %t:state, %q:x.rax<sub_32bit>, %r:x.rdx<sub_32bit>, %f:x.eflags = x.DIV32r %s:state, %a:x.rax<sub_32bit>, %z:x.rdx<sub_32bit>, %b:x.gr64<sub_32bit>
+  >     x.RET64
+  >     > ^exit %t, %q
+  >   ^exit(%xs:state, %xr:x.rax):
+  > }
+  > MIR
+  $ cg_test.py -o checked.mi divide.mi
+  $ sed 's/, %f:x.eflags = x.DIV32r/ = x.DIV32r/' divide.mi > bad.mi
+  $ cg_test.py -o out.mi bad.mi
+  Function check failed:
+    after parsing: Block ^entry: Operation x.DIV32r: missing result 3 (EFLAGS)
+  [1]

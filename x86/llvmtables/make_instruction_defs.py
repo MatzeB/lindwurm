@@ -190,6 +190,19 @@ LOAD_ONLY: dict[str, str] = {
     "MULX64Hrm": "the high half of MULX from memory, a load and arithmetic",
 }
 
+# Implicitly defined registers an instruction may leave out of its results,
+# and why: the verifier requires every other result the opcode declares,
+# as a lost EFLAGS result would let a flags value live across the
+# instruction (mir/verify.py). Every entry has to name registers the
+# instruction defines, or generation fails.
+OMITTED_RESULTS: dict[str, tuple[frozenset[str], str]] = {
+    "VZEROUPPER": (
+        frozenset(f"YMM{number}" for number in range(16)),
+        "inserted after allocation (x86/vzeroupper.py) where no upper half "
+        "is live, so clearing them changes nothing the MIR describes",
+    ),
+}
+
 # LLVM's names of the flags and the fields they set.
 _EFFECT_FIELDS = {
     "MayLoad": "mayLoad",
@@ -231,8 +244,25 @@ def apply_llvm_effects(data: dict[str, Instance], flags: dict[str, list[str]]) -
             instance[_EFFECT_FIELDS[effect]] = 1
 
 
+def check_omitted_results(data: dict[str, Instance]) -> None:
+    """Every `OMITTED_RESULTS` entry names registers its instruction
+    defines: a stale one is as suspect as a missing one."""
+    for name, (registers, reason) in OMITTED_RESULTS.items():
+        instance = data.get(name)
+        defined = {
+            data.get(arg["def"], {}).get("!name")
+            for arg in (instance or {}).get("Defs", ())
+        }
+        if instance is None or not registers <= defined:
+            raise ValueError(
+                f"OMITTED_RESULTS lists {name} ({reason}) with registers it "
+                f"does not define: {sorted(registers - defined)}"
+            )
+
+
 def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
     apply_llvm_effects(data, flags)
+    check_omitted_results(data)
     # We don't attach function return registers to return instructions
     # (but use block-outs instead)
     for i in "RET64", "RET32", "RET16":
@@ -759,7 +789,14 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
         if is_a(arg_value, "Register"):
             register_name = arg_value["!name"]
             name = register_name
-            opinit = f"WriteRegister(None, {result_index}, registers.R_{register_name})"
+            omissible = (
+                register_name
+                in OMITTED_RESULTS.get(instance.get("!name", ""), (frozenset(), ""))[0]
+            )
+            opinit = (
+                f"WriteRegister(None, {result_index}, registers.R_{register_name}"
+                + (", omissible=True)" if omissible else ")")
+            )
             result_index += 1
         else:
             UNKNOWN_OPS.add(arg_def)
