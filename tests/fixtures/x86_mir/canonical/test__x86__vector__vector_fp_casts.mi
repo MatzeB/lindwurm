@@ -5,7 +5,7 @@ x = import x86
 func @signed1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %signed1.in:i64<ptr> = g.global [@signed1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x i32>>, %2:state = g.load [align=1] %signed1.in, %1
     %v:llvm<<1 x float>> = g.sitofp %in
@@ -21,7 +21,7 @@ func @signed1 {
 func @unsigned1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %unsigned1.in:i64<ptr> = g.global [@unsigned1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x i32>>, %2:state = g.load [align=1] %unsigned1.in, %1
     %v:llvm<<1 x float>> = g.uitofp %in
@@ -37,7 +37,7 @@ func @unsigned1 {
 func @nneg1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %nneg1.in:i64<ptr> = g.global [@nneg1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x i32>>, %2:state = g.load [align=1] %nneg1.in, %1
     %v:llvm<<1 x float>> = g.uitofp [flags=("nneg")] %in
@@ -53,7 +53,7 @@ func @nneg1 {
 func @tosi1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %tosi1.in:i64<ptr> = g.global [@tosi1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x float>>, %2:state = g.load [align=1] %tosi1.in, %1
     %v:llvm<<1 x i32>> = g.fptosi %in
@@ -68,7 +68,7 @@ func @tosi1 {
 func @toui1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %toui1.in:i64<ptr> = g.global [@toui1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x float>>, %2:state = g.load [align=1] %toui1.in, %1
     %v:llvm<<1 x i32>> = g.fptoui %in
@@ -83,7 +83,7 @@ func @toui1 {
 func @signed2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %signed2.in:i64<ptr> = g.global [@signed2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x i32>>, %2:state = g.load [align=1] %signed2.in, %1
     %v:llvm<<2 x float>> = g.sitofp %in
@@ -105,7 +105,7 @@ func @signed2 {
 func @unsigned2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %unsigned2.in:i64<ptr> = g.global [@unsigned2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x i32>>, %2:state = g.load [align=1] %unsigned2.in, %1
     %v:llvm<<2 x float>> = g.uitofp %in
@@ -127,7 +127,7 @@ func @unsigned2 {
 func @nneg2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %nneg2.in:i64<ptr> = g.global [@nneg2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x i32>>, %2:state = g.load [align=1] %nneg2.in, %1
     %v:llvm<<2 x float>> = g.uitofp [flags=("nneg")] %in
@@ -148,7 +148,7 @@ func @nneg2 {
 func @tosi2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %tosi2.in:i64<ptr> = g.global [@tosi2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x float>>, %2:state = g.load [align=1] %tosi2.in, %1
     %v:llvm<<2 x i32>> = g.fptosi %in
@@ -168,7 +168,7 @@ func @tosi2 {
 func @toui2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %toui2.in:i64<ptr> = g.global [@toui2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x float>>, %2:state = g.load [align=1] %toui2.in, %1
     %v:llvm<<2 x i32>> = g.fptoui %in
@@ -188,7 +188,7 @@ func @toui2 {
 func @signed4 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %signed4.in:i64<ptr> = g.global [@signed4.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<4 x i32>>, %2:state = g.load [align=1] %signed4.in, %1
     %v:llvm<<4 x float>> = g.sitofp %in
@@ -222,7 +222,7 @@ func @signed4 {
 func @unsigned4 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %unsigned4.in:i64<ptr> = g.global [@unsigned4.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<4 x i32>>, %2:state = g.load [align=1] %unsigned4.in, %1
     %v:llvm<<4 x float>> = g.uitofp %in
@@ -255,7 +255,7 @@ func @unsigned4 {
 func @nneg4 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %nneg4.in:i64<ptr> = g.global [@nneg4.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<4 x i32>>, %2:state = g.load [align=1] %nneg4.in, %1
     %v:llvm<<4 x float>> = g.uitofp [flags=("nneg")] %in
@@ -288,7 +288,7 @@ func @nneg4 {
 func @tosi4 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %tosi4.in:i64<ptr> = g.global [@tosi4.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<4 x float>>, %2:state = g.load [align=1] %tosi4.in, %1
     %v:llvm<<4 x i32>> = g.fptosi %in
@@ -317,7 +317,7 @@ func @tosi4 {
 func @toui4 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %toui4.in:i64<ptr> = g.global [@toui4.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<4 x float>>, %2:state = g.load [align=1] %toui4.in, %1
     %v:llvm<<4 x i32>> = g.fptoui %in
@@ -346,7 +346,7 @@ func @toui4 {
 func @unsigned_double1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %unsigned_double1.in:i64<ptr> = g.global [@unsigned_double1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x i32>>, %2:state = g.load [align=1] %unsigned_double1.in, %1
     %v:llvm<<1 x double>> = g.uitofp %in
@@ -362,7 +362,7 @@ func @unsigned_double1 {
 func @double_tosi1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %double_tosi1.in:i64<ptr> = g.global [@double_tosi1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x double>>, %2:state = g.load [align=1] %double_tosi1.in, %1
     %v:llvm<<1 x i32>> = g.fptosi %in
@@ -377,7 +377,7 @@ func @double_tosi1 {
 func @double_toui1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %double_toui1.in:i64<ptr> = g.global [@double_toui1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x double>>, %2:state = g.load [align=1] %double_toui1.in, %1
     %v:llvm<<1 x i32>> = g.fptoui %in
@@ -392,7 +392,7 @@ func @double_toui1 {
 func @extend1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %extend1.in:i64<ptr> = g.global [@extend1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x float>>, %2:state = g.load [align=1] %extend1.in, %1
     %v:llvm<<1 x double>> = g.fpext %in
@@ -408,7 +408,7 @@ func @extend1 {
 func @narrow1 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %narrow1.in:i64<ptr> = g.global [@narrow1.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<1 x double>>, %2:state = g.load [align=1] %narrow1.in, %1
     %v:llvm<<1 x float>> = g.fptrunc %in
@@ -424,7 +424,7 @@ func @narrow1 {
 func @unsigned_double2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %unsigned_double2.in:i64<ptr> = g.global [@unsigned_double2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x i32>>, %2:state = g.load [align=1] %unsigned_double2.in, %1
     %v:llvm<<2 x double>> = g.uitofp %in
@@ -446,7 +446,7 @@ func @unsigned_double2 {
 func @double_tosi2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %double_tosi2.in:i64<ptr> = g.global [@double_tosi2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x double>>, %2:state = g.load [align=1] %double_tosi2.in, %1
     %v:llvm<<2 x i32>> = g.fptosi %in
@@ -466,7 +466,7 @@ func @double_tosi2 {
 func @double_toui2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %double_toui2.in:i64<ptr> = g.global [@double_toui2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x double>>, %2:state = g.load [align=1] %double_toui2.in, %1
     %v:llvm<<2 x i32>> = g.fptoui %in
@@ -486,7 +486,7 @@ func @double_toui2 {
 func @extend2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %extend2.in:i64<ptr> = g.global [@extend2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x float>>, %2:state = g.load [align=1] %extend2.in, %1
     %v:llvm<<2 x double>> = g.fpext %in
@@ -508,7 +508,7 @@ func @extend2 {
 func @narrow2 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %narrow2.in:i64<ptr> = g.global [@narrow2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x double>>, %2:state = g.load [align=1] %narrow2.in, %1
     %v:llvm<<2 x float>> = g.fptrunc %in
@@ -530,7 +530,7 @@ func @narrow2 {
 func @narrow_special {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %narrow_special.in:i64<ptr> = g.global [@narrow_special.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x double>>, %2:state = g.load [align=1] %narrow_special.in, %1
     %v:llvm<<2 x float>> = g.fptrunc %in
@@ -552,7 +552,7 @@ func @narrow_special {
 func @narrow_tiny {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %narrow_tiny.in:i64<ptr> = g.global [@narrow_tiny.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x double>>, %2:state = g.load [align=1] %narrow_tiny.in, %1
     %v:llvm<<2 x float>> = g.fptrunc %in
@@ -572,7 +572,7 @@ func @narrow_tiny {
 func @unsigned_low {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %unsigned_low.in:i64<ptr> = g.global [@unsigned_low.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<4 x i32>>, %2:state = g.load [align=1] %unsigned_low.in, %1
     %v:llvm<<4 x float>> = g.uitofp %in
@@ -605,7 +605,7 @@ func @unsigned_low {
 func @unsigned_poison {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %unsigned_poison.in:i64<ptr> = g.global [@unsigned_poison.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<4 x float>>, %2:state = g.load [align=1] %unsigned_poison.in, %1
     %v:llvm<<4 x i32>> = g.fptoui %in
@@ -625,7 +625,7 @@ func @unsigned_poison {
 func @unsigned_double_poison {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %unsigned_double_poison.in:i64<ptr> = g.global [@unsigned_double_poison.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x double>>, %2:state = g.load [align=1] %unsigned_double_poison.in, %1
     %v:llvm<<2 x i32>> = g.fptoui %in

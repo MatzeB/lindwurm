@@ -7,7 +7,7 @@ func @shared_constant {
     @const.shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.shared_constant.f64.4010000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %a:llvm<double> = g.fmul %x, %3
@@ -22,7 +22,7 @@ func @single_constant {
     @const.single_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.single_constant.f64.4010000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %r:llvm<double> = g.fmul %x, %3
@@ -55,7 +55,7 @@ func @loop_shared_constant {
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %n:i32[x.rdi]):
     %1:i32 = g.iconst [1]
     %2:i32 = g.iconst [0]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %4:i64<ptr> = g.global [@const.loop_shared_constant.f64.4010000000000000]
     %5:llvm<double>, %6:state = g.load [align=8] %4, %3
     g.br

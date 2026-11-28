@@ -30,12 +30,12 @@ func @lanes {
     x.JMP_1
     > ^loop %sj, %next, %na, %nb
   ^done(%ds:state):
-    %r0:x.gr64 = x.XOR64rr %va:x.gr64, %vb:x.gr64
-    %r1:x.gr64 = x.XOR64rr %r0:x.gr64, %na:x.gr64
-    %r2:x.gr64 = x.XOR64rr %r1:x.gr64, %nb:x.gr64
-    %r3:x.gr64 = x.XOR64rr %r2:x.gr64, %k0:x.gr64
-    %r4:x.gr64 = x.XOR64rr %r3:x.gr64, %k1:x.gr64
-    %r5:x.gr64 = x.XOR64rr %r4:x.gr64, %k2:x.gr64
+    %r0:x.gr64, %r0_flags:x.eflags = x.XOR64rr %va:x.gr64, %vb:x.gr64
+    %r1:x.gr64, %r1_flags:x.eflags = x.XOR64rr %r0:x.gr64, %na:x.gr64
+    %r2:x.gr64, %r2_flags:x.eflags = x.XOR64rr %r1:x.gr64, %nb:x.gr64
+    %r3:x.gr64, %r3_flags:x.eflags = x.XOR64rr %r2:x.gr64, %k0:x.gr64
+    %r4:x.gr64, %r4_flags:x.eflags = x.XOR64rr %r3:x.gr64, %k1:x.gr64
+    %r5:x.gr64, %r5_flags:x.eflags = x.XOR64rr %r4:x.gr64, %k2:x.gr64
     x.RET64
     > ^exit %ds, %r5, %1, %2, %3, %4, %5, %6, %7
   ^exit(%es:state, %ret:x.rax, %e3:x.rsp, %e4:x.rbx, %e5:x.rbp, %e6:x.r12, %e7:x.r13, %e8:x.r14, %e9:x.r15):

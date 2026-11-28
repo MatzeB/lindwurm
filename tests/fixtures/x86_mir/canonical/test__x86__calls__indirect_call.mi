@@ -4,7 +4,7 @@ g = import generic
 x = import x86
 func @_indirect_argument {
   ^entry(%0:state, %function:i64<ptr>[x.rdi], %value:i64[x.rsi]):
-    %result:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %function, %value:x.rdi, %0
+    %result:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.notail] %function, %value:x.rdi, %0
     g.return
     > ^exit %1, %result
   ^exit(%2:state, %3:i64[x.rax]):
@@ -14,7 +14,7 @@ func @_virtual_call {
     %vtable:i64<ptr>, %1:state = g.load %object, %0
     %function:i64<ptr>, %2:state = g.load %vtable, %0
     %3:state = g.state_join %1:state, %2:state
-    %result:i64[x.rax], %4:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %function, %object:x.rdi, %value:x.rsi, %3
+    %result:i64[x.rax], %4:state = g.call [function_type=llvm<"i64 (ptr, i64)">, tail_kind=$g.tail_call.notail] %function, %object:x.rdi, %value:x.rsi, %3
     g.return
     > ^exit %4, %result
   ^exit(%5:state, %6:i64[x.rax]):
@@ -26,7 +26,7 @@ func @_virtual_offset_call {
     %slot:i64<ptr> = g.ptr_add %vtable, %2
     %function:i64<ptr>, %3:state = g.load %slot, %0
     %4:state = g.state_join %1:state, %3:state
-    %result:i64[x.rax], %5:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %function, %object:x.rdi, %value:x.rsi, %4
+    %result:i64[x.rax], %5:state = g.call [function_type=llvm<"i64 (ptr, i64)">, tail_kind=$g.tail_call.notail] %function, %object:x.rdi, %value:x.rsi, %4
     %6:i64 = g.iconst [1]
     g.return
     > ^exit %5, %result

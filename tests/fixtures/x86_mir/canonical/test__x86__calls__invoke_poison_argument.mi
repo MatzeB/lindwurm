@@ -5,22 +5,22 @@ x = import x86
 func @poison_argument scheduled {
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
-    %10:x.gr64 = g.arbitrary [x.gr64]
-    %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %10:x.gr64<sub_32bit> = x.MOV32ri [0]
     x.JMP_1
     > ^loop %0
-  ^lpad(%12:state):
+  ^lpad(%11:state):
     x.RET64
-    > ^exit %12, %2, %3, %4, %5, %6, %7, %8
-  ^loop(%13:state):
-    %14:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %1:x.gr64, %11:x.rdi, %11:x.rsi, %10:x.rdx, %9:state
+    > ^exit %11, %2, %3, %4, %5, %6, %7, %8
+  ^loop(%12:state):
+    %arb10_1:x.gr64 = g.arbitrary [x.gr64]
+    %13:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %1:x.gr64, %10:x.rdi, %10:x.rsi, %arb10_1:x.rdx, %9:state
     > ^loop_loop
-    > ^lpad.pad %14
+    > ^lpad.pad %13
   ^loop_loop:
     x.JMP_1
-    > ^loop %14
-  ^lpad.pad(%15:state) landing_pad:
+    > ^loop %13
+  ^lpad.pad(%14:state) landing_pad:
     x.JMP_1
-    > ^lpad %15
-  ^exit(%16:state, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+    > ^lpad %14
+  ^exit(%15:state, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 }

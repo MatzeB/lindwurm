@@ -101,7 +101,7 @@ func @index32_memory {
   ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>, %value:llvm<i32>):
     %q:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %i
     %1:state = g.store %value, %q, %0
-    %v:llvm<i32>, %2:state = g.load %q, %1
+    %v:llvm<i32>, %2:state = g.load [volatile=true] %q, %1
     g.return
     > ^exit %2, %v
   ^exit(%3:state, %4:llvm<i32>):

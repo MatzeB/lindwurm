@@ -169,7 +169,7 @@ func @negate_bits {
   }
   ^entry(%0:state, %x:i64[x.rdi]):
     %f:llvm<double> = g.bitcast %x
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.negate_bits.f64.8000000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %5:llvm<double> = x.float_neg %f, %3

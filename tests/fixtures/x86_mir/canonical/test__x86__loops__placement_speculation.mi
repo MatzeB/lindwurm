@@ -11,7 +11,7 @@ func @checks {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.eflags = x.TEST8rr %3:x.gr64<sub_8bit>, %3:x.gr64<sub_8bit>
     %12:state = g.frame_setup %0:state
-    %13:state = g.arbitrary [state]
+    %13:state = g.arbitrary_state
     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %11:x.eflags
     > ^entry_checked
     > ^fail1 %0
@@ -70,7 +70,7 @@ func @either {
     %11:state = g.frame_setup %0:state
     %12:x.gr64<sub_32bit> = x.MOV32ri [1]
     %13:x.gr64<sub_32bit> = x.MOV32ri [2]
-    %14:state = g.arbitrary [state]
+    %14:state = g.arbitrary_state
     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %10:x.eflags
     > ^left %0
     > ^right %0

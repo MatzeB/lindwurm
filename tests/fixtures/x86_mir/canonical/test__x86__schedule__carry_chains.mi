@@ -26,10 +26,9 @@ func @dependent_chains {
     %50:x.gr64, %51:x.eflags = x.AND64ri32 [1] %48:x.gr64
     %52:x.gr64, %53:x.eflags = x.ADC64ri32 [0] %37:x.eflags, %50:x.gr64
     %54:x.gr64, %55:x.eflags = x.AND64ri32 [1] %52:x.gr64
-    %56:x.gr64 = g.arbitrary [x.gr64]
     x.RET64
     > ^exit %19, %28, %36, %54, %7, %8, %9, %10, %11, %12, %13
-  ^exit(%57:state, %58:x.rax, %59:x.rdx, %60:x.rcx, %61:x.rsp, %62:x.rbx, %63:x.rbp, %64:x.r12, %65:x.r13, %66:x.r14, %67:x.r15):
+  ^exit(%56:state, %57:x.rax, %58:x.rdx, %59:x.rcx, %60:x.rsp, %61:x.rbx, %62:x.rbp, %63:x.r12, %64:x.r13, %65:x.r14, %66:x.r15):
   frame {
     stack: size=8, align=8, incoming=8
     stack.0: size=8, align=8, incoming=16

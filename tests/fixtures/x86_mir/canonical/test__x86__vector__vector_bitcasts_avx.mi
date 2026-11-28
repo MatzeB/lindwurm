@@ -5,7 +5,7 @@ x = import x86
 func @cast2 {
   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %bits2:i64<ptr> = g.global [@bits2, linkage=$g.linkage.private, dso_local=true]
     %loaded:llvm<<2 x float>>, %2:state = g.load [align=1] %bits2, %1
     %back:i64 = g.bitcast %loaded
@@ -32,7 +32,7 @@ func @cast2 {
 func @cast6 {
   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %bits6:i64<ptr> = g.global [@bits6, linkage=$g.linkage.private, dso_local=true]
     %loaded:llvm<<2 x float>>, %2:state = g.load [align=1] %bits6, %1
     %back:llvm<double> = g.bitcast %loaded

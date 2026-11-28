@@ -5,7 +5,7 @@ x = import x86
 func @unsigned4 {
   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %unsigned4.in:i64<ptr> = g.global [@unsigned4.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<4 x i32>>, %2:state = g.load [align=1] %unsigned4.in, %1
     %v:llvm<<4 x float>> = g.uitofp %in
@@ -38,7 +38,7 @@ func @unsigned4 {
 func @toui4 {
   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %toui4.in:i64<ptr> = g.global [@toui4.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<4 x float>>, %2:state = g.load [align=1] %toui4.in, %1
     %v:llvm<<4 x i32>> = g.fptoui %in
@@ -67,7 +67,7 @@ func @toui4 {
 func @narrow2 {
   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %narrow2.in:i64<ptr> = g.global [@narrow2.in, linkage=$g.linkage.private, dso_local=true]
     %in:llvm<<2 x double>>, %2:state = g.load [align=1] %narrow2.in, %1
     %v:llvm<<2 x float>> = g.fptrunc %in

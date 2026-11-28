@@ -46,7 +46,7 @@ func @bounds {
   }
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
     %8:state = g.frame_setup %0:state
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %10:state, %11:x.vr128 = x.MOVUPSrm [@const.bounds.v128.00000000000000010000000000000001@RIPREL] %9:state
     %12:state = x.MOVUPSmr [a] %0:state, %11:x.vr128, %8:state
     %13:state = x.MOV32mi [a +16, 2] %12:state, %8:state

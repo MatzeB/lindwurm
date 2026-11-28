@@ -9,7 +9,7 @@ func @boundary_join scheduled {
   }
   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
-    %11:state = g.arbitrary [state]
+    %11:state = g.arbitrary_state
     %12:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
     x.JCC_1 [$x.not_equal] %12:x.eflags
     > ^call %0

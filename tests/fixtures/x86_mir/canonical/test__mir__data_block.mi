@@ -17,7 +17,7 @@ func @f {
   ^entry(%0:state):
     %callee:llvm<ptr> = g.global [@callee]
     %table:llvm<ptr> = g.global [@table]
-    %1:state = g.call [function_type=llvm<"void (i32)">] %0, %callee, %table
+    %1:state = g.call [function_type=llvm<"void (i32)">] %callee, %table, %0
     %tls:llvm<ptr> = g.thread_local [@tls]
     %element:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds (i8, ptr @counter, i64 4)"]
     g.return

@@ -49,7 +49,7 @@ func @abs_columns8 {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>):
     %m:llvm<<64 x i32>>, %1:state = g.load [align=4] %in, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<i1> = g.iconst [1]
     %a:llvm<<64 x i32>>, %4:state = g.builtin_call [callee_name="llvm.abs.v64i32", function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %m, %3, %2
     %5:llvm<<64 x i32>> = g.poison
@@ -92,7 +92,7 @@ func @abs_columns_partial {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>):
     %m:llvm<<64 x i32>>, %1:state = g.load [align=4] %in, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<i1> = g.iconst [1]
     %a:llvm<<64 x i32>>, %4:state = g.builtin_call [callee_name="llvm.abs.v64i32", function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %m, %3, %2
     %5:llvm<<64 x i32>> = g.poison
@@ -119,7 +119,7 @@ func @abs_columns_twice {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>):
     %m:llvm<<64 x i32>>, %1:state = g.load [align=4] %in, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<i1> = g.iconst [1]
     %a:llvm<<64 x i32>>, %4:state = g.builtin_call [callee_name="llvm.abs.v64i32", function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %m, %3, %2
     %5:llvm<<64 x i32>> = g.poison
@@ -162,7 +162,7 @@ func @xor_columns8 {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>):
     %m:llvm<<64 x i32>>, %1:state = g.load [align=4] %in, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<<64 x i32>> = g.poison
     %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 11, i32 19, i32 27, i32 35, i32 43, i32 51, i32 59>"]
     %c0:llvm<<8 x i32>> = g.shuffle_vector %m, %3, %4
@@ -380,7 +380,7 @@ func @idct_row {
     %q7:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %coefficients, %16
     %f7:llvm<double>, %17:state = g.load [align=8] %q7, %0
     %18:state = g.state_join %1:state, %3:state, %5:state, %7:state, %9:state, %11:state, %13:state, %15:state, %17:state
-    %19:state = g.arbitrary [state]
+    %19:state = g.arbitrary_state
     %20:llvm<<4 x double>> = g.poison
     %21:llvm<i64> = g.iconst [0]
     %i7:llvm<<4 x double>> = g.insert_element %20, %f7, %21
@@ -510,7 +510,7 @@ func @abs_lanes {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %d:llvm<<4 x i32>>, %1:state = g.load [align=16] %in, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<i1> = g.iconst [0]
     %ad:llvm<<4 x i32>>, %4:state = g.builtin_call [callee_name="llvm.abs.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %d, %3, %2
     %5:state = g.store [align=16] %ad, %out, %1

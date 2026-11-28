@@ -28,7 +28,7 @@ g = import generic
 func @ctlz8_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %2, %1
     g.return
@@ -38,7 +38,7 @@ func @ctlz8_v3 {
 func @ctlz8_poison_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %r:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %2, %1
     g.return
@@ -48,7 +48,7 @@ func @ctlz8_poison_v3 {
 func @ctlz16_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %2, %1
     g.return
@@ -58,7 +58,7 @@ func @ctlz16_v3 {
 func @ctlz16_poison_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %2, %1
     g.return
@@ -68,7 +68,7 @@ func @ctlz16_poison_v3 {
 func @ctlz32_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     g.return
@@ -78,7 +78,7 @@ func @ctlz32_v3 {
 func @ctlz64_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     g.return
@@ -88,7 +88,7 @@ func @ctlz64_v3 {
 func @cttz8_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.cttz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %2, %1
     g.return
@@ -98,7 +98,7 @@ func @cttz8_v3 {
 func @cttz8_poison_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %r:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.cttz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %2, %1
     g.return
@@ -108,7 +108,7 @@ func @cttz8_poison_v3 {
 func @cttz16_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.cttz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %2, %1
     g.return
@@ -118,7 +118,7 @@ func @cttz16_v3 {
 func @cttz16_poison_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.cttz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %2, %1
     g.return
@@ -128,7 +128,7 @@ func @cttz16_poison_v3 {
 func @cttz32_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     g.return
@@ -138,7 +138,7 @@ func @cttz32_v3 {
 func @cttz64_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.cttz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     g.return
@@ -148,7 +148,7 @@ func @cttz64_v3 {
 func @ctpop8_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i8", function_type=llvm<"i8 (i8)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -157,7 +157,7 @@ func @ctpop8_v3 {
 func @ctpop16_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i16", function_type=llvm<"i16 (i16)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -166,7 +166,7 @@ func @ctpop16_v3 {
 func @ctpop32_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i32", function_type=llvm<"i32 (i32)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -175,7 +175,7 @@ func @ctpop32_v3 {
 func @ctpop64_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i64", function_type=llvm<"i64 (i64)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -185,7 +185,7 @@ func @ctpop64_load_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>):
     %x:llvm<i64>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i64", function_type=llvm<"i64 (i64)">] %x, %2
     g.return
     > ^exit %1, %r
@@ -195,7 +195,7 @@ func @ctlz32_load_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>):
     %x:llvm<i32>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<i1> = g.iconst [0]
     %r:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %3, %2
     g.return
@@ -206,7 +206,7 @@ func @cttz64_load_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>):
     %x:llvm<i64>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<i1> = g.iconst [0]
     %r:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.cttz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %3, %2
     g.return
@@ -223,7 +223,7 @@ func @ctpop_sum_haswell {
     %4:llvm<i64> = g.iconst [0]
     %5:llvm<i64> = g.iconst [3]
     %6:llvm<i64> = g.iconst [1]
-    %7:state = g.arbitrary [state]
+    %7:state = g.arbitrary_state
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
     > ^exit %0, %2
     > ^loop.preheader %0

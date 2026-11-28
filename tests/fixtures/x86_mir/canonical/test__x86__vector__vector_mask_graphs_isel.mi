@@ -13,7 +13,7 @@ func @two_groups {
     %6:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
     %7:llvm<<2 x i64>> = g.shuffle_vector %4, %5, %6
     %8:llvm<<2 x double>> = g.bitcast %7
-    %9:i32 = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %8
+    %9:i32 = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %8
     %10:i32<i8> = g.trunc %9
     %11:i32<i1> = g.trunc %10
     %z:i32 = g.zext %11
@@ -23,7 +23,7 @@ func @two_groups {
     %14:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
     %15:llvm<<2 x i64>> = g.shuffle_vector %12, %13, %14
     %16:llvm<<2 x double>> = g.bitcast %15
-    %17:i32 = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %16
+    %17:i32 = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %16
     %18:i32<i8> = g.trunc %17
     %19:i32<i2> = g.trunc %18
     %w:i32 = g.zext %19

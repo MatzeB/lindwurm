@@ -7,6 +7,7 @@ declare i32 @early_exit(ptr, i8)
 declare void @restore(ptr, ptr, i8)
 declare void @then_join(i1)
 declare i32 @two_exits(ptr, i8, i8)
+declare void @came_apart(i1)
 }
 g = import generic
 x = import x86
@@ -116,4 +117,25 @@ func @two_exits {
     x.RET64
     > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+}
+func @came_apart {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    %10:state = g.frame_setup %0:state
+    %11:x.gr64<sub_32bit> = x.MOV32ri [5]
+    %12:x.gr64<sub_32bit> = x.MOV32ri [5]
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %9:x.eflags
+    > ^then %0
+    > ^entry_join
+  ^entry_join:
+    x.JMP_1
+    > ^join %0
+  ^join(%13:state):
+    %14:state = x.TAILJMPd64 [@note@PLT] %13:state, %11:x.rdi, %10:state
+    > ^exit %14, %2, %3, %4, %5, %6, %7, %8
+  ^then(%15:state):
+    %16:state = x.CALL64pcrel32 [@note@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %12:x.rdi, %10:state
+    x.JMP_1
+    > ^join %16
+  ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 }

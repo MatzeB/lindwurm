@@ -5,7 +5,7 @@ x = import x86
 func @sum {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
-    %11:state = g.arbitrary [state]
+    %11:state = g.arbitrary_state
     %12:state, %13:x.gr64 = x.MOV64rm [@counter@GOTPCREL] %11:state
     %14:state = g.frame_setup %0:state
     %15:state, %16:x.gr64 = x.MOV64rm [@log@GOTPCREL] %11:state

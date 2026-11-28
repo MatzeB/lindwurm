@@ -7,7 +7,7 @@ g = import generic
 x = import x86
 func @pass scheduled {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
-    %13:state = g.arbitrary [state]
+    %13:state = g.arbitrary_state
     %14:state = g.frame_setup %0:state
     %15:x.gr64<sub_32bit> = x.MOV32ri [0]
     %16:state = x.CALL64pcrel32 [@start@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %15:x.rax<sub_8bit>, %14:state

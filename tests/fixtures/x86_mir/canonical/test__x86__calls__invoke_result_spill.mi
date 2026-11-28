@@ -4,33 +4,32 @@ g = import generic
 x = import x86
 func @result_spill scheduled {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-    %10:x.gr64 = g.arbitrary [x.gr64]
-    %11:state = g.frame_setup %0:state
-    %12:x.gr64<sub_32bit> = x.MOV32ri [0]
-    %13:state, %14:x.rax = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.gr64, %12:x.rdi, %11:state
+    %10:state = g.frame_setup %0:state
+    %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %12:state, %13:x.rax = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.gr64, %11:x.rdi, %10:state
     > ^entry_loop
-    > ^lpad.pad %13
+    > ^lpad.pad %12
   ^entry_loop:
     x.JMP_1
-    > ^loop %13
-  ^lpad(%15:state):
+    > ^loop %12
+  ^lpad(%14:state):
     x.RET64
-    > ^exit %15, %3, %4, %5, %6, %7, %8, %9
-  ^exit.0(%16:state):
-    %17:state = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %2:x.gr64, %14:x.rdi, %11:state
+    > ^exit %14, %3, %4, %5, %6, %7, %8, %9
+  ^exit.0(%15:state):
+    %16:state = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %2:x.gr64, %13:x.rdi, %10:state
     x.RET64
-    > ^exit %17, %3, %4, %5, %6, %7, %8, %9
-  ^loop(%18:state):
-    %19:state, %20:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %2:x.gr64, %11:state
-    %21:x.eflags = x.TEST8ri [1] %20:x.gr64<sub_8bit>
-    x.JCC_1 [$x.not_equal] %21:x.eflags
-    > ^exit.0 %19
+    > ^exit %16, %3, %4, %5, %6, %7, %8, %9
+  ^loop(%17:state):
+    %18:state, %19:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %2:x.gr64, %10:state
+    %20:x.eflags = x.TEST8ri [1] %19:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %20:x.eflags
+    > ^exit.0 %18
     > ^loop_loop
   ^loop_loop:
     x.JMP_1
-    > ^loop %19
-  ^lpad.pad(%22:state) landing_pad:
+    > ^loop %18
+  ^lpad.pad(%21:state) landing_pad:
     x.JMP_1
-    > ^lpad %22
-  ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+    > ^lpad %21
+  ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 }

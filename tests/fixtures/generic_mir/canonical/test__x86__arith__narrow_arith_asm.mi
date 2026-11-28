@@ -77,7 +77,7 @@ func @bitwise {
 }
 func @add_udiv {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %s:llvm<i8> = g.add %a, %b
     %2:llvm<i8> = g.iconst [7]
     %q:llvm<i8> = g.udiv %s, %2, %1

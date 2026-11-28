@@ -7,7 +7,7 @@ func @convert_counter scheduled registers_assigned frame_layouted frame_lowered 
     @const.convert_counter.f64.3fe0000000000000 = private unnamed_addr constant double 5.000000e-01, align 8
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %10:x.gr64<sub_32bit>[x.rax], %11:x.eflags = x.MOV32r0
     %12:x.vr128[x.xmm0] = x.V_SET0
     x.JMP_1

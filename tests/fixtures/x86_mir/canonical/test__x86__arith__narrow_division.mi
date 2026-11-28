@@ -5,7 +5,7 @@ x = import x86
 func @sdiv8_3 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [3]
     %r:i32<i8> = g.sdiv %x, %3, %2
     g.return
@@ -15,7 +15,7 @@ func @sdiv8_3 {
 func @srem8_3 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [3]
     %r:i32<i8> = g.srem %x, %3, %2
     g.return
@@ -25,7 +25,7 @@ func @srem8_3 {
 func @sdiv8_5 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [5]
     %r:i32<i8> = g.sdiv %x, %3, %2
     g.return
@@ -35,7 +35,7 @@ func @sdiv8_5 {
 func @srem8_5 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [5]
     %r:i32<i8> = g.srem %x, %3, %2
     g.return
@@ -45,7 +45,7 @@ func @srem8_5 {
 func @sdiv8_7 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [7]
     %r:i32<i8> = g.sdiv %x, %3, %2
     g.return
@@ -55,7 +55,7 @@ func @sdiv8_7 {
 func @srem8_7 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [7]
     %r:i32<i8> = g.srem %x, %3, %2
     g.return
@@ -65,7 +65,7 @@ func @srem8_7 {
 func @sdiv8_10 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [10]
     %r:i32<i8> = g.sdiv %x, %3, %2
     g.return
@@ -75,7 +75,7 @@ func @sdiv8_10 {
 func @srem8_10 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [10]
     %r:i32<i8> = g.srem %x, %3, %2
     g.return
@@ -85,7 +85,7 @@ func @srem8_10 {
 func @sdiv8_100 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [100]
     %r:i32<i8> = g.sdiv %x, %3, %2
     g.return
@@ -95,7 +95,7 @@ func @sdiv8_100 {
 func @srem8_100 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [100]
     %r:i32<i8> = g.srem %x, %3, %2
     g.return
@@ -105,7 +105,7 @@ func @srem8_100 {
 func @sdiv8_m3 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [-3]
     %r:i32<i8> = g.sdiv %x, %3, %2
     g.return
@@ -115,7 +115,7 @@ func @sdiv8_m3 {
 func @srem8_m3 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [-3]
     %r:i32<i8> = g.srem %x, %3, %2
     g.return
@@ -125,7 +125,7 @@ func @srem8_m3 {
 func @sdiv8_m7 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [-7]
     %r:i32<i8> = g.sdiv %x, %3, %2
     g.return
@@ -135,7 +135,7 @@ func @sdiv8_m7 {
 func @srem8_m7 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [-7]
     %r:i32<i8> = g.srem %x, %3, %2
     g.return
@@ -145,7 +145,7 @@ func @srem8_m7 {
 func @sdiv8_127 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [127]
     %r:i32<i8> = g.sdiv %x, %3, %2
     g.return
@@ -155,7 +155,7 @@ func @sdiv8_127 {
 func @srem8_127 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [127]
     %r:i32<i8> = g.srem %x, %3, %2
     g.return
@@ -165,7 +165,7 @@ func @srem8_127 {
 func @sdiv8_m127 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [-127]
     %r:i32<i8> = g.sdiv %x, %3, %2
     g.return
@@ -175,7 +175,7 @@ func @sdiv8_m127 {
 func @srem8_m127 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i8>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i8> = g.iconst [-127]
     %r:i32<i8> = g.srem %x, %3, %2
     g.return
@@ -185,7 +185,7 @@ func @srem8_m127 {
 func @sdiv16_3 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [3]
     %r:i32<i16> = g.sdiv %x, %3, %2
     g.return
@@ -195,7 +195,7 @@ func @sdiv16_3 {
 func @srem16_3 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [3]
     %r:i32<i16> = g.srem %x, %3, %2
     g.return
@@ -205,7 +205,7 @@ func @srem16_3 {
 func @sdiv16_7 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [7]
     %r:i32<i16> = g.sdiv %x, %3, %2
     g.return
@@ -215,7 +215,7 @@ func @sdiv16_7 {
 func @srem16_7 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [7]
     %r:i32<i16> = g.srem %x, %3, %2
     g.return
@@ -225,7 +225,7 @@ func @srem16_7 {
 func @sdiv16_10 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [10]
     %r:i32<i16> = g.sdiv %x, %3, %2
     g.return
@@ -235,7 +235,7 @@ func @sdiv16_10 {
 func @srem16_10 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [10]
     %r:i32<i16> = g.srem %x, %3, %2
     g.return
@@ -245,7 +245,7 @@ func @srem16_10 {
 func @sdiv16_255 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [255]
     %r:i32<i16> = g.sdiv %x, %3, %2
     g.return
@@ -255,7 +255,7 @@ func @sdiv16_255 {
 func @srem16_255 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [255]
     %r:i32<i16> = g.srem %x, %3, %2
     g.return
@@ -265,7 +265,7 @@ func @srem16_255 {
 func @sdiv16_1000 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [1000]
     %r:i32<i16> = g.sdiv %x, %3, %2
     g.return
@@ -275,7 +275,7 @@ func @sdiv16_1000 {
 func @srem16_1000 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [1000]
     %r:i32<i16> = g.srem %x, %3, %2
     g.return
@@ -285,7 +285,7 @@ func @srem16_1000 {
 func @sdiv16_m5 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [-5]
     %r:i32<i16> = g.sdiv %x, %3, %2
     g.return
@@ -295,7 +295,7 @@ func @sdiv16_m5 {
 func @srem16_m5 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [-5]
     %r:i32<i16> = g.srem %x, %3, %2
     g.return
@@ -305,7 +305,7 @@ func @srem16_m5 {
 func @sdiv16_m7 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [-7]
     %r:i32<i16> = g.sdiv %x, %3, %2
     g.return
@@ -315,7 +315,7 @@ func @sdiv16_m7 {
 func @srem16_m7 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [-7]
     %r:i32<i16> = g.srem %x, %3, %2
     g.return
@@ -325,7 +325,7 @@ func @srem16_m7 {
 func @sdiv16_32767 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [32767]
     %r:i32<i16> = g.sdiv %x, %3, %2
     g.return
@@ -335,7 +335,7 @@ func @sdiv16_32767 {
 func @srem16_32767 {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:i32<i16>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i32<i16> = g.iconst [32767]
     %r:i32<i16> = g.srem %x, %3, %2
     g.return

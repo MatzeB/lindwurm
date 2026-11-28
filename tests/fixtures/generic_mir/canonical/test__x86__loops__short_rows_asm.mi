@@ -19,7 +19,7 @@ func @matvec {
     %8:llvm<i64> = g.iconst [8]
     %9:llvm<i64> = g.iconst [4]
     %10:llvm<i64> = g.iconst [8]
-    %11:state = g.arbitrary [state]
+    %11:state = g.arbitrary_state
     %12:llvm<i64> = g.iconst [1]
     %13:llvm<i64> = g.iconst [-2]
     %14:llvm<i64> = g.iconst [8]

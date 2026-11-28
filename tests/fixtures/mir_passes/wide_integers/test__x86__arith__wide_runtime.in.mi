@@ -20,10 +20,10 @@ declare i128 @__udivti3(i128, i128)
 g = import generic
 func @wide_udiv {
   ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
-    %1:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %3, %a, %b, %0
-    %3:llvm<ptr> = g.global [@__udivti3]
+    %1:llvm<ptr> = g.global [@__udivti3]
+    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %1, %a, %b, %0
     g.return
-    > ^exit %2, %1
+    > ^exit %3, %2
   ^exit(%4:state, %5:llvm<i128>):
 }
 data {
@@ -31,10 +31,10 @@ declare i128 @__umodti3(i128, i128)
 }
 func @wide_urem {
   ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
-    %1:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %3, %a, %b, %0
-    %3:llvm<ptr> = g.global [@__umodti3]
+    %1:llvm<ptr> = g.global [@__umodti3]
+    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %1, %a, %b, %0
     g.return
-    > ^exit %2, %1
+    > ^exit %3, %2
   ^exit(%4:state, %5:llvm<i128>):
 }
 data {
@@ -42,10 +42,10 @@ declare i128 @__divti3(i128, i128)
 }
 func @wide_sdiv {
   ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
-    %1:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %3, %a, %b, %0
-    %3:llvm<ptr> = g.global [@__divti3]
+    %1:llvm<ptr> = g.global [@__divti3]
+    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %1, %a, %b, %0
     g.return
-    > ^exit %2, %1
+    > ^exit %3, %2
   ^exit(%4:state, %5:llvm<i128>):
 }
 data {
@@ -53,10 +53,10 @@ declare i128 @__modti3(i128, i128)
 }
 func @wide_srem {
   ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
-    %1:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %3, %a, %b, %0
-    %3:llvm<ptr> = g.global [@__modti3]
+    %1:llvm<ptr> = g.global [@__modti3]
+    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %1, %a, %b, %0
     g.return
-    > ^exit %2, %1
+    > ^exit %3, %2
   ^exit(%4:state, %5:llvm<i128>):
 }
 data {
@@ -64,119 +64,119 @@ declare float @__floattisf(i128)
 }
 func @wide_sitofp32 {
   ^entry(%0:state, %a:llvm<i128>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<float>, %3:state = g.call [function_type=llvm<"float (i128)">, runtime_call=true] %4, %a, %1
-    %4:llvm<ptr> = g.global [@__floattisf]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@__floattisf]
+    %r:llvm<float>, %3:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"float (i128)">, runtime_call=true] %2, %a, %1
     g.return
-    > ^exit %0, %2
-  ^exit(%5:state, %6:llvm<float>):
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<float>):
 }
 data {
 declare double @__floattidf(i128)
 }
 func @wide_sitofp64 {
   ^entry(%0:state, %a:llvm<i128>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<double>, %3:state = g.call [function_type=llvm<"double (i128)">, runtime_call=true] %4, %a, %1
-    %4:llvm<ptr> = g.global [@__floattidf]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@__floattidf]
+    %r:llvm<double>, %3:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"double (i128)">, runtime_call=true] %2, %a, %1
     g.return
-    > ^exit %0, %2
-  ^exit(%5:state, %6:llvm<double>):
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<double>):
 }
 data {
 declare float @__floatuntisf(i128)
 }
 func @wide_uitofp32 {
   ^entry(%0:state, %a:llvm<i128>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<float>, %3:state = g.call [function_type=llvm<"float (i128)">, runtime_call=true] %4, %a, %1
-    %4:llvm<ptr> = g.global [@__floatuntisf]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@__floatuntisf]
+    %r:llvm<float>, %3:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"float (i128)">, runtime_call=true] %2, %a, %1
     g.return
-    > ^exit %0, %2
-  ^exit(%5:state, %6:llvm<float>):
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<float>):
 }
 data {
 declare double @__floatuntidf(i128)
 }
 func @wide_uitofp64 {
   ^entry(%0:state, %a:llvm<i128>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<double>, %3:state = g.call [function_type=llvm<"double (i128)">, runtime_call=true] %4, %a, %1
-    %4:llvm<ptr> = g.global [@__floatuntidf]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@__floatuntidf]
+    %r:llvm<double>, %3:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"double (i128)">, runtime_call=true] %2, %a, %1
     g.return
-    > ^exit %0, %2
-  ^exit(%5:state, %6:llvm<double>):
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<double>):
 }
 data {
 declare i128 @__fixsfti(float)
 }
 func @wide_fptosi32 {
   ^entry(%0:state, %a:llvm<float>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (float)">, runtime_call=true] %4, %a, %1
-    %4:llvm<ptr> = g.global [@__fixsfti]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@__fixsfti]
+    %r:llvm<i128>, %3:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"i128 (float)">, runtime_call=true] %2, %a, %1
     g.return
-    > ^exit %0, %2
-  ^exit(%5:state, %6:llvm<i128>):
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i128>):
 }
 data {
 declare i128 @__fixdfti(double)
 }
 func @wide_fptosi64 {
   ^entry(%0:state, %a:llvm<double>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (double)">, runtime_call=true] %4, %a, %1
-    %4:llvm<ptr> = g.global [@__fixdfti]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@__fixdfti]
+    %r:llvm<i128>, %3:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"i128 (double)">, runtime_call=true] %2, %a, %1
     g.return
-    > ^exit %0, %2
-  ^exit(%5:state, %6:llvm<i128>):
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i128>):
 }
 data {
 declare i128 @__fixunssfti(float)
 }
 func @wide_fptoui32 {
   ^entry(%0:state, %a:llvm<float>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (float)">, runtime_call=true] %4, %a, %1
-    %4:llvm<ptr> = g.global [@__fixunssfti]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@__fixunssfti]
+    %r:llvm<i128>, %3:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"i128 (float)">, runtime_call=true] %2, %a, %1
     g.return
-    > ^exit %0, %2
-  ^exit(%5:state, %6:llvm<i128>):
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i128>):
 }
 data {
 declare i128 @__fixunsdfti(double)
 }
 func @wide_fptoui64 {
   ^entry(%0:state, %a:llvm<double>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (double)">, runtime_call=true] %4, %a, %1
-    %4:llvm<ptr> = g.global [@__fixunsdfti]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@__fixunsdfti]
+    %r:llvm<i128>, %3:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"i128 (double)">, runtime_call=true] %2, %a, %1
     g.return
-    > ^exit %0, %2
-  ^exit(%5:state, %6:llvm<i128>):
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i128>):
 }
 func @wide_div_effects {
   ^entry(%0:state, %a:llvm<i128>, %p:llvm<ptr>):
     %b:llvm<i128>, %1:state = g.load [align=16] %p, %0
-    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %7, %a, %b, %1
-    %4:state = g.store [align=16] %2, %p, %3
-    %5:llvm<i128>, %6:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %8, %a, %b, %4
-    %v:llvm<i128> = g.add %2, %5
-    %7:llvm<ptr> = g.global [@__divti3]
-    %8:llvm<ptr> = g.global [@__modti3]
+    %2:llvm<ptr> = g.global [@__divti3]
+    %3:llvm<i128>, %4:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %2, %a, %b, %1
+    %5:state = g.store [align=16] %3, %p, %4
+    %6:llvm<ptr> = g.global [@__modti3]
+    %7:llvm<i128>, %8:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %6, %a, %b, %5
+    %v:llvm<i128> = g.add %3, %7
     g.return
-    > ^exit %6, %v
+    > ^exit %8, %v
   ^exit(%9:state, %10:llvm<i128>):
 }
 func @wide_unused_div {
   ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %p:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [2]
-    %2:llvm<i64> = g.iconst [1]
-    %3:state = g.store %2, %p, %0
-    %4:llvm<i128>, %5:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %7, %a, %b, %3
-    %6:state = g.store %1, %p, %5
-    %7:llvm<ptr> = g.global [@__udivti3]
+    %1:llvm<i64> = g.iconst [1]
+    %2:state = g.store %1, %p, %0
+    %3:llvm<ptr> = g.global [@__udivti3]
+    %4:llvm<i128>, %5:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %3, %a, %b, %2
+    %6:llvm<i64> = g.iconst [2]
+    %7:state = g.store %6, %p, %5
     g.return
-    > ^exit %6
+    > ^exit %7
   ^exit(%8:state):
 }

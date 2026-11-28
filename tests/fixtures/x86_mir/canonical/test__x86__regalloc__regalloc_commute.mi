@@ -61,3 +61,13 @@ func @fma_square_packed scheduled {
     > ^exit %19, %4, %5, %6, %7, %8, %9, %10
   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 }
+func @packed_live_first scheduled {
+  ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.vr128 = x.PADDDrr %1:x.vr128, %2:x.vr128
+    %12:x.vr128 = x.MULPSrr %1:x.vr128, %3:x.vr128
+    %13:x.vr128 = x.PXORrr %11:x.vr128, %12:x.vr128
+    %14:x.vr128 = x.PANDrr %13:x.vr128, %1:x.vr128
+    x.RET64
+    > ^exit %0, %14, %4, %5, %6, %7, %8, %9, %10
+  ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+}

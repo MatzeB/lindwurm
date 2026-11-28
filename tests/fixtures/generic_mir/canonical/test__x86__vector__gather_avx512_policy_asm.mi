@@ -7,6 +7,9 @@ declare void @gather_slow(ptr, ptr, ptr) "target-cpu"="znver2" "target-features"
 @row_table = external global [256 x i32]
 declare void @gather_rows(i64, ptr) "target-cpu"="znver4" "target-features"="+fast-gather"
 declare void @gather_short(ptr, ptr, ptr) "target-cpu"="znver4"
+declare void @gather_short_avoid(ptr, ptr, ptr) "target-cpu"="znver4" "target-features"="+prefer-no-gather"
+declare void @gather_half(ptr, ptr, ptr) "target-cpu"="znver4"
+declare void @gather_short_masked(ptr, ptr, ptr) "target-cpu"="znver4"
 }
 g = import generic
 func @gather_zen4 {
@@ -78,4 +81,49 @@ func @gather_short {
     g.return
     > ^exit %6
   ^exit(%7:state):
+}
+func @gather_short_avoid {
+  attributes "target-cpu"="znver4" "target-features"="+prefer-no-gather"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %indices:llvm<<4 x i32>>, %1:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %4:llvm<<4 x i32>> = g.poison
+    %values:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v4i32.v4p0", function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %pointers, %2, %3, %4, %1
+    %6:state = g.store [align=1] %values, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @gather_half {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %indices:llvm<<2 x i32>>, %1:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<2 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
+    %4:llvm<<2 x i32>> = g.poison
+    %values:llvm<<2 x i32>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v2i32.v2p0", function_type=llvm<"<2 x i32> (<2 x ptr>, i32, <2 x i1>, <2 x i32>)">] %pointers, %2, %3, %4, %1
+    %6:state = g.store [align=1] %values, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @gather_short_masked {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %indices:llvm<<4 x i32>>, %1:state = g.load [align=1] %index_ptr, %0
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 false>"]
+    %pointers:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %3:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> zeroinitializer"]
+    %safe:llvm<<4 x ptr>> = g.select %2, %pointers, %3
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 false>"]
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 71, i32 72, i32 73, i32 74>"]
+    %values:llvm<<4 x i32>>, %7:state = g.builtin_call [callee_name="llvm.masked.gather.v4i32.v4p0", function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %safe, %4, %5, %6, %1
+    %8:state = g.store [align=1] %values, %out, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
 }

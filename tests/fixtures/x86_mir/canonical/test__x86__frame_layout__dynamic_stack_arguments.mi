@@ -29,7 +29,7 @@ func @vla_args {
     %14:i64 = g.iconst [5]
     %15:i64 = g.iconst [6]
     %16:i64 = g.iconst [7]
-    %17:state = g.arbitrary [state]
+    %17:state = g.arbitrary_state
     %18:i64<ptr> = g.global [@const.vla_args.f64.3fe0000000000000]
     %19:llvm<double>, %20:state = g.load [align=8] %18, %17
     %r:i64, %21:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, ptr, double)">] %many, %10, %11, %12, %13, %14, %15, %16, %a, %19, %9
@@ -55,7 +55,7 @@ func @loop_args {
     %7:i64 = g.iconst [5]
     %8:i64 = g.iconst [6]
     %9:i64 = g.iconst [7]
-    %10:state = g.arbitrary [state]
+    %10:state = g.arbitrary_state
     %11:i64<ptr> = g.global [@const.loop_args.f64.3fe0000000000000]
     %12:llvm<double>, %13:state = g.load [align=8] %11, %10
     %first:i64, %14:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, ptr, double)">] %many, %1, %4, %5, %6, %7, %8, %9, %fixed, %12, %3

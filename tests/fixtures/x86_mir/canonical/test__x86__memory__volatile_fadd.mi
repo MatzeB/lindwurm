@@ -31,7 +31,7 @@ func @volatile_add_constant_f32 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.volatile_add_constant_f32.f32.3fc00000]
     %4:llvm<float>, %5:state = g.load [align=4] %3, %2
     %r:llvm<float> = g.fadd %4, %v
@@ -45,7 +45,7 @@ func @volatile_add_overwrite_f32 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:llvm<float>[x.xmm0]):
     %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.volatile_add_overwrite_f32.f32.42c60000]
     %4:llvm<float>, %5:state = g.load [align=4] %3, %2
     %6:state = g.store [volatile=true] %4, %p, %1
@@ -60,7 +60,7 @@ func @volatile_add_dependent_f32 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
     %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.volatile_add_dependent_f32.f32.42c60000]
     %4:llvm<float>, %5:state = g.load [align=4] %3, %2
     %6:state = g.store [volatile=true] %4, %p, %1
@@ -108,7 +108,7 @@ func @volatile_add_constant_f64 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.volatile_add_constant_f64.f64.3ff8000000000000]
     %4:llvm<double>, %5:state = g.load [align=8] %3, %2
     %r:llvm<double> = g.fadd %4, %v
@@ -122,7 +122,7 @@ func @volatile_add_overwrite_f64 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:llvm<double>[x.xmm0]):
     %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.volatile_add_overwrite_f64.f64.4058c00000000000]
     %4:llvm<double>, %5:state = g.load [align=8] %3, %2
     %6:state = g.store [volatile=true] %4, %p, %1
@@ -137,7 +137,7 @@ func @volatile_add_dependent_f64 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
     %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.volatile_add_dependent_f64.f64.4058c00000000000]
     %4:llvm<double>, %5:state = g.load [align=8] %3, %2
     %6:state = g.store [volatile=true] %4, %p, %1

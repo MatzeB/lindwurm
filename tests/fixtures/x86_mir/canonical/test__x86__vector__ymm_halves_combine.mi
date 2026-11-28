@@ -16,7 +16,7 @@ func @words {
     %10:state, %11:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
     %12:x.vr256 = x.AVX_SET0
     %13:x.vr128 = x.VEXTRACTI128rri [0] %11:x.vr256
-    %14:state = g.arbitrary [state]
+    %14:state = g.arbitrary_state
     %15:state, %16:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %14:state
     %17:x.vr128 = x.VPSHUFBrr %13:x.vr128, %16:x.vr128
     %18:x.vr256 = x.VINSERTI128rri [0] %12:x.vr256, %17:x.vr128

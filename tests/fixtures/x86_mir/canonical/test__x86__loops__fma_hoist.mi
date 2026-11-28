@@ -24,7 +24,7 @@ func @pair {
     %bb:llvm<<2 x double>> = g.shuffle_vector %vb, %9, %10
     %packed:llvm<<2 x double>>, %11:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %aa, %bb, %pair, %3
     %12:state = g.store [align=1] %packed, %q, %11
-    %13:state = g.arbitrary [state]
+    %13:state = g.arbitrary_state
     %14:i64<ptr> = g.global [@const.pair.f64.8000000000000000]
     %15:llvm<double>, %16:state = g.load [align=8] %14, %13
     %17:llvm<double> = x.float_neg %a, %15

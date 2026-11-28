@@ -232,7 +232,7 @@ func @mac_row {
 func @umul_overflow {
   attributes nounwind "target-features"="+bmi2"
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %o:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<{ i64, i1 }>, %2:state = g.builtin_call [callee_name="llvm.umul.with.overflow.i64", function_type=llvm<"{ i64, i1 } (i64, i64)">] %a, %b, %1
     %f:llvm<i1> = g.extract_value [indices=(1)] %r
     %z:llvm<i8> = g.zext %f

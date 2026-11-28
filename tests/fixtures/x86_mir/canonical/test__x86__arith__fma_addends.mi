@@ -44,7 +44,7 @@ func @sub_f32 {
     @const.sub_f32.f32.80000000 = private unnamed_addr constant float -0.000000e+00, align 4
   }
   ^entry(%0:state, %a:llvm<float>[x.xmm0], %b:llvm<float>[x.xmm1], %c:llvm<float>[x.xmm2]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.sub_f32.f32.80000000]
     %3:llvm<float>, %4:state = g.load [align=4] %2, %1
     %5:llvm<float> = x.float_neg %c, %3
@@ -59,11 +59,11 @@ func @negsub_f32 {
     @const.negsub_f32.f32.80000000 = private unnamed_addr constant float -0.000000e+00, align 4
   }
   ^entry(%0:state, %a:llvm<float>[x.xmm0], %b:llvm<float>[x.xmm1], %c:llvm<float>[x.xmm2]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.negsub_f32.f32.80000000]
     %3:llvm<float>, %4:state = g.load [align=4] %2, %1
     %5:llvm<float> = x.float_neg %a, %3
-    %6:state = g.arbitrary [state]
+    %6:state = g.arbitrary_state
     %7:i64<ptr> = g.global [@const.negsub_f32.f32.80000000]
     %8:llvm<float>, %9:state = g.load [align=4] %7, %6
     %10:llvm<float> = x.float_neg %c, %8
@@ -79,7 +79,7 @@ func @memory_addend_f32 {
   }
   ^entry(%0:state, %a:llvm<float>[x.xmm0], %b:llvm<float>[x.xmm1], %p:i64<ptr>[x.rdi]):
     %c:llvm<float>, %1:state = g.load [align=1] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.memory_addend_f32.f32.80000000]
     %4:llvm<float>, %5:state = g.load [align=4] %3, %2
     %6:llvm<float> = x.float_neg %c, %4
@@ -95,11 +95,11 @@ func @memory_factor_f32 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %b:llvm<float>[x.xmm0], %c:llvm<float>[x.xmm1]):
     %a:llvm<float>, %1:state = g.load [align=1] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.memory_factor_f32.f32.80000000]
     %4:llvm<float>, %5:state = g.load [align=4] %3, %2
     %6:llvm<float> = x.float_neg %a, %4
-    %7:state = g.arbitrary [state]
+    %7:state = g.arbitrary_state
     %8:i64<ptr> = g.global [@const.memory_factor_f32.f32.80000000]
     %9:llvm<float>, %10:state = g.load [align=4] %8, %7
     %11:llvm<float> = x.float_neg %c, %9
@@ -114,7 +114,7 @@ func @sub_f64 {
     @const.sub_f64.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.sub_f64.f64.8000000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %5:llvm<double> = x.float_neg %c, %3
@@ -129,11 +129,11 @@ func @negsub_f64 {
     @const.negsub_f64.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.negsub_f64.f64.8000000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %5:llvm<double> = x.float_neg %a, %3
-    %6:state = g.arbitrary [state]
+    %6:state = g.arbitrary_state
     %7:i64<ptr> = g.global [@const.negsub_f64.f64.8000000000000000]
     %8:llvm<double>, %9:state = g.load [align=8] %7, %6
     %10:llvm<double> = x.float_neg %c, %8
@@ -149,7 +149,7 @@ func @memory_addend_f64 {
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %p:i64<ptr>[x.rdi]):
     %c:llvm<double>, %1:state = g.load [align=1] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.memory_addend_f64.f64.8000000000000000]
     %4:llvm<double>, %5:state = g.load [align=8] %3, %2
     %6:llvm<double> = x.float_neg %c, %4
@@ -165,11 +165,11 @@ func @memory_factor_f64 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %b:llvm<double>[x.xmm0], %c:llvm<double>[x.xmm1]):
     %a:llvm<double>, %1:state = g.load [align=1] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.memory_factor_f64.f64.8000000000000000]
     %4:llvm<double>, %5:state = g.load [align=8] %3, %2
     %6:llvm<double> = x.float_neg %a, %4
-    %7:state = g.arbitrary [state]
+    %7:state = g.arbitrary_state
     %8:i64<ptr> = g.global [@const.memory_factor_f64.f64.8000000000000000]
     %9:llvm<double>, %10:state = g.load [align=8] %8, %7
     %11:llvm<double> = x.float_neg %c, %9
@@ -445,7 +445,7 @@ func @product_addend {
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2], %d:llvm<double>[x.xmm3]):
     %product:llvm<double> = g.fmul %c, %d
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.product_addend.f64.8000000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %5:llvm<double> = x.float_neg %product, %3
@@ -460,7 +460,7 @@ func @shared_product {
     @const.shared_product.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2], %d:llvm<double>[x.xmm3], %out:i64<ptr>[x.rdi]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.shared_product.f64.8000000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %5:llvm<double> = x.float_neg %c, %3
@@ -477,7 +477,7 @@ func @shared_negation {
     @const.shared_negation.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2], %out:i64<ptr>[x.rdi]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.shared_negation.f64.8000000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %5:llvm<double> = x.float_neg %c, %3
@@ -493,7 +493,7 @@ func @without_fma {
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2], %d:llvm<double>[x.xmm3]):
     %1:llvm<double> = g.fmul %a, %b
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.without_fma.f64.8000000000000000]
     %4:llvm<double>, %5:state = g.load [align=8] %3, %2
     %6:llvm<double> = x.float_neg %c, %4
@@ -533,12 +533,12 @@ func @load_barrier {
   }
   ^entry(%0:state, %b:llvm<double>[x.xmm0], %p:i64<ptr>[x.rdi]):
     %c:llvm<double>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.load_barrier.f64.4045000000000000]
     %4:llvm<double>, %5:state = g.load [align=8] %3, %2
     %6:state = g.store %4, %p, %1
     %a:llvm<double>, %7:state = g.load %p, %6
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %9:i64<ptr> = g.global [@const.load_barrier.f64.8000000000000000]
     %10:llvm<double>, %11:state = g.load [align=8] %9, %8
     %12:llvm<double> = x.float_neg %c, %10
@@ -571,12 +571,12 @@ func @shared_load {
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %p:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %c:llvm<double>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.shared_load.f64.8000000000000000]
     %4:llvm<double>, %5:state = g.load [align=8] %3, %2
     %6:llvm<double> = x.float_neg %c, %4
     %r:llvm<double>, %7:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %6, %1
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %9:i64<ptr> = g.global [@const.shared_load.f64.4045000000000000]
     %10:llvm<double>, %11:state = g.load [align=8] %9, %8
     %12:state = g.store %10, %p, %7

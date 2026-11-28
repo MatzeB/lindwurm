@@ -5,7 +5,7 @@ x = import x86
 func @loop_fixed_read scheduled {
   attributes "target-features"="+bmi2"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-    %12:state = g.arbitrary [state]
+    %12:state = g.arbitrary_state
     %13:x.gr64 = x.MOV64ri [14757395258967641293]
     %14:x.gr64<sub_32bit> = x.MOV32ri [0]
     x.JMP_1

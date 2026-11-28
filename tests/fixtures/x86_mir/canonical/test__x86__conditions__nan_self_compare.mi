@@ -35,7 +35,7 @@ func @ord_negzero_f32 {
     @const.ord_negzero_f32.f32.80000000 = private unnamed_addr constant float -0.000000e+00, align 4
   }
   ^entry(%0:state, %x:llvm<float>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.ord_negzero_f32.f32.80000000]
     %3:llvm<float>, %4:state = g.load [align=4] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.ord] %3, %x
@@ -48,7 +48,7 @@ func @uno_finite_f32 {
     @const.uno_finite_f32.f32.3fc00000 = private unnamed_addr constant float 1.500000e+00, align 4
   }
   ^entry(%0:state, %x:llvm<float>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.uno_finite_f32.f32.3fc00000]
     %3:llvm<float>, %4:state = g.load [align=4] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.uno] %3, %x
@@ -61,7 +61,7 @@ func @ord_inf_f32 {
     @const.ord_inf_f32.f32.7f800000 = private unnamed_addr constant float 0x7FF0000000000000, align 4
   }
   ^entry(%0:state, %x:llvm<float>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.ord_inf_f32.f32.7f800000]
     %3:llvm<float>, %4:state = g.load [align=4] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.ord] %x, %3
@@ -74,7 +74,7 @@ func @uno_neginf_f32 {
     @const.uno_neginf_f32.f32.ff800000 = private unnamed_addr constant float 0xFFF0000000000000, align 4
   }
   ^entry(%0:state, %x:llvm<float>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.uno_neginf_f32.f32.ff800000]
     %3:llvm<float>, %4:state = g.load [align=4] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %3
@@ -87,7 +87,7 @@ func @ord_qnan_f32 {
     @const.ord_qnan_f32.f32.7fc00000 = private unnamed_addr constant float 0x7FF8000000000000, align 4
   }
   ^entry(%0:state, %x:llvm<float>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.ord_qnan_f32.f32.7fc00000]
     %3:llvm<float>, %4:state = g.load [align=4] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.ord] %x, %3
@@ -100,7 +100,7 @@ func @uno_snan_f32 {
     @const.uno_snan_f32.f32.7f800001 = private unnamed_addr constant float 0x7FF0000020000000, align 4
   }
   ^entry(%0:state, %x:llvm<float>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.uno_snan_f32.f32.7f800001]
     %3:llvm<float>, %4:state = g.load [align=4] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.uno] %3, %x
@@ -121,7 +121,7 @@ func @volatile_nan_f32 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:llvm<float>, %1:state = g.load [volatile=true] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.volatile_nan_f32.f32.3f800000]
     %4:llvm<float>, %5:state = g.load [align=4] %3, %2
     %6:state = g.store [volatile=true] %4, %p, %1
@@ -144,7 +144,7 @@ func @ord_negzero_f64 {
     @const.ord_negzero_f64.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.ord_negzero_f64.f64.8000000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.ord] %3, %x
@@ -157,7 +157,7 @@ func @uno_finite_f64 {
     @const.uno_finite_f64.f64.3ff8000000000000 = private unnamed_addr constant double 1.500000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.uno_finite_f64.f64.3ff8000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.uno] %3, %x
@@ -170,7 +170,7 @@ func @ord_inf_f64 {
     @const.ord_inf_f64.f64.7ff0000000000000 = private unnamed_addr constant double 0x7FF0000000000000, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.ord_inf_f64.f64.7ff0000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.ord] %x, %3
@@ -183,7 +183,7 @@ func @uno_neginf_f64 {
     @const.uno_neginf_f64.f64.fff0000000000000 = private unnamed_addr constant double 0xFFF0000000000000, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.uno_neginf_f64.f64.fff0000000000000]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %3
@@ -196,7 +196,7 @@ func @ord_qnan_f64 {
     @const.ord_qnan_f64.f64.7ff8000000000042 = private unnamed_addr constant double 0x7FF8000000000042, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.ord_qnan_f64.f64.7ff8000000000042]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.ord] %x, %3
@@ -209,7 +209,7 @@ func @uno_snan_f64 {
     @const.uno_snan_f64.f64.7ff0000000000001 = private unnamed_addr constant double 0x7FF0000000000001, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.uno_snan_f64.f64.7ff0000000000001]
     %3:llvm<double>, %4:state = g.load [align=8] %2, %1
     %r:i32<i1> = g.fcmp [pred=$g.uno] %3, %x
@@ -230,7 +230,7 @@ func @volatile_nan_f64 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %x:llvm<double>, %1:state = g.load [volatile=true] %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:i64<ptr> = g.global [@const.volatile_nan_f64.f64.3ff0000000000000]
     %4:llvm<double>, %5:state = g.load [align=8] %3, %2
     %6:state = g.store [volatile=true] %4, %p, %1

@@ -52,7 +52,7 @@ func @add_ole_one {
     @const.add_ole_one.f32.3f800000 = private unnamed_addr constant float 1.000000e+00, align 4
   }
   ^entry(%0:state, %a:llvm<float>[x.xmm0], %x:i64[x.rdi]):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:i64<ptr> = g.global [@const.add_ole_one.f32.3f800000]
     %3:llvm<float>, %4:state = g.load [align=4] %2, %1
     %c:i32<i1> = g.fcmp [pred=$g.ole] %a, %3

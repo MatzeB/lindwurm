@@ -23,7 +23,7 @@ g = import generic
 func @ctlz8 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %2, %1
     g.return
@@ -33,7 +33,7 @@ func @ctlz8 {
 func @ctlz8_poison {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %r:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %2, %1
     g.return
@@ -43,7 +43,7 @@ func @ctlz8_poison {
 func @ctlz16 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %2, %1
     g.return
@@ -53,7 +53,7 @@ func @ctlz16 {
 func @ctlz16_poison {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %2, %1
     g.return
@@ -63,7 +63,7 @@ func @ctlz16_poison {
 func @ctlz32 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     g.return
@@ -73,7 +73,7 @@ func @ctlz32 {
 func @ctlz64 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     g.return
@@ -83,7 +83,7 @@ func @ctlz64 {
 func @cttz8 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.cttz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %2, %1
     g.return
@@ -93,7 +93,7 @@ func @cttz8 {
 func @cttz8_poison {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %r:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.cttz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %2, %1
     g.return
@@ -103,7 +103,7 @@ func @cttz8_poison {
 func @cttz16 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.cttz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %2, %1
     g.return
@@ -113,7 +113,7 @@ func @cttz16 {
 func @cttz16_poison {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.cttz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %2, %1
     g.return
@@ -123,7 +123,7 @@ func @cttz16_poison {
 func @cttz32 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     g.return
@@ -133,7 +133,7 @@ func @cttz32 {
 func @cttz64 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.cttz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     g.return
@@ -143,7 +143,7 @@ func @cttz64 {
 func @ctpop8 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i8>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i8", function_type=llvm<"i8 (i8)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -152,7 +152,7 @@ func @ctpop8 {
 func @ctpop16 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i16>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i16", function_type=llvm<"i16 (i16)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -161,7 +161,7 @@ func @ctpop16 {
 func @ctpop32 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i32", function_type=llvm<"i32 (i32)">] %x, %1
     g.return
     > ^exit %0, %r
@@ -170,7 +170,7 @@ func @ctpop32 {
 func @ctpop64 {
   attributes nounwind
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i64", function_type=llvm<"i64 (i64)">] %x, %1
     g.return
     > ^exit %0, %r

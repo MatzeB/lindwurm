@@ -18,7 +18,7 @@ func @predictor_zero scheduled {
     @const.predictor_zero.v128.00000000000200020002000200020002 = private unnamed_addr constant <2 x i64> <i64 562958543486978, i64 131074>, align 16
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %10:state = g.frame_setup %0:state
     %11:state, %12:x.gr64<sub_32bit> = x.MOVSX32rm16 [44(#1)] %0:state, %1:x.gr64
     %13:state, %14:x.gr64<sub_32bit> = x.MOVSX32rm16 [42(#1)] %0:state, %1:x.gr64

@@ -35,23 +35,23 @@ func @stack_distinct {
 }
 func @stack_array {
   ^entry(%0:state, %value:i64[x.rdi]):
-    %1:i32 = g.iconst [4]
-    %slots:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i64>] %1
-    %2:i64 = g.iconst [24]
-    %last:i64<ptr> = g.ptr_add %slots, %2
-    %3:state = g.store %value, %last, %0
+    %1:i64 = g.iconst [32]
+    %2:i32 = g.iconst [4]
+    %slots:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i64>] %2
+    %start:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %slots, %0
+    %3:i64 = g.iconst [24]
+    %last:i64<ptr> = g.ptr_add %slots, %3
+    %4:state = g.store %value, %last, %start
     %fill_array:i64<ptr> = g.global [@fill_array]
-    %4:state = g.call [function_type=llvm<"void (ptr)">] %fill_array, %slots:x.rdi, %3
-    %first_value:i64, %5:state = g.load %slots, %4
-    %last_value:i64, %6:state = g.load %last, %4
-    %7:state = g.state_join %5:state, %6:state
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %fill_array, %slots:x.rdi, %4
+    %first_value:i64, %6:state = g.load %slots, %5
+    %last_value:i64, %7:state = g.load %last, %5
+    %8:state = g.state_join %6:state, %7:state
+    %end:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %slots, %8
     %result:i64 = g.add %first_value, %last_value
-    %8:i64 = g.iconst [3]
-    %9:i64 = g.iconst [32]
-    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %9, %slots
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %9, %slots
+    %9:i64 = g.iconst [3]
     g.return
-    > ^exit %7, %result
+    > ^exit %end, %result
   ^exit(%10:state, %11:i64[x.rax]):
 }
 func @stack_record {
@@ -109,33 +109,33 @@ func @stack_markers_only {
     %1:i64 = g.iconst [-1]
     %2:i32 = g.iconst [1]
     %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %2
-    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot
+    %start:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot, %0
+    %end:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot, %start
     g.return
-    > ^exit %0
+    > ^exit %end
   ^exit(%3:state):
 }
 func @stack_branch {
   ^entry(%0:state, %value:i64[x.rdi]):
-    %1:i32 = g.iconst [1]
-    %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %1
-    %2:state = g.store %value, %slot, %0
-    %3:i64 = g.iconst [0]
-    %cond:i32<i1> = g.icmp [pred=$g.slt] %value, %3
-    %4:i64 = g.iconst [8]
-    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %4, %slot
+    %1:i64 = g.iconst [8]
+    %2:i32 = g.iconst [1]
+    %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %2
+    %start:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot, %0
+    %3:state = g.store %value, %slot, %start
+    %4:i64 = g.iconst [0]
+    %cond:i32<i1> = g.icmp [pred=$g.slt] %value, %4
     g.br %cond
-    > ^negative %2
-    > ^positive %2
+    > ^negative %3
+    > ^positive %3
   ^negative(%5:state):
     %neg:i64, %6:state = g.load %slot, %5
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %4, %slot
+    %end_neg:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot, %6
     g.return
-    > ^exit %6, %neg
+    > ^exit %end_neg, %neg
   ^positive(%7:state):
     %pos:i64, %8:state = g.load %slot, %7
-    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %4, %slot
+    %end_pos:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot, %8
     g.return
-    > ^exit %8, %pos
+    > ^exit %end_pos, %pos
   ^exit(%9:state, %10:i64[x.rax]):
 }

@@ -169,7 +169,7 @@ func @clear_base32 {
 func @index32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     %4:llvm<i32> = g.iconst [31]
@@ -181,7 +181,7 @@ func @index32 {
 func @index_base32 {
   attributes "target-features"="-bmi,-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     %4:llvm<i32> = g.iconst [31]
@@ -193,7 +193,7 @@ func @index_base32 {
 func @index_fast32 {
   attributes "target-features"="+bmi,+lzcnt,+fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     %4:llvm<i32> = g.iconst [31]
@@ -205,7 +205,7 @@ func @index_fast32 {
 func @index_zero32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     %4:llvm<i32> = g.iconst [31]
@@ -217,7 +217,7 @@ func @index_zero32 {
 func @index_shared32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     %4:llvm<i32> = g.iconst [31]
@@ -230,7 +230,7 @@ func @index_shared32 {
 func @index_freeze32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     %f:llvm<i32> = g.freeze %c
@@ -243,7 +243,7 @@ func @index_freeze32 {
 func @index_is_zero32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     %4:llvm<i32> = g.iconst [31]
@@ -257,7 +257,7 @@ func @index_is_zero32 {
 func @index_wrong_mask32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %1
     %4:llvm<i32> = g.iconst [30]
@@ -380,7 +380,7 @@ func @clear_base64 {
 func @index64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     %4:llvm<i64> = g.iconst [63]
@@ -392,7 +392,7 @@ func @index64 {
 func @index_base64 {
   attributes "target-features"="-bmi,-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     %4:llvm<i64> = g.iconst [63]
@@ -404,7 +404,7 @@ func @index_base64 {
 func @index_fast64 {
   attributes "target-features"="+bmi,+lzcnt,+fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     %4:llvm<i64> = g.iconst [63]
@@ -416,7 +416,7 @@ func @index_fast64 {
 func @index_zero64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [0]
     %c:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     %4:llvm<i64> = g.iconst [63]
@@ -428,7 +428,7 @@ func @index_zero64 {
 func @index_shared64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     %4:llvm<i64> = g.iconst [63]
@@ -441,7 +441,7 @@ func @index_shared64 {
 func @index_freeze64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     %f:llvm<i64> = g.freeze %c
@@ -454,7 +454,7 @@ func @index_freeze64 {
 func @index_is_zero64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     %4:llvm<i64> = g.iconst [63]
@@ -468,7 +468,7 @@ func @index_is_zero64 {
 func @index_wrong_mask64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %2:llvm<i1> = g.iconst [1]
     %c:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %1
     %4:llvm<i64> = g.iconst [62]
@@ -519,7 +519,7 @@ func @index_loop {
     %1:llvm<i32> = g.iconst [-4]
     %2:llvm<i32> = g.iconst [1]
     %3:llvm<i32> = g.iconst [0]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     %5:llvm<i1> = g.iconst [1]
     %6:llvm<i64> = g.iconst [63]
     g.br
@@ -583,7 +583,7 @@ func @index_load32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %p:llvm<ptr>):
     %x:llvm<i32>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<i1> = g.iconst [1]
     %c:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %3, %2
     %5:llvm<i32> = g.iconst [31]
@@ -638,7 +638,7 @@ func @index_load64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %p:llvm<ptr>):
     %x:llvm<i64>, %1:state = g.load %p, %0
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<i1> = g.iconst [1]
     %c:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %3, %2
     %5:llvm<i64> = g.iconst [63]

@@ -22,11 +22,11 @@ declare double @fma(double, double, double)
 g = import generic
 func @fma_f64 {
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<double>, %3:state = g.call [function_type=llvm<"double (double, double, double)">, runtime_call=true] %4, %a, %b, %c, %1
-    %4:llvm<ptr> = g.global [@fma]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@fma]
+    %3:llvm<double>, %4:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"double (double, double, double)">, runtime_call=true] %2, %a, %b, %c, %1
     g.return
-    > ^exit %0, %2
+    > ^exit %0, %3
   ^exit(%5:state, %6:llvm<double>):
 }
 data {
@@ -34,17 +34,17 @@ declare float @fmaf(float, float, float)
 }
 func @fma_f32 {
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<float>, %3:state = g.call [function_type=llvm<"float (float, float, float)">, runtime_call=true] %4, %a, %b, %c, %1
-    %4:llvm<ptr> = g.global [@fmaf]
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.global [@fmaf]
+    %3:llvm<float>, %4:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"float (float, float, float)">, runtime_call=true] %2, %a, %b, %c, %1
     g.return
-    > ^exit %0, %2
+    > ^exit %0, %3
   ^exit(%5:state, %6:llvm<float>):
 }
 func @fma_f64_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %1
     g.return
     > ^exit %0, %r
@@ -53,7 +53,7 @@ func @fma_f64_fma {
 func @fma_f32_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %1
     g.return
     > ^exit %0, %r
@@ -63,196 +63,196 @@ x = import x86
 func @fma_negated_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<double> = x.float_neg %a, %5
-    %3:llvm<double> = x.float_neg %c, %6
-    %r:llvm<double>, %4:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %2, %b, %3, %1
-    %5:llvm<double> = g.fconst [-0x0p+0]
-    %6:llvm<double> = g.fconst [-0x0p+0]
+    %1:state = g.arbitrary_state
+    %2:llvm<double> = g.fconst [-0x0p+0]
+    %na:llvm<double> = x.float_neg %a, %2
+    %3:llvm<double> = g.fconst [-0x0p+0]
+    %nc:llvm<double> = x.float_neg %c, %3
+    %r:llvm<double>, %4:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %na, %b, %nc, %1
     g.return
     > ^exit %0, %r
-  ^exit(%7:state, %8:llvm<double>):
+  ^exit(%5:state, %6:llvm<double>):
 }
 func @fma_v2f64 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<double>, %3:state = g.load [align=4] %pa, %0
-    %4:llvm<ptr> = g.ptr_add %pa, %22
+    %1:llvm<double>, %2:state = g.load [align=4] %pa, %0
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<ptr> = g.ptr_add %pa, %3
     %5:llvm<double>, %6:state = g.load [align=4] %4, %0
-    %7:llvm<double>, %8:state = g.load [align=4] %pb, %0
-    %9:llvm<ptr> = g.ptr_add %pb, %22
-    %10:llvm<double>, %11:state = g.load [align=4] %9, %0
-    %12:llvm<double>, %13:state = g.load [align=4] %pc, %0
-    %14:llvm<ptr> = g.ptr_add %pc, %22
-    %15:llvm<double>, %16:state = g.load [align=4] %14, %0
-    %17:llvm<double>, %18:state = g.call [function_type=llvm<"double (double, double, double)">, runtime_call=true] %29, %2, %7, %12, %1
-    %19:llvm<double>, %20:state = g.call [function_type=llvm<"double (double, double, double)">, runtime_call=true] %30, %5, %10, %15, %18
-    %21:state = g.store [align=4] %17, %out, %25
-    %22:llvm<i64> = g.iconst [8]
-    %23:llvm<ptr> = g.ptr_add %out, %22
-    %24:state = g.store [align=4] %19, %23, %21
-    %25:state = g.state_join %26:state, %27:state, %28:state
-    %26:state = g.state_join %3:state, %6:state
-    %27:state = g.state_join %8:state, %11:state
-    %28:state = g.state_join %13:state, %16:state
-    %29:llvm<ptr> = g.global [@fma]
-    %30:llvm<ptr> = g.global [@fma]
+    %7:state = g.state_join %2:state, %6:state
+    %8:llvm<double>, %9:state = g.load [align=4] %pb, %0
+    %10:llvm<ptr> = g.ptr_add %pb, %3
+    %11:llvm<double>, %12:state = g.load [align=4] %10, %0
+    %13:state = g.state_join %9:state, %12:state
+    %14:llvm<double>, %15:state = g.load [align=4] %pc, %0
+    %16:llvm<ptr> = g.ptr_add %pc, %3
+    %17:llvm<double>, %18:state = g.load [align=4] %16, %0
+    %19:state = g.state_join %15:state, %18:state
+    %20:state = g.state_join %7:state, %13:state, %19:state
+    %21:state = g.arbitrary_state
+    %22:llvm<ptr> = g.global [@fma]
+    %23:llvm<double>, %24:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"double (double, double, double)">, runtime_call=true] %22, %1, %8, %14, %21
+    %25:state = g.store [align=4] %23, %out, %20
+    %26:llvm<ptr> = g.global [@fma]
+    %27:llvm<double>, %28:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"double (double, double, double)">, runtime_call=true] %26, %5, %11, %17, %21
+    %29:llvm<ptr> = g.ptr_add %out, %3
+    %30:state = g.store [align=4] %27, %29, %25
     g.return
-    > ^exit %24
+    > ^exit %30
   ^exit(%31:state):
 }
 func @fma_v4f32 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<float>, %3:state = g.load [align=4] %pa, %0
-    %4:llvm<ptr> = g.ptr_add %pa, %44
+    %1:llvm<float>, %2:state = g.load [align=4] %pa, %0
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<ptr> = g.ptr_add %pa, %3
     %5:llvm<float>, %6:state = g.load [align=4] %4, %0
-    %7:llvm<ptr> = g.ptr_add %pa, %47
-    %8:llvm<float>, %9:state = g.load [align=4] %7, %0
-    %10:llvm<ptr> = g.ptr_add %pa, %50
-    %11:llvm<float>, %12:state = g.load [align=4] %10, %0
-    %13:llvm<float>, %14:state = g.load [align=4] %pb, %0
-    %15:llvm<ptr> = g.ptr_add %pb, %44
-    %16:llvm<float>, %17:state = g.load [align=4] %15, %0
-    %18:llvm<ptr> = g.ptr_add %pb, %47
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<ptr> = g.ptr_add %pa, %7
+    %9:llvm<float>, %10:state = g.load [align=4] %8, %0
+    %11:llvm<i64> = g.iconst [12]
+    %12:llvm<ptr> = g.ptr_add %pa, %11
+    %13:llvm<float>, %14:state = g.load [align=4] %12, %0
+    %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+    %16:llvm<float>, %17:state = g.load [align=4] %pb, %0
+    %18:llvm<ptr> = g.ptr_add %pb, %3
     %19:llvm<float>, %20:state = g.load [align=4] %18, %0
-    %21:llvm<ptr> = g.ptr_add %pb, %50
+    %21:llvm<ptr> = g.ptr_add %pb, %7
     %22:llvm<float>, %23:state = g.load [align=4] %21, %0
-    %24:llvm<float>, %25:state = g.load [align=4] %pc, %0
-    %26:llvm<ptr> = g.ptr_add %pc, %44
-    %27:llvm<float>, %28:state = g.load [align=4] %26, %0
-    %29:llvm<ptr> = g.ptr_add %pc, %47
-    %30:llvm<float>, %31:state = g.load [align=4] %29, %0
-    %32:llvm<ptr> = g.ptr_add %pc, %50
-    %33:llvm<float>, %34:state = g.load [align=4] %32, %0
-    %35:llvm<float>, %36:state = g.call [function_type=llvm<"float (float, float, float)">, runtime_call=true] %57, %2, %13, %24, %1
-    %37:llvm<float>, %38:state = g.call [function_type=llvm<"float (float, float, float)">, runtime_call=true] %58, %5, %16, %27, %36
-    %39:llvm<float>, %40:state = g.call [function_type=llvm<"float (float, float, float)">, runtime_call=true] %59, %8, %19, %30, %38
-    %41:llvm<float>, %42:state = g.call [function_type=llvm<"float (float, float, float)">, runtime_call=true] %60, %11, %22, %33, %40
-    %43:state = g.store [align=4] %35, %out, %53
-    %44:llvm<i64> = g.iconst [4]
-    %45:llvm<ptr> = g.ptr_add %out, %44
-    %46:state = g.store [align=4] %37, %45, %43
-    %47:llvm<i64> = g.iconst [8]
-    %48:llvm<ptr> = g.ptr_add %out, %47
-    %49:state = g.store [align=4] %39, %48, %46
-    %50:llvm<i64> = g.iconst [12]
-    %51:llvm<ptr> = g.ptr_add %out, %50
-    %52:state = g.store [align=4] %41, %51, %49
-    %53:state = g.state_join %54:state, %55:state, %56:state
-    %54:state = g.state_join %3:state, %6:state, %9:state, %12:state
-    %55:state = g.state_join %14:state, %17:state, %20:state, %23:state
-    %56:state = g.state_join %25:state, %28:state, %31:state, %34:state
-    %57:llvm<ptr> = g.global [@fmaf]
-    %58:llvm<ptr> = g.global [@fmaf]
-    %59:llvm<ptr> = g.global [@fmaf]
-    %60:llvm<ptr> = g.global [@fmaf]
+    %24:llvm<ptr> = g.ptr_add %pb, %11
+    %25:llvm<float>, %26:state = g.load [align=4] %24, %0
+    %27:state = g.state_join %17:state, %20:state, %23:state, %26:state
+    %28:llvm<float>, %29:state = g.load [align=4] %pc, %0
+    %30:llvm<ptr> = g.ptr_add %pc, %3
+    %31:llvm<float>, %32:state = g.load [align=4] %30, %0
+    %33:llvm<ptr> = g.ptr_add %pc, %7
+    %34:llvm<float>, %35:state = g.load [align=4] %33, %0
+    %36:llvm<ptr> = g.ptr_add %pc, %11
+    %37:llvm<float>, %38:state = g.load [align=4] %36, %0
+    %39:state = g.state_join %29:state, %32:state, %35:state, %38:state
+    %40:state = g.state_join %15:state, %27:state, %39:state
+    %41:state = g.arbitrary_state
+    %42:llvm<ptr> = g.global [@fmaf]
+    %43:llvm<float>, %44:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"float (float, float, float)">, runtime_call=true] %42, %1, %16, %28, %41
+    %45:state = g.store [align=4] %43, %out, %40
+    %46:llvm<ptr> = g.global [@fmaf]
+    %47:llvm<float>, %48:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"float (float, float, float)">, runtime_call=true] %46, %5, %19, %31, %41
+    %49:llvm<ptr> = g.ptr_add %out, %3
+    %50:state = g.store [align=4] %47, %49, %45
+    %51:llvm<ptr> = g.global [@fmaf]
+    %52:llvm<float>, %53:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"float (float, float, float)">, runtime_call=true] %51, %9, %22, %34, %41
+    %54:llvm<ptr> = g.ptr_add %out, %7
+    %55:state = g.store [align=4] %52, %54, %50
+    %56:llvm<ptr> = g.global [@fmaf]
+    %57:llvm<float>, %58:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"float (float, float, float)">, runtime_call=true] %56, %13, %25, %37, %41
+    %59:llvm<ptr> = g.ptr_add %out, %11
+    %60:state = g.store [align=4] %57, %59, %55
     g.return
-    > ^exit %52
+    > ^exit %60
   ^exit(%61:state):
 }
 func @fma_v4f64 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<double>, %3:state = g.load [align=4] %pa, %0
-    %4:llvm<ptr> = g.ptr_add %pa, %44
+    %1:llvm<double>, %2:state = g.load [align=4] %pa, %0
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<ptr> = g.ptr_add %pa, %3
     %5:llvm<double>, %6:state = g.load [align=4] %4, %0
-    %7:llvm<ptr> = g.ptr_add %pa, %47
-    %8:llvm<double>, %9:state = g.load [align=4] %7, %0
-    %10:llvm<ptr> = g.ptr_add %pa, %50
-    %11:llvm<double>, %12:state = g.load [align=4] %10, %0
-    %13:llvm<double>, %14:state = g.load [align=4] %pb, %0
-    %15:llvm<ptr> = g.ptr_add %pb, %44
-    %16:llvm<double>, %17:state = g.load [align=4] %15, %0
-    %18:llvm<ptr> = g.ptr_add %pb, %47
+    %7:llvm<i64> = g.iconst [16]
+    %8:llvm<ptr> = g.ptr_add %pa, %7
+    %9:llvm<double>, %10:state = g.load [align=4] %8, %0
+    %11:llvm<i64> = g.iconst [24]
+    %12:llvm<ptr> = g.ptr_add %pa, %11
+    %13:llvm<double>, %14:state = g.load [align=4] %12, %0
+    %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
+    %16:llvm<double>, %17:state = g.load [align=4] %pb, %0
+    %18:llvm<ptr> = g.ptr_add %pb, %3
     %19:llvm<double>, %20:state = g.load [align=4] %18, %0
-    %21:llvm<ptr> = g.ptr_add %pb, %50
+    %21:llvm<ptr> = g.ptr_add %pb, %7
     %22:llvm<double>, %23:state = g.load [align=4] %21, %0
-    %24:llvm<double>, %25:state = g.load [align=4] %pc, %0
-    %26:llvm<ptr> = g.ptr_add %pc, %44
-    %27:llvm<double>, %28:state = g.load [align=4] %26, %0
-    %29:llvm<ptr> = g.ptr_add %pc, %47
-    %30:llvm<double>, %31:state = g.load [align=4] %29, %0
-    %32:llvm<ptr> = g.ptr_add %pc, %50
-    %33:llvm<double>, %34:state = g.load [align=4] %32, %0
-    %35:llvm<double>, %36:state = g.call [function_type=llvm<"double (double, double, double)">, runtime_call=true] %57, %2, %13, %24, %1
-    %37:llvm<double>, %38:state = g.call [function_type=llvm<"double (double, double, double)">, runtime_call=true] %58, %5, %16, %27, %36
-    %39:llvm<double>, %40:state = g.call [function_type=llvm<"double (double, double, double)">, runtime_call=true] %59, %8, %19, %30, %38
-    %41:llvm<double>, %42:state = g.call [function_type=llvm<"double (double, double, double)">, runtime_call=true] %60, %11, %22, %33, %40
-    %43:state = g.store [align=4] %35, %out, %53
-    %44:llvm<i64> = g.iconst [8]
-    %45:llvm<ptr> = g.ptr_add %out, %44
-    %46:state = g.store [align=4] %37, %45, %43
-    %47:llvm<i64> = g.iconst [16]
-    %48:llvm<ptr> = g.ptr_add %out, %47
-    %49:state = g.store [align=4] %39, %48, %46
-    %50:llvm<i64> = g.iconst [24]
-    %51:llvm<ptr> = g.ptr_add %out, %50
-    %52:state = g.store [align=4] %41, %51, %49
-    %53:state = g.state_join %54:state, %55:state, %56:state
-    %54:state = g.state_join %3:state, %6:state, %9:state, %12:state
-    %55:state = g.state_join %14:state, %17:state, %20:state, %23:state
-    %56:state = g.state_join %25:state, %28:state, %31:state, %34:state
-    %57:llvm<ptr> = g.global [@fma]
-    %58:llvm<ptr> = g.global [@fma]
-    %59:llvm<ptr> = g.global [@fma]
-    %60:llvm<ptr> = g.global [@fma]
+    %24:llvm<ptr> = g.ptr_add %pb, %11
+    %25:llvm<double>, %26:state = g.load [align=4] %24, %0
+    %27:state = g.state_join %17:state, %20:state, %23:state, %26:state
+    %28:llvm<double>, %29:state = g.load [align=4] %pc, %0
+    %30:llvm<ptr> = g.ptr_add %pc, %3
+    %31:llvm<double>, %32:state = g.load [align=4] %30, %0
+    %33:llvm<ptr> = g.ptr_add %pc, %7
+    %34:llvm<double>, %35:state = g.load [align=4] %33, %0
+    %36:llvm<ptr> = g.ptr_add %pc, %11
+    %37:llvm<double>, %38:state = g.load [align=4] %36, %0
+    %39:state = g.state_join %29:state, %32:state, %35:state, %38:state
+    %40:state = g.state_join %15:state, %27:state, %39:state
+    %41:state = g.arbitrary_state
+    %42:llvm<ptr> = g.global [@fma]
+    %43:llvm<double>, %44:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"double (double, double, double)">, runtime_call=true] %42, %1, %16, %28, %41
+    %45:state = g.store [align=4] %43, %out, %40
+    %46:llvm<ptr> = g.global [@fma]
+    %47:llvm<double>, %48:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"double (double, double, double)">, runtime_call=true] %46, %5, %19, %31, %41
+    %49:llvm<ptr> = g.ptr_add %out, %3
+    %50:state = g.store [align=4] %47, %49, %45
+    %51:llvm<ptr> = g.global [@fma]
+    %52:llvm<double>, %53:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"double (double, double, double)">, runtime_call=true] %51, %9, %22, %34, %41
+    %54:llvm<ptr> = g.ptr_add %out, %7
+    %55:state = g.store [align=4] %52, %54, %50
+    %56:llvm<ptr> = g.global [@fma]
+    %57:llvm<double>, %58:state = g.call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), function_type=llvm<"double (double, double, double)">, runtime_call=true] %56, %13, %25, %37, %41
+    %59:llvm<ptr> = g.ptr_add %out, %11
+    %60:state = g.store [align=4] %57, %59, %55
     g.return
-    > ^exit %52
+    > ^exit %60
   ^exit(%61:state):
 }
 func @fma_v2f64_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %1:state = g.arbitrary [state]
-    %a:llvm<<2 x double>>, %2:state = g.load [align=4] %pa, %0
-    %b:llvm<<2 x double>>, %3:state = g.load [align=4] %pb, %0
-    %c:llvm<<2 x double>>, %4:state = g.load [align=4] %pc, %0
-    %r:llvm<<2 x double>>, %5:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %1
-    %6:state = g.store [align=4] %r, %out, %7
-    %7:state = g.state_join %2:state, %3:state, %4:state
+    %a:llvm<<2 x double>>, %1:state = g.load [align=4] %pa, %0
+    %b:llvm<<2 x double>>, %2:state = g.load [align=4] %pb, %0
+    %c:llvm<<2 x double>>, %3:state = g.load [align=4] %pc, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %6:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %5
+    %7:state = g.store [align=4] %r, %out, %4
     g.return
-    > ^exit %6
+    > ^exit %7
   ^exit(%8:state):
 }
 func @fma_v4f32_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %1:state = g.arbitrary [state]
-    %a:llvm<<4 x float>>, %2:state = g.load [align=4] %pa, %0
-    %b:llvm<<4 x float>>, %3:state = g.load [align=4] %pb, %0
-    %c:llvm<<4 x float>>, %4:state = g.load [align=4] %pc, %0
-    %r:llvm<<4 x float>>, %5:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %1
-    %6:state = g.store [align=4] %r, %out, %7
-    %7:state = g.state_join %2:state, %3:state, %4:state
+    %a:llvm<<4 x float>>, %1:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x float>>, %2:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x float>>, %3:state = g.load [align=4] %pc, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %6:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %5
+    %7:state = g.store [align=4] %r, %out, %4
     g.return
-    > ^exit %6
+    > ^exit %7
   ^exit(%8:state):
 }
 func @fma_v4f64_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %1:state = g.arbitrary [state]
-    %2:llvm<<2 x double>>, %3:state = g.load [align=4] %pa, %0
-    %4:llvm<ptr> = g.ptr_add %pa, %22
+    %1:llvm<<2 x double>>, %2:state = g.load [align=4] %pa, %0
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<ptr> = g.ptr_add %pa, %3
     %5:llvm<<2 x double>>, %6:state = g.load [align=4] %4, %0
-    %7:llvm<<2 x double>>, %8:state = g.load [align=4] %pb, %0
-    %9:llvm<ptr> = g.ptr_add %pb, %22
-    %10:llvm<<2 x double>>, %11:state = g.load [align=4] %9, %0
-    %12:llvm<<2 x double>>, %13:state = g.load [align=4] %pc, %0
-    %14:llvm<ptr> = g.ptr_add %pc, %22
-    %15:llvm<<2 x double>>, %16:state = g.load [align=4] %14, %0
-    %17:llvm<<2 x double>>, %18:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %2, %7, %12, %1
-    %19:llvm<<2 x double>>, %20:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %5, %10, %15, %18
-    %21:state = g.store [align=4] %17, %out, %25
-    %22:llvm<i64> = g.iconst [16]
-    %23:llvm<ptr> = g.ptr_add %out, %22
-    %24:state = g.store [align=4] %19, %23, %21
-    %25:state = g.state_join %26:state, %27:state, %28:state
-    %26:state = g.state_join %3:state, %6:state
-    %27:state = g.state_join %8:state, %11:state
-    %28:state = g.state_join %13:state, %16:state
+    %7:state = g.state_join %2:state, %6:state
+    %8:llvm<<2 x double>>, %9:state = g.load [align=4] %pb, %0
+    %10:llvm<ptr> = g.ptr_add %pb, %3
+    %11:llvm<<2 x double>>, %12:state = g.load [align=4] %10, %0
+    %13:state = g.state_join %9:state, %12:state
+    %14:llvm<<2 x double>>, %15:state = g.load [align=4] %pc, %0
+    %16:llvm<ptr> = g.ptr_add %pc, %3
+    %17:llvm<<2 x double>>, %18:state = g.load [align=4] %16, %0
+    %19:state = g.state_join %15:state, %18:state
+    %20:state = g.state_join %7:state, %13:state, %19:state
+    %21:state = g.arbitrary_state
+    %22:llvm<<2 x double>>, %23:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %1, %8, %14, %21
+    %24:state = g.store [align=4] %22, %out, %20
+    %25:llvm<<2 x double>>, %26:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %5, %11, %17, %21
+    %27:llvm<ptr> = g.ptr_add %out, %3
+    %28:state = g.store [align=4] %25, %27, %24
     g.return
-    > ^exit %24
+    > ^exit %28
   ^exit(%29:state):
 }

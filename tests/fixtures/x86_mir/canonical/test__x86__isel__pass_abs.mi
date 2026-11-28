@@ -10,7 +10,7 @@ func @abs {
     %1:i32 = g.iconst [0]
     %lt:i32<i1> = g.icmp [pred=$g.slt] %x, %1
     %neg:i32 = g.sub %1, %x
-    %result:i32 = g.select %lt, %neg, %x
+    %result:i32 = g.select [probabilities=(0x30000000, 0x50000000)] %lt, %neg, %x
     g.return
     > ^exit %0, %result
   ^exit(%2:state, %3:i32[x.rax]):
