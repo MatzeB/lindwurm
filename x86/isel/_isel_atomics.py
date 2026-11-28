@@ -35,7 +35,6 @@ from llvm_ir.types import IntegerType, PointerType, StructType, Type
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
-    MIOperationName,
     new_mi_operation,
 )
 
@@ -58,8 +57,6 @@ _SUB_REGISTERS = {
     32: X86SubReg.sub_32bit,
     64: None,
 }
-# The operations whose LOCK form on memory serves an unread old value.
-_LOCKED = {"add": "ADD", "sub": "SUB", "and": "AND", "or": "OR", "xor": "XOR"}
 # The read-modify-writes this module selects.
 NATIVE_OPERATIONS = frozenset(("xchg", "add", "sub", "and", "or", "xor"))
 
@@ -70,12 +67,6 @@ def atomic_bits(typ: Type, what: str) -> int:
     if isinstance(typ, IntegerType) and typ.bits in (8, 16, 32, 64):
         return typ.bits
     raise ValueError(f"Unsupported type in {what}: {typ}")
-
-
-def _opcode(stem: str, bits: int, suffix: str = "") -> MIOperationName:
-    op = getattr(insn, f"I_{stem}{bits}{suffix}")
-    assert isinstance(op, MIOperationName), (stem, bits, suffix)
-    return op
 
 
 def _address(ctx: X86ISel, operation: Operation, spec: object, pointer: Value) -> None:
@@ -114,7 +105,7 @@ def select_cmpxchg(ctx: X86ISel, cmpxchg: Operation) -> Value:
     assert isinstance(result_type, StructType)
     bits = atomic_bits(result_type.contained_types[0], "cmpxchg")
     pointer, expected, new = g.data_inputs(cmpxchg)
-    op = _opcode("LCMPXCHG", bits)
+    op = insn.ATOMIC_CMPXCHG_FORMS[bits]
     block = isel_parent(ctx, cmpxchg)
     operation = new_mi_operation(op, block)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, cmpxchg))
@@ -148,15 +139,15 @@ def select_atomic_rmw(ctx: X86ISel, rmw: Operation) -> tuple[Value, Value]:
     block = isel_parent(ctx, rmw)
     input_state = isel._state_input(ctx, rmw)
     read = _old_value_read(rmw)
-    if kind in _LOCKED and not read:
+    if (kind, bits) in insn.LOCKED_MEMORY_FORMS and not read:
         state = _locked(ctx, rmw, kind, bits, pointer, value, input_state)
         # Nothing reads it; any register does.
         old = isel._isel_undef_value(ctx, rmw)
     else:
         if kind == "xchg":
-            op = _opcode("XCHG", bits, "rm")
+            op = insn.ATOMIC_XCHG_FORMS[bits]
         elif kind in ("add", "sub"):
-            op = _opcode("LXADD", bits)
+            op = insn.ATOMIC_XADD_FORMS[bits]
         else:
             raise NotImplementedError(
                 f"atomicrmw {kind} whose result is read needs a compare-exchange loop"
@@ -196,17 +187,17 @@ def _locked(
     value: Value,
     input_state: Value,
 ) -> Value:
-    stem = f"LOCK_{_LOCKED[kind]}"
+    register_form, immediate_form = insn.LOCKED_MEMORY_FORMS[kind, bits]
     immediate = (
         isel._match_arithmetic_immediate(value)
         if bits >= 32
         else isel._match_immediate(value, bits)
     )
     if immediate is not None:
-        op = _opcode(stem, bits, "mi32" if bits == 64 else "mi")
+        op = immediate_form
         properties = op.properties_type(src2=immediate)
     else:
-        op = _opcode(stem, bits, "mr")
+        op = register_form
         properties = op.properties_type()
     operation = new_mi_operation(op, isel_parent(ctx, rmw), properties)
     isel._isel_state_op(ctx, operation, op.OP_state, input_state)
@@ -232,7 +223,7 @@ def select_seq_cst_store(ctx: X86ISel, store: Operation) -> Value | None:
         # Floating-point and vector stores raise where they are selected.
         return None
     bits = atomic_bits(typ, "a seq_cst store")
-    op = _opcode("XCHG", bits, "rm")
+    op = insn.ATOMIC_XCHG_FORMS[bits]
     operation = new_mi_operation(op, isel_parent(ctx, store))
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, store))
     isel._isel_reg_op(ctx, operation, op.OP_val, value)

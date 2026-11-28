@@ -20,7 +20,9 @@ from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType
+from mir.mioperation import MIOperationName
 from x86.gen.features import X86Feature
+from x86.gen.instructions import I_PMULDQrr, I_PMULUDQrr
 
 PMADD_INTRINSICS = {
     "llvm.x86.sse2.pmadd.wd": 4,
@@ -134,7 +136,9 @@ def zero_bits(value: Value, depth: int = 0) -> int:
     return 0
 
 
-def qword_product_opcode(a: Value, b: Value, features: X86Feature) -> str | None:
+def qword_product_opcode(
+    a: Value, b: Value, features: X86Feature
+) -> MIOperationName | None:
     """Multiply bounded qword lanes with one widening dword multiply, as
     LLVM's `combineMulToPMULDQ()` does: PMULDQ with SSE4.1 where both
     factors have more than 32 sign bits (`sign_bits()`), else PMULUDQ where
@@ -144,9 +148,9 @@ def qword_product_opcode(a: Value, b: Value, features: X86Feature) -> str | None
     the whole factor. Other factors retain the modulo-i64 sequence.
     """
     if X86Feature.FeatureSSE41 in features and sign_bits(a) > 32 and sign_bits(b) > 32:
-        return "PMULDQ"
+        return I_PMULDQrr
     if zero_bits(a) >= 32 and zero_bits(b) >= 32:
-        return "PMULUDQ"
+        return I_PMULUDQrr
     return None
 
 

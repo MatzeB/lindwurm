@@ -21,24 +21,10 @@ from llvm_ir.types import (
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
+from x86.gen.instructions import AES_INSTRUCTIONS as AES_INSTRUCTIONS
+from x86.gen.instructions import TARGET_INSTRUCTIONS as TARGET_INSTRUCTIONS
 from x86.policy import X86Policy
 
-# Target intrinsics that are one instruction, by the name of its SSE form
-# (selection takes the VEX and YMM forms from it), and their vector width:
-# what hand-written SSE and AVX2 code calls, as OpenSSL's base64 encoder.
-# `pblendvb` takes its mask third.
-TARGET_INSTRUCTIONS: dict[str, tuple[str, int]] = {
-    "llvm.x86.ssse3.pshuf.b.128": ("I_PSHUFBrr", 128),
-    "llvm.x86.avx2.pshuf.b": ("I_PSHUFBrr", 256),
-    "llvm.x86.sse2.pmulhu.w": ("I_PMULHUWrr", 128),
-    "llvm.x86.avx2.pmulhu.w": ("I_PMULHUWrr", 256),
-    "llvm.x86.sse2.pmulh.w": ("I_PMULHWrr", 128),
-    "llvm.x86.avx2.pmulh.w": ("I_PMULHWrr", 256),
-    "llvm.x86.sse41.pblendvb": ("I_PBLENDVBrr0", 128),
-    "llvm.x86.avx2.pblendvb": ("I_PBLENDVBrr0", 256),
-}
-
-# Carry-less multiplication of a qword of each operand per 128-bit lane, by
 # vector width: PCLMULQDQ, and VPCLMULQDQ's YMM form. There is no 512-bit
 # form: vectors of 512 bits are YMM pieces at most.
 CARRYLESS_MULTIPLY: dict[str, int] = {
@@ -46,23 +32,6 @@ CARRYLESS_MULTIPLY: dict[str, int] = {
     "llvm.x86.pclmulqdq.256": 256,
 }
 
-# AES-NI rounds, by intrinsic: the stem of the instruction and the vector
-# width. AESENC and its kin take a round key second; AESIMC and
-# AESKEYGENASSIST one operand. The 256-bit forms are VAES's.
-AES_INSTRUCTIONS: dict[str, tuple[str, int]] = {
-    "llvm.x86.aesni.aesenc": ("AESENC", 128),
-    "llvm.x86.aesni.aesenclast": ("AESENCLAST", 128),
-    "llvm.x86.aesni.aesdec": ("AESDEC", 128),
-    "llvm.x86.aesni.aesdeclast": ("AESDECLAST", 128),
-    "llvm.x86.aesni.aesenc.256": ("AESENC", 256),
-    "llvm.x86.aesni.aesenclast.256": ("AESENCLAST", 256),
-    "llvm.x86.aesni.aesdec.256": ("AESDEC", 256),
-    "llvm.x86.aesni.aesdeclast.256": ("AESDECLAST", 256),
-    "llvm.x86.aesni.aesimc": ("AESIMC", 128),
-    "llvm.x86.aesni.aeskeygenassist": ("AESKEYGENASSIST", 128),
-}
-
-# AVX-512's ternary logic of three vectors under an 8-bit truth table, by
 # vector width: VPTERNLOGD and VPTERNLOGQ with VL, the same bits unmasked.
 TERNARY_LOGIC: dict[str, int] = {
     "llvm.x86.avx512.pternlog.d.128": 128,

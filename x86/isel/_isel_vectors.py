@@ -123,56 +123,14 @@ def is_ymm_operation(operation: Operation) -> bool:
     return False
 
 
-# 256-bit forms whose names do not follow from the 128-bit ones.
-_YMM_FORMS = {
-    ins.I_VCVTUDQ2PSZ128rr: ins.I_VCVTUDQ2PSZ256rr,
-    ins.I_VCVTUDQ2PDZ128rr: ins.I_VCVTUDQ2PDZ256rr,
-    ins.I_VCVTTPS2UDQZ128rr: ins.I_VCVTTPS2UDQZ256rr,
-    ins.I_VCVTTPD2UDQZ128rr: ins.I_VCVTTPD2UDQZ256rr,
-    ins.I_PBLENDVBrr0: ins.I_VPBLENDVBYrrr,
-    ins.I_VPBLENDVBrrr: ins.I_VPBLENDVBYrrr,
-    ins.I_V_SET0: ins.I_AVX_SET0,
-    ins.I_V_SETALLONES: ins.I_AVX2_SETALLONES,
-    ins.I_VPABSQZ128rr: ins.I_VPABSQZ256rr,
-    ins.I_VPSRAQZ128ri: ins.I_VPSRAQZ256ri,
-    ins.I_VPSRAQZ128rr: ins.I_VPSRAQZ256rr,
-    ins.I_VPSRAVQZ128rr: ins.I_VPSRAVQZ256rr,
-    ins.I_VPSLLVWZ128rr: ins.I_VPSLLVWZ256rr,
-    ins.I_VPSRLVWZ128rr: ins.I_VPSRLVWZ256rr,
-    ins.I_VPSRAVWZ128rr: ins.I_VPSRAVWZ256rr,
-    ins.I_VPMULLQZ128rr: ins.I_VPMULLQZ256rr,
-    ins.I_VPMULLQZ128rm: ins.I_VPMULLQZ256rm,
-    ins.I_VPROLDZ128ri: ins.I_VPROLDZ256ri,
-    ins.I_VPROLQZ128ri: ins.I_VPROLQZ256ri,
-    ins.I_VPRORDZ128ri: ins.I_VPRORDZ256ri,
-    ins.I_VPRORQZ128ri: ins.I_VPRORQZ256ri,
-    ins.I_VPROLVDZ128rr: ins.I_VPROLVDZ256rr,
-    ins.I_VPROLVQZ128rr: ins.I_VPROLVQZ256rr,
-    ins.I_VPRORVDZ128rr: ins.I_VPRORVDZ256rr,
-    ins.I_VPRORVQZ128rr: ins.I_VPRORVQZ256rr,
-    ins.I_VPROLVDZ128rm: ins.I_VPROLVDZ256rm,
-    ins.I_VPROLVQZ128rm: ins.I_VPROLVQZ256rm,
-    ins.I_VPRORVDZ128rm: ins.I_VPRORVDZ256rm,
-    ins.I_VPRORVQZ128rm: ins.I_VPRORVQZ256rm,
-}
-
-
 def ymm_form(op: MIOperationName) -> MIOperationName:
     """The AVX/AVX2 256-bit form of a 128-bit vector instruction: VEX `V` in
     front, `Y` before the operand kinds. Most of them work on each 128-bit
     half as the 128-bit form does on the whole register, so a sequence
     whose data stays in its half of the register means the same."""
-    known = _YMM_FORMS.get(op)
-    if known is not None:
-        return known
-    name = op.name
-    stem = name.rstrip("rmi")
-    form = name[len(stem) :]
-    if not stem.startswith("V"):
-        stem = "V" + stem
-    wide = getattr(ins, f"I_{stem}Y{form}", None)
-    if not isinstance(wide, MIOperationName):
-        raise ValueError(f"No 256-bit form of {name}")
+    wide = ins.YMM_FORMS.get(op)
+    if wide is None:
+        raise ValueError(f"No 256-bit form of {op.name}")
     return wide
 
 
@@ -2127,9 +2085,7 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         return _truncate(ctx, block, result, width, target_width, top)
     if width < target_width and X86Feature.FeatureSSE41 in ctx.policy.features:
         # pmovsx/pmovzx extend the low lanes to any wider size at once.
-        stem = "PMOVSX" if signed else "PMOVZX"
-        letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
-        pair = f"{letter[width]}{letter[target_width]}"
+        reg, mem = ins.PACKED_EXTEND_FORMS[signed, width, target_width]
         folded = (
             None
             if in_register
@@ -2137,15 +2093,14 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
                 ctx,
                 instruction,
                 block,
-                getattr(ins, f"I_{stem}{pair}rm"),
+                mem,
                 width,
                 target_width,
             )
         )
         if folded is not None:
             return folded
-        op = getattr(ins, f"I_{stem}{pair}rr")
-        return _unary(ctx, block, op, result)
+        return _unary(ctx, block, reg, result)
     while width < target_width:
         zero = _bits(ctx, 0)
         high = zero
@@ -2355,7 +2310,7 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
             return _unary(ctx, block, ins.I_PSLLQri, a, factor.bit_length() - 1)
     narrowed = qword_product_opcode(a, b, ctx.policy.features)
     if narrowed is not None:
-        return _binary(ctx, block, getattr(ins, f"I_{narrowed}rr"), a, b)
+        return _binary(ctx, block, narrowed, a, b)
     features = ctx.policy.features
     if (
         X86Feature.FeatureDQI in features
@@ -2904,7 +2859,7 @@ def _target_instruction(ctx: X86ISel, call: Operation, name: str) -> Value:
     the YMM form for one of 256 bits; `pblendvb` takes the second operand
     where the mask's byte has its sign bit set, its legacy form the mask
     in XMM0."""
-    op_name, bits = TARGET_INSTRUCTIONS[name]
+    op, bits = TARGET_INSTRUCTIONS[name]
     arguments = g.call_arguments(call)
     typ = g.call_properties(call).function_type.return_type
     if (
@@ -2915,7 +2870,6 @@ def _target_instruction(ctx: X86ISel, call: Operation, name: str) -> Value:
     ):
         raise ValueError(f"Invalid or unsupported vector intrinsic: {name}")
     block = isel_parent(ctx, call)
-    op = getattr(ins, op_name)
     if op is not ins.I_PBLENDVBrr0:
         a, b = arguments
         return _binary(ctx, block, op, a, b)
@@ -3000,12 +2954,12 @@ def _aes(ctx: X86ISel, call: Operation, name: str) -> Value:
     the single operand, that only the call reads is the memory operand; the
     state is no operand of a memory form, as LLVM does not commute them.
     SSE folds only a load aligned to 16 bytes."""
-    stem, bits = AES_INSTRUCTIONS[name]
+    register, bits, memory, vector_count, has_immediate = AES_INSTRUCTIONS[name]
     arguments = g.call_arguments(call)
     typ = g.call_properties(call).function_type.return_type
     immediate = None
     vectors = arguments
-    if stem == "AESKEYGENASSIST":
+    if has_immediate:
         *vectors, selector = arguments
         immediate = g.int_constant(selector)
         if immediate is None:
@@ -3014,7 +2968,7 @@ def _aes(ctx: X86ISel, call: Operation, name: str) -> Value:
     if (
         not isinstance(typ, VectorType)
         or vector_bits(typ) != bits
-        or len(vectors) != (1 if stem in ("AESIMC", "AESKEYGENASSIST") else 2)
+        or len(vectors) != vector_count
         or any(g.value_type(value) != typ for value in vectors)
     ):
         raise ValueError(f"Invalid vector intrinsic: {name}")
@@ -3027,8 +2981,6 @@ def _aes(ctx: X86ISel, call: Operation, name: str) -> Value:
         raise ValueError(f"{name} requires the {spelling} target feature")
     block = isel_parent(ctx, call)
     unary = len(vectors) == 1
-    register = getattr(ins, f"I_{stem}{'rri' if immediate is not None else 'rr'}")
-    memory = getattr(ins, f"I_{stem}{'rmi' if immediate is not None else 'rm'}")
     match = _foldable_load(ctx, vectors[-1], hoist_consumer=call)
     if match is None:
         if unary:
@@ -3123,16 +3075,6 @@ def _ternary_logic_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
         isel._isel_address_op(ctx, operation, op.OP_src3, address)
         isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
     return add_reg_res(operation, op.RES_dst)
-
-
-_MOVMSK = {
-    "llvm.x86.sse2.pmovmskb.128": "I_PMOVMSKBrr",
-    "llvm.x86.sse.movmsk.ps": "I_MOVMSKPSrr",
-    "llvm.x86.sse2.movmsk.pd": "I_MOVMSKPDrr",
-    "llvm.x86.avx2.pmovmskb": "I_VPMOVMSKBYrr",
-    "llvm.x86.avx.movmsk.ps.256": "I_VMOVMSKPSYrr",
-    "llvm.x86.avx.movmsk.pd.256": "I_VMOVMSKPDYrr",
-}
 
 
 def zero_test_flags(ctx: X86ISel, block: Block, value: Value) -> Value | None:
@@ -3435,10 +3377,9 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         return _ternary_logic_intrinsic(ctx, call, name)
     if name in AES_INSTRUCTIONS:
         return _aes(ctx, call, name)
-    if name in _MOVMSK:
+    if (op := ins.MOVMSK_INTRINSICS.get(name)) is not None:
         # The sign bits of the lanes, in a 32-bit register.
         (source,) = g.call_arguments(call)
-        op = getattr(ins, _MOVMSK[name])
         operation = new_mi_operation(op, isel_parent(ctx, call))
         isel._isel_reg_op(ctx, operation, op.OP_src, source)
         return add_reg_res(operation, op.RES_dst)
@@ -3493,9 +3434,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             raise ValueError(f"Invalid vector intrinsic: {name}")
         if opcode is None:
             return None
-        return _unary(
-            ctx, isel_parent(ctx, call), getattr(ins, f"I_{opcode}rr"), arguments[0]
-        )
+        return _unary(ctx, isel_parent(ctx, call), opcode, arguments[0])
     if isinstance(typ.element_type, IntegerType):
         kind = name.removeprefix("llvm.").rsplit(".", 1)[0]
         opcode = minmax_opcode(kind, width, ctx.policy.features)
@@ -3516,7 +3455,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             folded = _fold_binary_load(
                 ctx,
                 call,
-                getattr(ins, f"I_{opcode}rr"),
+                opcode,
                 arguments[0],
                 arguments[1],
                 commutative=kind[1:4] == "add",
@@ -3526,7 +3465,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         return _binary(
             ctx,
             isel_parent(ctx, call),
-            getattr(ins, f"I_{opcode}rr"),
+            opcode,
             arguments[0],
             arguments[1],
         )
@@ -3606,15 +3545,12 @@ def _masked_move(ctx: X86ISel, typ: VectorType, store: bool) -> MIOperationName:
     """`vmaskmovps`/`vmaskmovpd` for floating-point lanes, and for integer
     ones without AVX2, which brings `vpmaskmovd`/`vpmaskmovq`."""
     wide = element_bits(typ) == 64
-    if typ.element_type in (typ_float, typ_double) or (
-        X86Feature.FeatureAVX2 not in ctx.policy.features
-    ):
-        stem = "VMASKMOVPD" if wide else "VMASKMOVPS"
-    else:
-        stem = "VPMASKMOVQ" if wide else "VPMASKMOVD"
-    op = getattr(ins, f"I_{stem}{'mr' if store else 'rm'}")
-    assert isinstance(op, MIOperationName)
-    return _form(ctx, op)
+    integer = (
+        typ.element_type not in (typ_float, typ_double)
+        and X86Feature.FeatureAVX2 in ctx.policy.features
+    )
+    load_form, store_form = ins.MASKED_MOVE_FORMS[integer, wide]
+    return _form(ctx, store_form if store else load_form)
 
 
 def select_masked_memory(ctx: X86ISel, call: Operation) -> tuple[Value, Value | None]:

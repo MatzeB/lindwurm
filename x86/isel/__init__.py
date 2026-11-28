@@ -8142,12 +8142,12 @@ def _isel_gather_value(ctx: X86ISel, gather: Operation) -> Value:
 # The instructions that can update memory in place, by LLVM operation, and
 # whether their flags are those of `test` (logic) or only ZF and SF describe
 # the result (arithmetic); `sub` only with the loaded value on the left.
-_READ_MODIFY_WRITE: dict[OperationName, tuple[str, bool]] = {
-    generic_ops.I_Add: ("ADD", False),
-    generic_ops.I_Sub: ("SUB", False),
-    generic_ops.I_And: ("AND", True),
-    generic_ops.I_Or: ("OR", True),
-    generic_ops.I_Xor: ("XOR", True),
+_READ_MODIFY_WRITE: dict[OperationName, tuple[MIOperationName, bool]] = {
+    generic_ops.I_Add: (x86_instructions.I_ADD32rr, False),
+    generic_ops.I_Sub: (x86_instructions.I_SUB32rr, False),
+    generic_ops.I_And: (x86_instructions.I_AND32rr, True),
+    generic_ops.I_Or: (x86_instructions.I_OR32rr, True),
+    generic_ops.I_Xor: (x86_instructions.I_XOR32rr, True),
 }
 
 
@@ -8158,7 +8158,7 @@ class _ReadModifyWrite:
     store: Operation
     load: Operation
     value: Value
-    name: str
+    family: MIOperationName
     other: Value
     optional_input_state: Value = field(repr=False)
 
@@ -8241,7 +8241,7 @@ def _match_read_modify_write(
         or (value in ctx.value_map)
     ):
         return None
-    name, logic = kind
+    family, logic = kind
     for use in value.uses:
         if not isinstance(use, OpOperand):
             return None
@@ -8254,7 +8254,11 @@ def _match_read_modify_write(
             or (g.value_block(user) is not g.value_block(llvm_store))
         ):
             return None
-        if name == "ADD" and source_type.bits in (32, 64) and _carry_sum(user) is value:
+        if (
+            family is x86_instructions.I_ADD32rr
+            and source_type.bits in (32, 64)
+            and _carry_sum(user) is value
+        ):
             continue
         ccode = _zero_comparison(user, value)
         if ccode is None or (not logic and ccode not in ZERO_SIGN_CONDITIONS):
@@ -8269,7 +8273,7 @@ def _match_read_modify_write(
         return None
     lhs, rhs = g.data_inputs(operation)
     load_result = g.result_value(load)
-    if rhs is load_result and name != "SUB":
+    if rhs is load_result and family is not x86_instructions.I_SUB32rr:
         lhs, rhs = rhs, lhs
     if lhs is not load_result or rhs is load_result:
         return None
@@ -8280,7 +8284,7 @@ def _match_read_modify_write(
         if user is operation:
             continue
         if (
-            name != "ADD"
+            family is not x86_instructions.I_ADD32rr
             or source_type.bits not in (32, 64)
             or user.name is not generic_ops.I_ICmp
             or user.block is not llvm_store.block
@@ -8298,7 +8302,7 @@ def _match_read_modify_write(
     incoming = contract_load_state(load, llvm_store)
     if incoming is None:
         return None
-    return _ReadModifyWrite(llvm_store, load, value, name, rhs, incoming)
+    return _ReadModifyWrite(llvm_store, load, value, family, rhs, incoming)
 
 
 def _rmw_load(ctx: X86ISel, load: Operation, llvm_ptr: Value) -> bool:
@@ -8366,12 +8370,14 @@ def _isel_read_modify_write(ctx: X86ISel, match: _ReadModifyWrite) -> Value:
         if bits >= 32
         else _match_immediate(match.other, bits)
     )
-    name = match.name
+    register_form, immediate_form = x86_instructions.MEMORY_RMW_FORMS[
+        match.family, bits
+    ]
     if imm is not None:
-        op = getattr(x86_instructions, f"I_{name}{bits}mi{'32' if bits == 64 else ''}")
+        op = immediate_form
         properties = op.properties_type(src2=imm)
     else:
-        op = getattr(x86_instructions, f"I_{name}{bits}mr")
+        op = register_form
         properties = op.properties_type()
     block = isel_parent(ctx, llvm_store)
     operation = new_mi_operation(op, block, properties)

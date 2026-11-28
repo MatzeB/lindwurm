@@ -9,12 +9,16 @@ from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
 from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.types import IntegerType, VectorType
+from mir.mioperation import MIOperationName
 from x86.gen.features import X86Feature
+from x86.gen.instructions import PACKED_ABS_FORMS, PACKED_MINMAX_FORMS
 
 MINMAX_KINDS = frozenset(("smin", "smax", "umin", "umax"))
 
 
-def minmax_opcode(kind: str, width: int, features: X86Feature) -> str | None:
+def minmax_opcode(
+    kind: str, width: int, features: X86Feature
+) -> MIOperationName | None:
     """The SSE opcode for a lane-wise intrinsic, or None without its ISA.
 
     AVX2's YMM forms are selected from these by the usual width mapping.
@@ -30,11 +34,10 @@ def minmax_opcode(kind: str, width: int, features: X86Feature) -> str | None:
         (False, 8),
     ) and X86Feature.FeatureSSE41 not in features:
         return None
-    stem = "PMIN" if kind.endswith("min") else "PMAX"
-    return stem + ("S" if signed else "U") + {8: "B", 16: "W", 32: "D"}[width]
+    return PACKED_MINMAX_FORMS[kind, width]
 
 
-def abs_opcode(width: int, features: X86Feature) -> str | None:
+def abs_opcode(width: int, features: X86Feature) -> MIOperationName | None:
     """The opcode of `llvm.abs` on `width`-bit lanes, or None: SSSE3's
     `pabsb`/`pabsw`/`pabsd`, and AVX-512's `vpabsq` with VL. Others become
     other operations (`expands_abs()`) or remain unrolled."""
@@ -43,10 +46,10 @@ def abs_opcode(width: int, features: X86Feature) -> str | None:
         and X86Feature.FeatureAVX512 in features
         and X86Feature.FeatureVLX in features
     ):
-        return "VPABSQZ128"
+        return PACKED_ABS_FORMS[width]
     if width not in (8, 16, 32) or X86Feature.FeatureSSSE3 not in features:
         return None
-    return "PABS" + {8: "B", 16: "W", 32: "D"}[width]
+    return PACKED_ABS_FORMS[width]
 
 
 def expands_abs(width: int, features: X86Feature) -> bool:

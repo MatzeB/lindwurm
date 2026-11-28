@@ -223,6 +223,8 @@ def write_instruction_groups(
 ) -> None:
     """Emit reference-based policy tables after all I_ definitions exist."""
     out.write("\n# Backend policy groups (x86/llvmtables/instruction_groups.py).\n")
+    _write_vector_selection(out, supported)
+    _write_memory_selection(out, supported)
     _emit_map(
         out,
         "MACRO_FUSION_KINDS",
@@ -339,4 +341,264 @@ def write_instruction_groups(
         "FMA_ENCODINGS",
         "MIOperationName, tuple[str, str, str, str, str, bool]",
         _fma_encodings(instruction_order),
+    )
+
+
+def _write_vector_selection(out: TextIO, supported: set[str]) -> None:
+    """Emit width and intrinsic form relations used by vector selection."""
+    overrides = {
+        "VCVTUDQ2PSZ128rr": "VCVTUDQ2PSZ256rr",
+        "VCVTUDQ2PDZ128rr": "VCVTUDQ2PDZ256rr",
+        "VCVTTPS2UDQZ128rr": "VCVTTPS2UDQZ256rr",
+        "VCVTTPD2UDQZ128rr": "VCVTTPD2UDQZ256rr",
+        "PBLENDVBrr0": "VPBLENDVBYrrr",
+        "VPBLENDVBrrr": "VPBLENDVBYrrr",
+        "V_SET0": "AVX_SET0",
+        "V_SETALLONES": "AVX2_SETALLONES",
+        "VPABSQZ128rr": "VPABSQZ256rr",
+        "VPSRAQZ128ri": "VPSRAQZ256ri",
+        "VPSRAQZ128rr": "VPSRAQZ256rr",
+        "VPSRAVQZ128rr": "VPSRAVQZ256rr",
+        "VPSLLVWZ128rr": "VPSLLVWZ256rr",
+        "VPSRLVWZ128rr": "VPSRLVWZ256rr",
+        "VPSRAVWZ128rr": "VPSRAVWZ256rr",
+        "VPMULLQZ128rr": "VPMULLQZ256rr",
+        "VPMULLQZ128rm": "VPMULLQZ256rm",
+        "VPROLDZ128ri": "VPROLDZ256ri",
+        "VPROLQZ128ri": "VPROLQZ256ri",
+        "VPRORDZ128ri": "VPRORDZ256ri",
+        "VPRORQZ128ri": "VPRORQZ256ri",
+        "VPROLVDZ128rr": "VPROLVDZ256rr",
+        "VPROLVQZ128rr": "VPROLVQZ256rr",
+        "VPRORVDZ128rr": "VPRORVDZ256rr",
+        "VPRORVQZ128rr": "VPRORVQZ256rr",
+        "VPROLVDZ128rm": "VPROLVDZ256rm",
+        "VPROLVQZ128rm": "VPROLVQZ256rm",
+        "VPRORVDZ128rm": "VPRORVDZ256rm",
+        "VPRORVQZ128rm": "VPRORVQZ256rm",
+    }
+    ymm = {}
+    for name in sorted(supported):
+        stem = name.rstrip("rmi")
+        form = name[len(stem) :]
+        wide = f"{stem if stem.startswith('V') else 'V' + stem}Y{form}"
+        if wide in supported:
+            ymm[name] = wide
+    ymm.update(overrides)
+    assert all(op in supported for pair in ymm.items() for op in pair)
+    _emit_map(
+        out,
+        "YMM_FORMS",
+        "MIOperationName, MIOperationName",
+        ((f"I_{op}", f"I_{wide}") for op, wide in sorted(ymm.items())),
+    )
+
+    _emit_form_pairs(
+        out,
+        supported,
+        "PACKED_EXTEND_FORMS",
+        "tuple[bool, int, int]",
+        (
+            ((signed, src, dst), f"PMOV{ext}{a}{b}rr", f"PMOV{ext}{a}{b}rm")
+            for signed, ext in ((True, "SX"), (False, "ZX"))
+            for src, a in _LANE_LETTERS
+            for dst, b in _LANE_LETTERS
+            if src < dst
+        ),
+    )
+    _emit_form_pairs(
+        out,
+        supported,
+        "MASKED_MOVE_FORMS",
+        "tuple[bool, bool]",
+        (
+            ((integer, wide), f"{stem}rm", f"{stem}mr")
+            for integer, wide, stem in (
+                (False, False, "VMASKMOVPS"),
+                (False, True, "VMASKMOVPD"),
+                (True, False, "VPMASKMOVD"),
+                (True, True, "VPMASKMOVQ"),
+            )
+        ),
+    )
+    _emit_opcode_map(
+        out,
+        supported,
+        "PACKED_MINMAX_FORMS",
+        "tuple[str, int]",
+        (
+            ((f"{sign}{kind.lower()}", width), f"P{kind}{mode}{letter}rr")
+            for sign, mode in (("s", "S"), ("u", "U"))
+            for kind in ("MIN", "MAX")
+            for width, letter in _LANE_LETTERS
+            if width != 64
+        ),
+    )
+    _emit_opcode_map(
+        out,
+        supported,
+        "PACKED_SATURATION_FORMS",
+        "tuple[str, int]",
+        (
+            ((f"{sign}{kind.lower()}.sat", width), f"P{kind}{mode}{letter}rr")
+            for sign, mode in (("s", "S"), ("u", "US"))
+            for kind in ("ADD", "SUB")
+            for width, letter in _LANE_LETTERS
+            if width <= 16
+        ),
+    )
+    _emit_opcode_map(
+        out,
+        supported,
+        "PACKED_ABS_FORMS",
+        "int",
+        (
+            (width, f"PABS{letter}rr" if width < 64 else "VPABSQZ128rr")
+            for width, letter in _LANE_LETTERS
+        ),
+    )
+
+    _emit_opcode_map(
+        out,
+        supported,
+        "MOVMSK_INTRINSICS",
+        "str",
+        (
+            ("llvm.x86.sse2.pmovmskb.128", "PMOVMSKBrr"),
+            ("llvm.x86.sse.movmsk.ps", "MOVMSKPSrr"),
+            ("llvm.x86.sse2.movmsk.pd", "MOVMSKPDrr"),
+            ("llvm.x86.avx2.pmovmskb", "VPMOVMSKBYrr"),
+            ("llvm.x86.avx.movmsk.ps.256", "VMOVMSKPSYrr"),
+            ("llvm.x86.avx.movmsk.pd.256", "VMOVMSKPDYrr"),
+        ),
+    )
+    target = (
+        ("llvm.x86.ssse3.pshuf.b.128", "PSHUFBrr", 128),
+        ("llvm.x86.avx2.pshuf.b", "PSHUFBrr", 256),
+        ("llvm.x86.sse2.pmulhu.w", "PMULHUWrr", 128),
+        ("llvm.x86.avx2.pmulhu.w", "PMULHUWrr", 256),
+        ("llvm.x86.sse2.pmulh.w", "PMULHWrr", 128),
+        ("llvm.x86.avx2.pmulh.w", "PMULHWrr", 256),
+        ("llvm.x86.sse41.pblendvb", "PBLENDVBrr0", 128),
+        ("llvm.x86.avx2.pblendvb", "PBLENDVBrr0", 256),
+    )
+    assert all(op in supported for _, op, _ in target)
+    _emit_map(
+        out,
+        "TARGET_INSTRUCTIONS",
+        "str, tuple[MIOperationName, int]",
+        ((repr(key), f"(I_{op}, {bits})") for key, op, bits in target),
+    )
+    aes = (
+        ("llvm.x86.aesni.aesenc", "AESENC", 128),
+        ("llvm.x86.aesni.aesenclast", "AESENCLAST", 128),
+        ("llvm.x86.aesni.aesdec", "AESDEC", 128),
+        ("llvm.x86.aesni.aesdeclast", "AESDECLAST", 128),
+        ("llvm.x86.aesni.aesenc.256", "AESENC", 256),
+        ("llvm.x86.aesni.aesenclast.256", "AESENCLAST", 256),
+        ("llvm.x86.aesni.aesdec.256", "AESDEC", 256),
+        ("llvm.x86.aesni.aesdeclast.256", "AESDECLAST", 256),
+        ("llvm.x86.aesni.aesimc", "AESIMC", 128),
+        ("llvm.x86.aesni.aeskeygenassist", "AESKEYGENASSIST", 128),
+    )
+    forms = []
+    for key, stem, bits in aes:
+        immediate = stem == "AESKEYGENASSIST"
+        count = 1 if immediate or stem == "AESIMC" else 2
+        reg = stem + ("rri" if immediate else "rr")
+        mem = stem + ("rmi" if immediate else "rm")
+        assert reg in supported and mem in supported
+        forms.append((repr(key), f"(I_{reg}, {bits}, I_{mem}, {count}, {immediate})"))
+    _emit_map(
+        out,
+        "AES_INSTRUCTIONS",
+        "str, tuple[MIOperationName, int, MIOperationName, int, bool]",
+        forms,
+    )
+
+
+_LANE_LETTERS = ((8, "B"), (16, "W"), (32, "D"), (64, "Q"))
+
+
+def _emit_form_pairs(
+    out: TextIO,
+    supported: set[str],
+    table: str,
+    key_type: str,
+    entries: Iterable[tuple[object, str, str]],
+) -> None:
+    rows = []
+    for key, first, second in entries:
+        assert first in supported and second in supported, (table, first, second)
+        rows.append((repr(key), _opcode_tuple((first, second))))
+    _emit_map(out, table, f"{key_type}, tuple[MIOperationName, MIOperationName]", rows)
+
+
+def _emit_opcode_map(
+    out: TextIO,
+    supported: set[str],
+    table: str,
+    key_type: str,
+    entries: Iterable[tuple[object, str]],
+) -> None:
+    rows = []
+    for key, opcode in entries:
+        assert opcode in supported, (table, opcode)
+        rows.append((repr(key), f"I_{opcode}"))
+    _emit_map(out, table, f"{key_type}, MIOperationName", rows)
+
+
+def _write_memory_selection(out: TextIO, supported: set[str]) -> None:
+    widths = (8, 16, 32, 64)
+    _emit_opcode_map(
+        out,
+        supported,
+        "ATOMIC_CMPXCHG_FORMS",
+        "int",
+        ((bits, f"LCMPXCHG{bits}") for bits in widths),
+    )
+    _emit_opcode_map(
+        out,
+        supported,
+        "ATOMIC_XADD_FORMS",
+        "int",
+        ((bits, f"LXADD{bits}") for bits in widths),
+    )
+    _emit_opcode_map(
+        out,
+        supported,
+        "ATOMIC_XCHG_FORMS",
+        "int",
+        ((bits, f"XCHG{bits}rm") for bits in widths),
+    )
+    kinds = ("ADD", "SUB", "AND", "OR", "XOR")
+    _emit_form_pairs(
+        out,
+        supported,
+        "LOCKED_MEMORY_FORMS",
+        "tuple[str, int]",
+        (
+            (
+                (kind.lower(), bits),
+                f"LOCK_{kind}{bits}mr",
+                f"LOCK_{kind}{bits}mi{'32' if bits == 64 else ''}",
+            )
+            for kind in kinds
+            for bits in widths
+        ),
+    )
+    rows = []
+    for kind in kinds:
+        family = f"{kind}32rr"
+        assert family in supported
+        for bits in widths:
+            reg = f"{kind}{bits}mr"
+            imm = f"{kind}{bits}mi{'32' if bits == 64 else ''}"
+            assert reg in supported and imm in supported
+            rows.append((f"(I_{family}, {bits})", _opcode_tuple((reg, imm))))
+    _emit_map(
+        out,
+        "MEMORY_RMW_FORMS",
+        "tuple[MIOperationName, int], tuple[MIOperationName, MIOperationName]",
+        rows,
     )
