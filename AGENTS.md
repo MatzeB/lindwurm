@@ -34,6 +34,10 @@ tables; on a fresh checkout or after a pin move it can race, so build twice.
 - Commits that revise each other port as one (pinned at the last). Commits that change no output
   (documentation, benchmark logs, tooling for the Python side only) are not ported on their
   own; the next pin takes them along. Tests come along with the code they test.
+- Refactorings change no output either, but are ported: renamed functions, types and options,
+  moved or split modules, removed dead code and experiments. Mirror them on the Rust side where
+  the Rust code has a counterpart, so that its names and layout keep following Python's; a pure
+  refactoring gets its own pin like any other commit.
 - Options that change no default output may be skipped; small ones that steer a single pass, such
   as the register allocator's experiments, are worth porting.
 - Output must equal Python's exactly. Rust copies the pinned Python even where it is wrong, until
