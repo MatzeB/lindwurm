@@ -12,7 +12,12 @@ from ir.ir import Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
-from isel.generic_build import build, build_constant, build_iconst, function_of
+from isel.generic_build import (
+    build_constant,
+    build_iconst,
+    build_value,
+    function_of,
+)
 from isel.generic_ops import (
     BinOpProperties,
     BuiltinCallProperties,
@@ -36,7 +41,7 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 _SATURATING = ("llvm.uadd.sat", "llvm.usub.sat", "llvm.sadd.sat", "llvm.ssub.sat")
 
 
-def expand_odd_bitreverse(value: Operation) -> Operation | None:
+def expand_odd_bitreverse(value: Operation) -> Value | None:
     """Reverse an odd-width scalar through the next supported byte width.
 
     Zero-extension puts the input in the low bits. Reversal moves it to the
@@ -62,13 +67,15 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
         raise ValueError(f"Unsupported integer intrinsic {name}")
     width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
     wide = IntegerType(width)
-    operand = build(block, generic_ops.I_ZExt, wide, arguments, CastProperties())
+    operand = build_value(
+        block, generic_ops.I_ZExt, wide, arguments, CastProperties(), simplify=False
+    )
     signature = FunctionType(wide, (wide,), False)
     callee = declare_function(function, f"llvm.bitreverse.i{width}", signature)
     reversed_ = build_call(
         block,
         wide,
-        (build_constant(function, callee), operand.results[0]),
+        (build_constant(function, callee), operand),
         build_call_properties(
             generic_ops.I_Call,
             {
@@ -78,19 +85,20 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
             },
         ),
     )
-    shifted = build(
+    shifted = build_value(
         block,
         generic_ops.I_LShr,
         wide,
         (reversed_.results[0], build_iconst(function, wide, width - typ.bits)),
         BinOpProperties(),
+        simplify=False,
     )
-    return build(
-        block, generic_ops.I_Trunc, typ, (shifted.results[0],), CastProperties()
+    return build_value(
+        block, generic_ops.I_Trunc, typ, (shifted,), CastProperties(), simplify=False
     )
 
 
-def expand_integer_intrinsic(value: Operation) -> Operation | None:
+def expand_integer_intrinsic(value: Operation) -> Value | None:
     """Baseline expansions for saturating addition and subtraction and for
     population count, of integers up to 64 bits.
 
@@ -119,7 +127,14 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
     ):
         raise ValueError(f"Unsupported integer intrinsic {name}")
     operands = [
-        build(block, generic_ops.I_Freeze, typ, (argument,), MIOperationProperties())
+        build_value(
+            block,
+            generic_ops.I_Freeze,
+            typ,
+            (argument,),
+            MIOperationProperties(),
+            simplify=False,
+        )
         for argument in arguments
     ]
     if stem == "llvm.ctpop":
@@ -127,55 +142,69 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
     return _saturating(block, stem, operands[0], operands[1], typ)
 
 
-def _population_count(block: Block, operand: Operation, typ: IntegerType) -> Operation:
+def _population_count(block: Block, operand: Value, typ: IntegerType) -> Value:
     function = function_of(block)
     width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
     if width != typ.bits:
         wide = IntegerType(width)
-        operand = build(
-            block, generic_ops.I_ZExt, wide, (operand.results[0],), CastProperties()
+        operand = build_value(
+            block,
+            generic_ops.I_ZExt,
+            wide,
+            (operand,),
+            CastProperties(),
+            simplify=False,
         )
         counted = _population_count(block, operand, wide)
-        return build(
-            block, generic_ops.I_Trunc, typ, (counted.results[0],), CastProperties()
+        return build_value(
+            block,
+            generic_ops.I_Trunc,
+            typ,
+            (counted,),
+            CastProperties(),
+            simplify=False,
         )
     result = operand
     shift = 1
     while shift < typ.bits:
         mask = sum(((1 << shift) - 1) << i for i in range(0, typ.bits, 2 * shift))
-        upper = build(
+        upper = build_value(
             block,
             generic_ops.I_LShr,
             typ,
-            (result.results[0], build_iconst(function, typ, shift)),
+            (result, build_iconst(function, typ, shift)),
             BinOpProperties(),
+            simplify=False,
         )
-        lower = build(
+        lower = build_value(
             block,
             generic_ops.I_And,
             typ,
-            (result.results[0], build_iconst(function, typ, mask)),
+            (result, build_iconst(function, typ, mask)),
             BinOpProperties(),
+            simplify=False,
         )
-        upper = build(
+        upper = build_value(
             block,
             generic_ops.I_And,
             typ,
-            (upper.results[0], build_iconst(function, typ, mask)),
+            (upper, build_iconst(function, typ, mask)),
             BinOpProperties(),
+            simplify=False,
         )
-        result = build(
+        result = build_value(
             block,
             generic_ops.I_Add,
             typ,
-            (lower.results[0], upper.results[0]),
+            (lower, upper),
             BinOpProperties(),
+            simplify=False,
         )
         shift *= 2
     return result
 
 
-def expand_deposit_extract(value: Operation) -> Operation | None:
+def expand_deposit_extract(value: Operation) -> Value | None:
     """`llvm.pdep` and `llvm.pext` of a scalar integer up to 64 bits in
     shifts, ANDs and XORs, as LLVM's expandPDEP() and expandPEXT() do
     (Hacker's Delight 7-4 and 7-5).
@@ -205,7 +234,14 @@ def expand_deposit_extract(value: Operation) -> Operation | None:
     ):
         raise ValueError(f"Unsupported integer intrinsic {name}")
     source, mask = (
-        build(block, generic_ops.I_Freeze, typ, (argument,), MIOperationProperties())
+        build_value(
+            block,
+            generic_ops.I_Freeze,
+            typ,
+            (argument,),
+            MIOperationProperties(),
+            simplify=False,
+        )
         for argument in arguments
     )
     if stem == "llvm.pext":
@@ -213,32 +249,33 @@ def expand_deposit_extract(value: Operation) -> Operation | None:
     return _deposit_bits(block, source, mask, typ)
 
 
-def _not(block: Block, operand: Operation, typ: IntegerType) -> Operation:
-    return build(
+def _not(block: Block, operand: Value, typ: IntegerType) -> Value:
+    return build_value(
         block,
         generic_ops.I_Xor,
         typ,
-        (operand.results[0], build_iconst(function_of(block), typ, -1)),
+        (operand, build_iconst(function_of(block), typ, -1)),
         BinOpProperties(),
+        simplify=False,
     )
 
 
 def _binary(
     block: Block,
     name: MIOperationName,
-    lhs: Operation,
-    rhs: Operation | int,
+    lhs: Value,
+    rhs: Value | int,
     typ: IntegerType,
-) -> Operation:
+) -> Value:
     operand = (
-        build_iconst(function_of(block), typ, rhs)
-        if isinstance(rhs, int)
-        else rhs.results[0]
+        build_iconst(function_of(block), typ, rhs) if isinstance(rhs, int) else rhs
     )
-    return build(block, name, typ, (lhs.results[0], operand), BinOpProperties())
+    return build_value(
+        block, name, typ, (lhs, operand), BinOpProperties(), simplify=False
+    )
 
 
-def _parallel_suffix(block: Block, operand: Operation, typ: IntegerType) -> Operation:
+def _parallel_suffix(block: Block, operand: Value, typ: IntegerType) -> Value:
     """Each bit the XOR of itself and all bits below it."""
     result = operand
     shift = 1
@@ -250,8 +287,8 @@ def _parallel_suffix(block: Block, operand: Operation, typ: IntegerType) -> Oper
 
 
 def _move_masks(
-    block: Block, mask: Operation, typ: IntegerType, shifts: list[int]
-) -> list[Operation]:
+    block: Block, mask: Value, typ: IntegerType, shifts: list[int]
+) -> list[Value]:
     """The bits of `mask` that move by each of `shifts`, the powers of two
     below the width, in compression towards bit 0."""
     marks = _binary(
@@ -276,9 +313,7 @@ def _shifts(typ: IntegerType) -> list[int]:
     return [1 << i for i in range((typ.bits - 1).bit_length())]
 
 
-def _extract_bits(
-    block: Block, source: Operation, mask: Operation, typ: IntegerType
-) -> Operation:
+def _extract_bits(block: Block, source: Value, mask: Value, typ: IntegerType) -> Value:
     result = _binary(block, generic_ops.I_And, source, mask, typ)
     shifts = _shifts(typ)
     for shift, move in zip(shifts, _move_masks(block, mask, typ, shifts), strict=True):
@@ -289,9 +324,7 @@ def _extract_bits(
     return result
 
 
-def _deposit_bits(
-    block: Block, source: Operation, mask: Operation, typ: IntegerType
-) -> Operation:
+def _deposit_bits(block: Block, source: Value, mask: Value, typ: IntegerType) -> Value:
     shifts = _shifts(typ)
     moves = _move_masks(block, mask, typ, shifts)
     result = source
@@ -306,39 +339,41 @@ def _deposit_bits(
 def _select(
     block: Block,
     predicate: Predicate,
-    lhs: Operation | Value,
-    rhs: Operation | Value,
-    chosen: Operation | Value,
-    other: Operation | Value,
+    lhs: Value,
+    rhs: Value,
+    chosen: Value,
+    other: Value,
     typ: IntegerType,
-) -> Operation:
+) -> Value:
     """`lhs predicate rhs ? chosen : other`."""
-    condition = build(
+    condition = build_value(
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
-        (g.result_value(lhs), g.result_value(rhs)),
+        (lhs, rhs),
         CompareProperties(pred=predicate),
+        simplify=False,
     )
-    return build(
+    return build_value(
         block,
         generic_ops.I_Select,
         typ,
-        (condition.results[0], g.result_value(chosen), g.result_value(other)),
+        (condition, chosen, other),
         SelectProperties(),
+        simplify=False,
     )
 
 
 def _saturating(
-    block: Block, stem: str, lhs: Operation, rhs: Operation, typ: IntegerType
-) -> Operation:
+    block: Block, stem: str, lhs: Value, rhs: Value, typ: IntegerType
+) -> Value:
     function = function_of(block)
     signed = stem.startswith("llvm.s")
     adding = stem.endswith("add.sat")
     arithmetic = generic_ops.I_Add if adding else generic_ops.I_Sub
     bits = typ.bits
-    result = build(
-        block, arithmetic, typ, (lhs.results[0], rhs.results[0]), BinOpProperties()
+    result = build_value(
+        block, arithmetic, typ, (lhs, rhs), BinOpProperties(), simplify=False
     )
     if not signed:
         # The sum wrapped if it is below an operand, the difference if the
@@ -350,50 +385,53 @@ def _saturating(
         return _select(block, Predicate.ULT, lhs, rhs, zero, result, typ)
     # Overflow if the operands' signs agree (for a sum) or differ (for a
     # difference) and the result's sign differs from the first operand's.
-    flipped = build(
+    flipped = build_value(
         block,
         generic_ops.I_Xor,
         typ,
-        (lhs.results[0], result.results[0]),
+        (lhs, result),
         BinOpProperties(),
+        simplify=False,
     )
-    other = build(
+    other = build_value(
         block,
         generic_ops.I_Xor,
         typ,
-        (rhs.results[0], result.results[0])
-        if adding
-        else (lhs.results[0], rhs.results[0]),
+        (rhs, result) if adding else (lhs, rhs),
         BinOpProperties(),
+        simplify=False,
     )
-    overflow = build(
+    overflow = build_value(
         block,
         generic_ops.I_And,
         typ,
-        (flipped.results[0], other.results[0]),
+        (flipped, other),
         BinOpProperties(),
+        simplify=False,
     )
     # The bound on the first operand's side: its sign smeared, the largest
     # value flipped by it.
-    sign = build(
+    sign = build_value(
         block,
         generic_ops.I_AShr,
         typ,
-        (lhs.results[0], build_iconst(function, typ, bits - 1)),
+        (lhs, build_iconst(function, typ, bits - 1)),
         BinOpProperties(),
+        simplify=False,
     )
-    bound = build(
+    bound = build_value(
         block,
         generic_ops.I_Xor,
         typ,
-        (sign.results[0], build_iconst(function, typ, (1 << (bits - 1)) - 1)),
+        (sign, build_iconst(function, typ, (1 << (bits - 1)) - 1)),
         BinOpProperties(),
+        simplify=False,
     )
     zero = build_iconst(function, typ, 0)
     return _select(block, Predicate.SLT, overflow, zero, bound, result, typ)
 
 
-def expand_constant_expression(value: Operation) -> Operation | None:
+def expand_constant_expression(value: Operation) -> Value | None:
     """Select scalar constant casts/arithmetic using ordinary instruction rules.
 
     Keep global initializers intact; only expand an I_Constant in this function.
@@ -425,23 +463,25 @@ def expand_constant_expression(value: Operation) -> Operation | None:
         operands.append(operand)
     flags = (FLAG_NSW if constant.nsw else 0) | (FLAG_NUW if constant.nuw else 0)
     if constant.opcode in casts:
-        return build(
+        return build_value(
             value.block,
             casts[constant.opcode],
             g.value_type(value.results[0]),
             (build_constant(function_of(value), operands[0]),),
             CastProperties(flags=flags),
+            simplify=False,
         )
-    return build(
+    return build_value(
         value.block,
         binary[constant.opcode],
         g.value_type(value.results[0]),
         [build_constant(function_of(value), operand) for operand in operands],
         BinOpProperties(flags=flags),
+        simplify=False,
     )
 
 
-def expand_fmuladd(value: Operation) -> Operation | None:
+def expand_fmuladd(value: Operation) -> Value | None:
     """Expand scalar fmuladd when the target chooses separate mul/add.
 
     The caller selects llvm.fmuladd.f32/f64/f80. This is not valid for
@@ -465,19 +505,25 @@ def expand_fmuladd(value: Operation) -> Operation | None:
     a, b, c = g.call_arguments(value)
     # The call's fast-math flags hold for both halves, as LLVM's expansion.
     flags = value.props(generic_ops.CallProperties).flags or 0
-    product = build(
-        value.block, generic_ops.I_FMul, typ, (a, b), BinOpProperties(flags=flags)
+    product = build_value(
+        value.block,
+        generic_ops.I_FMul,
+        typ,
+        (a, b),
+        BinOpProperties(flags=flags),
+        simplify=False,
     )
-    return build(
+    return build_value(
         value.block,
         generic_ops.I_FAdd,
         typ,
-        (product.results[0], c),
+        (product, c),
         BinOpProperties(flags=flags),
+        simplify=False,
     )
 
 
-def expand_minmax(value: Operation) -> Operation | None:
+def expand_minmax(value: Operation) -> Value | None:
     """Expand scalar integer min/max to a comparison and select.
 
     Width legalization follows this expansion.
@@ -509,13 +555,18 @@ def expand_minmax(value: Operation) -> Operation | None:
         # The comparison and select must see the same choice for undef.
         # Keep integer constants visible to immediate-operand matching.
         if g.int_constant(argument) is None:
-            argument = build(
-                block, generic_ops.I_Freeze, typ, (argument,), MIOperationProperties()
-            ).results[0]
+            argument = build_value(
+                block,
+                generic_ops.I_Freeze,
+                typ,
+                (argument,),
+                MIOperationProperties(),
+                simplify=False,
+            )
 
         operands.append(argument)
     lhs, rhs = operands
-    condition = build(
+    condition = build_value(
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
@@ -524,24 +575,26 @@ def expand_minmax(value: Operation) -> Operation | None:
             rhs,
         ),
         CompareProperties(pred=predicates[stem]),
+        simplify=False,
     )
 
-    result = build(
+    result = build_value(
         block,
         generic_ops.I_Select,
         typ,
         (
-            condition.results[0],
+            condition,
             lhs,
             rhs,
         ),
         SelectProperties(),
+        simplify=False,
     )
 
     return result
 
 
-def expand_three_way_compare(value: Operation) -> Operation | None:
+def expand_three_way_compare(value: Operation) -> Value | None:
     """Expand scalar `llvm.scmp`/`llvm.ucmp` to `zext(a > b) - zext(a < b)`:
     1, 0 or -1 in the result type, as LLVM's expandCMP() does.
 
@@ -569,45 +622,49 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
     operands: list[Value] = []
     for argument in arguments:
         if g.int_constant(argument) is None:
-            argument = build(
+            argument = build_value(
                 block,
                 generic_ops.I_Freeze,
                 operand_type,
                 (argument,),
                 MIOperationProperties(),
-            ).results[0]
+                simplify=False,
+            )
         operands.append(argument)
     lhs, rhs = operands
     flags = []
     for predicate in (
         (Predicate.SGT, Predicate.SLT) if signed else (Predicate.UGT, Predicate.ULT)
     ):
-        condition = build(
+        condition = build_value(
             block,
             generic_ops.I_ICmp,
             IntegerType(1),
             (lhs, rhs),
             CompareProperties(pred=predicate),
+            simplify=False,
         )
         flags.append(
-            build(
+            build_value(
                 block,
                 generic_ops.I_ZExt,
                 typ,
-                (condition.results[0],),
+                (condition,),
                 CastProperties(),
+                simplify=False,
             )
         )
-    return build(
+    return build_value(
         block,
         generic_ops.I_Sub,
         typ,
-        (flags[0].results[0], flags[1].results[0]),
+        (flags[0], flags[1]),
         BinOpProperties(),
+        simplify=False,
     )
 
 
-def expand_byte_funnel_shift(value: Operation) -> Operation | None:
+def expand_byte_funnel_shift(value: Operation) -> Value | None:
     """Expand `llvm.fshl.i8`/`llvm.fshr.i8` of two different values, which
     x86 has no instruction for, as LLVM does: the two bytes side by side in
     a 32-bit value, shifted by the count modulo 8; a left funnel takes the
@@ -627,65 +684,76 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
     if first is second:
         return None
     wide = IntegerType(32)
-    high = build(block, generic_ops.I_ZExt, wide, (first,), CastProperties())
-    high = build(
+    high = build_value(
+        block, generic_ops.I_ZExt, wide, (first,), CastProperties(), simplify=False
+    )
+    high = build_value(
         block,
         generic_ops.I_Shl,
         wide,
-        (high.results[0], build_iconst(function, wide, 8)),
+        (high, build_iconst(function, wide, 8)),
         BinOpProperties(),
+        simplify=False,
     )
-    low = build(block, generic_ops.I_ZExt, wide, (second,), CastProperties())
-    both = build(
+    low = build_value(
+        block, generic_ops.I_ZExt, wide, (second,), CastProperties(), simplify=False
+    )
+    both = build_value(
         block,
         generic_ops.I_Or,
         wide,
-        (high.results[0], low.results[0]),
+        (high, low),
         BinOpProperties(),
+        simplify=False,
     )
     constant = g.int_constant(count)
     if constant is not None:
         amount = build_iconst(function, wide, constant & 7)
     else:
-        amount = build(
-            block, generic_ops.I_ZExt, wide, (count,), CastProperties()
-        ).results[0]
-        amount = build(
+        amount = build_value(
+            block, generic_ops.I_ZExt, wide, (count,), CastProperties(), simplify=False
+        )
+        amount = build_value(
             block,
             generic_ops.I_And,
             wide,
             (amount, build_iconst(function, wide, 7)),
             BinOpProperties(),
-        ).results[0]
+            simplify=False,
+        )
     if name == "llvm.fshl.i8":
-        shifted = build(
+        shifted = build_value(
             block,
             generic_ops.I_Shl,
             wide,
-            (both.results[0], amount),
+            (both, amount),
             BinOpProperties(),
+            simplify=False,
         )
-        shifted = build(
+        shifted = build_value(
             block,
             generic_ops.I_LShr,
             wide,
-            (shifted.results[0], build_iconst(function, wide, 8)),
+            (shifted, build_iconst(function, wide, 8)),
             BinOpProperties(),
+            simplify=False,
         )
     else:
-        shifted = build(
+        shifted = build_value(
             block,
             generic_ops.I_LShr,
             wide,
-            (both.results[0], amount),
+            (both, amount),
             BinOpProperties(),
+            simplify=False,
         )
-    return build(
+    return build_value(
         block,
         generic_ops.I_Trunc,
         IntegerType(8),
-        (shifted.results[0],),
+        (shifted,),
         CastProperties(),
+        simplify=False,
     )
 
 
@@ -695,35 +763,35 @@ _SIGNALING_NAN, _QUIET_NAN = 1 << 0, 1 << 1
 _SIGNED_CLASSES = ((2, 9), (3, 8), (4, 7), (5, 6))  # inf, normal, subnormal, zero
 
 
-def _compare(
-    block: Block, predicate: Predicate, lhs: Operation, bound: int
-) -> Operation:
-    typ = g.value_type(lhs.results[0])
+def _compare(block: Block, predicate: Predicate, lhs: Value, bound: int) -> Value:
+    typ = g.value_type(lhs)
     assert isinstance(typ, IntegerType)
-    return build(
+    return build_value(
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
-        (lhs.results[0], build_iconst(function_of(block), typ, bound)),
+        (lhs, build_iconst(function_of(block), typ, bound)),
         CompareProperties(pred=predicate),
+        simplify=False,
     )
 
 
-def _in_range(block: Block, value: Operation, low: int, high: int) -> Operation:
+def _in_range(block: Block, value: Value, low: int, high: int) -> Value:
     """`low <= value < high`, unsigned, as one comparison."""
-    typ = g.value_type(value.results[0])
+    typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
-    shifted = build(
+    shifted = build_value(
         block,
         generic_ops.I_Sub,
         typ,
-        (value.results[0], build_iconst(function_of(block), typ, low)),
+        (value, build_iconst(function_of(block), typ, low)),
         BinOpProperties(),
+        simplify=False,
     )
     return _compare(block, Predicate.ULT, shifted, high - low)
 
 
-def expand_is_fpclass(value: Operation) -> Operation | None:
+def expand_is_fpclass(value: Operation) -> Value | None:
     """Expand scalar `llvm.is.fpclass` of a `float` or `double` into integer
     tests of its bits, as LLVM's expandIS_FPCLASS() does: the magnitude
     compared with the bit patterns that bound zero, the subnormals, the
@@ -746,18 +814,24 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
     infinity = ((1 << (bits - mantissa - 1)) - 1) << mantissa
     quiet = 1 << (mantissa - 1)
     smallest_normal = 1 << mantissa
-    pattern = build(
-        block, generic_ops.I_BitCast, integer, (arguments[0],), CastProperties()
+    pattern = build_value(
+        block,
+        generic_ops.I_BitCast,
+        integer,
+        (arguments[0],),
+        CastProperties(),
+        simplify=False,
     )
-    magnitude = build(
+    magnitude = build_value(
         block,
         generic_ops.I_And,
         integer,
-        (pattern.results[0], build_iconst(function, integer, (1 << (bits - 1)) - 1)),
+        (pattern, build_iconst(function, integer, (1 << (bits - 1)) - 1)),
         BinOpProperties(),
+        simplify=False,
     )
 
-    tests: list[Operation] = []
+    tests: list[Value] = []
     nans = mask & (_SIGNALING_NAN | _QUIET_NAN)
     if nans == _SIGNALING_NAN | _QUIET_NAN:
         tests.append(_compare(block, Predicate.UGT, magnitude, infinity))
@@ -787,35 +861,38 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
             sign = _compare(
                 block, Predicate.SLT if wanted[0] else Predicate.SGE, pattern, 0
             )
-            test = build(
+            test = build_value(
                 block,
                 generic_ops.I_And,
                 boolean,
-                (test.results[0], sign.results[0]),
+                (test, sign),
                 BinOpProperties(),
+                simplify=False,
             )
         tests.append(test)
     if not tests:
-        return build(
+        return build_value(
             block,
             generic_ops.I_Freeze,
             boolean,
             (build_iconst(function, boolean, 0),),
             MIOperationProperties(),
+            simplify=False,
         )
     result = tests[0]
     for test in tests[1:]:
-        result = build(
+        result = build_value(
             block,
             generic_ops.I_Or,
             boolean,
-            (result.results[0], test.results[0]),
+            (result, test),
             BinOpProperties(),
+            simplify=False,
         )
     return result
 
 
-def expand_abs_difference(value: Operation) -> Operation | None:
+def expand_abs_difference(value: Operation) -> Value | None:
     """Expand abs(sub nsw a, b) into a signed absolute-difference expression."""
     block = value.block
     typ = g.call_properties(value).function_type.return_type
@@ -835,38 +912,56 @@ def expand_abs_difference(value: Operation) -> Operation | None:
         return None
     lhs, rhs = g.data_inputs(g.operation(difference))
     # Duplicated operands must have consistent values even if they are undef.
-    lhs = build(block, generic_ops.I_Freeze, typ, (lhs,), MIOperationProperties())
-    rhs = build(block, generic_ops.I_Freeze, typ, (rhs,), MIOperationProperties())
-    forward = build(
+    lhs = build_value(
+        block,
+        generic_ops.I_Freeze,
+        typ,
+        (lhs,),
+        MIOperationProperties(),
+        simplify=False,
+    )
+    rhs = build_value(
+        block,
+        generic_ops.I_Freeze,
+        typ,
+        (rhs,),
+        MIOperationProperties(),
+        simplify=False,
+    )
+    forward = build_value(
         block,
         generic_ops.I_Sub,
         typ,
-        (lhs.results[0], rhs.results[0]),
+        (lhs, rhs),
         BinOpProperties(),
+        simplify=False,
     )
     # The reverse subtraction must wrap: even a non-overflowing a-b may be
     # INT_MIN, whose negation is INT_MIN when abs's poison flag is false.
-    reverse = build(
+    reverse = build_value(
         block,
         generic_ops.I_Sub,
         typ,
-        (rhs.results[0], lhs.results[0]),
+        (rhs, lhs),
         BinOpProperties(),
+        simplify=False,
     )
     # Test the result's sign so selection can reuse the subtraction's flags.
     # For INT_MIN both differences are equal, so either arm is correct.
     zero = build_iconst(function_of(block), typ, 0)
-    condition = build(
+    condition = build_value(
         block,
         generic_ops.I_ICmp,
         IntegerType(1),
-        (reverse.results[0], zero),
+        (reverse, zero),
         CompareProperties(pred=Predicate.SLT),
+        simplify=False,
     )
-    return build(
+    return build_value(
         block,
         generic_ops.I_Select,
         typ,
-        (condition.results[0], forward.results[0], reverse.results[0]),
+        (condition, forward, reverse),
         SelectProperties(),
+        simplify=False,
     )

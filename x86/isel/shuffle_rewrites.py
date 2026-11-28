@@ -10,7 +10,7 @@ from __future__ import annotations
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import build, build_constant, function_of
+from isel.generic_build import build_constant, build_value, function_of
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
 from isel.rewrite_utils import replace_pure
@@ -31,14 +31,15 @@ def _shuffle(
     constant = ConstantVector(
         VectorType(i32, len(mask)), [ConstantInt(i32, i) for i in mask]
     )
-    operation = build(
+    operation = build_value(
         block,
         ops.I_ShuffleVector,
         typ,
         (first, second, build_constant(function_of(block), constant)),
         MIOperationProperties(),
+        simplify=False,
     )
-    return operation.results[0]
+    return operation
 
 
 def _shared_ymm_interleaves(_ctx: GenericRewriteContext, operation: Operation) -> bool:

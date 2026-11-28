@@ -101,8 +101,16 @@ def build_value(
     typ: Type | LegalizedScalarType,
     operands: Iterable[Value],
     properties: MIOperationProperties,
+    *,
+    simplify: bool = True,
 ) -> Value:
-    """Build a pure operation's value, or reuse what it simplifies to."""
+    """Build a pure operation's value, or reuse what it simplifies to.
+
+    Pass `simplify=False` when the caller needs the requested operation's
+    value for a lowering done in a specific form.
+    """
+    if not simplify:
+        return build(block, name, typ, operands, properties).results[0]
     function = function_of(block)
     simplifier = _simplifier(function)
     values = list(operands)

@@ -43,7 +43,6 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
 from isel.generic_build import (
-    build,
     build_constant,
     build_iconst,
     build_value,
@@ -374,15 +373,18 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
     mask_type = g.value_type(mask)
     assert isinstance(mask_type, VectorType)
     bits = IntegerType(mask_type.num_elements)
-    test = build(
+    test = build_value(
         block,
         ops.I_ICmp,
         IntegerType(1),
         (
-            build(block, ops.I_BitCast, bits, (mask,), CastProperties()).results[0],
+            build_value(
+                block, ops.I_BitCast, bits, (mask,), CastProperties(), simplify=False
+            ),
             build_iconst(function, bits, -1),
         ),
         CompareProperties(pred=Predicate.EQ if zero else Predicate.NE),
+        simplify=False,
     )
     inputs = list(g.data_inputs(anchor))
     replace_pure(anchor, test)
@@ -440,12 +442,13 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
             },
         ),
     )
-    test = build(
+    test = build_value(
         block,
         ops.I_ICmp,
         IntegerType(1),
         (reduction.results[0], build_iconst(function, element, 0)),
         CompareProperties(pred=Predicate.EQ if zero else Predicate.NE),
+        simplify=False,
     )
     inputs = list(g.data_inputs(anchor))
     replace_pure(anchor, test)

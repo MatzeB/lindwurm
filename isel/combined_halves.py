@@ -43,7 +43,12 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.byte_combine import depends_on
-from isel.generic_build import build, build_iconst, function_of
+from isel.generic_build import (
+    build_iconst,
+    build_value,
+    build_values,
+    function_of,
+)
 from isel.generic_ops import (
     BinOpProperties,
     CompareProperties,
@@ -306,7 +311,9 @@ def _build(match: _Match, plan: _Plan, block: Block) -> Value:
         return _load_word(match, plan, typ, block)
     left = _build(match, plan.left, block)
     right = _build(match, plan.right, block)
-    return build(block, plan.name, typ, (left, right), BinOpProperties()).results[0]
+    return build_value(
+        block, plan.name, typ, (left, right), BinOpProperties(), simplify=False
+    )
 
 
 def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -> Value:
@@ -314,21 +321,21 @@ def _load_word(match: _Match, plan: _WordLoad, typ: IntegerType, block: Block) -
     output becomes the word load's; the earlier one's, which leads there,
     is bypassed."""
     first = plan.low if match.layout.little_endian else plan.high
-    load = build(
+    state = input_state(plan.later)
+    word, output = build_values(
         block,
         ops.I_Load,
-        typ,
-        (first.operands[0].value, input_state(plan.later)),
+        (typ, type_state),
+        (first.operands[0].value, state),
         LoadProperties(align=first.props(MemoryAccessProperties).align or 1),
     )
-    output = load.add_result(type_state)
     earlier = plan.high if plan.later is plan.low else plan.low
     replace_uses_with(state_result(plan.later), output)
-    if input_state(earlier) is input_state(load):
+    if input_state(earlier) is state:
         replace_uses_with(state_result(earlier), output)
     else:
         replace_uses_with(state_result(earlier), input_state(earlier))
-    return load.results[0]
+    return word
 
 
 def _finish(operation: Operation, value: Value, nodes: list[Operation]) -> None:
@@ -437,9 +444,14 @@ def combine_half_test(
         word = _build(match, plan, block)
         typ = IntegerType(2 * match.bits)
         bound = build_iconst(function_of(block), typ, value)
-        test = build(
-            block, ops.I_ICmp, typ_i1, (word, bound), CompareProperties(pred=predicate)
-        ).results[0]
+        test = build_value(
+            block,
+            ops.I_ICmp,
+            typ_i1,
+            (word, bound),
+            CompareProperties(pred=predicate),
+            simplify=False,
+        )
         _finish(operation, test, [join, *match.nodes])
         return True
     return False
@@ -483,16 +495,16 @@ def load_vector_as_integer(operation: Operation, layout: DataLayout) -> bool:
             return False
         casts.append(user)
     props = load.props(MemoryAccessProperties)
-    word = build(
+    word, state = build_values(
         load.block,
         ops.I_Load,
-        typ,
+        (typ, type_state),
         (load.operands[0].value, input_state(load)),
         LoadProperties(align=props.align or 1),
     )
-    replace_uses_with(state_result(load), word.add_result(type_state))
+    replace_uses_with(state_result(load), state)
     for cast in casts:
-        replace_uses_with(cast.results[0], word.results[0])
+        replace_uses_with(cast.results[0], word)
         invalidate_operation(cast)
     invalidate_operation(load)
     return True

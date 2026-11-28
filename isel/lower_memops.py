@@ -28,7 +28,12 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name
-from isel.generic_build import build, build_constant, build_values, function_of
+from isel.generic_build import (
+    build_constant,
+    build_value,
+    build_values,
+    function_of,
+)
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BinOpProperties, CastProperties
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
@@ -266,13 +271,14 @@ def _address(ctx: Context, base: Value, offset: int) -> Value:
     if offset == 0:
         return base
     index = _constant(ctx, ConstantInt(ctx.index_type, offset))
-    return build(
+    return build_value(
         ctx.anchor.block,
         I_PtrAdd,
         g.value_type(base),
         (base, index),
         MIOperationProperties(),
-    ).results[0]
+        simplify=False,
+    )
 
 
 def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
@@ -290,24 +296,26 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
         else:
             undefined = _constant(ctx, UndefValue(typ))
             zero = _constant(ctx, ConstantInt(IntegerType(32), 0))
-            inserted = build(
+            inserted = build_value(
                 ctx.anchor.block,
                 ops.I_InsertElement,
                 typ,
                 (undefined, scalar, zero),
                 MIOperationProperties(),
-            ).results[0]
+                simplify=False,
+            )
             mask = _constant(
                 ctx,
                 ConstantAggregateZero(VectorType(IntegerType(32), typ.num_elements)),
             )
-            value = build(
+            value = build_value(
                 ctx.anchor.block,
                 ops.I_ShuffleVector,
                 typ,
                 (inserted, undefined, mask),
                 MIOperationProperties(),
-            ).results[0]
+                simplify=False,
+            )
     elif (constant := g.int_constant(source)) is not None:
         bits = (constant & 255) * ((1 << typ.bits) - 1) // 255
         if bits >= 1 << (typ.bits - 1):
@@ -319,21 +327,32 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
             None,
         )
         if larger is not None:
-            value = build(
+            value = build_value(
                 ctx.anchor.block,
                 ops.I_Trunc,
                 typ,
                 (ctx.fills[larger],),
                 CastProperties(),
-            ).results[0]
+                simplify=False,
+            )
         else:
-            byte = build(
-                ctx.anchor.block, ops.I_ZExt, typ, (source,), CastProperties()
-            ).results[0]
+            byte = build_value(
+                ctx.anchor.block,
+                ops.I_ZExt,
+                typ,
+                (source,),
+                CastProperties(),
+                simplify=False,
+            )
             multiplier = _constant(ctx, ConstantInt(typ, ((1 << typ.bits) - 1) // 255))
-            value = build(
-                ctx.anchor.block, ops.I_Mul, typ, (byte, multiplier), BinOpProperties()
-            ).results[0]
+            value = build_value(
+                ctx.anchor.block,
+                ops.I_Mul,
+                typ,
+                (byte, multiplier),
+                BinOpProperties(),
+                simplify=False,
+            )
     ctx.fills[typ] = value
     return value
 

@@ -42,7 +42,7 @@ from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
-from isel.generic_build import build, build_constant, function_of
+from isel.generic_build import build_constant, build_value, function_of
 from isel.generic_ops import (
     CastProperties,
     I_And,
@@ -106,7 +106,9 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
     bytes_ = (
         source
         if g.value_type(source) == _BYTES
-        else build(block, I_BitCast, _BYTES, (source,), CastProperties())
+        else build_value(
+            block, I_BitCast, _BYTES, (source,), CastProperties(), simplify=False
+        )
     )
     mask = ConstantVector(
         _BYTES,
@@ -122,7 +124,7 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
         _BYTES,
         (
             build_constant(function, target),
-            g.result_value(bytes_),
+            bytes_,
             build_constant(function, mask),
         ),
         build_call_properties(
@@ -136,7 +138,14 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
     )
     replace_pure(
         operation,
-        build(block, I_BitCast, typ, (shuffled.results[0],), CastProperties()),
+        build_value(
+            block,
+            I_BitCast,
+            typ,
+            (shuffled.results[0],),
+            CastProperties(),
+            simplify=False,
+        ),
     )
     for dead in chain[1:]:
         if not any(value.uses for value in dead.results):

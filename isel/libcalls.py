@@ -10,7 +10,7 @@ from ir.ir import Operation
 from isel import generic_ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
-from isel.generic_build import build, build_constant, function_of
+from isel.generic_build import build_constant, build_value, function_of
 from isel.generic_ops import CastProperties
 from isel.lower_memops import memory_intrinsic_routine
 from llvm_ir.instructions import TailCallKind
@@ -46,14 +46,26 @@ def expand_memory_intrinsic(
 
     destination, source, length = arguments[:3]
     if routine == "memset" and int_type.bits > 8:
-        source = build(block, generic_ops.I_ZExt, int_type, (source,), CastProperties())
-
-    if length_type.bits < size_type.bits:
-        length = build(
-            block, generic_ops.I_ZExt, size_type, (length,), CastProperties()
+        source = build_value(
+            block,
+            generic_ops.I_ZExt,
+            int_type,
+            (source,),
+            CastProperties(),
+            simplify=False,
         )
 
-    parameters = (pointer_type, g.value_type(g.result_value(source)), size_type)
+    if length_type.bits < size_type.bits:
+        length = build_value(
+            block,
+            generic_ops.I_ZExt,
+            size_type,
+            (length,),
+            CastProperties(),
+            simplify=False,
+        )
+
+    parameters = (pointer_type, g.value_type(source), size_type)
     function_type = FunctionType(pointer_type, parameters, False)
     function = declare_function(
         function_of(value), routine, function_type, pointer_type
@@ -64,8 +76,8 @@ def expand_memory_intrinsic(
         (
             build_constant(function_of(value), function),
             destination,
-            g.result_value(source),
-            g.result_value(length),
+            source,
+            length,
         ),
         build_call_properties(
             generic_ops.I_Call,

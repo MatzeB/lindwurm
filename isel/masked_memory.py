@@ -63,6 +63,8 @@ from isel.generic_build import (
     build_constant,
     build_iconst,
     build_poison,
+    build_value,
+    build_values,
     function_of,
 )
 from isel.generic_ext_ops import I_PtrAdd
@@ -289,13 +291,14 @@ class _Lanes:
         if isinstance(payload, ConstantAggregateZero):
             return build_constant(function, _zero(element_type))
         index = build_iconst(function, IntegerType(32), number)
-        return build(
+        return build_value(
             block,
             ops.I_ExtractElement,
             element_type,
             [value, index],
             MIOperationProperties(),
-        ).results[0]
+            simplify=False,
+        )
 
     def access(
         self, block: Block, number: int, state: Value
@@ -313,28 +316,33 @@ class _Lanes:
             assert isinstance(typ, PointerType)
             bits = self.layout.index_size_bits(typ.address_space_id)
             index = build_iconst(function_of(block), IntegerType(bits), offset)
-            address = build(
-                block, I_PtrAdd, typ, [address, index], MIOperationProperties()
-            ).results[0]
+            address = build_value(
+                block,
+                I_PtrAdd,
+                typ,
+                [address, index],
+                MIOperationProperties(),
+                simplify=False,
+            )
         align = gcd(self.align, offset) if offset else self.align
         if self.stored is not None:
             element = self.lane(block, self.stored, number)
-            store = build(
+            (outgoing,) = build_values(
                 block,
                 ops.I_Store,
-                typ_void,
+                (type_state,),
                 (element, address, state),
                 ops.StoreProperties(align=align),
             )
-            return store.add_result(type_state), None
-        load = build(
+            return outgoing, None
+        value, outgoing = build_values(
             block,
             ops.I_Load,
-            self.typ.element_type,
+            (self.typ.element_type, type_state),
             (address, state),
             ops.LoadProperties(align=align),
         )
-        return load.add_result(type_state), load.results[0]
+        return outgoing, value
 
     def skipped(self, block: Block, number: int) -> Value:
         """A load's value of a lane the mask turns off."""
@@ -353,13 +361,14 @@ class _Lanes:
             if g.matches(lane, ops.I_PoisonValue):
                 continue
             index = build_iconst(function_of(block), IntegerType(32), number)
-            result = build(
+            result = build_value(
                 block,
                 ops.I_InsertElement,
                 typ,
                 [result, lane, index],
                 MIOperationProperties(),
-            ).results[0]
+                simplify=False,
+            )
         return result
 
 
@@ -435,26 +444,23 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     if all(mask) and not lanes.scattered:
         # The whole vector: legalization splits it as any other.
         if lanes.stored is not None:
-            access = build(
+            (outgoing,) = build_values(
                 block,
                 ops.I_Store,
-                typ_void,
+                (type_state,),
                 (lanes.stored, lanes.pointer, state),
                 ops.StoreProperties(align=lanes.align),
             )
+            value = None
         else:
-            access = build(
+            value, outgoing = build_values(
                 block,
                 ops.I_Load,
-                lanes.typ,
+                (lanes.typ, type_state),
                 (lanes.pointer, state),
                 ops.LoadProperties(align=lanes.align),
             )
-        _finish(
-            call,
-            access.add_result(type_state),
-            None if lanes.stored is not None else access.results[0],
-        )
+        _finish(call, outgoing, value)
         return
     values: list[Value] = []
     for number, active in enumerate(mask):
@@ -488,9 +494,14 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None
         )
         access = blocks.new(f"masked.lane{number}")
         bit = lanes.lane(current, lanes.mask, number)
-        bit = build(
-            current, ops.I_Freeze, typ_i1, [bit], MIOperationProperties()
-        ).results[0]
+        bit = build_value(
+            current,
+            ops.I_Freeze,
+            typ_i1,
+            [bit],
+            MIOperationProperties(),
+            simplify=False,
+        )
         build(current, ops.I_Br, typ_void, [bit], BranchProperties())
         skipped = [lanes.skipped(current, number)] if lanes.stored is None else []
         current.add_successor(access, (state,))

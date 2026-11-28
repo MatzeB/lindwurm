@@ -26,7 +26,13 @@ from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import build, build_fconst, build_iconst, function_of
+from isel.generic_build import (
+    build,
+    build_fconst,
+    build_iconst,
+    build_value,
+    function_of,
+)
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
 from isel.generic_ops import (
     BinOpProperties,
@@ -159,7 +165,9 @@ def _cast(block: Block, value: Value, bits: int) -> Value:
     if typ.bits == bits:
         return value
     name = ops.I_ZExt if typ.bits < bits else ops.I_Trunc
-    return build(block, name, IntegerType(bits), (value,), CastProperties()).results[0]
+    return build_value(
+        block, name, IntegerType(bits), (value,), CastProperties(), simplify=False
+    )
 
 
 def _binary(
@@ -170,9 +178,14 @@ def _binary(
 ) -> Value:
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
-    return build(
-        block, name, typ, (value, _constant(block, typ.bits, rhs)), BinOpProperties()
-    ).results[0]
+    return build_value(
+        block,
+        name,
+        typ,
+        (value, _constant(block, typ.bits, rhs)),
+        BinOpProperties(),
+        simplify=False,
+    )
 
 
 def _case_value(ctx: SwitchContext, value: int) -> int:
@@ -221,13 +234,14 @@ def _compare(
 ) -> Value:
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
-    return build(
+    return build_value(
         block,
         ops.I_ICmp,
         typ_i1,
         (value, _constant(block, typ.bits, rhs)),
         CompareProperties(pred=pred),
-    ).results[0]
+        simplify=False,
+    )
 
 
 def _bit_test(
@@ -239,13 +253,14 @@ def _bit_test(
     assert 0 < size <= 64
     bits = 32 if size <= 32 else 64
     index = _cast(block, index, bits)
-    return build(
+    return build_value(
         block,
         I_BitTest,
         typ_i1,
         (_constant(block, bits, mask), index),
         MIOperationProperties(),
-    ).results[0]
+        simplify=False,
+    )
 
 
 def _state(ctx: SwitchContext, block: Block) -> Value:
@@ -324,18 +339,19 @@ def _expression(
     if isinstance(expr, PackedLookup):
         count = _binary(block, ops.I_Mul, index, expr.element_bits)
         # Packed lookups only reach shifts smaller than the packed word.
-        value = build(
+        value = build_value(
             block,
             ops.I_LShr,
             IntegerType(64),
             (_constant(block, 64, expr.data), count),
             BinOpProperties(),
-        ).results[0]
+            simplify=False,
+        )
         value = _binary(block, ops.I_And, value, (1 << expr.element_bits) - 1)
         return _cast(block, value, expr.bits)
     if isinstance(expr, SelectResult):
         condition = _bit_test(block, expr.mask, index, size)
-        return build(
+        return build_value(
             block,
             ops.I_Select,
             IntegerType(expr.bits),
@@ -345,7 +361,8 @@ def _expression(
                 _constant(block, expr.bits, expr.if_clear),
             ),
             SelectProperties(),
-        ).results[0]
+            simplify=False,
+        )
     raise ValueError("Switch result tables are not enabled")
 
 
@@ -523,8 +540,10 @@ def _zero_extend_selector(switch: Operation, bits: int, width: int) -> list[Valu
     the new case values, which only the switch reads."""
     wide = IntegerType(width)
     selector = switch.operands[0].value
-    extended = build(switch.block, ops.I_ZExt, wide, (selector,), CastProperties())
-    switch.operands[0].set(extended.results[0])
+    extended = build_value(
+        switch.block, ops.I_ZExt, wide, (selector,), CastProperties(), simplify=False
+    )
+    switch.operands[0].set(extended)
     cases: list[Value] = []
     for operand in switch.operands[1:]:
         integer = g.int_constant(operand.value)
@@ -616,13 +635,14 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
             if _zero_extends(plan.root):
                 extension = ops.I_ZExt
                 ctx.zero_extended_bits = plan.bits
-            ctx.selector = build(
+            ctx.selector = build_value(
                 block,
                 extension,
                 IntegerType(ctx.width),
                 (ctx.selector,),
                 CastProperties(),
-            ).results[0]
+                simplify=False,
+            )
         _materialize(ctx, block, plan.root, [(low, high)])
     if switches:
         _remove_unreachable(function)

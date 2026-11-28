@@ -36,11 +36,11 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.demanded_bits import demanded_low_bits
 from isel.generic_build import (
-    build,
     build_constant,
     build_iconst,
     build_poison,
     build_value,
+    build_values,
     function_of,
 )
 from isel.generic_ext_ops import (
@@ -72,7 +72,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, VectorType, typ_void
+from llvm_ir.types import IntegerType, VectorType
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
@@ -384,9 +384,10 @@ def _carry_chain(
             continue
         if carry is None:
             carry = build_iconst(function_of(operation), I1, 0)
-        link = build(operation.block, name, I64, (a, b, carry), MIOperationProperties())
-        carry = link.add_result(LLVMValueType(I1))
-        words.append(link.results[0])
+        word, carry = build_values(
+            operation.block, name, (I64, I1), (a, b, carry), MIOperationProperties()
+        )
+        words.append(word)
     return words
 
 
@@ -742,10 +743,10 @@ def _split_memory(
                     block, ops.I_Trunc, piece_type, (word,), CastProperties()
                 )
             operands = [word, address, state]
-        part = build(
+        piece_results = build_values(
             block,
             ops.I_Load if load else ops.I_Store,
-            piece_type if load else typ_void,
+            (piece_type, type_state) if load else (type_state,),
             operands,
             LoadProperties(
                 align=gcd(alignment, offset),
@@ -757,12 +758,12 @@ def _split_memory(
                 volatile=operation.props(MemoryAccessProperties).volatile,
             ),
         )
-        state = part.add_result(type_state)
+        state = piece_results[-1]
         if parallel:
             reads.append(state)
             state = incoming
         if load:
-            word = part.results[0]
+            word, _ = piece_results
             if piece_type != I64:
                 word = build_value(block, ops.I_ZExt, I64, (word,), CastProperties())
             if shift:

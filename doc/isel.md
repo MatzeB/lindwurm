@@ -1679,10 +1679,12 @@ whichever registry it is listed; the context reaches it as `ctx.policy`.
 
 A context holds what a run shares and nothing that builds: the builders of
 `isel/generic_build.py` are plain functions of a block or a function.
-`build()` makes an operation in a block. `build_value()` returns the one value
-of a pure operation and can simplify it during construction. `build_values()`
-returns the results of one operation in the requested type order, including
-state when requested. `build_iconst()`, `build_fconst()`, `build_splat()`,
+`build()` makes an operation in a block. `build_value()` returns a single
+data value and simplifies during construction by default. Pass
+`simplify=False` when a lowering needs the operation in the form it requests.
+`build_values()` returns the results of one operation in the requested
+type order, including state when requested. `build_iconst()`,
+`build_fconst()`, `build_splat()`,
 `build_undef()`, `build_poison()` and, for any other LLVM constant,
 `build_constant()` make constants of a function, in its entry block:
 placement puts them where they are used (doc/placement.md). The type of

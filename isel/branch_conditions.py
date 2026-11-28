@@ -533,9 +533,14 @@ def _frozen(block: Block, part: Value, branch: Operation) -> Value:
         return build_value(
             branch.block, ops.I_Freeze, _I1, (part,), MIOperationProperties()
         )
-    return build(
-        block, ops.I_Freeze, _I1, (part,), piece_properties(ops.I_Freeze, branch)
-    ).results[0]
+    return build_value(
+        block,
+        ops.I_Freeze,
+        _I1,
+        (part,),
+        piece_properties(ops.I_Freeze, branch),
+        simplify=False,
+    )
 
 
 def _split(

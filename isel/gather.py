@@ -44,7 +44,12 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.known_bits import num_sign_bits
-from isel.generic_build import build, build_constant, build_value, function_of
+from isel.generic_build import (
+    build_constant,
+    build_value,
+    build_values,
+    function_of,
+)
 from isel.generic_ext_ops import GatherProperties, I_Gather, I_PtrAdd
 from isel.generic_ops import BinOpProperties, CastProperties, GetElementPtrProperties
 from llvm_ir.constants import (
@@ -404,15 +409,13 @@ def form_gather(
     base = _base(builder, address, bits)
     index, scale = _index(builder, address, typ.num_elements, bits)
     state = input_state(call)
-    gather = build(
+    value, new_state = build_values(
         call.block,
         I_Gather,
-        typ,
+        (typ, type_state),
         (base, index, mask, passthru, state),
         GatherProperties(scale=scale, align=align),
     )
-    new_state = gather.add_result(type_state)
-    value = gather.results[0]
     replace_uses_with(call.results[0], value)
     replace_uses_with(state_result(call), new_state)
     invalidate_operation(call)

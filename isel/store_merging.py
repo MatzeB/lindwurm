@@ -24,7 +24,12 @@ from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import build, build_constant, build_iconst, function_of
+from isel.generic_build import (
+    build_constant,
+    build_iconst,
+    build_values,
+    function_of,
+)
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import LoadProperties, MemoryAccessProperties, StoreProperties
 from isel.memory_disambiguate import (
@@ -48,7 +53,6 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
-    typ_void,
 )
 from mir.mifunction import MIFunction
 from mir.mistate import STATE_JOIN, input_state, state_result, type_state
@@ -290,14 +294,14 @@ def _merge(parts: list[_Store]) -> None:
         if bits >> (8 * size - 1):
             bits -= 1 << (8 * size)
         value = build_iconst(function_of(last), IntegerType(8 * size), bits)
-    merged = build(
+    (outgoing,) = build_values(
         last.block,
         ops.I_Store,
-        typ_void,
+        (type_state,),
         (value, pointer, input_state(last)),
         StoreProperties(align=first.props(MemoryAccessProperties).align),
     )
-    replace_uses_with(state_result(last), merged.add_result(type_state))
+    replace_uses_with(state_result(last), outgoing)
     invalidate_operation(last)
 
 
@@ -515,22 +519,21 @@ def _merge_copy(
     replaced = (*loads, first)
     for operation in replaced:
         replace_uses_with(state_result(operation), input_state(operation))
-    copy = build(
+    copied, copied_state = build_values(
         block,
         ops.I_Load,
-        vector_type,
+        (vector_type, type_state),
         (source_load.operands[0].value, start),
         LoadProperties(align=source_load.props(MemoryAccessProperties).align),
     )
-    copied_state = copy.add_result(type_state)
-    merged = build(
+    (outgoing,) = build_values(
         block,
         ops.I_Store,
-        typ_void,
-        (copy.results[0], target_store.operands[1].value, copied_state),
+        (type_state,),
+        (copied, target_store.operands[1].value, copied_state),
         StoreProperties(align=target_store.props(MemoryAccessProperties).align),
     )
-    replace_uses_with(state_result(second), merged.add_result(type_state))
+    replace_uses_with(state_result(second), outgoing)
     for operation in (second, first, *loads):
         invalidate_operation(operation)
     if (

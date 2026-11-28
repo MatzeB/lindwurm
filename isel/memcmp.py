@@ -37,7 +37,13 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties, library_function
-from isel.generic_build import build, build_constant, function_of
+from isel.generic_build import (
+    build,
+    build_constant,
+    build_value,
+    build_values,
+    function_of,
+)
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     BinOpProperties,
@@ -179,8 +185,10 @@ class _Builder:
         properties: MIOperationProperties,
     ) -> Value:
         values = tuple(self.value(o) for o in operands)
-        operation = build(self.block, name, typ, values, properties)
-        return operation.results[0]
+        operation = build_value(
+            self.block, name, typ, values, properties, simplify=False
+        )
+        return operation
 
     def intrinsic(self, name: str, typ: Type, arguments: tuple[Value, ...]) -> Value:
         """A call of a pure intrinsic, ordered after nothing."""
@@ -223,11 +231,11 @@ class _Builder:
                 (address, ConstantInt(index, offset)),
                 MIOperationProperties(),
             )
-        operation = build(
+        value, state = build_values(
             self.block,
             ops.I_Load,
-            typ,
-            (address,),
+            (typ, type_state),
+            (address, self.state),
             LoadProperties(
                 align=gcd(side.alignment, offset) if offset else side.alignment,
                 volatile=False,
@@ -235,10 +243,8 @@ class _Builder:
                 elementwise=False,
             ),
         )
-        operation.add_operand(self.state)
-        operation.add_result(type_state)
-        self.reads.append(operation.results[1])
-        return operation.results[0]
+        self.reads.append(state)
+        return value
 
     def joined_reads(self) -> Value:
         return join_states(self.block, self.reads, fallback=self.state)

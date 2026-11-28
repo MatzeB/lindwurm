@@ -16,10 +16,10 @@ from __future__ import annotations
 
 from functools import partial
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import build
+from isel.generic_build import build_value
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BinOpProperties
 from isel.rewrite import RewriteContext, RewriteRule
@@ -68,20 +68,19 @@ def tls_model(variable: GlobalValue, shared_library: bool) -> ThreadLocalMode:
 TLS_MODULE_BASE = "_TLS_MODULE_BASE_"
 
 
-def _thread_pointer(operation: Operation, policy: X86Policy) -> Operation:
+def _thread_pointer(operation: Operation, policy: X86Policy) -> Value:
     typ = g.value_type(operation.results[0])
-    return build(
+    return build_value(
         operation.block,
         I_ThreadPointer,
         typ,
         (),
         ThreadPointerProperties(segment=policy.thread_pointer_segment),
+        simplify=False,
     )
 
 
-def _expand(
-    operation: Operation, policy: X86Policy, module_base: list[str]
-) -> Operation:
+def _expand(operation: Operation, policy: X86Policy, module_base: list[str]) -> Value:
     variable = g.thread_local_variable(operation.results[0])
     assert variable is not None
     typ = g.value_type(operation.results[0])
@@ -90,8 +89,13 @@ def _expand(
         raise ValueError(f"Thread-local @{variable.name} outside address space 0")
     symbol = variable.name
     if policy.object_format is ObjectFormat.MACHO:
-        return build(
-            operation.block, I_TLVAddress, typ, (), TLSSymbolProperties(symbol=symbol)
+        return build_value(
+            operation.block,
+            I_TLVAddress,
+            typ,
+            (),
+            TLSSymbolProperties(symbol=symbol),
+            simplify=False,
         )
     if policy.object_format is not ObjectFormat.ELF:
         raise ValueError(f"No thread-local variables for {policy.object_format}")
@@ -100,22 +104,29 @@ def _expand(
         if policy.tls_descriptors:
             # The descriptor call returns the offset from the thread pointer.
             base = _thread_pointer(operation, policy)
-            offset = build(
+            offset = build_value(
                 operation.block,
                 I_TLSDescriptor,
                 IntegerType(64),
                 (),
                 TLSSymbolProperties(symbol=symbol),
+                simplify=False,
             )
-            return build(
+            return build_value(
                 operation.block,
                 I_PtrAdd,
                 typ,
-                (base.results[0], offset.results[0]),
+                (base, offset),
                 MIOperationProperties(),
+                simplify=False,
             )
-        return build(
-            operation.block, I_TLSAddress, typ, (), TLSSymbolProperties(symbol=symbol)
+        return build_value(
+            operation.block,
+            I_TLSAddress,
+            typ,
+            (),
+            TLSSymbolProperties(symbol=symbol),
+            simplify=False,
         )
     descriptor = model is ThreadLocalMode.LOCAL_DYNAMIC and policy.tls_descriptors
     if model is ThreadLocalMode.LOCAL_DYNAMIC and not descriptor:
@@ -123,48 +134,53 @@ def _expand(
         # function lets CSE share the call.
         if not module_base:
             module_base.append(symbol)
-        base = build(
+        base = build_value(
             operation.block,
             I_TLSModuleBase,
             typ,
             (),
             TLSSymbolProperties(symbol=module_base[0]),
+            simplify=False,
         )
     else:
         base = _thread_pointer(operation, policy)
     i64 = IntegerType(64)
-    offset = build(
+    offset = build_value(
         operation.block,
         I_TLSOffset,
         i64,
         (),
         TLSOffsetProperties(symbol=symbol, model=model),
+        simplify=False,
     )
     if descriptor:
         # The offset of the module's block plus that of the variable in it:
         # the address matcher opens one term at a time and needs each step to
         # fit an address, which (thread pointer + block) + offset would not
         # with an index; the call is one value CSE shares among variables.
-        block = build(
+        block = build_value(
             operation.block,
             I_TLSDescriptor,
             i64,
             (),
             TLSSymbolProperties(symbol=TLS_MODULE_BASE),
+            simplify=False,
         )
-        offset = build(
+        offset = build_value(
             operation.block,
             ops.I_Add,
             i64,
-            (block.results[0], offset.results[0]),
+            (block, offset),
             BinOpProperties(),
+            simplify=False,
         )
-    return build(
+    return build_value(
         operation.block,
         I_PtrAdd,
         typ,
-        (base.results[0], offset.results[0]),
+        (base, offset),
         MIOperationProperties(),
+        simplify=False,
     )
 
 

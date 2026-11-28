@@ -34,10 +34,10 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import (
-    build,
     build_constant,
     build_iconst,
     build_poison,
+    build_value,
     function_of,
 )
 from isel.rewrite import RewriteContext, RewriteRule
@@ -89,10 +89,10 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
         [lane if isinstance(lane, Constant) else UndefValue(element) for lane in lanes],
     )
     if scalar is None:
-        replacement: Value | Operation = build_constant(function, constant)
+        replacement = build_constant(function, constant)
     else:
         index = IntegerType(32)
-        inserted = build(
+        inserted = build_value(
             block,
             ops.I_InsertElement,
             typ,
@@ -102,13 +102,14 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 build_iconst(function, IntegerType(64), 0),
             ),
             MIOperationProperties(),
+            simplify=False,
         )
-        splat = build(
+        splat = build_value(
             block,
             ops.I_ShuffleVector,
             typ,
             (
-                inserted.results[0],
+                inserted,
                 build_poison(function, typ),
                 build_constant(
                     function,
@@ -116,6 +117,7 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 ),
             ),
             MIOperationProperties(),
+            simplify=False,
         )
         replacement = splat
         if constants:
@@ -127,12 +129,12 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 )
                 for n, lane in enumerate(lanes)
             ]
-            replacement = build(
+            replacement = build_value(
                 block,
                 ops.I_ShuffleVector,
                 typ,
                 (
-                    splat.results[0],
+                    splat,
                     build_constant(function, constant),
                     build_constant(
                         function,
@@ -140,6 +142,7 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                     ),
                 ),
                 MIOperationProperties(),
+                simplify=False,
             )
     inputs = [operand.value for operand in shuffle.operands]
     replace_pure(shuffle, replacement)

@@ -46,11 +46,11 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
 from isel.generic_build import (
-    build,
     build_constant,
     build_iconst,
     build_poison,
     build_value,
+    build_values,
     function_of,
 )
 from isel.generic_ext_ops import I_Gather, I_PtrAdd, I_SExtInReg, I_ZExtInReg
@@ -856,15 +856,13 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         if state is None:
             result = build_value(anchor.block, name, part_type, operands, properties)
         else:
-            built = build(
+            result, outgoing = build_values(
                 anchor.block,
                 name,
-                part_type,
+                (part_type, type_state),
                 (*operands, state),
                 properties,
             )
-            result = built.results[0]
-            outgoing = built.add_result(type_state)
             _record_split_state(ctx, anchor, outgoing)
     else:
         raise ValueError(f"Cannot legalize vector source {name.name}")
@@ -1010,15 +1008,13 @@ def _load_part(
                 anchor.block, ops.I_Load, part_type, operands, properties
             )
         else:
-            built = build(
+            piece, outgoing = build_values(
                 anchor.block,
                 ops.I_Load,
-                part_type,
+                (part_type, type_state),
                 (*operands, piece_state),
                 properties,
             )
-            piece = built.results[0]
-            outgoing = built.add_result(type_state)
             _record_split_state(ctx, anchor, outgoing)
         return piece
     element = part_type.element_type
@@ -1036,15 +1032,13 @@ def _load_part(
         if piece_state is None:
             loaded = build_value(anchor.block, ops.I_Load, typ, operands, properties)
         else:
-            built = build(
+            loaded, outgoing = build_values(
                 anchor.block,
                 ops.I_Load,
-                typ,
+                (typ, type_state),
                 (*operands, piece_state),
                 properties,
             )
-            loaded = built.results[0]
-            outgoing = built.add_result(type_state)
             _record_split_state(ctx, anchor, outgoing)
         if count == 1:
             if result is None:
@@ -1119,14 +1113,13 @@ def _store_part(
             accesses.append((value, first * ctx.layout.store_size(element)))
             first += count
     for value, at in accesses:
-        piece = build(
+        (state,) = build_values(
             anchor.block,
             ops.I_Store,
-            typ_void,
+            (type_state,),
             (value, _address(ctx, anchor, base, offset + at), state),
             piece_properties(ops.I_Store, anchor, align=gcd(align, offset + at)),
         )
-        state = piece.add_result(type_state)
         _record_split_state(ctx, anchor, state)
     return state
 
@@ -1392,15 +1385,13 @@ def _chunked(
         if state is None:
             piece = build_value(anchor.block, name, chunk_type, operands, properties)
         else:
-            built = build(
+            piece, outgoing = build_values(
                 anchor.block,
                 name,
-                chunk_type,
+                (chunk_type, type_state),
                 (*operands, state),
                 properties,
             )
-            piece = built.results[0]
-            outgoing = built.add_result(type_state)
             _record_split_state(ctx, anchor, outgoing)
         chunks.append(piece)
     return _concat(anchor, chunks)
@@ -1505,15 +1496,13 @@ def _chunk_by_lanes(
                 properties,
             )
         else:
-            built = build(
+            scalar, outgoing = build_values(
                 anchor.block,
                 name,
-                result_type.element_type,
+                (result_type.element_type, type_state),
                 (*operands, state),
                 properties,
             )
-            scalar = built.results[0]
-            outgoing = built.add_result(type_state)
             _record_split_state(ctx, anchor, outgoing)
         result = build_value(
             anchor.block,
@@ -1574,15 +1563,13 @@ def _narrowed_load(ctx: Context, value: Value, start: int, typ: Type) -> Value:
         if piece_state is None:
             piece = build_value(owner.block, ops.I_Load, typ, operands, properties)
         else:
-            built = build(
+            piece, outgoing = build_values(
                 owner.block,
                 ops.I_Load,
-                typ,
+                (typ, type_state),
                 (*operands, piece_state),
                 properties,
             )
-            piece = built.results[0]
-            outgoing = built.add_result(type_state)
             _record_split_state(ctx, owner, outgoing)
         ctx.chunks[key] = piece
     return ctx.chunks[key]
@@ -1885,15 +1872,13 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
                     owner.block, ops.I_Load, typ.element_type, operands, properties
                 )
             else:
-                built = build(
+                piece, outgoing = build_values(
                     owner.block,
                     ops.I_Load,
-                    typ.element_type,
+                    (typ.element_type, type_state),
                     (*operands, piece_state),
                     properties,
                 )
-                piece = built.results[0]
-                outgoing = built.add_result(type_state)
                 _record_split_state(ctx, owner, outgoing)
             ctx.cache[key] = piece
         return ctx.cache[key]
@@ -2509,15 +2494,13 @@ def _stack_extract(ctx: Context, operation: Operation, lanes: bool) -> Value:
     `ExpandExtractFromVectorThroughStack()`)."""
     _, align, address, state = _stack_store(ctx, operation, lanes)
     typ = g.value_type(operation.results[0])
-    built = build(
+    piece, outgoing = build_values(
         operation.block,
         ops.I_Load,
-        typ,
+        (typ, type_state),
         (address, state),
         LoadProperties(align=gcd(align, ctx.layout.store_size(typ))),
     )
-    piece = built.results[0]
-    outgoing = built.add_result(type_state)
     _record_split_state(ctx, operation, outgoing)
     return piece
 
@@ -2531,14 +2514,13 @@ def _stack_insert(ctx: Context, operation: Operation, lanes: bool) -> list[Value
         return ctx.stack_parts[operation]
     slot, align, address, state = _stack_store(ctx, operation, lanes)
     lane = g.data_inputs(operation)[1]
-    piece = build(
+    (state,) = build_values(
         operation.block,
         ops.I_Store,
-        typ_void,
+        (type_state,),
         (lane, address, state),
         StoreProperties(align=gcd(align, ctx.layout.store_size(g.value_type(lane)))),
     )
-    state = piece.add_result(type_state)
     _record_split_state(ctx, operation, state)
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType)
@@ -3178,20 +3160,27 @@ def _packed_memory(operation: Operation) -> bool:
         return False
     integer = IntegerType(typ.element_type.bits * typ.num_elements)
     if operation.name is ops.I_Store:
-        packed = build(
-            operation.block, ops.I_BitCast, integer, (value,), CastProperties()
+        packed = build_value(
+            operation.block,
+            ops.I_BitCast,
+            integer,
+            (value,),
+            CastProperties(),
+            simplify=False,
         )
-        operation.operands[0].set(packed.results[0])
+        operation.operands[0].set(packed)
         return True
     uses = list(value.uses)
     value.type = LLVMValueType(integer)
-    vector = build(operation.block, ops.I_BitCast, typ, (value,), CastProperties())
+    vector = build_value(
+        operation.block, ops.I_BitCast, typ, (value,), CastProperties(), simplify=False
+    )
     for use in uses:
-        use.set(vector.results[0])
+        use.set(vector)
     return True
 
 
-def _shift_abs(operation: Operation) -> Operation:
+def _shift_abs(operation: Operation) -> Value:
     """Integer abs of vector `x` as `(x ^ s) - s`, s the sign of each lane
     in every bit (`x >> (bits - 1)`, arithmetic), as LLVM's `expandABS()`
     has it where no min/max does. The input is frozen, as the three uses
@@ -3204,24 +3193,32 @@ def _shift_abs(operation: Operation) -> Operation:
     x = (
         argument
         if g.matches(argument, ops.I_Constant)
-        else build(
-            block, ops.I_Freeze, typ, (argument,), MIOperationProperties()
-        ).results[0]
+        else build_value(
+            block,
+            ops.I_Freeze,
+            typ,
+            (argument,),
+            MIOperationProperties(),
+            simplify=False,
+        )
     )
     bits = typ.element_type.bits
     count = ConstantVector(
         typ, [ConstantInt(typ.element_type, bits - 1)] * typ.num_elements
     )
-    sign = build(
+    sign = build_value(
         block,
         ops.I_AShr,
         typ,
         (x, build_constant(function_of(operation), count)),
         BinOpProperties(),
+        simplify=False,
     )
-    flipped = build(block, ops.I_Xor, typ, (x, sign.results[0]), BinOpProperties())
-    return build(
-        block, ops.I_Sub, typ, (flipped.results[0], sign.results[0]), BinOpProperties()
+    flipped = build_value(
+        block, ops.I_Xor, typ, (x, sign), BinOpProperties(), simplify=False
+    )
+    return build_value(
+        block, ops.I_Sub, typ, (flipped, sign), BinOpProperties(), simplify=False
     )
 
 
@@ -3233,7 +3230,7 @@ _MINMAX_PREDICATES = {
 }
 
 
-def _compare_select_minmax(operation: Operation) -> Operation:
+def _compare_select_minmax(operation: Operation) -> Value:
     """Integer min/max of vectors `a` and `b` as `select(a < b, a, b)` and
     the like, as LLVM's `expandIntMINMAX()` does where neither the
     operation nor a cheaper equivalent is legal. Non-constant inputs are
@@ -3249,30 +3246,37 @@ def _compare_select_minmax(operation: Operation) -> Operation:
             inputs.append(argument)
         else:
             inputs.append(
-                build(
-                    block, ops.I_Freeze, typ, (argument,), MIOperationProperties()
-                ).results[0]
+                build_value(
+                    block,
+                    ops.I_Freeze,
+                    typ,
+                    (argument,),
+                    MIOperationProperties(),
+                    simplify=False,
+                )
             )
     a, b = inputs
-    condition = build(
+    condition = build_value(
         block,
         ops.I_ICmp,
         VectorType(IntegerType(1), typ.num_elements),
         (a, b),
         CompareProperties(pred=_MINMAX_PREDICATES[kind]),
+        simplify=False,
     )
-    return build(
+    return build_value(
         block,
         ops.I_Select,
         typ,
-        (condition.results[0], a, b),
+        (condition, a, b),
         SelectProperties(),
+        simplify=False,
     )
 
 
 def _shuffle_reduction(
     operation: Operation, policy: VectorLegalizationPolicy, layout: DataLayout
-) -> Operation:
+) -> Value:
     """An integer reduction of a power of two lanes as a tree of halves, as
     LLVM's `getShuffleReduction()` builds it: the upper half shuffled onto
     the lower one and combined with the reduction's operation, until lane 0
@@ -3296,7 +3300,7 @@ def _shuffle_reduction(
         if width == lanes // 2 and policy.type_action(typ, layout) is TypeAction.SPLIT:
             half = VectorType(typ.element_type, width)
             lower, upper = (
-                build(
+                build_value(
                     block,
                     ops.I_ShuffleVector,
                     half,
@@ -3306,10 +3310,11 @@ def _shuffle_reduction(
                         build_constant(function, _lane_range(start, width)),
                     ),
                     MIOperationProperties(),
+                    simplify=False,
                 )
                 for start in (0, width)
             )
-            value, typ, lanes = lower.results[0], half, width
+            value, typ, lanes = lower, half, width
         else:
             mask = ConstantVector(
                 VectorType(index_type, lanes),
@@ -3320,7 +3325,7 @@ def _shuffle_reduction(
                     for i in range(lanes)
                 ],
             )
-            upper = build(
+            upper = build_value(
                 block,
                 ops.I_ShuffleVector,
                 typ,
@@ -3330,6 +3335,7 @@ def _shuffle_reduction(
                     build_constant(function, mask),
                 ),
                 MIOperationProperties(),
+                simplify=False,
             )
         if kind in _MINMAX_REDUCTIONS:
             assert isinstance(typ.element_type, IntegerType)
@@ -3345,7 +3351,7 @@ def _shuffle_reduction(
                 (
                     build_constant(function, target),
                     value,
-                    upper.results[0],
+                    upper,
                 ),
                 build_call_properties(
                     ops.I_BuiltinCall,
@@ -3357,19 +3363,21 @@ def _shuffle_reduction(
                 ),
             ).results[0]
         else:
-            value = build(
+            value = build_value(
                 block,
                 _REDUCTIONS[kind],
                 typ,
-                (value, upper.results[0]),
+                (value, upper),
                 BinOpProperties(),
-            ).results[0]
-    return build(
+                simplify=False,
+            )
+    return build_value(
         block,
         ops.I_ExtractElement,
         typ.element_type,
         (value, build_iconst(function, IntegerType(64), 0)),
         MIOperationProperties(),
+        simplify=False,
     )
 
 

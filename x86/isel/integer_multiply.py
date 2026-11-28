@@ -14,7 +14,7 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
-from isel.generic_build import build, build_constant, function_of
+from isel.generic_build import build_constant, build_value, function_of
 from isel.generic_ops import BinOpProperties
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
@@ -335,7 +335,15 @@ def _narrow_low_halves(product: Value, a: Value, b: Value, typ: VectorType) -> N
         user = use.owner
         if user.name is ops.I_Trunc and g.value_type(user.results[0]) == typ:
             replace_pure(
-                user, build(user.block, ops.I_Mul, typ, (a, b), BinOpProperties())
+                user,
+                build_value(
+                    user.block,
+                    ops.I_Mul,
+                    typ,
+                    (a, b),
+                    BinOpProperties(),
+                    simplify=False,
+                ),
             )
 
 

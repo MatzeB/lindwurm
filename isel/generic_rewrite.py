@@ -82,7 +82,7 @@ from .generic_analysis.demanded_bits import (
 )
 from .generic_analysis.known_bits import known_bits
 from .generic_analysis.loop_values import is_tested_carried_add
-from .generic_build import build, build_iconst, build_splat, build_value
+from .generic_build import build_iconst, build_splat, build_value
 from .generic_ops import LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
 from .load_window import rewrite_load_window
@@ -1803,13 +1803,14 @@ def _extend_load_for_its_users(
         return True
     # Built as it is: the truncation of the extension simplifies back to the
     # load, which is what this rewrite undoes for selection.
-    truncated = build(
+    truncated = build_value(
         operation.block,
         ops.I_Trunc,
         narrow,
         (operation.results[0],),
         CastProperties(),
-    ).results[0]
+        simplify=False,
+    )
     for use in users:
         use.set(truncated)
     return True
