@@ -86,6 +86,7 @@ from .mioperation import (
     RegisterClassOperand,
     RegisterClassResult,
     RegisterValueType,
+    TrailingState,
     WriteRegister,
     WriteState,
     is_mi_operation,
@@ -523,8 +524,11 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
             index = spec.result_index
             what = f"result {index} ({spec.name})"
             if index >= len(results):
-                # A pass may leave out what it knows changes nothing the
-                # MIR describes: VZEROUPPER goes without its YMM results.
+                # A pass may leave out registers it knows change nothing
+                # the MIR describes: VZEROUPPER goes without its YMM
+                # results. A state orders what comes after, so it stays.
+                if not isinstance(spec, WriteRegister):
+                    ctx.error(f"missing {what}")
                 continue
             if isinstance(spec, WriteRegister):
                 written = results[index].type
@@ -565,32 +569,69 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
 def _check_generic_state(
     ctx: MIVerifyContext, operation: Operation, name: MIOperationName
 ) -> None:
-    """Check the fixed trailing state slots declared by a generic opcode."""
+    """The state a generic opcode declares, and no other: fixed slots
+    (ReadState, WriteState), a trailing state (TrailingState), or none."""
+    operands = operation.operands
+    results = operation.results
+    read = [
+        index
+        for index, operand in enumerate(operands)
+        if isinstance(operand.value.type, StateType)
+    ]
+    written = [
+        index
+        for index, result in enumerate(results)
+        if isinstance(result.type, StateType)
+    ]
+    reads = writes = False
     for spec in name.operands_results:
         if isinstance(spec, ReadState):
-            indices = [
-                index
-                for index, operand in enumerate(operation.operands)
-                if isinstance(operand.value.type, StateType)
-            ]
-            if len(operation.operands) != spec.operand_index + 1 or indices != [
-                spec.operand_index
-            ]:
+            reads = True
+            if len(operands) != spec.operand_index + 1 or read != [spec.operand_index]:
                 ctx.error(
                     f"Expected exactly one state operand, at index {spec.operand_index}"
                 )
         elif isinstance(spec, WriteState):
-            indices = [
-                index
-                for index, result in enumerate(operation.results)
-                if isinstance(result.type, StateType)
-            ]
-            if len(operation.results) != spec.result_index + 1 or indices != [
-                spec.result_index
-            ]:
+            writes = True
+            if len(results) != spec.result_index + 1 or written != [spec.result_index]:
                 ctx.error(
                     f"Expected exactly one state result, at index {spec.result_index}"
                 )
+        elif isinstance(spec, TrailingState):
+            reads = writes = True
+            _check_trailing_state(ctx, operation, spec, read, written)
+    if not reads and read:
+        ctx.error("The opcode reads no state")
+    if not writes and written:
+        ctx.error("The opcode writes no state")
+
+
+def _check_trailing_state(
+    ctx: MIVerifyContext,
+    operation: Operation,
+    spec: TrailingState,
+    read: list[int],
+    written: list[int],
+) -> None:
+    """A state last among the operands and, if the opcode writes one, the
+    results; with `optional` none at all. Reading the arbitrary state
+    orders nothing, so the operation then need not write one."""
+    if not read:
+        if not spec.optional:
+            ctx.error("Expected a state operand, the last")
+        elif written:
+            ctx.error("A state result needs a state operand")
+        return
+    if read != [len(operation.operands) - 1]:
+        ctx.error("Expected exactly one state operand, the last")
+    last_result = [len(operation.results) - 1]
+    if not spec.writes:
+        if written:
+            ctx.error("The opcode writes no state")
+    elif written != last_result and (
+        written or not is_arbitrary(operation.operands[read[-1]].value)
+    ):
+        ctx.error("Expected exactly one state result, the last")
 
 
 def _check_operation(
@@ -638,11 +679,7 @@ def _check_operation(
             _check_op_operand(ctx, operation, operand, constraint)
         if is_mi_operation(operation):
             _check_operand_specs(ctx, operation)
-        elif (
-            isinstance(name, MIOperationName)
-            and name.operands_results
-            and name.namespace == "generic"
-        ):
+        elif isinstance(name, MIOperationName):
             _check_generic_state(ctx, operation, name)
 
         function = block.parent

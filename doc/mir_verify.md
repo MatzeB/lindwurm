@@ -62,13 +62,44 @@ takes O(n^2), so for the walk over the blocks `check_function()` sets
 first time it is asked about. Nothing changes the function during the walk,
 and the index is dropped at its end; a context used without it scans.
 
-Generic loads, stores, atomics, fences, gathers and `va_arg` declare
-fixed trailing state slots in their opcode's `ReadState` and `WriteState`
-descriptors. The verifier checks the operand and result counts and checks
-that each declared slot holds the only state value in its list. Generic
-operands use semantic value types. Machine instructions instead describe
-their state slots with operand constraints. Calls, allocas, and division
-have context-dependent state shapes.
+## State
+
+Every generic operation takes the state its opcode declares, and an opcode
+that declares none is pure: the verifier rejects a state operand or result
+on it. The rule comes from the declarations, so a new opcode is held to it
+without a list to keep in step. There are three forms:
+
+- Fixed slots, `ReadState` and `WriteState`: loads, stores, atomics,
+  fences, gathers and `va_arg`, whose operand lists do not vary. The
+  operand and result counts must match and each slot holds the only state
+  of its list.
+- A trailing state, `TrailingState`, for operand lists that vary: the
+  state is the last operand and, for an opcode that writes one, the last
+  result. Calls, inline assembly, invokes, call-branches and EH pads must
+  have it. An intrinsic call and an alloca may have no state at all: LLVM's
+  attributes, or a fixed size in the entry block, leave them unordered.
+  Division and remainder always read a state, since they may trap. One
+  that reads the arbitrary state (mir/arbitrary.py) orders against nothing
+  and need not write one, which is how a division that cannot trap is
+  transferred. A terminator without edges (`unreachable`, `resume`) reads
+  the state all earlier effects lead to and writes none. A state result
+  without a state operand is an error.
+- None: every other generic opcode.
+
+Generic operands use semantic value types. Machine instructions instead
+describe their state slots with operand constraints, as below, and a
+machine instruction must have every state result its opcode describes,
+since what follows is ordered by it. Register results may still be left
+out. The generated x86 opcodes get their state from LLVM's `mayLoad`,
+`mayStore` and `hasSideEffects`: a unit test
+(`test/unit/test_instruction_effects.py`) checks that exactly those opcodes
+read and write a state, except the `NO_STATE` list, so the per-instruction
+check need not ask.
+
+The verifier does not ask that a state result be read. An effect on a
+stack slot only one operation uses, such as the slot vector legalization
+puts a vector through to index it at a variable lane, has a chain of its
+own that need not reach the block's end.
 
 State operand constraints require state values, including on `StateJoin`.
 A join must have at least one state input and exactly one state result;

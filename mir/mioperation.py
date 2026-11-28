@@ -144,6 +144,20 @@ class WriteState(MIOperandSpec):
 
 
 @dataclass(slots=True, frozen=True)
+class TrailingState(MIOperandSpec):
+    """The state of an opcode whose operand list varies, such as a call:
+    its last operand and, if it `writes`, its last result. With `optional`
+    an operation may have no state at all, as a call LLVM's attributes make
+    pure or an entry alloca of fixed size. One that reads the arbitrary
+    state (mir/arbitrary.py) orders against nothing and need not write a
+    state, as a division that cannot trap. Generic MIR only: a machine
+    instruction describes its state with ReadState and WriteState."""
+
+    writes: bool = True
+    optional: bool = False
+
+
+@dataclass(slots=True, frozen=True)
 class AntiDependencyState(MIOperandSpec):
     result_index: int
 

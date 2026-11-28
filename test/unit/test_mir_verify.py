@@ -181,6 +181,7 @@ func @f {
     %l:x.gr64 = x.LEA64r [(#0,#1)] %d:x.gr64, %b:x.gr64
     %c:x.eflags = x.CMP64ri32 [7] %a:x.gr64
     %d:x.gr64, %f:x.eflags = x.SUB64ri32 [7] %a:x.gr64
+    %t:state = x.MOV64mr [(#2)] %s:state, %a:x.gr64, %b:x.gr64
     x.RET64
     > ^exit %s, %l
   ^exit(%xs:state, %xr:x.rax):
@@ -222,6 +223,12 @@ def test_operands_match_their_opcode() -> None:
             "x.CMP64ri32 [7] %a:x.gr64",
             "x.CMP64ri32 [7] %a:x.gr64, %b:x.gr64",
             "operand 1 is none the opcode describes",
+        ),
+        # A store goes on ordering what follows it.
+        (
+            "%t:state = x.MOV64mr [(#2)] %s:state, %a:x.gr64, %b:x.gr64\n",
+            "x.MOV64mr [(#2)] %s:state, %a:x.gr64, %b:x.gr64\n",
+            "missing result 0 (None)",
         ),
     ],
 )

@@ -6,7 +6,12 @@ from __future__ import annotations
 
 import pytest
 
-from mir.mioperation import AntiDependencyState
+from mir.mioperation import (
+    AntiDependencyState,
+    MIOperationName,
+    ReadState,
+    WriteState,
+)
 from x86.gen import instructions as ins
 from x86.llvmtables.instruction_flags import parse
 from x86.llvmtables.make_instruction_defs import (
@@ -14,6 +19,7 @@ from x86.llvmtables.make_instruction_defs import (
     NO_STATE,
     apply_llvm_effects,
 )
+from x86.traits import HAS_SIDEEFFECTS, MAY_LOAD, MAY_STORE
 
 _FIELDS = "\t6,\t1,\t0,\t74,\t0,\t0,\tX86OpInfoBase + 249,\t0,\t"
 _INC = "\n".join(
@@ -98,3 +104,21 @@ def test_generated_memory_instructions_have_state() -> None:
     ):
         assert hasattr(op, "OP_state"), op.name
     assert not hasattr(ins.I_RET64, "OP_state")
+
+
+def test_every_effect_has_state_and_nothing_else_does() -> None:
+    # The verifier holds each instruction to the state its opcode declares
+    # (mir/verify.py), so an effect without one would go unordered: a load,
+    # a store or a side effect reads and writes a state, and an instruction
+    # with none of them takes no state at all.
+    effects = (MAY_LOAD, MAY_STORE, HAS_SIDEEFFECTS)
+    for name, op in vars(ins).items():
+        if not isinstance(op, MIOperationName) or not name.startswith("I_"):
+            continue
+        specs = op.operands_results
+        reads = any(isinstance(spec, ReadState) for spec in specs)
+        writes = any(
+            isinstance(spec, (WriteState, AntiDependencyState)) for spec in specs
+        )
+        effect = any(op.has_trait(trait) for trait in effects)
+        assert (reads, writes) == (effect, effect) or op.name in NO_STATE, op.name

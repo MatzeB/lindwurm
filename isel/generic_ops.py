@@ -54,6 +54,7 @@ from mir.mioperation import (
     MIOperationProperties,
     ReadState,
     RegisterValueType,
+    TrailingState,
     WriteState,
 )
 from mir.module_data import constant_globals
@@ -333,12 +334,17 @@ def _name(
     traits: Sequence[Trait] = (),
     *,
     properties_type: type = MIOperationProperties,
-    state: tuple[int, int] | None = None,
+    state: tuple[int, int] | TrailingState | None = None,
 ) -> MIOperationName:
     # Generic data has semantic types. A fixed state pair is described by
-    # its operand and result indices, respectively.
+    # its operand and result indices, respectively; an opcode with a
+    # variable operand list has its state last (TrailingState). The
+    # verifier holds every generic operation to what its opcode declares,
+    # and one that declares nothing to no state at all.
     specs: list[MIOperandSpec] = []
-    if state is not None:
+    if isinstance(state, TrailingState):
+        specs.append(state)
+    elif state is not None:
         operand, result_index = state
         specs.extend((ReadState(None, operand), WriteState(None, result_index)))
     result = MIOperationName(name, None, properties_type, specs, namespace="generic")
@@ -350,15 +356,30 @@ def _name(
 BINOP_ALLOWED_FLAGS: dict[OperationName, int] = {}
 
 
-def _binop(name: str, llvm_kind: type[llvm_instructions.BinOp]) -> MIOperationName:
-    opcode = _name(name, properties_type=BinOpProperties)
+def _binop(
+    name: str,
+    llvm_kind: type[llvm_instructions.BinOp],
+    state: TrailingState | None = None,
+) -> MIOperationName:
+    opcode = _name(name, properties_type=BinOpProperties, state=state)
     BINOP_ALLOWED_FLAGS[opcode] = llvm_instructions.ALLOWED_FLAGS.get(llvm_kind, 0)
     return opcode
 
 
-I_Alloca = _name("alloca", properties_type=AllocaProperties)
+# What the state forms below are for: an effect is ordered through the
+# state it reads and writes (doc/state_dag.md). A call, its state last,
+# keeps it even when LLVM's attributes make the call pure, as it then
+# reads the arbitrary state; an intrinsic that makes no code takes none at
+# all, nor does an entry alloca of fixed size. A division may trap, so it
+# reads the state of its place, unless it cannot, when it reads the
+# arbitrary state and writes none. A terminator without edges reads the
+# state that all preceding effects lead to, so that they stay.
+_CALL_STATE = TrailingState(None)
+_OPTIONAL_STATE = TrailingState(None, optional=True)
+_EXIT_STATE = TrailingState(None, writes=False)
+I_Alloca = _name("alloca", properties_type=AllocaProperties, state=_OPTIONAL_STATE)
 I_Return = _name("return", (TERMINATOR,))
-I_Unreachable = _name("unreachable", (TERMINATOR,))
+I_Unreachable = _name("unreachable", (TERMINATOR,), state=_EXIT_STATE)
 I_Br = _name("br", (TERMINATOR,), properties_type=BranchProperties)
 I_Switch = _name("switch", (TERMINATOR,), properties_type=BranchProperties)
 # Reverse bytes within the logical integer width, independently of its carrier.
@@ -371,25 +392,42 @@ I_AtomicCmpXchg = _name(
 I_AtomicRMW = _name("atomic_rmw", properties_type=AtomicRMWProperties, state=(2, 1))
 I_Fence = _name("fence", properties_type=FenceProperties, state=(0, 0))
 I_DbgRecord = _name("dbg_record", properties_type=DbgRecordProperties)
-I_Call = _name("call", properties_type=CallProperties)
-I_BuiltinCall = _name("builtin_call", properties_type=BuiltinCallProperties)
-I_InlineAsmCall = _name("inline_asm_call", properties_type=InlineAsmCallProperties)
+I_Call = _name("call", properties_type=CallProperties, state=_CALL_STATE)
+I_BuiltinCall = _name(
+    "builtin_call", properties_type=BuiltinCallProperties, state=_OPTIONAL_STATE
+)
+I_InlineAsmCall = _name(
+    "inline_asm_call", properties_type=InlineAsmCallProperties, state=_CALL_STATE
+)
 I_BuiltinCallBr = _name(
-    "builtin_call_br", (TERMINATOR,), properties_type=BuiltinCallProperties
+    "builtin_call_br",
+    (TERMINATOR,),
+    properties_type=BuiltinCallProperties,
+    state=_CALL_STATE,
 )
 I_InlineAsmCallBr = _name(
-    "inline_asm_call_br", (TERMINATOR,), properties_type=InlineAsmCallProperties
+    "inline_asm_call_br",
+    (TERMINATOR,),
+    properties_type=InlineAsmCallProperties,
+    state=_CALL_STATE,
 )
-I_Invoke = _name("invoke", (TERMINATOR,), properties_type=CallProperties)
-I_Resume = _name("resume", (TERMINATOR,))
+I_Invoke = _name(
+    "invoke", (TERMINATOR,), properties_type=CallProperties, state=_CALL_STATE
+)
+I_Resume = _name("resume", (TERMINATOR,), state=_EXIT_STATE)
 I_IndirectBr = _name("indirect_br", (TERMINATOR, BLOCK_ADDRESS_BRANCH))
 I_CatchSwitch = _name(
     "catch_switch", (TERMINATOR,), properties_type=CatchSwitchProperties
 )
-I_CatchPad = _name("catch_pad", (KEEP,))
-I_CleanupPad = _name("cleanup_pad", (KEEP,))
+I_CatchPad = _name("catch_pad", (KEEP,), state=_CALL_STATE)
+I_CleanupPad = _name("cleanup_pad", (KEEP,), state=_CALL_STATE)
 I_CatchRet = _name("catch_ret", (TERMINATOR,))
-I_CleanupRet = _name("cleanup_ret", (TERMINATOR,))
+# Reads a state where it unwinds to the caller, without an edge.
+I_CleanupRet = _name(
+    "cleanup_ret",
+    (TERMINATOR,),
+    state=TrailingState(None, writes=False, optional=True),
+)
 I_GetElementPtr = _name("gep", properties_type=GetElementPtrProperties)
 I_ExtractElement = _name("extract_element")
 I_InsertElement = _name("insert_element")
@@ -433,11 +471,11 @@ I_FAdd = _binop("fadd", llvm_instructions.FAdd)
 I_FSub = _binop("fsub", llvm_instructions.FSub)
 I_Mul = _binop("mul", llvm_instructions.Mul)
 I_FMul = _binop("fmul", llvm_instructions.FMul)
-I_UDiv = _binop("udiv", llvm_instructions.UDiv)
-I_SDiv = _binop("sdiv", llvm_instructions.SDiv)
+I_UDiv = _binop("udiv", llvm_instructions.UDiv, _CALL_STATE)
+I_SDiv = _binop("sdiv", llvm_instructions.SDiv, _CALL_STATE)
 I_FDiv = _binop("fdiv", llvm_instructions.FDiv)
-I_URem = _binop("urem", llvm_instructions.URem)
-I_SRem = _binop("srem", llvm_instructions.SRem)
+I_URem = _binop("urem", llvm_instructions.URem, _CALL_STATE)
+I_SRem = _binop("srem", llvm_instructions.SRem, _CALL_STATE)
 I_FRem = _binop("frem", llvm_instructions.FRem)
 I_Shl = _binop("shl", llvm_instructions.Shl)
 I_LShr = _binop("lshr", llvm_instructions.LShr)
