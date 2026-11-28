@@ -60,17 +60,14 @@ still differs from Python's on about half of a corpus sample, all of it text tha
 Python commits that change no output but restructure code Rust has a counterpart for (AGENTS.md,
 "Porting Python commits").
 
-- [ ] The generic builder API (`isel/generic_build.py`, `isel/rewrite_utils.py`; 7225ff3c, f95c6401,
-  b4a272d8, 5419df66, bf634269, c6fc1a34, 1d7f0e21, 1a0d1fcb, 93a449b8, 237fcb7c, fe62a4b3,
-  89236f4f, ba3b0abe and more): block-taking `build`/`build_value`/`build_values` with SSA operands,
-  typed property records, explicit state and the `build_iconst`-style constant builders, in place of
-  `src/isel/rewrite/builder.rs`'s anchored `Emit` chain with `Arg` and `Fields`; the forwarding
-  builders inlined.
-- [ ] `GenericRewritePolicy`, `rewrite_generic_mir()` and `x86_rewrite_policy()` (7b11345d) in place
-  of `GenericExtra`.
-- [ ] The scalar legalization split: a `ScalarLegalizationPolicy` in `isel/legalize` and the x86 part
-  (`EXTENDING_LOAD_FORMS`, carrier widths, the pool rule) in an `x86/legalize`.
-- [ ] llvm2mir's constants through the shared constant builder (9085c56e).
+- [ ] The rest of the generic builder API (`isel/generic_build.py`, `isel/rewrite_utils.py`; b4a272d8,
+  5419df66, bf634269, c6fc1a34, 1d7f0e21, 1a0d1fcb, 93a449b8, 237fcb7c, fe62a4b3, 89236f4f,
+  ba3b0abe and more). The constants are done (`src/isel/generic_build.rs`). Left: block-taking
+  `build`/`build_value`/`build_values` with SSA operands, typed property records and explicit
+  state, in place of `src/isel/rewrite/builder.rs`'s anchored `Emit` chain with `Arg` and `Fields`;
+  the forwarding builders inlined; `rewrite_utils` apart from the builders.
+- [ ] llvm2mir's constants through the shared constant builder (9085c56e), once that takes the
+  transfer's constants.
 - [ ] Rewrite statistics, limits and the contract check (160c0020): rule names, `--rewrite-statistics`,
   `--rewrite-limit`, `--check-rewrites`.
 - [ ] The options `--[no-]llvm-intrinsic-attributes` (Python's own attribute table written over the
