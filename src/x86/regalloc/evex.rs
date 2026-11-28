@@ -29,18 +29,6 @@ use super::support::{
     assigned_register, operand_constraints, retarget_opcode, set_operand_constraint,
 };
 
-/// The predicates of EVEX forms, by the feature each requires; a form with another predicate is
-/// not used.
-fn predicate_feature(predicate: &str) -> Option<Feature> {
-    Some(match predicate {
-        "HasAVX512" => FeatureAVX512,
-        "HasVLX" => FeatureVLX,
-        "HasBWI" => FeatureBWI,
-        "HasDQI" => FeatureDQI,
-        _ => return None,
-    })
-}
-
 /// The VEX classes and the EVEX classes that extend them.
 fn wide(class: RegisterClass) -> Option<RegisterClass> {
     if class == CLS_VR128 {
@@ -97,11 +85,8 @@ pub fn evex_forms(features: &Features) -> Arc<EvexForms> {
     }
     let mut forms = EvexForms::default();
     if key.0 && key.1 {
-        for &(vex, evex, predicates) in EVEX_FORMS {
-            let satisfied = predicates
-                .iter()
-                .all(|p| predicate_feature(p).is_some_and(|f| features.contains(f)));
-            if satisfied && layout(vex) == layout(evex) {
+        for &(vex, evex, required) in EVEX_FORMS {
+            if required.iter().all(|&f| features.contains(f)) && layout(vex) == layout(evex) {
                 forms.insert(vex, evex);
             }
         }

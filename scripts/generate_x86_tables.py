@@ -799,10 +799,22 @@ def instructions(supported, unsupported, evex) -> str:
     out.append("pub const UNSUPPORTED: &[(&str, &str)] = &[")
     out += [f"    ({rust_str(n)}, {rust_str(r)})," for n, r in unsupported]
     out.append("];\n")
-    out.append("/// Each VEX instruction with an EVEX form, and the predicates the EVEX form needs.")
-    out.append("pub const EVEX_FORMS: &[(Opcode, Opcode, &[&str])] = &[")
+    # Python's make_instruction_defs.py keeps the consumer's supported predicate set: other
+    # predicates include size preferences and execution mode, not just feature requirements.
+    predicate_features = {
+        "HasAVX512": "FeatureAVX512",
+        "HasVLX": "FeatureVLX",
+        "HasBWI": "FeatureBWI",
+        "HasDQI": "FeatureDQI",
+    }
+    out.append("/// VEX instructions and their EVEX forms with the features those need (x86/evex.py).")
+    out.append("/// Forms with other predicates are not admitted.")
+    out.append("pub const EVEX_FORMS: &[(Opcode, Opcode, &[crate::x86::features::Feature])] = &[")
     for vex, evex_name, predicates in evex:
-        out.append(f"    ({vex}, {evex_name}, &[{', '.join(rust_str(p) for p in predicates)}]),")
+        if any(p not in predicate_features for p in predicates):
+            continue
+        required = ", ".join(f"crate::x86::features::{predicate_features[p]}" for p in predicates)
+        out.append(f"    ({vex}, {evex_name}, &[{required}]),")
     out.append("];")
     return "\n".join(out) + "\n"
 
