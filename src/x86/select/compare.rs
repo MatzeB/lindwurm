@@ -17,82 +17,82 @@ use crate::x86::operands::{CondCode, ConstantAddress, PropValue};
 
 /// The instructions whose flags say what a `test` of their result would: (logic, width). Logic
 /// ones set all flags as `test`; the others only ZF and SF.
-const FLAG_PRODUCERS: &[(&str, bool, u32)] = &[
-    ("ADD32ri", false, 32),
-    ("ADD32rm", false, 32),
-    ("ADD32rr", false, 32),
-    ("ADD64ri32", false, 64),
-    ("ADD64rm", false, 64),
-    ("ADD64rr", false, 64),
-    ("AND32ri", true, 32),
-    ("AND32rm", true, 32),
-    ("AND32rr", true, 32),
-    ("AND64ri32", true, 64),
-    ("AND64rm", true, 64),
-    ("AND64rr", true, 64),
-    ("AND8ri", true, 8),
-    ("AND8rr", true, 8),
-    ("ANDN32rm", false, 32),
-    ("ANDN32rr", false, 32),
-    ("ANDN64rm", false, 64),
-    ("ANDN64rr", false, 64),
-    ("BLSI32rm", false, 32),
-    ("BLSI32rr", false, 32),
-    ("BLSI64rm", false, 64),
-    ("BLSI64rr", false, 64),
-    ("BLSMSK32rm", false, 32),
-    ("BLSMSK32rr", false, 32),
-    ("BLSMSK64rm", false, 64),
-    ("BLSMSK64rr", false, 64),
-    ("BLSR32rm", false, 32),
-    ("BLSR32rr", false, 32),
-    ("BLSR64rm", false, 64),
-    ("BLSR64rr", false, 64),
-    ("BZHI32rm", false, 32),
-    ("BZHI32rr", false, 32),
-    ("BZHI64rm", false, 64),
-    ("BZHI64rr", false, 64),
-    ("DEC32r", false, 32),
-    ("DEC64r", false, 64),
-    ("INC32r", false, 32),
-    ("INC64r", false, 64),
+const FLAG_PRODUCERS: &[(Opcode, bool, u32)] = &[
+    (ADD32ri, false, 32),
+    (ADD32rm, false, 32),
+    (ADD32rr, false, 32),
+    (ADD64ri32, false, 64),
+    (ADD64rm, false, 64),
+    (ADD64rr, false, 64),
+    (AND32ri, true, 32),
+    (AND32rm, true, 32),
+    (AND32rr, true, 32),
+    (AND64ri32, true, 64),
+    (AND64rm, true, 64),
+    (AND64rr, true, 64),
+    (AND8ri, true, 8),
+    (AND8rr, true, 8),
+    (ANDN32rm, false, 32),
+    (ANDN32rr, false, 32),
+    (ANDN64rm, false, 64),
+    (ANDN64rr, false, 64),
+    (BLSI32rm, false, 32),
+    (BLSI32rr, false, 32),
+    (BLSI64rm, false, 64),
+    (BLSI64rr, false, 64),
+    (BLSMSK32rm, false, 32),
+    (BLSMSK32rr, false, 32),
+    (BLSMSK64rm, false, 64),
+    (BLSMSK64rr, false, 64),
+    (BLSR32rm, false, 32),
+    (BLSR32rr, false, 32),
+    (BLSR64rm, false, 64),
+    (BLSR64rr, false, 64),
+    (BZHI32rm, false, 32),
+    (BZHI32rr, false, 32),
+    (BZHI64rm, false, 64),
+    (BZHI64rr, false, 64),
+    (DEC32r, false, 32),
+    (DEC64r, false, 64),
+    (INC32r, false, 32),
+    (INC64r, false, 64),
     // Bit-extraction equality reads ZF after SBB $0. A later clobber can recover ZF/SF from the
     // difference, but never CF/OF from TEST.
-    ("SBB32ri", false, 32),
-    ("SBB64ri32", false, 64),
-    ("NEG32r", false, 32),
-    ("NEG64r", false, 64),
-    ("OR32ri", true, 32),
-    ("OR32rm", true, 32),
-    ("OR32rr", true, 32),
-    ("OR64ri32", true, 64),
-    ("OR64rm", true, 64),
-    ("OR64rr", true, 64),
-    ("OR8ri", true, 8),
-    ("OR8rr", true, 8),
-    ("SUB32ri", false, 32),
-    ("SUB32rm", false, 32),
-    ("SUB32rr", false, 32),
-    ("SUB64ri32", false, 64),
-    ("SUB64rm", false, 64),
-    ("SUB64rr", false, 64),
-    ("XOR32ri", true, 32),
-    ("XOR32rm", true, 32),
-    ("XOR32rr", true, 32),
-    ("XOR64ri32", true, 64),
-    ("XOR64rm", true, 64),
-    ("XOR64rr", true, 64),
-    ("XOR8ri", true, 8),
-    ("XOR8rr", true, 8),
+    (SBB32ri, false, 32),
+    (SBB64ri32, false, 64),
+    (NEG32r, false, 32),
+    (NEG64r, false, 64),
+    (OR32ri, true, 32),
+    (OR32rm, true, 32),
+    (OR32rr, true, 32),
+    (OR64ri32, true, 64),
+    (OR64rm, true, 64),
+    (OR64rr, true, 64),
+    (OR8ri, true, 8),
+    (OR8rr, true, 8),
+    (SUB32ri, false, 32),
+    (SUB32rm, false, 32),
+    (SUB32rr, false, 32),
+    (SUB64ri32, false, 64),
+    (SUB64rm, false, 64),
+    (SUB64rr, false, 64),
+    (XOR32ri, true, 32),
+    (XOR32rm, true, 32),
+    (XOR32rr, true, 32),
+    (XOR64ri32, true, 64),
+    (XOR64rm, true, 64),
+    (XOR64rr, true, 64),
+    (XOR8ri, true, 8),
+    (XOR8rr, true, 8),
 ];
 
-const SHIFT_FLAG_WIDTHS: &[(&str, u32)] = &[
-    ("SHL32ri", 32),
-    ("SHR32ri", 32),
-    ("SAR32ri", 32),
-    ("SHL64ri", 64),
-    ("SHR64ri", 64),
-    ("SAR64ri", 64),
+const SHIFT_FLAG_WIDTHS: &[(Opcode, u32)] = &[
+    (SHL32ri, 32),
+    (SHR32ri, 32),
+    (SAR32ri, 32),
+    (SHL64ri, 64),
+    (SHR64ri, 64),
+    (SAR64ri, 64),
 ];
 
 pub(crate) const ZERO_SIGN: [CondCode; 4] = [
@@ -141,8 +141,7 @@ fn flag_opcode(prefix: &str, bits: u32, form: &str) -> Result<Opcode> {
 /// The flags and width an instruction's result are describing, if its flags can stand in for a
 /// `test` of it (Python's `flag_producer_kind`).
 pub fn flag_producer_kind(opcode: Opcode, machine: &[PropValue]) -> Option<(bool, u32)> {
-    let name = opcode.name();
-    if let Some(&(_, width)) = SHIFT_FLAG_WIDTHS.iter().find(|(n, _)| *n == name) {
+    if let Some(&(_, width)) = SHIFT_FLAG_WIDTHS.iter().find(|(n, _)| *n == opcode) {
         let PropValue::Int(count) = machine.first()? else {
             return None;
         };
@@ -150,7 +149,7 @@ pub fn flag_producer_kind(opcode: Opcode, machine: &[PropValue]) -> Option<(bool
     }
     FLAG_PRODUCERS
         .iter()
-        .find(|(n, _, _)| *n == name)
+        .find(|(n, _, _)| *n == opcode)
         .map(|&(_, logic, width)| (logic, width))
 }
 
@@ -438,8 +437,11 @@ impl Selector<'_> {
         }
         let flags = *results.last().expect("a flags result");
         if carry {
-            let adds =
-                matches!(opcode.name(), n if n.starts_with("ADD32") || n.starts_with("ADD64"));
+            // Python's `_ADDS`.
+            let adds = matches!(
+                opcode,
+                ADD32rr | ADD32rm | ADD32ri | ADD64rr | ADD64rm | ADD64ri32
+            );
             return Ok((adds && width == bits).then_some(flags));
         }
         if width != bits || (!logic && !ZERO_SIGN.contains(&ccode)) {

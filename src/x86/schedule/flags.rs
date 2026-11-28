@@ -9,7 +9,7 @@ use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::combine::frame_state_of;
 use crate::x86::extension::{int_property, memory_property, opcode_of, property};
 use crate::x86::gen_tables::folds::{
-    COMPARISON_OF_SUBTRACTION, UNFOLD_COMPARISON, UNFOLD_READ_MODIFY_WRITE,
+    COMPARISON_OF_SUBTRACTION, UNFOLD_COMPARISON, UNFOLD_READ_MODIFY_WRITE, is_carry_flag_user,
 };
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue};
@@ -318,8 +318,7 @@ fn carry_of_sum(
         let OperandOwner::Operation(user) = cx.operand(use_).owner else {
             return None;
         };
-        let name = &cx.op_name(cx.operation(user).name).name;
-        if name.starts_with("ADC") || name.starts_with("SBB") || name.starts_with("SETB_C") {
+        if opcode_of(cx, user).is_some_and(is_carry_flag_user) {
             continue;
         }
         match property(cx, user, "cond") {

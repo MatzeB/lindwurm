@@ -27,6 +27,7 @@ use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::extension::opcode_of;
+use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::operands::{AddressTarget, Relocation};
 use crate::x86::schedule::pressure::operand_tied_result;
@@ -34,28 +35,28 @@ use crate::x86::schedule::pressure::operand_tied_result;
 /// The associative kind of an operation (name and width) with the indices of its operand pair.
 type Family = ((&'static str, u32), usize, usize);
 
-const REGISTER_FORMS: [(&str, (&str, u32)); 10] = [
-    ("ADD64rr", ("add", 64)),
-    ("ADD32rr", ("add", 32)),
-    ("AND64rr", ("and", 64)),
-    ("AND32rr", ("and", 32)),
-    ("OR64rr", ("or", 64)),
-    ("OR32rr", ("or", 32)),
-    ("XOR64rr", ("xor", 64)),
-    ("XOR32rr", ("xor", 32)),
-    ("IMUL64rr", ("mul", 64)),
-    ("IMUL32rr", ("mul", 32)),
+const REGISTER_FORMS: [(Opcode, (&str, u32)); 10] = [
+    (ADD64rr, ("add", 64)),
+    (ADD32rr, ("add", 32)),
+    (AND64rr, ("and", 64)),
+    (AND32rr, ("and", 32)),
+    (OR64rr, ("or", 64)),
+    (OR32rr, ("or", 32)),
+    (XOR64rr, ("xor", 64)),
+    (XOR32rr, ("xor", 32)),
+    (IMUL64rr, ("mul", 64)),
+    (IMUL32rr, ("mul", 32)),
 ];
-const LEAS: [(&str, (&str, u32)); 2] = [("LEA64r", ("add", 64)), ("LEA64_32r", ("add", 32))];
+const LEAS: [(Opcode, (&str, u32)); 2] = [(LEA64r, ("add", 64)), (LEA64_32r, ("add", 32))];
 
 /// The associative kind of `operation` with its operand pair, or none (Python's `x86_family`).
 fn family(cx: &Context, operation: OperationId) -> Option<Family> {
-    let name = opcode_of(cx, operation)?.name();
+    let opcode = opcode_of(cx, operation)?;
     let operands = cx.operation(operation).operands().len();
-    if let Some(&(_, kind)) = REGISTER_FORMS.iter().find(|(n, _)| *n == name) {
+    if let Some(&(_, kind)) = REGISTER_FORMS.iter().find(|(n, _)| *n == opcode) {
         return (operands == 2).then_some((kind, 0, 1));
     }
-    let &(_, kind) = LEAS.iter().find(|(n, _)| *n == name)?;
+    let &(_, kind) = LEAS.iter().find(|(n, _)| *n == opcode)?;
     if operands != 2 {
         return None;
     }
@@ -92,7 +93,7 @@ fn folded_load(cx: &Context, value: ValueId) -> bool {
     let ValueProducer::Operation(owner) = cx.value(value).owner else {
         return false;
     };
-    opcode_of(cx, owner).is_some_and(|op| matches!(op.name(), "MOV64rm" | "MOV32rm"))
+    opcode_of(cx, owner).is_some_and(|op| matches!(op, MOV64rm | MOV32rm))
         && cx.value(value).uses().len() == 1
 }
 

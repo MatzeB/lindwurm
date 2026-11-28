@@ -1,5 +1,5 @@
 //! Balanced x87 expression pseudos as assembly (Python `x86/fp80_expression.py` `assembly`).
-use crate::x86::instructions::Opcode;
+use crate::x86::gen_tables::folds::fp80_compare;
 
 type Res<T> = Result<T, String>;
 
@@ -100,8 +100,8 @@ pub fn expression_assembly(
             }
             // Reuse the standalone predicate's boolean materialization, after its two
             // already-loaded x87 operands.
-            let opcode = Opcode::by_name(&format!("X87_CMP80_{predicate}"))
-                .ok_or_else(|| format!("no comparison {predicate}"))?;
+            let opcode =
+                fp80_compare(predicate).ok_or_else(|| format!("no comparison {predicate}"))?;
             let template = opcode.info().asm;
             let start = template
                 .find("fucomip")
@@ -193,7 +193,8 @@ use crate::ir::{BlockId, EdgeId, OperationId, ValueId, ValueProducer};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::{Context, MIFunction};
 use crate::x86::extension::opcode_of;
-use crate::x86::instructions::{ControlFlow, INLINEASM, OperandSpec, traits};
+use crate::x86::gen_tables::folds::{fp80_program, is_fp80_pseudo, is_x87_stack_barrier};
+use crate::x86::instructions::*;
 use crate::x86::regalloc::support::bounded_weight;
 
 #[derive(Default)]
@@ -206,39 +207,10 @@ pub struct RegionPlan {
 /// The x87 program an operation stands for, if it is one of the pseudos.
 fn program_of(cx: &Context, operation: OperationId) -> Option<String> {
     let opcode = opcode_of(cx, operation)?;
-    let name = opcode.name().strip_prefix("X87_")?;
-    if matches!(name, "EXPR32" | "EXPR64" | "EXPR80") {
+    if matches!(opcode, X87_EXPR32 | X87_EXPR64 | X87_EXPR80) {
         return super::function::property_template(cx, operation, opcode, "program");
     }
-    if let Some(mnemonic) = name
-        .strip_suffix("80")
-        .and_then(|n| n.strip_prefix('F'))
-        .filter(|m| matches!(*m, "ADD" | "SUB" | "MUL" | "DIV"))
-    {
-        return Some(format!("f80:2 f80:1 {} out80", mnemonic.to_lowercase()));
-    }
-    if let Some(predicate) = name.strip_prefix("CMP80_") {
-        return Some(format!("f80:2 f80:1 cmp.{predicate}"));
-    }
-    Some(
-        match name {
-            "EXT3280" => "f32:1 out80",
-            "EXT6480" => "f64:1 out80",
-            "TRUNC8032" => "f80:1 outf32",
-            "TRUNC8064" => "f80:1 outf64",
-            "SI32TO80" => "s32:1 out80",
-            "SI64TO80" => "s64:1 out80",
-            "80TOSI32" => "f80:1 outi32",
-            "80TOSI64" => "f80:1 outi64",
-            "80TOSI32_TRUNCATE" => "f80:1 outi32t",
-            "80TOSI64_TRUNCATE" => "f80:1 outi64t",
-            "SQRT80" => "f80:1 sqrt out80",
-            "LOAD80" => "mem80 out80",
-            "STORE80" => "f80:1 outmem80",
-            _ => return None,
-        }
-        .to_string(),
-    )
+    fp80_program(opcode).map(str::to_string)
 }
 
 fn operand_of(cx: &Context, operation: OperationId, index: usize) -> Option<ValueId> {
@@ -255,7 +227,7 @@ fn root(cx: &Context, mut value: ValueId) -> ValueId {
         let Some(opcode) = opcode_of(cx, owner) else {
             return value;
         };
-        if !matches!(opcode.name(), "MOVAPSrr" | "VMOVAPSrr") {
+        if !matches!(opcode, MOVAPSrr | VMOVAPSrr) {
             return value;
         }
         let Some(source) = opcode.info().operands().iter().find_map(|spec| match spec {
@@ -315,18 +287,13 @@ fn barrier(cx: &Context, operation: OperationId) -> bool {
         return cx.operation(operation).name == crate::mir::generic::GenericOp::LoopInfinite.id();
     };
     let info = opcode.info();
-    let name = opcode.name();
     !matches!(
         info.control_flow,
         ControlFlow::None | ControlFlow::Jump | ControlFlow::Conditional
     ) || info.has_trait(traits::IS_CALL)
         || opcode == INLINEASM
-        || (name.starts_with("X87_") && !name.starts_with("X87_EXPR"))
-        || [
-            "FLD", "FST", "FILD", "FIST", "FUCOM", "FCOM", "FXCH", "EMMS",
-        ]
-        .iter()
-        .any(|p| name.starts_with(p))
+        || is_fp80_pseudo(opcode)
+        || is_x87_stack_barrier(opcode)
 }
 
 fn peak(code: &str) -> usize {
@@ -616,7 +583,7 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
                 && (next_output <= next_cache || out == wanted);
             let template = expression_assembly(&code, resident.as_deref(), keep, consume)?;
             let opcode = opcode_of(cx, operation).ok_or("an x87 program of no instruction")?;
-            let original = if matches!(opcode.name(), "X87_EXPR32" | "X87_EXPR64" | "X87_EXPR80") {
+            let original = if matches!(opcode, X87_EXPR32 | X87_EXPR64 | X87_EXPR80) {
                 expression_assembly(&code, None, false, false)?
             } else {
                 if opcode.info().asm.is_empty() {

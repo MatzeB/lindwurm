@@ -914,7 +914,120 @@ def folds(repo: Path) -> str:
     for sub, compare in COMPARISON_OF_SUBTRACTION.items():
         out.append(f'    (i::{sub.name}, i::{compare.name}),')
     out.append("];")
+    out.append("")
+    out.extend(instruction_groups())
     return "\n".join(out) + "\n"
+
+
+def instruction_groups() -> list[str]:
+    """Python's opcode sets and opcode-keyed policy tables (`x86/instruction_lists.py` and the
+    groups `x86/llvmtables/instruction_groups.py` generates), as matches on opcodes."""
+    from x86.gen import instructions as gen  # noqa: PLC0415
+    from x86.instruction_lists import FULL_STORES, MOVE_LOADS, MOVE_STORES  # noqa: PLC0415
+
+    def opcodes(ops: object) -> list[str]:
+        return sorted(op.name for op in ops)  # type: ignore[attr-defined]
+
+    out: list[str] = []
+
+    def emit_set(function: str, doc: str, ops: object) -> None:
+        names = opcodes(ops)
+        out.append(f"/// {doc}")
+        out.append(f"pub fn {function}(opcode: Opcode) -> bool {{")
+        out.append("    matches!(")
+        out.append("        opcode,")
+        out.append("        " + " | ".join(f"i::{n}" for n in names))
+        out.append("    )")
+        out.append("}")
+        out.append("")
+
+    def emit_map(function: str, doc: str, ty: str, items: dict[str, str]) -> None:
+        out.append(f"/// {doc}")
+        out.append(f"pub fn {function}(opcode: Opcode) -> Option<{ty}> {{")
+        out.append("    Some(match opcode {")
+        for name in sorted(items):
+            out.append(f"        i::{name} => {items[name]},")
+        out.append("        _ => return None,")
+        out.append("    })")
+        out.append("}")
+        out.append("")
+
+    emit_set("is_move_store", "Python's `MOVE_STORES`: the plain stores of a register.", MOVE_STORES)
+    emit_set("is_move_load", "Python's `MOVE_LOADS`: the plain loads into a register.", MOVE_LOADS)
+    emit_set(
+        "is_full_store",
+        "Python's `FULL_STORES`: the stores that overwrite every byte they address and nothing else.",
+        FULL_STORES,
+    )
+    from x86.stack_ssa import _BOUNDED_ACCESSES  # noqa: PLC0415
+
+    emit_set(
+        "is_bounded_access",
+        "Python's `_BOUNDED_ACCESSES` (`x86/stack_ssa.py`): the accesses whose operand width bounds"
+        " the bytes they touch.",
+        _BOUNDED_ACCESSES,
+    )
+    emit_set("is_integer_comparison", "Python's `INTEGER_COMPARISONS`: CMP and TEST.", gen.INTEGER_COMPARISONS)
+    emit_set(
+        "is_carry_flag_user", "Python's `CARRY_FLAG_USERS`: ADC, SBB and SETB_C.", gen.CARRY_FLAG_USERS
+    )
+    emit_set(
+        "is_latency_scalar_move",
+        "Python's `LATENCY_SCALAR_MOVES`: the MOV forms, a load's latency where they load.",
+        gen.LATENCY_SCALAR_MOVES,
+    )
+    emit_set("is_x87_stack_barrier", "Python's `X87_STACK_BARRIERS`.", gen.X87_STACK_BARRIERS)
+    emit_map(
+        "macro_fusion_kind",
+        "Python's `MACRO_FUSION_KINDS`: how an instruction fuses with a following branch.",
+        "&'static str",
+        {op.name: f'"{kind}"' for op, kind in gen.MACRO_FUSION_KINDS.items()},
+    )
+    emit_map(
+        "instruction_latency",
+        "Python's `INSTRUCTION_LATENCIES`: the cycles of the instructions that take other than one.",
+        "i32",
+        {op.name: str(latency) for op, latency in gen.INSTRUCTION_LATENCIES.items()},
+    )
+    import x86.fp80 as fp80  # noqa: PLC0415
+
+    emit_set("is_fp80_pseudo", "Python's `fp80.OPCODES`: the x87 pseudo instructions other than calls.", fp80.OPCODES)
+    programs: dict[str, str] = {}
+    for kind, op in fp80.BINARY.items():
+        programs[op.name] = f'"f80:2 f80:1 {kind.name.removeprefix("f")} out80"'
+    for predicate, op in fp80.COMPARE.items():
+        programs[op.name] = f'"f80:2 f80:1 cmp.{predicate.name}"'
+    for typ, op in fp80.EXTEND.items():
+        programs[op.name] = f'"f{32 if typ is fp80.typ_float else 64}:1 out80"'
+    for typ, op in fp80.TRUNCATE.items():
+        programs[op.name] = f'"f80:1 outf{32 if typ is fp80.typ_float else 64}"'
+    for bits, op in fp80.FROM_INT.items():
+        programs[op.name] = f'"s{bits}:1 out80"'
+    for collection, suffix in ((fp80.TO_INT, ""), (fp80.TO_INT_TRUNCATE, "t")):
+        for bits, op in collection.items():
+            programs[op.name] = f'"f80:1 outi{bits}{suffix}"'
+    programs[fp80.SQRT80.name] = '"f80:1 sqrt out80"'
+    programs[fp80.LOAD80.name] = '"mem80 out80"'
+    programs[fp80.STORE80.name] = '"f80:1 outmem80"'
+    emit_map(
+        "fp80_program",
+        "The x87 program of a pseudo instruction other than an expression (Python's"
+        " `fp80_regions.program()`).",
+        "&'static str",
+        programs,
+    )
+    compares = {op.name: f"i::{op.name}" for op in fp80.COMPARE.values()}
+    out.append("/// The x87 comparison pseudo of an `fcmp` predicate (Python's `fp80.COMPARE`), by its name.")
+    out.append("pub fn fp80_compare(predicate: &str) -> Option<Opcode> {")
+    out.append("    Some(match predicate {")
+    for predicate, op in fp80.COMPARE.items():
+        out.append(f'        "{predicate.name}" => i::{op.name},')
+    out.append("        _ => return None,")
+    out.append("    })")
+    out.append("}")
+    out.append("")
+    del compares
+    return out
 
 
 def main() -> None:

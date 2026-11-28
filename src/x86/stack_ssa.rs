@@ -5,7 +5,6 @@
 //! contents types carry the slot's name as it is at the time: `mir::finalize_frame_names` renames
 //! them together with the addresses when the provisional names become final.
 use crate::hash::{HashMap, HashSet};
-use std::sync::OnceLock;
 
 use crate::ir::OperationId;
 use crate::ir::ssa_construction::SSAConstruct;
@@ -15,59 +14,9 @@ use crate::mir::{
 };
 use crate::x86::access::{block_of, operand_value};
 use crate::x86::extension::opcode_of;
+use crate::x86::gen_tables::folds::{is_bounded_access, is_full_store};
 use crate::x86::instructions::{LIFETIME_END, LIFETIME_START, Opcode, OperandSpec, traits};
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue, Relocation};
-
-/// Plain moves between a register and memory, by the stem of their opcode names (Python's `MOVES`).
-const MOVES: [&str; 26] = [
-    "MOV8", "MOV16", "MOV32", "MOV64", "MOVSS", "MOVSD", "MOVUPS", "MOVAPS", "MOVUPD", "MOVAPD",
-    "MOVDQU", "MOVDQA", "VMOVSS", "VMOVSD", "VMOVUPS", "VMOVUPSY", "VMOVAPS", "VMOVAPSY",
-    "VMOVUPD", "VMOVUPDY", "VMOVAPD", "VMOVAPDY", "VMOVDQU", "VMOVDQUY", "VMOVDQA", "VMOVDQAY",
-];
-
-/// The ordinary stores, which overwrite every byte they address and nothing else (`FULL_STORES`).
-fn is_full_store(name: &str) -> bool {
-    matches!(name, "MOV8mi" | "MOV16mi" | "MOV32mi" | "MOV64mi32")
-        || name
-            .strip_suffix("mr")
-            .is_some_and(|stem| MOVES.contains(&stem))
-}
-
-/// Inference needs a stronger proof than mayLoad/mayStore and an operand width: ordinary moves and
-/// bounded integer ALU operations are opted in (Python's `_BOUNDED_ACCESSES`).
-fn is_bounded_access(name: &str) -> bool {
-    static BOUNDED: OnceLock<HashSet<String>> = OnceLock::new();
-    if is_full_store(name) {
-        return true;
-    }
-    BOUNDED
-        .get_or_init(|| {
-            let mut set = HashSet::default();
-            for stem in MOVES {
-                set.insert(format!("{stem}rm"));
-            }
-            for extension in ["SX", "ZX"] {
-                for bits in [16, 32, 64] {
-                    for source in [8, 16, 32] {
-                        if source < bits {
-                            set.insert(format!("MOV{extension}{bits}rm{source}"));
-                        }
-                    }
-                }
-            }
-            for stem in [
-                "ADD", "SUB", "AND", "OR", "XOR", "ADC", "SBB", "CMP", "TEST",
-            ] {
-                for bits in [8, 16, 32, 64] {
-                    for form in ["rm", "mr", "mi", "mi8", "mi32"] {
-                        set.insert(format!("{stem}{bits}{form}"));
-                    }
-                }
-            }
-            set
-        })
-        .contains(name)
-}
 
 fn is_marker(opcode: Opcode) -> bool {
     opcode == LIFETIME_START || opcode == LIFETIME_END
@@ -233,7 +182,7 @@ fn stack_access(
         ));
     }
     let full = writes
-        && is_full_store(opcode.name())
+        && is_full_store(opcode)
         && address.offset == 0
         && size / 8 == slot.size_bytes as i64;
     Ok(StackAccess {
@@ -263,7 +212,7 @@ fn stack_accesses(cx: &Context, function: &mut MIFunction) -> Result<Vec<StackAc
             continue;
         }
         let opcode = opcode_of(cx, reference.operation).expect("an x86 instruction");
-        if opaque && !is_bounded_access(opcode.name()) && !is_marker(opcode) {
+        if opaque && !is_bounded_access(opcode) && !is_marker(opcode) {
             rejected.insert(reference.slot);
             continue;
         }

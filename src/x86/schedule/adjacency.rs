@@ -9,6 +9,7 @@ use crate::x86::access::{owner_of, value_of_operand as value_of};
 use crate::x86::extension::{memory_property, opcode_of, property};
 use crate::x86::features::Features;
 use crate::x86::gen_tables::features::{TuningBranchFusion, TuningMacroFusion};
+use crate::x86::gen_tables::folds::{is_integer_comparison, macro_fusion_kind};
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue, Relocation};
 use crate::x86::registers::R_EFLAGS;
@@ -112,44 +113,14 @@ enum Kind {
     Inc,
 }
 
-fn kind_of(name: &str) -> Option<Kind> {
-    const TABLE: [(&[&str], Kind, &[&str]); 5] = [
-        (
-            &["TEST"],
-            Kind::Test,
-            &["rr", "mr", "ri", "ri32", "i8", "i16", "i32"],
-        ),
-        (
-            &["CMP"],
-            Kind::Cmp,
-            &["rr", "mr", "rm", "ri", "ri8", "ri32", "i8", "i16", "i32"],
-        ),
-        (
-            &["AND"],
-            Kind::Test,
-            &["rr", "rm", "ri", "ri8", "ri32", "i8", "i16", "i32"],
-        ),
-        (
-            &["ADD", "SUB"],
-            Kind::Cmp,
-            &["rr", "rm", "ri", "ri8", "ri32", "i8", "i16", "i32"],
-        ),
-        (&["INC", "DEC"], Kind::Inc, &["r", "r_alt"]),
-    ];
-    for (prefixes, kind, forms) in TABLE {
-        for prefix in prefixes {
-            if let Some(rest) = name.strip_prefix(prefix) {
-                for bits in ["8", "16", "32", "64"] {
-                    if let Some(form) = rest.strip_prefix(bits)
-                        && forms.contains(&form)
-                    {
-                        return Some(kind);
-                    }
-                }
-            }
-        }
-    }
-    None
+/// How an instruction fuses with a following conditional branch (Python's `MACRO_FUSION_KINDS`).
+fn kind_of(opcode: Opcode) -> Option<Kind> {
+    Some(match macro_fusion_kind(opcode)? {
+        "test" => Kind::Test,
+        "cmp" => Kind::Cmp,
+        "inc" => Kind::Inc,
+        other => unreachable!("a macro fusion kind {other}"),
+    })
 }
 
 const EQUALITY_SIGNED: [CondCode; 6] = [
@@ -188,7 +159,7 @@ impl MacroFusion {
         let Some(second_opcode) = opcode_of(cx, second) else {
             return false;
         };
-        if !matches!(second_opcode.name(), "JCC_1" | "JCC_4") {
+        if !matches!(second_opcode, JCC_1 | JCC_4) {
             return false;
         }
         let reads_flags = cx.operation(second).operands().iter().any(|&o| {
@@ -202,7 +173,7 @@ impl MacroFusion {
         let Some(opcode) = opcode_of(cx, first) else {
             return false;
         };
-        let Some(kind) = kind_of(opcode.name()) else {
+        let Some(kind) = kind_of(opcode) else {
             return false;
         };
         for spec in opcode.info().operands() {
@@ -221,7 +192,7 @@ impl MacroFusion {
             return false;
         };
         if self.features.contains(TuningBranchFusion) {
-            return opcode.name().starts_with("CMP") || opcode.name().starts_with("TEST");
+            return is_integer_comparison(opcode);
         }
         match kind {
             Kind::Test => true,

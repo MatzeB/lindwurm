@@ -15,24 +15,23 @@ use crate::x86::instructions::*;
 
 /// The comparison pseudo of a predicate, if there is one.
 fn compare_opcode(predicate: Predicate) -> Option<Opcode> {
-    let name = match predicate {
-        Predicate::Oeq => "OEQ",
-        Predicate::Une => "UNE",
-        Predicate::Ueq => "UEQ",
-        Predicate::One => "ONE",
-        Predicate::Ogt => "OGT",
-        Predicate::Olt => "OLT",
-        Predicate::Oge => "OGE",
-        Predicate::Ole => "OLE",
-        Predicate::Ult => "ULT",
-        Predicate::Ugt => "UGT",
-        Predicate::Ule => "ULE",
-        Predicate::Uge => "UGE",
-        Predicate::Ord => "ORD",
-        Predicate::Uno => "UNO",
+    Some(match predicate {
+        Predicate::Oeq => X87_CMP80_OEQ,
+        Predicate::Une => X87_CMP80_UNE,
+        Predicate::Ueq => X87_CMP80_UEQ,
+        Predicate::One => X87_CMP80_ONE,
+        Predicate::Ogt => X87_CMP80_OGT,
+        Predicate::Olt => X87_CMP80_OLT,
+        Predicate::Oge => X87_CMP80_OGE,
+        Predicate::Ole => X87_CMP80_OLE,
+        Predicate::Ult => X87_CMP80_ULT,
+        Predicate::Ugt => X87_CMP80_UGT,
+        Predicate::Ule => X87_CMP80_ULE,
+        Predicate::Uge => X87_CMP80_UGE,
+        Predicate::Ord => X87_CMP80_ORD,
+        Predicate::Uno => X87_CMP80_UNO,
         _ => return None,
-    };
-    Opcode::by_name(&format!("X87_CMP80_{name}"))
+    })
 }
 
 fn binary_opcode(op: GenericOp) -> Option<Opcode> {

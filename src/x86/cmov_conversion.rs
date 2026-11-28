@@ -15,6 +15,7 @@ use crate::mir::{BlockProperties, Context, MIFunction, OperationProperties, Type
 use crate::x86::access::{operand_value, owner_of};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::extension::{opcode_of, property};
+use crate::x86::gen_tables::folds::{instruction_latency as table_latency, is_latency_scalar_move};
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue};
 use crate::x86::registers::{R_EFLAGS, sub_32bit};
@@ -26,59 +27,8 @@ const GAIN_CYCLE_THRESHOLD: i32 = 4;
 /// Iterations of the loop whose critical path is estimated.
 const ITERATIONS: usize = 2;
 
-// Approximate instruction latencies (Python `x86/latency.py`).
-
-const PREFIX_LATENCY: [(&str, i32); 35] = [
-    ("SQRTS", 18),
-    ("SQRTP", 18),
-    ("DIVSS", 11),
-    ("DIVPS", 11),
-    ("DIVSD", 14),
-    ("DIVPD", 14),
-    ("IDIV", 25),
-    ("DIV", 25),
-    ("IMUL", 3),
-    ("MULX", 4),
-    ("MUL", 4),
-    ("PMUL", 5),
-    ("ADDS", 4),
-    ("ADDP", 4),
-    ("SUBS", 4),
-    ("SUBP", 4),
-    ("MINS", 4),
-    ("MINP", 4),
-    ("MAXS", 4),
-    ("MAXP", 4),
-    ("FMADD", 4),
-    ("FMSUB", 4),
-    ("FNMADD", 4),
-    ("FNMSUB", 4),
-    ("CVT", 5),
-    ("UCOMIS", 3),
-    ("COMIS", 3),
-    ("POPCNT", 3),
-    ("LZCNT", 3),
-    ("TZCNT", 3),
-    ("BSF", 3),
-    ("BSR", 3),
-    ("CRC32", 3),
-    ("PDEP", 3),
-    ("PEXT", 3),
-];
-
-fn own_latency(name: &str) -> i32 {
-    let name = name.strip_prefix('V').unwrap_or(name);
-    for (prefix, latency) in PREFIX_LATENCY {
-        if name.starts_with(prefix) {
-            // MULSS/MULSD/MULPS/MULPD are floating-point.
-            if prefix == "MUL" && matches!(name.get(3..4), Some("S" | "P")) {
-                return 4;
-            }
-            return latency;
-        }
-    }
-    1
-}
+// Approximate instruction latencies (Python `x86/latency.py`), from the opcode-keyed tables
+// Python generates (`x86/llvmtables/instruction_groups.py`).
 
 /// Cycles from the operation's inputs to its results.
 pub(crate) fn instruction_latency(cx: &Context, operation: OperationId) -> i32 {
@@ -89,11 +39,17 @@ pub(crate) fn instruction_latency(cx: &Context, operation: OperationId) -> i32 {
         return 0;
     }
     let loads = opcode.info().has_trait(traits::MAY_LOAD);
-    if opcode.name().starts_with("MOV") && loads {
+    if is_latency_scalar_move(opcode) && loads {
         // A plain load, or a load with extension.
         return LOAD_LATENCY;
     }
-    own_latency(opcode.name()) + if loads { LOAD_LATENCY } else { 0 }
+    // The hand-defined guarded DIV pseudo keeps the native DIV estimate.
+    let latency = if opcode == DIV64r_FAST32 {
+        25
+    } else {
+        table_latency(opcode).unwrap_or(1)
+    };
+    latency + if loads { LOAD_LATENCY } else { 0 }
 }
 
 // The operand positions of a CMOV.

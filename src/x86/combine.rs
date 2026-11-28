@@ -17,6 +17,7 @@ use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::extension::{
     int_property, memory_property, opcode_of, property, register_extension_of, x86_extension_rule,
 };
+use crate::x86::gen_tables::folds::is_full_store;
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, CondCode, ConstantAddress, PropValue, Relocation};
 use crate::x86::registers::{
@@ -469,21 +470,6 @@ fn combine_byte_store(cx: &mut Context, operation: OperationId) {
     cx.replace_uses_with(old_state, built.state());
     cx.invalidate_operation(operation);
     cx.invalidate_operation(setcc);
-}
-
-/// The ordinary stores, which overwrite every byte they address and nothing else.
-fn is_full_store(opcode: Opcode) -> bool {
-    let name = opcode.name();
-    const MOVES: [&str; 26] = [
-        "MOV8", "MOV16", "MOV32", "MOV64", "MOVSS", "MOVSD", "MOVUPS", "MOVAPS", "MOVUPD",
-        "MOVAPD", "MOVDQU", "MOVDQA", "VMOVSS", "VMOVSD", "VMOVUPS", "VMOVUPSY", "VMOVAPS",
-        "VMOVAPSY", "VMOVUPD", "VMOVUPDY", "VMOVAPD", "VMOVAPDY", "VMOVDQU", "VMOVDQUY", "VMOVDQA",
-        "VMOVDQAY",
-    ];
-    matches!(name, "MOV8mi" | "MOV16mi" | "MOV32mi" | "MOV64mi32")
-        || name
-            .strip_suffix("mr")
-            .is_some_and(|stem| MOVES.contains(&stem))
 }
 
 /// Remove an ordinary store to a local stack object at a constant offset that writes a byte

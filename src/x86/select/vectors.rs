@@ -18,106 +18,105 @@ use crate::x86::features::{
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 
-const PACKED_MEMORY_FORMS: &[(&str, &str)] = &[
-    ("ADDPDrr", "ADDPDrm"),
-    ("ADDPSrr", "ADDPSrm"),
-    ("ANDNPSrr", "ANDNPSrm"),
-    ("ANDPSrr", "ANDPSrm"),
-    ("DIVPDrr", "DIVPDrm"),
-    ("DIVPSrr", "DIVPSrm"),
-    ("MAXPDrr", "MAXPDrm"),
-    ("MAXPSrr", "MAXPSrm"),
-    ("MINPDrr", "MINPDrm"),
-    ("MINPSrr", "MINPSrm"),
-    ("MULPDrr", "MULPDrm"),
-    ("MULPSrr", "MULPSrm"),
-    ("ORPSrr", "ORPSrm"),
-    ("PADDBrr", "PADDBrm"),
-    ("PADDDrr", "PADDDrm"),
-    ("PADDQrr", "PADDQrm"),
-    ("PADDSBrr", "PADDSBrm"),
-    ("PADDSWrr", "PADDSWrm"),
-    ("PADDUSBrr", "PADDUSBrm"),
-    ("PADDUSWrr", "PADDUSWrm"),
-    ("PADDWrr", "PADDWrm"),
-    ("PCMPEQBrr", "PCMPEQBrm"),
-    ("PCMPEQDrr", "PCMPEQDrm"),
-    ("PCMPEQQrr", "PCMPEQQrm"),
-    ("PCMPEQWrr", "PCMPEQWrm"),
-    ("PCMPGTBrr", "PCMPGTBrm"),
-    ("PCMPGTDrr", "PCMPGTDrm"),
-    ("PCMPGTQrr", "PCMPGTQrm"),
-    ("PCMPGTWrr", "PCMPGTWrm"),
-    ("PMADDWDrr", "PMADDWDrm"),
-    ("PMULDQrr", "PMULDQrm"),
-    ("PMULHUWrr", "PMULHUWrm"),
-    ("PMULHWrr", "PMULHWrm"),
-    ("PMULLDrr", "PMULLDrm"),
-    ("PMULLWrr", "PMULLWrm"),
-    ("PMULUDQrr", "PMULUDQrm"),
-    ("PSHUFBrr", "PSHUFBrm"),
-    ("PSUBBrr", "PSUBBrm"),
-    ("PSUBDrr", "PSUBDrm"),
-    ("PSUBQrr", "PSUBQrm"),
-    ("PSUBSBrr", "PSUBSBrm"),
-    ("PSUBSWrr", "PSUBSWrm"),
-    ("PSUBUSBrr", "PSUBUSBrm"),
-    ("PSUBUSWrr", "PSUBUSWrm"),
-    ("PSUBWrr", "PSUBWrm"),
-    ("SUBPDrr", "SUBPDrm"),
-    ("SUBPSrr", "SUBPSrm"),
-    ("VPMULLQZ128rr", "VPMULLQZ128rm"),
-    ("VPROLVDZ128rr", "VPROLVDZ128rm"),
-    ("VPROLVQZ128rr", "VPROLVQZ128rm"),
-    ("VPRORVDZ128rr", "VPRORVDZ128rm"),
-    ("VPRORVQZ128rr", "VPRORVQZ128rm"),
-    ("VPSLLVDrr", "VPSLLVDrm"),
-    ("VPSLLVQrr", "VPSLLVQrm"),
-    ("VPSRAVDrr", "VPSRAVDrm"),
-    ("VPSRLVDrr", "VPSRLVDrm"),
-    ("VPSRLVQrr", "VPSRLVQrm"),
-    ("XORPSrr", "XORPSrm"),
+const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
+    (ADDPDrr, ADDPDrm),
+    (ADDPSrr, ADDPSrm),
+    (ANDNPSrr, ANDNPSrm),
+    (ANDPSrr, ANDPSrm),
+    (DIVPDrr, DIVPDrm),
+    (DIVPSrr, DIVPSrm),
+    (MAXPDrr, MAXPDrm),
+    (MAXPSrr, MAXPSrm),
+    (MINPDrr, MINPDrm),
+    (MINPSrr, MINPSrm),
+    (MULPDrr, MULPDrm),
+    (MULPSrr, MULPSrm),
+    (ORPSrr, ORPSrm),
+    (PADDBrr, PADDBrm),
+    (PADDDrr, PADDDrm),
+    (PADDQrr, PADDQrm),
+    (PADDSBrr, PADDSBrm),
+    (PADDSWrr, PADDSWrm),
+    (PADDUSBrr, PADDUSBrm),
+    (PADDUSWrr, PADDUSWrm),
+    (PADDWrr, PADDWrm),
+    (PCMPEQBrr, PCMPEQBrm),
+    (PCMPEQDrr, PCMPEQDrm),
+    (PCMPEQQrr, PCMPEQQrm),
+    (PCMPEQWrr, PCMPEQWrm),
+    (PCMPGTBrr, PCMPGTBrm),
+    (PCMPGTDrr, PCMPGTDrm),
+    (PCMPGTQrr, PCMPGTQrm),
+    (PCMPGTWrr, PCMPGTWrm),
+    (PMADDWDrr, PMADDWDrm),
+    (PMULDQrr, PMULDQrm),
+    (PMULHUWrr, PMULHUWrm),
+    (PMULHWrr, PMULHWrm),
+    (PMULLDrr, PMULLDrm),
+    (PMULLWrr, PMULLWrm),
+    (PMULUDQrr, PMULUDQrm),
+    (PSHUFBrr, PSHUFBrm),
+    (PSUBBrr, PSUBBrm),
+    (PSUBDrr, PSUBDrm),
+    (PSUBQrr, PSUBQrm),
+    (PSUBSBrr, PSUBSBrm),
+    (PSUBSWrr, PSUBSWrm),
+    (PSUBUSBrr, PSUBUSBrm),
+    (PSUBUSWrr, PSUBUSWrm),
+    (PSUBWrr, PSUBWrm),
+    (SUBPDrr, SUBPDrm),
+    (SUBPSrr, SUBPSrm),
+    (VPMULLQZ128rr, VPMULLQZ128rm),
+    (VPROLVDZ128rr, VPROLVDZ128rm),
+    (VPROLVQZ128rr, VPROLVQZ128rm),
+    (VPRORVDZ128rr, VPRORVDZ128rm),
+    (VPRORVQZ128rr, VPRORVQZ128rm),
+    (VPSLLVDrr, VPSLLVDrm),
+    (VPSLLVQrr, VPSLLVQrm),
+    (VPSRAVDrr, VPSRAVDrm),
+    (VPSRLVDrr, VPSRLVDrm),
+    (VPSRLVQrr, VPSRLVQrm),
+    (XORPSrr, XORPSrm),
 ];
 
 /// 256-bit forms whose names do not follow from the 128-bit ones.
-const YMM_FORMS: &[(&str, &str)] = &[
-    ("VCVTUDQ2PSZ128rr", "VCVTUDQ2PSZ256rr"),
-    ("VCVTUDQ2PDZ128rr", "VCVTUDQ2PDZ256rr"),
-    ("VCVTTPS2UDQZ128rr", "VCVTTPS2UDQZ256rr"),
-    ("VCVTTPD2UDQZ128rr", "VCVTTPD2UDQZ256rr"),
-    ("PBLENDVBrr0", "VPBLENDVBYrrr"),
-    ("VPBLENDVBrrr", "VPBLENDVBYrrr"),
-    ("V_SET0", "AVX_SET0"),
-    ("V_SETALLONES", "AVX2_SETALLONES"),
-    ("VPABSQZ128rr", "VPABSQZ256rr"),
-    ("VPSRAQZ128ri", "VPSRAQZ256ri"),
-    ("VPSRAQZ128rr", "VPSRAQZ256rr"),
-    ("VPSRAVQZ128rr", "VPSRAVQZ256rr"),
-    ("VPSLLVWZ128rr", "VPSLLVWZ256rr"),
-    ("VPSRLVWZ128rr", "VPSRLVWZ256rr"),
-    ("VPSRAVWZ128rr", "VPSRAVWZ256rr"),
-    ("VPMULLQZ128rr", "VPMULLQZ256rr"),
-    ("VPMULLQZ128rm", "VPMULLQZ256rm"),
-    ("VPROLDZ128ri", "VPROLDZ256ri"),
-    ("VPROLQZ128ri", "VPROLQZ256ri"),
-    ("VPRORDZ128ri", "VPRORDZ256ri"),
-    ("VPRORQZ128ri", "VPRORQZ256ri"),
-    ("VPROLVDZ128rr", "VPROLVDZ256rr"),
-    ("VPROLVQZ128rr", "VPROLVQZ256rr"),
-    ("VPRORVDZ128rr", "VPRORVDZ256rr"),
-    ("VPRORVQZ128rr", "VPRORVQZ256rr"),
-    ("VPROLVDZ128rm", "VPROLVDZ256rm"),
-    ("VPROLVQZ128rm", "VPROLVQZ256rm"),
-    ("VPRORVDZ128rm", "VPRORVDZ256rm"),
-    ("VPRORVQZ128rm", "VPRORVQZ256rm"),
+const YMM_FORMS: &[(Opcode, Opcode)] = &[
+    (VCVTUDQ2PSZ128rr, VCVTUDQ2PSZ256rr),
+    (VCVTUDQ2PDZ128rr, VCVTUDQ2PDZ256rr),
+    (VCVTTPS2UDQZ128rr, VCVTTPS2UDQZ256rr),
+    (VCVTTPD2UDQZ128rr, VCVTTPD2UDQZ256rr),
+    (PBLENDVBrr0, VPBLENDVBYrrr),
+    (VPBLENDVBrrr, VPBLENDVBYrrr),
+    (V_SET0, AVX_SET0),
+    (V_SETALLONES, AVX2_SETALLONES),
+    (VPABSQZ128rr, VPABSQZ256rr),
+    (VPSRAQZ128ri, VPSRAQZ256ri),
+    (VPSRAQZ128rr, VPSRAQZ256rr),
+    (VPSRAVQZ128rr, VPSRAVQZ256rr),
+    (VPSLLVWZ128rr, VPSLLVWZ256rr),
+    (VPSRLVWZ128rr, VPSRLVWZ256rr),
+    (VPSRAVWZ128rr, VPSRAVWZ256rr),
+    (VPMULLQZ128rr, VPMULLQZ256rr),
+    (VPMULLQZ128rm, VPMULLQZ256rm),
+    (VPROLDZ128ri, VPROLDZ256ri),
+    (VPROLQZ128ri, VPROLQZ256ri),
+    (VPRORDZ128ri, VPRORDZ256ri),
+    (VPRORQZ128ri, VPRORQZ256ri),
+    (VPROLVDZ128rr, VPROLVDZ256rr),
+    (VPROLVQZ128rr, VPROLVQZ256rr),
+    (VPRORVDZ128rr, VPRORVDZ256rr),
+    (VPRORVQZ128rr, VPRORVQZ256rr),
+    (VPROLVDZ128rm, VPROLVDZ256rm),
+    (VPROLVQZ128rm, VPROLVQZ256rm),
+    (VPRORVDZ128rm, VPRORVDZ256rm),
+    (VPRORVQZ128rm, VPRORVQZ256rm),
 ];
 
 /// The AVX/AVX2 256-bit form of a 128-bit vector instruction: VEX `V` in front, `Y` before the
 /// operand kinds.
 pub fn ymm_form(opcode: Opcode) -> Result<Opcode> {
-    if let Some((_, wide)) = YMM_FORMS.iter().find(|(from, _)| *from == opcode.name()) {
-        return Opcode::by_name(wide)
-            .ok_or_else(|| format!("No 256-bit form of {}", opcode.name()));
+    if let Some(&(_, wide)) = YMM_FORMS.iter().find(|(from, _)| *from == opcode) {
+        return Ok(wide);
     }
     let name = opcode.name();
     let stem = name.trim_end_matches(['r', 'm', 'i']);
@@ -1642,7 +1641,7 @@ impl Selector<'_> {
                 return Ok(None);
             };
             let opcode = Opcode::by_name(&opcode).ok_or("an abs form")?;
-            let source = if opcode.name() == "VPABSQZ128rr" {
+            let source = if opcode == VPABSQZ128rr {
                 "src1"
             } else {
                 "src"
@@ -4394,16 +4393,14 @@ impl Selector<'_> {
         commutative: bool,
         memory_bits: u32,
     ) -> Result<Option<Selected>> {
-        let Some((_, memory)) = PACKED_MEMORY_FORMS
-            .iter()
-            .find(|(from, _)| *from == opcode.name())
+        let Some(&(_, memory)) = PACKED_MEMORY_FORMS.iter().find(|(from, _)| *from == opcode)
         else {
             return Ok(None);
         };
         if memory_bits < 128 {
             return Ok(None);
         }
-        let memory = self.form(Opcode::by_name(memory).ok_or("a memory form")?)?;
+        let memory = self.form(memory)?;
         let (lhs, matched) = self.match_binary_load_aligned(lhs, rhs, commutative)?;
         let Some((load, address)) = matched else {
             return Ok(None);

@@ -52,55 +52,55 @@ impl Extension {
     }
 }
 
-const EXTENSION_FACTS: &[(&str, u32, bool, u32)] = &[
-    ("MOVSX32rm16", 16, true, 32),
-    ("MOVSX32rm8", 8, true, 32),
-    ("MOVSX32rr16", 16, true, 32),
-    ("MOVSX32rr8", 8, true, 32),
-    ("MOVSX64rm16", 16, true, 64),
-    ("MOVSX64rm32", 32, true, 64),
-    ("MOVSX64rm8", 8, true, 64),
-    ("MOVSX64rr16", 16, true, 64),
-    ("MOVSX64rr32", 32, true, 64),
-    ("MOVSX64rr8", 8, true, 64),
-    ("MOVZX32rm16", 16, false, 64),
-    ("MOVZX32rm8", 8, false, 64),
-    ("MOVZX32rr16", 16, false, 64),
-    ("MOVZX32rr8", 8, false, 64),
+const EXTENSION_FACTS: &[(Opcode, u32, bool, u32)] = &[
+    (MOVSX32rm16, 16, true, 32),
+    (MOVSX32rm8, 8, true, 32),
+    (MOVSX32rr16, 16, true, 32),
+    (MOVSX32rr8, 8, true, 32),
+    (MOVSX64rm16, 16, true, 64),
+    (MOVSX64rm32, 32, true, 64),
+    (MOVSX64rm8, 8, true, 64),
+    (MOVSX64rr16, 16, true, 64),
+    (MOVSX64rr32, 32, true, 64),
+    (MOVSX64rr8, 8, true, 64),
+    (MOVZX32rm16, 16, false, 64),
+    (MOVZX32rm8, 8, false, 64),
+    (MOVZX32rr16, 16, false, 64),
+    (MOVZX32rr8, 8, false, 64),
 ];
-const REGISTER_EXTENSIONS: &[(&str, u32, bool, u32)] = &[
-    ("MOVSX32rr16", 16, true, 32),
-    ("MOVSX32rr8", 8, true, 32),
-    ("MOVSX64rr16", 16, true, 64),
-    ("MOVSX64rr32", 32, true, 64),
-    ("MOVSX64rr8", 8, true, 64),
-    ("MOVZX32rr16", 16, false, 64),
-    ("MOVZX32rr8", 8, false, 64),
+const REGISTER_EXTENSIONS: &[(Opcode, u32, bool, u32)] = &[
+    (MOVSX32rr16, 16, true, 32),
+    (MOVSX32rr8, 8, true, 32),
+    (MOVSX64rr16, 16, true, 64),
+    (MOVSX64rr32, 32, true, 64),
+    (MOVSX64rr8, 8, true, 64),
+    (MOVZX32rr16, 16, false, 64),
+    (MOVZX32rr8, 8, false, 64),
 ];
-const BITWISE: &[(&str, bool, u32)] = &[
-    ("AND32rr", true, 32),
-    ("AND64rr", true, 64),
-    ("OR32rr", false, 32),
-    ("OR64rr", false, 64),
-    ("XOR32rr", false, 32),
-    ("XOR64rr", false, 64),
+const BITWISE: &[(Opcode, bool, u32)] = &[
+    (AND32rr, true, 32),
+    (AND64rr, true, 64),
+    (OR32rr, false, 32),
+    (OR64rr, false, 64),
+    (XOR32rr, false, 32),
+    (XOR64rr, false, 64),
 ];
 
-const MOVMSK_LANES: &[(&str, u32)] = &[
-    ("MOVMSKPDrr", 2),
-    ("VMOVMSKPDrr", 2),
-    ("MOVMSKPSrr", 4),
-    ("VMOVMSKPSrr", 4),
-    ("VMOVMSKPDYrr", 4),
-    ("VMOVMSKPSYrr", 8),
-    ("PMOVMSKBrr", 16),
-    ("VPMOVMSKBrr", 16),
+const MOVMSK_LANES: &[(Opcode, u32)] = &[
+    (MOVMSKPDrr, 2),
+    (VMOVMSKPDrr, 2),
+    (MOVMSKPSrr, 4),
+    (VMOVMSKPSrr, 4),
+    (VMOVMSKPDYrr, 4),
+    (VMOVMSKPSYrr, 8),
+    (PMOVMSKBrr, 16),
+    (VPMOVMSKBrr, 16),
 ];
-const EXTRACT_BITS: &[(&str, u32)] = &[
-    ("PEXTRBrri", 8),
-    ("VPEXTRBrri", 8),
-    ("PEXTRWrri", 16),
-    ("VPEXTRWrri", 16),
+const EXTRACT_BITS: &[(Opcode, u32)] = &[
+    (PEXTRBrri, 8),
+    (VPEXTRBrri, 8),
+    (PEXTRWrri, 16),
+    (VPEXTRWrri, 16),
 ];
 
 /// The fact of the constant `value`, as `width` bits.
@@ -191,7 +191,6 @@ impl Selector<'_> {
         let Some(opcode) = super::memory_opcode(self.cx, operation) else {
             return Vec::new();
         };
-        let name = opcode.name();
         let is_first_result = self.cx.operation(operation).results().first() == Some(&result);
         let mut facts: Vec<Extension> = Vec::new();
         // Any write to a 32-bit register clears bits 32 to 63.
@@ -206,7 +205,8 @@ impl Selector<'_> {
         if writes_32 {
             facts.push(Extension::zero(32));
         }
-        if let Some(&(_, read, signed, width)) = EXTENSION_FACTS.iter().find(|(n, ..)| *n == name) {
+        if let Some(&(_, read, signed, width)) = EXTENSION_FACTS.iter().find(|(n, ..)| *n == opcode)
+        {
             facts.push(Extension {
                 bits: read,
                 kind: if signed {
@@ -218,7 +218,7 @@ impl Selector<'_> {
             });
         }
         if let Some(&(_, read, signed, width)) =
-            REGISTER_EXTENSIONS.iter().find(|(n, ..)| *n == name)
+            REGISTER_EXTENSIONS.iter().find(|(n, ..)| *n == opcode)
         {
             let kind = if signed {
                 ExtensionKind::Sign
@@ -246,7 +246,7 @@ impl Selector<'_> {
                     }
                 }
             }
-        } else if name == "SETCCr" {
+        } else if opcode == SETCCr {
             facts.push(Extension {
                 bits: 1,
                 kind: ExtensionKind::Zero,
@@ -254,7 +254,7 @@ impl Selector<'_> {
             });
         } else if let Some(&(_, conjunction, width)) = BITWISE
             .iter()
-            .find(|(n, ..)| *n == name)
+            .find(|(n, ..)| *n == opcode)
             .filter(|_| is_first_result)
         {
             let first = self.selected_operand(operation, 0);
@@ -268,23 +268,23 @@ impl Selector<'_> {
             } else if !conjunction && let (Some(a), Some(b)) = (first, second) {
                 facts.push(Extension::zero(a.max(b)));
             }
-        } else if matches!(name, "MOV32ri" | "MOV64ri32" | "MOV64ri") {
+        } else if matches!(opcode, MOV32ri | MOV64ri32 | MOV64ri) {
             if let Some(value) = self.int_property(operation, "src") {
                 facts.push(constant_fact(
                     value,
-                    if name == "MOV32ri" { 32 } else { 64 },
+                    if opcode == MOV32ri { 32 } else { 64 },
                 ));
             }
-        } else if matches!(name, "AND32ri" | "AND64ri32") && is_first_result {
-            let width = if name == "AND32ri" { 32 } else { 64 };
+        } else if matches!(opcode, AND32ri | AND64ri32) && is_first_result {
+            let width = if opcode == AND32ri { 32 } else { 64 };
             if let Some(src) = self.int_property(operation, "src2") {
                 let mask = src & ((1i128 << width) - 1);
-                if name == "AND32ri" || mask < 1i128 << 31 {
+                if opcode == AND32ri || mask < 1i128 << 31 {
                     facts.push(Extension::zero(128 - mask.leading_zeros()));
                 }
             }
-        } else if matches!(name, "SHR32ri" | "SHR64ri") && is_first_result {
-            let width = if name == "SHR32ri" { 32 } else { 64 };
+        } else if matches!(opcode, SHR32ri | SHR64ri) && is_first_result {
+            let width = if opcode == SHR32ri { 32 } else { 64 };
             let count = self
                 .int_property(operation, "src2")
                 .unwrap_or(0)
@@ -302,8 +302,8 @@ impl Selector<'_> {
             {
                 facts.push(Extension::zero(b));
             }
-        } else if matches!(name, "SHL32ri" | "SHL64ri") && is_first_result {
-            let width = if name == "SHL32ri" { 32 } else { 64 };
+        } else if matches!(opcode, SHL32ri | SHL64ri) && is_first_result {
+            let width = if opcode == SHL32ri { 32 } else { 64 };
             let count = self
                 .int_property(operation, "src2")
                 .unwrap_or(0)
@@ -314,8 +314,8 @@ impl Selector<'_> {
             {
                 facts.push(Extension::zero(b + count));
             }
-        } else if matches!(name, "LEA64_32r" | "LEA64r") {
-            let width = if name == "LEA64_32r" { 32 } else { 64 };
+        } else if matches!(opcode, LEA64_32r | LEA64r) {
+            let width = if opcode == LEA64_32r { 32 } else { 64 };
             let properties = self
                 .cx
                 .operation(operation)
@@ -328,19 +328,17 @@ impl Selector<'_> {
             {
                 facts.push(Extension::zero(bits));
             }
-        } else if matches!(
-            name,
-            "CRC32r64r8" | "CRC32r64m8" | "CRC32r64r64" | "CRC32r64m64"
-        ) && self.cx.operation(operation).results().last() == Some(&result)
+        } else if matches!(opcode, CRC32r64r8 | CRC32r64m8 | CRC32r64r64 | CRC32r64m64)
+            && self.cx.operation(operation).results().last() == Some(&result)
         {
             // The 64-bit CRC32 writes its 32-bit CRC zero-extended.
             facts.push(Extension::zero(32));
-        } else if let Some(&(_, lanes)) = MOVMSK_LANES.iter().find(|(n, _)| *n == name) {
+        } else if let Some(&(_, lanes)) = MOVMSK_LANES.iter().find(|(n, _)| *n == opcode) {
             facts.push(Extension::zero(lanes));
-        } else if let Some(&(_, bits)) = EXTRACT_BITS.iter().find(|(n, _)| *n == name) {
+        } else if let Some(&(_, bits)) = EXTRACT_BITS.iter().find(|(n, _)| *n == opcode) {
             facts.push(Extension::zero(bits));
-        } else if matches!(name, "SAR32ri" | "SAR64ri") && is_first_result {
-            let width = if name == "SAR32ri" { 32 } else { 64 };
+        } else if matches!(opcode, SAR32ri | SAR64ri) && is_first_result {
+            let width = if opcode == SAR32ri { 32 } else { 64 };
             let count = self
                 .int_property(operation, "src2")
                 .unwrap_or(0)
