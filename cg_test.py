@@ -129,7 +129,11 @@ from x86.passes import (
 )
 from x86.policy import function_policy, x86_policy
 from x86.print import print_context
-from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
+from x86.regalloc import (
+    UNSPILLABLE_REGISTERS,
+    VALUE_FLOW_HOOKS,
+    x86_allocate_registers,
+)
 from x86.regalloc_analyses import x86_flow_notes, x86_pressure_notes
 from x86.register_pressure import x86_register_pressure
 from x86.target_info import effective_target, resolve_module_target, resolve_target
@@ -249,7 +253,7 @@ def after_schedule_pressure(
 
 def check_mir(function: MIFunction, where: str) -> None:
     """Verify `function`, and exit with the errors if it fails."""
-    verify_ctx = MIVerifyContext()
+    verify_ctx = MIVerifyContext(unspillable=UNSPILLABLE_REGISTERS)
     with context_str(verify_ctx, where):
         check_function(verify_ctx, function)
     if print_verify_errors(verify_ctx, "Function check failed:"):

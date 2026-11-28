@@ -199,6 +199,14 @@ one left behind after deleting its dispatch block. See
   argument's, which the allocator copies, but only of the same bank: the
   value's class or register shares units with the argument's. Two fixed
   registers are always copied.
+- Once scheduled and until allocation, a value of a register that can be
+  neither copied nor spilled (`MIVerifyContext.unspillable`, x86's flags,
+  as the scheduler is given them) lives from its definition to its last
+  use with nothing writing that register in between: no other value of
+  it, no clobber. Liveness is solved for those values alone, across
+  blocks, as flags may cross an edge. After allocation the register
+  lifetime checks cover this; before scheduling the order means nothing.
+  Callers that do not set the registers, as unit tests, skip the check.
 - Each operand an opcode describes (`ReadState`, `ReadRegister` in its
   `operands_results`) must have a constraint of that kind: a state, or
   registers sharing units with the described register or class. So must

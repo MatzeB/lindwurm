@@ -94,6 +94,7 @@ from .mioperation import (
     TrailingState,
     WriteRegister,
     WriteState,
+    clobbered_register_units,
     is_mi_operation,
     operand_constraints,
 )
@@ -118,6 +119,10 @@ class MIVerifyContext(VerifyContext):
 
     registers_assigned: bool = False
     block_name: Callable[[Block], str] = describe_mi_block
+    # The registers whose values can be neither copied nor spilled, as the
+    # scheduler is given them (x86's flags). Once scheduled, the values of
+    # one such register cannot overlap; an empty set skips that check.
+    unspillable: frozenset[Register] = frozenset()
 
 
 def get_assigned_register(ctx: MIVerifyContext, value: Value) -> Register | None:
@@ -1059,6 +1064,84 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
                             )
 
 
+def _unspillable_units(ctx: MIVerifyContext, value: Value) -> int:
+    typ = value.type
+    if isinstance(typ, FixedRegisterResult) and typ.register in ctx.unspillable:
+        return typ.register.register_units
+    return 0
+
+
+def _check_unspillable_lifetimes(ctx: MIVerifyContext, function: MIFunction) -> None:
+    """Scheduled and not yet allocated, a value of an unspillable register
+    lives from its definition to its last use with nothing in between
+    writing that register: no other value of it, no clobber. No copy can
+    save it, so the allocator could only fail, or worse, emit the
+    overwritten flags. Liveness is solved for these values only."""
+    defined: dict[Block, list[Value]] = {}
+    used_in: dict[Block, set[Value]] = {}
+    for block in function.blocks:
+        for argument in block.arguments:
+            if _unspillable_units(ctx, argument):
+                defined.setdefault(block, []).append(argument)
+        for operation in block.operations:
+            for result in operation.results:
+                if _unspillable_units(ctx, result):
+                    defined.setdefault(block, []).append(result)
+    if not defined:
+        return
+    values = {value for found in defined.values() for value in found}
+    # The values each block reads that it does not define first, and the
+    # blocks to which they are live in, solved backwards.
+    live_in: dict[Block, set[Value]] = {}
+    for block in function.blocks:
+        reads: set[Value] = set()
+        for edge in block.outs:
+            reads.update(op.value for op in edge.operands if op.value in values)
+        for operation in reversed(block.operations):
+            reads.difference_update(operation.results)
+            reads.update(op.value for op in operation.operands if op.value in values)
+        reads.difference_update(block.arguments)
+        used_in[block] = reads
+        live_in[block] = set(reads)
+    pending = [block for block in function.blocks if live_in[block]]
+    while pending:
+        block = pending.pop()
+        for edge in block.ins:
+            source = edge.source
+            # Defined in the source, they start there.
+            incoming = live_in[block] - set(defined.get(source, ()))
+            if not incoming <= live_in[source]:
+                live_in[source] |= incoming
+                pending.append(source)
+    for block in function.blocks:
+        live: set[Value] = set()
+        for edge in block.outs:
+            live |= live_in[edge.dest]
+            live.update(op.value for op in edge.operands if op.value in values)
+        if not live and block not in defined:
+            continue
+        with context_block(ctx, block):
+            for operation in reversed(block.operations):
+                written = (
+                    clobbered_register_units(operation)
+                    if operation.has_trait(MI_CLOBBERS)
+                    or any(_unspillable_units(ctx, r) for r in operation.results)
+                    else 0
+                )
+                if written:
+                    for value in live:
+                        if value.owner is operation:
+                            continue
+                        if written & _unspillable_units(ctx, value):
+                            with context_operation(ctx, operation):
+                                ctx.error(
+                                    f"Overwrites %{get_value_name(value)}, which "
+                                    "cannot be copied and is still read"
+                                )
+                live.difference_update(operation.results)
+                live.update(op.value for op in operation.operands if op.value in values)
+
+
 def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     ctx.registers_assigned = function.has_property(REGISTERS_ASSIGNED)
     if not function.blocks:
@@ -1152,5 +1235,12 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     if len(ctx.errors) == initial_errors:
         # Only what is well formed has a dominator tree worth asking.
         _check_dominance(ctx, function)
+    if (
+        ctx.unspillable
+        and not ctx.registers_assigned
+        and function.has_property(SCHEDULED)
+        and len(ctx.errors) == initial_errors
+    ):
+        _check_unspillable_lifetimes(ctx, function)
     if ctx.registers_assigned and len(ctx.errors) == initial_errors:
         check_register_lifetimes(ctx, function)

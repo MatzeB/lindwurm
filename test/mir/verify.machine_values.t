@@ -1,6 +1,8 @@
 Machine values before allocation: an operand's value must be in a register
-of the operand's class, and an edge cannot pass a value of another register
-bank (doc/mir_verify.md, "Constraints and locations").
+of the operand's class, an edge cannot pass a value of another register
+bank, and once scheduled, a value of an unspillable register (the flags)
+must not be overwritten while it is still read (doc/mir_verify.md,
+"Constraints and locations").
 
   $ PATH=${TESTDIR}/../..:$PATH
   $ cat > values.mi <<'MIR'
@@ -52,4 +54,11 @@ A YMM value has no XMM register, though they share units.
   $ check 's/%b:x.rsi):/%b:x.rsi, %z:x.ymm1):/; s/> ^yes %s, %a/> ^yes %s, %z/'
   Function check failed:
     after parsing: Block ^yes: BlockEdge operand 1: A value in YMM1 cannot be copied to a block argument in x.gr64
+  [1]
+
+The second comparison overwrites the flags the branch reads.
+
+  $ check 's/x.JCC_1 \[$x.equal\] %g:x.eflags/x.JCC_1 [$x.equal] %f:x.eflags/'
+  Function check failed:
+    after parsing: Block ^entry: Operation x.CMP64rr: Overwrites %f, which cannot be copied and is still read
   [1]
