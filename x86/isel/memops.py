@@ -196,7 +196,7 @@ def _unaligned_load(
         call.block,
         ops.I_Load,
         g.call_properties(call).function_type.return_type,
-        [pointer, input_state(call)],
+        (pointer, input_state(call)),
         ops.LoadProperties(align=1),
     )
     outgoing = load.add_result(type_state)

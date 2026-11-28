@@ -323,7 +323,7 @@ class _Lanes:
                 block,
                 ops.I_Store,
                 typ_void,
-                [element, address, state],
+                (element, address, state),
                 ops.StoreProperties(align=align),
             )
             return store.add_result(type_state), None
@@ -331,7 +331,7 @@ class _Lanes:
             block,
             ops.I_Load,
             self.typ.element_type,
-            [address, state],
+            (address, state),
             ops.LoadProperties(align=align),
         )
         return load.add_result(type_state), load.results[0]
@@ -439,7 +439,7 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
                 block,
                 ops.I_Store,
                 typ_void,
-                [lanes.stored, lanes.pointer, state],
+                (lanes.stored, lanes.pointer, state),
                 ops.StoreProperties(align=lanes.align),
             )
         else:
@@ -447,7 +447,7 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
                 block,
                 ops.I_Load,
                 lanes.typ,
-                [lanes.pointer, state],
+                (lanes.pointer, state),
                 ops.LoadProperties(align=lanes.align),
             )
         _finish(

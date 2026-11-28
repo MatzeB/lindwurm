@@ -1003,7 +1003,7 @@ def _load_part(
     if not isinstance(part_type, VectorType) or lanes >= part_type.num_elements:
         address = _address(ctx, anchor, base, offset)
         piece_state = _load_state(ctx, anchor) if state is None else state
-        operands = [address]
+        operands = (address,)
         properties = piece_properties(ops.I_Load, anchor, align=gcd(align, offset))
         if piece_state is None:
             piece = build_value(
@@ -1031,7 +1031,7 @@ def _load_part(
         at = offset + first * size
         address = _address(ctx, anchor, base, at)
         piece_state = _load_state(ctx, anchor) if state is None else state
-        operands = [address]
+        operands = (address,)
         properties = piece_properties(ops.I_Load, anchor, align=gcd(align, at))
         if piece_state is None:
             loaded = build_value(anchor.block, ops.I_Load, typ, operands, properties)
@@ -1123,7 +1123,7 @@ def _store_part(
             anchor.block,
             ops.I_Store,
             typ_void,
-            [value, _address(ctx, anchor, base, offset + at), state],
+            (value, _address(ctx, anchor, base, offset + at), state),
             piece_properties(ops.I_Store, anchor, align=gcd(align, offset + at)),
         )
         state = piece.add_result(type_state)
@@ -1567,7 +1567,7 @@ def _narrowed_load(ctx: Context, value: Value, start: int, typ: Type) -> Value:
         offset = start * ctx.layout.store_size(vector.element_type)
         address = _address(ctx, owner, g.data_inputs(owner)[0], offset)
         piece_state = _load_state(ctx, owner)
-        operands = [address]
+        operands = (address,)
         properties = piece_properties(
             ops.I_Load, owner, align=_alignment(ctx, owner, offset)
         )
@@ -1876,7 +1876,7 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
             offset = number * ctx.layout.store_size(typ.element_type)
             address = _address(ctx, owner, g.data_inputs(owner)[0], offset)
             piece_state = _load_state(ctx, owner)
-            operands = [address]
+            operands = (address,)
             properties = piece_properties(
                 ops.I_Load, owner, align=_alignment(ctx, owner, offset)
             )
@@ -2513,7 +2513,7 @@ def _stack_extract(ctx: Context, operation: Operation, lanes: bool) -> Value:
         operation.block,
         ops.I_Load,
         typ,
-        [address, state],
+        (address, state),
         LoadProperties(align=gcd(align, ctx.layout.store_size(typ))),
     )
     piece = built.results[0]
@@ -2535,7 +2535,7 @@ def _stack_insert(ctx: Context, operation: Operation, lanes: bool) -> list[Value
         operation.block,
         ops.I_Store,
         typ_void,
-        [lane, address, state],
+        (lane, address, state),
         StoreProperties(align=gcd(align, ctx.layout.store_size(g.value_type(lane)))),
     )
     state = piece.add_result(type_state)
