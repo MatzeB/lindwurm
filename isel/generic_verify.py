@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from ir.ir import Operation
 from ir.verify import VerifyContext
-from isel.extension import ExtensionKind
+from isel.abi_extensions import ExtensionKind
 from isel.generic_ext_ops import GatherProperties, I_ExtractInteger
 from isel.generic_ops import (
     BINOP_ALLOWED_FLAGS,
@@ -242,7 +242,7 @@ def check_generic_properties(ctx: VerifyContext, operation: Operation) -> bool:
             ctx.error("Memory access width must be a positive integer")
 
     if isinstance(properties, LoadProperties) and properties.extension is not None:
-        if not isinstance(properties.extension, ExtensionKind):
+        if properties.extension not in (ExtensionKind.SIGN, ExtensionKind.ZERO):
             ctx.error("Load extension must be sign or zero")
         result = operation.results[0].type if operation.results else None
         typ = (

@@ -31,11 +31,10 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from ir.print import format_operation_name
 from isel import generic_ops
 from isel import matchers as g
-from isel.abi_extensions import ExtensionKind as ABIExtensionKind
+from isel.abi_extensions import ExtensionKind
 from isel.alloca_lifetime import has_scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import CallingConvention, StackBlock
-from isel.extension import ExtensionKind, KnownExtensions
 from isel.generic_analysis.bounds import unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.generic_ext_ops import (
@@ -198,7 +197,7 @@ from ..calling_convention import (
     memory_arguments,
     sret_index,
 )
-from ..extension import x86_extension_rule
+from ..extension_analysis import KnownExtensions, x86_extension_rule
 from ..frame import STACK_ALIGNMENT, stack_addresses
 from ..gen import instructions as x86_instructions
 from ..gen.features import X86Feature
@@ -7195,9 +7194,7 @@ def _zero_after_truncation(
         or _range_fits(inner, from_bits)
     ):
         return False
-    if to_bits <= inner_type.bits or known_extended(
-        inner, ABIExtensionKind.ZERO, to_bits
-    ):
+    if to_bits <= inner_type.bits or known_extended(inner, ExtensionKind.ZERO, to_bits):
         return True
     if ctx.extensions is None:
         return False

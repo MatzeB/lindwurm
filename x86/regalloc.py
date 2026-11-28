@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from analysis.register_pressure import PressureBank
 from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, OpOperand, Value
-from isel.extension import ExtensionKind, KnownExtensions
+from isel.abi_extensions import ExtensionKind
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -24,7 +24,7 @@ from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
 from .evex import admit_extended_registers, evex_forms, widen_evex_classes
-from .extension import x86_extension_rule
+from .extension_analysis import KnownExtensions, x86_extension_rule
 from .gen import registers
 from .gen.instructions import I_MOV64ri
 from .gen.registers import (
@@ -268,7 +268,7 @@ def _widen_sign_extended_arguments(function: MIFunction) -> None:
     beyond bit 31 a full register value.
 
     Combining removes a sign extension of an argument whose incoming values
-    all are sign-extended already (x86/extension.py), and the readers then
+    all are sign-extended already (x86/extension_analysis.py), and the readers then
     take the argument's whole register. The narrow copies, spills and reloads
     of x86/mutate.py would clear its upper half instead. Facts of zeros above
     the value survive them, and any other narrow value's facts lie within 32

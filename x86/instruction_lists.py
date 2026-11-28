@@ -324,7 +324,7 @@ COMPARISON_OF_SUBTRACTION: frozendict[MIOperationName, MIOperationName] = frozen
 # Extensions of a register or memory operand: opcode -> (bits read, whether
 # they extend the sign, width extended to). The 32-bit `movsx` forms extend
 # the sign to bit 31 only, and writing the 32-bit register clears the rest
-# (x86/extension.py, x86/combine.py).
+# (x86/extension_analysis.py, x86/combine.py).
 EXTENSIONS: frozendict[MIOperationName, tuple[int, bool, int]] = frozendict(
     {
         ins.I_MOVZX32rr8: (8, False, 64),
@@ -354,7 +354,7 @@ REGISTER_EXTENSIONS: frozendict[MIOperationName, tuple[int, bool, int]] = frozen
 )
 
 # `and`, `or` and `xor` of two registers: opcode -> (whether `and`, width)
-# (x86/extension.py).
+# (x86/extension_analysis.py).
 BITWISE: frozendict[MIOperationName, tuple[bool, int]] = frozendict(
     {
         ins.I_AND32rr: (True, 32),

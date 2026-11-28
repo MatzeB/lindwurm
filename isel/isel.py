@@ -24,7 +24,6 @@ from ir.ir import (
     Value,
 )
 from isel import matchers as g
-from isel.extension import KnownExtensions
 from llvm_ir.data_layout import DataLayout
 from mir.mifunction import (
     MIFunction,
@@ -123,9 +122,6 @@ class ISelContext:
     arguments: list[Value]
     return_values: list[Value]
     callee_saves: list[CalleeSaved]
-    # What selected values hold above their bits, if the target says
-    # (isel/extension.py).
-    extensions: KnownExtensions | None = None
     # Scalar parts of logical values: struct members (including landing
     # pads), wide integer words, and block arguments carrying either.
     aggregate_parts: dict[Value, tuple[Value, ...]] = field(

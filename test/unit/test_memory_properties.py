@@ -13,6 +13,7 @@ from ir.ir import Block, Operation
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.abi_extensions import ExtensionKind
 from isel.generic_build import build
 from isel.generic_ops import (
     LoadProperties,
@@ -88,6 +89,23 @@ def test_load_store_transfer_and_enum_identity(atomic: bool, volatile: bool) -> 
         assert replace(parsed.props(MemoryAccessProperties)) == original.properties
     assert not hasattr(write, "nonnull") and not hasattr(write, "range")
     assert not hasattr(read, "source") and not hasattr(read, "attributes")
+
+
+def test_extending_load_requires_a_single_extension_kind() -> None:
+    function = _transfer("""
+      define i32 @access(ptr %p) {
+        %loaded = load i32, ptr %p
+        ret i32 %loaded
+      }
+    """)
+    load = next(op for op in function.entry() if op.name is ops.I_Load)
+    props = load.props(LoadProperties)
+    load.properties = replace(props, memory_bits=8, extension=ExtensionKind.BOTH)
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert any(
+        "Load extension must be sign or zero" in error for error in context.errors
+    )
 
 
 @pytest.mark.parametrize(

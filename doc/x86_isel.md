@@ -116,9 +116,9 @@ made the loop's critical path longer than llc's.
   bits matter, selection extends explicitly (`_isel_extended()`):
   `sext`/`zext`, narrow `inttoptr`, division and remainder, right shifts
   (zero-extending for `lshr`, sign-extending for `ashr`) and `llvm.abs`.
-- **Known extensions.** `x86/extension.py` supplies the rules for
-  `isel/extension.py` (see `doc/isel.md`): any 32-bit write clears bits 32 to
-  63; `movzx`/`movsx` extend from 8 or 16 bits and pass a narrower fact of
+- **Known extensions.** [The register analysis](#known-register-extensions)
+  records that any 32-bit write clears bits 32 to 63. `movzx`/`movsx`
+  extend from 8 or 16 bits and pass a narrower fact of
   their operand on; `setcc` leaves 0 or 1 in the low byte; `and` with a low
   mask, constants and right shifts by a constant leave the bits above them
   defined, and `shr` moves its operand's zero extension down, a left shift
@@ -220,7 +220,7 @@ made the loop's critical path longer than llc's.
   the copy, and a reload, are narrow values again, as is an argument the
   allocator adds for one, so a chain of them stays narrow. What these moves
   change is the upper half of the register, which they clear, and nothing
-  reads that but as zero: the facts of `x86/extension.py` say a 32-bit
+  reads that but as zero: the facts of `x86/extension_analysis.py` say a 32-bit
   write leaves zeros there, and zeros above a value survive. A sign
   extension above bit 31 would not. Only a block argument, the meet of its
   incoming values, can have one with a narrow type, and
@@ -261,6 +261,38 @@ made the loop's critical path longer than llc's.
   type, and
   values sharing a slot with one (doc/regalloc.md) keep `movq` and
   8 bytes.
+
+## Known register extensions
+
+A value narrower than its register is defined only in its low bits. Whatever
+reads the bits above — a right shift, an extension, a comparison of the whole
+register — has to make them definite first, unless the instruction that
+produced the value left them zero or copies of its sign already.
+`x86/extension_analysis.py` keeps track of that:
+
+- An `Extension(bits, kind, width)` says that bits `bits` to `width - 1` are
+  zero or sign copies. The facts describe the register, not an LLVM type, and
+  they are attached to MIR values, not to the value map: several LLVM values
+  may select to one MIR value (`Forward`), and a value zero-extended from 8
+  bits is zero-extended from 16 as well.
+- `KnownExtensions` computes the facts of a value on demand using the x86
+  instruction rules for operation results. A block argument has the facts all its
+  incoming values share. With `infer_argument_cycles=True`, transparent cycles
+  of forwarding arguments meet their entering definitions' facts instead of
+  treating a backedge as unknown. Each contributing component must have a
+  path to a real definition; a separate unseeded cycle cannot borrow another
+  input's guarantee. Operations remain boundaries governed by the x86
+  transfer rules. Unknown
+  entry bits, unresolved edges and unseeded cycles establish no facts. The
+  default stops at cycles, preserving value boundaries until a consumer
+  explicitly chooses the stronger analysis.
+- Selection asks before it extends and skips what is already true. It sets
+  `infer_block_arguments=False`: incoming edges are built lazily, so even if
+  every current input is extended, a later edge can invalidate that fact.
+  This restriction also applies when looking through another operation's
+  operands. The combine pass uses a fresh analysis with inference
+  enabled once the whole function is selected, removing extensions that
+  turned out redundant.
 
 ## High-byte registers
 
@@ -1581,7 +1613,7 @@ for one variable, which it does, where llc calls again.
   and so do we; without it, selection refuses, as llc cannot select them
   either. The 64-bit form reads only the low half of the CRC it continues
   and writes the 32-bit CRC zero-extended: `operand_bits()` of
-  x86/mutate.py says the first, x86/extension.py the second, so late
+  x86/mutate.py says the first, x86/extension_analysis.py the second, so late
   combining drops the `movl %eax, %eax` that clang's `zext`/`trunc` around
   `_mm_crc32_u64` leaves, which llc keeps in the loop. LLVM's
   former `llvm.x86.sse42.crc32.64.8`, which it upgrades on reading, is not
@@ -2887,8 +2919,8 @@ removed, redirecting its result's SSA uses to the input. This includes
 preservation copies that stayed in their input register under pressure. A
 32-bit self-move clears the register's upper bits, as selection's `movl`
 zero extension does on purpose, and goes only where they are zero already
-(`x86/extension.py`): after any 32-bit write, which most narrow values the
-allocator copies with it come from.
+(`x86/extension_analysis.py`). That holds after any 32-bit write, which
+produces most narrow values the allocator copies this way.
 
 `x86_late_combine()` (`x86/late_combine.py`) runs after register allocation,
 frame layout and prologue/epilogue lowering, so that it sees the frame's own

@@ -14,6 +14,7 @@ from isel.isel import ISelContext
 from mir.mistack import StackObject
 from mir.registers import Register
 
+from ..extension_analysis import KnownExtensions
 from ..operands import CCODE
 from ..policy import DEFAULT_POLICY, X86Policy
 from .divrem import DivisionPair
@@ -32,6 +33,8 @@ class VarArgs:
 
 @dataclass(slots=True)
 class X86ISel(ISelContext):
+    # What selected values hold above their source bits.
+    extensions: KnownExtensions | None = None
     protected_addresses: frozenset[Value] = field(default_factory=frozenset, repr=False)
     # Loads that open shared pointer sums of their block for latency
     # (`latency_address_folds()`), by the sums.

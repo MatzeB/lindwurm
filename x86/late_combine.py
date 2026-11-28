@@ -11,7 +11,7 @@ Zero moves can move before a local flags definition when their assigned
 register is untouched across the move; all other instruction order is kept.
 Whole-register GPR copies whose source and destination agree are removed,
 and 32-bit ones (`movl %eax, %eax`, which clears the upper half) where the
-upper half is known to be zero already (x86/extension.py) or no reader
+upper half is known to be zero already (x86/extension_analysis.py) or no reader
 looks at it.
 An addition of a negation that nothing else reads becomes a subtraction.
 Branch terminators and their ordered successor probabilities stay intact.
@@ -44,7 +44,7 @@ from typing import cast
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel.extension import ExtensionKind, KnownExtensions
+from isel.abi_extensions import ExtensionKind
 from mir.arbitrary import new_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -62,7 +62,7 @@ from mir.stack_model import StackContentsType
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .backedge_shifts import hoist_hot_backedge_shifts
-from .extension import x86_extension_rule
+from .extension_analysis import KnownExtensions, x86_extension_rule
 from .flags import reuse_surviving_comparisons, reuse_surviving_memory_comparisons
 from .gen.features import X86Feature
 from .gen.instructions import (

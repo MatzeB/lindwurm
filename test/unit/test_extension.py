@@ -1,20 +1,20 @@
-"""The generic facts about what a register holds above a value."""
+"""The x86 analysis of facts about what a register holds above a value."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from ir.ir import Block, Operation, OperationName, Value
-from isel.extension import (
+from isel.abi_extensions import ExtensionKind
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+from x86.extension_analysis import (
     Extension,
-    ExtensionKind,
     Extensions,
     KnownExtensions,
     implies_all,
     meet,
 )
-from mir.mifunction import MIFunction
-from mir.mistate import type_state
 
 ZERO = ExtensionKind.ZERO
 SIGN = ExtensionKind.SIGN

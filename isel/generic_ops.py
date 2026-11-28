@@ -29,7 +29,6 @@ from typing import Any, cast
 
 from ir.ir import KEEP, TERMINATOR, Operation, OperationName, Trait, Value
 from isel.call_state import CallOrder, call_order
-from isel.extension import ExtensionKind
 from llvm_ir import instructions as llvm_instructions
 from llvm_ir.alias_metadata import Scopes, TBAATag
 from llvm_ir.attributes import Attribute
@@ -65,7 +64,7 @@ from mir.mistate import StateType
 from mir.module_data import constant_globals
 from mir.symbol import SymbolName
 
-from .abi_extensions import Extension, constant_extension
+from .abi_extensions import Extension, ExtensionKind, constant_extension
 
 
 @dataclass(slots=True, unsafe_hash=True)

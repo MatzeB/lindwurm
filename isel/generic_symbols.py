@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from enum import Enum
 
-from isel.extension import ExtensionKind
+from isel.abi_extensions import ExtensionKind
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.instructions import (
     AtomicOrdering,

@@ -25,8 +25,8 @@ from enum import Enum
 class ExtensionKind(Enum):
     SIGN = "sign"
     ZERO = "zero"
-    # Both at once: the bits copy a sign bit that is clear. Never an ABI
-    # requirement, which names one kind.
+    # A known nonnegative source value. It has a clear sign bit and the
+    # result is both zero-extended and sign-extended.
     BOTH = "both"
 
 

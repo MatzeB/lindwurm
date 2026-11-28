@@ -39,7 +39,7 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
 - `x86.sse42.crc32.32.8`, `.32.16`, `.32.32` and `.64.64` are CRC32, with a
   load of the data of its width that only the call reads as the memory
   operand. It needs the `crc32` feature, as in LLVM. The 64-bit form leaves
-  the upper half of its result zero (x86/extension.py).
+  the upper half of its result zero (x86/extension_analysis.py).
 - `pdep` and `pext` are BMI2's PDEP and PEXT, of i8 and i16 in 32 bits as
   LLVM promotes them: PDEP deposits the low source bits at the mask's set
   bits, so mask bits above the width only fill result bits nobody reads;

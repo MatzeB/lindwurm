@@ -42,7 +42,7 @@ define i32 @scaled_sum8_zext(i8 %a, i8 %b) {
 }
 
 ; Two bits packed as an i2, then tested: the test needs the bits above
-; zero, which the LEA's operands guarantee (x86/extension.py).
+; zero, which the LEA's operands guarantee (x86/extension_analysis.py).
 define i32 @packed_pair(i32 %x, i32 %y) {
   %a = icmp ne i32 %x, 0
   %b = icmp ne i32 %y, 0

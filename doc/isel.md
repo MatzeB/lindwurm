@@ -2571,37 +2571,11 @@ wider registers and selecting their width through subregister indices.
 
 ## What a register holds above a value
 
-A value narrower than its register is defined only in its low bits. Whatever
-reads the bits above — a right shift, an extension, a comparison of the whole
-register — has to make them definite first, unless the instruction that
-produced the value left them zero or copies of its sign already.
-`isel/extension.py` keeps track of that:
-
-- An `Extension(bits, kind, width)` says that bits `bits` to `width - 1` are
-  zero or sign copies. The facts describe the register, not an LLVM type, and
-  they are attached to MIR values, not to the value map: several LLVM values
-  may select to one MIR value (`Forward`), and a value zero-extended from 8
-  bits is zero-extended from 16 as well.
-- `KnownExtensions` computes the facts of a value on demand through a rule the
-  target supplies for operation results, since which instruction leaves which
-  bits defined is target knowledge. A block argument has the facts all its
-  incoming values share. With `infer_argument_cycles=True`, transparent cycles
-  of forwarding arguments meet their entering definitions' facts instead of
-  treating a backedge as unknown. Each contributing component must have a
-  path to a real definition; a separate unseeded cycle cannot borrow another
-  input's guarantee. Operations remain boundaries governed by the target's
-  transfer rules, so
-  this is not a fixed-point analysis of arbitrary cyclic arithmetic. Unknown
-  entry bits, unresolved edges and unseeded cycles establish no facts. The
-  default stops at cycles, preserving value boundaries until a consumer
-  explicitly chooses the stronger analysis.
-- Selection asks before it extends and skips what is already true. It sets
-  `infer_block_arguments=False`: incoming edges are built lazily, so even if
-  every current input is extended, a later edge can invalidate that fact.
-  This restriction also applies when looking through another operation's
-  operands. The target's combine pass uses a fresh analysis with inference
-  enabled once the whole function is selected, removing extensions that
-  turned out redundant.
+Integer legalization declares how a carrier extends its logical value
+using `isel/abi_extensions.py`. Machine instructions can also establish
+facts about the bits of a selected value. A target can use those facts
+to avoid redundant extensions during selection and combine. See
+[the x86 analysis](x86_isel.md#known-register-extensions).
 
 ## What happens on failure
 

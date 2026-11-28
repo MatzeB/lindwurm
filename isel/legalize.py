@@ -43,7 +43,6 @@ from mir.mifunction import MIFunction, inherit_value_name, is_landing_pad
 from . import generic_ops as ops
 from . import matchers as g
 from .abi_extensions import Extension, ExtensionKind
-from .extension import ExtensionKind as LoadExtensionKind
 from .generic_analysis.demanded_bits import demanded_low_bits
 from .generic_build import build_iconst, build_value, function_of
 from .generic_ops import (
@@ -342,7 +341,7 @@ def _form_extending_load(ctx: ScalarLegalizationContext, cast: Operation) -> boo
     if not isinstance(narrow, IntegerType) or not isinstance(wide, IntegerType):
         return False
     access = load.props(ops.LoadProperties)
-    kind = LoadExtensionKind.SIGN if cast.name is ops.I_SExt else LoadExtensionKind.ZERO
+    kind = ExtensionKind.SIGN if cast.name is ops.I_SExt else ExtensionKind.ZERO
     if (
         (kind, narrow.bits, wide.bits) not in ctx.policy.extending_load_forms
         or access.extension is not None
@@ -370,7 +369,7 @@ def _form_extending_load(ctx: ScalarLegalizationContext, cast: Operation) -> boo
         if other.results[0].type != result.type or (
             other.name is not cast.name
             and not (
-                kind is LoadExtensionKind.SIGN
+                kind is ExtensionKind.SIGN
                 and other.props(ops.CastProperties).flags & FLAG_NNEG
             )
         ):
@@ -456,9 +455,7 @@ class ScalarLegalizationPolicy:
             RewriteRule[ScalarLegalizationContext]
         ] = SCALAR_LEGALIZATION_RULES,
         *,
-        extending_load_forms: frozenset[
-            tuple[LoadExtensionKind, int, int]
-        ] = frozenset(),
+        extending_load_forms: frozenset[tuple[ExtensionKind, int, int]] = frozenset(),
     ) -> None:
         self.extending_load_forms = extending_load_forms
         self.rewrites = rewrites_of(*rules)

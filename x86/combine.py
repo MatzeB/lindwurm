@@ -31,13 +31,7 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel.extension import (
-    Extension,
-    ExtensionKind,
-    Extensions,
-    KnownExtensions,
-    implies_all,
-)
+from isel.abi_extensions import ExtensionKind
 from mir.mioperation import (
     AntiDependencyState,
     FixedRegisterResult,
@@ -57,7 +51,13 @@ from mir.mistack import StackObject
 from mir.registers import RegisterClass
 from scheduler.schedule import block_rpo
 
-from .extension import x86_extension_rule
+from .extension_analysis import (
+    Extension,
+    Extensions,
+    KnownExtensions,
+    implies_all,
+    x86_extension_rule,
+)
 from .gen.instructions import (
     I_AVX_SET0,
     I_AND32ri,
