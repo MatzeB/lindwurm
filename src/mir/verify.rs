@@ -159,16 +159,24 @@ impl MIFunction {
                         }
                         continue;
                     }
-                    if let Some(v) = c.operand(operand).value
-                        && c.value(v).ty.unconstrained() != c.value(arg).ty.unconstrained()
-                        // Legalized carriers may be wider than the argument they feed (ABI extensions).
-                        && !(matches!(c.value(v).ty.unconstrained(), Type::Scalar { .. })
-                            && matches!(c.value(arg).ty.unconstrained(), Type::Scalar { .. }))
+                    // Nothing is transferred from an arbitrary value (Python's
+                    // `_check_block_edge_operand`).
+                    let Some(v) = c.operand(operand).value else {
+                        continue;
+                    };
+                    if state::is_arbitrary(c, v) {
+                        continue;
+                    }
+                    if let Some(message) =
+                        crate::isel::generic_type_verify::edge_type_error(c, arg, v)
                     {
+                        report(&mut errors, &ctx, message);
+                    }
+                    if c.value(arg).ty == Type::State && c.value(v).ty != Type::State {
                         report(
                             &mut errors,
                             &ctx,
-                            "edge operand type differs from destination argument type",
+                            "Expected state value to match block argument",
                         );
                     }
                 }
@@ -237,6 +245,17 @@ impl MIFunction {
                 }
                 for message in generic_state_errors(c, o, generic_op.info()) {
                     report(&mut errors, &ctx, message);
+                }
+                if !generic_op
+                    .info()
+                    .traits
+                    .contains(&generic::GenericTrait::MiOperation)
+                {
+                    for message in
+                        crate::isel::generic_type_verify::generic_type_errors(c, o, generic_op)
+                    {
+                        report(&mut errors, &ctx, message);
+                    }
                 }
                 if p.profiled_probabilities && p.successor_probabilities.is_none() {
                     report(

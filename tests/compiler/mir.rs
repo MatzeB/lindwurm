@@ -154,7 +154,7 @@ fn verifier_reports_type_arity_probability_and_dependency_errors() {
     for (body, message) in [
         (
             "func @f {\n^a(%v:i32):\n g.br\n > ^exit %v\n^exit(%result:state):\n}\n",
-            "operand type differs",
+            "Expected state value to match block argument",
         ),
         (
             "func @f {\n^a:\n g.br\n > ^exit\n^exit(%result:i32):\n}\n",
@@ -405,4 +405,156 @@ fn machine_instructions_keep_their_state_results() {
             .any(|m| m.contains("missing result 0 (None)")),
         "{dropped:?}"
     );
+}
+
+fn verify_messages(text: &str) -> Vec<String> {
+    let module = llparse::mir_parse::parse_file(text).unwrap();
+    module.verify().iter().map(|e| e.to_string()).collect()
+}
+
+/// Generic operations relate their types as the LLVM instructions they stand for do, and a block
+/// argument takes values of its own type (Python's `test/mir/verify.generic_types.t`).
+#[test]
+fn generic_operations_relate_their_types_as_llvm_does() {
+    const TYPES: &str = r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @f(i32, i32, <4 x i32>, i64, i1, { i32, i8 })
+}
+g = import generic
+func @f {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %v:llvm<<4 x i32>>, %i:llvm<i64>, %c:llvm<i1>, %s:llvm<{ i32, i8 }>):
+    %1:llvm<i64> = g.iconst [0]
+    %e:llvm<i32> = g.extract_element %v, %i
+    %w:llvm<<4 x i32>> = g.insert_element %v, %e, %i
+    %z:llvm<i32> = g.extract_element %w, %1
+    %t:llvm<i8> = g.trunc %z
+    %u:llvm<i32> = g.zext %t
+    %m:llvm<i8> = g.extract_value [indices=(1)] %s
+    %n:llvm<i32> = g.zext %m
+    %r:llvm<{ i32, i8 }> = g.insert_value [indices=(1)] %s, %t
+    %q:llvm<i1> = g.icmp [pred=$g.ult] %u, %n
+    %x:llvm<i32> = g.add %a, %b
+    %y:llvm<i32> = g.select %c, %x, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %q
+    > ^then %0
+    > ^done %0, %y
+  ^then(%2:state):
+    g.br
+    > ^done %2, %u
+  ^done(%3:state, %p:llvm<i32>):
+    g.return
+    > ^exit %3, %p
+  ^exit(%4:state, %5:llvm<i32>):
+}
+"#;
+    assert_eq!(verify_messages(TYPES), Vec::<String>::new());
+    for (old, new, expected) in [
+        (
+            "%x:llvm<i32> = g.add %a, %b",
+            "%x:llvm<i32> = g.add %a, %i",
+            "Operands and result need one type, got i32, i64 -> i32",
+        ),
+        (
+            "%y:llvm<i32> = g.select %c, %x, %b",
+            "%y:llvm<i32> = g.select %q, %x, %i",
+            "Both choices and the result need one type, got i32, i64 -> i32",
+        ),
+        (
+            "%y:llvm<i32> = g.select %c, %x, %b",
+            "%y:llvm<i32> = g.select %a, %x, %b",
+            "Expected an i1 condition or one lane each, got i32",
+        ),
+        (
+            "g.icmp [pred=$g.ult] %u, %n",
+            "g.icmp [pred=$g.ult] %u, %i",
+            "Operands need one type, got i32, i64",
+        ),
+        (
+            "%q:llvm<i1> = g.icmp",
+            "%q:llvm<i32> = g.icmp",
+            "Expected i1 or a vector of i1 as long as the operands, got i32",
+        ),
+        (
+            "%t:llvm<i8> = g.trunc %z",
+            "%t:llvm<i8> = g.trunc %m",
+            "Expected a narrower result, got i8 -> i8",
+        ),
+        (
+            "%u:llvm<i32> = g.zext %t",
+            "%u:llvm<i32> = g.zext %z",
+            "Expected a wider result, got i32 -> i32",
+        ),
+        (
+            "%z:llvm<i32> = g.extract_element %w, %1",
+            "%z:llvm<i32> = g.extract_element %w, %v",
+            "Expected an integer lane index, got <4 x i32>",
+        ),
+        (
+            "g.insert_element %v, %e, %i",
+            "g.insert_element %v, %i, %i",
+            "Expected a lane of the vector and the vector, got <4 x i32>, i64 -> <4 x i32>",
+        ),
+        (
+            "%m:llvm<i8> = g.extract_value [indices=(1)]",
+            "%m:llvm<i8> = g.extract_value [indices=(0)]",
+            "Member [0] of { i32, i8 } is not i8",
+        ),
+        (
+            "g.insert_value [indices=(1)] %s, %t",
+            "g.insert_value [indices=(1)] %s, %u",
+            "Expected { i32, i8 } and its member [1], got i32 -> { i32, i8 }",
+        ),
+        (
+            "> ^done %2, %u",
+            "> ^done %2, %i",
+            "Block argument of type i32 is passed i64",
+        ),
+    ] {
+        assert_eq!(TYPES.matches(old).count(), 1, "{old}");
+        let found = verify_messages(&TYPES.replace(old, new));
+        assert!(
+            found.iter().any(|m| m.contains(expected)),
+            "{new}: {found:?}"
+        );
+    }
+
+    // Once legalization has given an operation carriers, they agree instead and hold the width
+    // it computes in.
+    const LEGAL: &str = r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @h(i8, i8, i64)
+}
+g = import generic
+x = import x86
+func @h {
+  ^entry(%0:state, %a:i32<i8>[x.rdi], %b:i32<i8>[x.rsi], %c:i64[x.rdx]):
+    %s:i32<i8> = g.add [bits=32] %a, %b
+    %t:i32<i8> = g.trunc %c
+    %q:i32<i1> = g.icmp [pred=$g.ult] %s, %t
+    g.return
+    > ^exit %0, %q
+  ^exit(%1:state, %2:i32<i1>[x.rax]):
+}
+"#;
+    assert_eq!(verify_messages(LEGAL), Vec::<String>::new());
+    for (new, expected) in [
+        (
+            "g.add [bits=32] %a, %c",
+            "Operands and result of a 32-bit operation need one carrier of at least 32 bits, got \
+             i32, i64, i32",
+        ),
+        (
+            "g.add [bits=64] %a, %b",
+            "Operands and result of a 64-bit operation need one carrier of at least 64 bits, got \
+             i32, i32, i32",
+        ),
+    ] {
+        let found = verify_messages(&LEGAL.replace("g.add [bits=32] %a, %b", new));
+        assert!(
+            found.iter().any(|m| m.contains(expected)),
+            "{new}: {found:?}"
+        );
+    }
 }
