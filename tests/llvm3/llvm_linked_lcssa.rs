@@ -150,25 +150,17 @@ fn downstream_phi_inputs_are_rewritten_on_their_outside_edges() {
 }
 
 #[test]
-fn required_merges_are_reconstructed_and_cleanup_reaches_a_fixed_point() {
-    let source = EXITS.replace("a:\n ret i32 %next\nb:\n ret i32 %next", "a:\n %early = add i32 %next, 1\n br label %join\nb:\n br label %join\njoin:\n ret i32 %next");
-    let mut module = llvm_parse::parse_module(&source).unwrap();
-    let header = block(&module, "loop");
-    let before = stable(&module);
-    let added = form_lcssa(&mut module, header).unwrap().unwrap();
-    assert_eq!(added.len(), 3);
-    assert_eq!(form_lcssa(&mut module, header).unwrap(), Some(vec![]));
-    llparse::llvm_transform::remove_trivial_phis(&mut module, &added).unwrap();
-    assert_eq!(stable(&module), before);
-    let source = EXITS.replace("b:\n ret i32 %next", "b:\n br label %a");
-    let mut module = llvm_parse::parse_module(&source).unwrap();
-    let header = block(&module, "loop");
-    let before = stable(&module);
-    let added = form_lcssa(&mut module, header).unwrap().unwrap();
-    assert_eq!(added.len(), 2);
-    assert_eq!(form_lcssa(&mut module, header).unwrap(), Some(vec![]));
-    llparse::llvm_transform::remove_trivial_phis(&mut module, &added).unwrap();
-    assert_eq!(stable(&module), before);
+fn uses_that_need_merged_exits_decline_and_change_nothing() {
+    for source in [
+        EXITS.replace("a:\n ret i32 %next\nb:\n ret i32 %next", "a:\n %early = add i32 %next, 1\n br label %join\nb:\n br label %join\njoin:\n ret i32 %next"),
+        EXITS.replace("b:\n ret i32 %next", "b:\n br label %a"),
+    ] {
+        let mut module = llvm_parse::parse_module(&source).unwrap();
+        let header = block(&module, "loop");
+        let before = stable(&module);
+        assert_eq!(form_lcssa(&mut module, header).unwrap(), None);
+        assert_eq!(stable(&module), before);
+    }
 }
 
 #[test]

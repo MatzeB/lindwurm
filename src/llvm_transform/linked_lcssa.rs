@@ -1,5 +1,5 @@
-//! Loop-closed SSA construction using linked uses and general SSA repair.
-use crate::hash::{HashMap, HashSet};
+//! Loop-closed SSA construction for strength reduction (Python's `form_lcssa` in
+//! `llvm_transform/loop_simplify.py`).
 use crate::llvm_ir::{
     BlockId, FastMathFlags, InstructionData, InstructionId, IrError, Module, Opcode, OperandId,
     OperandOwner, Type, ValueId, ValueKind,
@@ -11,16 +11,10 @@ struct ExitPlan {
     uses: Vec<OperandId>,
 }
 
-enum ValuePlan {
-    Direct {
-        value: ValueId,
-        exits: Vec<ExitPlan>,
-    },
-    Reconstruct {
-        value: ValueId,
-        exits: Vec<ExitPlan>,
-        uses: Vec<(OperandId, BlockId)>,
-    },
+/// A value's exit PHIs, one per exit that dominates some of its uses outside the loop.
+struct ValuePlan {
+    value: ValueId,
+    exits: Vec<ExitPlan>,
 }
 
 fn exit_phi(
@@ -44,42 +38,18 @@ fn exit_phi(
     )
 }
 
-/// Close ordinary reachable uses of the selected natural loop's results.
-/// PHI uses occur on predecessor edges; existing loop-edge exit PHIs already
-/// close those uses. Metadata/debug and unreachable uses are left alone.
+/// Close the uses outside the loop of `header` of the values its blocks define, as Python's
+/// `form_lcssa` (`llvm_transform/loop_simplify.py`) does: one PHI per value in each dedicated exit
+/// that dominates some of its uses, which then read the PHI. PHI uses occur on predecessor edges;
+/// metadata/debug and unreachable uses are left alone, and tokens are excluded, as required by
+/// LLVM's LCSSA convention. A use that no such exit dominates declines, so that strength reduction
+/// leaves the loop alone, as does escaping metadata or swifterror storage.
 ///
-/// Dedicated exits dominating uses retain the Python-compatible direct path.
-/// Other cases construct exit boundaries and use native SSA reconstruction for
-/// downstream merges and outside predecessors of non-dedicated exits. All
-/// added exit and reconstruction PHIs are returned as cleanup candidates.
-/// Original handles and CFG remain unchanged. This establishes LCSSA for the
-/// selected loop; it does not recursively close newly introduced values in
-/// other loops. Tokens are excluded, as required by LLVM's LCSSA convention.
-/// Escaping metadata, swifterror storage and unavailable boundary values may decline.
-/// None means no edits; all decline checks precede mutation. The input and
-/// completed output undergo module verification.
+/// None means no edits; all decline checks precede mutation. The input and completed output
+/// undergo module verification. Returns the PHIs added.
 pub fn form_lcssa(
     module: &mut Module,
     header: BlockId,
-) -> Result<Option<Vec<InstructionId>>, IrError> {
-    form_lcssa_with(module, header, true)
-}
-
-/// `form_lcssa` restricted to what Python's `form_lcssa` does: one PHI per
-/// value in a dedicated exit dominating its uses. A use that would need a
-/// merge of several exits declines, so strength reduction leaves such a loop
-/// alone as Python does.
-pub fn form_direct_lcssa(
-    module: &mut Module,
-    header: BlockId,
-) -> Result<Option<Vec<InstructionId>>, IrError> {
-    form_lcssa_with(module, header, false)
-}
-
-fn form_lcssa_with(
-    module: &mut Module,
-    header: BlockId,
-    reconstruct: bool,
 ) -> Result<Option<Vec<InstructionId>>, IrError> {
     let function = module.block(header)?.parent;
     crate::llvm_transform::verify_between_passes(module)?;
@@ -107,8 +77,6 @@ fn form_lcssa_with(
             }
         }
     }
-    let members: HashSet<_> = natural.blocks().iter().copied().collect();
-    let reachable: HashSet<_> = tree.preorder.iter().copied().collect();
     let mut plans = Vec::new();
     for &block in &ordered {
         for &id in module.block(block)?.instructions() {
@@ -147,8 +115,8 @@ fn form_lcssa_with(
             if module.value(value)?.ty == Type::Metadata || module.is_swift_error_value(value)? {
                 return Ok(None);
             }
-            // Only loop-edge inputs need the original result. Outside inputs
-            // will be rewritten through exit definitions and SSA repair.
+            // The exits the value is available at: it dominates them and reaches them on every
+            // edge from the loop.
             let mut boundaries = Vec::new();
             for &exit in &exits {
                 if !tree.dominates(block, exit) {
@@ -172,7 +140,6 @@ fn form_lcssa_with(
                 }
             }
             let mut direct: Vec<ExitPlan> = Vec::new();
-            let mut complete = true;
             for &(slot, use_block) in &uses {
                 let exit = boundaries.iter().copied().find(|&exit| {
                     tree.dominates(exit, use_block)
@@ -183,8 +150,7 @@ fn form_lcssa_with(
                             .all(|&b| natural.contains(b))
                 });
                 let Some(exit) = exit else {
-                    complete = false;
-                    break;
+                    return Ok(None);
                 };
                 if let Some(plan) = direct.iter_mut().find(|plan| plan.exit == exit) {
                     plan.uses.push(slot);
@@ -196,91 +162,25 @@ fn form_lcssa_with(
                     });
                 }
             }
-            if complete {
-                plans.push(ValuePlan::Direct {
-                    value,
-                    exits: direct,
-                });
-            } else {
-                if !reconstruct || boundaries.is_empty() {
-                    return Ok(None);
-                }
-                let exits = boundaries
-                    .into_iter()
-                    .map(|exit| {
-                        Ok(ExitPlan {
-                            exit,
-                            predecessors: cfg.predecessors(exit)?.to_vec(),
-                            uses: Vec::new(),
-                        })
-                    })
-                    .collect::<Result<Vec<_>, IrError>>()?;
-                plans.push(ValuePlan::Reconstruct { value, exits, uses });
-            }
+            plans.push(ValuePlan {
+                value,
+                exits: direct,
+            });
         }
     }
     let mut added = Vec::new();
-    for plan in plans {
-        match plan {
-            ValuePlan::Direct { value, exits } => {
-                for exit in exits {
-                    let phi = exit_phi(module, value, &exit)?;
-                    let replacement = module.instruction(phi)?.result.unwrap();
-                    module.set_operands(
-                        &exit
-                            .uses
-                            .into_iter()
-                            .map(|slot| (slot, replacement))
-                            .collect::<Vec<_>>(),
-                    )?;
-                    added.push(phi);
-                }
-            }
-            ValuePlan::Reconstruct {
-                value,
-                exits,
-                mut uses,
-            } => {
-                let ty = module.value(value)?.ty.clone();
-                let mut definitions = Vec::new();
-                let mut by_exit = HashMap::default();
-                for exit in exits {
-                    let phi = exit_phi(module, value, &exit)?;
-                    let result = module.instruction(phi)?.result.unwrap();
-                    definitions.push((exit.exit, result));
-                    by_exit.insert(exit.exit, result);
-                    for incoming in module.instruction(phi)?.phi_incomings().unwrap() {
-                        let predecessor = module.operand(incoming.predecessor)?.value.unwrap();
-                        let ValueKind::Block(block) = module.value(predecessor)?.kind else {
-                            unreachable!()
-                        };
-                        if !members.contains(&block) && reachable.contains(&block) {
-                            uses.push((incoming.value, block));
-                        }
-                    }
-                    added.push(phi);
-                }
-                let mut direct = Vec::new();
-                let mut reconstruct = Vec::new();
-                for (slot, block) in uses {
-                    if let Some(&value) = by_exit.get(&block) {
-                        direct.push((slot, value));
-                    } else {
-                        reconstruct.push(slot);
-                    }
-                }
-                // Exit-local ordinary uses must read the boundary PHI itself,
-                // rather than the helper's value before its end definition.
-                module.set_operands(&direct)?;
-                if !reconstruct.is_empty() {
-                    added.extend(module.repair_ssa_uses(
-                        function,
-                        ty,
-                        &definitions,
-                        &reconstruct,
-                    )?);
-                }
-            }
+    for ValuePlan { value, exits } in plans {
+        for exit in exits {
+            let phi = exit_phi(module, value, &exit)?;
+            let replacement = module.instruction(phi)?.result.unwrap();
+            module.set_operands(
+                &exit
+                    .uses
+                    .into_iter()
+                    .map(|slot| (slot, replacement))
+                    .collect::<Vec<_>>(),
+            )?;
+            added.push(phi);
         }
     }
     crate::llvm_transform::verify_between_passes(module)?;

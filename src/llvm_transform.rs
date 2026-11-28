@@ -77,7 +77,7 @@ pub use linked_gep::{GepPreparationError, lower_scalar_geps, lower_scalar_geps_i
 pub use linked_increment_placement::{
     IncrementPlacementError, IncrementPlacementReport, place_lsr_increments,
 };
-pub use linked_lcssa::{form_direct_lcssa, form_lcssa};
+pub use linked_lcssa::form_lcssa;
 pub use linked_loop_simplify::simplify_loop;
 pub use linked_lsr_solution::{
     LsrSolutionError, LsrSolutionReport, SolutionOutcome, apply_lsr_solution_in_loop,

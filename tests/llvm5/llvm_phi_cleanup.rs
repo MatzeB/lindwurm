@@ -247,7 +247,7 @@ exit:
 }
 
 #[test]
-fn cyclic_lcssa_boundaries_cleanup_to_original_ir() {
+fn cyclic_exit_boundaries_decline_without_changes() {
     let source = r#"define i32 @f(i32 %which, i1 %c) {
 entry:
  br label %loop
@@ -269,19 +269,9 @@ exit_b:
     let original = stable(&module);
     let roots = phis(&module);
     let header = module.instruction(roots[0]).unwrap().parent;
-    let added = form_lcssa(&mut module, header).unwrap().unwrap();
-    assert_eq!(added.len(), 2);
-    let function = module.block(header).unwrap().parent;
-    assert_eq!(
-        module
-            .loop_info(function)
-            .unwrap()
-            .is_lcssa_form(header)
-            .unwrap(),
-        Some(true)
-    );
-    stable(&module);
-    assert_eq!(remove_trivial_phis(&mut module, &added).unwrap(), 2);
+    // The exits reach each other outside the loop, so neither dominates its use: Python's
+    // LCSSA declines and changes nothing.
+    assert_eq!(form_lcssa(&mut module, header).unwrap(), None);
     assert_eq!(phis(&module), roots);
     assert_eq!(stable(&module), original);
 }

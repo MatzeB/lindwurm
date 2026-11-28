@@ -78,8 +78,6 @@ Python commits that change no output but restructure code Rust has a counterpart
   `--[no-]constant-load-state`, `--[no-]pure-call-state`, `--[no-]safe-div-state`,
   `--[no-]fixed-alloca-state`, `--[no-]transparent-intrinsics`, `--[no-]parallel-read-calls`),
   `--register-pressure`, `--regalloc-cost`/`--emit-cost` (needs `x86/cost.py`) and `--check-regalloc`.
-- [ ] `src/llvm_transform/linked_lcssa.rs` keeps LCSSA reconstruction behind several exits, which
-  Python tried and reverted (44cb92bb, 108e3a41); only tests use it.
 
 ## Future region support
 

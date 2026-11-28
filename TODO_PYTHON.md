@@ -24,16 +24,6 @@ parse them. Decide whether Python should stay lenient (then Rust needs the same 
   real uses plus uses in `#dbg_value(!DIArgList(...))` records. Python seems to count the debug-record
   references (three indexes accepted); LLVM: `wrong number of indexes, expected 2`.
 
-## Strength reduction: LCSSA behind several exits (declined)
-
-Python's `form_lcssa` (`llvm_transform/loop_simplify.py`) declines when no single dedicated exit
-dominates a use, and strength reduction then skips the loop. Rust's `form_lcssa`
-(`src/llvm_transform/linked_lcssa.rs`) closes such values as LLVM's LCSSA does; the LSR pipeline
-uses `form_direct_lcssa` to match Python. Python tried the same (44cb92bb) and reverted it
-(108e3a41): llc runs LSR without LCSSA, and the join phis cost aha 4-7%.
-
-- [x] Declined in Python; `form_direct_lcssa` stays.
-
 ## One file for the adjustments of the TableGen dump
 
 `scripts/generate_x86_tables.py` imports Python's patching of the dump

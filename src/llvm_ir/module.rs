@@ -80,7 +80,6 @@ mod rewrites;
 mod shuffle_queries;
 mod signature_attributes;
 mod special_function_types;
-mod ssa_repair;
 mod storage_contracts;
 mod summary_edits;
 mod swift_error;

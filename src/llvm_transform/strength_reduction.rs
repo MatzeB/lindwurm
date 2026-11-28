@@ -37,8 +37,8 @@
 use crate::hash::HashSet;
 
 use super::{
-    ExitConditionPreparation, ExitValueReport, SolutionOutcome, StrengthReduceError,
-    form_direct_lcssa, lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
+    ExitConditionPreparation, ExitValueReport, SolutionOutcome, StrengthReduceError, form_lcssa,
+    lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
     reduce_shadow_induction_in_loop, rewrite_lsr_exit_values, simplify_loop,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
@@ -85,7 +85,7 @@ pub fn prepare<'a, P: StrengthReductionPolicy>(
     }
     // Later names are built from these (`{source}.{target}_crit_edge`).
     super::python_names::name_new_values(module)?;
-    let Some(lcssa_phis) = form_direct_lcssa(module, header)? else {
+    let Some(lcssa_phis) = form_lcssa(module, header)? else {
         return Ok(None);
     };
     super::python_names::name_new_values(module)?;

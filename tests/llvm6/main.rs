@@ -10,7 +10,6 @@ mod llvm_shadow_iv;
 mod llvm_shuffle_queries;
 mod llvm_signature_attributes;
 mod llvm_special_function_types;
-mod llvm_ssa_repair;
 mod llvm_struct_lifecycle;
 mod llvm_successor_selection;
 mod llvm_summary;

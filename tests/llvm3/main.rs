@@ -13,7 +13,7 @@ mod llvm_intrinsic_uses;
 mod llvm_landingpad_splitting;
 mod llvm_layout_function_pointers;
 mod llvm_layout_target_properties;
-mod llvm_lcssa_reconstruction;
+mod llvm_lcssa_declines;
 mod llvm_legacy_layout_fields;
 mod llvm_legacy_symbols;
 mod llvm_linked_lcssa;

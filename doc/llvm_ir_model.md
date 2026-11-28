@@ -558,49 +558,6 @@ potentially quadratic frontier tables. These queries preserve graph handles
 and use lists; inserting PHIs, selecting incoming values (including invoke-edge
 availability), and rewriting uses remain the transformation's job.
 
-### SSA reconstruction
-
-`Module::repair_ssa_uses(function, ty, definitions, uses)` reconstructs selected
-instruction operands from `(BlockId, ValueId)` definitions available at block
-ends. Ordinary selected uses read the block's incoming value; PHI value operands
-read the incoming predecessor's outgoing value. This follows LLVM's
-SSAUpdater::RewriteUse convention: a definition in the ordinary user's own
-block is considered after that use. Assign local uses after a definition
-directly with `set_operand`/`set_operands`.
-
-The helper computes live-in blocks, pruned iterated dominance frontiers and
-incoming/outgoing values, then simplifies equal-input/self-referential PHI
-equations before allocation. Missing paths yield `undef`, matching LLVM's
-SSAUpdater. New PHIs are unnamed, returned in block layout order, and preserve
-parallel predecessor occurrences. Existing instruction/result/operand handles
-survive; only explicitly selected operands are rewritten. Pointer, FP, vector
-and aggregate values use the same path. Token/metadata types cannot form PHIs.
-
-CFG targets and selected operands must be linked, but input SSA may be broken
-at the selected uses. Conflicting definitions for a block report
-`InvalidSsaDefinition`; foreign/cross-function definitions and operands fail.
-Registered values must be available on all outgoing edges. An invoke result
-cannot be registered at the invoking block's end, but can be registered in its
-dominated normal destination. Metadata/debug/constant owners and CFG labels
-are not rewrite targets. Post-edit instruction contracts, including immarg and
-musttail neighbors, are checked before success. Errors restore arena lengths,
-block instruction/items order, literal interning, operand links, reverse-use
-order and print hints. No-op repairs retain active use-list directives.
-Unrelated staged IR still requires caller verification.
-
-For a diamond with definitions in `left` and `right`, a pass can repair the
-return operand using:
-
-```rust
-let phis = module.repair_ssa_uses(
-    function, ty, &[(left, left_value), (right, right_value)], &[return_slot],
-)?;
-module.verify()?;
-```
-
-Native LCSSA uses this helper for downstream merges and outside predecessor
-inputs after constructing explicit exit boundaries.
-
 ### Natural loops
 
 `Module::loop_info(function)` builds a borrowed `LoopInfo` containing one CFG,
@@ -2721,26 +2678,20 @@ updates outside the latch are excluded from this simple analysis.
 before it (a count-down rewrite and a scaled-address rewrite) are gone.
 
 `llvm_transform::form_lcssa(module, header)` constructs loop-closed SSA for the
-selected reachable natural loop. It returns all added boundary/reconstruction
-PHIs as cleanup candidates, or `None` without mutation for unsupported cases.
-It handles multi-block loops, multiple exits, downstream merges/cycles,
-non-dedicated exits and repeated CFG edges. PHI uses occur on incoming edges,
-so existing loop-edge exit PHIs already close those uses. A direct path retains
-Python's output where dedicated exits dominate all uses. Otherwise it creates
-exit boundaries and uses native SSA repair for downstream uses and reachable
-outside inputs of non-dedicated exit PHIs. Exit-local ordinary uses read the
-boundary PHI directly, rather than the helper's value before an end definition.
-All decline checks precede mutation; original handles and CFG links survive.
-Unreachable uses, metadata and debug records are left alone. Token results are
-ignored, matching LLVM; escaping metadata results remain unsupported.
-Loop-edge availability permits invoke normal results and excludes unwind-edge
-inputs. Results need not dominate unrelated exits where they are unavailable.
-The pass verifies both SSA and the selected loop's LCSSA property before success
-(`InvalidLcssa` reports a failed closure postcondition). It does not recursively
-close newly introduced values in other loops. The `form_lcssa` example selects
-a function/header; `scripts/compare_llvm_lcssa.py` compares named natural loops
-with Python, ignoring local names. `--allow-extensions` reports native success
-on Python-declined cases separately from matches; mismatches remain visible.
+selected reachable natural loop as Python's `form_lcssa` does: one PHI per value in
+each dedicated exit that dominates some of its uses, which then read it. It returns
+the added PHIs as cleanup candidates, or `None` without mutation where a use needs a
+merge of several exits (LLVM's LCSSA would build one; Python tried that, 44cb92bb, and
+reverted it, 108e3a41) and for the other unsupported cases. PHI uses occur on incoming
+edges, so existing loop-edge exit PHIs already close those uses. All decline checks
+precede mutation; original handles and CFG links survive. Unreachable uses, metadata
+and debug records are left alone. Token results are ignored, matching LLVM; escaping
+metadata results remain unsupported. Loop-edge availability permits invoke normal
+results and excludes unwind-edge inputs. The pass verifies both SSA and the selected
+loop's LCSSA property before success (`InvalidLcssa` reports a failed closure
+postcondition). The `form_lcssa` example selects a function/header;
+`scripts/compare_llvm_lcssa.py` compares named natural loops with Python, ignoring
+local names.
 
 `llvm_transform::simplify_loop(module, header)` prepares a reachable natural loop
 with a single-edge, hoistable preheader, one backedge and dedicated exits. It
