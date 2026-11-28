@@ -621,5 +621,171 @@ pub fn rule_form_extending_load() -> RewriteRule<ScalarLegalizationContext> {
 /// definition order: what the rules make follows the order in which they are visited.
 pub fn legalize_scalar_operations(cx: Scx<'_, '_>) -> Result<bool, String> {
     crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
-    apply_rewrites(&rewrites_of(cx.extra.policy.rules()), cx, false)
+    let changed = declare_argument_extensions(cx.context, cx.function);
+    Ok(apply_rewrites(&rewrites_of(cx.extra.policy.rules()), cx, false)? || changed)
+}
+
+/// What a block argument holds above its source bits, as far as the edges solved so far say:
+/// anything (before any edge has said), an extension, or nothing known.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    Any,
+    Extended(crate::mir::Extension),
+    Unknown,
+}
+
+/// What two extensions of one source width both hold; `Any` holds whatever the other does
+/// (Python's `_meet`).
+fn meet(first: Held, second: Held) -> Held {
+    use crate::mir::ExtendKind::Both;
+    let (Held::Extended(a), Held::Extended(b)) = (first, second) else {
+        return match (first, second) {
+            (Held::Unknown, _) | (_, Held::Unknown) => Held::Unknown,
+            (Held::Any, other) | (other, Held::Any) => other,
+            _ => unreachable!(),
+        };
+    };
+    let kind = if a.kind == b.kind || b.kind == Both {
+        a.kind
+    } else if a.kind == Both {
+        b.kind
+    } else {
+        return Held::Unknown;
+    };
+    Held::Extended(crate::mir::Extension {
+        kind,
+        source_bits: a.source_bits,
+        extent_bits: a.extent_bits.min(b.extent_bits),
+    })
+}
+
+/// The source bits of a block argument that could declare an extension: a narrow integer carrier
+/// that its edges set, not the function's interface or what the unwinder sets (Python's
+/// `_extends`).
+fn extends(context: &Context, argument: ValueId) -> Option<u32> {
+    let Type::Scalar {
+        bits: carrier,
+        source: Some(source),
+        ..
+    } = &context.value(argument).ty
+    else {
+        return None;
+    };
+    let LlvmType::Integer(bits) = LlvmType::from_mir_text(source) else {
+        return None;
+    };
+    let ValueProducer::Block(block) = context.value(argument).owner else {
+        return None;
+    };
+    (bits < *carrier
+        && !context.block(block).incoming().is_empty()
+        && !context.block(block).properties.landing_pad)
+        .then_some(bits)
+}
+
+/// Give each narrow block argument the extension that every value its edges pass holds
+/// (`value_extension()`), solved from the top, so that a loop's arguments may keep one: each
+/// starts at anything and only goes down with what its edges pass. Return whether a
+/// declaration changed (Python's `declare_argument_extensions`).
+pub fn declare_argument_extensions(
+    context: &mut Context,
+    function: &crate::mir::MIFunction,
+) -> bool {
+    let mut arguments: Vec<(ValueId, u32)> = Vec::new();
+    for &block in function.blocks(context) {
+        for &argument in context.block(block).arguments() {
+            if let Some(bits) = extends(context, argument) {
+                arguments.push((argument, bits));
+            }
+        }
+    }
+    let widths: crate::hash::HashMap<ValueId, u32> = arguments.iter().copied().collect();
+    let mut solved: crate::hash::HashMap<ValueId, Held> = arguments
+        .iter()
+        .map(|&(argument, _)| (argument, Held::Any))
+        .collect();
+    let mut pending: Vec<ValueId> = arguments
+        .iter()
+        .rev()
+        .map(|&(argument, _)| argument)
+        .collect();
+    while let Some(argument) = pending.pop() {
+        let bits = widths[&argument];
+        let ValueProducer::Block(block) = context.value(argument).owner else {
+            unreachable!()
+        };
+        let number = context
+            .block(block)
+            .arguments()
+            .iter()
+            .position(|&a| a == argument)
+            .expect("an argument of its block");
+        let mut held = Held::Any;
+        for &edge in context.block(block).incoming() {
+            let Some(value) = context
+                .edge(edge)
+                .operands()
+                .get(number)
+                .and_then(|&operand| context.operand(operand).value)
+            else {
+                held = Held::Unknown;
+                continue;
+            };
+            let mut extension = match solved.get(&value) {
+                Some(&known) => known,
+                None => value_extension(context, value).map_or(Held::Unknown, Held::Extended),
+            };
+            if let Held::Extended(e) = extension
+                && e.source_bits != bits
+            {
+                extension = Held::Unknown;
+            }
+            held = meet(held, extension);
+        }
+        if held != solved[&argument] {
+            solved.insert(argument, held);
+            for &use_ in context.value(argument).uses() {
+                let operand = context.operand(use_);
+                if let crate::ir::OperandOwner::Edge(edge) = operand.owner {
+                    let dest = context.edge(edge).dest;
+                    if let Some(&target) = context.block(dest).arguments().get(operand.number)
+                        && solved.contains_key(&target)
+                    {
+                        pending.push(target);
+                    }
+                }
+            }
+        }
+    }
+    let mut changed = false;
+    for (argument, bits) in arguments {
+        let declared = match solved[&argument] {
+            Held::Extended(e) => Some(crate::mir::Extension {
+                source_bits: bits,
+                ..e
+            }),
+            // Nothing reaches it, or nothing is known.
+            Held::Any | Held::Unknown => None,
+        };
+        let Type::Scalar {
+            bits: carrier,
+            source,
+            extension,
+        } = context.value(argument).ty.clone()
+        else {
+            unreachable!()
+        };
+        if declared != extension {
+            context.set_value_type(
+                argument,
+                Type::Scalar {
+                    bits: carrier,
+                    source,
+                    extension: declared,
+                },
+            );
+            changed = true;
+        }
+    }
+    changed
 }
