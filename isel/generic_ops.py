@@ -350,7 +350,8 @@ def generic_call_order(call: Operation) -> CallOrder:
         callee = properties.callee_name
         attributes = intrinsic_attributes(callee) or ()
     elif call.operands:
-        target = call.operands[0].value.owner.properties
+        owner = call.operands[0].value.owner
+        target = owner.properties if isinstance(owner, Operation) else None
         function = target.value if isinstance(target, LLVMSourceProperties) else None
         if isinstance(function, Function):
             callee = function.name
