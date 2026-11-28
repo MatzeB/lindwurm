@@ -45,10 +45,15 @@ class Extension:
 
 
 def constant_extension(value: int, source_bits: int, carrier_bits: int) -> Extension:
-    """The extension of an integer constant `value`, the signed value of
-    its `source_bits` as the parser normalizes it, in a carrier: the
-    carrier holds that signed value (selection materializes it so), which
-    is a sign extension, and a zero extension as well where it is not
-    negative."""
-    kind = ExtensionKind.BOTH if value >= 0 else ExtensionKind.SIGN
+    """The extension of an integer constant `value` of `source_bits` in a
+    carrier, which holds `value` itself (selection materializes it so): the
+    parser's signed value, a sign extension, and a zero extension as well
+    where it is not negative. An `i1` true stays 1, which sets the top
+    source bit: only a zero extension."""
+    if value < 0:
+        kind = ExtensionKind.SIGN
+    elif value >> (source_bits - 1):
+        kind = ExtensionKind.ZERO
+    else:
+        kind = ExtensionKind.BOTH
     return Extension(kind, source_bits, carrier_bits)

@@ -554,6 +554,7 @@ def declare_argument_extensions(function: MIFunction) -> bool:
     arguments = [
         argument
         for block in function.blocks
+        if block is not function.exit()  # the function's results
         for argument in block.arguments
         if _extends(argument)
     ]
@@ -588,6 +589,7 @@ def declare_argument_extensions(function: MIFunction) -> bool:
     for argument in arguments:
         typ = argument.type
         assert isinstance(typ, LegalizedScalarType)
+        assert isinstance(typ.source_type, IntegerType)
         extension = solved[argument]
         if extension is _ANY:
             extension = None  # nothing reaches it

@@ -369,7 +369,9 @@ def test_i5_memory_accesses_use_bytes_and_normalize_store() -> None:
         (5, 31, -1, False, True),
         (5, 7, 7, True, True),
         (8, 255, -1, False, True),
-        (32, 4294967295, -1, False, True),
+        (16, 65535, -1, False, True),
+        # A legal type has nothing above its bits in its 32-bit register.
+        (32, 4294967295, -1, True, True),
     ],
 )
 def test_integer_constants_have_no_llvm_payload(
@@ -390,8 +392,9 @@ def test_integer_constants_have_no_llvm_payload(
     assert constant.name is ops.I_IConst
     assert constant.properties == ops.IConstProperties(expected)
     value = constant.results[0]
-    assert known_extended(value, ExtensionKind.ZERO, 64) is zero_extended
-    assert known_extended(value, ExtensionKind.SIGN, 64) is sign_extended
+    # What the 32-bit carrier holds above the source bits.
+    assert known_extended(value, ExtensionKind.ZERO, 32) is zero_extended
+    assert known_extended(value, ExtensionKind.SIGN, 32) is sign_extended
     assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     _check(function)
 

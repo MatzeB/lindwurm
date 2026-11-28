@@ -254,9 +254,7 @@ def _constrain_result(
     )
 
 
-def _extend_argument(
-    block: Block, value: Value, extension: Extension | None
-) -> Value:
+def _extend_argument(block: Block, value: Value, extension: Extension | None) -> Value:
     if extension is None:
         return value
     return extend_before(block, value, extension.kind, extension.extent_bits)
