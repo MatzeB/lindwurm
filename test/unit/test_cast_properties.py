@@ -9,8 +9,8 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
+from isel.generic_build import emit
 from isel.generic_ops import CastProperties, LLVMValueType
-from isel.rewrite_utils import emit
 from llvm_ir.instructions import FLAG_NNAN, FLAG_NNEG, FLAG_NSW, FLAG_NUW
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse

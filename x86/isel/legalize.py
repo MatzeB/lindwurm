@@ -8,6 +8,7 @@ from dataclasses import fields, is_dataclass
 from ir.ir import Operation, OperationName
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit_constant
 from isel.generic_ops import (
     LegalizedScalarType,
 )
@@ -17,7 +18,7 @@ from isel.legalize import (
     ScalarLegalizationPolicy,
 )
 from isel.rewrite import RewriteRule
-from isel.rewrite_utils import append_operation, emit_constant
+from isel.rewrite_utils import append_operation
 from isel.wide_integers import WideIntegerPolicy
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout

@@ -13,9 +13,9 @@ from graph.dominance import compute_dominator_tree
 from ir.ir import Block, Value, predecessor_blocks, successor_blocks, value_block
 from isel import matchers as g
 from isel.address_uses import only_addressed
+from isel.generic_build import emit_iconst, emit_value
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import LLVMValueType
-from isel.rewrite_utils import emit_iconst, emit_value
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
 

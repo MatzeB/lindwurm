@@ -27,9 +27,9 @@ from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit, emit_fconst, emit_iconst, function_of
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
 from isel.infinite_loops import end_infinite_loops
-from isel.rewrite_utils import emit, emit_fconst, emit_iconst, function_of
 from isel.switch import (
     AffineResult,
     BitTests,

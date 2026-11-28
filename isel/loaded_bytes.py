@@ -19,6 +19,7 @@ from math import gcd
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit, emit_iconst, emit_value, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from isel.memory_disambiguate import (
@@ -27,7 +28,7 @@ from isel.memory_disambiguate import (
     load_unchanged_at,
     memory_address,
 )
-from isel.rewrite_utils import emit, emit_iconst, emit_value, function_of, replace_pure
+from isel.rewrite_utils import replace_pure
 from isel.unread_loads import remove_unread_loads, unordered_load
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout

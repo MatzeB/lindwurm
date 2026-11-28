@@ -12,12 +12,12 @@ from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.alloca_lifetime import _events, _noncapturing
+from isel.generic_build import emit, emit_constant, function_of
 from isel.generic_ops import (
     BuiltinCallProperties,
     CallProperties,
     InlineAsmCallProperties,
 )
-from isel.rewrite_utils import emit, emit_constant, function_of
 from isel.simplify.constant_range import ConstantRange, annotated_range
 from isel.simplify.context import SimplifyContext
 from isel.simplify.value_tracking import is_known_nonzero, is_noalias_call

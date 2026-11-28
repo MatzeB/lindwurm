@@ -39,6 +39,16 @@ from isel.expand import (
     expand_odd_bitreverse,
     expand_three_way_compare,
 )
+from isel.generic_build import (
+    emit,
+    emit_constant,
+    emit_fconst,
+    emit_iconst,
+    emit_poison,
+    emit_undef,
+    emit_value,
+    function_of,
+)
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.generic_rewrite import (
@@ -67,14 +77,6 @@ from isel.rewrite import (
 from isel.rewrite_utils import (
     append_operation,
     declare_function,
-    emit,
-    emit_constant,
-    emit_fconst,
-    emit_iconst,
-    emit_poison,
-    emit_undef,
-    emit_value,
-    function_of,
     replace_call,
     replace_pure,
 )

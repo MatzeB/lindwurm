@@ -14,6 +14,7 @@ from cg_test import CGContext, cg_function
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit_iconst, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.lower_memops import (
     SCALAR_ACCESSES,
@@ -22,7 +23,6 @@ from isel.lower_memops import (
     lower_memory_intrinsics,
     plan_memory_accesses,
 )
-from isel.rewrite_utils import emit_iconst, function_of
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.metadata import MDTuple

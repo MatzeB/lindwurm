@@ -24,6 +24,7 @@ from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit, emit_constant, emit_iconst, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import MemoryAccessProperties
 from isel.memory_disambiguate import (
@@ -34,7 +35,6 @@ from isel.memory_disambiguate import (
     address_difference,
     memory_address,
 )
-from isel.rewrite_utils import emit, emit_constant, emit_iconst, function_of
 from isel.unread_loads import unordered_load
 from llvm_ir.constants import (
     ConstantAggregateZero,

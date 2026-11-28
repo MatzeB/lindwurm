@@ -107,7 +107,7 @@ share a definition, and where each definition runs.
 
 **How it arrived says nothing.** Every constant is made in the entry
 block: by LLVM-to-MIR transfer, by the rewrite builders
-(isel/rewrite_utils.py) and by instruction selection, and hoisting would
+(isel/generic_build.py) and by instruction selection, and hoisting would
 take it there anyway. How many definitions an equal constant arrives as
 is an accident of the passes before. The early constant CSE (doc/cse.md)
 makes one of those it finds; what a later pass or instruction selection

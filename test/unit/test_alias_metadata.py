@@ -8,7 +8,7 @@ import pytest
 
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite_utils import emit
+from isel.generic_build import emit
 from llvm_ir.alias_metadata import (
     AliasFacts,
     TBAATag,

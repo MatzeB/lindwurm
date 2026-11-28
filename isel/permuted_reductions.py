@@ -31,15 +31,10 @@ from ir.ir import INVALID_BLOCK, Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit, emit_constant, function_of
 from isel.generic_ops import BuiltinCallProperties
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import (
-    declare_function,
-    emit,
-    emit_constant,
-    function_of,
-    replace_pure,
-)
+from isel.rewrite_utils import declare_function, replace_pure
 from isel.vector_legalize import lane_intrinsic
 from llvm_ir.types import FunctionType, IntegerType, VectorType
 from mir.mistate import type_state

@@ -15,6 +15,7 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit
 from isel.generic_ops import MemoryAccessProperties
 from isel.memory_disambiguate import (
     DisambiguationPolicy,
@@ -22,7 +23,7 @@ from isel.memory_disambiguate import (
     load_unchanged_at,
     memory_address,
 )
-from isel.rewrite_utils import emit, replace_pure
+from isel.rewrite_utils import replace_pure
 from isel.unread_loads import unordered_load
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float

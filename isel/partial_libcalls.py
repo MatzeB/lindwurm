@@ -54,17 +54,10 @@ from isel.calls import (
     library_function,
     specialize_call,
 )
+from isel.generic_build import emit, emit_constant, emit_fconst, emit_value, function_of
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import (
-    declare_function,
-    emit,
-    emit_constant,
-    emit_fconst,
-    emit_value,
-    function_of,
-    move_operation,
-)
+from isel.rewrite_utils import declare_function, move_operation
 from isel.split_block import BlockNames, split_after
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, Type, typ_double, typ_float, typ_i1, typ_void

@@ -11,10 +11,10 @@ import pytest
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit
 from isel.generic_ops import LoadProperties, MemoryAccessProperties, StoreProperties
 from isel.generic_simplify import simplify, simplify_context
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.rewrite_utils import emit
 from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType

@@ -38,10 +38,11 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import library_function
+from isel.generic_build import emit, emit_constant, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import declare_function, emit, emit_constant, function_of
+from isel.rewrite_utils import declare_function
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import Constant, ConstantInt, ConstantVector

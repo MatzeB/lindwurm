@@ -41,6 +41,7 @@ from functools import partial
 from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import matchers as g
+from isel.generic_build import emit, emit_constant, function_of
 from isel.generic_ops import (
     I_And,
     I_BitCast,
@@ -51,13 +52,7 @@ from isel.generic_ops import (
     I_ShuffleVector,
 )
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import (
-    declare_function,
-    emit,
-    emit_constant,
-    function_of,
-    replace_pure,
-)
+from isel.rewrite_utils import declare_function, replace_pure
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     ConstantAggregateZero,

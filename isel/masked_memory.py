@@ -58,17 +58,17 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name, callee_properties
 from isel.gather import form_gather
-from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_ops import BuiltinCallProperties, LLVMValueType
-from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
-from isel.rewrite_utils import (
-    declare_function,
+from isel.generic_build import (
     emit,
     emit_constant,
     emit_iconst,
     emit_poison,
     function_of,
 )
+from isel.generic_ext_ops import I_PtrAdd
+from isel.generic_ops import BuiltinCallProperties, LLVMValueType
+from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
+from isel.rewrite_utils import declare_function
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import (
     Constant,

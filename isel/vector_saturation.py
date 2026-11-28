@@ -19,15 +19,9 @@ from typing import TYPE_CHECKING
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit, emit_constant, emit_splat, function_of
 from isel.generic_ops import BuiltinCallProperties, CompareProperties
-from isel.rewrite_utils import (
-    declare_function,
-    emit,
-    emit_constant,
-    emit_splat,
-    function_of,
-    replace_pure,
-)
+from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantInt,

@@ -41,17 +41,10 @@ from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit, emit_constant, emit_iconst, emit_value, function_of
 from isel.generic_ops import BuiltinCallProperties, CompareProperties
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import (
-    declare_function,
-    emit,
-    emit_constant,
-    emit_iconst,
-    emit_value,
-    function_of,
-    replace_pure,
-)
+from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, IntegerType, Type, VectorType

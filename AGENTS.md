@@ -235,7 +235,7 @@ it names, next to the code that enforces it.
   `I_UndefValue` and `I_PoisonValue`; `I_Constant` keeps an LLVM payload
   only for the rest, and a scalar payload is rejected. Build them with
   `emit_iconst()`, `emit_fconst()`, `emit_constant()` of
-  `isel/rewrite_utils.py`, read them with
+  `isel/generic_build.py`, read them with
   `g.int_constant()`/`g.float_constant_bits()`.
 - **Invokes and landing pads**: an `invoke` is its call as terminator,
   `outs[0]` normal and `outs[1]` its own landing-pad block; there is no

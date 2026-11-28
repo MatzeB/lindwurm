@@ -16,6 +16,14 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel import rewrite
 from isel.calls import callee_name, direct_callee, library_function
+from isel.generic_build import (
+    emit,
+    emit_constant,
+    emit_iconst,
+    emit_splat,
+    emit_value,
+    function_of,
+)
 from isel.lower_memops import memory_intrinsic_rule
 from isel.masked_memory import masked_memory_rules
 from isel.memcmp import memcmp_rules
@@ -38,16 +46,7 @@ from isel.rewrite_debug import (
     rewrite_debugging,
     rule_name,
 )
-from isel.rewrite_utils import (
-    emit,
-    emit_constant,
-    emit_iconst,
-    emit_splat,
-    emit_value,
-    function_of,
-    replace_call,
-    replace_pure,
-)
+from isel.rewrite_utils import replace_call, replace_pure
 from isel.split_block import BlockNames
 from llvm_ir.function import Function
 from llvm_ir.instructions import FLAG_NSW

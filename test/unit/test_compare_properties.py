@@ -10,10 +10,10 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
+from isel.generic_build import emit
 from isel.generic_ops import BinOpProperties, CompareProperties, LLVMValueType
 from isel.generic_print import implied_operation_bits
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.rewrite_utils import emit
 from llvm_ir.instructions import (
     FAST_MATH_FLAGS,
     FCMP_PREDICATES,

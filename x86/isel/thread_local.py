@@ -19,9 +19,10 @@ from functools import partial
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit
 from isel.generic_ext_ops import I_PtrAdd
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit, replace_pure
+from isel.rewrite_utils import replace_pure
 from llvm_ir.globals import GlobalValue
 from llvm_ir.target import ObjectFormat
 from llvm_ir.thread_local import ThreadLocalMode

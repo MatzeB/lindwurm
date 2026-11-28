@@ -114,9 +114,9 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import STATE_JOIN, StateType, join_states, type_state
 
 from . import generic_ops as ops
+from .generic_build import emit_undef
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .generic_print import OMIT_FIELDS, is_default_attribute
-from .rewrite_utils import emit_undef
 from .state import (
     StateJoinRef,
     StatePlan,

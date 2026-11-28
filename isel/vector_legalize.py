@@ -46,6 +46,14 @@ from ir.mutate import (
 )
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import (
+    emit,
+    emit_constant,
+    emit_iconst,
+    emit_poison,
+    emit_value,
+    function_of,
+)
 from isel.generic_ext_ops import I_Gather, I_PtrAdd, I_SExtInReg, I_ZExtInReg
 from isel.generic_ops import (
     BuiltinCallProperties,
@@ -56,15 +64,7 @@ from isel.generic_ops import (
 )
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
-from isel.rewrite_utils import (
-    emit,
-    emit_constant,
-    emit_iconst,
-    emit_poison,
-    emit_value,
-    function_of,
-    replace_pure,
-)
+from isel.rewrite_utils import replace_pure
 from llvm_ir.constants import (
     BINARY_OPCODES,
     CAST_OPCODES,

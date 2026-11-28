@@ -50,9 +50,10 @@ from __future__ import annotations
 
 from ir.ir import Operation, Value
 from isel import matchers as g
+from isel.generic_build import emit_iconst, emit_value, function_of
 from isel.generic_ops import I_BitCast, I_ExtractElement, I_LShr, I_Trunc
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit_iconst, emit_value, function_of, replace_pure
+from isel.rewrite_utils import replace_pure
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import Constant, ConstantInt
 from llvm_ir.types import IntegerType, VectorType

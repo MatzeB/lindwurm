@@ -14,21 +14,14 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.extracted_lanes import R_LOAD_WORD_FOR_LANES
+from isel.generic_build import emit, emit_constant, emit_poison, function_of
 from isel.generic_ext_ops import I_Gather
 from isel.generic_ops import BuiltinCallProperties, CompareProperties, LLVMValueType
 from isel.loaded_bytes import combine_loaded_bytes
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.permuted_reductions import R_REDUCE_WITHOUT_PERMUTATIONS
 from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
-from isel.rewrite_utils import (
-    append_operation,
-    declare_function,
-    emit,
-    emit_constant,
-    emit_poison,
-    function_of,
-    replace_pure,
-)
+from isel.rewrite_utils import append_operation, declare_function, replace_pure
 from isel.shuffle_chains import R_COMPOSE_SHUFFLE_CHAINS
 from isel.truncated_lanes import R_EXTRACT_TRUNCATED_LANE
 from isel.vector_intrinsics import VECTOR_INTRINSIC_RULES

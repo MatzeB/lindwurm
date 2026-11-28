@@ -8,8 +8,8 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
+from isel.generic_build import emit
 from isel.generic_ext_ops import GENERIC_EXTENSION_OPERATION_NAMES
-from isel.rewrite_utils import emit
 from llvm_ir.instructions import FLAG_NNAN, FLAG_NUW
 from llvm_ir.types import FunctionType, IntegerType
 from llvm_parse.parser import parse

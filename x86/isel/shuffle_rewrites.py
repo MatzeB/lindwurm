@@ -10,9 +10,10 @@ from __future__ import annotations
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit, emit_constant, function_of
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
-from isel.rewrite_utils import emit, emit_constant, function_of, replace_pure
+from isel.rewrite_utils import replace_pure
 from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.types import IntegerType, VectorType
 from x86.isel.vector import element_bits

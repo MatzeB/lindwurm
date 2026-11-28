@@ -10,6 +10,7 @@ import pytest
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit_constant
 from isel.generic_ops import (
     CallProperties,
     I_Add,
@@ -28,7 +29,6 @@ from isel.generic_ops import (
 )
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import LLVM_TO_GENERIC
-from isel.rewrite_utils import emit_constant
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     Constant,

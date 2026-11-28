@@ -36,6 +36,14 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.demanded_bits import demanded_low_bits
+from isel.generic_build import (
+    emit,
+    emit_constant,
+    emit_iconst,
+    emit_poison,
+    emit_value,
+    function_of,
+)
 from isel.generic_ext_ops import (
     I_AddCarry,
     I_ExtractInteger,
@@ -50,15 +58,7 @@ from isel.generic_ops import (
     LLVMValueType,
     MemoryAccessProperties,
 )
-from isel.rewrite_utils import (
-    emit,
-    emit_constant,
-    emit_iconst,
-    emit_poison,
-    emit_value,
-    function_of,
-    replace_pure,
-)
+from isel.rewrite_utils import replace_pure
 from isel.unread_loads import remove_unread_loads
 from llvm_ir.constants import (
     Constant,

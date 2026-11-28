@@ -11,9 +11,9 @@ from ir.ir import Block
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.bounds import unsigned_upper_bound
+from isel.generic_build import emit_iconst, function_of
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
 from isel.lower_switch import lower_switches
-from isel.rewrite_utils import emit_iconst, function_of
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.jump_table import block_jump_table

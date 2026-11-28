@@ -22,7 +22,7 @@ carry their type. See doc/generic_simplify.md.
 function in place (`simplify_test.py`). `simplify_transferred()` is the
 transfer's construction-time simplification: one sweep in reverse
 postorder, each operation after its operands. `ConstructionSimplifier` is
-what the builders of isel/rewrite_utils.py ask before they build an
+what the builders of isel/generic_build.py ask before they build an
 operation. `simplify_legalized_mir()` is the
 pipeline's late pass: it runs that on legalized generic MIR right before
 instruction selection, materializing constants through the legalization
@@ -51,6 +51,7 @@ from mir.mifunction import MIBlockProperties, MIFunction
 from mir.mioperation import RegisterValueType
 from mir.mistate import type_state
 
+from .generic_build import emit_iconst
 from .generic_ops import (
     I_Add,
     I_AddrSpaceCast,
@@ -103,7 +104,6 @@ from .generic_ops import (
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
 from .matchers import payload
-from .rewrite_utils import emit_iconst
 from .simplify import (
     add_sub,
     bitops,
@@ -478,7 +478,7 @@ def _selection_form(function: MIFunction, operation: Operation) -> bool:
 
 @dataclass(slots=True)
 class ConstructionSimplifier:
-    """What `emit_value()` of isel/rewrite_utils.py asks before it builds an
+    """What `emit_value()` of isel/generic_build.py asks before it builds an
     operation. Its context has no function, so the rules that need dominance,
     assumptions or argument attributes do not apply, as the CFG changes under
     the passes that build; the late pass has them. It answers with an

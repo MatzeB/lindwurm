@@ -13,13 +13,8 @@ from ir.ir import Block, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.cse import cse_constants
+from isel.generic_build import emit_constant, emit_iconst, emit_poison, function_of
 from isel.llvm2mir import llvm2mir
-from isel.rewrite_utils import (
-    emit_constant,
-    emit_iconst,
-    emit_poison,
-    function_of,
-)
 from isel.switch import (
     AffineResult,
     BitTests,

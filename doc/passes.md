@@ -228,7 +228,7 @@ and their runners, `apply_rewrites()` with optional whole-function fixpoint
 scans among them; `lower_x86_mir` runs `rewrite_generic_mir` with
 `x86_rewrites(policy)`, x86's lowering rules and the generic `R_*` rules
 in one registry (`rewrites_of()`), and the rule bodies build with
-`isel/rewrite_utils.py`. After whole-word memory and slice combining,
+`isel/generic_build.py`. After whole-word memory and slice combining,
 `lower_x86_mir` runs the target's free-width demotion and its cast/comparison
 cleanup in a final fixpoint before instruction selection.
 

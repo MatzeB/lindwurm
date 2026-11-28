@@ -28,9 +28,9 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name
+from isel.generic_build import emit, emit_constant, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
-from isel.rewrite_utils import emit, emit_constant, function_of
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import (
     Constant,

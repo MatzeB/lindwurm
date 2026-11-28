@@ -9,11 +9,11 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
+from isel.generic_build import emit
 from isel.generic_ext_ops import I_AddCarry, I_SubBorrow, I_UMulHigh
 from isel.generic_ops import BinOpProperties, CastProperties, LLVMValueType
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import LLVM_TO_GENERIC
-from isel.rewrite_utils import emit
 from llvm_ir.instructions import (
     ALLOWED_FLAGS,
     FAST_MATH_FLAGS,

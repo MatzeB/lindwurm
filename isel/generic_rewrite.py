@@ -2,7 +2,7 @@
 
 Each rule recognizes a generic operation and may replace it with operations
 inserted immediately before the original, built with the functions of
-isel/rewrite_utils.py; the context carries the layout, the policy and the
+isel/generic_build.py; the context carries the layout, the policy and the
 loop tree, and builds nothing. Replacements use ordinary SSA
 mutation and state their own properties; a rule that removes or forwards a
 memory operation rejoins the state chain around it. Rules are run to a
@@ -30,13 +30,13 @@ from ir.ir import (
     value_block,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
+from isel.generic_build import emit_constant, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     BuiltinCallProperties,
     CompareProperties,
     MemoryAccessProperties,
 )
-from isel.rewrite_utils import emit_constant, function_of
 from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantInt,
@@ -78,6 +78,7 @@ from .generic_analysis.demanded_bits import (
 )
 from .generic_analysis.known_bits import known_bits
 from .generic_analysis.loop_values import is_tested_carried_add
+from .generic_build import emit, emit_iconst, emit_splat, emit_value
 from .generic_ops import LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
 from .load_window import rewrite_load_window
@@ -88,15 +89,7 @@ from .memory_disambiguate import (
 )
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
-from .rewrite_utils import (
-    append_operation,
-    emit,
-    emit_iconst,
-    emit_splat,
-    emit_value,
-    move_operation,
-    replace_pure,
-)
+from .rewrite_utils import append_operation, move_operation, replace_pure
 from .simplify.context import constant_value, is_all_ones
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores, merge_field_copies

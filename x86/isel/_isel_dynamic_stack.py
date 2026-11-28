@@ -53,9 +53,10 @@ from ir.ssa_construction import (
 )
 from isel import generic_ops
 from isel import matchers as g
+from isel.generic_build import emit_iconst, emit_value, function_of
 from isel.generic_ops import AllocaProperties, BuiltinCallProperties
 from isel.isel import Forward, isel_map_value, isel_parent
-from isel.rewrite_utils import emit_iconst, emit_value, function_of, set_operand
+from isel.rewrite_utils import set_operand
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
 from mir.mifunction import DYNAMIC_STACK, MIFunction

@@ -11,16 +11,11 @@ from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit_iconst, emit_value, function_of
 from isel.generic_ops import LLVMValueType, MemoryAccessProperties
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
-from isel.rewrite_utils import (
-    append_operation,
-    emit_iconst,
-    emit_value,
-    function_of,
-    replace_pure,
-)
+from isel.rewrite_utils import append_operation, replace_pure
 from llvm_ir.types import IntegerType
 from mir.mistate import input_state, state_result, type_state
 

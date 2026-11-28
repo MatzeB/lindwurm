@@ -44,6 +44,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.byte_combine import depends_on
+from isel.generic_build import emit, emit_iconst, function_of
 from isel.generic_ops import CompareProperties, MemoryAccessProperties
 from isel.memory_disambiguate import (
     DisambiguationPolicy,
@@ -51,7 +52,6 @@ from isel.memory_disambiguate import (
     load_unchanged_at,
     memory_address,
 )
-from isel.rewrite_utils import emit, emit_iconst, function_of
 from isel.unread_loads import unordered_load
 from llvm_ir.constant_pool import signed_integer
 from llvm_ir.data_layout import DataLayout, LayoutError

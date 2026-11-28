@@ -63,9 +63,9 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit_constant, emit_value, function_of
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
-from isel.rewrite_utils import emit_constant, emit_value, function_of
 from isel.vector_legalize import vector_components
 from llvm_ir.constants import (
     Constant,

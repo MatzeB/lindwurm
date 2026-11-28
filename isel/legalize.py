@@ -31,6 +31,7 @@ from mir.mifunction import MIFunction
 from . import generic_ops as ops
 from . import matchers as g
 from .abi_extensions import ExtensionKind
+from .generic_build import emit_iconst, emit_value, function_of
 from .generic_ops import LegalizedScalarType, LLVMSourceProperties, LLVMValueType
 from .rewrite import (
     RewriteContext,
@@ -39,7 +40,6 @@ from .rewrite import (
     rewrite_operation,
     rewrites_of,
 )
-from .rewrite_utils import emit_iconst, emit_value, function_of
 
 
 def legalize_scalar_types(

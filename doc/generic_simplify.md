@@ -556,7 +556,7 @@ the MIR keeps the LLVM function's shape, as the tests that build their
 inputs with the transfer need, and as `simplify_test.py` needs to test
 the rules themselves.
 
-The builders of `isel/rewrite_utils.py` ask before they build:
+The builders of `isel/generic_build.py` ask before they build:
 `emit_value()` hands the operation it is about to build, without operands
 in its block yet, to the function's `ConstructionSimplifier`, made on first
 use from the function's layout and attributes and kept in

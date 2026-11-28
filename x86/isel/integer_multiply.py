@@ -13,14 +13,9 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit, emit_constant, function_of
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import (
-    declare_function,
-    emit,
-    emit_constant,
-    function_of,
-    replace_pure,
-)
+from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType
 from x86.gen.features import X86Feature

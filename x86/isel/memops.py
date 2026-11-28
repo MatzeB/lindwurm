@@ -23,11 +23,11 @@ from ir.ir import Operation
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit
 from isel.lower_memops import SCALAR_ACCESSES, MemOpAccess, MemoryLoweringPolicy
 from isel.masked_memory import MaskedAccess, MaskedKind, MaskedMemoryLegality
 from isel.memcmp import MemCmpPolicy
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
 from mir.mistate import input_state, state_result
 from x86.gen.features import X86Feature

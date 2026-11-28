@@ -29,14 +29,15 @@ from __future__ import annotations
 
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation
+from isel.generic_build import function_of
 from isel.generic_ops import CompareProperties
-from isel.rewrite_utils import function_of
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_i1
 
 from . import generic_ops as ops
 from . import matchers as g
-from .rewrite_utils import emit_iconst, emit_value, replace_pure
+from .generic_build import emit_iconst, emit_value
+from .rewrite_utils import replace_pure
 
 # The comparison that holds exactly when the given one does not. `ult` and
 # its relatives mean unsigned for `icmp` and unordered for `fcmp`.

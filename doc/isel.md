@@ -872,9 +872,9 @@ an operation result or a block argument. Payload, type, constant-bit, mask, and
 single-input queries take SSA values only. `data_inputs()` takes an operation
 and returns its non-state operands. Operation callers pass explicit data results
 to value queries; void calls use their function type for the return type.
-`isel/rewrite_utils.py` owns construction and
-mutation helpers. Their operands are MIR values: an LLVM constant becomes
-one through its definition, which `emit_constant()` and the builders of
+`isel/generic_build.py` owns construction helpers;
+`isel/rewrite_utils.py` edits existing operations. Their operands are MIR
+values: an LLVM constant becomes one through its definition, which `emit_constant()` and the builders of
 the native constants make. Opaque LLVM constants/globals
 and retained non-SSA attributes remain frontend payloads; their instruction
 operands and use lists are never the selection graph. Expansions build native generic operations in the input CFG
@@ -1648,9 +1648,9 @@ with `functools.partial`. A callback asks `isel/calls.py` about the call it
 gets: `callee_name()` (the builtin's typed property or the direct callee's
 name), `direct_callee()`, and the library-call eligibility of
 `library_function()`, `call_writes_memory()` and `builtin_disabled()`, each
-read from the call itself rather than a cached lookup; value builders and
-replacements are in `isel/rewrite_utils.py`, the state-edge queries in
-`mir/mistate.py`.
+read from the call itself rather than a cached lookup; value builders are in
+`isel/generic_build.py`, replacements in `isel/rewrite_utils.py`, and state-edge
+queries in `mir/mistate.py`.
 
 `rewrite_generic_mir` runs a registry of `RewriteRule`s in fixpoint mode
 with a `GenericRewriteContext`, which derives from the shared base. x86's
@@ -1678,7 +1678,7 @@ to the context of every later run, so a rule reads the same target in
 whichever registry it is listed; the context reaches it as `ctx.policy`.
 
 A context holds what a run shares and nothing that builds: the builders of
-`isel/rewrite_utils.py` are plain functions of a block or a function.
+`isel/generic_build.py` are plain functions of a block or a function.
 `emit()` makes an operation in a block and `emit_value()` the one value
 of a pure operation. `emit_iconst()`, `emit_fconst()`, `emit_splat()`,
 `emit_undef()`, `emit_poison()` and, for any other LLVM constant,
@@ -1790,7 +1790,7 @@ masked accesses. They take the `FastSqrt`, `MemCmpPolicy`,
 eligibility and expansion, which is why they are functions and not `R_*`
 constants. Targets build each family's registry with `rewrites_of()` and
 may leave families out or add rules of their own. The families share no
-pass module: they build with `isel/rewrite_utils.py`, and read argument
+pass module: they build with `isel/generic_build.py`, and read argument
 alignments and the constant globals a copy reads from with
 `isel/matchers.py`'s `argument_alignment()` and `constant_source()`.
 
@@ -2397,9 +2397,9 @@ copies alone.
 ## Expression expansion before legalization
 
 `isel/expand.py` supplies pure expression builders; `isel/libcalls.py` supplies
-ordinary call builders. `isel/rewrite_utils.py` inserts replacements in the
-anchor's real block and replaces data/state uses. There are no temporary blocks owned by
-instruction selection and no special state anchor for replacement calls.
+ordinary call builders. `isel/generic_build.py` constructs operations in the
+anchor's real block; `isel/rewrite_utils.py` replaces data/state uses. There are
+no temporary blocks owned by instruction selection and no special state anchor for replacement calls.
 
 A target chooses expansions in a MIR pass before ABI planning and scalar
 legalization. Pure expansions bypass the old state; libcalls replace its state

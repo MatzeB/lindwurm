@@ -45,7 +45,7 @@ import operator
 
 from graph.loops import Loop, LoopInfo
 from ir.ir import Block, Operation, OpOperand, Value, value_block
-from isel.rewrite_utils import emit_constant, function_of
+from isel.generic_build import emit_constant, function_of
 from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType
 

@@ -94,6 +94,7 @@ from __future__ import annotations
 
 from ir.ir import BlockEdgeOperand, Operand, Operation, OpOperand, Value
 from isel import matchers as g
+from isel.generic_build import emit_iconst, emit_value, function_of
 from isel.generic_ops import (
     I_BitCast,
     I_ExtractElement,
@@ -104,7 +105,7 @@ from isel.generic_ops import (
     LoadProperties,
 )
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit_iconst, emit_value, function_of, replace_pure
+from isel.rewrite_utils import replace_pure
 from llvm_ir.types import IntegerType, VectorType
 
 

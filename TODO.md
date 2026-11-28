@@ -2861,7 +2861,7 @@ follow-ups:
 ## Rewrite builders
 
 The rule bodies build with the freestanding functions of
-`isel/rewrite_utils.py`; a rewrite context builds nothing (doc/isel.md,
+`isel/generic_build.py`; a rewrite context builds nothing (doc/isel.md,
 "Registered rewrites"). Left:
 
 - **A comparison behind a disjoint store.** A comparison the terminator

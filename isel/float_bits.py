@@ -17,8 +17,8 @@ from ir.ir import Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_build import emit, emit_iconst, function_of
 from isel.generic_ops import MemoryAccessProperties, SelectProperties
-from isel.rewrite_utils import emit, emit_iconst, function_of
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float
 
 

@@ -34,9 +34,10 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, set_edge_source
+from isel.generic_build import emit, emit_value
 from isel.generic_ops import BranchProperties, CompareProperties
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit, emit_value, move_operation
+from isel.rewrite_utils import move_operation
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float, typ_void
