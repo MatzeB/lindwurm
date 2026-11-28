@@ -920,6 +920,7 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
     }
     if !switches.is_empty() {
         remove_unreachable(cx);
+        crate::isel::infinite_loops::end_infinite_loops(cx.context, cx.function);
     }
     Ok(!switches.is_empty())
 }
