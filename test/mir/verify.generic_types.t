@@ -57,6 +57,7 @@ and a block argument takes values of its own type.
   [1]
   $ check 's/%q:llvm<i1> = g.icmp/%q:llvm<i32> = g.icmp/'
   Function check failed:
+    after parsing: Block ^entry: Operation g.br: Expected an i1 condition, got i32
     after parsing: Block ^entry: Operation g.icmp: Expected i1 or a vector of i1 as long as the operands, got i32
   [1]
   $ check 's/%t:llvm<i8> = g.trunc %z/%t:llvm<i8> = g.trunc %m/'
