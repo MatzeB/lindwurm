@@ -160,8 +160,19 @@ fn range_excludes_zero(sx: &Sx<'_>, term: &Term) -> bool {
     annotated_range(sx, term).is_some_and(|range| !range.contains_value(&BigInt::zero()))
 }
 
+/// The PHIs whose query is in progress on the way to a value (doc/generic_simplify.md, "PHIs
+/// in progress"); for powers of two with the query's `or_zero`.
+type NonzeroPhis = std::cell::RefCell<crate::hash::HashSet<ValueId>>;
+type PowerPhis = std::cell::RefCell<crate::hash::HashSet<(ValueId, bool)>>;
+
 /// LLVM's isKnownNonZero.
 pub fn is_known_nonzero(sx: &Sx<'_>, term: &Term, depth: usize) -> bool {
+    known_nonzero_in(sx, term, depth, &NonzeroPhis::default())
+}
+
+/// [`is_known_nonzero`] with the PHIs whose query is in progress on the way here; they count as
+/// nonzero.
+fn known_nonzero_in(sx: &Sx<'_>, term: &Term, depth: usize, phis: &NonzeroPhis) -> bool {
     let constant = as_constant(sx, term);
     let ty = term_type(sx, term);
     if let Some(constant) = constant {
@@ -178,6 +189,9 @@ pub fn is_known_nonzero(sx: &Sx<'_>, term: &Term, depth: usize) -> bool {
     }
     if let Some(glob) = global_value(sx, term) {
         return glob.linkage != Linkage::ExternWeak && !null_is_valid(sx, ty.as_ref());
+    }
+    if term.value().is_some_and(|v| phis.borrow().contains(&v)) {
+        return true;
     }
     if depth >= MAX_DEPTH {
         return false;
@@ -209,21 +223,26 @@ pub fn is_known_nonzero(sx: &Sx<'_>, term: &Term, depth: usize) -> bool {
             .map(|(_source, v)| v)
             .filter(|&v| v != value)
             .collect();
-        // The PHI counts as a level, as LLVM's Depth++ on entry: PHIs that feed each other end
-        // at the limit.
-        let depth = (depth + 1).max(MAX_DEPTH - 1);
-        return !values.is_empty()
+        phis.borrow_mut().insert(value);
+        let answer = !values.is_empty()
             && values
                 .iter()
-                .all(|&v| is_known_nonzero(sx, &Term::Value(v), depth));
+                .all(|&v| known_nonzero_in(sx, &Term::Value(v), depth + 1, phis));
+        phis.borrow_mut().remove(&value);
+        return answer;
     }
     let ValueProducer::Operation(operation) = sx.mir.value(value).owner else {
         return false;
     };
-    operation_nonzero(sx, operation, depth + 1)
+    operation_nonzero(sx, operation, depth + 1, phis)
 }
 
-fn operation_nonzero(sx: &Sx<'_>, operation: OperationId, depth: usize) -> bool {
+fn operation_nonzero(
+    sx: &Sx<'_>,
+    operation: OperationId,
+    depth: usize,
+    phis: &NonzeroPhis,
+) -> bool {
     let Some(name) = GenericOp::from_id(sx.opcode(operation)) else {
         return false;
     };
@@ -233,7 +252,7 @@ fn operation_nonzero(sx: &Sx<'_>, operation: OperationId, depth: usize) -> bool 
         .map(Term::Value)
         .collect();
     let flags = property_flags(sx, Props::Op(operation));
-    let nonzero = |term: &Term| is_known_nonzero(sx, term, depth);
+    let nonzero = |term: &Term| known_nonzero_in(sx, term, depth, phis);
     let result = || Term::Value(sx.mir.operation(operation).results()[0]);
     use GenericOp::*;
     match name {
@@ -270,7 +289,7 @@ fn operation_nonzero(sx: &Sx<'_>, operation: OperationId, depth: usize) -> bool 
             name == Ashr && known.is_some_and(|known| known.one.bit(u64::from(known.bits - 1)))
         }
         Udiv | Sdiv => flags & FLAG_EXACT != 0 && nonzero(&operands[0]),
-        Add => nonzero_add(sx, &operands[0], &operands[1], flags, depth),
+        Add => nonzero_add(sx, &operands[0], &operands[1], flags, depth, phis),
         Sub | Xor => is_known_non_equal(sx, &operands[0], &operands[1], depth),
         Mul => {
             if flags & (FLAG_NSW | FLAG_NUW) != 0 {
@@ -327,9 +346,16 @@ fn width(sx: &Sx<'_>, ty: &LlvmType) -> u64 {
 }
 
 /// LLVM's isNonZeroAdd.
-fn nonzero_add(sx: &Sx<'_>, left: &Term, right: &Term, flags: u32, depth: usize) -> bool {
+fn nonzero_add(
+    sx: &Sx<'_>,
+    left: &Term,
+    right: &Term,
+    flags: u32,
+    depth: usize,
+    phis: &NonzeroPhis,
+) -> bool {
     if flags & FLAG_NUW != 0 {
-        return is_known_nonzero(sx, left, depth) || is_known_nonzero(sx, right, depth);
+        return known_nonzero_in(sx, left, depth, phis) || known_nonzero_in(sx, right, depth, phis);
     }
     let (Some(left_known), Some(right_known)) =
         (known_bits(sx, left, depth), known_bits(sx, right, depth))
@@ -338,7 +364,7 @@ fn nonzero_add(sx: &Sx<'_>, left: &Term, right: &Term, flags: u32, depth: usize)
     };
     let sign = u64::from(left_known.bits - 1);
     if left_known.zero.bit(sign) && right_known.zero.bit(sign) {
-        return is_known_nonzero(sx, left, depth) || is_known_nonzero(sx, right, depth);
+        return known_nonzero_in(sx, left, depth, phis) || known_nonzero_in(sx, right, depth, phis);
     }
     left_known.one.bit(sign) && right_known.one.bit(sign)
 }
@@ -991,6 +1017,19 @@ fn constant_power_of_two(sx: &Sx<'_>, term: &Term, or_zero: bool) -> bool {
 
 /// LLVM's isKnownToBeAPowerOfTwo (or zero, if `or_zero`).
 pub fn is_known_power_of_two(sx: &Sx<'_>, term: &Term, or_zero: bool, depth: usize) -> bool {
+    power_of_two_in(sx, term, or_zero, depth, &PowerPhis::default())
+}
+
+/// [`is_known_power_of_two`] with the PHIs whose query is in progress on the way here, with its
+/// `or_zero`; they count as powers of two: one asked without zero also for a query that allows
+/// it, not the other way round.
+fn power_of_two_in(
+    sx: &Sx<'_>,
+    term: &Term,
+    or_zero: bool,
+    depth: usize,
+    phis: &PowerPhis,
+) -> bool {
     if constant_power_of_two(sx, term, or_zero) {
         return true;
     }
@@ -1014,6 +1053,12 @@ pub fn is_known_power_of_two(sx: &Sx<'_>, term: &Term, or_zero: bool, depth: usi
     {
         return true;
     }
+    {
+        let phis = phis.borrow();
+        if phis.contains(&(*value, false)) || (or_zero && phis.contains(&(*value, true))) {
+            return true;
+        }
+    }
     if depth >= MAX_DEPTH {
         return false;
     }
@@ -1024,10 +1069,14 @@ pub fn is_known_power_of_two(sx: &Sx<'_>, term: &Term, or_zero: bool, depth: usi
             .map(|(_source, v)| v)
             .filter(|v| v != value)
             .collect();
-        return !values.is_empty()
+        let key = (*value, or_zero);
+        phis.borrow_mut().insert(key);
+        let answer = !values.is_empty()
             && values
                 .iter()
-                .all(|&v| is_known_power_of_two(sx, &Term::Value(v), or_zero, MAX_DEPTH - 1));
+                .all(|&v| power_of_two_in(sx, &Term::Value(v), or_zero, depth, phis));
+        phis.borrow_mut().remove(&key);
+        return answer;
     }
     let ValueProducer::Operation(operation) = sx.mir.value(*value).owner else {
         return false;
@@ -1042,7 +1091,7 @@ pub fn is_known_power_of_two(sx: &Sx<'_>, term: &Term, or_zero: bool, depth: usi
         .map(Term::Value)
         .collect();
     let flags = property_flags(sx, Props::Op(operation));
-    let power = |term: &Term, or_zero: bool| is_known_power_of_two(sx, term, or_zero, depth);
+    let power = |term: &Term, or_zero: bool| power_of_two_in(sx, term, or_zero, depth, phis);
     use GenericOp::*;
     match name {
         Zext => power(&operands[0], or_zero),
