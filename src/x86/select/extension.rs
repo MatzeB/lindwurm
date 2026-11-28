@@ -530,7 +530,8 @@ impl Selector<'_> {
         if !(flagged || self.range_fits(inner, from_bits)) {
             return Ok(false);
         }
-        if to_bits <= inner_bits || crate::x86::abi::known_extended(self.cx, inner, false, to_bits)
+        if to_bits <= inner_bits
+            || crate::isel::legalize::known_extended(self.cx, inner, false, to_bits)
         {
             return Ok(true);
         }

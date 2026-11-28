@@ -25,6 +25,7 @@ pub mod instructions;
 pub mod integer_minmax;
 pub mod integer_multiply;
 pub mod late_combine;
+pub mod legalize;
 pub mod loop_alignment;
 pub mod lower_generic;
 pub mod operands;

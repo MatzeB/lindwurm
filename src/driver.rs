@@ -845,9 +845,13 @@ fn run_stage(
                 ..
             } = module;
             let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
-            let mut cx =
-                crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
-                    .with_layout(layout);
+            let mut cx = crate::isel::rewrite::RewriteContext::new(
+                context,
+                &functions[function],
+                data,
+                crate::x86::legalize::x86_scalar_legalization(),
+            )
+            .with_layout(layout);
             if operations {
                 crate::isel::legalize::legalize_scalar_operations(&mut cx).map_err(DriverError)?;
             } else {
@@ -882,9 +886,13 @@ fn run_stage(
                 ..
             } = module;
             let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
-            let mut cx =
-                crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
-                    .with_layout(layout);
+            let mut cx = crate::isel::rewrite::RewriteContext::new(
+                context,
+                &functions[function],
+                data,
+                crate::x86::legalize::x86_scalar_legalization(),
+            )
+            .with_layout(layout);
             crate::isel::generic_simplify::simplify_legalized_mir(&mut cx, true)
                 .map_err(DriverError)?;
             let entries = std::mem::take(&mut cx.new_pool_entries);

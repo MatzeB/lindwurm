@@ -612,7 +612,7 @@ impl Selector<'_> {
             else {
                 panic!("AssertionError: an extending load of an integer with its memory width");
             };
-            crate::isel::legalize::extending_load_form(kind, memory_bits as u32, *result_bits)
+            crate::x86::legalize::extending_load_form(kind, memory_bits as u32, *result_bits)
                 .ok_or_else(|| {
                     format!(
                         "Unsupported x86 extending load ({}, {memory_bits}, {result_bits})",

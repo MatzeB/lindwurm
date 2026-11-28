@@ -536,14 +536,14 @@ pub fn simplify_generic_mir<X>(
 
 /// The late simplification before instruction selection: what in-place rewrites left
 /// simplifiable, and what needs operations built later (known bits, dominating conditions). New
-/// constants take the forms of the x86 scalar legalization. Operations that became unused go,
+/// constants take the forms the context's legalization policy gives them. Operations that became unused go,
 /// and with `remove_unread` the loads that order nothing by themselves and are no longer read.
 pub fn simplify_legalized_mir(
-    cx: &mut RewriteContext<'_, ()>,
+    cx: &mut RewriteContext<'_, crate::isel::legalize::ScalarLegalizationContext>,
     remove_unread: bool,
 ) -> Result<bool, String> {
     let env = SimplifyEnv::new(cx.function, cx.data.as_ref(), true);
-    let rewrites = rewrites_of(crate::isel::legalize::x86_scalar_rules());
+    let rewrites = rewrites_of(cx.extra.policy.rules());
     let function = cx.function;
     let pool = pool_symbols(cx);
     let skip = |mir: &Context, operation: OperationId| selection_form(mir, &pool, operation);

@@ -6,12 +6,12 @@
 //! Semantic types and incoming extension facts remain attached to values; only required
 //! extensions introduce operations. Stack arguments, aggregates, variadics, invokes, and special
 //! calling conventions remain generic.
-use crate::ir::{OperationId, ValueId, ValueProducer};
-use crate::isel::rewrite::builder::{Construction, build_value};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::legalize::extend_before;
+use crate::isel::rewrite::builder::Construction;
 use crate::isel::rewrite::matchers;
-use crate::mir::generic::{Fields, GenericProps, TailCallKind};
+use crate::mir::generic::TailCallKind;
 use crate::mir::{AbiExtension, Constraint, Context, DataValue, GenericOp, LlvmType, Module, Type};
-use num_bigint::BigInt;
 
 const GR_PARAMETERS: [&str; 6] = ["rdi", "rsi", "rdx", "rcx", "r8", "r9"];
 
@@ -945,83 +945,6 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
     }
     module.functions[index].abi_plan = Some(plan);
     Ok(())
-}
-
-/// The value's extension facts: its logical width and what the ABI promised.
-pub fn known_extended(context: &Context, value: ValueId, sign: bool, width: u32) -> bool {
-    let Some(bits) = context.value(value).ty.logical_bits() else {
-        return false;
-    };
-    if bits >= width {
-        return true;
-    }
-    if let Type::Fixed(_, constraint) = &context.value(value).ty
-        && let Some(e) = constraint.extension
-        && e.sign == sign
-        && e.source_bits == bits
-        && e.extent_bits >= width
-    {
-        return true;
-    }
-    if let Some(constant) = matchers::int_constant(context, value) {
-        // Legalized integer constants materialize their parser-normalized signed value in the
-        // carrier, not just the low source bits.
-        return if sign {
-            *constant >= -(BigInt::from(1) << (bits - 1))
-                && *constant < BigInt::from(1) << (bits - 1)
-        } else {
-            *constant >= BigInt::from(0) && *constant < BigInt::from(1) << bits
-        };
-    }
-    if !sign
-        && let ValueProducer::Operation(owner) = context.value(value).owner
-        && context.opcode(owner) == GenericOp::And.id()
-    {
-        let mask = (BigInt::from(1) << bits) - 1;
-        return context.operation(owner).operands().iter().any(|&o| {
-            matchers::int_constant(context, matchers::operand_value(context, o))
-                .is_some_and(|c| *c == mask)
-        });
-    }
-    false
-}
-
-/// `value` extended to `width` bits in front of `anchor`, unless it is known to be, or what the
-/// extension simplifies to (Python's `extend_before()`, which builds it with `build_value()`).
-pub fn extend_before(
-    context: &mut Context,
-    scope: &Construction<'_>,
-    anchor: OperationId,
-    value: ValueId,
-    sign: bool,
-    width: u32,
-) -> ValueId {
-    if known_extended(context, value, sign, width) {
-        return value;
-    }
-    let block = context.operation(anchor).block.expect("a placed anchor");
-    let op = if sign {
-        GenericOp::Sext
-    } else {
-        GenericOp::Zext
-    };
-    let fields = Fields::new().operation_bits(i64::from(width));
-    let properties =
-        GenericProps::from_attributes(op.info().props, fields.0).expect("a cast record");
-    // Legalization has run: the result is a carrier of its own width.
-    build_value(
-        context,
-        scope,
-        block,
-        Some(anchor),
-        op,
-        properties,
-        &[value],
-        Type::Scalar {
-            bits: width,
-            source: None,
-        },
-    )
 }
 
 fn constrain_result(

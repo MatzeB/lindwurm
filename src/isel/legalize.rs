@@ -1,91 +1,64 @@
 //! Scalar type and operation legalization driven by a target policy (Python's
-//! `isel/legalize.py` with `x86/isel/legalize.py`).
+//! `isel/legalize.py`).
 //!
 //! The carrier retains the logical integer/pointer type and target register width. Integer
-//! consumers extend when high bits matter. Pointers retain their address space. Memory access
-//! and comparison widths are separate choices.
+//! consumers extend when high bits matter. Pointers retain their address space, and the target
+//! chooses their carrier using the module's data layout. Memory access and comparison widths are
+//! separate choices. Local extension proofs avoid creating obvious redundant SExt/ZExt
+//! operations.
+//!
+//! Form an extending load or truncating store only when the target supports the exact form
+//! directly or its core instruction selector handles that form.
+//!
+//! The operation legalizers are rewrite rules; a policy runs the ones it is given,
+//! [`scalar_legalization_rules`] by default.
+use super::rewrite::builder::{Construction, build_value};
 use super::rewrite::{RewriteContext, RewriteRule, apply_rewrites, matchers, rewrites_of};
 use crate::ir::OperandOwner;
-use crate::ir::{OperationId, ValueId};
+use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{ExtensionKind, Fields, GenericProps, Predicate};
-use crate::mir::{GenericOp, LlvmType, OperationProperties, Type};
-use crate::x86::abi::{extend_before, known_extended};
-use crate::x86::instructions::{
-    MOV32rm, MOVSX32rm8, MOVSX32rm16, MOVSX64rm8, MOVSX64rm16, MOVSX64rm32, MOVZX32rm8,
-    MOVZX32rm16, Opcode,
-};
+use crate::mir::{Context, GenericOp, LlvmType, OperationProperties, Type};
 use num_bigint::BigInt;
 use num_traits::One;
 
 const FLAG_DISJOINT: u32 = 8;
 const FLAG_NNEG: u32 = 16;
 
-/// The native scalar extending loads of x86, by extension kind, memory width and logical result
-/// width, with the instruction that selects each (Python's `EXTENDING_LOAD_FORMS` of
-/// `x86/isel/legalize.py`).
-pub const EXTENDING_LOAD_FORMS: [((ExtensionKind, u32, u32), Opcode); 10] = [
-    ((ExtensionKind::Sign, 8, 32), MOVSX32rm8),
-    ((ExtensionKind::Sign, 8, 64), MOVSX64rm8),
-    ((ExtensionKind::Sign, 16, 32), MOVSX32rm16),
-    ((ExtensionKind::Sign, 16, 64), MOVSX64rm16),
-    ((ExtensionKind::Sign, 32, 64), MOVSX64rm32),
-    ((ExtensionKind::Zero, 8, 32), MOVZX32rm8),
-    ((ExtensionKind::Zero, 8, 64), MOVZX32rm8),
-    ((ExtensionKind::Zero, 16, 32), MOVZX32rm16),
-    ((ExtensionKind::Zero, 16, 64), MOVZX32rm16),
-    ((ExtensionKind::Zero, 32, 64), MOV32rm),
-];
-
-/// The instruction of a native extending load.
-pub fn extending_load_form(kind: ExtensionKind, memory_bits: u32, bits: u32) -> Option<Opcode> {
-    EXTENDING_LOAD_FORMS
-        .iter()
-        .find(|(key, _)| *key == (kind, memory_bits, bits))
-        .map(|&(_, opcode)| opcode)
-}
-
-/// Whether scalar legalization forms the extending load: the x86 forms but a zero extension
-/// from 32 bits, as a plain 32-bit load already zeroes the upper half (Python's
-/// `extending_load_forms` of `X86ScalarLegalization`).
-fn legal_extending_load(kind: ExtensionKind, memory_bits: u32, bits: u32) -> bool {
-    (kind, memory_bits, bits) != (ExtensionKind::Zero, 32, 64)
-        && extending_load_form(kind, memory_bits, bits).is_some()
-}
-const SEGMENT_ADDRESS_SPACES: [u32; 3] = [256, 257, 258];
-
-/// The carrier width of an integer of `source_bits` bits: x86 computes in 32 or 64.
-fn carrier_bits(source_bits: u32) -> Option<u32> {
-    match source_bits {
-        1..=32 => Some(32),
-        33..=64 => Some(64),
-        _ => None,
+/// Target scalar carrier choices and the operation rules (Python's `ScalarLegalizationPolicy`).
+/// Extending load forms opt in by extension kind, memory width and logical result width.
+pub trait ScalarLegalizationPolicy: Sync {
+    /// The rules, by default [`scalar_legalization_rules`].
+    fn rules(&self) -> Vec<RewriteRule<ScalarLegalizationContext>> {
+        scalar_legalization_rules()
     }
-}
-
-fn pointer_carrier_bits(cx: &RewriteContext<'_, ()>, address_space: u32) -> Option<u32> {
-    if (address_space != 0 && !SEGMENT_ADDRESS_SPACES.contains(&address_space))
-        || cx.layout.pointer_size_bits(address_space).ok()? != 64
-    {
-        return None;
+    /// Whether the extending load of `memory_bits` to `bits` by `kind` is formed.
+    fn extending_load_form(&self, _kind: ExtensionKind, _memory_bits: u32, _bits: u32) -> bool {
+        false
     }
-    Some(64)
-}
-
-fn comparison_bits(source_bits: u32) -> Option<u32> {
-    if [8, 16, 32, 64].contains(&source_bits) {
-        Some(source_bits)
-    } else {
-        carrier_bits(source_bits)
+    fn carrier_bits(&self, source_bits: u32) -> Option<u32>;
+    /// Leave unsupported pointer representations for a later phase.
+    fn pointer_carrier_bits(
+        &self,
+        _address_space: u32,
+        _layout: &crate::llvm_ir::DataLayout,
+    ) -> Option<u32> {
+        None
     }
+    fn binary_bits(&self, op: GenericOp, source_bits: u32) -> Option<u32>;
+    fn comparison_bits(&self, source_bits: u32) -> Option<u32>;
+    fn memory_bits(&self, source_bits: u32) -> Option<u32>;
 }
 
-fn memory_bits(source_bits: u32) -> Option<u32> {
-    let access = source_bits.div_ceil(8) * 8;
-    [8, 16, 32, 64].contains(&access).then_some(access)
+/// The rewrite context's part of scalar legalization (Python's `ScalarLegalizationContext`).
+#[derive(Clone, Copy)]
+pub struct ScalarLegalizationContext {
+    pub policy: &'static dyn ScalarLegalizationPolicy,
 }
+
+type Scx<'a, 'b> = &'a mut RewriteContext<'b, ScalarLegalizationContext>;
 
 /// Assign integer/pointer carriers while preserving each logical source type.
-pub fn legalize_scalar_types(cx: &mut RewriteContext<'_, ()>) -> bool {
+pub fn legalize_scalar_types(cx: Scx<'_, '_>) -> bool {
     let mut values: Vec<ValueId> = Vec::new();
     for block in cx.blocks() {
         values.extend(cx.context.block(block).arguments());
@@ -102,8 +75,11 @@ pub fn legalize_scalar_types(cx: &mut RewriteContext<'_, ()>) -> bool {
         };
         let source = LlvmType::from_mir_text(text);
         let width = match &source {
-            LlvmType::Integer(bits) => carrier_bits(*bits),
-            LlvmType::Pointer { address_space } => pointer_carrier_bits(cx, *address_space),
+            LlvmType::Integer(bits) => cx.extra.policy.carrier_bits(*bits),
+            LlvmType::Pointer { address_space } => cx
+                .extra
+                .policy
+                .pointer_carrier_bits(*address_space, &cx.layout),
             _ => None,
         };
         let Some(width) = width else { continue };
@@ -119,7 +95,7 @@ pub fn legalize_scalar_types(cx: &mut RewriteContext<'_, ()>) -> bool {
 }
 
 /// The integer width a value is logically computed in.
-fn logical_bits(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<u32> {
+fn logical_bits(cx: &RewriteContext<'_, ScalarLegalizationContext>, value: ValueId) -> Option<u32> {
     match cx.context.value(value).ty.unconstrained() {
         Type::Scalar { bits, source: None } => Some(*bits),
         Type::Scalar {
@@ -140,7 +116,7 @@ fn logical_bits(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<u32> {
     }
 }
 
-fn legalize_null_pointer(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+fn legalize_null_pointer(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     let result = cx.result(operation);
     if !matchers::is_null_pointer(cx.context, result)
         || !matches!(
@@ -162,14 +138,14 @@ fn legalize_null_pointer(cx: &mut RewriteContext<'_, ()>, operation: OperationId
     true
 }
 
-fn set_generic(cx: &mut RewriteContext<'_, ()>, operation: OperationId, generic: GenericProps) {
+pub(crate) fn set_generic(cx: Scx<'_, '_>, operation: OperationId, generic: GenericProps) {
     cx.context
         .properties_mut::<OperationProperties>(operation)
         .expect("MIR properties")
         .generic = generic;
 }
 
-fn legalize_undefined(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+fn legalize_undefined(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     let result = cx.result(operation);
     if !matches!(
         cx.context.value(result).ty.unconstrained(),
@@ -189,7 +165,7 @@ fn legalize_undefined(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -
     true
 }
 
-fn legalize_binary(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+fn legalize_binary(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     let result = cx.result(operation);
     let Some(bits) = logical_bits(cx, result) else {
         return false;
@@ -200,7 +176,8 @@ fn legalize_binary(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> b
     if properties.operation_bits.is_some() {
         return false;
     }
-    let Some(width) = carrier_bits(bits) else {
+    let op = GenericOp::from_id(cx.context.opcode(operation)).expect("a generic operation");
+    let Some(width) = cx.extra.policy.binary_bits(op, bits) else {
         return false;
     };
     // Wrapping arithmetic and bitwise operations depend only on low bits. Dropping poison-producing
@@ -212,7 +189,7 @@ fn legalize_binary(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> b
     true
 }
 
-fn legalize_compare(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+fn legalize_compare(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     let GenericProps::Compare(properties) = matchers::generic(cx.context, operation) else {
         return false;
     };
@@ -232,7 +209,7 @@ fn legalize_compare(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
     if logical_bits(cx, b) != Some(bits) {
         return false;
     }
-    let Some(width) = comparison_bits(bits) else {
+    let Some(width) = cx.extra.policy.comparison_bits(bits) else {
         return false;
     };
     if width != bits {
@@ -252,7 +229,7 @@ fn legalize_compare(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
     true
 }
 
-fn legalize_load(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+fn legalize_load(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     let GenericProps::Load(properties) = matchers::generic(cx.context, operation) else {
         return false;
     };
@@ -262,7 +239,7 @@ fn legalize_load(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> boo
     let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else {
         return false;
     };
-    let Some(width) = memory_bits(bits) else {
+    let Some(width) = cx.extra.policy.memory_bits(bits) else {
         return false;
     };
     if properties.ordering.is_some() && width != bits {
@@ -275,7 +252,7 @@ fn legalize_load(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> boo
 }
 
 /// The value masked to its logical width, in front of `anchor`.
-fn masked_value(cx: &mut RewriteContext<'_, ()>, anchor: OperationId, value: ValueId) -> ValueId {
+fn masked_value(cx: Scx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId {
     let ty = cx.context.value(value).ty.clone();
     let Type::Scalar {
         bits: carrier,
@@ -330,7 +307,7 @@ fn masked_value(cx: &mut RewriteContext<'_, ()>, anchor: OperationId, value: Val
     )
 }
 
-fn legalize_store(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+fn legalize_store(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     let GenericProps::Store(properties) = matchers::generic(cx.context, operation) else {
         return false;
     };
@@ -342,7 +319,7 @@ fn legalize_store(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bo
     let LlvmType::Integer(bits) = cx.value_type(value) else {
         return false;
     };
-    let Some(width) = memory_bits(bits) else {
+    let Some(width) = cx.extra.policy.memory_bits(bits) else {
         return false;
     };
     if properties.ordering.is_some() && width != bits {
@@ -367,7 +344,7 @@ fn legalize_store(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bo
 /// Share one native extending load across its narrow and wide users: the load takes the cast's
 /// result type and extends, the casts of the same result read it, and the narrow users read its
 /// truncation (Python's `_form_extending_load`).
-fn form_extending_load(cx: &mut RewriteContext<'_, ()>, cast: OperationId) -> bool {
+fn form_extending_load(cx: Scx<'_, '_>, cast: OperationId) -> bool {
     let source = matchers::operand_value(cx.context, cx.context.operation(cast).operands()[0]);
     let Some(load) = matchers::defining_op(cx.context, source) else {
         return false;
@@ -390,7 +367,7 @@ fn form_extending_load(cx: &mut RewriteContext<'_, ()>, cast: OperationId) -> bo
     } else {
         ExtensionKind::Zero
     };
-    if !legal_extending_load(kind, narrow, wide)
+    if !cx.extra.policy.extending_load_form(kind, narrow, wide)
         || access.extension.is_some()
         || access
             .memory_bits
@@ -494,123 +471,92 @@ fn form_extending_load(cx: &mut RewriteContext<'_, ()>, cast: OperationId) -> bo
     true
 }
 
-const POOL_PREFIX: &str = "const.";
-
-/// Nonzero float and double constants come from the constant pool: a load of a pooled global.
-fn legalize_float_constant(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
-    let result = cx.result(operation);
-    let ty = cx.value_type(result);
-    if !matches!(ty, LlvmType::Float | LlvmType::Double) {
-        return false;
-    }
-    let Some(text) = matchers::float_constant(cx.context, result).map(str::to_string) else {
+/// The value's extension facts: its logical width and what the ABI promised.
+pub fn known_extended(context: &Context, value: ValueId, sign: bool, width: u32) -> bool {
+    let Some(bits) = context.value(value).ty.logical_bits() else {
         return false;
     };
-    let llvm = ty.to_llvm().expect("a float type");
-    let bits = crate::llvm_text::floating::parse_value_literal(&llvm, &text)
-        .unwrap_or_else(|| panic!("a float literal: {text}"));
-    if bits == 0 {
-        // +0.0 is directly selectable as a zeroing idiom. -0.0 is not.
-        return false;
+    if bits >= width {
+        return true;
     }
-    let width = if ty == LlvmType::Float { 32 } else { 64 };
-    let base = format!(
-        "{POOL_PREFIX}{}.f{width}.{bits:0w$x}",
-        cx.function.name,
-        w = width / 4
-    );
-    let (mut name, mut suffix) = (base.clone(), 0);
-    loop {
-        let taken = cx
-            .data
-            .as_ref()
-            .is_some_and(|d| d.named_global(name.as_bytes()).is_some());
-        if !taken {
-            break;
-        }
-        suffix += 1;
-        name = format!("{base}.{suffix}");
+    if let Type::Fixed(_, constraint) = &context.value(value).ty
+        && let Some(e) = constraint.extension
+        && e.sign == sign
+        && e.source_bits == bits
+        && e.extent_bits >= width
+    {
+        return true;
     }
-    let prefix = format!("@{name} =");
-    let existing = cx
-        .new_pool_entries
-        .iter()
-        .any(|l| l.trim_start().starts_with(&prefix))
-        || cx
-            .function
-            .constant_pool
-            .as_deref()
-            .is_some_and(|pool| pool.lines().any(|l| l.trim_start().starts_with(&prefix)));
-    if existing {
-        return pooled_load(cx, operation, &name, width);
+    if let Some(constant) = matchers::int_constant(context, value) {
+        // Legalized integer constants materialize their parser-normalized signed value in the
+        // carrier, not just the low source bits.
+        return if sign {
+            *constant >= -(BigInt::from(1) << (bits - 1))
+                && *constant < BigInt::from(1) << (bits - 1)
+        } else {
+            *constant >= BigInt::from(0) && *constant < BigInt::from(1) << bits
+        };
     }
-    let literal =
-        crate::llvm_text::floating::format_floating_bits(&llvm, bits).expect("a float literal");
-    let type_text = if width == 32 { "float" } else { "double" };
-    let line = format!(
-        "@{name} = private unnamed_addr constant {type_text} {literal}, align {}",
-        width / 8
-    );
-    cx.new_pool_entries.push(line);
-    pooled_load(cx, operation, &name, width)
+    if !sign
+        && let ValueProducer::Operation(owner) = context.value(value).owner
+        && context.opcode(owner) == GenericOp::And.id()
+    {
+        let mask = (BigInt::from(1) << bits) - 1;
+        return context.operation(owner).operands().iter().any(|&o| {
+            matchers::int_constant(context, matchers::operand_value(context, o))
+                .is_some_and(|c| *c == mask)
+        });
+    }
+    false
 }
 
-/// The constant `operation` stands for becomes a load of the pooled global `name`.
-fn pooled_load(
-    cx: &mut RewriteContext<'_, ()>,
-    operation: OperationId,
-    name: &str,
-    width: usize,
-) -> bool {
-    let block = cx.block_of(operation);
-    let address = cx.context.add_operation(
+/// `value` extended to `width` bits in front of `anchor`, unless it is known to be, or what the
+/// extension simplifies to (Python's `extend_before()`, which builds it with `build_value()`).
+pub fn extend_before(
+    context: &mut Context,
+    scope: &Construction<'_>,
+    anchor: OperationId,
+    value: ValueId,
+    sign: bool,
+    width: u32,
+) -> ValueId {
+    if known_extended(context, value, sign, width) {
+        return value;
+    }
+    let block = context.operation(anchor).block.expect("a placed anchor");
+    let op = if sign {
+        GenericOp::Sext
+    } else {
+        GenericOp::Zext
+    };
+    let fields = Fields::new().operation_bits(i64::from(width));
+    let properties =
+        GenericProps::from_attributes(op.info().props, fields.0).expect("a cast record");
+    // Legalization has run: the result is a carrier of its own width.
+    build_value(
+        context,
+        scope,
         block,
-        GenericOp::Global.id(),
-        OperationProperties::new(GenericProps::LlvmSource(crate::mir::generic::LlvmSource {
-            payload: crate::mir::DataValue::Symbol(name.to_string()),
-            attributes: Default::default(),
-        })),
-    );
-    crate::isel::rewrite::builder::append_operation(cx.context, address);
-    let pointer = cx.context.add_result(
-        address,
+        Some(anchor),
+        op,
+        properties,
+        &[value],
         Type::Scalar {
-            bits: 64,
-            source: Some("ptr".into()),
+            bits: width,
+            source: None,
         },
-    );
-    let arbitrary = cx.context.add_operation(
-        block,
-        GenericOp::ArbitraryState.id(),
-        OperationProperties::new(GenericProps::Plain(crate::mir::generic::Plain)),
-    );
-    crate::isel::rewrite::builder::append_operation(cx.context, arbitrary);
-    let state = cx.context.add_result(arbitrary, Type::State);
-    // Keep the data result identity, including its current type and uses.
-    cx.context
-        .set_operation_name(operation, GenericOp::Load.id());
-    let load = GenericProps::from_attributes(
-        GenericOp::Load.info().props,
-        Fields::new().align((width / 8) as i64).0,
     )
-    .unwrap();
-    set_generic(cx, operation, load);
-    crate::mir::add_mi_operand(cx.context, operation, Some(pointer), None);
-    crate::mir::add_mi_operand(cx.context, operation, Some(state), None);
-    // Unused: nothing can modify the pool.
-    cx.context.add_result(operation, Type::State);
-    true
 }
 
-fn rule<F: Fn(&mut RewriteContext<'_, ()>, OperationId) -> bool + 'static>(
+fn rule<F: Fn(Scx<'_, '_>, OperationId) -> bool + 'static>(
     f: F,
     ops: &[GenericOp],
-) -> RewriteRule<()> {
+) -> RewriteRule<ScalarLegalizationContext> {
     RewriteRule::new(f).on_operations(ops)
 }
 
-/// The scalar operation, constant and memory rules of x86.
-pub fn x86_scalar_rules() -> Vec<RewriteRule<()>> {
+/// The operation legalizers a policy runs by default (Python's `SCALAR_LEGALIZATION_RULES`).
+pub fn scalar_legalization_rules() -> Vec<RewriteRule<ScalarLegalizationContext>> {
     use GenericOp::*;
     vec![
         rule(legalize_null_pointer, &[Constant]),
@@ -619,14 +565,18 @@ pub fn x86_scalar_rules() -> Vec<RewriteRule<()>> {
         rule(legalize_compare, &[Icmp]),
         rule(legalize_load, &[Load]),
         rule(legalize_store, &[Store]),
-        rule(legalize_float_constant, &[Fconst]),
-        rule(form_extending_load, &[Sext, Zext]),
     ]
 }
 
-/// Apply the target's scalar operation, constant and memory rules, to the operations in their
+/// Share one native extending load across its users (Python's `R_FORM_EXTENDING_LOAD`), for a
+/// target whose policy lists it.
+pub fn rule_form_extending_load() -> RewriteRule<ScalarLegalizationContext> {
+    rule(form_extending_load, &[GenericOp::Sext, GenericOp::Zext])
+}
+
+/// Apply the policy's scalar operation, constant and memory rules, to the operations in their
 /// definition order: what the rules make follows the order in which they are visited.
-pub fn legalize_scalar_operations(cx: &mut RewriteContext<'_, ()>) -> Result<bool, String> {
+pub fn legalize_scalar_operations(cx: Scx<'_, '_>) -> Result<bool, String> {
     crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
-    apply_rewrites(&rewrites_of(x86_scalar_rules()), cx, false)
+    apply_rewrites(&rewrites_of(cx.extra.policy.rules()), cx, false)
 }
