@@ -918,7 +918,7 @@ rotated to the top of the loop, and loops that exit at `i == n` and compute
 a policy for general loop strength reduction. Conditional computations are
 exposed by the generic MIR select-lowering pass. A target with signed
 multiply-add forms can form `g.fma` from `llvm.fmuladd` or `llvm.fma` once
-the target can select a fused instruction. The rewrite starts at the call
+the target can select a fused instruction. The sign rewrite starts at `g.fma`
 and follows products and splats to signs that the fused operation can absorb
 (`isel/negation.py`). Every use of a changed product or splat must reach an
 absorbable operand. Independently observed values retain their sign. The

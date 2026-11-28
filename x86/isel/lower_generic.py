@@ -50,7 +50,7 @@ from isel.generic_build import (
     build_values,
     function_of,
 )
-from isel.generic_ext_ops import I_FMA, I_PtrAdd
+from isel.generic_ext_ops import I_FMA, FMAProperties, I_PtrAdd
 from isel.generic_ops import (
     AllocaProperties,
     BinOpProperties,
@@ -79,7 +79,7 @@ from isel.generic_rewrite import (
     rewrite_generic_mir,
 )
 from isel.libcalls import expand_memory_intrinsic
-from isel.negation import fma_operands, push_fma_negations
+from isel.negation import fold_fma_negations
 from isel.rewrite import (
     RewriteContext,
     RewriteRule,
@@ -247,17 +247,10 @@ def _form_native_fma(_ctx: RewriteContext, operation: Operation) -> bool:
         or signature.variable_arguments
     ):
         raise ValueError(f"Invalid floating-point intrinsic {name}")
-    push_fma_negations(arguments, I_FloatNeg)
-    arguments = g.call_arguments(operation)
-    operands, properties = fma_operands(arguments, I_FloatNeg)
     replace_pure(
-        operation, build_value(operation.block, I_FMA, typ, operands, properties)
+        operation,
+        build_value(operation.block, I_FMA, typ, arguments, FMAProperties()),
     )
-    for argument, operand in zip(arguments, operands, strict=True):
-        if argument is not operand and not argument.uses:
-            definition = g.defining_op(argument)
-            if definition is not None and definition.name in (ops.I_FNeg, I_FloatNeg):
-                invalidate_operation(definition)
     return True
 
 
@@ -266,6 +259,13 @@ R_FORM_FMA = RewriteRule(
     callees=("llvm.fmuladd.f32", "llvm.fmuladd.f64"),
     callee_prefixes=("llvm.fma.", "llvm.fmuladd.v"),
 )
+
+
+def _fold_fma_negations(_ctx: RewriteContext, operation: Operation) -> bool:
+    return fold_fma_negations(operation, I_FloatNeg)
+
+
+R_FOLD_FMA_NEGATIONS = RewriteRule(_fold_fma_negations, operations=(I_FMA,))
 
 
 def _lower_libm_call(
@@ -322,9 +322,7 @@ def _lower_fmuladd(
         typ is not typ_x86_fp80 and X86Feature.FeatureFMA in policy.features
     ):
         return False
-    replacement = expand_fmuladd(operation)
-    assert replacement is not None
-    replace_pure(operation, replacement)
+    replace_pure(operation, expand_fmuladd(operation))
     return True
 
 
@@ -1319,6 +1317,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
     return (
         R_LOWER_CONSTANT,
         *((R_FORM_FMA,) if X86Feature.FeatureFMA in policy.features else ()),
+        R_FOLD_FMA_NEGATIONS,
         # This prefix needs both rules: round's SSE4.1 rewrite, then the libm
         # call. Callee keys cannot overlap, so no exact scalar key can hide
         # the first.
@@ -1339,6 +1338,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         RewriteRule(
             partial(_lower_fmuladd, policy=policy),
             callees=("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"),
+            callee_prefixes=("llvm.fmuladd.v",),
         ),
         R_LOWER_MINMAX,
         RewriteRule(

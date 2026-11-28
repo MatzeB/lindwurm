@@ -821,12 +821,9 @@ access stay at their original state position: mapping its outgoing state to
 the FMA's outgoing state keeps intervening stores and calls after the fused
 read, including when their addresses alias. No effect behind the load is
 a barrier for this case, as for any pure consumer of a value. The load's
-sole user must be exactly the FMA. When selection absorbs an
-intermediate negation, the block and dependency checks still examine the
-actual FMA receiving the memory operand, rather than that negation. The
-dependency walk uses the selected operands after sign absorption: a direct
-loaded operand is the read being folded, not a dependency cycle through its
-former negation. The FMA must be in the load's block, and its other operands
+sole user must be exactly the FMA. The signed FMA is already explicit in
+MIR, so the dependency walk uses the three actual instruction inputs.
+The FMA must be in the load's block, and its other operands
 must not transitively depend on the load's data or state outputs. A factor
 loaded after an intervening store fails that dependency check, since
 hoisting would create a cycle. The aliasing cases in `fma_addends.ll` cover
@@ -1011,8 +1008,8 @@ of the others), loads (odd sizes split before the generic narrowing) and
 selects (structs split before the generic select rules); in that order
 they ran when the lowering had its own fixpoint, before the generic one. The thread-local rule follows the
 lowering rules, as constant expressions they expand may hold the addresses
-it replaces. Dynamic allocas, subtracted constant divisions and FMA
-negation preparation precede that runner. `expand_round(operation, policy)` also
+it replaces. Dynamic allocas and subtracted constant divisions precede that
+runner. `expand_round(operation, policy)` also
 remains usable directly by vector legalization.
 
 The ordered local rules have the following dispatch domain. Registration
@@ -1027,9 +1024,11 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 |---|---|---|
 | `_lower_constant` | `I_Constant` | constant expressions, pointer vectors and structs |
 | `expand_round` | `llvm.round.` | SSE4.1, scalar/vector float or double, one correctly typed argument, no bundles |
-| `_lower_libm_call` | libm prefixes below and `llvm.fma.` (after `expand_round` under `llvm.round.`) | scalar float, double or extended precision, SSE4.1 roundings and FMA3 `fma` stay native, prototype checks, no bundles |
+| `R_FORM_FMA` | `llvm.fma.`, scalar and vector `llvm.fmuladd` | FMA3, float or double lanes, matching prototype and no bundles |
+| `R_FOLD_FMA_NEGATIONS` | `I_FMA` | absorb eligible negations into the product and addend signs |
+| `_lower_libm_call` | libm prefixes below and `llvm.fma.` (after `R_FORM_FMA`) | scalar float, double or extended precision, SSE4.1 roundings stay native, prototype checks, no bundles |
 | `_lower_memory_call` | `llvm.memcpy.`, `llvm.memmove.`, `llvm.memset.` | the memory matcher's checks, no bundles |
-| `_lower_fmuladd` | exact `llvm.fmuladd.f32/f64/f80` | extended precision, or no FMA3; no bundles |
+| `_lower_fmuladd` | scalar and vector `llvm.fmuladd` | extended precision or no FMA3, no bundles |
 | `_lower_minmax` | `llvm.smin.`, `llvm.smax.`, `llvm.umin.`, `llvm.umax.` | vectors shed call state; scalar widths 1-64; no bundles |
 | `_lower_ctpop` | `llvm.ctpop.` | POPCNT keeps native scalar counts; no bundles |
 | `_expand_intrinsic` | `llvm.bitreverse.`, the `.sat.` adds and subtracts, `llvm.abs.`, `llvm.scmp./ucmp.`, exact `llvm.fshl/fshr.i8`, exact `llvm.is.fpclass.f32/f64`, each with its expander | the expander's own matching, no bundles |
@@ -1809,10 +1808,10 @@ for one variable, which it does, where llc calls again.
   clearing the magnitude's sign, one keeping the other operand's sign alone,
   and an `orps` of the two, `sqrtss`/`sqrtsd`, and
   `g.fma` for native `llvm.fmuladd` and `llvm.fma` forms when the
-  function has FMA. The call rewrite moves eligible operand negations
-  through products and lane splats and records the two signs on `g.fma`.
-  Selection uses those signs to choose `vfmadd`, `vfnmadd`, `vfmsub` or
-  `vfnmsub` (`FMA_FORMS`).
+  function has FMA. A rule on `g.fma` moves eligible operand negations
+  through products and lane splats and folds them into its sign flags.
+  Selection sees `g.fma` and uses those signs to choose `vfmadd`, `vfnmadd`,
+  `vfmsub` or `vfnmsub` (`FMA_FORMS`).
   Selection folds the memory operand in a 213 form
   (loaded addend) or a 132 form (loaded factor). Allocation chooses the tie
   using last uses: it can swap the two factors of 213 or retie 132/231 to

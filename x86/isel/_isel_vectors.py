@@ -3478,14 +3478,13 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         if X86Feature.FeatureSSE41 in ctx.policy.features
         else None
     )
-    fused = base == "fma" and X86Feature.FeatureFMA in ctx.policy.features
     if name != f"llvm.{base}.{suffix}" or (
-        base not in ("sqrt", "fabs", "fmuladd") and rounding is None and not fused
+        base not in ("sqrt", "fabs") and rounding is None
     ):
         return None
     if (
-        len(g.call_arguments(call)) != (3 if base in ("fmuladd", "fma") else 1)
-        or any(g.value_type(arg) != typ for arg in g.call_arguments(call))
+        len(g.call_arguments(call)) != 1
+        or g.value_type(g.call_arguments(call)[0]) != typ
         or g.call_properties(call).function_type.variable_arguments
     ):
         raise ValueError(f"Invalid vector intrinsic: {name}")
@@ -3499,23 +3498,16 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             ins.I_SQRTPSr if width == 32 else ins.I_SQRTPDr,
             g.call_arguments(call)[0],
         )
-    if rounding is not None:
-        folded = _fold_rounding_load(ctx, call, width, rounding)
-        if folded is not None:
-            return folded
-        return _unary(
-            ctx,
-            block,
-            ins.I_ROUNDPSri if width == 32 else ins.I_ROUNDPDri,
-            g.call_arguments(call)[0],
-            rounding,
-        )
-    if X86Feature.FeatureFMA in ctx.policy.features:
-        return isel._isel_fmuladd(ctx, call)
-    a, b, c = g.call_arguments(call)
-    product = _binary(ctx, block, ins.I_MULPSrr if width == 32 else ins.I_MULPDrr, a, b)
-    return _binary(
-        ctx, block, ins.I_ADDPSrr if width == 32 else ins.I_ADDPDrr, product, c
+    assert rounding is not None
+    folded = _fold_rounding_load(ctx, call, width, rounding)
+    if folded is not None:
+        return folded
+    return _unary(
+        ctx,
+        block,
+        ins.I_ROUNDPSri if width == 32 else ins.I_ROUNDPDri,
+        g.call_arguments(call)[0],
+        rounding,
     )
 
 

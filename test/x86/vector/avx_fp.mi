@@ -458,9 +458,9 @@ func @legacy {
 func @fma_cpu {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2]):
-    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %x, %y, %z, %0
+    %r:llvm<double> = g.fma %x, %y, %z
     g.return
-    > ^exit %1, %r
+    > ^exit %0, %r
   ^exit(%2:state, %3:llvm<double>[x.xmm0]):
 }
 // ```output

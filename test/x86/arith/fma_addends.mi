@@ -50,13 +50,12 @@ func @sub_f32 {
     @const.sub_f32.f32.80000000 = private unnamed_addr constant float -0.000000e+00, align 4
   }
   ^entry(%0:state, %a:llvm<float>[x.xmm0], %b:llvm<float>[x.xmm1], %c:llvm<float>[x.xmm2]):
-    %1:llvm<float> = x.float_neg %c, %5
-    %result:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %1, %0
+    %result:llvm<float> = g.fma [negate_addend=true] %a, %b, %c
     %3:i64<ptr> = g.global [@const.sub_f32.f32.80000000]
     %4:state = g.arbitrary_state
     %5:llvm<float>, %6:state = g.load [align=4] %3, %4
     g.return
-    > ^exit %2, %result
+    > ^exit %0, %result
   ^exit(%7:state, %8:llvm<float>[x.xmm0]):
 }
 // ```output
@@ -75,9 +74,7 @@ func @negsub_f32 {
     @const.negsub_f32.f32.80000000 = private unnamed_addr constant float -0.000000e+00, align 4
   }
   ^entry(%0:state, %a:llvm<float>[x.xmm0], %b:llvm<float>[x.xmm1], %c:llvm<float>[x.xmm2]):
-    %1:llvm<float> = x.float_neg %a, %6
-    %2:llvm<float> = x.float_neg %c, %10
-    %result:llvm<float>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %1, %b, %2, %0
+    %result:llvm<float> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
     %4:i64<ptr> = g.global [@const.negsub_f32.f32.80000000]
     %5:state = g.arbitrary_state
     %6:llvm<float>, %7:state = g.load [align=4] %4, %5
@@ -85,7 +82,7 @@ func @negsub_f32 {
     %9:state = g.arbitrary_state
     %10:llvm<float>, %11:state = g.load [align=4] %8, %9
     g.return
-    > ^exit %3, %result
+    > ^exit %0, %result
   ^exit(%12:state, %13:llvm<float>[x.xmm0]):
 }
 // ```output
@@ -105,13 +102,12 @@ func @memory_addend_f32 {
   }
   ^entry(%0:state, %a:llvm<float>[x.xmm0], %b:llvm<float>[x.xmm1], %p:i64<ptr>[x.rdi]):
     %c:llvm<float>, %1:state = g.load [align=1] %p, %0
-    %2:llvm<float> = x.float_neg %c, %6
-    %result:llvm<float>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %2, %1
+    %result:llvm<float> = g.fma [negate_addend=true] %a, %b, %c
     %4:i64<ptr> = g.global [@const.memory_addend_f32.f32.80000000]
     %5:state = g.arbitrary_state
     %6:llvm<float>, %7:state = g.load [align=4] %4, %5
     g.return
-    > ^exit %3, %result
+    > ^exit %1, %result
   ^exit(%8:state, %9:llvm<float>[x.xmm0]):
 }
 // ```output
@@ -131,9 +127,7 @@ func @memory_factor_f32 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %b:llvm<float>[x.xmm0], %c:llvm<float>[x.xmm1]):
     %a:llvm<float>, %1:state = g.load [align=1] %p, %0
-    %2:llvm<float> = x.float_neg %a, %7
-    %3:llvm<float> = x.float_neg %c, %11
-    %result:llvm<float>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %2, %b, %3, %1
+    %result:llvm<float> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
     %5:i64<ptr> = g.global [@const.memory_factor_f32.f32.80000000]
     %6:state = g.arbitrary_state
     %7:llvm<float>, %8:state = g.load [align=4] %5, %6
@@ -141,7 +135,7 @@ func @memory_factor_f32 {
     %10:state = g.arbitrary_state
     %11:llvm<float>, %12:state = g.load [align=4] %9, %10
     g.return
-    > ^exit %4, %result
+    > ^exit %1, %result
   ^exit(%13:state, %14:llvm<float>[x.xmm0]):
 }
 // ```output
@@ -160,13 +154,12 @@ func @sub_f64 {
     @const.sub_f64.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2]):
-    %1:llvm<double> = x.float_neg %c, %5
-    %result:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %1, %0
+    %result:llvm<double> = g.fma [negate_addend=true] %a, %b, %c
     %3:i64<ptr> = g.global [@const.sub_f64.f64.8000000000000000]
     %4:state = g.arbitrary_state
     %5:llvm<double>, %6:state = g.load [align=8] %3, %4
     g.return
-    > ^exit %2, %result
+    > ^exit %0, %result
   ^exit(%7:state, %8:llvm<double>[x.xmm0]):
 }
 // ```output
@@ -185,9 +178,7 @@ func @negsub_f64 {
     @const.negsub_f64.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2]):
-    %1:llvm<double> = x.float_neg %a, %6
-    %2:llvm<double> = x.float_neg %c, %10
-    %result:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %1, %b, %2, %0
+    %result:llvm<double> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
     %4:i64<ptr> = g.global [@const.negsub_f64.f64.8000000000000000]
     %5:state = g.arbitrary_state
     %6:llvm<double>, %7:state = g.load [align=8] %4, %5
@@ -195,7 +186,7 @@ func @negsub_f64 {
     %9:state = g.arbitrary_state
     %10:llvm<double>, %11:state = g.load [align=8] %8, %9
     g.return
-    > ^exit %3, %result
+    > ^exit %0, %result
   ^exit(%12:state, %13:llvm<double>[x.xmm0]):
 }
 // ```output
@@ -215,13 +206,12 @@ func @memory_addend_f64 {
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %p:i64<ptr>[x.rdi]):
     %c:llvm<double>, %1:state = g.load [align=1] %p, %0
-    %2:llvm<double> = x.float_neg %c, %6
-    %result:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %2, %1
+    %result:llvm<double> = g.fma [negate_addend=true] %a, %b, %c
     %4:i64<ptr> = g.global [@const.memory_addend_f64.f64.8000000000000000]
     %5:state = g.arbitrary_state
     %6:llvm<double>, %7:state = g.load [align=8] %4, %5
     g.return
-    > ^exit %3, %result
+    > ^exit %1, %result
   ^exit(%8:state, %9:llvm<double>[x.xmm0]):
 }
 // ```output
@@ -241,9 +231,7 @@ func @memory_factor_f64 {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %b:llvm<double>[x.xmm0], %c:llvm<double>[x.xmm1]):
     %a:llvm<double>, %1:state = g.load [align=1] %p, %0
-    %2:llvm<double> = x.float_neg %a, %7
-    %3:llvm<double> = x.float_neg %c, %11
-    %result:llvm<double>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %2, %b, %3, %1
+    %result:llvm<double> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
     %5:i64<ptr> = g.global [@const.memory_factor_f64.f64.8000000000000000]
     %6:state = g.arbitrary_state
     %7:llvm<double>, %8:state = g.load [align=8] %5, %6
@@ -251,7 +239,7 @@ func @memory_factor_f64 {
     %10:state = g.arbitrary_state
     %11:llvm<double>, %12:state = g.load [align=8] %9, %10
     g.return
-    > ^exit %4, %result
+    > ^exit %1, %result
   ^exit(%13:state, %14:llvm<double>[x.xmm0]):
 }
 // ```output
@@ -271,9 +259,8 @@ func @sub_v4f32 {
     %a:llvm<<4 x float>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x float>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<4 x float>>, %3:state = g.load [align=1] %pc, %0
-    %negative_addend:llvm<<4 x float>> = g.fneg %c
-    %result:llvm<<4 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %negative_addend, %9
-    %5:state = g.store [align=1] %a, %pa, %4
+    %result:llvm<<4 x float>> = g.fma [negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %a, %pa, %9
     %6:state = g.store [align=1] %b, %pb, %5
     %7:state = g.store [align=1] %c, %pc, %6
     %8:state = g.store [align=1] %result, %out, %7
@@ -306,10 +293,8 @@ func @negsub_v4f32 {
     %a:llvm<<4 x float>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x float>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<4 x float>>, %3:state = g.load [align=1] %pc, %0
-    %negative_factor:llvm<<4 x float>> = g.fneg %a
-    %negative_addend:llvm<<4 x float>> = g.fneg %c
-    %result:llvm<<4 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %negative_factor, %b, %negative_addend, %9
-    %5:state = g.store [align=1] %a, %pa, %4
+    %result:llvm<<4 x float>> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %a, %pa, %9
     %6:state = g.store [align=1] %b, %pb, %5
     %7:state = g.store [align=1] %c, %pc, %6
     %8:state = g.store [align=1] %result, %out, %7
@@ -342,9 +327,8 @@ func @memory_addend_v4f32 {
     %a:llvm<<4 x float>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x float>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<4 x float>>, %3:state = g.load [align=1] %pc, %0
-    %negative_addend:llvm<<4 x float>> = g.fneg %c
-    %result:llvm<<4 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %negative_addend, %6
-    %5:state = g.store [align=1] %result, %out, %4
+    %result:llvm<<4 x float>> = g.fma [negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %result, %out, %6
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
     > ^exit %5
@@ -370,10 +354,8 @@ func @memory_factor_v4f32 {
     %a:llvm<<4 x float>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x float>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<4 x float>>, %3:state = g.load [align=1] %pc, %0
-    %negative_factor:llvm<<4 x float>> = g.fneg %a
-    %negative_addend:llvm<<4 x float>> = g.fneg %c
-    %result:llvm<<4 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %negative_factor, %b, %negative_addend, %7
-    %5:state = g.store [align=1] %c, %pc, %4
+    %result:llvm<<4 x float>> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %c, %pc, %7
     %6:state = g.store [align=1] %result, %out, %5
     %7:state = g.state_join %1:state, %2:state, %3:state
     g.return
@@ -401,9 +383,8 @@ func @sub_v2f64 {
     %a:llvm<<2 x double>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<2 x double>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<2 x double>>, %3:state = g.load [align=1] %pc, %0
-    %negative_addend:llvm<<2 x double>> = g.fneg %c
-    %result:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %negative_addend, %9
-    %5:state = g.store [align=1] %a, %pa, %4
+    %result:llvm<<2 x double>> = g.fma [negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %a, %pa, %9
     %6:state = g.store [align=1] %b, %pb, %5
     %7:state = g.store [align=1] %c, %pc, %6
     %8:state = g.store [align=1] %result, %out, %7
@@ -436,10 +417,8 @@ func @negsub_v2f64 {
     %a:llvm<<2 x double>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<2 x double>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<2 x double>>, %3:state = g.load [align=1] %pc, %0
-    %negative_factor:llvm<<2 x double>> = g.fneg %a
-    %negative_addend:llvm<<2 x double>> = g.fneg %c
-    %result:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %negative_factor, %b, %negative_addend, %9
-    %5:state = g.store [align=1] %a, %pa, %4
+    %result:llvm<<2 x double>> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %a, %pa, %9
     %6:state = g.store [align=1] %b, %pb, %5
     %7:state = g.store [align=1] %c, %pc, %6
     %8:state = g.store [align=1] %result, %out, %7
@@ -472,9 +451,8 @@ func @memory_addend_v2f64 {
     %a:llvm<<2 x double>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<2 x double>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<2 x double>>, %3:state = g.load [align=1] %pc, %0
-    %negative_addend:llvm<<2 x double>> = g.fneg %c
-    %result:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %negative_addend, %6
-    %5:state = g.store [align=1] %result, %out, %4
+    %result:llvm<<2 x double>> = g.fma [negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %result, %out, %6
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
     > ^exit %5
@@ -500,10 +478,8 @@ func @memory_factor_v2f64 {
     %a:llvm<<2 x double>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<2 x double>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<2 x double>>, %3:state = g.load [align=1] %pc, %0
-    %negative_factor:llvm<<2 x double>> = g.fneg %a
-    %negative_addend:llvm<<2 x double>> = g.fneg %c
-    %result:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %negative_factor, %b, %negative_addend, %7
-    %5:state = g.store [align=1] %c, %pc, %4
+    %result:llvm<<2 x double>> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %c, %pc, %7
     %6:state = g.store [align=1] %result, %out, %5
     %7:state = g.state_join %1:state, %2:state, %3:state
     g.return
@@ -531,9 +507,8 @@ func @sub_v8f32 {
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<8 x float>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<8 x float>>, %3:state = g.load [align=1] %pc, %0
-    %negative_addend:llvm<<8 x float>> = g.fneg %c
-    %result:llvm<<8 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %a, %b, %negative_addend, %9
-    %5:state = g.store [align=1] %a, %pa, %4
+    %result:llvm<<8 x float>> = g.fma [negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %a, %pa, %9
     %6:state = g.store [align=1] %b, %pb, %5
     %7:state = g.store [align=1] %c, %pc, %6
     %8:state = g.store [align=1] %result, %out, %7
@@ -566,10 +541,8 @@ func @negsub_v8f32 {
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<8 x float>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<8 x float>>, %3:state = g.load [align=1] %pc, %0
-    %negative_factor:llvm<<8 x float>> = g.fneg %a
-    %negative_addend:llvm<<8 x float>> = g.fneg %c
-    %result:llvm<<8 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %negative_factor, %b, %negative_addend, %9
-    %5:state = g.store [align=1] %a, %pa, %4
+    %result:llvm<<8 x float>> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %a, %pa, %9
     %6:state = g.store [align=1] %b, %pb, %5
     %7:state = g.store [align=1] %c, %pc, %6
     %8:state = g.store [align=1] %result, %out, %7
@@ -602,9 +575,8 @@ func @memory_addend_v8f32 {
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<8 x float>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<8 x float>>, %3:state = g.load [align=1] %pc, %0
-    %negative_addend:llvm<<8 x float>> = g.fneg %c
-    %result:llvm<<8 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %a, %b, %negative_addend, %6
-    %5:state = g.store [align=1] %result, %out, %4
+    %result:llvm<<8 x float>> = g.fma [negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %result, %out, %6
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
     > ^exit %5
@@ -630,10 +602,8 @@ func @memory_factor_v8f32 {
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<8 x float>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<8 x float>>, %3:state = g.load [align=1] %pc, %0
-    %negative_factor:llvm<<8 x float>> = g.fneg %a
-    %negative_addend:llvm<<8 x float>> = g.fneg %c
-    %result:llvm<<8 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %negative_factor, %b, %negative_addend, %7
-    %5:state = g.store [align=1] %c, %pc, %4
+    %result:llvm<<8 x float>> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %c, %pc, %7
     %6:state = g.store [align=1] %result, %out, %5
     %7:state = g.state_join %1:state, %2:state, %3:state
     g.return
@@ -661,9 +631,8 @@ func @sub_v4f64 {
     %a:llvm<<4 x double>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x double>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<4 x double>>, %3:state = g.load [align=1] %pc, %0
-    %negative_addend:llvm<<4 x double>> = g.fneg %c
-    %result:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %negative_addend, %9
-    %5:state = g.store [align=1] %a, %pa, %4
+    %result:llvm<<4 x double>> = g.fma [negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %a, %pa, %9
     %6:state = g.store [align=1] %b, %pb, %5
     %7:state = g.store [align=1] %c, %pc, %6
     %8:state = g.store [align=1] %result, %out, %7
@@ -696,10 +665,8 @@ func @negsub_v4f64 {
     %a:llvm<<4 x double>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x double>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<4 x double>>, %3:state = g.load [align=1] %pc, %0
-    %negative_factor:llvm<<4 x double>> = g.fneg %a
-    %negative_addend:llvm<<4 x double>> = g.fneg %c
-    %result:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %negative_factor, %b, %negative_addend, %9
-    %5:state = g.store [align=1] %a, %pa, %4
+    %result:llvm<<4 x double>> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %a, %pa, %9
     %6:state = g.store [align=1] %b, %pb, %5
     %7:state = g.store [align=1] %c, %pc, %6
     %8:state = g.store [align=1] %result, %out, %7
@@ -732,9 +699,8 @@ func @memory_addend_v4f64 {
     %a:llvm<<4 x double>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x double>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<4 x double>>, %3:state = g.load [align=1] %pc, %0
-    %negative_addend:llvm<<4 x double>> = g.fneg %c
-    %result:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %negative_addend, %6
-    %5:state = g.store [align=1] %result, %out, %4
+    %result:llvm<<4 x double>> = g.fma [negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %result, %out, %6
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
     > ^exit %5
@@ -760,10 +726,8 @@ func @memory_factor_v4f64 {
     %a:llvm<<4 x double>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x double>>, %2:state = g.load [align=1] %pb, %0
     %c:llvm<<4 x double>>, %3:state = g.load [align=1] %pc, %0
-    %negative_factor:llvm<<4 x double>> = g.fneg %a
-    %negative_addend:llvm<<4 x double>> = g.fneg %c
-    %result:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %negative_factor, %b, %negative_addend, %7
-    %5:state = g.store [align=1] %c, %pc, %4
+    %result:llvm<<4 x double>> = g.fma [negate_product=true, negate_addend=true] %a, %b, %c
+    %5:state = g.store [align=1] %c, %pc, %7
     %6:state = g.store [align=1] %result, %out, %5
     %7:state = g.state_join %1:state, %2:state, %3:state
     g.return
@@ -791,14 +755,13 @@ func @product_addend {
     @const.product_addend.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2], %d:llvm<double>[x.xmm3]):
-    %1:llvm<double> = x.float_neg %product, %5
     %product:llvm<double> = g.fmul %c, %d
-    %result:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %1, %0
+    %result:llvm<double> = g.fma [negate_addend=true] %a, %b, %product
     %3:i64<ptr> = g.global [@const.product_addend.f64.8000000000000000]
     %4:state = g.arbitrary_state
     %5:llvm<double>, %6:state = g.load [align=8] %3, %4
     g.return
-    > ^exit %2, %result
+    > ^exit %0, %result
   ^exit(%7:state, %8:llvm<double>[x.xmm0]):
 }
 // ```output
@@ -821,12 +784,12 @@ func @shared_product {
     %1:llvm<double> = x.float_neg %c, %6
     %product:llvm<double> = g.fmul %1, %d
     %2:state = g.store %product, %out, %0
-    %result:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %product, %2
+    %result:llvm<double> = g.fma %a, %b, %product
     %4:i64<ptr> = g.global [@const.shared_product.f64.8000000000000000]
     %5:state = g.arbitrary_state
     %6:llvm<double>, %7:state = g.load [align=8] %4, %5
     g.return
-    > ^exit %3, %result
+    > ^exit %2, %result
   ^exit(%8:state, %9:llvm<double>[x.xmm0]):
 }
 // ```output
@@ -855,12 +818,12 @@ func @shared_negation {
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1], %c:llvm<double>[x.xmm2], %out:i64<ptr>[x.rdi]):
     %1:llvm<double> = x.float_neg %c, %6
     %2:state = g.store %1, %out, %0
-    %result:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %1, %2
+    %result:llvm<double> = g.fma [negate_addend=true] %a, %b, %c
     %4:i64<ptr> = g.global [@const.shared_negation.f64.8000000000000000]
     %5:state = g.arbitrary_state
     %6:llvm<double>, %7:state = g.load [align=8] %4, %5
     g.return
-    > ^exit %3, %result
+    > ^exit %2, %result
   ^exit(%8:state, %9:llvm<double>[x.xmm0]):
 }
 // ```output
@@ -926,10 +889,9 @@ func @splat_product_addend {
     %d:llvm<<4 x double>>, %7:state = g.load [align=1] %pd, %0
     %insert:llvm<<4 x double>> = g.insert_element %4, %c, %3
     %splat:llvm<<4 x double>> = g.shuffle_vector %insert, %2, %1
-    %8:llvm<<4 x double>> = g.fneg %product
     %product:llvm<<4 x double>> = g.fmul %splat, %d
-    %result:llvm<<4 x double>>, %9:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %8, %11
-    %10:state = g.store [align=1] %result, %out, %9
+    %result:llvm<<4 x double>> = g.fma [negate_addend=true] %a, %b, %product
+    %10:state = g.store [align=1] %result, %out, %11
     %11:state = g.state_join %5:state, %6:state, %7:state
     g.return
     > ^exit %10
@@ -961,15 +923,14 @@ func @load_barrier {
     %2:state = g.arbitrary_state
     %3:llvm<double>, %4:state = g.load [align=8] %1, %2
     %c:llvm<double>, %5:state = g.load %p, %0
-    %6:llvm<double> = x.float_neg %c, %12
     %7:state = g.store %3, %p, %5
     %a:llvm<double>, %8:state = g.load %p, %7
-    %r:llvm<double>, %9:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %6, %8
+    %r:llvm<double> = g.fma [negate_addend=true] %a, %b, %c
     %10:i64<ptr> = g.global [@const.load_barrier.f64.8000000000000000]
     %11:state = g.arbitrary_state
     %12:llvm<double>, %13:state = g.load [align=8] %10, %11
     g.return
-    > ^exit %9, %r
+    > ^exit %8, %r
   ^exit(%14:state, %15:llvm<double>[x.xmm0]):
 }
 // ```output
@@ -994,12 +955,11 @@ func @vector_load_barrier {
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 4.200000e+01, double 7.000000e+00>"]
     %c:llvm<<2 x double>>, %2:state = g.load [align=16] %p, %0
-    %n:llvm<<2 x double>> = g.fneg %c
     %3:state = g.store [align=16] %1, %p, %2
     %a:llvm<<2 x double>>, %4:state = g.load [align=16] %p, %3
     %b:llvm<<2 x double>>, %5:state = g.load [align=16] %q, %3
-    %r:llvm<<2 x double>>, %6:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %n, %8
-    %7:state = g.store [align=16] %r, %out, %6
+    %r:llvm<<2 x double>> = g.fma [negate_addend=true] %a, %b, %c
+    %7:state = g.store [align=16] %r, %out, %8
     %8:state = g.state_join %4:state, %5:state
     g.return
     > ^exit %7
@@ -1037,8 +997,8 @@ func @shared_load {
     %3:llvm<double>, %4:state = g.load [align=8] %1, %2
     %c:llvm<double>, %5:state = g.load %p, %0
     %6:llvm<double> = x.float_neg %c, %12
-    %r:llvm<double>, %7:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %6, %5
-    %8:state = g.store %3, %p, %7
+    %r:llvm<double> = g.fma [negate_addend=true] %a, %b, %c
+    %8:state = g.store %3, %p, %5
     %9:state = g.store %6, %out, %8
     %10:i64<ptr> = g.global [@const.shared_load.f64.8000000000000000]
     %11:state = g.arbitrary_state
@@ -1062,9 +1022,9 @@ func @shared_load {
 //     %18:state, %19:x.vr128 = x.VMOVSDrm [@const.shared_load.f64.8000000000000000@RIPREL] %14:state
 //     %20:x.vr128 = x.VXORPSrr %13:x.vr128, %19:x.vr128
 //     %21:state = x.VMOVSDmr [(#2)] %17:state, %20:x.vr128, %4:x.gr64
-//     %22:state, %23:x.vr128 = x.VFMSUB213SDm [(#3)] %0:state, %1:x.vr128, %2:x.vr128, %3:x.gr64
+//     %22:x.vr128 = x.VFMSUB213SDr %1:x.vr128, %2:x.vr128, %13:x.vr128
 //     x.RET64
-//     > ^exit %21, %23, %5, %6, %7, %8, %9, %10, %11
-//   ^exit(%24:state, %25:x.xmm0, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//     > ^exit %21, %22, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%23:state, %24:x.xmm0, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```

@@ -20,8 +20,8 @@ func @v2f64_fma {
     %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
     %y:llvm<<2 x double>>, %2:state = g.load [align=8] %b, %0
     %z:llvm<<2 x double>>, %3:state = g.load [align=8] %c, %0
-    %r:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %x, %y, %z, %6
-    %5:state = g.store [align=8] %r, %o, %4
+    %r:llvm<<2 x double>> = g.fma %x, %y, %z
+    %5:state = g.store [align=8] %r, %o, %6
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
     > ^exit %5
@@ -49,8 +49,8 @@ func @v4f64_fma {
     %x:llvm<<4 x double>>, %1:state = g.load [align=8] %a, %0
     %y:llvm<<4 x double>>, %2:state = g.load [align=8] %b, %0
     %z:llvm<<4 x double>>, %3:state = g.load [align=8] %c, %0
-    %r:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %x, %y, %z, %6
-    %5:state = g.store [align=8] %r, %o, %4
+    %r:llvm<<4 x double>> = g.fma %x, %y, %z
+    %5:state = g.store [align=8] %r, %o, %6
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
     > ^exit %5
@@ -78,8 +78,8 @@ func @v8f32_fma {
     %x:llvm<<8 x float>>, %1:state = g.load [align=4] %a, %0
     %y:llvm<<8 x float>>, %2:state = g.load [align=4] %b, %0
     %z:llvm<<8 x float>>, %3:state = g.load [align=4] %c, %0
-    %r:llvm<<8 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %x, %y, %z, %6
-    %5:state = g.store [align=4] %r, %o, %4
+    %r:llvm<<8 x float>> = g.fma %x, %y, %z
+    %5:state = g.store [align=4] %r, %o, %6
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
     > ^exit %5
@@ -107,8 +107,9 @@ func @v2f64_nofma {
     %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
     %y:llvm<<2 x double>>, %2:state = g.load [align=8] %b, %0
     %z:llvm<<2 x double>>, %3:state = g.load [align=8] %c, %0
-    %r:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %x, %y, %z, %6
-    %5:state = g.store [align=8] %r, %o, %4
+    %fma_product_0:llvm<<2 x double>> = g.fmul %x, %y
+    %r:llvm<<2 x double>> = g.fadd %fma_product_0, %z
+    %5:state = g.store [align=8] %r, %o, %6
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
     > ^exit %5
@@ -145,9 +146,11 @@ func @v4f64_nofma {
     %11:llvm<<2 x double>>, %12:state = g.load [align=8] %c, %0
     %13:i64<ptr> = g.ptr_add %c, %21
     %14:llvm<<2 x double>>, %15:state = g.load [align=8] %13, %0
-    %16:llvm<<2 x double>>, %17:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %1, %6, %11, %24
-    %18:llvm<<2 x double>>, %19:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %4, %9, %14, %17
-    %20:state = g.store [align=8] %16, %o, %19
+    %fma_product_0:llvm<<2 x double>> = g.fmul %1, %6
+    %16:llvm<<2 x double>> = g.fadd %fma_product_0, %11
+    %fma_product_1:llvm<<2 x double>> = g.fmul %4, %9
+    %18:llvm<<2 x double>> = g.fadd %fma_product_1, %14
+    %20:state = g.store [align=8] %16, %o, %24
     %21:i64 = g.iconst [16]
     %22:i64<ptr> = g.ptr_add %o, %21
     %23:state = g.store [align=8] %18, %22, %20
@@ -199,9 +202,11 @@ func @v8f32_nofma {
     %11:llvm<<4 x float>>, %12:state = g.load [align=4] %c, %0
     %13:i64<ptr> = g.ptr_add %c, %21
     %14:llvm<<4 x float>>, %15:state = g.load [align=4] %13, %0
-    %16:llvm<<4 x float>>, %17:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %1, %6, %11, %24
-    %18:llvm<<4 x float>>, %19:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %4, %9, %14, %17
-    %20:state = g.store [align=4] %16, %o, %19
+    %fma_product_0:llvm<<4 x float>> = g.fmul %1, %6
+    %16:llvm<<4 x float>> = g.fadd %fma_product_0, %11
+    %fma_product_1:llvm<<4 x float>> = g.fmul %4, %9
+    %18:llvm<<4 x float>> = g.fadd %fma_product_1, %14
+    %20:state = g.store [align=4] %16, %o, %24
     %21:i64 = g.iconst [16]
     %22:i64<ptr> = g.ptr_add %o, %21
     %23:state = g.store [align=4] %18, %22, %20
@@ -249,8 +254,8 @@ func @v2f64_scalarized_fma {
     %x:llvm<<2 x double>>, %3:state = g.load [align=8] %a, %0
     %y:llvm<<2 x double>>, %4:state = g.load [align=8] %b, %0
     %z:llvm<<2 x double>>, %5:state = g.load [align=8] %c, %0
-    %r:llvm<<2 x double>>, %6:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %x, %y, %z, %21
-    %7:state = g.store [align=8] %r, %o, %6
+    %r:llvm<<2 x double>> = g.fma %x, %y, %z
+    %7:state = g.store [align=8] %r, %o, %21
     %8:i64, %9:state = g.load [align=8] %n, %7
     %10:i64<ptr> = g.ptr_add %n, %18
     %11:i64, %12:state = g.load [align=8] %10, %7

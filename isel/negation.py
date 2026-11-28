@@ -170,9 +170,10 @@ def _reachable_negations(
 
 def push_fma_negations(
     arguments: Iterable[Value], *lowered_negations: OperationName
-) -> None:
+) -> bool:
     """Push signs reachable from an FMA, keeping other observed values intact."""
     worklist = _reachable_negations(arguments, (ops.I_FNeg, *lowered_negations))
+    changed = False
     while worklist:
         negation = worklist.pop()
         source = negation.operands[0].value
@@ -190,7 +191,36 @@ def push_fma_negations(
                 replacement = _negate_result(shuffle)
             else:
                 continue
+            changed = True
             if replacement is not None:
                 worklist.append(replacement)
         if not negation.results[0].uses:
             invalidate_operation(negation)
+    return changed
+
+
+def fold_fma_negations(operation: Operation, *lowered_negations: OperationName) -> bool:
+    """Fold operand negations into the signs of an existing fused operation."""
+    changed = push_fma_negations(
+        (operand.value for operand in operation.operands), *lowered_negations
+    )
+    arguments = tuple(operand.value for operand in operation.operands)
+    values, signs = fma_operands(arguments, *lowered_negations)
+    if all(old is new for old, new in zip(arguments, values, strict=True)):
+        return changed
+    props = operation.props(FMAProperties)
+    operation.properties = FMAProperties(
+        negate_product=props.negate_product != signs.negate_product,
+        negate_addend=props.negate_addend != signs.negate_addend,
+    )
+    for operand, value in zip(operation.operands, values, strict=True):
+        operand.set(value)
+    for argument, value in zip(arguments, values, strict=True):
+        if argument is not value and not argument.uses:
+            definition = g.defining_op(argument)
+            if definition is not None and definition.name in (
+                ops.I_FNeg,
+                *lowered_negations,
+            ):
+                invalidate_operation(definition)
+    return True

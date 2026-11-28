@@ -92,7 +92,6 @@ from isel.mir_state import (
     sink_load_state,
     standing_states,
 )
-from isel.negation import fma_operands
 from isel.unread_loads import unordered_load
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
@@ -887,7 +886,7 @@ def _match_load_address_operand(
     load's state then keeps the new instruction before intervening effects,
     even if the user followed them in the unscheduled operation list.
     `hoist_inputs` supplies the exact replacement inputs when selection
-    absorbs an intermediate operation, such as a negated FMA operand.
+    absorbs intermediate operations in an instruction idiom.
     `preserve_volatile` permits a volatile read only with this pure-consumer
     hoist: its width, address and input/output state must all be retained.
 
@@ -942,9 +941,7 @@ def _match_load_address_operand(
     if not isinstance(use, OpOperand):
         return None
     user = hoist_consumer if absorbed and hoist_consumer is not None else use.owner
-    # FMA selection can absorb a negation between the load and its consumer.
-    # Check the instruction actually receiving the memory operand: its other
-    # inputs can depend on effects that the intermediate negation never sees.
+    # Check the actual consumer's inputs for dependencies on the load.
     consumer = hoist_consumer or user
     if frozen is not None:
         # The consumer reads the freeze, which folds with the load.
@@ -1931,13 +1928,11 @@ def _isel_va_arg(ctx: X86ISel, instruction: Operation) -> tuple[Value, Value]:
     return access.finish(), result
 
 
-def _select_fma(
-    ctx: X86ISel,
-    source: Operation,
-    typ: LLVMType,
-    operands: tuple[Value, Value, Value],
-    properties: FMAProperties,
-) -> Value:
+def _isel_fma(ctx: X86ISel, source: Operation) -> Value:
+    typ = g.value_type(source.results[0])
+    properties = source.props(FMAProperties)
+    a, b, c = source.operands
+    operands = a.value, b.value, c.value
     assert X86Feature.FeatureFMA in ctx.policy.features
     vector = isinstance(typ, LLVMVectorType)
     width = _float_bits(typ.element_type if isinstance(typ, LLVMVectorType) else typ)
@@ -1952,7 +1947,7 @@ def _select_fma(
         factor_form = _isel_vectors.ymm_form(factor_form)
     block = isel_parent(ctx, source)
     if not isinstance(typ, LLVMVectorType):
-        folded = isel_fmuladd_load(
+        folded = _fold_fma_load(
             ctx,
             block,
             (addend_form, factor_form),
@@ -1962,7 +1957,7 @@ def _select_fma(
             ),
         )
     elif _isel_vectors.vector_bits(typ) >= 128:
-        folded = isel_fmuladd_load(
+        folded = _fold_fma_load(
             ctx,
             block,
             (addend_form, factor_form),
@@ -1984,29 +1979,7 @@ def _select_fma(
     return add_reg_res(operation, op.RES_dst)
 
 
-def _isel_fma(ctx: X86ISel, operation: Operation) -> Value:
-    a, b, c = operation.operands
-    return _select_fma(
-        ctx,
-        operation,
-        g.value_type(operation.results[0]),
-        (a.value, b.value, c.value),
-        operation.props(FMAProperties),
-    )
-
-
-def _isel_fmuladd(ctx: X86ISel, call: Operation) -> Value:
-    operands, properties = fma_operands(g.call_arguments(call), I_FloatNeg)
-    return _select_fma(
-        ctx,
-        call,
-        g.call_properties(call).function_type.return_type,
-        operands,
-        properties,
-    )
-
-
-def isel_fmuladd_load(
+def _fold_fma_load(
     ctx: X86ISel,
     block: Block,
     forms: tuple[MIOperationName, MIOperationName],
@@ -2042,15 +2015,6 @@ def isel_fmuladd_load(
     return add_reg_res(operation, op.RES_dst)
 
 
-_MULTIPLY_ADDS = {
-    "llvm.fmuladd.f32": typ_float,
-    "llvm.fmuladd.f64": typ_double,
-    "llvm.fmuladd.f80": typ_x86_fp80,
-    "llvm.fma.f32": typ_float,
-    "llvm.fma.f64": typ_double,
-}
-
-
 def _isel_builtin(
     ctx: X86ISel, llvm_call: Operation
 ) -> tuple[Value | Forward, Value | None]:
@@ -2070,22 +2034,6 @@ def _isel_builtin(
         if vector_result is not None:
             isel_map_value(ctx, llvm_call, vector_result)
             return _isel_builtin_state(ctx, llvm_call), vector_result
-    if target_name in _MULTIPLY_ADDS:
-        # fmuladd may round twice and fma only once; both are one FMA3
-        # instruction, and lowering left neither without FMA3.
-        expected = _MULTIPLY_ADDS[target_name]
-        if (
-            g.call_properties(llvm_call).function_type.return_type is not expected
-            or len(g.call_arguments(llvm_call)) != 3
-            or any(
-                g.value_type(arg) is not expected for arg in g.call_arguments(llvm_call)
-            )
-            or g.call_properties(llvm_call).function_type.variable_arguments
-        ):
-            raise ValueError(f"Invalid floating-point intrinsic {target_name}")
-        result = _isel_fmuladd(ctx, llvm_call)
-        isel_map_value(ctx, llvm_call, result)
-        return _isel_builtin_state(ctx, llvm_call), result
     if target_name in (
         "llvm.sqrt.f32",
         "llvm.sqrt.f64",

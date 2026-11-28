@@ -387,9 +387,11 @@ func @fmuladd_v8float {
     %6:llvm<<4 x float>>, %7:state = g.load [align=1] %in2, %0
     %8:i64<ptr> = g.ptr_add %in2, %16
     %9:llvm<<4 x float>>, %10:state = g.load [align=1] %8, %0
-    %11:llvm<<4 x float>>, %12:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %1, %6, %1, %19
-    %13:llvm<<4 x float>>, %14:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %4, %9, %4, %12
-    %15:state = g.store [align=1] %11, %out, %14
+    %fma_product_0:llvm<<4 x float>> = g.fmul %1, %6
+    %11:llvm<<4 x float>> = g.fadd %fma_product_0, %1
+    %fma_product_1:llvm<<4 x float>> = g.fmul %4, %9
+    %13:llvm<<4 x float>> = g.fadd %fma_product_1, %4
+    %15:state = g.store [align=1] %11, %out, %19
     %16:i64 = g.iconst [16]
     %17:i64<ptr> = g.ptr_add %out, %16
     %18:state = g.store [align=1] %13, %17, %15

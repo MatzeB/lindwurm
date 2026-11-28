@@ -454,28 +454,29 @@ def expand_constant_expression(value: Operation) -> Value | None:
     )
 
 
-def expand_fmuladd(value: Operation) -> Value | None:
-    """Expand scalar fmuladd when the target chooses separate mul/add.
+def expand_fmuladd(value: Operation) -> Value:
+    """Expand fmuladd when the target chooses separate mul/add.
 
-    The caller selects llvm.fmuladd.f32/f64/f80. This is not valid for
-    llvm.fma, which requires a single rounding.
+    This is invalid for llvm.fma, which requires a single rounding.
     """
-    name = value.props(BuiltinCallProperties).callee_name
-    typ = {
-        "llvm.fmuladd.f32": typ_float,
-        "llvm.fmuladd.f64": typ_double,
-        "llvm.fmuladd.f80": typ_x86_fp80,
-    }[name]
+    call = value.props(BuiltinCallProperties)
+    typ = call.function_type.return_type
+    if isinstance(typ, VectorType):
+        width = {typ_float: 32, typ_double: 64}.get(typ.element_type)
+        suffix = f"v{typ.num_elements}f{width}"
+    else:
+        width = {typ_float: 32, typ_double: 64, typ_x86_fp80: 80}.get(typ)
+        suffix = f"f{width}"
+    arguments = g.call_arguments(value)
     if (
-        g.call_properties(value).function_type.return_type is not typ
-        or len(g.call_arguments(value)) != 3
-        or any(
-            g.value_type(argument) is not typ for argument in g.call_arguments(value)
-        )
-        or g.call_properties(value).function_type.variable_arguments
+        width is None
+        or call.callee_name != f"llvm.fmuladd.{suffix}"
+        or len(arguments) != 3
+        or any(g.value_type(argument) != typ for argument in arguments)
+        or call.function_type.variable_arguments
     ):
-        raise ValueError(f"Invalid floating-point intrinsic {name}")
-    a, b, c = g.call_arguments(value)
+        raise ValueError(f"Invalid floating-point intrinsic {call.callee_name}")
+    a, b, c = arguments
     # The call's fast-math flags hold for both halves, as LLVM's expansion.
     flags = value.props(generic_ops.CallProperties).flags or 0
     product = build_value(

@@ -808,8 +808,8 @@ func @fmuladd_v8float {
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
     %b:llvm<<8 x float>>, %2:state = g.load [align=1] %in2, %0
-    %r:llvm<<8 x float>>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %a, %b, %a, %5
-    %4:state = g.store [align=1] %r, %out, %3
+    %r:llvm<<8 x float>> = g.fma %a, %b, %a
+    %4:state = g.store [align=1] %r, %out, %5
     %5:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %4
