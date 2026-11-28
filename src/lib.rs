@@ -16,3 +16,8 @@ pub mod mir;
 
 mod llvm_text;
 pub mod x86;
+
+/// jemalloc for every binary and test of the crate: the passes allocate many small, short-lived
+/// sets and vectors, which it serves faster than the system allocator.
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;

@@ -9,6 +9,9 @@ publish = false
 num-bigint = "0.4"
 num-integer = "0.1"
 num-traits = "0.2"
+# The global allocator (src/lib.rs): the compiler allocates many small, short-lived sets and
+# vectors, which jemalloc serves faster than the system allocator.
+tikv-jemallocator = "0.6"
 
 # The dev build runs the test suite and the Python comparison: unoptimized code is ten times
 # slower than optimized, so optimize lightly.
