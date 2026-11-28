@@ -12,8 +12,7 @@ use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::features::{
-    FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureFMA, FeatureSSE3, FeatureSSE41, FeatureSSSE3,
-    FeatureVLX,
+    FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureSSE3, FeatureSSE41, FeatureSSSE3, FeatureVLX,
 };
 use crate::x86::gen_tables::folds::{
     aes_instruction, masked_move_forms, movmsk_intrinsic, packed_abs_form, packed_extend_forms,
@@ -1654,11 +1653,13 @@ impl Selector<'_> {
         } else {
             None
         };
-        let fused = base == "fma" && features.contains(FeatureFMA);
         if name != format!("llvm.{base}.{suffix}")
-            || (!matches!(base, "sqrt" | "fabs" | "fmuladd") && rounding.is_none() && !fused)
+            || (!matches!(base, "sqrt" | "fabs") && rounding.is_none())
         {
             return Ok(None);
+        }
+        if arguments.len() != 1 || matchers::value_type(self.cx, arguments[0]) != *return_type {
+            return Err(format!("Invalid vector intrinsic: {name}"));
         }
         if base == "fabs" {
             return Ok(Some(self.sign(block, arguments[0], true)?));
@@ -1707,46 +1708,7 @@ impl Selector<'_> {
                 Some(immediate),
             )?));
         }
-        if features.contains(FeatureFMA) {
-            let (a, b, c, negative_product, negative_addend) = self.fmuladd_operands(call);
-            let precision = if width == 32 { "PS" } else { "PD" };
-            let (register, addend, factor) =
-                super::fma::fma_forms(precision, negative_product, negative_addend)?;
-            if vector_bits(return_type)? >= 128 {
-                let (addend, factor) = (self.form(addend)?, self.form(factor)?);
-                if let Some(folded) =
-                    self.fmuladd_load(block, (addend, factor), (a, b, c), call, true)?
-                {
-                    return Ok(Some(folded));
-                }
-            }
-            let register = self.form(register)?;
-            let (a, b, c) = (
-                self.vector_input(a),
-                self.vector_input(b),
-                self.vector_input(c),
-            );
-            let built = self.build(
-                MachineBuilder::new(register, block)
-                    .reg("src1", a)
-                    .reg("src2", b)
-                    .reg("src3", c),
-            )?;
-            return Ok(Some(built.result("dst")));
-        }
-        // fmuladd permits separate rounding.
-        let product = self.vector_binary(
-            block,
-            if width == 32 { MULPSrr } else { MULPDrr },
-            arguments[0],
-            arguments[1],
-        )?;
-        Ok(Some(self.vector_binary(
-            block,
-            if width == 32 { ADDPSrr } else { ADDPDrr },
-            product,
-            arguments[2],
-        )?))
+        unreachable!("a rounding")
     }
 
     /// `value` with its sign bits flipped, or with them cleared (`absolute`).

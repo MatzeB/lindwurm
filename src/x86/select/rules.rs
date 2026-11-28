@@ -78,6 +78,9 @@ impl Selector<'_> {
         {
             return Ok(selected);
         }
+        if op == GenericOp::Fma {
+            return self.select_fma(operation);
+        }
         if let Some(selected) = self.select_vector_value(operation)? {
             return Ok(selected);
         }

@@ -669,17 +669,21 @@ pub fn expand_abs_difference<X>(
 
 /// Expand scalar fmuladd when the target chooses separate mul/add. The caller selects
 /// llvm.fmuladd.f32/f64/f80. This is not valid for llvm.fma, which requires a single rounding.
-pub fn expand_fmuladd<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
-    let Some(info) = call_info(cx, value) else {
-        return Ok(None);
+pub fn expand_fmuladd<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<ValueId> {
+    let info = call_info(cx, value).ok_or("an fmuladd call")?;
+    let ty = info.result.clone();
+    let suffix = match &ty {
+        LlvmType::Vector { count, element, .. } => match **element {
+            LlvmType::Float => Some(format!("v{count}f32")),
+            LlvmType::Double => Some(format!("v{count}f64")),
+            _ => None,
+        },
+        LlvmType::Float => Some("f32".to_string()),
+        LlvmType::Double => Some("f64".to_string()),
+        LlvmType::X86Fp80 => Some("f80".to_string()),
+        _ => None,
     };
-    let ty = match info.name.as_str() {
-        "llvm.fmuladd.f32" => LlvmType::Float,
-        "llvm.fmuladd.f64" => LlvmType::Double,
-        "llvm.fmuladd.f80" => LlvmType::X86Fp80,
-        _ => return Ok(None),
-    };
-    if info.result != ty
+    if suffix.is_none_or(|suffix| info.name != format!("llvm.fmuladd.{suffix}"))
         || info.arguments.len() != 3
         || info.arguments.iter().any(|&a| cx.value_type(a) != ty)
         || info.variadic
@@ -698,14 +702,14 @@ pub fn expand_fmuladd<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> 
         vec![Arg::Value(a), Arg::Value(b)],
         fields(),
     )?;
-    Ok(Some(eb(
+    eb(
         cx,
         value,
         GenericOp::Fadd,
         &ty,
         vec![Arg::Value(product), Arg::Value(c)],
         fields(),
-    )?))
+    )
 }
 
 /// `llvm.pdep` and `llvm.pext` of a scalar integer up to 64 bits in shifts, ANDs and XORs, as

@@ -2377,13 +2377,15 @@ func @fmuladd_v8float {
     %11:llvm<<4 x float>>, %12:state = g.load [align=1] %10, %0
     %13:state = g.state_join %9:state, %12:state
     %14:state = g.state_join %7:state, %13:state
-    %15:llvm<<4 x float>>, %16:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %1, %8, %1, %14
-    %17:llvm<<4 x float>>, %18:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %5, %11, %5, %16
-    %19:state = g.store [align=1] %15, %out, %18
-    %20:i64<ptr> = g.ptr_add %out, %3
-    %21:state = g.store [align=1] %17, %20, %19
+    %fma_product_0:llvm<<4 x float>> = g.fmul %1, %8
+    %15:llvm<<4 x float>> = g.fadd %fma_product_0, %1
+    %16:state = g.store [align=1] %15, %out, %14
+    %fma_product_1:llvm<<4 x float>> = g.fmul %5, %11
+    %17:llvm<<4 x float>> = g.fadd %fma_product_1, %5
+    %18:i64<ptr> = g.ptr_add %out, %3
+    %19:state = g.store [align=1] %17, %18, %16
     %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
     g.return
-    > ^exit %21
-  ^exit(%22:state):
+    > ^exit %19
+  ^exit(%20:state):
 }

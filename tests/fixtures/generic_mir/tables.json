@@ -925,6 +925,15 @@
    "operands_results": []
   },
   {
+   "constant": "I_FMA",
+   "name": "fma",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "FMAProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
    "constant": "I_JumpTable",
    "name": "jump_table",
    "namespace": "generic",
@@ -2574,6 +2583,37 @@
    ]
   },
   {
+   "name": "FMAProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "negate_product",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "negate_addend",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
    "name": "ArbitraryProperties",
    "bases": [
     "MIOperationProperties"
@@ -3232,7 +3272,7 @@
  ],
  "sources": {
   "isel/generic_ops.py": "8d8baac1a444569c836c9c6e83a932aae1a34368c0dd78b5e8c99bdf055a99ee",
-  "isel/generic_ext_ops.py": "915219512e6ec1431e7752000c2bbaf12cacf8613b76e933eda4d666351488ad",
+  "isel/generic_ext_ops.py": "cab87d2c3ed0714b0915d47c12ba49d2fd368d4975f87b0938bae7920c21e26b",
   "isel/generic_symbols.py": "344992a74402a6ab96995e0e094009ebaf389af26724c1eb3cc0914f31c64dff",
   "mir/arbitrary.py": "5fd3233701a8918fcbbf5ce447f1861d783fefc57412c77c0cc8d2275b67eea5",
   "mir/mistate.py": "81d8a7c897dfee6830e65b81f1eb06f4ad6ef18945b0ef9257f0a39405dfec68",

@@ -167,6 +167,10 @@ record!(Gather {
     scale: i64,
     align: i64 = 0,
 });
+record!(FMA {
+    negate_product: bool = false,
+    negate_addend: bool = false,
+});
 record!(Arbitrary {
     register_class: Option<crate::x86::registers::RegisterClass> = None,
 });
@@ -197,5 +201,6 @@ generic_props! {
     BuiltinCall,
     InlineAsmCall,
     Gather,
+    FMA,
     Arbitrary,
 }

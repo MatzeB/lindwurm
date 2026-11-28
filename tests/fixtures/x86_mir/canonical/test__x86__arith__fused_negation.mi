@@ -12,14 +12,13 @@ func @negated_factor {
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2], %w:llvm<double>[x.xmm3]):
     %p:llvm<double> = g.fmul %w, %x
-    %1:state = g.arbitrary_state
-    %2:i64<ptr> = g.global [@const.negated_factor.f64.8000000000000000]
-    %3:llvm<double>, %4:state = g.load [align=8] %2, %1
-    %5:llvm<double> = x.float_neg %p, %3
-    %r:llvm<double>, %6:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %5, %y, %z, %0
+    %r:llvm<double> = g.fma [negate_product=true] %p, %y, %z
+    %1:i64<ptr> = g.global [@const.negated_factor.f64.8000000000000000]
+    %2:state = g.arbitrary_state
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
     g.return
-    > ^exit %6, %r
-  ^exit(%7:state, %8:llvm<double>[x.xmm0]):
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<double>[x.xmm0]):
 }
 func @negated_splat {
   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
@@ -37,22 +36,20 @@ func @negated_splat {
     %7:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %splat:llvm<<2 x double>> = g.shuffle_vector %i, %6, %7
     %p:llvm<<2 x double>> = g.fmul %x, %splat
-    %8:llvm<<2 x double>> = g.fneg %p
-    %r:llvm<<2 x double>>, %9:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %8, %dt, %x, %3
-    %10:state = g.store [align=8] %r, %out, %9
+    %r:llvm<<2 x double>> = g.fma [negate_product=true] %p, %dt, %x
+    %8:state = g.store [align=8] %r, %out, %3
     %q:llvm<double> = g.fmul %s, %m
-    %11:state = g.arbitrary_state
+    %t:llvm<double> = g.fma [negate_product=true] %q, %s, %m
+    %9:i64 = g.iconst [16]
+    %slot:i64<ptr> = g.ptr_add %out, %9
+    %10:state = g.store [align=8] %t, %slot, %8
+    %11:i64 = g.iconst [16]
     %12:i64<ptr> = g.global [@const.negated_splat.f64.8000000000000000]
-    %13:llvm<double>, %14:state = g.load [align=8] %12, %11
-    %15:llvm<double> = x.float_neg %q, %13
-    %t:llvm<double>, %16:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %15, %s, %m, %10
-    %17:i64 = g.iconst [16]
-    %slot:i64<ptr> = g.ptr_add %out, %17
-    %18:state = g.store [align=8] %t, %slot, %16
-    %19:i64 = g.iconst [16]
+    %13:state = g.arbitrary_state
+    %14:llvm<double>, %15:state = g.load [align=8] %12, %13
     g.return
-    > ^exit %18
-  ^exit(%20:state):
+    > ^exit %10
+  ^exit(%16:state):
 }
 func @other_use {
   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
@@ -66,14 +63,13 @@ func @other_use {
     %5:llvm<double> = x.float_neg %x, %3
     %6:state = g.store [align=8] %5, %out, %0
     %p:llvm<double> = g.fmul %x, %y
-    %7:state = g.arbitrary_state
-    %8:i64<ptr> = g.global [@const.other_use.f64.8000000000000000]
-    %9:llvm<double>, %10:state = g.load [align=8] %8, %7
-    %11:llvm<double> = x.float_neg %p, %9
-    %r:llvm<double>, %12:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %11, %y, %z, %6
+    %r:llvm<double> = g.fma [negate_product=true] %p, %y, %z
+    %7:i64<ptr> = g.global [@const.other_use.f64.8000000000000000]
+    %8:state = g.arbitrary_state
+    %9:llvm<double>, %10:state = g.load [align=8] %7, %8
     g.return
-    > ^exit %12, %r
-  ^exit(%13:state, %14:llvm<double>[x.xmm0]):
+    > ^exit %6, %r
+  ^exit(%11:state, %12:llvm<double>[x.xmm0]):
 }
 func @no_fma {
   constant_pool {

@@ -588,6 +588,59 @@ fn lower_ctpop(
     expand_intrinsic(cx, operation, expand_integer_intrinsic)
 }
 
+/// A native fused multiply-add of `llvm.fma` and `llvm.fmuladd` of floats or doubles, or of
+/// vectors of them: one `g.fma`, whose signs the negations of its operands then fold into
+/// (Python's `_form_native_fma`).
+fn form_native_fma(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let view = matchers::call_view(cx.context, operation).expect("a call");
+    if !view.bundles.is_empty() {
+        return false;
+    }
+    let crate::mir::Type::Llvm(text) = view.function_type else {
+        return false;
+    };
+    let LlvmType::Function {
+        result: ty,
+        variadic,
+        ..
+    } = LlvmType::from_mir_text(text)
+    else {
+        return false;
+    };
+    let (lane, vector) = match &*ty {
+        LlvmType::Vector { count, element, .. } => (&**element, format!("v{count}")),
+        other => (other, String::new()),
+    };
+    let width = match lane {
+        LlvmType::Float => 32,
+        LlvmType::Double => 64,
+        _ => return false,
+    };
+    let name = cx.callee_name(operation).unwrap_or_default();
+    if name.rsplit_once('.').map(|(_, suffix)| suffix) != Some(&format!("{vector}f{width}")) {
+        return false;
+    }
+    let arguments = cx.call_arguments(operation);
+    if arguments.len() != 3 || arguments.iter().any(|&a| cx.value_type(a) != *ty) || variadic {
+        panic!("Invalid floating-point intrinsic {name}");
+    }
+    let fused = cx
+        .build(GenericOp::Fma)
+        .before(operation)
+        .fresh()
+        .ty(&ty)
+        .operands(arguments)
+        .value()
+        .expect("an fma");
+    replace_pure(cx.context, operation, &Arg::Value(fused));
+    true
+}
+
+/// Fold the negations of a `g.fma`'s operands into its signs (Python's `R_FOLD_FMA_NEGATIONS`).
+fn fold_fma_negations(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    crate::isel::fma_negation::fold_fma_negations(cx, operation, &[X86Op::FloatNeg.id()])
+}
+
 /// `llvm.fmuladd` as a product and a sum where no FMA3 instruction computes it.
 fn lower_fmuladd(
     cx: &mut RewriteContext<'_, GenericExtra>,
@@ -600,9 +653,7 @@ fn lower_fmuladd(
     if bundles || (!is_x87 && fma) {
         return false;
     }
-    let replacement = expand_fmuladd(cx, operation)
-        .expect("a valid fmuladd")
-        .expect("an fmuladd");
+    let replacement = expand_fmuladd(cx, operation).unwrap_or_else(|error| panic!("{error}"));
     replace_pure(cx.context, operation, &Arg::Value(replacement));
     true
 }
@@ -2017,17 +2068,23 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     let libm_prefix_refs: Vec<&str> = libm_prefixes.iter().map(String::as_str).collect();
     let module_base: std::rc::Rc<std::cell::RefCell<Option<String>>> = Default::default();
     let thread_policy = policy.clone();
-    let mut rules = vec![
-        rule_lower_constant(),
+    let mut rules = vec![rule_lower_constant()];
+    if fma {
+        rules.push(
+            RewriteRule::new(form_native_fma)
+                .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64"])
+                .on_callee_prefixes(&["llvm.fma.", "llvm.fmuladd.v"]),
+        );
+    }
+    rules.push(RewriteRule::new(fold_fma_negations).on_operations(&[GenericOp::Fma]));
+    rules.extend([
         rule_expand_round(policy.features.contains(FeatureSSE41)),
         RewriteRule::new(move |cx, op| lower_libm_call(cx, op, &libm_policy))
             .on_callee_prefixes(&libm_prefix_refs),
         rule_lower_memory_call(),
-        RewriteRule::new(move |cx, op| lower_fmuladd(cx, op, fma)).on_callees(&[
-            "llvm.fmuladd.f32",
-            "llvm.fmuladd.f64",
-            "llvm.fmuladd.f80",
-        ]),
+        RewriteRule::new(move |cx, op| lower_fmuladd(cx, op, fma))
+            .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"])
+            .on_callee_prefixes(&["llvm.fmuladd.v"]),
         RewriteRule::new(lower_minmax).on_callee_prefixes(&[
             "llvm.smin.",
             "llvm.smax.",
@@ -2112,7 +2169,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         crate::isel::generic_rewrite::rule_load_vector_as_integer(),
         crate::isel::generic_rewrite::rule_select_float_constant_bits(),
         crate::isel::generic_rewrite::rule_store_float_constant_bits(),
-    ];
+    ]);
     // Only with BMI's cheap AND-not; complement plus AND needs no extended opcode.
     if policy.features.contains(super::features::FeatureBMI) {
         rules.push(crate::isel::generic_rewrite::rule_xor_parallel_bit_choice());
@@ -2292,10 +2349,7 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     );
     crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
     lower_dynamic_allocas(&mut cx);
-    crate::isel::negation::fold_subtracted_constant_divisions(&mut cx);
-    if policy.features.contains(super::features::FeatureFMA) {
-        crate::isel::negation::push_negations(&mut cx);
-    }
+    fold_subtracted_constant_divisions(&mut cx);
     let mut changed = rewrite_generic_mir(&mut cx, &x86_rewrites(&policy))?;
     // Preserve complete word idioms before choosing their free-width parts.
     let mut cx = generic_rewrite_context(
@@ -2327,4 +2381,77 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
         false,
     )?;
     Ok(changed)
+}
+
+/// Put the sign of a sole subtracted quotient into its constant divisor: `C - (x / K)` becomes
+/// `(x / -K) + C`. In the default FP environment, round-to-nearest is symmetric under negation,
+/// including underflow and overflow, and the subtraction's signed-zero behavior is exactly
+/// addition of the negated quotient. Shared quotients, variable divisors, vectors, non-finite
+/// constants and zero divisors stay.
+fn fold_subtracted_constant_divisions<X>(cx: &mut RewriteContext<'_, X>) -> bool {
+    use crate::mir::LlvmType;
+    let mut changed = false;
+    for block in cx.blocks() {
+        for operation in cx.context.block(block).operations().to_vec() {
+            if cx.context.opcode(operation) != GenericOp::Fsub.id() {
+                continue;
+            }
+            let ty = cx.value_type(cx.result(operation));
+            let (exponent_bits, mantissa_bits) = match ty {
+                LlvmType::Float => (8u32, 23u32),
+                LlvmType::Double => (11, 52),
+                _ => continue,
+            };
+            let llvm = ty.to_llvm().expect("a float type");
+            let inputs = matchers::data_inputs(cx.context, operation);
+            let (constant, quotient) = (inputs[0], inputs[1]);
+            let bits_of = |cx: &RewriteContext<'_, X>, value| {
+                matchers::float_constant(cx.context, value)
+                    .and_then(|text| crate::llvm_text::floating::parse_value_literal(&llvm, text))
+            };
+            let Some(bits) = bits_of(cx, constant) else {
+                continue;
+            };
+            let Some(division) = matchers::defining_op(cx.context, quotient) else {
+                continue;
+            };
+            if cx.context.opcode(division) != GenericOp::Fdiv.id()
+                || cx.context.value(quotient).uses().len() != 1
+            {
+                continue;
+            }
+            let divisor =
+                matchers::operand_value(cx.context, cx.context.operation(division).operands()[1]);
+            let Some(divisor_bits) = bits_of(cx, divisor) else {
+                continue;
+            };
+            let magnitude = (1u128 << (exponent_bits + mantissa_bits)) - 1;
+            if divisor_bits & magnitude == 0 {
+                continue;
+            }
+            let finite = |pattern: u128| {
+                (pattern >> mantissa_bits) & ((1 << exponent_bits) - 1) != (1 << exponent_bits) - 1
+            };
+            if !finite(bits) || !finite(divisor_bits) {
+                continue;
+            }
+            let sign = 1u128 << (exponent_bits + mantissa_bits);
+            let text = crate::llvm_text::floating::format_value_literal(&llvm, divisor_bits ^ sign)
+                .expect("a float literal");
+            let negative = crate::isel::generic_build::build_constant(
+                cx.context,
+                cx.function,
+                &crate::isel::rewrite::builder::Const::Float(ty.clone(), text),
+            );
+            let slot = cx.context.operation(division).operands()[1];
+            cx.context.set_operand(slot, Some(negative));
+            cx.context
+                .set_operation_name(operation, GenericOp::Fadd.id());
+            let slots = cx.context.operation(operation).operands().to_vec();
+            cx.context.set_operand(slots[0], Some(quotient));
+            cx.context.set_operand(slots[1], Some(constant));
+            changed = true;
+        }
+    }
+    changed
 }

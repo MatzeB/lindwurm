@@ -666,6 +666,17 @@ fn check_pointer_add(c: &Context, operation: OperationId, errors: &mut Vec<Strin
     }
 }
 
+fn check_fma(c: &Context, operation: OperationId, errors: &mut Vec<String>) {
+    let shape = Shape::new(c, operation);
+    let Some((operands, results)) = shape.arity(errors, 3, 1) else {
+        return;
+    };
+    let result = &results[0];
+    if !is_float(result) || operands.iter().any(|operand| operand != result) {
+        errors.push("FMA requires one floating-point type for the operands and result".into());
+    }
+}
+
 const FLOAT_BINARY: [GenericOp; 5] = [
     GenericOp::Fadd,
     GenericOp::Fsub,
@@ -702,6 +713,7 @@ pub fn generic_type_errors(c: &Context, operation: OperationId, op: GenericOp) -
         ExtractValue => check_extract_value(c, operation, e),
         InsertValue => check_insert_value(c, operation, e),
         PtrAdd => check_pointer_add(c, operation, e),
+        Fma => check_fma(c, operation, e),
         Store => check_store(c, operation, e),
         _ => {}
     }

@@ -527,9 +527,6 @@ impl Selector<'_> {
                     base == "fshl",
                 )?
             }
-            "fmuladd" | "fma" if matches!(parts.get(2), Some(&"f32" | &"f64")) => {
-                self.scalar_fmuladd(call, &name)?
-            }
             "pdep" | "pext" => self.select_deposit_extract(call, &name, base)?,
             _ if crc32_forms(&name).is_some() => self.select_crc32(call, &name)?,
             _ if matches!(

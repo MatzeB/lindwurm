@@ -83,6 +83,7 @@ pub enum GenericOp {
     Global,
     ThreadLocal,
     MetadataAsValue,
+    Fma,
     JumpTable,
     BitTest,
     PtrAdd,
@@ -100,7 +101,7 @@ pub enum GenericOp {
     LoopInfinite,
     FrameSetup,
 }
-pub const GENERIC_OP_COUNT: usize = 93;
+pub const GENERIC_OP_COUNT: usize = 94;
 
 /// Which record of `GenericProps` an opcode carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +130,7 @@ pub enum PropsKind {
     BuiltinCall,
     InlineAsmCall,
     Gather,
+    FMA,
     Arbitrary,
 }
 
@@ -1122,6 +1124,17 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         spelling: "metadata_as_value",
         traits: &[],
         props: PropsKind::LlvmSource,
+        control_flow: ControlFlow::None,
+        allowed_flags: 0,
+        predicates: PredicateSet::None,
+        state_slots: &[],
+        trailing_state: None,
+    },
+    GenericInfo {
+        op: GenericOp::Fma,
+        spelling: "fma",
+        traits: &[],
+        props: PropsKind::FMA,
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,

@@ -1,11 +1,11 @@
-//! Fused multiply-add (Python's `_isel_fmuladd`, `isel_fmuladd_load`, `fmuladd_operands`), and the
-//! scalar floating-point operations of `x86/generic_ops.py`.
+//! Fused multiply-add (Python's `_isel_fma` and `_fold_fma_load`), and the scalar floating-point
+//! operations of `x86/generic_ops.py`.
 use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
+use crate::mir::LlvmType;
 use crate::mir::x86_ops::X86Op;
-use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
@@ -22,32 +22,6 @@ pub fn fma_forms(
 }
 
 impl Selector<'_> {
-    fn is_negation(&self, value: ValueId) -> bool {
-        matchers::matches(self.cx, value, &[GenericOp::Fneg])
-            || matchers::defining_op(self.cx, value)
-                .is_some_and(|op| self.cx.opcode(op) == X86Op::FloatNeg.id())
-    }
-
-    /// Strip factor/addend negations and return the product and addend signs.
-    pub fn fmuladd_operands(&self, call: OperationId) -> (ValueId, ValueId, ValueId, bool, bool) {
-        let arguments = matchers::call_arguments(self.cx, call);
-        let (mut a, mut b, mut c) = (arguments[0], arguments[1], arguments[2]);
-        let mut negative_product = false;
-        if self.is_negation(a) {
-            a = matchers::input_value(self.cx, a, 0);
-            negative_product = !negative_product;
-        }
-        if self.is_negation(b) {
-            b = matchers::input_value(self.cx, b, 0);
-            negative_product = !negative_product;
-        }
-        let negative_addend = self.is_negation(c);
-        if negative_addend {
-            c = matchers::input_value(self.cx, c, 0);
-        }
-        (a, b, c, negative_product, negative_addend)
-    }
-
     /// `a * b + c` with a loaded operand read from memory, if one folds. `forms` are the `213`
     /// form, whose memory operand is the addend, and the `132` form, which multiplies its tied
     /// first operand with memory and adds the second.
@@ -107,42 +81,71 @@ impl Selector<'_> {
         Ok(Some(built.result("dst")))
     }
 
-    /// `fmuladd`/`fma` of a scalar float or double: one FMA3 instruction.
-    pub(super) fn scalar_fmuladd(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
-        let result = matchers::result_value(self.cx, call);
-        let (precision, expected) = match matchers::value_type(self.cx, result) {
-            LlvmType::Float => ("SS", LlvmType::Float),
-            LlvmType::Double => ("SD", LlvmType::Double),
-            _ => return Err("x87 floating-point values are not selected yet".into()),
+    /// A `g.fma` of floats, doubles or vectors of them: one FMA3 instruction, its signs those of
+    /// the operation (Python's `_isel_fma`).
+    pub(super) fn select_fma(&mut self, source: OperationId) -> Result<Selected> {
+        let result = matchers::result_value(self.cx, source);
+        let ty = matchers::value_type(self.cx, result);
+        let (negate_product, negate_addend) = match matchers::generic(self.cx, source) {
+            crate::mir::generic::GenericProps::FMA(record) => {
+                (record.negate_product, record.negate_addend)
+            }
+            _ => return Err("g.fma without its properties".into()),
         };
-        let arguments = matchers::call_arguments(self.cx, call);
-        if arguments.len() != 3
-            || arguments
-                .iter()
-                .any(|&a| matchers::value_type(self.cx, a) != expected)
-        {
-            return Err(format!("Invalid floating-point intrinsic {name}"));
-        }
+        let inputs = matchers::data_inputs(self.cx, source);
+        let [a, b, c] = inputs[..] else {
+            return Err("g.fma takes three operands".into());
+        };
         if !self
             .policy
             .features
             .contains(crate::x86::features::FeatureFMA)
         {
-            return Err("fmuladd without FMA3 has not been expanded".into());
+            return Err("g.fma without FMA3".into());
         }
-        let block = self.parent(call);
-        let (a, b, c, negative_product, negative_addend) = self.fmuladd_operands(call);
-        let (register, addend, factor) = fma_forms(precision, negative_product, negative_addend)?;
-        if let Some(folded) = self.fmuladd_load(block, (addend, factor), (a, b, c), call, false)? {
-            return Ok(folded);
+        let (vector, lane) = match &ty {
+            LlvmType::Vector { element, .. } => (true, (**element).clone()),
+            other => (false, other.clone()),
+        };
+        let single = match lane {
+            LlvmType::Float => true,
+            LlvmType::Double => false,
+            other => return Err(format!("g.fma of {other}")),
+        };
+        let precision = match (vector, single) {
+            (true, true) => "PS",
+            (true, false) => "PD",
+            (false, true) => "SS",
+            (false, false) => "SD",
+        };
+        let (register, addend, factor) = fma_forms(precision, negate_product, negate_addend)?;
+        let (register, addend, factor) =
+            (self.form(register)?, self.form(addend)?, self.form(factor)?);
+        let block = self.parent(source);
+        let folded = if !vector {
+            self.fmuladd_load(block, (addend, factor), (a, b, c), source, false)?
+        } else if super::vectors::vector_bits(&ty)? >= 128 {
+            self.fmuladd_load(block, (addend, factor), (a, b, c), source, true)?
+        } else {
+            None
+        };
+        if let Some(folded) = folded {
+            return Ok(Selected::Value(folded));
         }
+        let input = |this: &Self, value| {
+            if vector {
+                this.vector_input(value)
+            } else {
+                this.input_of(value)
+            }
+        };
         let built = self.build(
             MachineBuilder::new(register, block)
-                .reg("src1", self.input_of(a))
-                .reg("src2", self.input_of(b))
-                .reg("src3", self.input_of(c)),
+                .reg("src1", input(self, a))
+                .reg("src2", input(self, b))
+                .reg("src3", input(self, c)),
         )?;
-        Ok(built.result("dst"))
+        Ok(Selected::Value(built.result("dst")))
     }
 
     /// The scalar floating-point operations the x86 dialect keeps until selection.
