@@ -68,7 +68,7 @@ func @liberties {
 // 	movl	80(%rcx,%rdi,4), %ecx
 // 	jmp	.LBB0_3
 // .LBB0_2:
-// 	movq	$-1, %rcx
+// 	movl	$4294967295, %ecx
 // .LBB0_3:
 // 	movzbl	-1(%rax,%rdi), %eax
 // 	movl	%ecx, %esi

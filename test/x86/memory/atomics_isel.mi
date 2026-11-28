@@ -36,7 +36,7 @@ func @cas32 {
 //     %14:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %13:x.eflags
 //     %15:x.gr64<sub_32bit> = x.MOVZX32rr8 %14:x.gr64<sub_8bit>
 //     %16:x.eflags = x.TEST8ri [1] %15:x.gr64<sub_8bit>
-//     %17:x.gr64 = x.MOV64ri32 [-1]
+//     %17:x.gr64<sub_32bit> = x.MOV32ri [4294967295]
 //     %18:x.gr64<sub_32bit> = x.CMOV32rr [$x.not_equal] %16:x.eflags, %17:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %11, %18, %4, %5, %6, %7, %8, %9, %10

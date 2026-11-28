@@ -525,7 +525,7 @@ func @constant {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
 //     %12:x.vr128 = x.V_SET0
 //     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
-//     %14:x.gr64 = x.MOV64ri32 [-97]
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [159]
 //     %15:x.gr64<sub_32bit>, %16:x.eflags = x.SHL32ri [8] %14:x.gr64<sub_32bit>
 //     %17:x.gr64<sub_32bit>, %18:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %19:x.vr128 = x.PINSRWrri [0] %12:x.vr128, %17:x.gr64<sub_32bit>

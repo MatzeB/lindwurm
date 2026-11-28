@@ -648,7 +648,7 @@ func @smin_v4i32_constant {
 //     %21:x.gr64<sub_32bit>, %22:x.eflags = x.AND32rr %11:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
 //     %23:state = x.MOV32mr [(#2)] %18:state, %21:x.gr64<sub_32bit>, %2:x.gr64
 //     %24:x.eflags = x.CMP32ri [4294967291] %13:x.gr64<sub_32bit>
-//     %25:x.gr64 = x.MOV64ri32 [-5]
+//     %25:x.gr64<sub_32bit> = x.MOV32ri [4294967291]
 //     %26:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %24:x.eflags, %25:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
 //     %27:state = x.MOV32mr [4(#2)] %23:state, %26:x.gr64<sub_32bit>, %2:x.gr64
 //     %28:x.eflags = x.CMP32ri [100] %15:x.gr64<sub_32bit>

@@ -256,42 +256,42 @@ func @main {
 // 	.cfi_startproc
 // 	subq	$200, %rsp
 // 	.cfi_def_cfa_offset 208
-// 	movq	$-56, %rdi
+// 	movl	$200, %edi
 // 	movl	$100, %esi
 // 	callq	add_zext@PLT
 // 	movl	$100, %edi
 // 	movl	$100, %esi
 // 	movq	%rax, 88(%rsp)
 // 	callq	add_sext@PLT
-// 	movq	$-1, %rdi
+// 	movl	$255, %edi
 // 	movl	$1, %esi
 // 	movq	%rax, 96(%rsp)
 // 	callq	add_is_zero@PLT
-// 	movq	$-2, %rdi
+// 	movl	$254, %edi
 // 	movl	$1, %esi
 // 	movq	%rax, 104(%rsp)
 // 	callq	add_is_zero@PLT
-// 	movq	$-30000, %rdi
+// 	movl	$35536, %edi
 // 	movl	$10000, %esi
 // 	movq	%rax, 112(%rsp)
 // 	callq	sub_slt@PLT
 // 	movl	$500, %edi
 // 	movq	%rax, 120(%rsp)
 // 	callq	sub_immediate@PLT
-// 	movq	$-86, %rdi
+// 	movl	$170, %edi
 // 	movl	$15, %esi
 // 	movq	%rax, 128(%rsp)
 // 	callq	bitwise@PLT
-// 	movq	$-6, %rdi
+// 	movl	$250, %edi
 // 	movl	$10, %esi
 // 	movq	%rax, 136(%rsp)
 // 	callq	add_udiv@PLT
-// 	movq	$-6, %rdi
+// 	movl	$250, %edi
 // 	movl	$10, %esi
 // 	movq	%rax, 144(%rsp)
 // 	callq	add_lshr@PLT
 // 	leaq	80(%rsp), %rdi
-// 	movq	$-56, %rsi
+// 	movl	$200, %esi
 // 	movl	$100, %edx
 // 	movq	%rax, 152(%rsp)
 // 	callq	add_store@PLT
@@ -305,7 +305,7 @@ func @main {
 // 	movl	$9, %edi
 // 	movq	%rax, 168(%rsp)
 // 	callq	not_i1@PLT
-// 	movq	$-126, %rdi
+// 	movl	$130, %edi
 // 	movq	%rax, 176(%rsp)
 // 	callq	count_i8@PLT
 // 	movl	$125, %edi

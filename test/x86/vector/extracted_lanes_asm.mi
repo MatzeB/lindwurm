@@ -60,7 +60,7 @@ func @guard_pair {
 // 	seta	%al
 // 	andb	%al, %dl
 // 	jne	.LBB0_2
-// 	movq	$-1, %rax
+// 	movl	$4294967295, %eax
 // 	retq
 // .LBB0_2:
 // 	vmovsd	(%rsi), %xmm1

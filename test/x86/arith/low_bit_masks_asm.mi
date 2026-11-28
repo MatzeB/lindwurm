@@ -489,7 +489,7 @@ func @c32_other_amount {
 }
 // ```output
 // c32_other_amount:
-// 	movq	$-1, %rax
+// 	movl	$4294967295, %eax
 // 	shrxl	%esi, %eax, %eax
 // 	andl	%edi, %eax
 // 	retq

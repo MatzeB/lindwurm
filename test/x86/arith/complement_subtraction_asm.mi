@@ -142,7 +142,7 @@ func @minus_two_minus {
 // ```output
 // minus_two_minus:
 // 	.cfi_startproc
-// 	movq	$-2, %rax
+// 	movl	$4294967294, %eax
 // 	subl	%edi, %eax
 // 	retq
 // 	.cfi_endproc

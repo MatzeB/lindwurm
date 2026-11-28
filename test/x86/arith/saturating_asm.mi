@@ -80,7 +80,7 @@ func @uadd32 {
 // 	.cfi_startproc
 // 	movl	%edi, %eax
 // 	addl	%esi, %eax
-// 	movq	$-1, %rcx
+// 	movl	$4294967295, %ecx
 // 	cmovbl	%ecx, %eax
 // 	retq
 // 	.cfi_endproc

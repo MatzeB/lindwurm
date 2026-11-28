@@ -168,7 +168,7 @@ func @inline {
 // 	retq
 // .LBB0_11:
 // 	.cfi_def_cfa_offset 16
-// 	movq	$-1, %rax
+// 	movl	$4294967295, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq

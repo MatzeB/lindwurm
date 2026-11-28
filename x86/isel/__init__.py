@@ -8777,9 +8777,9 @@ def _isel_constant(ctx: X86ISel, operation: Operation) -> Value:
 def _isel_native_int_constant(ctx: X86ISel, operation: Operation) -> Value:
     assert isinstance(operation.properties, generic_ops.IConstProperties)
     value = operation.properties.value
-    return _isel_int_constant(
-        ctx, value, 64 if value < 0 else _gpr_bits(operation.results[0])
-    )
+    # The bits of its own width: a negative i32 fits a MOV32ri, which is
+    # shorter than the MOV64ri32 of the sign-extended value.
+    return _isel_int_constant(ctx, value, _gpr_bits(operation.results[0]))
 
 
 def _isel_float_constant(ctx: X86ISel, operation: Operation) -> Value:

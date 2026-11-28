@@ -78,7 +78,7 @@ func @flags_float {
 // 	.cfi_startproc
 // 	cmpl	%edx, %esi
 // 	movl	$1082130432, %eax
-// 	movq	$-1071644672, %rcx
+// 	movl	$3223322624, %ecx
 // 	cmovll	%ecx, %eax
 // 	movl	%eax, (%rdi)
 // 	retq

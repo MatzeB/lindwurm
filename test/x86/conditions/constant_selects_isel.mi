@@ -145,7 +145,7 @@ func @minus_one_zero_eq {
 // func @minus_one_zero_eq {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.eflags = x.CMP32ri [1] %1:x.gr64<sub_32bit>
-//     %10:x.gr64 = x.MOV64ri32 [-1]
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [4294967295]
 //     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SBB32ri [-1] %9:x.eflags, %10:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
@@ -194,7 +194,7 @@ func @zero_minus_one_eq {
 // func @zero_minus_one_eq {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.eflags = x.CMP32ri [1] %1:x.gr64<sub_32bit>
-//     %10:x.gr64 = x.MOV64ri32 [-1]
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [4294967295]
 //     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ADC32ri [0] %9:x.eflags, %10:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8

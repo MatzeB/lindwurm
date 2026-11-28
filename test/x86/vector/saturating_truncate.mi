@@ -914,7 +914,7 @@ func @clamp_escape_4 {
 //     %17:state, %18:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %1:x.gr64
 //     %19:state = g.state_join %11:state, %13:state, %15:state, %17:state
 //     %20:x.eflags = x.CMP32ri [4294934528] %12:x.gr64<sub_32bit>
-//     %21:x.gr64 = x.MOV64ri32 [-32768]
+//     %21:x.gr64<sub_32bit> = x.MOV32ri [4294934528]
 //     %22:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %20:x.eflags, %21:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
 //     %23:state = x.MOV32mr [(#2)] %19:state, %22:x.gr64<sub_32bit>, %3:x.gr64
 //     %24:x.eflags = x.CMP32ri [4294934528] %14:x.gr64<sub_32bit>
@@ -972,7 +972,7 @@ func @clamp_sse2_1 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
 //     %12:x.eflags = x.CMP32ri [4294934528] %11:x.gr64<sub_32bit>
-//     %13:x.gr64 = x.MOV64ri32 [-32768]
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [4294934528]
 //     %14:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %12:x.eflags, %13:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
 //     %15:x.eflags = x.CMP32ri [32767] %14:x.gr64<sub_32bit>
 //     %16:x.gr64<sub_32bit> = x.MOV32ri [32767]
@@ -1066,7 +1066,7 @@ func @clamp_sse2_3 {
 //     %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %1:x.gr64
 //     %16:state = g.state_join %10:state, %12:state, %14:state
 //     %17:x.eflags = x.CMP32ri [4294934528] %11:x.gr64<sub_32bit>
-//     %18:x.gr64 = x.MOV64ri32 [-32768]
+//     %18:x.gr64<sub_32bit> = x.MOV32ri [4294934528]
 //     %19:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %17:x.eflags, %18:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
 //     %20:x.eflags = x.CMP32ri [32767] %19:x.gr64<sub_32bit>
 //     %21:x.gr64<sub_32bit> = x.MOV32ri [32767]
@@ -1171,7 +1171,7 @@ func @clamp_sse2_5 {
 //     %18:state, %19:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %0:state, %1:x.gr64
 //     %20:state = g.state_join %10:state, %12:state, %14:state, %16:state, %18:state
 //     %21:x.eflags = x.CMP32ri [4294934528] %11:x.gr64<sub_32bit>
-//     %22:x.gr64 = x.MOV64ri32 [-32768]
+//     %22:x.gr64<sub_32bit> = x.MOV32ri [4294934528]
 //     %23:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %21:x.eflags, %22:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
 //     %24:x.eflags = x.CMP32ri [32767] %23:x.gr64<sub_32bit>
 //     %25:x.gr64<sub_32bit> = x.MOV32ri [32767]

@@ -912,7 +912,7 @@ func @any_set_shared {
 // 	movl	4(%rdi), %eax
 // 	movl	%eax, %ecx
 // 	orl	(%rdi), %ecx
-// 	movq	$-1, %rcx
+// 	movl	$4294967295, %ecx
 // 	cmovel	%ecx, %eax
 // 	retq
 // 	.cfi_endproc

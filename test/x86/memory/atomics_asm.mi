@@ -40,7 +40,7 @@ func @cas32 {
 // 	lock	cmpxchgl	%edx, (%rdi)
 // 	sete	%cl
 // 	testb	$1, %cl
-// 	movq	$-1, %rcx
+// 	movl	$4294967295, %ecx
 // 	cmovel	%ecx, %eax
 // 	retq
 // .Lfunc_end0:

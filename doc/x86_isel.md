@@ -1082,7 +1082,11 @@ or scalar legalization run from the selection worklists.
   section 4).
 - Integer constants are materialized in the entry block by `_isel_int_constant()`:
   `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`
-  for sign-extendable ones, `movabs` otherwise.
+  for sign-extendable ones, `movabs` otherwise. The value is the constant's
+  bits in its own width: a negative `i32`, `i16` or `i8` is a `movl` of
+  those bits, two bytes shorter than the `movq` of the sign-extended value,
+  and nothing reads the register above the constant's width without an
+  extension of its own.
 - Float constants are legalized by the `I_FConst` rule registered in
   `x86/isel/legalize.py`. Positive zero stays an exact-bits constant selected as
   `V_SET0`/`xorps`. Other scalar float/double constants become ordinary `I_Load`
