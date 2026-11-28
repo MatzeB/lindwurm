@@ -2577,7 +2577,7 @@ wider registers and selecting their width through subregister indices.
 ## What a register holds above a value
 
 Integer legalization declares how a carrier extends its logical value
-using `isel/abi_extensions.py`. Machine instructions can also establish
+using `isel/extensions.py`. Machine instructions can also establish
 facts about the bits of a selected value. A target can use those facts
 to avoid redundant extensions during selection and combine. See
 [the x86 analysis](x86_isel.md#known-register-extensions).

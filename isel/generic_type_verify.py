@@ -33,7 +33,7 @@ from ir.ir import Operation, Type, Value
 from ir.verify import VerifyContext
 from isel import generic_ext_ops as ext
 from isel import generic_ops as ops
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from isel.generic_ops import (
     CompareProperties,
     IndicesProperties,
@@ -319,7 +319,7 @@ def _check_compared_extensions(
     """A comparison wider than an operand's source bits reads the carrier
     above them, which must hold that operand extended: by sign for a signed
     predicate, else the same way for both, as either extension keeps
-    equality and unsigned order (isel/abi_extensions.py)."""
+    equality and unsigned order (isel/extensions.py)."""
     width = operation.props(CompareProperties).operation_bits or (
         implied_operation_bits(operation)
     )

@@ -16,8 +16,8 @@ from dataclasses import dataclass, field, replace
 from ir.ir import Block, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.abi_extensions import Extension, ExtensionKind
 from isel.calling_convention import CallingConvention
+from isel.extensions import Extension, ExtensionKind
 from isel.generic_ops import CallProperties, LegalizedScalarType, LLVMValueType
 from isel.legalize import extend_before
 from isel.wide_integers import check_wide_integers_lowered

@@ -13,7 +13,7 @@ from ir.ir import Block, Operation
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from isel.generic_build import build
 from isel.generic_ops import (
     LoadProperties,

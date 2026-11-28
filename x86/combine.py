@@ -31,7 +31,7 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from mir.mioperation import (
     AntiDependencyState,
     FixedRegisterResult,

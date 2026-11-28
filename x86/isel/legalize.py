@@ -8,7 +8,7 @@ from dataclasses import fields, is_dataclass
 from ir.ir import Operation, OperationName
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from isel.generic_build import build_constant
 from isel.generic_ops import (
     LegalizedScalarType,

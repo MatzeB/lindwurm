@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from analysis.register_pressure import PressureBank
 from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, OpOperand, Value
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,

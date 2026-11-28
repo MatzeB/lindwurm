@@ -10,7 +10,7 @@ from ir.ir import Operation, Value
 from ir.mutate import remove_operands
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from isel.generic_ops import (
     LegalizedScalarType,
     LLVMSourceProperties,

@@ -44,7 +44,7 @@ from typing import cast
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from mir.arbitrary import new_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (

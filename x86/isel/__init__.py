@@ -31,10 +31,10 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from ir.print import format_operation_name
 from isel import generic_ops
 from isel import matchers as g
-from isel.abi_extensions import ExtensionKind
 from isel.alloca_lifetime import has_scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import CallingConvention, StackBlock
+from isel.extensions import ExtensionKind
 from isel.generic_analysis.bounds import unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.generic_ext_ops import (

@@ -42,7 +42,7 @@ from mir.mifunction import MIFunction, inherit_value_name, is_landing_pad
 
 from . import generic_ops as ops
 from . import matchers as g
-from .abi_extensions import Extension, ExtensionKind
+from .extensions import Extension, ExtensionKind
 from .generic_analysis.demanded_bits import demanded_low_bits
 from .generic_build import build_iconst, build_value, function_of
 from .generic_ops import (
@@ -183,7 +183,7 @@ def _masked_value(block: Block, value: Value, typ: LegalizedScalarType) -> Value
     carrier = LegalizedScalarType(IntegerType(typ.carrier_bits), typ.carrier_bits)
     mask = build_iconst(function, carrier, low_bits)
     # The mask clears the carrier above the source bits, which the result
-    # declares (isel/abi_extensions.py).
+    # declares (isel/extensions.py).
     extended = replace(
         typ,
         extension=Extension(ExtensionKind.ZERO, typ.source_type.bits, typ.carrier_bits),

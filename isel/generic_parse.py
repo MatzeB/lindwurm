@@ -16,8 +16,8 @@ from typing import Any
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from ir.print import format_name, format_operation_name, format_string
 from isel import generic_ops as ops
-from isel.abi_extensions import Extension, ExtensionKind
 from isel.calls import build_call_properties
+from isel.extensions import Extension, ExtensionKind
 from isel.generic_ext_ops import GENERIC_EXTENSION_OPERATION_NAMES
 from isel.generic_ops import (
     DEFAULT_GLOBAL_ATTRIBUTES,

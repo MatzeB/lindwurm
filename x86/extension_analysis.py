@@ -65,7 +65,7 @@ from dataclasses import dataclass, field
 from typing import cast
 
 from ir.ir import INVALID_VALUE, Block, Operation, Value
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 
 from .gen.instructions import (

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import Block, Operation, OperationName, Value
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.extension_analysis import (

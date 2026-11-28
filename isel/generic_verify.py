@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from ir.ir import Operation
 from ir.verify import VerifyContext
-from isel.abi_extensions import ExtensionKind
+from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import FMAProperties, GatherProperties, I_ExtractInteger
 from isel.generic_ops import (
     BINOP_ALLOWED_FLAGS,

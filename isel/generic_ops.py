@@ -64,7 +64,7 @@ from mir.mistate import StateType
 from mir.module_data import constant_globals
 from mir.symbol import SymbolName
 
-from .abi_extensions import Extension, ExtensionKind, constant_extension
+from .extensions import Extension, ExtensionKind, constant_extension
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -605,7 +605,7 @@ class LegalizedScalarType(RegisterValueType):
 
     Integer carriers define the low source-width bits; the other bits are
     unspecified unless `extension` declares them zero- or sign-extended
-    (isel/abi_extensions.py; `value_extension()` also knows a constant's).
+    (isel/extensions.py; `value_extension()` also knows a constant's).
     The declaration is no part of the type's identity. Pointer address
     spaces remain part of source_type, with
     pointer and index widths determined independently by the data layout.
@@ -618,7 +618,7 @@ class LegalizedScalarType(RegisterValueType):
 
 def value_extension(value: Value) -> Extension | None:
     """What the carrier of `value` holds above its source bits
-    (isel/abi_extensions.py): what its type declares, and for an integer
+    (isel/extensions.py): what its type declares, and for an integer
     constant what its value makes it, which the constant need not repeat in
     its type (`constant_extension()`)."""
     typ = value.type

@@ -194,7 +194,7 @@ says nothing about the bits above, unless its type declares an extension
 (`LegalizedScalarType.extension`, printed `[zeroext=32]`, `[signext=32]` or
 `[bothext=32]`): up to that many bits the carrier holds the value zero- or
 sign-extended, or both, which a nonnegative value is at once
-(isel/abi_extensions.py). `value_extension()` of isel/generic_ops.py is the
+(isel/extensions.py). `value_extension()` of isel/generic_ops.py is the
 one question: the type's declaration, or for an `iconst` what its value
 makes it, as selection materializes the signed value in the carrier
 (SIGN, and BOTH where it is not negative). A constant does not repeat that
