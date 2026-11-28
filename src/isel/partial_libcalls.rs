@@ -90,7 +90,11 @@ fn instruction<X>(
     let signature = function_type(ty);
     cx.declare_function(intrinsic, &signature);
     let argument = cx.call_arguments(call)[0];
-    let target = cx.constant_before(call, Const::Global(POINTER, intrinsic.to_string()));
+    let target = crate::isel::generic_build::build_constant(
+        cx.context,
+        cx.function,
+        &Const::Global(POINTER, intrinsic.to_string()),
+    );
     let entry = cx.function.entry(cx.context).expect("an entry block");
     let state = arbitrary_state(cx.context, entry);
     cx.build(GenericOp::Call)
@@ -116,7 +120,11 @@ fn inline<X>(
     let fast_op = instruction(cx, call, ty, intrinsic)?;
     let fast = cx.context.operation(fast_op).results()[0];
     let argument = cx.call_arguments(call)[0];
-    let zero = cx.constant_before(call, Const::Float(ty.clone(), "0x0p+0".into()));
+    let zero = crate::isel::generic_build::build_constant(
+        cx.context,
+        cx.function,
+        &Const::Float(ty.clone(), "0x0p+0".into()),
+    );
     let compare = cx
         .build(GenericOp::Fcmp)
         .before(call)
@@ -180,7 +188,11 @@ fn rewrite_sqrt_libcall<X>(
         };
         let actual = LlvmType::from_mir_text(text);
         cx.declare_function(&intrinsic, &actual);
-        let target = cx.constant_before(call, Const::Global(POINTER, intrinsic.clone()));
+        let target = crate::isel::generic_build::build_constant(
+            cx.context,
+            cx.function,
+            &Const::Global(POINTER, intrinsic.clone()),
+        );
         builder::set_operand(cx.context, call, 0, &Arg::Value(target));
         builder::specialize_call(cx.context, cx.data.as_ref(), call).expect("an intrinsic call");
         true

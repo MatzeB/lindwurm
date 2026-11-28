@@ -13,7 +13,7 @@ use super::memory_disambiguate::{
     address_difference, load_unchanged_at, memory_address, unordered_load,
 };
 use super::rewrite::RewriteContext;
-use super::rewrite::builder::{Arg, Const, replace_pure};
+use super::rewrite::builder::{Arg, replace_pure};
 use super::rewrite::matchers::{self, IntLane};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
@@ -321,13 +321,18 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
             .layout
             .index_size_bits(address_space)
             .expect("an index width") as u32;
+        let offset = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(bits),
+            offset,
+        );
         let moved = cx
             .build(GenericOp::PtrAdd)
             .before(operation)
             .fresh()
             .ty(&pointer_type)
-            .operand(address)
-            .operand(Const::Int(LlvmType::Integer(bits), BigInt::from(offset)))
+            .operands([address, offset])
             .value()
             .expect("a well-formed address");
         address = moved;

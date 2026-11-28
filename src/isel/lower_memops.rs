@@ -230,7 +230,7 @@ struct Emitter<'a, 'b, X> {
 
 impl<X> Emitter<'_, '_, X> {
     fn constant(&mut self, constant: Const) -> ValueId {
-        self.cx.constant_before(self.fills.anchor, constant)
+        crate::isel::generic_build::build_constant(self.cx.context, self.cx.function, &constant)
     }
 
     fn emit(

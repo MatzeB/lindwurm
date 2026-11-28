@@ -18,7 +18,7 @@
 //! Loads from a constant global are its bytes.
 use super::calls::library_function;
 use super::constant_bytes::constant_global_bytes;
-use super::rewrite::builder::{Arg, Const};
+use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::llvm_ir::GlobalId;
@@ -152,10 +152,10 @@ impl Builder {
 
     fn value<X>(&self, cx: &mut RewriteContext<'_, X>, constant: Const) -> ValueId {
         match self.anchor {
-            Some(anchor) => cx.constant_before(anchor, constant),
-            None => {
-                super::rewrite::builder::as_value(cx.context, self.block, &Arg::Const(constant))
+            Some(_anchor) => {
+                crate::isel::generic_build::build_constant(cx.context, cx.function, &constant)
             }
+            None => crate::isel::generic_build::build_constant(cx.context, cx.function, &constant),
         }
     }
 
@@ -240,10 +240,10 @@ impl Builder {
         let pointer = LlvmType::Pointer { address_space: 0 };
         // As Python, which defines the callee's address at the end of the block even when the
         // call goes in front of an anchor.
-        let target = super::rewrite::builder::as_value(
+        let target = crate::isel::generic_build::build_constant(
             cx.context,
-            self.block,
-            &Arg::Const(Const::Global(pointer, name.to_string())),
+            cx.function,
+            &Const::Global(pointer, name.to_string()),
         );
         let entry = cx.function.entry(cx.context).expect("an entry block");
         let state = arbitrary_state(cx.context, entry);

@@ -12,6 +12,7 @@
 use super::features::{FeatureSSE2, FeatureSSE41, Features};
 use super::vector_policy::{element_bits, lane_only};
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::build_constant;
 use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::isel::vector_intrinsics::{builtin, eb, int};
@@ -432,7 +433,6 @@ fn arg_type(cx: &RewriteContext<'_, ()>, arg: &Arg) -> LlvmType {
     match arg {
         Arg::Value(v) => cx.value_type(*v),
         Arg::Op(o) => cx.value_type(cx.result(*o)),
-        Arg::Const(_) => panic!("a value"),
     }
 }
 
@@ -455,7 +455,11 @@ fn rewrite_as_mask(
         let ty = arg_type(cx, &first);
         let second = match second {
             Some(s) => byte_lanes(cx, anchor, s),
-            None => Arg::Const(Const::Text(ty.clone(), "zeroinitializer".into())),
+            None => Arg::Value(build_constant(
+                cx.context,
+                cx.function,
+                &Const::Text(ty.clone(), "zeroinitializer".into()),
+            )),
         };
         let (count, _) = vector(&ty).unwrap();
         let mask_type = LlvmType::Vector {
@@ -495,12 +499,13 @@ fn rewrite_as_mask(
         Fields::new(),
     );
     let predicate = if zero { Predicate::Eq } else { Predicate::Ne };
+    let constant = int(cx, count as u32, -1);
     let test = eb(
         cx,
         anchor,
         GenericOp::Icmp,
         &LlvmType::Integer(1),
-        vec![Arg::Value(cast), int(count as u32, -1)],
+        vec![Arg::Value(cast), constant],
         Fields::new().pred(predicate),
     );
     let inputs = matchers::data_inputs(cx.context, anchor);
@@ -587,12 +592,13 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
         vec![Arg::Value(a)],
     );
     let predicate = if zero { Predicate::Eq } else { Predicate::Ne };
+    let constant = int(cx, bits, 0);
     let test = eb(
         cx,
         anchor,
         GenericOp::Icmp,
         &LlvmType::Integer(1),
-        vec![Arg::Value(reduce), int(bits, 0)],
+        vec![Arg::Value(reduce), constant],
         Fields::new().pred(predicate),
     );
     let inputs = matchers::data_inputs(cx.context, anchor);

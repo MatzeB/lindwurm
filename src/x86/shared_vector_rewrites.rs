@@ -8,7 +8,7 @@
 
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::isel::generic_rewrite::{GenericExtra, constant, emit, replace};
-use crate::isel::rewrite::builder::{Arg, Const};
+use crate::isel::rewrite::builder::Const;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::mir::{GenericOp, LlvmType};
 
@@ -31,11 +31,12 @@ fn shuffle(
         },
         format!("<{}>", indices.join(", ")),
     );
+    let mask = crate::isel::generic_build::build_constant(cx.context, cx.function, &constant);
     cx.build(GenericOp::ShuffleVector)
         .before(anchor)
         .fresh()
         .ty(ty)
-        .operands([Arg::Value(first), Arg::Value(second), Arg::Const(constant)])
+        .operands([first, second, mask])
         .value()
         .expect("a shuffle")
 }

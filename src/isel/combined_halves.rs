@@ -31,7 +31,6 @@ use super::byte_combine::depends_on;
 use super::memory_disambiguate::{
     address_difference, load_unchanged_at, memory_address, store_size, unordered_load,
 };
-use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
@@ -366,7 +365,9 @@ fn emit<X>(
 fn build<X>(cx: Cx<'_, '_, X>, found: &Match, plan: &Plan, anchor: OperationId) -> ValueId {
     let ty = LlvmType::Integer(2 * found.bits);
     match plan {
-        Plan::Constant(value) => cx.constant_before(anchor, Const::Int(ty, value.clone())),
+        Plan::Constant(value) => {
+            crate::isel::generic_build::build_iconst(cx.context, cx.function, &ty, value.clone())
+        }
         Plan::Word(value) => *value,
         Plan::Load(load) => load_word(cx, load, &ty, anchor),
         Plan::Logic(op, left, right) => {
@@ -551,7 +552,7 @@ pub fn combine_half_test<X>(cx: Cx<'_, '_, X>, operation: OperationId, max_bytes
         };
         let word = build(cx, &found, &plan, operation);
         let ty = LlvmType::Integer(2 * found.bits);
-        let bound = cx.constant_before(operation, Const::Int(ty.clone(), value));
+        let bound = crate::isel::generic_build::build_iconst(cx.context, cx.function, &ty, value);
         let test = emit(
             cx,
             operation,

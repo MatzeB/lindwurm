@@ -726,29 +726,32 @@ fn emit<X>(
         .expect("an operation")
 }
 
-fn int_constant<X>(cx: Cx<'_, '_, X>, anchor: OperationId, bits: u32, number: i128) -> ValueId {
+fn int_constant<X>(cx: Cx<'_, '_, X>, _anchor: OperationId, bits: u32, number: i128) -> ValueId {
     let modulus = 1i128 << bits.min(100);
     let mut number = number;
     if bits < 100 && number >= modulus / 2 {
         number -= modulus;
     }
-    cx.constant_before(
-        anchor,
-        Const::Int(LlvmType::Integer(bits), BigInt::from(number)),
+    crate::isel::generic_build::build_iconst(
+        cx.context,
+        cx.function,
+        LlvmType::Integer(bits),
+        BigInt::from(number),
     )
 }
 
 fn vector_constant_text<X>(
     cx: Cx<'_, '_, X>,
-    anchor: OperationId,
+    _anchor: OperationId,
     ty: &LlvmType,
     lanes: &[String],
 ) -> ValueId {
     let element = vector_element(ty).mir_text();
     let text: Vec<String> = lanes.iter().map(|l| format!("{element} {l}")).collect();
-    cx.constant_before(
-        anchor,
-        Const::Text(ty.clone(), format!("<{}>", text.join(", "))),
+    crate::isel::generic_build::build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(ty.clone(), format!("<{}>", text.join(", "))),
     )
 }
 
@@ -970,9 +973,10 @@ fn call<X>(
         .num_arguments(arguments.len());
     fields.set("callee_name", name.to_string());
     // The callee's address, a definition nothing reads.
-    cx.constant_before(
-        anchor,
-        Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
+    crate::isel::generic_build::build_constant(
+        cx.context,
+        cx.function,
+        &Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
     );
     let operation = cx
         .build(GenericOp::BuiltinCall)
@@ -1021,7 +1025,11 @@ fn sign_bits<X, T: MaskTarget>(
                 }
             })
             .collect();
-        let poison = cx.constant_before(anchor, Const::Poison(cx.value_type(mask_value)));
+        let poison = crate::isel::generic_build::build_constant(
+            cx.context,
+            cx.function,
+            &Const::Poison(cx.value_type(mask_value)),
+        );
         let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
         let mut chunk = emit(
             cx,
@@ -1116,7 +1124,11 @@ fn fold_chunks<X>(
     let mut first = 0;
     while first < lanes {
         let indices: Vec<String> = (0..per_chunk).map(|i| (first + i).to_string()).collect();
-        let poison = cx.constant_before(anchor, Const::Poison(cx.value_type(mask_value)));
+        let poison = crate::isel::generic_build::build_constant(
+            cx.context,
+            cx.function,
+            &Const::Poison(cx.value_type(mask_value)),
+        );
         let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
         let chunk = emit(
             cx,

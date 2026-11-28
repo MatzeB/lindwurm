@@ -18,6 +18,7 @@ use super::switch::{
 use crate::graph::branch_probability::{DENOMINATOR, probabilities_from_masses};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, ValueId};
+use crate::isel::generic_build::build_iconst;
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{BlockProperties, GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -106,13 +107,13 @@ fn int_type(bits: u32) -> LlvmType {
 }
 
 /// The constant of `bits` bits holding `value`, signed except that an i1 holds 0 or 1.
-fn constant(bits: u32, value: &BigInt) -> Arg {
+fn constant<X>(cx: &mut RewriteContext<'_, X>, bits: u32, value: &BigInt) -> Arg {
     let modulus = BigInt::one() << bits;
     let mut value = ((value % &modulus) + &modulus) % &modulus;
     if bits > 1 && value >= (&modulus >> 1) {
         value -= modulus;
     }
-    Arg::Const(Const::Int(int_type(bits), value))
+    Arg::Value(build_iconst(cx.context, cx.function, int_type(bits), value))
 }
 
 fn make<X>(
@@ -186,12 +187,13 @@ fn binary<X>(
     let LlvmType::Integer(bits) = cx.value_type(value) else {
         return Err("an integer".into());
     };
+    let constant = constant(cx, bits, rhs);
     let created = make_value(
         cx,
         block,
         op,
         &int_type(bits),
-        vec![Arg::Value(value), constant(bits, rhs)],
+        vec![Arg::Value(value), constant],
         Fields::new(),
     )?;
     Ok(created)
@@ -269,12 +271,13 @@ fn compare<X>(
     let LlvmType::Integer(bits) = cx.value_type(value) else {
         return Err("an integer".into());
     };
+    let constant = constant(cx, bits, rhs);
     let created = make_value(
         cx,
         block,
         GenericOp::Icmp,
         &int_type(1),
-        vec![Arg::Value(value), constant(bits, rhs)],
+        vec![Arg::Value(value), constant],
         Fields::new().pred(pred),
     )?;
     Ok(created)
@@ -290,12 +293,13 @@ fn bit_test<X>(
     assert!(0 < size && size <= 64);
     let bits = if size <= 32 { 32 } else { 64 };
     let index = cast(cx, block, index, bits)?;
+    let constant = constant(cx, bits, mask);
     let created = make_value(
         cx,
         block,
         GenericOp::BitTest,
         &int_type(1),
-        vec![constant(bits, mask), Arg::Value(index)],
+        vec![constant, Arg::Value(index)],
         Fields::new(),
     )?;
     Ok(created)
@@ -395,7 +399,8 @@ fn expression<X>(
         let LlvmType::Integer(bits) = result_type else {
             return Err("floating-point results are not supported".into());
         };
-        return Ok(as_value(cx.context, block, &constant(*bits, value)));
+        let constant = constant(cx, *bits, value);
+        return Ok(as_value(cx.context, block, &constant));
     }
     let index = cast(cx, block, index, 64)?;
     match expr {
@@ -421,13 +426,14 @@ fn expression<X>(
                 index,
                 &BigInt::from(*element_bits),
             )?;
+            let constant = constant(cx, 64, data);
             // Packed lookups only reach shifts smaller than the packed word.
             let value = make_value(
                 cx,
                 block,
                 GenericOp::Lshr,
                 &int_type(64),
-                vec![constant(64, data), Arg::Value(count)],
+                vec![constant, Arg::Value(count)],
                 Fields::new(),
             )?;
             let masked = binary(
@@ -447,16 +453,14 @@ fn expression<X>(
             ..
         } => {
             let condition = bit_test(cx, block, mask, index, size)?;
+            let constant1 = constant(cx, *bits, if_set);
+            let constant2 = constant(cx, *bits, if_clear);
             let selected = make_value(
                 cx,
                 block,
                 GenericOp::Select,
                 &int_type(*bits),
-                vec![
-                    Arg::Value(condition),
-                    constant(*bits, if_set),
-                    constant(*bits, if_clear),
-                ],
+                vec![Arg::Value(condition), constant1, constant2],
                 Fields::new(),
             )?;
             Ok(selected)
@@ -796,17 +800,17 @@ fn zero_extend_selector<X>(
         .value()?;
     cx.context.set_operand(operands[0], Some(extended));
     let mut cases = Vec::new();
-    let block = cx.block_of(switch);
+    let _block = cx.block_of(switch);
     for &operand in &operands[1..] {
         let integer =
             matchers::int_constant(cx.context, matchers::operand_value(cx.context, operand))
                 .ok_or("a constant case")?
                 .clone();
         let masked = integer & ((BigInt::one() << bits) - 1);
-        let case = as_value(
+        let case = crate::isel::generic_build::build_constant(
             cx.context,
-            block,
-            &Arg::Const(Const::Int(wide.clone(), masked)),
+            cx.function,
+            &Const::Int(wide.clone(), masked),
         );
         cx.context.set_operand(operand, Some(case));
         cases.push(case);

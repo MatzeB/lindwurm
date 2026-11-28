@@ -16,7 +16,7 @@
 use super::memory_disambiguate::{
     MemoryAddress, accesses_disjoint, address_difference, memory_address, unordered_load,
 };
-use super::rewrite::builder::{Arg, Const};
+use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
@@ -327,12 +327,13 @@ fn merge<X>(cx: &mut RewriteContext<'_, X>, parts: &[usize], run: &[Store]) {
         Const::Int(LlvmType::Integer(8 * size as u32), bits)
     };
     let state = input_state(cx.context, last);
+    let stored = crate::isel::generic_build::build_constant(cx.context, cx.function, &value);
     let merged = cx
         .build(GenericOp::Store)
         .before(last)
         .fresh()
         .ty(&LlvmType::Void)
-        .operand(Arg::Const(value))
+        .operand(stored)
         .operand(address)
         .state(state)
         .fields(Fields::new().align(align))

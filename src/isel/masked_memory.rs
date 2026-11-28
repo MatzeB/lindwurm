@@ -23,7 +23,7 @@
 //! (Constant vector lanes are read from integer, pointer and zero constants; others are
 //! extracted. `lower_masked_memory_masks` waits for vector legalization.)
 use super::gather::form_gather;
-use super::rewrite::builder::{Arg, Const, as_value};
+use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::generic::Fields;
@@ -238,13 +238,15 @@ impl Lanes {
     fn constant<X>(
         &self,
         cx: &mut RewriteContext<'_, X>,
-        block: BlockId,
+        _block: BlockId,
         constant: Const,
         before: Option<OperationId>,
     ) -> ValueId {
         match before {
-            Some(anchor) => cx.constant_before(anchor, constant),
-            None => as_value(cx.context, block, &Arg::Const(constant)),
+            Some(_anchor) => {
+                crate::isel::generic_build::build_constant(cx.context, cx.function, &constant)
+            }
+            None => crate::isel::generic_build::build_constant(cx.context, cx.function, &constant),
         }
     }
 
@@ -878,9 +880,10 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
             scalable: false,
             element: Box::new(LlvmType::Integer(data_bits)),
         };
-        let integer = cx.constant_before(
-            call,
-            Const::Text(integer_type, format!("<{}>", text.join(", "))),
+        let integer = crate::isel::generic_build::build_constant(
+            cx.context,
+            cx.function,
+            &Const::Text(integer_type, format!("<{}>", text.join(", "))),
         );
         set_masked_mask(cx, call, integer);
     }

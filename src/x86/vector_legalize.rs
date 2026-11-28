@@ -8,6 +8,7 @@ use super::vector_masks::X86MaskTarget;
 use super::vector_policy::{TypeAction, X86VectorPolicy};
 use crate::hash::HashSet;
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::{build_constant, build_iconst, build_poison};
 use crate::isel::generic_rewrite::signed_low_bits;
 use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, module_layout};
@@ -354,7 +355,7 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
     }
     let name = GenericOp::from_id(cx.context.opcode(operation)).expect("arithmetic");
     for user in users {
-        let narrowed: Vec<Arg> = if square {
+        let narrowed: Vec<ValueId> = if square {
             let operand = cx
                 .build(GenericOp::Trunc)
                 .before(user)
@@ -363,24 +364,30 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
                 .operand(inputs[0])
                 .value()
                 .expect("trunc");
-            vec![Arg::Value(operand), Arg::Value(operand)]
+            vec![operand, operand]
         } else {
+            // The truncations first, then the constants, as the operation reads them.
             let mut narrowed = Vec::new();
             for (&value, constant) in inputs.iter().zip(&constants) {
                 narrowed.push(match constant {
-                    None => Arg::Value(
-                        cx.build(GenericOp::Trunc)
-                            .before(user)
-                            .fresh()
-                            .ty(&ty)
-                            .operand(value)
-                            .value()
-                            .expect("trunc"),
-                    ),
-                    Some(c) => Arg::Const(c.clone()),
+                    None => Ok(cx
+                        .build(GenericOp::Trunc)
+                        .before(user)
+                        .fresh()
+                        .ty(&ty)
+                        .operand(value)
+                        .value()
+                        .expect("trunc")),
+                    Some(c) => Err(c.clone()),
                 });
             }
             narrowed
+                .into_iter()
+                .map(|operand| match operand {
+                    Ok(value) => value,
+                    Err(constant) => build_constant(cx.context, cx.function, &constant),
+                })
+                .collect()
         };
         let made = cx
             .build(name)
@@ -444,16 +451,14 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
     };
     let indices: Vec<String> = (0..*lanes).map(|i| format!("i32 {}", 2 * i)).collect();
     let mask = Const::Text(index_type, format!("<{}>", indices.join(", ")));
+    let poison = build_poison(cx.context, cx.function, &dwords);
+    let mask = build_constant(cx.context, cx.function, &mask);
     let shuffle = cx
         .build(GenericOp::ShuffleVector)
         .before(operation)
         .fresh()
         .ty(&ty)
-        .operands([
-            Arg::Value(cast),
-            Arg::Const(Const::Poison(dwords)),
-            Arg::Const(mask),
-        ])
+        .operands([cast, poison, mask])
         .value()
         .expect("shuffle");
     replace_pure(cx.context, operation, &Arg::Value(shuffle));
@@ -643,12 +648,13 @@ fn shift_abs(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> ValueId
             vec![format!("{element} {}", bits - 1); lanes as usize].join(", ")
         ),
     );
+    let count = build_constant(cx.context, cx.function, &count);
     let sign = cx
         .build(GenericOp::Ashr)
         .before(operation)
         .fresh()
         .ty(&ty)
-        .operands([Arg::Value(x), Arg::Const(count)])
+        .operands([x, count])
         .value()
         .expect("ashr");
     let flipped = cx
@@ -753,16 +759,14 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
                     },
                     format!("<{}>", indices.join(", ")),
                 );
+                let poison = build_poison(cx.context, cx.function, &ty);
+                let mask = build_constant(cx.context, cx.function, &mask);
                 halves.push(
                     cx.build(GenericOp::ShuffleVector)
                         .before(operation)
                         .fresh()
                         .ty(&half)
-                        .operands([
-                            value.clone(),
-                            Arg::Const(Const::Poison(ty.clone())),
-                            Arg::Const(mask),
-                        ])
+                        .operands([value.clone(), Arg::Value(poison), Arg::Value(mask)])
                         .value()
                         .expect("shuffle"),
                 );
@@ -789,16 +793,14 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
                 },
                 format!("<{}>", indices.join(", ")),
             );
+            let poison = build_poison(cx.context, cx.function, &ty);
+            let mask = build_constant(cx.context, cx.function, &mask);
             upper = cx
                 .build(GenericOp::ShuffleVector)
                 .before(operation)
                 .fresh()
                 .ty(&ty)
-                .operands([
-                    value.clone(),
-                    Arg::Const(Const::Poison(ty.clone())),
-                    Arg::Const(mask),
-                ])
+                .operands([value.clone(), Arg::Value(poison), Arg::Value(mask)])
                 .value()
                 .expect("shuffle");
         }
@@ -814,15 +816,11 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
             let callee = format!("llvm.{kind}.v{lanes}i{bits}");
             cx.declare_function(&callee, &function_type);
             let mut fields = Fields::new().function_type(&function_type).num_arguments(2);
-            // The callee's address, a definition nothing reads, at the end of the block.
-            let block = cx.block_of(operation);
-            crate::isel::rewrite::builder::as_value(
+            // The callee's address, a definition nothing reads.
+            build_constant(
                 cx.context,
-                block,
-                &Arg::Const(Const::Global(
-                    LlvmType::Pointer { address_space: 0 },
-                    callee.clone(),
-                )),
+                cx.function,
+                &Const::Global(LlvmType::Pointer { address_space: 0 }, callee.clone()),
             );
             fields.set("callee_name", callee);
             value = Arg::Op(
@@ -854,14 +852,12 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
             );
         }
     }
+    let index = build_iconst(cx.context, cx.function, LlvmType::Integer(64), 0);
     cx.build(GenericOp::ExtractElement)
         .before(operation)
         .fresh()
         .ty(&element)
-        .operands([
-            value,
-            Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(0))),
-        ])
+        .operands([value, Arg::Value(index)])
         .value()
         .expect("extract_element")
 }
@@ -1241,14 +1237,10 @@ fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
         variadic: false,
     };
     cx.declare_function(name, &function_type);
-    let block = cx.block_of(operation);
-    crate::isel::rewrite::builder::as_value(
+    build_constant(
         cx.context,
-        block,
-        &Arg::Const(Const::Global(
-            LlvmType::Pointer { address_space: 0 },
-            name.to_string(),
-        )),
+        cx.function,
+        &Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
     );
     let mut fields = Fields::new().function_type(&function_type).num_arguments(1);
     fields.set("callee_name", name.to_string());

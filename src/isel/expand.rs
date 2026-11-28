@@ -8,6 +8,7 @@
 use super::rewrite::builder::{Arg, Const};
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::{build_constant, build_iconst};
 use crate::mir::generic::{Fields, Flags, GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -46,8 +47,8 @@ fn eb<X>(
     Ok(operation)
 }
 
-fn int(ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
-    Arg::Const(Const::Int(ty.clone(), value.into()))
+fn int<X>(cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
+    Arg::Value(build_iconst(cx.context, cx.function, ty, value))
 }
 
 fn simple<X>(
@@ -155,28 +156,24 @@ pub fn expand_odd_bitreverse<X>(
     let callee_name = format!("llvm.bitreverse.i{width}");
     cx.declare_function(&callee_name, &signature);
     let pointer = LlvmType::Pointer { address_space: 0 };
+    let constant = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Global(pointer, callee_name),
+    );
     let reversed = eb(
         cx,
         value,
         GenericOp::Call,
         &wide,
-        vec![
-            Arg::Const(Const::Global(pointer, callee_name)),
-            Arg::Value(operand),
-        ],
+        vec![Arg::Value(constant), Arg::Value(operand)],
         Fields::new()
             .function_type(&signature)
             .num_arguments(1)
             .argument_attributes(vec![vec![]]),
     )?;
-    let shifted = simple(
-        cx,
-        value,
-        GenericOp::Lshr,
-        &wide,
-        reversed,
-        int(&wide, width - bits),
-    )?;
+    let constant = int(cx, &wide, width - bits);
+    let shifted = simple(cx, value, GenericOp::Lshr, &wide, reversed, constant)?;
     Ok(Some(eb(
         cx,
         value,
@@ -224,16 +221,12 @@ fn population_count<X>(
             mask += ((BigInt::from(1) << shift) - 1) << i;
             i += 2 * shift;
         }
-        let upper = simple(cx, anchor, GenericOp::Lshr, &ty, result, int(&ty, shift))?;
-        let lower = simple(
-            cx,
-            anchor,
-            GenericOp::And,
-            &ty,
-            result,
-            int(&ty, mask.clone()),
-        )?;
-        let upper = simple(cx, anchor, GenericOp::And, &ty, upper, int(&ty, mask))?;
+        let constant = int(cx, &ty, shift);
+        let upper = simple(cx, anchor, GenericOp::Lshr, &ty, result, constant)?;
+        let constant = int(cx, &ty, mask.clone());
+        let lower = simple(cx, anchor, GenericOp::And, &ty, result, constant)?;
+        let constant = int(cx, &ty, mask);
+        let upper = simple(cx, anchor, GenericOp::And, &ty, upper, constant)?;
         result = simple(cx, anchor, GenericOp::Add, &ty, lower, upper)?;
         shift *= 2;
     }
@@ -284,24 +277,26 @@ fn saturating<X>(
         // The sum wrapped if it is below an operand, the difference if the subtrahend exceeds
         // the minuend.
         return if adding {
+            let constant = int(cx, ty, -1);
             select_of(
                 cx,
                 anchor,
                 Predicate::Ult,
                 result.into(),
                 lhs.into(),
-                int(ty, -1),
+                constant,
                 result.into(),
                 ty,
             )
         } else {
+            let constant = int(cx, ty, 0);
             select_of(
                 cx,
                 anchor,
                 Predicate::Ult,
                 lhs.into(),
                 rhs.into(),
-                int(ty, 0),
+                constant,
                 result.into(),
                 ty,
             )
@@ -316,22 +311,18 @@ fn saturating<X>(
         simple(cx, anchor, GenericOp::Xor, ty, lhs, rhs)?
     };
     let overflow = simple(cx, anchor, GenericOp::And, ty, flipped, other)?;
+    let constant = int(cx, ty, bits - 1);
     // The bound on the first operand's side: its sign smeared, the largest value flipped by it.
-    let sign = simple(cx, anchor, GenericOp::Ashr, ty, lhs, int(ty, bits - 1))?;
-    let bound = simple(
-        cx,
-        anchor,
-        GenericOp::Xor,
-        ty,
-        sign,
-        int(ty, (BigInt::from(1) << (bits - 1)) - 1),
-    )?;
+    let sign = simple(cx, anchor, GenericOp::Ashr, ty, lhs, constant)?;
+    let constant = int(cx, ty, (BigInt::from(1) << (bits - 1)) - 1);
+    let bound = simple(cx, anchor, GenericOp::Xor, ty, sign, constant)?;
+    let constant = int(cx, ty, 0);
     select_of(
         cx,
         anchor,
         Predicate::Slt,
         overflow.into(),
-        int(ty, 0),
+        constant,
         bound.into(),
         result.into(),
         ty,
@@ -566,7 +557,8 @@ pub fn expand_byte_funnel_shift<X>(
         vec![Arg::Value(first)],
         Fields::new(),
     )?;
-    let high = simple(cx, value, GenericOp::Shl, &wide, high, int(&wide, 8))?;
+    let constant = int(cx, &wide, 8);
+    let high = simple(cx, value, GenericOp::Shl, &wide, high, constant)?;
     let low = eb(
         cx,
         value,
@@ -577,7 +569,7 @@ pub fn expand_byte_funnel_shift<X>(
     )?;
     let both = simple(cx, value, GenericOp::Or, &wide, high, low)?;
     let amount: Arg = match matchers::int_constant(cx.context, count).cloned() {
-        Some(constant) => int(&wide, constant & BigInt::from(7)),
+        Some(constant) => int(cx, &wide, constant & BigInt::from(7)),
         None => {
             let widened = eb(
                 cx,
@@ -587,19 +579,14 @@ pub fn expand_byte_funnel_shift<X>(
                 vec![Arg::Value(count)],
                 Fields::new(),
             )?;
-            Arg::Value(simple(
-                cx,
-                value,
-                GenericOp::And,
-                &wide,
-                widened,
-                int(&wide, 7),
-            )?)
+            let constant = int(cx, &wide, 7);
+            Arg::Value(simple(cx, value, GenericOp::And, &wide, widened, constant)?)
         }
     };
     let shifted = if info.name == "llvm.fshl.i8" {
         let shifted = simple(cx, value, GenericOp::Shl, &wide, both, amount)?;
-        simple(cx, value, GenericOp::Lshr, &wide, shifted, int(&wide, 8))?
+        let constant = int(cx, &wide, 8);
+        simple(cx, value, GenericOp::Lshr, &wide, shifted, constant)?
     } else {
         simple(cx, value, GenericOp::Lshr, &wide, both, amount)?
     };
@@ -662,9 +649,10 @@ pub fn expand_abs_difference<X>(
     // The reverse subtraction must wrap: even a non-overflowing a-b may be INT_MIN, whose negation
     // is INT_MIN when abs's poison flag is false.
     let reverse = simple(cx, value, GenericOp::Sub, &ty, rhs, lhs)?;
+    let constant = int(cx, &ty, 0);
     // Test the result's sign so selection can reuse the subtraction's flags. For INT_MIN both
     // differences are equal, so either arm is correct.
-    let condition = compare(cx, value, Predicate::Slt, reverse, int(&ty, 0))?;
+    let condition = compare(cx, value, Predicate::Slt, reverse, constant)?;
     Ok(Some(eb(
         cx,
         value,
@@ -788,7 +776,8 @@ fn not_value<X>(
     operand: ValueId,
     ty: &LlvmType,
 ) -> R<ValueId> {
-    simple(cx, anchor, GenericOp::Xor, ty, operand, int(ty, -1))
+    let constant = int(cx, ty, -1);
+    simple(cx, anchor, GenericOp::Xor, ty, operand, constant)
 }
 
 fn binary<X>(
@@ -810,7 +799,8 @@ fn shifted_by<X>(
     amount: u32,
     ty: &LlvmType,
 ) -> R<ValueId> {
-    simple(cx, anchor, op, ty, lhs, int(ty, amount))
+    let constant = int(cx, ty, amount);
+    simple(cx, anchor, op, ty, lhs, constant)
 }
 
 /// Each bit the XOR of itself and all bits below it.
@@ -905,7 +895,8 @@ fn compare_bound<X>(
     bound: u64,
 ) -> R<ValueId> {
     let ty = cx.value_type(lhs);
-    compare(cx, anchor, predicate, lhs, int(&ty, bound))
+    let constant = int(cx, &ty, bound);
+    compare(cx, anchor, predicate, lhs, constant)
 }
 
 /// `low <= value < high`, unsigned, as one comparison.
@@ -917,7 +908,8 @@ fn in_range<X>(
     high: u64,
 ) -> R<ValueId> {
     let ty = cx.value_type(value);
-    let shifted = simple(cx, anchor, GenericOp::Sub, &ty, value, int(&ty, low))?;
+    let constant = int(cx, &ty, low);
+    let shifted = simple(cx, anchor, GenericOp::Sub, &ty, value, constant)?;
     compare_bound(cx, anchor, Predicate::Ult, shifted, high - low)
 }
 
@@ -959,14 +951,8 @@ pub fn expand_is_fpclass<X>(
         vec![Arg::Value(info.arguments[0])],
         Fields::new(),
     )?;
-    let magnitude = simple(
-        cx,
-        value,
-        GenericOp::And,
-        &integer,
-        pattern,
-        int(&integer, (1u128 << (bits - 1)) - 1),
-    )?;
+    let constant = int(cx, &integer, (1u128 << (bits - 1)) - 1);
+    let magnitude = simple(cx, value, GenericOp::And, &integer, pattern, constant)?;
     let (signaling_nan, quiet_nan) = (1u64, 2u64);
     let mut tests: Vec<ValueId> = Vec::new();
     let nans = mask & (signaling_nan | quiet_nan);
@@ -1025,12 +1011,13 @@ pub fn expand_is_fpclass<X>(
         tests.push(test);
     }
     if tests.is_empty() {
+        let constant = int(cx, &boolean, 0);
         return eb(
             cx,
             value,
             GenericOp::Freeze,
             &boolean,
-            vec![int(&boolean, 0)],
+            vec![constant],
             Fields::new(),
         )
         .map(Some);

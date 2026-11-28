@@ -1,9 +1,10 @@
 //! Expand vector intrinsics into other vector operations before vector legalization (Python's
 //! `isel/vector_intrinsics.py`): ordered `fadd`/`fmul` reductions, the last active lane, the first
 //! set lane of a mask (`cttz.elts`) and vector arithmetic with overflow.
-use super::rewrite::builder::{Arg, Const, as_value, replace_pure};
+use super::rewrite::builder::{Arg, Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::{build_constant, build_iconst, build_undef};
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -47,8 +48,14 @@ pub fn eb(
         .expect("an operation")
 }
 
-pub fn int(bits: u32, value: impl Into<BigInt>) -> Arg {
-    Arg::Const(Const::Int(LlvmType::Integer(bits), value.into()))
+/// The integer `value` of `bits` bits, as an operand.
+pub fn int<X>(cx: &mut RewriteContext<'_, X>, bits: u32, value: impl Into<BigInt>) -> Arg {
+    Arg::Value(build_iconst(
+        cx.context,
+        cx.function,
+        LlvmType::Integer(bits),
+        value,
+    ))
 }
 
 fn call_result_type(cx: &RewriteContext<'_, ()>, operation: OperationId) -> LlvmType {
@@ -76,15 +83,6 @@ pub fn builtin(
         parameters.push(match argument {
             Arg::Value(v) => cx.value_type(*v),
             Arg::Op(o) => cx.value_type(cx.result(*o)),
-            Arg::Const(
-                Const::Int(t, _)
-                | Const::Float(t, _)
-                | Const::Null(t)
-                | Const::Undef(t)
-                | Const::Poison(t)
-                | Const::Text(t, _)
-                | Const::Global(t, _),
-            ) => t.clone(),
         });
     }
     let function_type = LlvmType::Function {
@@ -93,14 +91,10 @@ pub fn builtin(
         variadic: false,
     };
     cx.declare_function(name, &function_type);
-    let block = cx.block_of(anchor);
-    as_value(
+    build_constant(
         cx.context,
-        block,
-        &Arg::Const(Const::Global(
-            LlvmType::Pointer { address_space: 0 },
-            name.to_string(),
-        )),
+        cx.function,
+        &Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
     );
     let mut fields = Fields::new()
         .function_type(&function_type)
@@ -125,12 +119,13 @@ fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> 
     };
     let mut result: Option<ValueId> = None;
     for n in 0..count {
+        let constant = int(cx, 64, n);
         let lane = eb(
             cx,
             operation,
             GenericOp::ExtractElement,
             &element,
-            vec![Arg::Value(vector), int(64, n)],
+            vec![Arg::Value(vector), constant],
             Fields::new(),
         );
         let first = match result {
@@ -178,19 +173,17 @@ fn count_mask_bits(
             Fields::new(),
         );
         if matchers::int_constant(cx.context, zero_is_poison) != Some(&BigInt::from(1)) {
+            let constant = int(cx, count_bits, BigInt::from(1) << mask_lanes);
             bits = eb(
                 cx,
                 operation,
                 GenericOp::Or,
                 &count_type,
-                vec![
-                    Arg::Value(bits),
-                    int(count_bits, BigInt::from(1) << mask_lanes),
-                ],
+                vec![Arg::Value(bits), constant],
                 Fields::new(),
             );
         }
-        flag = int(1, 1);
+        flag = int(cx, 1, 1);
     } else {
         flag = Arg::Value(zero_is_poison);
     }
@@ -246,6 +239,8 @@ fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
     let text: Vec<String> = (0..n).map(|k| format!("i{bits} {}", n - k)).collect();
     let counts = Const::Text(counts_type.clone(), format!("<{}>", text.join(", ")));
     let zero = Const::Text(counts_type.clone(), "zeroinitializer".into());
+    let counts = build_constant(cx.context, cx.function, &counts);
+    let zero = build_constant(cx.context, cx.function, &zero);
     let selected = eb(
         cx,
         operation,
@@ -253,8 +248,8 @@ fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
         &counts_type,
         vec![
             Arg::Value(arguments[0]),
-            Arg::Const(counts),
-            Arg::Const(zero),
+            Arg::Value(counts),
+            Arg::Value(zero),
         ],
         Fields::new(),
     );
@@ -265,12 +260,13 @@ fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
         &ty,
         vec![Arg::Value(selected)],
     );
+    let constant = int(cx, *bits, n);
     Some(eb(
         cx,
         operation,
         GenericOp::Sub,
         &ty,
-        vec![int(*bits, n), Arg::Value(maximum)],
+        vec![constant, Arg::Value(maximum)],
         Fields::new(),
     ))
 }
@@ -293,20 +289,22 @@ fn last_active_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
     let mut result = Arg::Value(fallback);
     let mut last = None;
     for n in 0..count {
+        let constant = int(cx, 64, n);
         let lane = eb(
             cx,
             operation,
             GenericOp::ExtractElement,
             &element,
-            vec![Arg::Value(vector), int(64, n)],
+            vec![Arg::Value(vector), constant],
             Fields::new(),
         );
+        let constant = int(cx, 64, n);
         let active = eb(
             cx,
             operation,
             GenericOp::ExtractElement,
             &i1(),
-            vec![Arg::Value(mask), int(64, n)],
+            vec![Arg::Value(mask), constant],
             Fields::new(),
         );
         let select = eb(
@@ -341,13 +339,21 @@ fn compare(
     )
 }
 
-fn zero_vector(ty: &LlvmType) -> Arg {
-    Arg::Const(Const::Text(ty.clone(), "zeroinitializer".into()))
+fn zero_vector(cx: Cx<'_, '_>, ty: &LlvmType) -> Arg {
+    Arg::Value(build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(ty.clone(), "zeroinitializer".into()),
+    ))
 }
 
-fn splat_vector(ty: &LlvmType, bits: u32, value: u64) -> Arg {
+fn splat_vector(cx: Cx<'_, '_>, ty: &LlvmType, bits: u32, value: u64) -> Arg {
     let text: Vec<String> = (0..lanes(ty)).map(|_| format!("i{bits} {value}")).collect();
-    Arg::Const(Const::Text(ty.clone(), format!("<{}>", text.join(", "))))
+    Arg::Value(build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(ty.clone(), format!("<{}>", text.join(", "))),
+    ))
 }
 
 fn wide_product(
@@ -402,15 +408,13 @@ fn wide_product(
         vec![Arg::Value(product)],
         Fields::new(),
     );
+    let constant = splat_vector(cx, &wide, 2 * bits, u64::from(bits));
     let shifted = eb(
         cx,
         anchor,
         GenericOp::Lshr,
         &wide,
-        vec![
-            Arg::Value(product),
-            splat_vector(&wide, 2 * bits, u64::from(bits)),
-        ],
+        vec![Arg::Value(product), constant],
         Fields::new(),
     );
     let high = eb(
@@ -422,27 +426,19 @@ fn wide_product(
         Fields::new(),
     );
     if !signed {
+        let constant = zero_vector(cx, &ty);
         return (
             low,
-            compare(
-                cx,
-                anchor,
-                Predicate::Ne,
-                Arg::Value(high),
-                zero_vector(&ty),
-                &ty,
-            ),
+            compare(cx, anchor, Predicate::Ne, Arg::Value(high), constant, &ty),
         );
     }
+    let constant = splat_vector(cx, &ty, bits, u64::from(bits - 1));
     let sign = eb(
         cx,
         anchor,
         GenericOp::Ashr,
         &ty,
-        vec![
-            Arg::Value(low),
-            splat_vector(&ty, bits, u64::from(bits - 1)),
-        ],
+        vec![Arg::Value(low), constant],
         Fields::new(),
     );
     (
@@ -479,24 +475,26 @@ fn lane_products(
     };
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
     let callee = format!("{stem}.i{bits}");
-    let mut result = Arg::Const(Const::Undef(ty.clone()));
-    let mut overflow = Arg::Const(Const::Undef(mask_type.clone()));
+    let mut result = Arg::Value(build_undef(cx.context, cx.function, &ty));
+    let mut overflow = Arg::Value(build_undef(cx.context, cx.function, &mask_type));
     let (mut result_op, mut overflow_op) = (None, None);
     for n in 0..*count {
+        let constant = int(cx, 64, n);
         let x = eb(
             cx,
             anchor,
             GenericOp::ExtractElement,
             element,
-            vec![Arg::Value(a), int(64, n)],
+            vec![Arg::Value(a), constant],
             Fields::new(),
         );
+        let constant = int(cx, 64, n);
         let y = eb(
             cx,
             anchor,
             GenericOp::ExtractElement,
             element,
-            vec![Arg::Value(b), int(64, n)],
+            vec![Arg::Value(b), constant],
             Fields::new(),
         );
         let call = builtin(
@@ -522,20 +520,22 @@ fn lane_products(
             vec![Arg::Value(call)],
             Fields::new().indices(vec![1]),
         );
+        let constant = int(cx, 64, n);
         let r = eb(
             cx,
             anchor,
             GenericOp::InsertElement,
             &ty,
-            vec![result, Arg::Value(lane), int(64, n)],
+            vec![result, Arg::Value(lane), constant],
             Fields::new(),
         );
+        let constant = int(cx, 64, n);
         let o = eb(
             cx,
             anchor,
             GenericOp::InsertElement,
             &mask_type,
-            vec![overflow, Arg::Value(bit), int(64, n)],
+            vec![overflow, Arg::Value(bit), constant],
             Fields::new(),
         );
         result = Arg::Value(r);
@@ -655,12 +655,13 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
                 } else {
                     Predicate::Sgt
                 };
+                let constant = zero_vector(cx, vector_type);
                 let sign = compare(
                     cx,
                     operation,
                     predicate,
                     Arg::Value(b),
-                    zero_vector(vector_type),
+                    constant,
                     vector_type,
                 );
                 eb(
@@ -698,12 +699,13 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
         forward_lanes(cx, part);
     }
     if !cx.context.value(struct_value).uses().is_empty() {
+        let constant = build_undef(cx.context, cx.function, &ty);
         let pair = eb(
             cx,
             operation,
             GenericOp::InsertValue,
             &ty,
-            vec![Arg::Const(Const::Undef(ty.clone())), Arg::Value(result)],
+            vec![Arg::Value(constant), Arg::Value(result)],
             Fields::new().indices(vec![0]),
         );
         let whole = eb(

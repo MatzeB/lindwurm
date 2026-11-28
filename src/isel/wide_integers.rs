@@ -16,7 +16,7 @@
 //! the target must select; without, they compute each carry with unsigned comparisons.
 //!
 //! (Wide integer bitcasts of constant expressions are not handled yet.)
-use super::rewrite::builder::{Arg, Const, as_value, replace_pure};
+use super::rewrite::builder::{Arg, Const, replace_pure};
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
 use crate::ir::{OperationId, ValueId, ValueProducer};
@@ -63,8 +63,8 @@ fn constant<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, value: &BigI
     if value >= (BigInt::one() << 63) {
         value -= modulus;
     }
-    let block = cx.block_of(anchor);
-    as_value(cx.context, block, &Arg::Const(Const::Int(I64, value)))
+    let _block = cx.block_of(anchor);
+    crate::isel::generic_build::build_constant(cx.context, cx.function, &Const::Int(I64, value))
 }
 
 fn small<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, value: i64) -> ValueId {
@@ -344,11 +344,11 @@ fn carry_chain<X>(
         let incoming = match carry {
             Some(carry) => carry,
             None => {
-                let block = cx.block_of(operation);
-                as_value(
+                let _block = cx.block_of(operation);
+                crate::isel::generic_build::build_constant(
                     cx.context,
-                    block,
-                    &Arg::Const(Const::Int(I1, BigInt::zero())),
+                    cx.function,
+                    &Const::Int(I1, BigInt::zero()),
                 )
             }
         };
@@ -1232,8 +1232,9 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
         }
         let source = match constant_source {
             Some(operand) => {
-                let block = cx.block_of(operation);
-                let value = as_value(cx.context, block, &Arg::Const(operand));
+                let _block = cx.block_of(operation);
+                let value =
+                    crate::isel::generic_build::build_constant(cx.context, cx.function, &operand);
                 if let Some(producer) = matchers::defining_op(cx.context, value) {
                     pending.push(producer);
                 }
@@ -1244,16 +1245,16 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
         let result;
         if to_vector {
             let pair = parts(cx, operation, source)?;
-            let mut value = as_value(
+            let mut value = crate::isel::generic_build::build_constant(
                 cx.context,
-                cx.block_of(operation),
-                &Arg::Const(Const::Poison(words.clone())),
+                cx.function,
+                &Const::Poison(words.clone()),
             );
             for (index, part) in pair.into_iter().enumerate() {
-                let position = as_value(
+                let position = crate::isel::generic_build::build_constant(
                     cx.context,
-                    cx.block_of(operation),
-                    &Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(index))),
+                    cx.function,
+                    &Const::Int(LlvmType::Integer(64), BigInt::from(index)),
                 );
                 value = emit(
                     cx,
@@ -1290,10 +1291,10 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
             }
             let mut pair = Vec::new();
             for index in 0..2 {
-                let position = as_value(
+                let position = crate::isel::generic_build::build_constant(
                     cx.context,
-                    cx.block_of(operation),
-                    &Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(index))),
+                    cx.function,
+                    &Const::Int(LlvmType::Integer(64), BigInt::from(index)),
                 );
                 pair.push(emit(
                     cx,

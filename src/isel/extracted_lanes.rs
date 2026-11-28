@@ -19,12 +19,11 @@
 //! lane with it. A vector with a vector reader in the load's block stays as it is, as does one
 //! whose lanes are read only in other blocks, where placement puts each extract next to its
 //! reader.
-use super::rewrite::builder::{Arg, Const, replace_pure};
+use super::rewrite::builder::{Arg, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperandId, OperandOwner, OperationId, ValueId};
 use crate::mir::generic::GenericProps;
 use crate::mir::{GenericOp, LlvmType};
-use num_bigint::BigInt;
 
 /// Whether `use_` reads in `block`: an operation there or an edge that leaves it.
 fn in_block(cx: &RewriteContext<'_, ()>, use_: OperandId, block: crate::ir::BlockId) -> bool {
@@ -160,9 +159,11 @@ fn load_word(cx: &mut RewriteContext<'_, ()>, extract: OperationId) -> bool {
             .expect("a placed extract");
         let mut shifted = word;
         if index != 0 {
-            let amount = Arg::Const(Const::Int(
-                word_type.clone(),
-                BigInt::from(index * u64::from(lane_bits)),
+            let amount = Arg::Value(crate::isel::generic_build::build_iconst(
+                cx.context,
+                cx.function,
+                &word_type,
+                index * u64::from(lane_bits),
             ));
             shifted = cx
                 .build(GenericOp::Lshr)

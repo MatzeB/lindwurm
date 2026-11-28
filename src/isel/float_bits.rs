@@ -7,7 +7,7 @@
 //! [`store_value_type`] stores the source of a bitcast instead of its result, and
 //! [`store_float_constant_bits`] a floating-point constant whose bits fit a store immediate as
 //! that integer.
-use super::rewrite::builder::{Arg, Const};
+use super::rewrite::builder::Arg;
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::generic::GenericProps;
@@ -84,9 +84,11 @@ pub fn select_float_constant_bits<X>(cx: Cx<'_, '_, X>, operation: OperationId) 
     let width = if ty == LlvmType::Float { 32 } else { 64 };
     let integer = LlvmType::Integer(width);
     let arms = [true_bits, false_bits].map(|bits| {
-        Arg::Const(Const::Int(
-            integer.clone(),
-            BigInt::from(signed(bits, width)),
+        Arg::Value(crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            &integer,
+            signed(bits, width),
         ))
     });
     let [true_arm, false_arm] = arms;
@@ -172,9 +174,11 @@ pub fn store_float_constant_bits<X>(
     if !(-limit..limit).contains(&bits) {
         return false;
     }
-    let constant = cx.constant_before(
-        operation,
-        Const::Int(LlvmType::Integer(width), BigInt::from(bits)),
+    let constant = crate::isel::generic_build::build_iconst(
+        cx.context,
+        cx.function,
+        LlvmType::Integer(width),
+        BigInt::from(bits),
     );
     cx.context.set_operand(slot, Some(constant));
     true

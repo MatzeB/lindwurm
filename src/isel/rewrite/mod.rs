@@ -177,17 +177,6 @@ impl<'a, X> RewriteContext<'a, X> {
         builder::Emit::new(self, GenericOp::Add).x86(op)
     }
 
-    /// The value of `constant`, defined in the block of `anchor` (an existing definition is not
-    /// reused, as in Python).
-    pub fn constant_before(&mut self, anchor: OperationId, constant: builder::Const) -> ValueId {
-        let block = self
-            .context
-            .operation(anchor)
-            .block
-            .expect("a placed anchor");
-        builder::as_value(self.context, block, &builder::Arg::Const(constant))
-    }
-
     /// End `block` with a `g.br`: with a condition it takes the first successor if it is true.
     /// Each successor is a block and the values it receives, its state first. `probabilities`
     /// are the successors' branch weights.

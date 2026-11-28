@@ -4,7 +4,7 @@ use super::generic_rewrite::{
     Cx, GenericExtra, constant, constant_add, emit, ensure_loops, signed_low_bits, value_block,
 };
 use super::rewrite::RewriteRule;
-use super::rewrite::builder::{Arg, Const, as_value};
+use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{BlockId, ValueId};
 use crate::ir::{OperationId, ValueProducer};
@@ -415,10 +415,10 @@ fn duplicate_over_invariant_phi(cx: Cx<'_, '_>, operation: OperationId) -> bool 
             let LlvmType::Integer(bits) = result_type else {
                 unreachable!()
             };
-            let value = as_value(
+            let value = crate::isel::generic_build::build_constant(
                 cx.context,
-                source,
-                &Arg::Const(Const::Int(LlvmType::Integer(bits), number)),
+                cx.function,
+                &Const::Int(LlvmType::Integer(bits), number),
             );
             cx.context.set_operand(slot, Some(value));
             continue;
@@ -509,7 +509,7 @@ fn constant_lanes(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Opti
 /// A constant vector of the given lanes in front of `anchor`.
 fn vector_constant(
     cx: Cx<'_, '_>,
-    anchor: OperationId,
+    _anchor: OperationId,
     ty: &LlvmType,
     lanes: &[BigInt],
 ) -> ValueId {
@@ -523,9 +523,10 @@ fn vector_constant(
         .iter()
         .map(|v| format!("{} {}", element.mir_text(), signed_low_bits(v, bits)))
         .collect();
-    cx.constant_before(
-        anchor,
-        Const::Text(ty.clone(), format!("<{}>", text.join(", "))),
+    crate::isel::generic_build::build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(ty.clone(), format!("<{}>", text.join(", "))),
     )
 }
 

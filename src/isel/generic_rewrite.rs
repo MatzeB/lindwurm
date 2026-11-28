@@ -160,11 +160,11 @@ pub fn emit(
 /// An integer constant in front of `anchor`.
 pub fn constant(
     cx: Cx<'_, '_>,
-    anchor: OperationId,
+    _anchor: OperationId,
     ty: &LlvmType,
     value: impl Into<BigInt>,
 ) -> ValueId {
-    cx.constant_before(anchor, Const::Int(ty.clone(), value.into()))
+    crate::isel::generic_build::build_iconst(cx.context, cx.function, ty, value)
 }
 
 /// Replace the operation by `result`, which takes over the operation's name unless it has one
@@ -1993,9 +1993,10 @@ pub fn splat(cx: Cx<'_, '_>, anchor: OperationId, ty: &LlvmType, value: BigInt) 
     match ty {
         LlvmType::Vector { count, element, .. } => {
             let lanes: Vec<String> = (0..*count).map(|_| format!("{element} {value}")).collect();
-            cx.constant_before(
-                anchor,
-                Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))),
+            crate::isel::generic_build::build_constant(
+                cx.context,
+                cx.function,
+                &Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))),
             )
         }
         _ => constant(cx, anchor, ty, value),

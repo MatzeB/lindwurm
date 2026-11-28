@@ -367,7 +367,7 @@ impl Emitter {
     }
 
     fn constant<X>(&self, cx: &mut RewriteContext<'_, X>, constant: Const) -> ValueId {
-        cx.constant_before(self.call, constant)
+        crate::isel::generic_build::build_constant(cx.context, cx.function, &constant)
     }
 }
 

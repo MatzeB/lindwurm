@@ -919,8 +919,8 @@ fn gcd(a: i64, b: i64) -> i64 {
 }
 
 /// A constant in front of `anchor`.
-pub fn constant(cx: Cx<'_, '_>, anchor: OperationId, constant: Const) -> ValueId {
-    cx.constant_before(anchor, constant)
+pub fn constant(cx: Cx<'_, '_>, _anchor: OperationId, constant: Const) -> ValueId {
+    crate::isel::generic_build::build_constant(cx.context, cx.function, &constant)
 }
 
 /// An integer constant of `bits` bits in front of `anchor`.

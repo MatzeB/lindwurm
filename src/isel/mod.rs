@@ -16,6 +16,7 @@ pub mod extracted_lanes;
 pub mod float_bits;
 pub mod gather;
 pub mod generic_analysis;
+pub mod generic_build;
 pub mod generic_rewrite;
 pub mod generic_simplify;
 pub mod guarded_loads;

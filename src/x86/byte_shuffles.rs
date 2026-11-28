@@ -86,9 +86,10 @@ fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
         .iter()
         .map(|&byte| format!("i8 {}", if byte >= 0 { byte } else { -128 }))
         .collect();
-    let mask = Arg::Const(Const::Text(
-        bytes.clone(),
-        format!("<{}>", lanes.join(", ")),
+    let mask = Arg::Value(crate::isel::generic_build::build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(bytes.clone(), format!("<{}>", lanes.join(", "))),
     ));
     let shuffled = builtin(cx, operation, PSHUFB, &bytes, vec![bytes_source, mask]);
     let cast = eb(

@@ -206,9 +206,10 @@ pub fn fold_subtracted_constant_divisions<X>(cx: &mut RewriteContext<'_, X>) -> 
             let sign = 1u128 << (exponent_bits + mantissa_bits);
             let text = crate::llvm_text::floating::format_value_literal(&llvm, divisor_bits ^ sign)
                 .expect("a float literal");
-            let negative = cx.constant_before(
-                division,
-                super::rewrite::builder::Const::Float(ty.clone(), text),
+            let negative = crate::isel::generic_build::build_constant(
+                cx.context,
+                cx.function,
+                &super::rewrite::builder::Const::Float(ty.clone(), text),
             );
             let slot = cx.context.operation(division).operands()[1];
             cx.context.set_operand(slot, Some(negative));

@@ -16,6 +16,7 @@ use crate::isel::expand::{
     expand_integer_intrinsic, expand_is_fpclass, expand_minmax, expand_odd_bitreverse,
     expand_three_way_compare,
 };
+use crate::isel::generic_build::{build_constant, build_iconst, build_poison, build_undef};
 use crate::isel::generic_rewrite::{
     GenericExtra, GenericRewritePolicy, generic_rewrite_context, rewrite_generic_mir, rule_abs,
     rule_bswap, rule_combine_constant_adds, rule_combine_repeated_adds, rule_distribute_multiply,
@@ -88,14 +89,16 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
         variadic: false,
     };
     cx.declare_function(routine, &function_type);
+    let callee = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Global(pointer.clone(), routine.to_string()),
+    );
     let call = cx
         .build(GenericOp::Call)
         .before(operation)
         .ty(&pointer)
-        .operand(Arg::Const(Const::Global(
-            pointer.clone(),
-            routine.to_string(),
-        )))
+        .operand(callee)
         .operands([destination, source, length])
         .fields(
             Fields::new()
@@ -327,23 +330,20 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         else {
             return false;
         };
-        let mut result = Arg::Const(Const::Undef(ty.clone()));
+        let mut result = build_undef(cx.context, cx.function, &ty);
         for (index, lane) in lanes.into_iter().enumerate() {
-            let insert = cx
+            let lane = build_constant(cx.context, cx.function, &lane);
+            let position = build_iconst(cx.context, cx.function, LlvmType::Integer(32), index);
+            result = cx
                 .build(InsertElement)
                 .before(operation)
                 .fresh()
                 .ty(&ty)
-                .operand(result)
-                .operand(Arg::Const(lane))
-                .operand(Arg::Const(Const::Int(
-                    LlvmType::Integer(32),
-                    BigInt::from(index),
-                )))
+                .operands([result, lane, position])
                 .value()
                 .expect("insert_element");
-            result = Arg::Value(insert);
         }
+        let result = Arg::Value(result);
         replace_pure(cx.context, operation, &result);
         return true;
     }
@@ -362,20 +362,20 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         _ => None,
     };
     if let Some(elements) = elements {
-        let mut result = Arg::Const(Const::Undef(ty.clone()));
+        let mut result = build_undef(cx.context, cx.function, &ty);
         for (index, element) in elements.into_iter().enumerate() {
-            let insert = cx
+            let element = build_constant(cx.context, cx.function, &element);
+            result = cx
                 .build(InsertValue)
                 .before(operation)
                 .fresh()
                 .ty(&ty)
-                .operand(result)
-                .operand(Arg::Const(element))
+                .operands([result, element])
                 .fields(Fields::new().indices(vec![index as i64]))
                 .value()
                 .expect("insert_value");
-            result = Arg::Value(insert);
         }
+        let result = Arg::Value(result);
         replace_pure(cx.context, operation, &result);
         return true;
     }
@@ -406,11 +406,15 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         .find(|(name, _)| *name == expr.opcode)
         .map(|&(_, op)| op);
     if let Some(op) = op {
+        let operands: Vec<ValueId> = operands
+            .iter()
+            .map(|c| build_constant(cx.context, cx.function, c))
+            .collect();
         let result = cx
             .build(op)
             .before(operation)
             .ty(&ty)
-            .operands(operands.into_iter().map(Arg::Const))
+            .operands(operands)
             .fields(Fields::new().flags(crate::mir::generic::Flags(flag_bits(&expr.flags))))
             .value()
             .expect("an operation");
@@ -443,11 +447,15 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     };
     if !terms.is_empty() {
         let has = |flag: &str| expr.flags.iter().any(|f| f == flag);
+        let operands: Vec<ValueId> = operands
+            .iter()
+            .map(|c| build_constant(cx.context, cx.function, c))
+            .collect();
         let gep = cx
             .build(Gep)
             .before(operation)
             .ty(&ty)
-            .operands(operands.into_iter().map(Arg::Const))
+            .operands(operands)
             .fields(
                 Fields::new()
                     .source_element_type(&source)
@@ -460,12 +468,18 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         replace_pure(cx.context, operation, &Arg::Value(gep));
         return true;
     }
-    let offset = Const::Int(LlvmType::Integer(index_bits), constant_offset.into());
+    let base = build_constant(cx.context, cx.function, &operands[0]);
+    let offset = build_iconst(
+        cx.context,
+        cx.function,
+        LlvmType::Integer(index_bits),
+        constant_offset,
+    );
     let result = cx
         .build(PtrAdd)
         .before(operation)
         .ty(&ty)
-        .operands([Arg::Const(operands[0].clone()), Arg::Const(offset)])
+        .operands([base, offset])
         .value()
         .expect("a pointer addition");
     replace_pure(cx.context, operation, &Arg::Value(result));
@@ -675,14 +689,16 @@ fn lower_libm_call(
         variadic: false,
     };
     cx.declare_function(&function, &function_type);
+    let callee = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Global(LlvmType::Pointer { address_space: 0 }, function),
+    );
     let call = cx
         .build(GenericOp::Call)
         .before(operation)
         .ty(&ty)
-        .operand(Arg::Const(Const::Global(
-            LlvmType::Pointer { address_space: 0 },
-            function,
-        )))
+        .operand(callee)
         .operands(arguments.iter().copied())
         .fields(
             Fields::new()
@@ -736,13 +752,11 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
     let result = if opcode == Some(GenericOp::Fneg) && is_float_or_double(&ty) {
         let operand =
             matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+        let mask = build_constant(cx.context, cx.function, &float_const(&ty, sign_bit(&ty)));
         cx.build_x86(X86Op::FloatNeg)
             .before(operation)
             .ty(&ty)
-            .operands([
-                Arg::Value(operand),
-                Arg::Const(float_const(&ty, sign_bit(&ty))),
-            ])
+            .operands([operand, mask])
             .emit()
             .expect("an x86 operation")
     } else if matches!(name.as_deref(), Some("llvm.fabs.f32" | "llvm.fabs.f64")) {
@@ -750,13 +764,15 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
         if !is_float_or_double(&ty) || arguments.len() != 1 || cx.value_type(arguments[0]) != ty {
             panic!("Invalid floating-point absolute value");
         }
+        let mask = build_constant(
+            cx.context,
+            cx.function,
+            &float_const(&ty, sign_bit(&ty) - 1),
+        );
         cx.build_x86(X86Op::FloatAbs)
             .before(operation)
             .ty(&ty)
-            .operands([
-                Arg::Value(arguments[0]),
-                Arg::Const(float_const(&ty, sign_bit(&ty) - 1)),
-            ])
+            .operands([arguments[0], mask])
             .emit()
             .expect("an x86 operation")
     } else if matches!(
@@ -771,21 +787,20 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
             panic!("Invalid floating-point copysign");
         }
         let sign = sign_bit(&ty);
+        let mask = build_constant(cx.context, cx.function, &float_const(&ty, sign.clone() - 1));
         let magnitude = cx
             .build_x86(X86Op::FloatAbs)
             .before(operation)
             .ty(&ty)
-            .operands([
-                Arg::Value(arguments[0]),
-                Arg::Const(float_const(&ty, sign.clone() - 1)),
-            ])
+            .operands([arguments[0], mask])
             .emit()
             .expect("an x86 operation");
+        let mask = build_constant(cx.context, cx.function, &float_const(&ty, sign));
         let sign_bit_value = cx
             .build_x86(X86Op::FloatSign)
             .before(operation)
             .ty(&ty)
-            .operands([Arg::Value(arguments[1]), Arg::Const(float_const(&ty, sign))])
+            .operands([arguments[1], mask])
             .emit()
             .expect("an x86 operation");
         cx.build_x86(X86Op::FloatOr)
@@ -809,13 +824,11 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
         } else {
             4890909195324358656u64.into()
         };
+        let threshold = build_constant(cx.context, cx.function, &float_const(&source_type, bits));
         cx.build_x86(X86Op::FpToUi64)
             .before(operation)
             .ty(&ty)
-            .operands([
-                Arg::Value(operand),
-                Arg::Const(float_const(&source_type, bits)),
-            ])
+            .operands([operand, threshold])
             .emit()
             .expect("an x86 operation")
     } else {
@@ -851,13 +864,15 @@ fn emit_runtime_call(
         variadic: false,
     };
     cx.declare_function(name, &function_type);
+    let callee = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
+    );
     let mut build = cx
         .build(GenericOp::Call)
         .before(anchor)
-        .operand(Arg::Const(Const::Global(
-            LlvmType::Pointer { address_space: 0 },
-            name.to_string(),
-        )))
+        .operand(callee)
         .operands(arguments.iter().copied())
         .fields(
             Fields::new()
@@ -1028,15 +1043,13 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     let pointer = LlvmType::Pointer { address_space: 0 };
     let mut fields = Fields::new().align(0);
     fields.set("allocated_type", crate::mir::Type::Llvm(ty.mir_text()));
+    let one = build_iconst(cx.context, cx.function, LlvmType::Integer(32), 1);
     let slot = cx
         .build(GenericOp::Alloca)
         .at_end(entry)
         .fresh()
         .ty(&pointer)
-        .operand(Arg::Const(Const::Int(
-            LlvmType::Integer(32),
-            BigInt::from(1),
-        )))
+        .operand(one)
         .fields(fields)
         .emit()
         .expect("an alloca");
@@ -1066,12 +1079,13 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     let loaded = cx.result(load);
     let after = cx.context.operation(load).results()[1];
     let pair_type = cx.value_type(cx.result(operation));
+    let poison = build_poison(cx.context, cx.function, &pair_type);
     let pair = cx
         .build(GenericOp::InsertValue)
         .before(operation)
         .fresh()
         .ty(&pair_type)
-        .operand(Arg::Const(Const::Poison(pair_type.clone())))
+        .operand(poison)
         .operand(call_value)
         .fields(Fields::new().indices(vec![0]))
         .value()
@@ -1202,11 +1216,12 @@ fn widen_overflow_arithmetic(
         vec![again.into(), exact.into()],
         Fields::new().pred(crate::mir::generic::Predicate::Ne),
     );
+    let poison = build_poison(cx.context, cx.function, &pair_type);
     let pair = value(
         cx,
         GenericOp::InsertValue,
         &pair_type,
-        vec![Arg::Const(Const::Poison(pair_type.clone())), narrow.into()],
+        vec![poison.into(), narrow.into()],
         Fields::new().indices(vec![0]),
     );
     let pair = value(
@@ -1333,14 +1348,10 @@ pub fn expand_round<X>(
                 unreachable!()
             };
             let lanes: Vec<String> = (0..*count).map(|_| format!("i{bits} {signed}")).collect();
-            let block = cx.block_of(operation);
-            as_value(
+            build_constant(
                 cx.context,
-                block,
-                &Arg::Const(Const::Text(
-                    integer.clone(),
-                    format!("<{}>", lanes.join(", ")),
-                )),
+                cx.function,
+                &Const::Text(integer.clone(), format!("<{}>", lanes.join(", "))),
             )
         };
         let pattern = cx
@@ -1378,21 +1389,24 @@ pub fn expand_round<X>(
             .value()
             .expect("bitcast")
     } else {
+        let mask = build_constant(cx.context, cx.function, &float_const(&ty, sign));
         let sign_bit = cx
             .build_x86(X86Op::FloatSign)
             .before(operation)
             .ty(&ty)
-            .operands([Arg::Value(x), Arg::Const(float_const(&ty, sign))])
+            .operands([x, mask])
             .emit()
             .expect("an x86 operation");
+        let half = build_constant(
+            cx.context,
+            cx.function,
+            &float_const(&ty, BigInt::from(below_half(bits))),
+        );
         let offset = cx
             .build_x86(X86Op::FloatOr)
             .before(operation)
             .ty(&ty)
-            .operands([
-                Arg::Op(sign_bit),
-                Arg::Const(float_const(&ty, BigInt::from(below_half(bits)))),
-            ])
+            .operands([Arg::Op(sign_bit), Arg::Value(half)])
             .emit()
             .expect("an x86 operation");
         cx.result(offset)
@@ -1486,22 +1500,18 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
             .expect("zext")
     };
     let pointer = cx.value_type(address);
-    let int = |n: u32| Arg::Const(Const::Int(typ.clone(), BigInt::from(n)));
     let mut value: Option<ValueId> = None;
     for (offset, size) in byte_pieces(typ_bits / 8) {
         let piece_type = LlvmType::Integer(size * 8);
         let piece_address = if offset == 0 {
             address
         } else {
+            let offset = build_iconst(cx.context, cx.function, LlvmType::Integer(64), offset);
             cx.build(GenericOp::PtrAdd)
                 .before(operation)
                 .fresh()
                 .ty(&pointer)
-                .operand(address)
-                .operand(Arg::Const(Const::Int(
-                    LlvmType::Integer(64),
-                    BigInt::from(offset),
-                )))
+                .operands([address, offset])
                 .value()
                 .expect("ptr_add")
         };
@@ -1533,13 +1543,13 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
                 .value()
                 .expect("zext");
             if offset != 0 {
+                let amount = build_iconst(cx.context, cx.function, &typ, offset * 8);
                 part = cx
                     .build(GenericOp::Shl)
                     .before(operation)
                     .fresh()
                     .ty(&typ)
-                    .operand(part)
-                    .operand(int(offset * 8))
+                    .operands([part, amount])
                     .value()
                     .expect("shl");
             }
@@ -1557,13 +1567,13 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
         } else {
             let mut stored = stored_value;
             if offset != 0 {
+                let amount = build_iconst(cx.context, cx.function, &typ, offset * 8);
                 stored = cx
                     .build(GenericOp::Lshr)
                     .before(operation)
                     .fresh()
                     .ty(&typ)
-                    .operand(stored)
-                    .operand(int(offset * 8))
+                    .operands([stored, amount])
                     .value()
                     .expect("lshr");
             }
@@ -1625,7 +1635,9 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
     };
     let inputs = matchers::data_inputs(cx.context, operation);
     let (condition, chosen, other) = (inputs[0], inputs[1], inputs[2]);
-    let mut result = Arg::Const(Const::Poison(ty.clone()));
+    // The poison the members go into is made where the first goes in, as it was when the builder
+    // defined constant operands.
+    let mut result: Option<ValueId> = None;
     for (index, member) in fields.iter().enumerate() {
         let mut sides = Vec::new();
         for side in [chosen, other] {
@@ -1650,20 +1662,23 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
             .operands([condition, sides[0], sides[1]])
             .value()
             .expect("select");
-        let picked_value = picked;
+        let base = match result {
+            Some(value) => value,
+            None => build_poison(cx.context, cx.function, &ty),
+        };
         let insert = cx
             .build(GenericOp::InsertValue)
             .before(operation)
             .fresh()
             .ty(&ty)
-            .operand(result)
-            .operand(picked_value)
+            .operands([base, picked])
             .fields(Fields::new().indices(vec![index as i64]))
             .value()
             .expect("insert_value");
-        result = Arg::Value(insert);
+        result = Some(insert);
     }
-    replace_pure(cx.context, operation, &result);
+    let result = result.unwrap_or_else(|| build_poison(cx.context, cx.function, &ty));
+    replace_pure(cx.context, operation, &Arg::Value(result));
     true
 }
 
@@ -1943,12 +1958,7 @@ fn lower_type_id(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operation
         .iter()
         .position(|i| *i == info)
         .map_or(ids.len() + 1, |p| p + 1);
-    let block = cx.block_of(operation);
-    let id = as_value(
-        cx.context,
-        block,
-        &Arg::Const(Const::Int(LlvmType::Integer(32), BigInt::from(number))),
-    );
+    let id = build_iconst(cx.context, cx.function, LlvmType::Integer(32), number);
     replace_pure(cx.context, operation, &Arg::Value(id));
     true
 }
@@ -2147,7 +2157,7 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
             if total >= BigInt::from(1) << 31 {
                 panic!("Alloca size exceeds a signed 32-bit immediate");
             }
-            Arg::Const(Const::Int(i64_type.clone(), total))
+            Arg::Value(build_iconst(cx.context, cx.function, &i64_type, total))
         } else {
             let LlvmType::Integer(bits) = cx.value_type(count) else {
                 panic!("an integer count");
@@ -2169,34 +2179,18 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
                 count = step(cx, GenericOp::Trunc, vec![Arg::Value(count)]);
             }
             if element_size != 1 {
-                count = step(
-                    cx,
-                    GenericOp::Mul,
-                    vec![
-                        Arg::Value(count),
-                        Arg::Const(Const::Int(i64_type.clone(), element_size.into())),
-                    ],
-                );
+                let size = build_iconst(cx.context, cx.function, &i64_type, element_size);
+                count = step(cx, GenericOp::Mul, vec![count.into(), size.into()]);
             }
-            let rounded = step(
-                cx,
-                GenericOp::Add,
-                vec![
-                    Arg::Value(count),
-                    Arg::Const(Const::Int(i64_type.clone(), (STACK_ALIGNMENT - 1).into())),
-                ],
+            let below = build_iconst(cx.context, cx.function, &i64_type, STACK_ALIGNMENT - 1);
+            let rounded = step(cx, GenericOp::Add, vec![count.into(), below.into()]);
+            let mask = build_iconst(
+                cx.context,
+                cx.function,
+                &i64_type,
+                -(STACK_ALIGNMENT as i64),
             );
-            let size = step(
-                cx,
-                GenericOp::And,
-                vec![
-                    Arg::Value(rounded),
-                    Arg::Const(Const::Int(
-                        i64_type.clone(),
-                        (-(STACK_ALIGNMENT as i64)).into(),
-                    )),
-                ],
-            );
+            let size = step(cx, GenericOp::And, vec![rounded.into(), mask.into()]);
             Arg::Value(size)
         };
         let block = cx.block_of(alloca);

@@ -7,6 +7,7 @@
 use super::integer_minmax::has_minmax_opcode;
 use super::vector_actions::{X86VectorLegalization, saturating_kind, saturation_opcode};
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::build_constant;
 use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::isel::vector_intrinsics::{builtin, eb};
@@ -57,7 +58,7 @@ fn lane_constant(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<BigInt> 
     matchers::splat_int(cx.context, value)
 }
 
-fn splat(ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
+fn splat<X>(cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
     let (count, bits) = vector(ty).unwrap();
     let modulus = BigInt::from(1) << bits;
     let mut value: BigInt = value.into() % &modulus;
@@ -68,7 +69,11 @@ fn splat(ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
         value -= &modulus;
     }
     let lanes: Vec<String> = (0..count).map(|_| format!("i{bits} {value}")).collect();
-    Arg::Const(Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))))
+    Arg::Value(build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))),
+    ))
 }
 
 fn call(
@@ -283,15 +288,10 @@ fn narrow(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization
     } else if let Some(constant) = constant {
         let (_, wide_bits) = vector(&wide).unwrap();
         let masked: BigInt = constant & ((BigInt::from(1) << wide_bits) - 1);
-        splat(&ty, masked.min(limit))
+        splat(cx, &ty, masked.min(limit))
     } else {
-        let clamped = call(
-            cx,
-            operation,
-            "umin",
-            &wide,
-            vec![Arg::Value(y), splat(&wide, limit)],
-        );
+        let constant = splat(cx, &wide, limit);
+        let clamped = call(cx, operation, "umin", &wide, vec![Arg::Value(y), constant]);
         Arg::Value(eb(
             cx,
             operation,
@@ -394,12 +394,13 @@ pub fn expand_saturating_arithmetic(
             vec![a, b],
             fields().pred(Predicate::Ugt),
         );
+        let constant = splat(cx, &ty, 0);
         return eb(
             cx,
             operation,
             GenericOp::Select,
             &ty,
-            vec![Arg::Value(borrow), Arg::Value(difference), splat(&ty, 0)],
+            vec![Arg::Value(borrow), Arg::Value(difference), constant],
             fields(),
         );
     }
@@ -411,15 +412,18 @@ pub fn expand_saturating_arithmetic(
             };
             let constant = b_value.and_then(|v| lane_constant(cx, v));
             let inverse = match constant {
-                Some(c) => splat(&ty, !c),
-                None => Arg::Value(eb(
-                    cx,
-                    operation,
-                    GenericOp::Xor,
-                    &ty,
-                    vec![b.clone(), splat(&ty, -1)],
-                    fields(),
-                )),
+                Some(c) => splat(cx, &ty, !c),
+                None => {
+                    let ones = splat(cx, &ty, -1);
+                    Arg::Value(eb(
+                        cx,
+                        operation,
+                        GenericOp::Xor,
+                        &ty,
+                        vec![b.clone(), ones],
+                        fields(),
+                    ))
+                }
             };
             let minimum = call(cx, operation, "umin", &ty, vec![a, inverse]);
             return eb(
@@ -447,12 +451,13 @@ pub fn expand_saturating_arithmetic(
             vec![a, Arg::Value(total)],
             fields().pred(Predicate::Ugt),
         );
+        let constant = splat(cx, &ty, -1);
         return eb(
             cx,
             operation,
             GenericOp::Select,
             &ty,
-            vec![Arg::Value(carry), splat(&ty, -1), Arg::Value(total)],
+            vec![Arg::Value(carry), constant, Arg::Value(total)],
             fields(),
         );
     }
@@ -473,12 +478,13 @@ pub fn expand_saturating_arithmetic(
         vec![Arg::Value(result), a],
         fields().pred(Predicate::Slt),
     );
+    let constant = splat(cx, &ty, 0);
     let side = eb(
         cx,
         operation,
         GenericOp::Icmp,
         &mask,
-        vec![b, splat(&ty, 0)],
+        vec![b, constant],
         fields().pred(if add { Predicate::Slt } else { Predicate::Sgt }),
     );
     let overflow = eb(
@@ -489,20 +495,22 @@ pub fn expand_saturating_arithmetic(
         vec![Arg::Value(below), Arg::Value(side)],
         fields(),
     );
+    let constant = splat(cx, &ty, bits - 1);
     let sign = eb(
         cx,
         operation,
         GenericOp::Ashr,
         &ty,
-        vec![Arg::Value(result), splat(&ty, bits - 1)],
+        vec![Arg::Value(result), constant],
         fields(),
     );
+    let constant = splat(cx, &ty, BigInt::from(1) << (bits - 1));
     let bound = eb(
         cx,
         operation,
         GenericOp::Xor,
         &ty,
-        vec![Arg::Value(sign), splat(&ty, BigInt::from(1) << (bits - 1))],
+        vec![Arg::Value(sign), constant],
         fields(),
     );
     eb(

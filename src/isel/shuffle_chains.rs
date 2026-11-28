@@ -4,7 +4,7 @@
 //! blend of a splat of that scalar with a constant vector; a shuffle of constant lanes alone
 //! becomes the constant, one of the scalar alone its splat. Only a chain is composed, a shuffle of
 //! at least one other shuffle.
-use super::rewrite::builder::{Arg, Const, as_value, replace_pure};
+use super::rewrite::builder::{Arg, Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use super::vector_legalize::{const_text, constant_lane};
 use crate::ir::{OperationId, ValueId};
@@ -216,33 +216,41 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
     let replacement: Arg;
     match scalar {
         None => {
-            let block = cx.block_of(shuffle);
-            replacement = Arg::Value(as_value(cx.context, block, &Arg::Const(constant_value)));
+            replacement = Arg::Value(crate::isel::generic_build::build_constant(
+                cx.context,
+                cx.function,
+                &constant_value,
+            ));
         }
         Some(s) => {
+            let poison = crate::isel::generic_build::build_poison(cx.context, cx.function, &ty);
+            let zero = crate::isel::generic_build::build_iconst(
+                cx.context,
+                cx.function,
+                LlvmType::Integer(64),
+                0,
+            );
             let inserted = cx
                 .build(GenericOp::InsertElement)
                 .before(shuffle)
                 .fresh()
                 .ty(&ty)
-                .operands([
-                    Arg::Const(Const::Poison(ty.clone())),
-                    Arg::Value(s),
-                    Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(0))),
-                ])
+                .operands([poison, s, zero])
                 .fields(Fields::new())
                 .value()
                 .expect("insert_element");
+            let constant1 = crate::isel::generic_build::build_poison(cx.context, cx.function, &ty);
+            let constant2 = crate::isel::generic_build::build_constant(
+                cx.context,
+                cx.function,
+                &Const::Text(index_type.clone(), "zeroinitializer".into()),
+            );
             let splat = cx
                 .build(GenericOp::ShuffleVector)
                 .before(shuffle)
                 .fresh()
                 .ty(&ty)
-                .operands([
-                    Arg::Value(inserted),
-                    Arg::Const(Const::Poison(ty.clone())),
-                    Arg::Const(Const::Text(index_type.clone(), "zeroinitializer".into())),
-                ])
+                .operands([inserted, constant1, constant2])
                 .value()
                 .expect("shuffle_vector");
             let mut result = Arg::Value(splat);
@@ -256,16 +264,22 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                         _ => format!("i32 {}", n as u64 + count),
                     })
                     .collect();
+                let constant1 = crate::isel::generic_build::build_constant(
+                    cx.context,
+                    cx.function,
+                    &constant_value,
+                );
+                let constant2 = crate::isel::generic_build::build_constant(
+                    cx.context,
+                    cx.function,
+                    &Const::Text(index_type, format!("<{}>", mask.join(", "))),
+                );
                 let blend = cx
                     .build(GenericOp::ShuffleVector)
                     .before(shuffle)
                     .fresh()
                     .ty(&ty)
-                    .operands([
-                        Arg::Value(splat),
-                        Arg::Const(constant_value),
-                        Arg::Const(Const::Text(index_type, format!("<{}>", mask.join(", ")))),
-                    ])
+                    .operands([splat, constant1, constant2])
                     .value()
                     .expect("shuffle_vector");
                 result = Arg::Value(blend);

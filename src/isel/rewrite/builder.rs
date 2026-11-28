@@ -3,9 +3,8 @@
 //!
 //! [`Emit`] (from `RewriteContext::build`) makes operations, [`replace_pure`] and [`replace_call`] retire the
 //! old one. Emitted operations belong to the anchor's real block. Pure replacements forward
-//! state; replacement calls own ordinary state inputs and results. Builders accept MIR values,
-//! result-producing operations, or constants, which [`as_value`] wraps in generic definitions
-//! before they become operands.
+//! state; replacement calls own ordinary state inputs and results. Builders accept MIR values or
+//! result-producing operations; constants are made by `isel::generic_build`.
 use super::{RewriteContext, matchers};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::calls::{PyAttribute, attributes_data};
@@ -17,29 +16,14 @@ use crate::mir::{
     Context, DataValue, GenericOp, LlvmType, OperationProperties, Type, add_mi_operand,
     new_mi_operation,
 };
-use num_bigint::BigInt;
 
-/// A constant an operand is made of, defined where it is first needed.
-#[derive(Clone, Debug)]
-pub enum Const {
-    Int(LlvmType, BigInt),
-    /// The spelling of a floating-point value, such as `0x1p+0`.
-    Float(LlvmType, String),
-    Null(LlvmType),
-    Undef(LlvmType),
-    Poison(LlvmType),
-    /// Any other constant, as LLVM writes its value after the type.
-    Text(LlvmType, String),
-    /// The address of a global or function of the module's data.
-    Global(LlvmType, String),
-}
+pub use crate::isel::generic_build::Const;
 
-/// An operand: a MIR value, the first data result of an operation, or a constant.
+/// An operand: a MIR value or the first data result of an operation.
 #[derive(Clone, Debug)]
 pub enum Arg {
     Value(ValueId),
     Op(OperationId),
-    Const(Const),
 }
 impl From<ValueId> for Arg {
     fn from(value: ValueId) -> Self {
@@ -49,11 +33,6 @@ impl From<ValueId> for Arg {
 impl From<OperationId> for Arg {
     fn from(op: OperationId) -> Self {
         Self::Op(op)
-    }
-}
-impl From<Const> for Arg {
-    fn from(constant: Const) -> Self {
-        Self::Const(constant)
     }
 }
 
@@ -627,67 +606,12 @@ pub fn specialize_call(
     Ok(())
 }
 
-/// Where a constant for an operation of `block` goes: the entry block of its function. Placement
-/// moves it to its uses (Python `_constant_block`).
-fn constant_block(context: &Context, block: BlockId) -> BlockId {
-    let region = context.block(block).parent;
-    *context
-        .region(region)
-        .blocks()
-        .first()
-        .expect("a function with an entry block")
-}
-
-/// The MIR value of an argument, defining a constant if needed: in the entry block of the
-/// function, before its terminator, where it dominates every use.
-pub fn as_value(context: &mut Context, block: BlockId, arg: &Arg) -> ValueId {
-    let constant = match arg {
-        Arg::Value(value) => return *value,
-        Arg::Op(op) => return matchers::result_value(context, *op),
-        Arg::Const(constant) => constant,
-    };
-    let block = constant_block(context, block);
-    let opaque = |ty: &LlvmType, text: String| {
-        GenericProps::LlvmSource(LlvmSource {
-            payload: DataValue::Null,
-            attributes: [(
-                "constant".to_string(),
-                DataValue::String(format!("{ty} {text}")),
-            )]
-            .into(),
-        })
-    };
-    let (op, ty, props) = match constant {
-        Const::Int(ty, value) => (
-            GenericOp::Iconst,
-            ty,
-            GenericProps::IConst(IConst {
-                value: value.clone(),
-            }),
-        ),
-        Const::Float(ty, text) => (
-            GenericOp::Fconst,
-            ty,
-            GenericProps::FConst(crate::mir::generic::FConst { text: text.clone() }),
-        ),
-        Const::Undef(ty) => (GenericOp::Undef, ty, GenericProps::Plain(Plain)),
-        Const::Poison(ty) => (GenericOp::Poison, ty, GenericProps::Plain(Plain)),
-        Const::Null(ty) => (GenericOp::Constant, ty, opaque(ty, "null".into())),
-        Const::Global(ty, name) => (
-            GenericOp::Global,
-            ty,
-            GenericProps::LlvmSource(LlvmSource {
-                payload: match ty.address_space() {
-                    Some(0) | None => DataValue::Symbol(name.clone()),
-                    Some(_) => DataValue::TypedSymbol(ty.to_string(), name.clone()),
-                },
-                attributes: Default::default(),
-            }),
-        ),
-        Const::Text(ty, text) => (GenericOp::Constant, ty, opaque(ty, text.clone())),
-    };
-    let operation = new_mi_operation(context, block, op, OperationProperties::new(props));
-    context.add_result(operation, Type::Llvm(ty.mir_text()))
+/// The MIR value of an argument.
+pub fn as_value(context: &mut Context, _block: BlockId, arg: &Arg) -> ValueId {
+    match arg {
+        Arg::Value(value) => *value,
+        Arg::Op(op) => matchers::result_value(context, *op),
+    }
 }
 
 /// Hand the name of `old`, which `new` replaces, to `new` unless that has a name of its own
@@ -718,7 +642,6 @@ pub fn replace_pure(context: &mut Context, operation: OperationId, replacement: 
     let result = match replacement {
         Arg::Value(v) => *v,
         Arg::Op(op) => matchers::result_value(context, *op),
-        Arg::Const(_) => panic!("a replacement is an existing value"),
     };
     let state = optional_input_state(context, operation);
     for old in context.operation(operation).results().to_vec() {

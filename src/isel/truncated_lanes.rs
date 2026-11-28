@@ -18,7 +18,6 @@ use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::vector_legalize::constant_lane;
 use crate::mir::{GenericOp, LlvmType};
-use num_bigint::BigInt;
 
 /// By how many bits `shifted`, a shift right, moves lane `lane`: a constant below `bits`, or none.
 fn shift(cx: &RewriteContext<'_, ()>, shifted: ValueId, lane: u64, bits: u32) -> Option<u32> {
@@ -103,7 +102,12 @@ fn extract_truncated_lane(cx: &mut RewriteContext<'_, ()>, extract: OperationId)
         .at_end(block)
         .value()
         .expect("a bitcast");
-    let at = Arg::Const(Const::Int(index_type.clone(), BigInt::from(position)));
+    let at = Arg::Value(crate::isel::generic_build::build_iconst(
+        cx.context,
+        cx.function,
+        &index_type,
+        position,
+    ));
     let narrow_lane = cx
         .build(GenericOp::ExtractElement)
         .ty(&element)

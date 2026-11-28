@@ -6,7 +6,7 @@
 //! register is reserved for the merged offset.
 use super::generic_rewrite::{Cx, GenericExtra, value_block};
 use super::masked_memory::{MaskedKind, masked_kind};
-use super::rewrite::builder::{Arg, Const, as_value};
+use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use crate::graph::dominance::compute_dominator_tree;
 use crate::hash::HashSet;
@@ -202,11 +202,11 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
             cx.context
                 .set_value_type(argument, Type::Llvm(integer.mir_text()));
             for (&edge, &offset) in edges.iter().zip(&offsets) {
-                let source = cx.context.edge(edge).source;
-                let constant = as_value(
+                let _source = cx.context.edge(edge).source;
+                let constant = crate::isel::generic_build::build_constant(
                     cx.context,
-                    source,
-                    &Arg::Const(Const::Int(integer.clone(), BigInt::from(offset))),
+                    cx.function,
+                    &Const::Int(integer.clone(), BigInt::from(offset)),
                 );
                 let slot = cx.context.edge(edge).operands()[number];
                 cx.context.set_operand(slot, Some(constant));
