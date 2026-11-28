@@ -7,6 +7,8 @@ index width, while constant wide indices still retain their constant payloads.
 It expands every computation on an integer wider than 64 bits, up to
 `MAX_WIDE_BITS` (4096), into i64 *limbs*. The pass leaves scalar type and
 operation legalization to choose each limb's carrier and instruction width.
+It builds limb and carry results with generic MIR types. The original LLVM
+types still determine the expansion widths and memory layout.
 Target selection must support the explicit limbs that remain at control-flow
 and call boundaries.
 

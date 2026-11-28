@@ -78,9 +78,8 @@ from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import input_state, join_states, type_state
 
-I1 = IntegerType(1)
-I64 = IntegerType(64)
-I128 = IntegerType(128)
+_BIT = LLVMValueType(IntegerType(1))
+_LIMB = LLVMValueType(IntegerType(64))
 
 
 # The widest integer lowered. Bitwise operations, memory and comparisons
@@ -121,7 +120,7 @@ def _constant(block: Block, value: int) -> Value:
     value &= (1 << 64) - 1
     if value >= 1 << 63:
         value -= 1 << 64
-    return build_iconst(function_of(block), I64, value)
+    return build_iconst(function_of(block), _LIMB, value)
 
 
 def _parts(block: Block, value: Value) -> list[Value]:
@@ -135,7 +134,11 @@ def _parts(block: Block, value: Value) -> list[Value]:
     assert isinstance(typ, IntegerType) and typ.bits > 64
     words = [
         build_value(
-            block, I_ExtractInteger, I64, (value,), IndicesProperties(indices=(index,))
+            block,
+            I_ExtractInteger,
+            _LIMB,
+            (value,),
+            IndicesProperties(indices=(index,)),
         )
         for index in range(_limbs(typ))
     ]
@@ -151,7 +154,7 @@ def _mask_top(block: Block, words: list[Value], typ: IntegerType) -> list[Value]
         words[top] = build_value(
             block,
             ops.I_And,
-            I64,
+            _LIMB,
             (words[top], _constant(block, (1 << used) - 1)),
             BinOpProperties(),
         )
@@ -170,16 +173,16 @@ def _signed_top(block: Block, words: list[Value], value: Value) -> list[Value]:
     if used != 63:
         count = _constant(block, 63 - used)
         shifted = build_value(
-            block, ops.I_Shl, I64, (words[top], count), BinOpProperties()
+            block, ops.I_Shl, _LIMB, (words[top], count), BinOpProperties()
         )
         words[top] = build_value(
-            block, ops.I_AShr, I64, (shifted, count), BinOpProperties()
+            block, ops.I_AShr, _LIMB, (shifted, count), BinOpProperties()
         )
     if top + 1 < len(words):
         sign = build_value(
             block,
             ops.I_AShr,
-            I64,
+            _LIMB,
             (words[top], _constant(block, 63)),
             BinOpProperties(),
         )
@@ -209,7 +212,7 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
     """
     layout = function.data_layout
     changed = False
-    words = VectorType(I64, 2)
+    word_vector = LLVMValueType(VectorType(_LIMB.llvm_type, 2))
     pending = [operation for block in function for operation in block]
     while pending:
         operation = pending.pop()
@@ -231,8 +234,16 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
         else:
             continue
         typ = g.value_type(operation.results[0])
-        to_vector = source_type == I128 and isinstance(typ, VectorType)
-        from_vector = typ == I128 and isinstance(source_type, VectorType)
+        to_vector = (
+            isinstance(source_type, IntegerType)
+            and source_type.bits == 128
+            and isinstance(typ, VectorType)
+        )
+        from_vector = (
+            isinstance(typ, IntegerType)
+            and typ.bits == 128
+            and isinstance(source_type, VectorType)
+        )
         if not (to_vector or from_vector):
             continue
         if not layout.little_endian:
@@ -245,29 +256,33 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
             source = operation.operands[0].value
         if to_vector:
             low, high = _parts(operation.block, source)
-            result = build_poison(function_of(block), words)
+            result = build_poison(function_of(block), word_vector)
             for index, part in enumerate((low, high)):
                 result = build_value(
                     operation.block,
                     ops.I_InsertElement,
-                    words,
+                    word_vector,
                     (result, part, _constant(operation.block, index)),
                     MIOperationProperties(),
                 )
-            if typ != words:
+            if typ != word_vector.llvm_type:
                 result = build_value(
                     operation.block, ops.I_BitCast, typ, (result,), CastProperties()
                 )
         else:
-            if source_type != words:
+            if source_type != word_vector.llvm_type:
                 source = build_value(
-                    operation.block, ops.I_BitCast, words, (source,), CastProperties()
+                    operation.block,
+                    ops.I_BitCast,
+                    word_vector,
+                    (source,),
+                    CastProperties(),
                 )
             parts = [
                 build_value(
                     operation.block,
                     ops.I_ExtractElement,
-                    I64,
+                    _LIMB,
                     (source, _constant(operation.block, index)),
                     MIOperationProperties(),
                 )
@@ -280,7 +295,9 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
 
 
 def _cmp(block: Block, pred: Predicate, lhs: Value, rhs: Value) -> Value:
-    return build_value(block, ops.I_ICmp, I1, (lhs, rhs), CompareProperties(pred=pred))
+    return build_value(
+        block, ops.I_ICmp, _BIT, (lhs, rhs), CompareProperties(pred=pred)
+    )
 
 
 def _select(
@@ -294,12 +311,12 @@ def _select(
     which describe the same condition."""
     if hints is None:
         return build_value(
-            block, ops.I_Select, I64, (cond, yes, no), SelectProperties()
+            block, ops.I_Select, _LIMB, (cond, yes, no), SelectProperties()
         )
     return build_value(
         block,
         ops.I_Select,
-        I64,
+        _LIMB,
         (cond, yes, no),
         SelectProperties(
             probabilities=hints.probabilities,
@@ -316,7 +333,7 @@ def _bitwise(operation: Operation, lhs: Value, rhs: Value) -> Value:
     return _join(
         operation,
         [
-            build_value(block, name, I64, (left, right), BinOpProperties())
+            build_value(block, name, _LIMB, (left, right), BinOpProperties())
             for left, right in zip(_parts(block, lhs), _parts(block, rhs), strict=True)
         ],
     )
@@ -342,7 +359,7 @@ def _add_sub(
         words = _carry_chain(operation, left[:count], right[:count], add)
         return _join(operation, words + left[count:])
     sums = [
-        build_value(block, name, I64, (a, b), BinOpProperties())
+        build_value(block, name, _LIMB, (a, b), BinOpProperties())
         for a, b in zip(left[:count], right[:count], strict=True)
     ]
     words = [sums[0]]
@@ -358,10 +375,10 @@ def _add_sub(
                 if add
                 else _cmp(block, Predicate.ULT, before, carry)
             )
-            out = build_value(block, ops.I_Or, I1, (out, through), BinOpProperties())
-        carry = build_value(block, ops.I_ZExt, I64, (out,), CastProperties())
+            out = build_value(block, ops.I_Or, _BIT, (out, through), BinOpProperties())
+        carry = build_value(block, ops.I_ZExt, _LIMB, (out,), CastProperties())
         words.append(
-            build_value(block, name, I64, (sums[index], carry), BinOpProperties())
+            build_value(block, name, _LIMB, (sums[index], carry), BinOpProperties())
         )
     return _join(operation, words + left[count:])
 
@@ -383,9 +400,13 @@ def _carry_chain(
             words.append(b)
             continue
         if carry is None:
-            carry = build_iconst(function_of(operation), I1, 0)
+            carry = build_iconst(function_of(operation), _BIT, 0)
         word, carry = build_values(
-            operation.block, name, (I64, I1), (a, b, carry), MIOperationProperties()
+            operation.block,
+            name,
+            (_LIMB, _BIT),
+            (a, b, carry),
+            MIOperationProperties(),
         )
         words.append(word)
     return words
@@ -402,13 +423,13 @@ def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:
         )
     lo, hi = _parts(block, lhs)
     rlo, rhi = _parts(block, rhs)
-    low = build_value(block, ops.I_Mul, I64, (lo, rlo), BinOpProperties())
+    low = build_value(block, ops.I_Mul, _LIMB, (lo, rlo), BinOpProperties())
     # Only the low 128 bits matter: the high*high product falls outside.
-    high = build_value(block, I_UMulHigh, I64, (lo, rlo), MIOperationProperties())
-    cross1 = build_value(block, ops.I_Mul, I64, (lo, rhi), BinOpProperties())
-    cross2 = build_value(block, ops.I_Mul, I64, (hi, rlo), BinOpProperties())
-    high = build_value(block, ops.I_Add, I64, (high, cross1), BinOpProperties())
-    high = build_value(block, ops.I_Add, I64, (high, cross2), BinOpProperties())
+    high = build_value(block, I_UMulHigh, _LIMB, (lo, rlo), MIOperationProperties())
+    cross1 = build_value(block, ops.I_Mul, _LIMB, (lo, rhi), BinOpProperties())
+    cross2 = build_value(block, ops.I_Mul, _LIMB, (hi, rlo), BinOpProperties())
+    high = build_value(block, ops.I_Add, _LIMB, (high, cross1), BinOpProperties())
+    high = build_value(block, ops.I_Add, _LIMB, (high, cross2), BinOpProperties())
     return _join(operation, [low, high])
 
 
@@ -421,17 +442,25 @@ def _shift_limbs(
     of a half expanded the same way down to single limbs."""
     block = operation.block
     if len(words) == 1:
-        return [build_value(block, name, I64, (words[0], count), BinOpProperties())]
+        return [build_value(block, name, _LIMB, (words[0], count), BinOpProperties())]
     half = len(words) // 2
     bits = 64 * half
     zero = _constant(block, 0)
     small = _cmp(block, Predicate.ULT, count, _constant(block, bits))
     within = build_value(
-        block, ops.I_And, I64, (count, _constant(block, bits - 1)), BinOpProperties()
+        block,
+        ops.I_And,
+        _LIMB,
+        (count, _constant(block, bits - 1)),
+        BinOpProperties(),
     )
-    inverse = build_value(block, ops.I_Sub, I64, (zero, within), BinOpProperties())
+    inverse = build_value(block, ops.I_Sub, _LIMB, (zero, within), BinOpProperties())
     inverse = build_value(
-        block, ops.I_And, I64, (inverse, _constant(block, bits - 1)), BinOpProperties()
+        block,
+        ops.I_And,
+        _LIMB,
+        (inverse, _constant(block, bits - 1)),
+        BinOpProperties(),
     )
     nonzero = _cmp(block, Predicate.NE, within, zero)
     left = name is ops.I_Shl
@@ -451,7 +480,7 @@ def _shift_limbs(
         build_value(
             block,
             ops.I_Or,
-            I64,
+            _LIMB,
             (word, _select(block, nonzero, cross, zero)),
             BinOpProperties(),
         )
@@ -459,7 +488,11 @@ def _shift_limbs(
     ]
     fill = (
         build_value(
-            block, ops.I_AShr, I64, (high[-1], _constant(block, 63)), BinOpProperties()
+            block,
+            ops.I_AShr,
+            _LIMB,
+            (high[-1], _constant(block, 63)),
+            BinOpProperties(),
         )
         if name is ops.I_AShr
         else zero
@@ -514,7 +547,7 @@ def _shift_by_constant(
             build_value(
                 block,
                 ops.I_AShr,
-                I64,
+                _LIMB,
                 (words[-1], _constant(block, 63)),
                 BinOpProperties(),
             )
@@ -533,14 +566,14 @@ def _shift_by_constant(
                 word = build_value(
                     block,
                     ops.I_Shl,
-                    I64,
+                    _LIMB,
                     (word, _constant(block, bits)),
                     BinOpProperties(),
                 )
                 carried = build_value(
                     block,
                     ops.I_LShr,
-                    I64,
+                    _LIMB,
                     (neighbor, _constant(block, 64 - bits)),
                     BinOpProperties(),
                 )
@@ -548,7 +581,7 @@ def _shift_by_constant(
                 word = build_value(
                     block,
                     ops.I_LShr,
-                    I64,
+                    _LIMB,
                     (word, _constant(block, bits)),
                     BinOpProperties(),
                 )
@@ -559,11 +592,13 @@ def _shift_by_constant(
                 carried = build_value(
                     block,
                     ops.I_Shl,
-                    I64,
+                    _LIMB,
                     (neighbor, _constant(block, 64 - bits)),
                     BinOpProperties(),
                 )
-            word = build_value(block, ops.I_Or, I64, (word, carried), BinOpProperties())
+            word = build_value(
+                block, ops.I_Or, _LIMB, (word, carried), BinOpProperties()
+            )
         result.append(word)
     return result
 
@@ -589,7 +624,7 @@ def _shift(operation: Operation, value: Value, amount: Value) -> Value:
     count = build_value(
         block,
         ops.I_And,
-        I64,
+        _LIMB,
         (count, _constant(block, 64 * len(words) - 1)),
         BinOpProperties(),
     )
@@ -614,12 +649,12 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
         # selection folds loads into it alike).
         difference: Value | None = None
         for a, b in zip(left, right, strict=True):
-            word = build_value(block, ops.I_Xor, I64, (a, b), BinOpProperties())
+            word = build_value(block, ops.I_Xor, _LIMB, (a, b), BinOpProperties())
             difference = (
                 word
                 if difference is None
                 else build_value(
-                    block, ops.I_Or, I64, (difference, word), BinOpProperties()
+                    block, ops.I_Or, _LIMB, (difference, word), BinOpProperties()
                 )
             )
         assert difference is not None
@@ -661,8 +696,8 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
         decisions.append((decided, equal))
     result = _cmp(block, unsigned, left[0], right[0])
     for decided, equal in reversed(decisions):
-        tied = build_value(block, ops.I_And, I1, (equal, result), BinOpProperties())
-        result = build_value(block, ops.I_Or, I1, (decided, tied), BinOpProperties())
+        tied = build_value(block, ops.I_And, _BIT, (equal, result), BinOpProperties())
+        result = build_value(block, ops.I_Or, _BIT, (decided, tied), BinOpProperties())
     return result
 
 
@@ -712,7 +747,9 @@ def _split_memory(
         # One full low word, then power-of-two pieces of the partial high
         # word. Never read or write the padding of the type's allocation.
         piece_size = min(8, 1 << ((size - offset).bit_length() - 1))
-        piece_type = IntegerType(piece_size * 8)
+        piece_type = (
+            _LIMB if piece_size == 8 else LLVMValueType(IntegerType(piece_size * 8))
+        )
         index, shift = offset // 8, (offset % 8) * 8
         address = (
             pointer
@@ -734,11 +771,11 @@ def _split_memory(
                 word = build_value(
                     block,
                     ops.I_LShr,
-                    I64,
+                    _LIMB,
                     (word, _constant(block, shift)),
                     BinOpProperties(),
                 )
-            if piece_type != I64:
+            if piece_size != 8:
                 word = build_value(
                     block, ops.I_Trunc, piece_type, (word,), CastProperties()
                 )
@@ -764,13 +801,13 @@ def _split_memory(
             state = incoming
         if load:
             word, _ = piece_results
-            if piece_type != I64:
-                word = build_value(block, ops.I_ZExt, I64, (word,), CastProperties())
+            if piece_size != 8:
+                word = build_value(block, ops.I_ZExt, _LIMB, (word,), CastProperties())
             if shift:
                 word = build_value(
                     block,
                     ops.I_Shl,
-                    I64,
+                    _LIMB,
                     (word, _constant(block, shift)),
                     BinOpProperties(),
                 )
@@ -779,7 +816,7 @@ def _split_memory(
                 word
                 if previous is None
                 else build_value(
-                    block, ops.I_Or, I64, (previous, word), BinOpProperties()
+                    block, ops.I_Or, _LIMB, (previous, word), BinOpProperties()
                 )
             )
         offset += piece_size
@@ -896,7 +933,7 @@ def _rewrite(
         result = _join(
             operation,
             [
-                build_value(block, name, I64, (word,), MIOperationProperties())
+                build_value(block, name, _LIMB, (word,), MIOperationProperties())
                 for word in _parts(block, inputs[0])
             ],
         )
@@ -910,15 +947,16 @@ def _rewrite(
         else:
             words = [
                 inputs[0]
-                if name in (ops.I_ZExt, ops.I_SExt) and g.value_type(inputs[0]) == I64
-                else build_value(block, name, I64, (inputs[0],), CastProperties())
+                if name in (ops.I_ZExt, ops.I_SExt)
+                and g.value_type(inputs[0]) == _LIMB.llvm_type
+                else build_value(block, name, _LIMB, (inputs[0],), CastProperties())
             ]
         if len(words) < _limbs(typ):
             fill = (
                 build_value(
                     block,
                     ops.I_AShr,
-                    I64,
+                    _LIMB,
                     (words[-1], _constant(block, 63)),
                     BinOpProperties(),
                 )
@@ -937,7 +975,7 @@ def _rewrite(
             low = words[0]
             result = (
                 low
-                if typ == I64
+                if typ == _LIMB.llvm_type
                 else build_value(block, name, typ, (low,), CastProperties())
             )
     elif name is ops.I_GetElementPtr:

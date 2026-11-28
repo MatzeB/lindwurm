@@ -62,11 +62,10 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 
 
 def _result_type(
-    typ: Type | LegalizedScalarType,
+    typ: Type | LLVMValueType | LegalizedScalarType,
 ) -> LLVMValueType | LegalizedScalarType:
-    """The MIR type of a result of LLVM type `typ`; a carrier that scalar
-    legalization chose is one already."""
-    return typ if isinstance(typ, LegalizedScalarType) else LLVMValueType(typ)
+    """Wrap a logical LLVM type and reuse an existing generic MIR type."""
+    return LLVMValueType(typ) if isinstance(typ, Type) else typ
 
 
 class BuildSimplifier(Protocol):
@@ -99,7 +98,7 @@ def _simplifier(function: MIFunction) -> BuildSimplifier | None:
 def build_value(
     block: Block,
     name: MIOperationName,
-    typ: Type | LegalizedScalarType,
+    typ: Type | LLVMValueType | LegalizedScalarType,
     operands: Iterable[Value],
     properties: MIOperationProperties,
 ) -> Value:
@@ -128,7 +127,7 @@ def function_of(where: Block | Operation) -> MIFunction:
 def _build_constant(
     function: MIFunction,
     name: OperationName,
-    typ: Type | LegalizedScalarType,
+    typ: Type | LLVMValueType | LegalizedScalarType,
     properties: object,
 ) -> Value:
     """A constant of `function`, in its entry block: the constants of the
@@ -159,7 +158,9 @@ def build_constant(
 
 
 def build_iconst(
-    function: MIFunction, typ: IntegerType | LegalizedScalarType, value: int
+    function: MIFunction,
+    typ: IntegerType | LLVMValueType | LegalizedScalarType,
+    value: int,
 ) -> Value:
     """The integer `value` of type `typ`, or of a carrier of one."""
     return _build_constant(function, ops.I_IConst, typ, ops.IConstProperties(value))
@@ -191,7 +192,7 @@ def build_undef(function: MIFunction, typ: Type) -> Value:
     return _build_constant(function, ops.I_UndefValue, typ, MIOperationProperties())
 
 
-def build_poison(function: MIFunction, typ: Type) -> Value:
+def build_poison(function: MIFunction, typ: Type | LLVMValueType) -> Value:
     """A poison value of type `typ`."""
     return _build_constant(function, ops.I_PoisonValue, typ, MIOperationProperties())
 
