@@ -234,10 +234,15 @@ def _check_value_fits_class(
     value's class and the operand's have a register in common, or a fixed
     register is a member: a flags value feeds no GR64 operand, and a
     `vr256<sub_xmm>` value no `vr128` operand, though their units overlap,
-    which no copy could mend."""
+    which no copy could mend. A fixed register may also be part of a
+    member, as EDI of RDI for a `gr64<sub_32bit>` operand."""
     value_type = value.type
     if isinstance(value_type, FixedRegisterResult):
-        if value_type.register not in register_class.members:
+        register = value_type.register
+        if register not in register_class.members and not any(
+            register in member.sub_registers.values()
+            for member in register_class.members
+        ):
             ctx.error(
                 f"value in {value_type.register.name} read by an operand of "
                 f"x.{register_class.name.lower()}"

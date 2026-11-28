@@ -187,10 +187,12 @@ def test_legalization_records_width_without_mutating_shared_properties(
 )
 def test_verifier_rejects_flags_for_a_different_binop(opcode: str, flags: str) -> None:
     typ = "double" if opcode.startswith("f") else "i32"
+    # A division that may trap threads the state.
+    state = (", %t:state", ", %s") if opcode == "udiv" else ("", "")
     (function,) = parse_mir_fragment(
         StringIO(f"""func @bad {{
   ^entry(%s:state, %lhs:llvm<{typ}>, %rhs:llvm<{typ}>):
-    %result:llvm<{typ}> = g.{opcode} [flags=("{flags}")] %lhs, %rhs
+    %result:llvm<{typ}>{state[0]} = g.{opcode} [flags=("{flags}")] %lhs, %rhs{state[1]}
     g.return
     > ^exit %s, %result
   ^exit(%s1:state, %result1:llvm<{typ}>):

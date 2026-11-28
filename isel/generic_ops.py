@@ -472,7 +472,6 @@ I_Invoke = _name(
     (TERMINATOR,),
     properties_type=CallProperties,
     state=_CALL_STATE,
-    control_flow=ControlFlowShape.INVOKE,
 )
 I_Resume = _name(
     "resume",
@@ -480,10 +479,12 @@ I_Resume = _name(
     state=_EXIT_STATE,
     control_flow=ControlFlowShape.NORETURN,
 )
+# `indirectbr` may name no destination; without an edge it reads a state as
+# other edge-less terminators do, so it declares no shape.
 I_IndirectBr = _name(
     "indirect_br",
     (TERMINATOR, BLOCK_ADDRESS_BRANCH),
-    control_flow=ControlFlowShape.INDIRECT,
+    state=TrailingState(None, writes=False, optional=True),
 )
 I_CatchSwitch = _name(
     "catch_switch", (TERMINATOR,), properties_type=CatchSwitchProperties

@@ -395,6 +395,8 @@ def _check_extract_value(ctx: VerifyContext, operation: Operation) -> None:
     if typed is None:
         return
     indices = operation.props(IndicesProperties).indices
+    if not isinstance(indices, tuple) or not all(type(i) is int for i in indices):
+        return  # check_generic_properties() reports it
     member = _member(typed[0][0], indices)
     if member != typed[1][0]:
         ctx.error(
@@ -410,6 +412,8 @@ def _check_insert_value(ctx: VerifyContext, operation: Operation) -> None:
         return
     (aggregate, value), (result,) = typed[0], typed[1]
     indices = operation.props(IndicesProperties).indices
+    if not isinstance(indices, tuple) or not all(type(i) is int for i in indices):
+        return  # check_generic_properties() reports it
     if aggregate != result or _member(aggregate, indices) != value:
         ctx.error(
             f"Expected {_type_name(aggregate)} and its member {list(indices)}, got "

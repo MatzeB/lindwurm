@@ -189,9 +189,12 @@ does not enable additional verifier checks.
 A terminator's `ControlFlowShape` says how many edges it has and where they
 may go, and `_check_control_flow()` holds every terminator with a shape to
 it: generic MIR's too, whose fixed-shape terminators declare one (`return`
-EXIT, `unreachable` and `resume` NORETURN, `invoke` INVOKE, `indirect_br`
-and `jump_table` INDIRECT). An INVOKE then has its register results on its
-normal edge only, before selection as after. `br` and `switch` keep the
+EXIT, `unreachable` and `resume` NORETURN, `jump_table` INDIRECT). An
+`indirect_br` keeps NONE, as LLVM's `indirectbr` may name no destination,
+and then reads a state as other edge-less terminators do. A generic
+`invoke` keeps NONE too: with a funclet personality it
+unwinds to a `catchswitch` or `cleanuppad` block, which is no landing pad
+as INVOKE asks for; a landing pad has its own check. `br` and `switch` keep the
 NONE shape, as their operands say how many edges they have: no condition
 and one edge or an i1 condition and two, a selector and one case of its
 type for each edge past the default. A call-branch keeps NONE too: as an
