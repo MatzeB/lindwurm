@@ -6,6 +6,9 @@ declare i64 @signed_and_narrow(ptr, ptr)
 declare i64 @zero_and_narrow(ptr, ptr)
 declare i64 @volatile_and_narrow(ptr, ptr)
 declare i64 @share_across_branches(ptr, i1)
+declare i64 @mixed_nonnegative(ptr, i1)
+declare i64 @mixed_includes_sign_bit(ptr, i1)
+declare i64 @mixed_wrapping(ptr, i1)
 }
 g = import generic
 x = import x86
@@ -98,6 +101,106 @@ func @share_across_branches {
 //   ^nonnegative(%3:state):
 //     g.return
 //     > ^exit %3, %v
+//   ^exit(%4:state, %5:i64[x.rax]):
+// }
+// ```
+func @mixed_nonnegative {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %condition:i32<i1>[x.rsi]):
+    %v:i32<i8>, %1:state = g.load [align=1, range=(0, 2, 5, -128)] %p, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^signed %1
+    > ^unsigned %1
+  ^signed(%2:state):
+    %s:i64 = g.sext %v
+    g.return
+    > ^exit %2, %s
+  ^unsigned(%3:state):
+    %z:i64 = g.zext %v
+    g.return
+    > ^exit %3, %z
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @mixed_nonnegative {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi], %condition:i32<i1>[x.rsi]):
+//     %v:i64, %1:state = g.load [align=1, extension=$g.extension.sign, memory_bits=8, range=(0, 2, 5, 128)] %p, %0
+//     g.br [probabilities=(0x40000000, 0x40000000)] %condition
+//     > ^signed %1
+//     > ^unsigned %1
+//   ^signed(%2:state):
+//     g.return
+//     > ^exit %2, %v
+//   ^unsigned(%3:state):
+//     g.return
+//     > ^exit %3, %v
+//   ^exit(%4:state, %5:i64[x.rax]):
+// }
+// ```
+func @mixed_includes_sign_bit {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %condition:i32<i1>[x.rsi]):
+    %v:i32<i8>, %1:state = g.load [align=1, range=(0, -127)] %p, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^signed %1
+    > ^unsigned %1
+  ^signed(%2:state):
+    %s:i64 = g.sext %v
+    g.return
+    > ^exit %2, %s
+  ^unsigned(%3:state):
+    %z:i64 = g.zext %v
+    g.return
+    > ^exit %3, %z
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @mixed_includes_sign_bit {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi], %condition:i32<i1>[x.rsi]):
+//     %v:i32<i8>, %1:state = g.load [align=1, range=(0, -127)] %p, %0
+//     g.br [probabilities=(0x40000000, 0x40000000)] %condition
+//     > ^signed %1
+//     > ^unsigned %1
+//   ^signed(%2:state):
+//     %s:i64 = g.sext %v
+//     g.return
+//     > ^exit %2, %s
+//   ^unsigned(%3:state):
+//     %z:i64 = g.zext %v
+//     g.return
+//     > ^exit %3, %z
+//   ^exit(%4:state, %5:i64[x.rax]):
+// }
+// ```
+func @mixed_wrapping {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %condition:i32<i1>[x.rsi]):
+    %v:i32<i8>, %1:state = g.load [align=1, range=(-1, 1)] %p, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^signed %1
+    > ^unsigned %1
+  ^signed(%2:state):
+    %s:i64 = g.sext %v
+    g.return
+    > ^exit %2, %s
+  ^unsigned(%3:state):
+    %z:i64 = g.zext %v
+    g.return
+    > ^exit %3, %z
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @mixed_wrapping {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi], %condition:i32<i1>[x.rsi]):
+//     %v:i32<i8>, %1:state = g.load [align=1, range=(-1, 1)] %p, %0
+//     g.br [probabilities=(0x40000000, 0x40000000)] %condition
+//     > ^signed %1
+//     > ^unsigned %1
+//   ^signed(%2:state):
+//     %s:i64 = g.sext %v
+//     g.return
+//     > ^exit %2, %s
+//   ^unsigned(%3:state):
+//     %z:i64 = g.zext %v
+//     g.return
+//     > ^exit %3, %z
 //   ^exit(%4:state, %5:i64[x.rax]):
 // }
 // ```

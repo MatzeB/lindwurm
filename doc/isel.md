@@ -1394,9 +1394,11 @@ loads as they are. The original address and state
 dependencies stay in place. Narrow users read a truncation of the wider
 result. A sign extension can also serve a `zext nneg` of the same width;
 both agree on nonnegative inputs. For a negative input the extending load
-still defines its low bits, which narrow users can read on any path. A plain
-zero extension and a sign extension of the same input can differ, so the
-legalizer leaves those casts separate.
+still defines its low bits, which narrow users can read on any path. A
+load range that excludes values with the source sign bit set also lets
+plain zero and sign extensions of the same width share one load. The load
+uses a concrete extension supported by the target and retains the range
+with endpoints expressed at the wider width.
 
 ## Gather and atomic properties
 

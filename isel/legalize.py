@@ -330,6 +330,24 @@ def _legalize_store(ctx: ScalarLegalizationContext, operation: Operation) -> boo
 R_LEGALIZE_STORE = RewriteRule(_legalize_store, operations=(ops.I_Store,))
 
 
+def _widen_nonnegative_range(
+    bounds: tuple[int, ...] | None, source_bits: int
+) -> tuple[int, ...] | None:
+    """Translate a range whose every interval excludes a set source sign bit."""
+    if not bounds or len(bounds) % 2:
+        return None
+    sign_bit = 1 << (source_bits - 1)
+    # LLVM normalizes endpoints to signed integers. The sign bit itself can
+    # occur as an exclusive upper endpoint without belonging to the range.
+    wide_bounds = tuple(sign_bit if bound == -sign_bit else bound for bound in bounds)
+    if all(
+        0 <= start < end <= sign_bit
+        for start, end in zip(wide_bounds[::2], wide_bounds[1::2], strict=True)
+    ):
+        return wide_bounds
+    return None
+
+
 def _form_extending_load(ctx: ScalarLegalizationContext, cast: Operation) -> bool:
     """Share one native extending load across its narrow and wide users."""
     source = cast.operands[0].value
@@ -352,6 +370,7 @@ def _form_extending_load(ctx: ScalarLegalizationContext, cast: Operation) -> boo
     ):
         return False
 
+    wide_range = _widen_nonnegative_range(access.range, narrow.bits)
     extensions = [cast]
     narrow_users: list[Operand] = []
     for use in source.uses:
@@ -364,10 +383,11 @@ def _form_extending_load(ctx: ScalarLegalizationContext, cast: Operation) -> boo
         other = use.owner
         if other is cast:
             continue
-        # For nonnegative inputs a zext nneg agrees with a sign extension.
-        # Ordinary zero extensions and sign extensions can differ.
+        # A range can prove both cast kinds agree. A zext nneg also agrees
+        # with a sext on every input for which the zext is defined.
         if other.results[0].type != result.type or (
             other.name is not cast.name
+            and wide_range is None
             and not (
                 kind is ExtensionKind.SIGN
                 and other.props(ops.CastProperties).flags & FLAG_NNEG
@@ -395,12 +415,12 @@ def _form_extending_load(ctx: ScalarLegalizationContext, cast: Operation) -> boo
     narrow_type = source.type
     assert isinstance(narrow_type, LegalizedScalarType | LLVMValueType)
     # Keep the original address, state edges and access metadata.
-    # Narrow range bounds do not describe the extended result.
+    # A nonnegative range translates to the same bounds at the wider width.
     # The load always extends its bits. In particular, a zext nneg may give
     # poison for a negative input, but its narrow siblings still need that
     # input unchanged. Omitting nneg on the widened result is a refinement.
     load.properties = replace(
-        access, memory_bits=narrow.bits, extension=kind, range=None
+        access, memory_bits=narrow.bits, extension=kind, range=wide_range
     )
     source.type = result.type
     if narrow_users:
