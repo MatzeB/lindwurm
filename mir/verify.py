@@ -49,6 +49,7 @@ from ir.verify import (
     context_str,
     describe_operation,
 )
+from isel.generic_type_verify import check_edge_type, check_generic_types
 from isel.generic_verify import check_generic_properties
 from mir.protocols import implements
 from mir.registers import (
@@ -403,6 +404,8 @@ def _check_block_edge_operand(
             # Nothing is transferred: the argument takes what its register
             # holds, so there is no register to compare.
             return
+        if isinstance(argument.type, RegisterValueType):
+            check_edge_type(ctx, argument, operand_value)
         if isinstance(argument_constraint, StateType):
             if not isinstance(operand_value.type, StateType):
                 ctx.error("Expected state value to match block argument")
@@ -681,6 +684,7 @@ def _check_operation(
             _check_operand_specs(ctx, operation)
         elif isinstance(name, MIOperationName):
             _check_generic_state(ctx, operation, name)
+            check_generic_types(ctx, operation)
 
         function = block.parent
         assert isinstance(function, MIFunction)

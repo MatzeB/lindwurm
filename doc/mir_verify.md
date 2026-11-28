@@ -101,6 +101,34 @@ stack slot only one operation uses, such as the slot vector legalization
 puts a vector through to index it at a variable lane, has a chain of its
 own that need not reach the block's end.
 
+## Generic types
+
+`isel/generic_type_verify.py` holds the generic operations without machine
+specs to LLVM's typing rules for the instructions they stand for: one type
+for the operands and result of a binary operation, `fneg`, `freeze` and
+`bswap`; an `i1` condition, or one lane each, for `select`; an `i1` or an
+`i1` vector as long as the operands for a comparison; a narrower or wider
+result of as many lanes for `trunc`, `zext`, `sext`, `fptrunc` and `fpext`;
+integer, floating-point and pointer kinds lane by lane for the other casts;
+equal widths for `bitcast`; the lane for `extract_element` and
+`insert_element`, the member the indices name for `extract_value` and
+`insert_value`; two vectors and a mask as long as the result for a
+shuffle; a pointer and an integer offset for `ptr_add`. A block argument
+takes values of its logical type, and of its carrier once both have one.
+
+Types are logical: `i32<i8>` counts as i8. Once scalar legalization has
+given an integer operation carriers, the operands may have been extended or
+masked to the carrier, an `i1` compared at 32 bits against a zero-extended
+operand, so the source types no longer have to agree: the operands and the
+result share one carrier instead, at least as wide as the operation
+computes (its `bits`, or the width the printer implies when it leaves that
+out). The test is whether a value has a carrier, not whether `bits` is set,
+because MIR read back from text has no width where it was the implied one.
+A block argument in a fixed register is an ABI boundary, where a value may
+come extended as the convention asks (a `zeroext i1` return passed as i8),
+so it is not compared. Values without a generic type are not compared
+either.
+
 State operand constraints require state values, including on `StateJoin`.
 A join must have at least one state input and exactly one state result;
 singleton and duplicate inputs are valid, though the builder simplifies them.
