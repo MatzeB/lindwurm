@@ -24,7 +24,7 @@
     "TERMINATOR"
    ],
    "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
+   "control_flow": "EXIT",
    "operands_results": []
   },
   {
@@ -35,7 +35,7 @@
     "TERMINATOR"
    ],
    "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
+   "control_flow": "NORETURN",
    "operands_results": [
     {
      "kind": "TrailingState",
@@ -277,7 +277,7 @@
     "TERMINATOR"
    ],
    "properties_type": "CallProperties",
-   "control_flow": "NONE",
+   "control_flow": "INVOKE",
    "operands_results": [
     {
      "kind": "TrailingState",
@@ -295,7 +295,7 @@
     "TERMINATOR"
    ],
    "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
+   "control_flow": "NORETURN",
    "operands_results": [
     {
      "kind": "TrailingState",
@@ -314,7 +314,7 @@
     "block_address_branch"
    ],
    "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
+   "control_flow": "INDIRECT",
    "operands_results": []
   },
   {
@@ -909,7 +909,7 @@
     "jump_table_dispatch"
    ],
    "properties_type": "MIOperationProperties",
-   "control_flow": "NONE",
+   "control_flow": "INDIRECT",
    "operands_results": []
   },
   {
@@ -3203,8 +3203,8 @@
   }
  ],
  "sources": {
-  "isel/generic_ops.py": "a753a19e088f25b697069e4d079cc95a85dd5c50f6ca852975d36ce9b1fb1429",
-  "isel/generic_ext_ops.py": "f67dbf639bef82f950ea1a504d74f06f3a65d89f961b93251def31846eaba80c",
+  "isel/generic_ops.py": "82efb09edc68525636ab9032a4d95aa3d9b00f10e5db9bcca165cc7df3fa0e91",
+  "isel/generic_ext_ops.py": "915219512e6ec1431e7752000c2bbaf12cacf8613b76e933eda4d666351488ad",
   "isel/generic_symbols.py": "b5fafd8f7ddbf2aeef96520695e668be536a136f2bab4848419dfa4cc8ba669d",
   "mir/arbitrary.py": "5fd3233701a8918fcbbf5ce447f1861d783fefc57412c77c0cc8d2275b67eea5",
   "mir/mistate.py": "81d8a7c897dfee6830e65b81f1eb06f4ad6ef18945b0ef9257f0a39405dfec68",

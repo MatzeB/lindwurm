@@ -333,47 +333,12 @@ impl MIFunction {
                     continue;
                 };
                 let outputs: Vec<_> = op.results().iter().map(|&v| &c.value(v).ty).collect();
-                let edges = block.outgoing().len();
+                if generic_op.is_terminator() {
+                    for message in self.generic_control_flow_errors(c, b, o, generic_op) {
+                        report(&mut errors, &ctx, message);
+                    }
+                }
                 match generic_op {
-                    GenericOp::Br => {
-                        if !outputs.is_empty()
-                            || !((inputs.is_empty() && edges == 1)
-                                || (inputs.len() == 1 && edges == 2))
-                        {
-                            report(
-                                &mut errors,
-                                &ctx,
-                                "br needs one successor, or a condition and two successors, and no results",
-                            );
-                        }
-                        if inputs.len() == 1 && !boolean_type(inputs[0]) {
-                            report(
-                                &mut errors,
-                                &ctx,
-                                "branch condition must have logical type i1",
-                            );
-                        }
-                    }
-                    GenericOp::Return => {
-                        if !inputs.is_empty() || !outputs.is_empty() || edges != 1 {
-                            report(
-                                &mut errors,
-                                &ctx,
-                                "return carries its values on one exit edge, without operands or results",
-                            );
-                        }
-                        if block
-                            .outgoing()
-                            .first()
-                            .is_some_and(|&e| Some(c.edge(e).dest) != self.exit(c))
-                        {
-                            report(
-                                &mut errors,
-                                &ctx,
-                                "return must target the function exit block",
-                            );
-                        }
-                    }
                     GenericOp::Icmp | GenericOp::Fcmp
                         if !matches!(p.generic, GenericProps::Compare(_)) =>
                     {
@@ -449,13 +414,6 @@ impl MIFunction {
             check_cycles(c, b, &ctx, &mut errors);
         }
         errors
-    }
-}
-fn boolean_type(t: &Type) -> bool {
-    match t.unconstrained() {
-        Type::Scalar { bits, source } => source.as_deref().map_or(*bits == 1, |s| s == "i1"),
-        Type::Llvm(s) => s == "i1",
-        _ => false,
     }
 }
 fn check_cycles(c: &Context, b: BlockId, ctx: &str, errors: &mut Vec<VerifyError>) {
@@ -621,5 +579,120 @@ fn trailing_state_errors(
         && (!written.is_empty() || !operands[last_read].is_some_and(|v| state::is_arbitrary(c, v)))
     {
         errors.push("Expected exactly one state result, the last".into());
+    }
+}
+
+/// The outgoing edges a terminator of each control-flow shape has (Python's `EDGE_COUNTS`).
+fn edge_count(shape: generic::ControlFlow) -> Option<usize> {
+    use generic::ControlFlow::*;
+    match shape {
+        Jump | Exit => Some(1),
+        Conditional | ConditionalFixed | Invoke | Always => Some(2),
+        Noreturn => Some(0),
+        None | Indirect => Option::None,
+    }
+}
+
+fn shape_name(shape: generic::ControlFlow) -> &'static str {
+    use generic::ControlFlow::*;
+    match shape {
+        None => "NONE",
+        Jump => "JUMP",
+        Indirect => "INDIRECT",
+        Conditional => "CONDITIONAL",
+        ConditionalFixed => "CONDITIONAL_FIXED",
+        Exit => "EXIT",
+        Noreturn => "NORETURN",
+        Always => "ALWAYS",
+        Invoke => "INVOKE",
+    }
+}
+
+impl MIFunction {
+    /// The edges of the block a generic terminator ends, as its opcode's control-flow shape
+    /// says; `br` and `switch` by their operands (Python's `_check_control_flow`).
+    fn generic_control_flow_errors(
+        &self,
+        c: &Context,
+        block: BlockId,
+        terminator: OperationId,
+        op: GenericOp,
+    ) -> Vec<String> {
+        let shape = op.info().control_flow;
+        if shape == generic::ControlFlow::None {
+            return crate::isel::generic_type_verify::generic_branch_errors(c, terminator, op);
+        }
+        let mut errors = Vec::new();
+        let outs = c.block(block).outgoing();
+        let expected = edge_count(shape);
+        let name = shape_name(shape);
+        if shape == generic::ControlFlow::Indirect && outs.is_empty() {
+            errors.push("INDIRECT requires at least one outgoing edge".to_string());
+        } else if let Some(expected) = expected
+            && outs.len() != expected
+        {
+            errors.push(format!(
+                "{name} requires {expected} outgoing edges, got {}",
+                outs.len()
+            ));
+            return errors;
+        }
+        let exit = self.exit(c);
+        if shape == generic::ControlFlow::Exit {
+            if Some(c.edge(outs[0]).dest) != exit {
+                errors.push("EXIT edge must target the function's exit block".to_string());
+            }
+            return errors;
+        }
+        // The exit block stands for the ABI boundary and is never laid out, so a branch has
+        // nothing there to jump to.
+        if outs.iter().any(|&e| Some(c.edge(e).dest) == exit) {
+            errors.push(format!(
+                "{name} edge must not target the function's exit block"
+            ));
+        }
+        let landing_pads: Vec<bool> = outs
+            .iter()
+            .map(|&e| c.block(c.edge(e).dest).properties.landing_pad)
+            .collect();
+        if shape == generic::ControlFlow::Invoke {
+            if landing_pads != [false, true] {
+                errors.push("INVOKE needs a normal successor, then a landing pad".to_string());
+            }
+        } else if landing_pads.iter().any(|&pad| pad) {
+            errors.push(format!("{name} edge must not target a landing pad"));
+        }
+        if shape == generic::ControlFlow::Always {
+            never_taken_errors(c, c.edge(outs[1]).dest, &mut errors);
+        }
+        errors
+    }
+}
+
+/// What the never-taken edge of an ALWAYS terminator leads to: a block of its own, holding
+/// nothing but a trap, a terminator without edges, which keeps values alive and does nothing
+/// else. Nothing may move there, as it never runs (Python's `_check_never_taken`).
+fn never_taken_errors(c: &Context, block: BlockId, errors: &mut Vec<String>) {
+    let target = c.block(block);
+    if target.incoming().len() != 1 {
+        errors.push("the never-taken ALWAYS edge must be its target's only edge in".to_string());
+    }
+    // An ARBITRARY there is the trap's own read.
+    let operations: Vec<OperationId> = target
+        .operations()
+        .iter()
+        .copied()
+        .filter(|&o| {
+            !c.has_trait(o, &Trait::Unscheduled) && c.opcode(o) != GenericOp::Arbitrary.id()
+        })
+        .collect();
+    if operations.len() != 1
+        || !target.outgoing().is_empty()
+        || !c.has_trait(operations[0], &Trait::Terminator)
+    {
+        errors.push(
+            "the never-taken ALWAYS edge must lead to a block holding a trap and nothing else"
+                .to_string(),
+        );
     }
 }

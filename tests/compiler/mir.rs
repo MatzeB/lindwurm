@@ -162,7 +162,7 @@ fn verifier_reports_type_arity_probability_and_dependency_errors() {
         ),
         (
             "func @f {\n^a(%v:i32):\n g.br %v\n > ^a %v\n > ^exit\n^exit:\n}\n",
-            "condition must",
+            "Expected an i1 condition",
         ),
         (
             "func @f {\n^a:\n %x:i32 = g.add %y, %y\n %y:i32 = g.add %x, %x\n g.unreachable\n}\n",
@@ -265,14 +265,9 @@ fn store_state_layout() {
     }
 }
 
-/// Generic operations take the state their opcode declares and no other (Python's
-/// `test/mir/verify.generic_state.t`): a call, an invoke and inline assembly have it last among
-/// operands and results; an alloca or an intrinsic may have none; a division that reads the
-/// arbitrary state writes none; a terminator without edges reads one and writes none; anything
-/// else is pure.
-#[test]
-fn generic_operations_take_the_state_their_opcode_declares() {
-    const STATE: &str = r#"target triple = "x86_64-unknown-linux-gnu"
+/// A function with the state forms of generic MIR: calls, inline assembly, allocas with and
+/// without state, divisions, a switch, an invoke and its landing pad, a resume and a return.
+const STATE: &str = r#"target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare void @g(ptr)
@@ -321,6 +316,14 @@ func @f {
   ^exit(%18:state, %19:llvm<i32>):
 }
 "#;
+
+/// Generic operations take the state their opcode declares and no other (Python's
+/// `test/mir/verify.generic_state.t`): a call, an invoke and inline assembly have it last among
+/// operands and results; an alloca or an intrinsic may have none; a division that reads the
+/// arbitrary state writes none; a terminator without edges reads one and writes none; anything
+/// else is pure.
+#[test]
+fn generic_operations_take_the_state_their_opcode_declares() {
     let errors = |text: &str| -> Vec<String> {
         let module = llparse::mir_parse::parse_file(text).unwrap();
         module.verify().iter().map(|e| e.to_string()).collect()
@@ -552,6 +555,53 @@ func @h {
         ),
     ] {
         let found = verify_messages(&LEGAL.replace("g.add [bits=32] %a, %b", new));
+        assert!(
+            found.iter().any(|m| m.contains(expected)),
+            "{new}: {found:?}"
+        );
+    }
+}
+
+/// Generic terminators have the edges their opcode declares: `return` one to the exit block,
+/// `unreachable` and `resume` none, `invoke` a normal edge and then a landing pad; a `br` and a
+/// `switch` as many as their operands say (Python's `test/mir/verify.generic_terminators.t`).
+#[test]
+fn generic_terminators_have_the_edges_their_opcode_declares() {
+    for (old, new, expected) in [
+        (
+            "] %a, %5, %6\n",
+            "] %a, %5\n",
+            "A switch needs a selector and one case per edge past the default: 2 operands for 3 \
+             edges",
+        ),
+        (
+            "] %a, %5, %6\n",
+            "] %a, %5, %n\n",
+            "Cases need the selector's type, got i32, i32, i64",
+        ),
+        (
+            "0x7c000000)] %c\n",
+            "0x7c000000)] %e\n",
+            "Expected an i1 condition, got i32",
+        ),
+        (
+            "0x7c000000)] %c\n",
+            "0x7c000000)]\n",
+            "An unconditional branch needs 1 edge, got 2",
+        ),
+        (
+            "    g.resume %14, %15\n",
+            "    g.resume %14, %15\n    > ^lp %15\n",
+            "NORETURN requires 0 outgoing edges, got 1",
+        ),
+        (
+            "    > ^y %12\n    > ^lp.pad %12, %11\n",
+            "    > ^lp.pad %12, %11\n    > ^y %12\n",
+            "INVOKE needs a normal successor, then a landing pad",
+        ),
+    ] {
+        assert_eq!(STATE.matches(old).count(), 1, "{old}");
+        let found = verify_messages(&STATE.replace(old, new));
         assert!(
             found.iter().any(|m| m.contains(expected)),
             "{new}: {found:?}"

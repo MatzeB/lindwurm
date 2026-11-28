@@ -604,6 +604,61 @@ pub fn generic_type_errors(c: &Context, operation: OperationId, op: GenericOp) -
     errors
 }
 
+/// What is wrong with the edges of a `br` or a `switch`, whose edges their operands count: an
+/// unconditional `br` has one edge and no operand, a conditional one an i1 condition and two
+/// edges; a `switch` has its selector and a case value of the same type for each edge past the
+/// first, the default (Python's `check_generic_branch`).
+pub fn generic_branch_errors(c: &Context, operation: OperationId, op: GenericOp) -> Vec<String> {
+    let mut errors = Vec::new();
+    if op != GenericOp::Br && op != GenericOp::Switch {
+        return errors;
+    }
+    let shape = Shape::new(c, operation);
+    let block = c.operation(operation).block.expect("a placed terminator");
+    let edges = c.block(block).outgoing().len();
+    let operands = shape.operands.len();
+    if op == GenericOp::Br {
+        if operands > 1 {
+            errors.push(format!(
+                "A branch takes at most one condition, got {operands}"
+            ));
+        } else if edges != operands + 1 {
+            let kind = if operands > 0 {
+                "A conditional branch needs 2 edges"
+            } else {
+                "An unconditional branch needs 1 edge"
+            };
+            errors.push(format!("{kind}, got {edges}"));
+        } else if let Some(Some(condition)) = shape.operands.first()
+            && *condition != LlvmType::Integer(1)
+        {
+            errors.push(format!("Expected an i1 condition, got {condition}"));
+        }
+        return errors;
+    }
+    if operands == 0 || edges != operands {
+        errors.push(format!(
+            "A switch needs a selector and one case per edge past the default: {operands} \
+             operands for {edges} edges"
+        ));
+    } else if let Some(Some(selector)) = shape.operands.first()
+        && shape.operands[1..]
+            .iter()
+            .any(|case| case.as_ref().is_some_and(|case| case != selector))
+    {
+        errors.push(format!(
+            "Cases need the selector's type, got {}",
+            shape
+                .operands
+                .iter()
+                .map(|ty| name(ty.as_ref()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    errors
+}
+
 /// What is wrong with passing `value` to the block argument `argument`, of a generic type, which
 /// takes values of its logical type, and of its carrier once both have one (Python's
 /// `check_edge_type`). An argument in a fixed register is an ABI boundary, where the value may
