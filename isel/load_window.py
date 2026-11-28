@@ -15,7 +15,7 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import build
+from isel.generic_build import build_values
 from isel.generic_ops import LoadProperties, MemoryAccessProperties
 from isel.memory_disambiguate import (
     DisambiguationPolicy,
@@ -97,19 +97,17 @@ def rewrite_load_window(
         or not load_unchanged_at(scalar_load, after, layout, policy)
     ):
         return False
-    load = build(
+    value, output = build_values(
         block,
         ops.I_Load,
-        typ,
-        (pointer,),
+        (typ, type_state),
+        (pointer, after),
         LoadProperties(align=scalar_load.props(MemoryAccessProperties).align or 1),
     )
-    load.add_operand(after)
-    output = load.add_result(type_state)
     original = state_result(packed_load)
     users = tuple(original.uses)
     joined = join_states(block, (original, output))
     for use in users:
         use.set(joined)
-    replace_pure(operation, load.results[0])
+    replace_pure(operation, value)
     return True

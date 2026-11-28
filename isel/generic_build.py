@@ -10,6 +10,8 @@ the function where a new constant goes.
   (`BuildSimplifier`, isel/generic_simplify.py): what InstSimplify's rules
   find is an existing value or an integer constant is returned instead of
   built. For instance, an AND with a zero operand gives the constant.
+- `build_values()` builds the results of one operation in the requested
+  order, including state results, without construction-time simplification.
 - `build_iconst()`, `build_fconst()`, `build_splat()`, `build_undef()` and
   `build_poison()` make the constants of generic MIR, `build_constant()`
   that of any LLVM constant: a vector, an aggregate, a global.
@@ -37,6 +39,7 @@ from collections.abc import Iterable, Sequence
 from typing import Protocol, cast
 
 from ir.ir import Block, Operation, OperationName, Value
+from ir.ir import Type as MIRType
 from isel import generic_ops as ops
 from isel.generic_ops import (
     LegalizedScalarType,
@@ -206,6 +209,25 @@ def build(
     assert type(properties) is name.properties_type, name.name
     operation = Operation(name, block, properties)
     return _finish(operation, operands, typ)
+
+
+def build_values(
+    block: Block,
+    name: MIOperationName,
+    types: Iterable[Type | MIRType],
+    operands: Iterable[Value],
+    properties: MIOperationProperties,
+) -> tuple[Value, ...]:
+    """Build one operation and return its results in type order.
+
+    LLVM types become generic MIR types, and MIR types such as `type_state`
+    are used directly. Supply an empty iterable for no results.
+    """
+    operation = build(block, name, typ_void, operands, properties)
+    for typ in types:
+        assert typ is not typ_void, name.name
+        operation.add_result(LLVMValueType(typ) if isinstance(typ, Type) else typ)
+    return tuple(operation.results)
 
 
 def _finish(

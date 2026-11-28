@@ -19,7 +19,7 @@ from mir.mistate import input_state, type_state
 
 from . import generic_ops as ops
 from . import matchers as g
-from .generic_build import build, build_value
+from .generic_build import build, build_value, build_values
 
 
 def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:
@@ -62,20 +62,18 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
         (base, _index(call, offset, index_type)),
         MIOperationProperties(),
     )
-    load = build(
+    word, state = build_values(
         block,
         ops.I_Load,
-        IntegerType(32),
-        (address.results[0],),
+        (IntegerType(32), type_state),
+        (address.results[0], input_state(call)),
         LoadProperties(align=4),
     )
-    load.add_operand(input_state(call))
-    state = load.add_result(type_state)
     result = build_value(
         block,
         I_PtrAdd,
         pointer_type,
-        (base, _index(call, load.results[0], index_type)),
+        (base, _index(call, word, index_type)),
         MIOperationProperties(),
     )
     for old in call.results:

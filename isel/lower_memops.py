@@ -28,7 +28,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name
-from isel.generic_build import build, build_constant, function_of
+from isel.generic_build import build, build_constant, build_values, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BinOpProperties, CastProperties
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
@@ -393,15 +393,13 @@ def _expand(
             if index in constants:
                 values.append(_constant(ctx, constants[index]))
                 continue
-            load = build(
+            value, state = build_values(
                 ctx.anchor.block,
                 ops.I_Load,
-                access.type,
+                (access.type, type_state),
                 (_address(ctx, source, offset), incoming if parallel_loads else state),
                 ops.LoadProperties(align=gcd(source_alignment, offset)),
             )
-            state = load.add_result(type_state)
-            value = load.results[0]
             values.append(value)
             reads.append(state)
         if parallel_loads:
@@ -414,27 +412,24 @@ def _expand(
         if index in constants and routine == "memcpy":
             value = _constant(ctx, constants[index])
         elif routine == "memcpy":
-            load = build(
+            value, state = build_values(
                 ctx.anchor.block,
                 ops.I_Load,
-                access.type,
+                (access.type, type_state),
                 (_address(ctx, source, offset), state),
                 ops.LoadProperties(align=gcd(source_alignment, offset)),
             )
-            state = load.add_result(type_state)
-            value = load.results[0]
         elif routine == "memset":
             value = _fill(ctx, source, access.type)
         else:
             value = values[index]
-        store = build(
+        (state,) = build_values(
             ctx.anchor.block,
             ops.I_Store,
-            typ_void,
+            (type_state,),
             (value, _address(ctx, destination, offset), state),
             ops.StoreProperties(align=gcd(destination_alignment, offset)),
         )
-        state = store.add_result(type_state)
         writes.append(state)
     if parallel_stores:
         state = join_states(call.block, writes, fallback=incoming)

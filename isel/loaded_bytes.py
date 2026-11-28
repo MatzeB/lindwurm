@@ -19,7 +19,7 @@ from math import gcd
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_build import build, build_iconst, build_value, function_of
+from isel.generic_build import build_iconst, build_value, build_values, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties, LoadProperties
 from isel.memory_disambiguate import (
@@ -256,21 +256,19 @@ def _combine(
         )
     original = state_result(last)
     users = tuple(original.uses)
-    replacement = build(
+    replacement, output = build_values(
         block,
         ops.I_Load,
-        typ,
-        (pointer,),
+        (typ, type_state),
+        (pointer, state),
         LoadProperties(
             align=gcd(first.props(ops.MemoryAccessProperties).align or 1, offset)
         ),
     )
-    replacement.add_operand(state)
-    output = replacement.add_result(type_state)
     joined = join_states(block, (original, output))
     for user in users:
         user.set(joined)
-    replace_pure(operation, replacement.results[0])
+    replace_pure(operation, replacement)
     return True
 
 
