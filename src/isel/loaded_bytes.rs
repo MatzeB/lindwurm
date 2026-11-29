@@ -344,19 +344,22 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
         _ => 1,
     };
     let at = cx.block_of(operation);
-    let replacement = crate::isel::generic_build::build_threaded(
+    let [replacement_value, output] = crate::isel::generic_build::build_values(
         cx.context,
         at,
-        GenericOp::Load,
-        Some(crate::isel::generic_build::ResultType::result_type(&ty)),
-        &[address],
-        Some(state),
+        crate::mir::GenericOp::Load,
+        [
+            crate::isel::generic_build::ResultType::result_type(&ty),
+            crate::mir::Type::State,
+        ],
+        &[address, state],
         crate::mir::generic::Load {
             align: gcd(align as u64, offset as u64) as i64,
             ..crate::mir::generic::Load::new()
         },
-    );
-    let output = state_result(cx.context, replacement);
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
     let joined = join_states(
         cx.context,
         block.expect("a placed operation"),
@@ -366,7 +369,6 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
     for user in users {
         cx.context.set_operand(user, Some(joined));
     }
-    let replacement_value = crate::isel::rewrite::matchers::result_value(cx.context, replacement);
     replace_pure(cx.context, operation, replacement_value);
     true
 }

@@ -114,19 +114,22 @@ pub fn rewrite_load_window<X>(cx: &mut RewriteContext<'_, X>, operation: Operati
         _ => 1,
     };
     let at = cx.block_of(operation);
-    let load = crate::isel::generic_build::build_threaded(
+    let [loaded, output] = crate::isel::generic_build::build_values(
         cx.context,
         at,
-        GenericOp::Load,
-        Some(crate::isel::generic_build::ResultType::result_type(&ty)),
-        &[pointer],
-        Some(after),
+        crate::mir::GenericOp::Load,
+        [
+            crate::isel::generic_build::ResultType::result_type(&ty),
+            crate::mir::Type::State,
+        ],
+        &[pointer, after],
         crate::mir::generic::Load {
             align,
             ..crate::mir::generic::Load::new()
         },
-    );
-    let output = state_result(cx.context, load);
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
     let original = state_result(cx.context, packed_load);
     let users = cx.context.value(original).uses().to_vec();
     let joined = join_states(
@@ -138,7 +141,6 @@ pub fn rewrite_load_window<X>(cx: &mut RewriteContext<'_, X>, operation: Operati
     for user in users {
         cx.context.set_operand(user, Some(joined));
     }
-    let replacement_value = crate::isel::rewrite::matchers::result_value(cx.context, load);
-    replace_pure(cx.context, operation, replacement_value);
+    replace_pure(cx.context, operation, loaded);
     true
 }

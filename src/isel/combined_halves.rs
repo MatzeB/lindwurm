@@ -373,30 +373,6 @@ fn alignment<X>(cx: &RewriteContext<'_, X>, load: OperationId) -> i64 {
     }
 }
 
-/// A load of `ty` from the pointer of `source` at the state `state`, before `anchor`.
-fn emit_load<X>(
-    cx: Cx<'_, '_, X>,
-    anchor: OperationId,
-    ty: &LlvmType,
-    source: OperationId,
-    state: ValueId,
-) -> OperationId {
-    let (pointer, align) = (pointer(cx, source), alignment(cx, source));
-    let block = cx.block_of(anchor);
-    crate::isel::generic_build::build_threaded(
-        cx.context,
-        block,
-        GenericOp::Load,
-        Some(ty.result_type()),
-        &[pointer],
-        Some(state),
-        crate::mir::generic::Load {
-            align,
-            ..crate::mir::generic::Load::new()
-        },
-    )
-}
-
 /// Load the word at the later load's state. The later load's state output becomes the word
 /// load's; the earlier one's, which leads there, is bypassed.
 fn load_word<X>(cx: Cx<'_, '_, X>, plan: &WordLoad, ty: &LlvmType, anchor: OperationId) -> ValueId {
@@ -406,8 +382,21 @@ fn load_word<X>(cx: Cx<'_, '_, X>, plan: &WordLoad, ty: &LlvmType, anchor: Opera
         plan.high
     };
     let state = input_state(cx.context, plan.later);
-    let load = emit_load(cx, anchor, ty, first, state);
-    let output = state_result(cx.context, load);
+    let (pointer, align) = (pointer(cx, first), alignment(cx, first));
+    let block = cx.block_of(anchor);
+    let [value, output] = crate::isel::generic_build::build_values(
+        cx.context,
+        block,
+        GenericOp::Load,
+        [ty.result_type(), crate::mir::Type::State],
+        &[pointer, state],
+        crate::mir::generic::Load {
+            align,
+            ..crate::mir::generic::Load::new()
+        },
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
     let earlier = if plan.later == plan.low {
         plan.high
     } else {
@@ -423,7 +412,7 @@ fn load_word<X>(cx: Cx<'_, '_, X>, plan: &WordLoad, ty: &LlvmType, anchor: Opera
         cx.context
             .replace_uses_with(earlier_output, Some(earlier_input));
     }
-    cx.result(load)
+    value
 }
 
 /// Replace `operation` by `value` and erase the narrow operations.
@@ -601,13 +590,23 @@ pub fn load_vector_as_integer<X>(cx: Cx<'_, '_, X>, operation: OperationId) -> b
         casts.push(user);
     }
     let state = input_state(cx.context, load);
-    let word = emit_load(cx, load, &ty, load, state);
-    let (old_output, output) = (
-        state_result(cx.context, load),
-        state_result(cx.context, word),
-    );
+    let (pointer, align) = (pointer(cx, load), alignment(cx, load));
+    let block = cx.block_of(load);
+    let [value, output] = crate::isel::generic_build::build_values(
+        cx.context,
+        block,
+        GenericOp::Load,
+        [(&ty).result_type(), crate::mir::Type::State],
+        &[pointer, state],
+        crate::mir::generic::Load {
+            align,
+            ..crate::mir::generic::Load::new()
+        },
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
+    let old_output = state_result(cx.context, load);
     cx.context.replace_uses_with(old_output, Some(output));
-    let value = cx.result(word);
     for cast in casts {
         let old = cx.result(cast);
         cx.context.replace_uses_with(old, Some(value));

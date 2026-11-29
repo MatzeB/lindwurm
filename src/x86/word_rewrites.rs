@@ -93,19 +93,22 @@ fn widen_masked_rmw(cx: &mut RewriteContext<'_, GenericExtra>, store: OperationI
     };
     let state = input_state(cx.context, load);
     let block = cx.block_of(load);
-    let widened = crate::isel::generic_build::build_threaded(
+    let [result, new_state] = crate::isel::generic_build::build_values(
         cx.context,
         block,
-        GenericOp::Load,
-        Some(crate::isel::generic_build::ResultType::result_type(&wide)),
-        &[pointer],
-        Some(state),
+        crate::mir::GenericOp::Load,
+        [
+            crate::isel::generic_build::ResultType::result_type(&wide),
+            crate::mir::Type::State,
+        ],
+        &[pointer, state],
         crate::mir::generic::Load {
             align,
             ..crate::mir::generic::Load::new()
         },
-    );
-    let result = cx.result(widened);
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
     let mask = build_iconst(cx.context, cx.function, &wide, mask);
     let replacement = cx.build_value(
         cx.block_of(store),
@@ -116,7 +119,6 @@ fn widen_masked_rmw(cx: &mut RewriteContext<'_, GenericExtra>, store: OperationI
     );
     let slot = cx.context.operation(store).operands()[0];
     cx.context.set_operand(slot, Some(replacement));
-    let new_state = state_result(cx.context, widened);
     cx.context.replace_uses_with(after, Some(new_state));
     for operation in chain {
         cx.context.invalidate_operation(operation);

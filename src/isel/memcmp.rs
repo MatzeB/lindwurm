@@ -21,7 +21,7 @@ use super::constant_bytes::constant_global_bytes;
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
-use crate::isel::generic_build::{ResultType, anchored_properties, build, build_threaded};
+use crate::isel::generic_build::ResultType;
 use crate::llvm_ir::GlobalId;
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::state::{arbitrary_state, join_states};
@@ -132,60 +132,28 @@ fn gcd(a: i64, b: i64) -> i64 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-/// Emits in front of `anchor`, or at the end of `block` without one. Loads read `state` and
-/// collect their states in `reads`.
+/// Emits in `block`. Loads read `state` and collect their states in `reads`.
 struct Builder {
     block: BlockId,
-    anchor: Option<OperationId>,
     state: ValueId,
     reads: Vec<ValueId>,
 }
 
 impl Builder {
-    fn new(block: BlockId, anchor: Option<OperationId>, state: ValueId) -> Self {
+    fn new(block: BlockId, state: ValueId) -> Self {
         Self {
             block,
-            anchor,
             state,
             reads: Vec::new(),
         }
     }
 
     fn value<X>(&self, cx: &mut RewriteContext<'_, X>, constant: Const) -> ValueId {
-        match self.anchor {
-            Some(_anchor) => {
-                crate::isel::generic_build::build_constant(cx.context, cx.function, &constant)
-            }
-            None => crate::isel::generic_build::build_constant(cx.context, cx.function, &constant),
-        }
+        crate::isel::generic_build::build_constant(cx.context, cx.function, &constant)
     }
 
     fn int<X>(&self, cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: i64) -> ValueId {
         self.value(cx, Const::Int(ty.clone(), BigInt::from(value)))
-    }
-
-    fn emit<X>(
-        &self,
-        cx: &mut RewriteContext<'_, X>,
-        op: GenericOp,
-        ty: &LlvmType,
-        operands: &[ValueId],
-        fields: Fields,
-        state: Option<ValueId>,
-    ) -> OperationId {
-        let (block, properties) = self.place(cx, op, fields);
-        let operation = build_threaded(
-            cx.context,
-            block,
-            op,
-            Some(ty.result_type()),
-            operands,
-            state,
-            properties,
-        );
-        crate::isel::calls::specialize_call(cx.context, cx.data.as_ref(), operation)
-            .expect("a call");
-        operation
     }
 
     fn op<X>(
@@ -194,37 +162,9 @@ impl Builder {
         op: GenericOp,
         ty: &LlvmType,
         operands: &[ValueId],
-        fields: Fields,
+        properties: impl Into<GenericProps>,
     ) -> ValueId {
-        let (block, properties) = self.place(cx, op, fields);
-        if crate::isel::rewrite::builder::call_record(op) {
-            let operation = build(cx.context, block, op, operands, properties);
-            let result = cx.context.add_result(operation, ty.result_type());
-            crate::isel::calls::specialize_call(cx.context, cx.data.as_ref(), operation)
-                .expect("a call");
-            return result;
-        }
-        cx.build_value(block, op, ty, operands, properties)
-    }
-
-    /// The block an operation goes in, and its record: a piece of the anchor's, if there is
-    /// one.
-    fn place<X>(
-        &self,
-        cx: &RewriteContext<'_, X>,
-        op: GenericOp,
-        fields: Fields,
-    ) -> (BlockId, GenericProps) {
-        match self.anchor {
-            Some(anchor) => (
-                cx.block_of(anchor),
-                anchored_properties(cx.context, op, anchor, fields).expect("a well-formed record"),
-            ),
-            None => (
-                self.block,
-                crate::mir::generic::generic_properties(op, fields).expect("a well-formed record"),
-            ),
-        }
+        cx.build_value(self.block, op, ty, operands, properties)
     }
 
     fn icmp<X>(
@@ -239,7 +179,7 @@ impl Builder {
             GenericOp::Icmp,
             &I1,
             &[a, b],
-            Fields::new().pred(predicate),
+            crate::mir::generic::Compare::new(predicate),
         )
     }
 
@@ -273,7 +213,13 @@ impl Builder {
         let fields = Fields::new()
             .function_type(&signature)
             .num_arguments(arguments.len());
-        let call = self.emit(cx, GenericOp::Call, ty, &operands, fields, Some(state));
+        let properties = crate::isel::calls::build_call_properties(GenericOp::Call, fields, None)
+            .expect("a call");
+        let call = cx
+            .build_call(self.block, ty, &operands, properties)
+            .expect("a call");
+        crate::mir::add_mi_operand(cx.context, call, Some(state), None);
+        cx.context.add_result(call, crate::mir::Type::State);
         cx.result(call)
     }
 
@@ -297,7 +243,7 @@ impl Builder {
                 GenericOp::PtrAdd,
                 &pointer_type,
                 &[address, amount],
-                Fields::new(),
+                crate::mir::generic::Plain,
             );
         }
         let align = if offset != 0 {
@@ -305,17 +251,21 @@ impl Builder {
         } else {
             side.alignment
         };
-        let operation = self.emit(
-            cx,
+        let [value, state] = crate::isel::generic_build::build_values(
+            cx.context,
+            self.block,
             GenericOp::Load,
-            &ty,
-            &[address],
-            Fields::new().align(align),
-            Some(self.state),
-        );
-        let state = cx.context.operation(operation).results()[1];
+            [(&ty).result_type(), crate::mir::Type::State],
+            &[address, self.state],
+            crate::mir::generic::Load {
+                align,
+                ..crate::mir::generic::Load::new()
+            },
+        )[..] else {
+            unreachable!("a load's value and state")
+        };
         self.reads.push(state);
-        cx.result(operation)
+        value
     }
 
     fn joined_reads<X>(&self, cx: &mut RewriteContext<'_, X>) -> ValueId {
@@ -349,7 +299,7 @@ fn or_tree<X>(
                     GenericOp::Or,
                     ty,
                     &[values[i], values[i + 1]],
-                    Fields::new(),
+                    crate::mir::generic::BinOp::new(),
                 )
             })
             .collect();
@@ -387,16 +337,34 @@ fn difference<X>(
         let mut ty = load_type(width);
         let mut differences = Vec::new();
         for &&((size, _), x, y) in &group {
-            let mut d = b.op(cx, GenericOp::Xor, &load_type(size), &[x, y], Fields::new());
+            let mut d = b.op(
+                cx,
+                GenericOp::Xor,
+                &load_type(size),
+                &[x, y],
+                crate::mir::generic::BinOp::new(),
+            );
             if size != width {
-                d = b.op(cx, GenericOp::Zext, &ty, &[d], Fields::new());
+                d = b.op(
+                    cx,
+                    GenericOp::Zext,
+                    &ty,
+                    &[d],
+                    crate::mir::generic::Cast::new(),
+                );
             }
             differences.push(d);
         }
         let mut total = or_tree(cx, b, differences, &ty);
         if vector {
             ty = LlvmType::Integer(width as u32 * 8);
-            total = b.op(cx, GenericOp::Bitcast, &ty, &[total], Fields::new());
+            total = b.op(
+                cx,
+                GenericOp::Bitcast,
+                &ty,
+                &[total],
+                crate::mir::generic::Cast::new(),
+            );
         }
         let zero = b.int(cx, &ty, 0);
         tests.push((total, zero));
@@ -466,7 +434,7 @@ fn expand_equality<X>(
 ) {
     let state = crate::mir::state::input_state(cx.context, call);
     let block = cx.block_of(call);
-    let mut b = Builder::new(block, Some(call), state);
+    let mut b = Builder::new(block, state);
     let (lhs, rhs) = difference(cx, &mut b, sides, loads);
     let result = cx.result(call);
     let mut differs: Option<ValueId> = None;
@@ -480,7 +448,13 @@ fn expand_equality<X>(
             Some(value) => value,
             None => {
                 let test = b.icmp(cx, Predicate::Ne, lhs, rhs);
-                let value = b.op(cx, GenericOp::Zext, &I32, &[test], Fields::new());
+                let value = b.op(
+                    cx,
+                    GenericOp::Zext,
+                    &I32,
+                    &[test],
+                    crate::mir::generic::Cast::new(),
+                );
                 differs = Some(value);
                 value
             }
@@ -505,7 +479,13 @@ fn swapped<X>(
         value = b.intrinsic(cx, &name, &LlvmType::Integer(size as u32 * 8), &[value]);
     }
     if LlvmType::Integer(size as u32 * 8) != *ty {
-        value = b.op(cx, GenericOp::Zext, ty, &[value], Fields::new());
+        value = b.op(
+            cx,
+            GenericOp::Zext,
+            ty,
+            &[value],
+            crate::mir::generic::Cast::new(),
+        );
     }
     value
 }
@@ -567,13 +547,19 @@ fn expand_one_load<X>(
 ) {
     let state = crate::mir::state::input_state(cx.context, call);
     let block = cx.block_of(call);
-    let mut b = Builder::new(block, Some(call), state);
+    let mut b = Builder::new(block, state);
     let size = load.0;
     let result = cx.result(call);
     if size <= 2 {
         let x = swapped(cx, &mut b, &sides[0], load, &I32);
         let y = swapped(cx, &mut b, &sides[1], load, &I32);
-        let difference = b.op(cx, GenericOp::Sub, &I32, &[x, y], Fields::new());
+        let difference = b.op(
+            cx,
+            GenericOp::Sub,
+            &I32,
+            &[x, y],
+            crate::mir::generic::BinOp::new(),
+        );
         cx.context.replace_uses_with(result, Some(difference));
     } else {
         let ty = LlvmType::Integer(size as u32 * 8);
@@ -582,7 +568,13 @@ fn expand_one_load<X>(
         if let Some((user, predicate)) = user_predicate(cx, result) {
             let mut test = b.icmp(cx, predicate, x, y);
             if cx.context.opcode(user) == GenericOp::Lshr.id() {
-                test = b.op(cx, GenericOp::Zext, &I32, &[test], Fields::new());
+                test = b.op(
+                    cx,
+                    GenericOp::Zext,
+                    &I32,
+                    &[test],
+                    crate::mir::generic::Cast::new(),
+                );
             }
             replace(cx, user, test);
         } else {
@@ -630,13 +622,19 @@ fn expand_blocks<X>(
         } else {
             cx.context.block(current).arguments()[0]
         };
-        let mut b = Builder::new(current, None, input);
+        let mut b = Builder::new(current, input);
         let last = index == loads.len() - 1;
         let following = if last { end } else { blocks[index + 1] };
         if load.0 == 1 {
             let x = swapped(cx, &mut b, &sides[0], load, &I32);
             let y = swapped(cx, &mut b, &sides[1], load, &I32);
-            let difference = b.op(cx, GenericOp::Sub, &I32, &[x, y], Fields::new());
+            let difference = b.op(
+                cx,
+                GenericOp::Sub,
+                &I32,
+                &[x, y],
+                crate::mir::generic::BinOp::new(),
+            );
             let joined = b.joined_reads(cx);
             if last {
                 cx.branch(current, None, &[(end, &[joined, difference])], None)?;
@@ -675,7 +673,7 @@ fn expand_blocks<X>(
         .context
         .add_argument(selection, crate::mir::Type::Llvm(ty.mir_text()));
     let selection_state = cx.context.block(selection).arguments()[0];
-    let b = Builder::new(selection, None, selection_state);
+    let b = Builder::new(selection, selection_state);
     let less = b.icmp(cx, Predicate::Ult, first, second);
     let minus_one = b.int(cx, &I32, -1);
     let one = b.int(cx, &I32, 1);
@@ -684,7 +682,7 @@ fn expand_blocks<X>(
         GenericOp::Select,
         &I32,
         &[less, minus_one, one],
-        Fields::new(),
+        crate::mir::generic::Select::new(),
     );
     cx.branch(selection, None, &[(end, &[selection_state, chosen])], None)?;
     cx.context.invalidate_operation(call);

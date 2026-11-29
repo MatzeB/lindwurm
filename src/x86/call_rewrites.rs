@@ -234,24 +234,24 @@ fn unaligned_load_rule(
         let ty = cx.value_type(result);
         let block = cx.context.operation(call).block.expect("a placed call");
         let state = crate::mir::state::input_state(cx.context, call);
-        let load = crate::isel::generic_build::build_threaded(
+        let [loaded, new] = crate::isel::generic_build::build_values(
             cx.context,
             block,
             crate::mir::GenericOp::Load,
-            Some(crate::isel::generic_build::ResultType::result_type(&ty)),
-            &[pointer],
-            Some(state),
+            [
+                crate::isel::generic_build::ResultType::result_type(&ty),
+                crate::mir::Type::State,
+            ],
+            &[pointer, state],
             crate::mir::generic::Load {
                 align: 1,
                 ..crate::mir::generic::Load::new()
             },
-        );
-        let loaded = crate::isel::rewrite::matchers::result_value(cx.context, load);
+        )[..] else {
+            unreachable!("a load's value and state")
+        };
         cx.context.replace_uses_with(result, Some(loaded));
-        let (old, new) = (
-            crate::mir::state::state_result(cx.context, call),
-            crate::mir::state::state_result(cx.context, load),
-        );
+        let old = crate::mir::state::state_result(cx.context, call);
         cx.context.replace_uses_with(old, Some(new));
         cx.context.invalidate_operation(call);
         true
