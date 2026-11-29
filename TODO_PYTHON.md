@@ -29,9 +29,9 @@ parse them. Decide whether Python should stay lenient (then Rust needs the same 
 Found while porting `llvm_parse/parser.py` to Rust's token reader. Rust copies each until Python
 changes it.
 
-- [ ] `_parse_function_body` ends a body at the end of the text as well as at `}`: a module whose
+- [x] `_parse_function_body` ends a body at the end of the text as well as at `}`: a module whose
   last function lacks its closing brace is read without complaint (LLVM: `expected instruction
-  opcode`).
+  opcode`). Fixed in 3d3f0673.
 
 ## One file for the adjustments of the TableGen dump
 

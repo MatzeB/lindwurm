@@ -2890,9 +2890,9 @@ fn value_parser_rejects_unresolved_or_mistyped_operands() {
     assert_eq!(module.verify(), Ok(()));
     assert_eq!(llvm_print::print_module(&module).unwrap(), valid);
 
-    // As Python's reader (TODO_PYTHON.md), the end of the text ends a function body.
+    // Only a '}' ends a function body, as in LLVM's parseFunctionBody.
     let unterminated = "define void @f() {\nentry:\n  ret void\n";
-    assert!(llvm_parse::parse_module(unterminated).is_ok());
+    assert!(llvm_parse::parse_module(unterminated).is_err());
     let duplicate = "define void @f() {\nentry:\n  br label %entry\nentry:\n  ret void\n}\n";
     assert!(
         llvm_parse::parse_module(duplicate)

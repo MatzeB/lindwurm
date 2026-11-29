@@ -175,8 +175,13 @@ fn named_type_in_parameter_attribute_is_not_a_parameter_name() {
 
 #[test]
 fn malformed_constructs_report_lines() {
-    // As Python's reader (TODO_PYTHON.md), the end of the text ends a function body.
-    assert!(llvm_parse::parse("define void @oops() {\n  ret void\n").is_ok());
+    // Only a '}' ends a function body, as in LLVM's parseFunctionBody.
+    assert_eq!(
+        llvm_parse::parse("define void @oops() {\n  ret void\n")
+            .unwrap_err()
+            .line,
+        3
+    );
     let err = llvm_parse::parse("%x = type [2 x unknown]\n").unwrap_err();
     assert_eq!(err.line, 1);
     let err = llvm_parse::parse("@x global i32 1\n").unwrap_err();

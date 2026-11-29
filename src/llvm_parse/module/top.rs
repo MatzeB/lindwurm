@@ -502,8 +502,7 @@ pub(super) fn parse_module_tokens(
                 p.error_line = None;
                 loop {
                     let line = p.line;
-                    // As Python's `_parse_function_body`, the end of the text ends a body too.
-                    if p.eat_punct("}")? || p.t == Token::Eos {
+                    if p.eat_punct("}")? {
                         break;
                     }
                     if matches!(
@@ -532,6 +531,14 @@ pub(super) fn parse_module_tokens(
                         }
                         current_block = Some(block);
                         continue;
+                    }
+                    // Only a '}' ends the body, as in LLVM's parseFunctionBody; a label just read
+                    // is defined first, so that it is the only error.
+                    if p.t == Token::Eos {
+                        return Err(error(
+                            line,
+                            "Found end of file when expecting more instructions",
+                        ));
                     }
                     let block = if let Some(block) = current_block {
                         block

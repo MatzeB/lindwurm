@@ -375,3 +375,27 @@ fn body_hints_expire_on_success_and_survive_rejected_edits_and_declaration_noops
         Linkage::ExternWeak
     );
 }
+
+/// Only a '}' ends a function body: one that runs to the end of the file is rejected, as
+/// llvm-as does, after a terminator, inside a block or right after a label (Python's
+/// `parser.function_headers.t`).
+#[test]
+fn a_body_that_runs_to_the_end_of_the_file_is_rejected() {
+    for (source, line) in [
+        ("define void @f() {\n  ret void\n", 3),
+        ("define void @f() {\n", 2),
+        ("define i32 @f() {\n  %x = add i32 1, 2\n", 3),
+        ("define void @f() {\n  br label %b\nb:\n", 4),
+        (
+            "define void @f() {\n  ret void\n}\ndefine void @g() {\n  ret void\n",
+            6,
+        ),
+    ] {
+        let error = llparse::llvm_parse::parse(source).unwrap_err();
+        assert_eq!(error.line, line, "{source}");
+        assert_eq!(
+            error.message, "Found end of file when expecting more instructions",
+            "{source}"
+        );
+    }
+}
