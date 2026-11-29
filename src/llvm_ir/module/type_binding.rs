@@ -82,6 +82,16 @@ impl Module {
 
     pub(crate) fn prepare_type(&self, ty: Type) -> Result<Type, IrError> {
         self.check_type_structure(&ty)?;
+        self.prepare_checked_type(ty)
+    }
+
+    /// [`Module::prepare_type`] of a type that passed [`Type::validate`] (or
+    /// `check_type_structure`) already, as the reader's types have: only a type that names
+    /// another needs its names bound and checking again; the others stay as they are.
+    pub(crate) fn prepare_checked_type(&self, ty: Type) -> Result<Type, IrError> {
+        if !mentions_names(&ty) {
+            return Ok(ty);
+        }
         let mut resolver = AliasResolver::new(
             self.id,
             &self.named_types,
@@ -356,5 +366,24 @@ impl Module {
             }
         }
         out
+    }
+}
+
+/// Whether `ty` refers to a named or identified type anywhere: what alias normalization can
+/// change.
+fn mentions_names(ty: &Type) -> bool {
+    match ty {
+        Type::Named(_) | Type::Identified(_) => true,
+        Type::Array { element, .. } | Type::Vector { element, .. } => mentions_names(element),
+        Type::TypedPointer { pointee, .. } => mentions_names(pointee),
+        Type::Struct { fields, .. }
+        | Type::TargetExt {
+            type_parameters: fields,
+            ..
+        } => fields.iter().any(mentions_names),
+        Type::Function {
+            result, parameters, ..
+        } => mentions_names(result) || parameters.iter().any(mentions_names),
+        _ => false,
     }
 }

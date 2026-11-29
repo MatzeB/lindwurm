@@ -35,7 +35,7 @@ pub(super) fn context_type(p: &mut Parser<'_>, graph: &Module) -> PResult<Type> 
     let ty = p.parse_source_type()?;
     ty.validate().map_err(|err| error(line, err.to_string()))?;
     graph
-        .prepare_type(ty.into_opaque_pointers())
+        .prepare_checked_type(ty.into_opaque_pointers())
         .map_err(|err| error(line, format!("{err:?}")))
 }
 
