@@ -241,7 +241,6 @@ fn constant_gep<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<ConstGe
 /// Add a GEP's indices; return its pointer. A constant GEP's operands become constants first.
 fn add_gep<X>(
     cx: &mut RewriteContext<'_, X>,
-    emitter: &Emitter,
     address: &mut Address,
     gep: Result<OperationId, ConstGep>,
     bits: u32,
@@ -263,7 +262,9 @@ fn add_gep<X>(
             let inputs = constant
                 .operands
                 .into_iter()
-                .map(|operand| emitter.constant(cx, operand))
+                .map(|operand| {
+                    crate::isel::generic_build::build_constant(cx.context, cx.function, &operand)
+                })
                 .collect();
             (inputs, constant.source)
         }
@@ -313,12 +314,7 @@ fn add_gep<X>(
     Ok(pointer)
 }
 
-fn decompose<X>(
-    cx: &mut RewriteContext<'_, X>,
-    emitter: &Emitter,
-    pointers: ValueId,
-    bits: u32,
-) -> R<Address> {
+fn decompose<X>(cx: &mut RewriteContext<'_, X>, pointers: ValueId, bits: u32) -> R<Address> {
     let mut address = Address::default();
     let mut value = pointers;
     loop {
@@ -332,11 +328,11 @@ fn decompose<X>(
         }
         if matchers::matches(cx.context, value, &[GenericOp::Gep]) {
             let gep = matchers::defining_op(cx.context, value).expect("an operation");
-            value = add_gep(cx, emitter, &mut address, Ok(gep), bits)?;
+            value = add_gep(cx, &mut address, Ok(gep), bits)?;
             continue;
         }
         if let Some(constant) = constant_gep(cx, value) {
-            value = add_gep(cx, emitter, &mut address, Err(constant), bits)?;
+            value = add_gep(cx, &mut address, Err(constant), bits)?;
             continue;
         }
         // Pointers of their own: their integer values are one more term.
@@ -347,24 +343,6 @@ fn decompose<X>(
 
 struct Emitter {
     call: OperationId,
-}
-
-impl Emitter {
-    fn emit<X>(
-        &self,
-        cx: &mut RewriteContext<'_, X>,
-        op: GenericOp,
-        ty: &LlvmType,
-        inputs: &[ValueId],
-    ) -> R<ValueId> {
-        let properties = crate::mir::generic::generic_properties(op, Fields::new())?;
-        let block = cx.block_of(self.call);
-        Ok(cx.build_value(block, op, ty, inputs, properties))
-    }
-
-    fn constant<X>(&self, cx: &mut RewriteContext<'_, X>, constant: Const) -> ValueId {
-        crate::isel::generic_build::build_constant(cx.context, cx.function, &constant)
-    }
 }
 
 fn vector_of(ty: &LlvmType, count: u64) -> LlvmType {
@@ -398,7 +376,13 @@ fn extended<X>(
         target = vector_of(&target, count);
     }
     match element {
-        LlvmType::Pointer { .. } => emitter.emit(cx, GenericOp::Ptrtoint, &target, &[value]),
+        LlvmType::Pointer { .. } => Ok(cx.build_value(
+            cx.block_of(emitter.call),
+            GenericOp::Ptrtoint,
+            &target,
+            &[value],
+            crate::mir::generic::Cast::new(),
+        )),
         LlvmType::Integer(width) => {
             if width == bits {
                 return Ok(value);
@@ -408,7 +392,14 @@ fn extended<X>(
             } else {
                 GenericOp::Trunc
             };
-            emitter.emit(cx, op, &target, &[value])
+            Ok(cx.build_value(
+                cx.block_of(emitter.call),
+                op,
+                &target,
+                &[value],
+                crate::mir::generic::generic_properties(op, Fields::new())
+                    .expect("a well-formed record"),
+            ))
         }
         _ => Err("an integer or pointer".into()),
     }
@@ -432,8 +423,14 @@ fn scaled<X>(
         }
         _ => Const::Int(element, BigInt::from(stride)),
     };
-    let factor = emitter.constant(cx, factor);
-    emitter.emit(cx, GenericOp::Mul, &ty, &[value, factor])
+    let factor = crate::isel::generic_build::build_constant(cx.context, cx.function, &factor);
+    Ok(cx.build_value(
+        cx.block_of(emitter.call),
+        GenericOp::Mul,
+        &ty,
+        &[value, factor],
+        crate::mir::generic::BinOp::new(),
+    ))
 }
 
 /// The scalar base: pointer, scalar terms and the constant offset.
@@ -445,23 +442,40 @@ fn base_of<X>(
 ) -> R<ValueId> {
     let mut base = match address.base {
         Some(base) => base,
-        None => emitter.constant(cx, Const::Null(LlvmType::Pointer { address_space: 0 })),
+        None => crate::isel::generic_build::build_constant(
+            cx.context,
+            cx.function,
+            &Const::Null(LlvmType::Pointer { address_space: 0 }),
+        ),
     };
     let ty = cx.value_type(base);
     for &(value, stride) in &address.scalars {
         let wide = extended(cx, emitter, value, bits)?;
         let offset = scaled(cx, emitter, wide, stride, bits)?;
-        base = emitter.emit(cx, GenericOp::PtrAdd, &ty, &[base, offset])?;
+        base = cx.build_value(
+            cx.block_of(emitter.call),
+            GenericOp::PtrAdd,
+            &ty,
+            &[base, offset],
+            crate::mir::generic::Plain,
+        );
     }
     if address.constant != 0 {
-        let offset = emitter.constant(
-            cx,
-            Const::Int(
+        let offset = crate::isel::generic_build::build_constant(
+            cx.context,
+            cx.function,
+            &Const::Int(
                 LlvmType::Integer(bits),
                 BigInt::from(signed_index(address.constant, bits)),
             ),
         );
-        base = emitter.emit(cx, GenericOp::PtrAdd, &ty, &[base, offset])?;
+        base = cx.build_value(
+            cx.block_of(emitter.call),
+            GenericOp::PtrAdd,
+            &ty,
+            &[base, offset],
+            crate::mir::generic::Plain,
+        );
     }
     Ok(base)
 }
@@ -497,9 +511,21 @@ fn narrow_difference<X>(
     let narrow = vector_of(&LlvmType::Integer(32), count);
     let mut inputs = Vec::new();
     for source in sources {
-        inputs.push(emitter.emit(cx, GenericOp::Zext, &narrow, &[source])?);
+        inputs.push(cx.build_value(
+            cx.block_of(emitter.call),
+            GenericOp::Zext,
+            &narrow,
+            &[source],
+            crate::mir::generic::Cast::new(),
+        ));
     }
-    Ok(Some(emitter.emit(cx, GenericOp::Sub, &narrow, &inputs)?))
+    Ok(Some(cx.build_value(
+        cx.block_of(emitter.call),
+        GenericOp::Sub,
+        &narrow,
+        &inputs,
+        crate::mir::generic::BinOp::new(),
+    )))
 }
 
 /// The index vector and its scale.
@@ -574,7 +600,13 @@ fn index_of<X>(
             None => term,
             Some(previous) => {
                 let ty = cx.value_type(term);
-                emitter.emit(cx, GenericOp::Add, &ty, &[previous, term])?
+                cx.build_value(
+                    cx.block_of(emitter.call),
+                    GenericOp::Add,
+                    &ty,
+                    &[previous, term],
+                    crate::mir::generic::BinOp::new(),
+                )
             }
         });
     }
@@ -583,7 +615,7 @@ fn index_of<X>(
         None => {
             let i32_type = LlvmType::Integer(32);
             let zero = Const::Text(vector_of(&i32_type, lanes), splat_text(&i32_type, 0, lanes));
-            emitter.constant(cx, zero)
+            crate::isel::generic_build::build_constant(cx.context, cx.function, &zero)
         }
     };
     Ok((index, 1))
@@ -652,7 +684,7 @@ pub fn form_gather<X>(
         .index_size_bits(address_space)
         .map_err(|e| format!("{e:?}"))? as u32;
     let emitter = Emitter { call };
-    let address = decompose(cx, &emitter, pointers, bits)?;
+    let address = decompose(cx, pointers, bits)?;
     let base = base_of(cx, &emitter, &address, bits)?;
     let LlvmType::Vector { count, .. } = ty else {
         return Err("a vector type".into());

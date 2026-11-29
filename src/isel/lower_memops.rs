@@ -9,8 +9,9 @@ use super::constant_bytes::constant_global_bytes;
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
-use crate::isel::generic_build::{ResultType, anchored_properties, build_threaded};
-use crate::mir::generic::{Fields, TailCallKind};
+use crate::isel::generic_build::{ResultType, build_values};
+use crate::mir::Type;
+use crate::mir::generic::TailCallKind;
 use crate::mir::state::{input_state, join_states};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -234,45 +235,6 @@ impl<X> Emitter<'_, '_, X> {
         crate::isel::generic_build::build_constant(self.cx.context, self.cx.function, &constant)
     }
 
-    fn emit(
-        &mut self,
-        op: GenericOp,
-        ty: Option<&LlvmType>,
-        operands: &[ValueId],
-        state: Option<ValueId>,
-        align: Option<u64>,
-    ) -> OperationId {
-        let fields = match align {
-            Some(align) => Fields::new().align(align as i64),
-            None => Fields::new(),
-        };
-        let anchor = self.fills.anchor;
-        let properties =
-            anchored_properties(self.cx.context, op, anchor, fields).expect("a well-formed record");
-        let block = self.cx.block_of(anchor);
-        let operation = build_threaded(
-            self.cx.context,
-            block,
-            op,
-            ty.map(|ty| ty.result_type()),
-            operands,
-            state,
-            properties,
-        );
-        crate::isel::calls::specialize_call(self.cx.context, self.cx.data.as_ref(), operation)
-            .expect("a call");
-        operation
-    }
-
-    /// The value of a pure operation, or what it simplifies to (Python's `build_value()`).
-    fn value(&mut self, op: GenericOp, ty: &LlvmType, operands: &[ValueId]) -> ValueId {
-        let anchor = self.fills.anchor;
-        let properties = anchored_properties(self.cx.context, op, anchor, Fields::new())
-            .expect("a well-formed record");
-        let block = self.cx.block_of(anchor);
-        self.cx.build_value(block, op, ty, operands, properties)
-    }
-
     fn address(&mut self, base: ValueId, offset: u64) -> ValueId {
         if offset == 0 {
             return base;
@@ -282,7 +244,16 @@ impl<X> Emitter<'_, '_, X> {
             BigInt::from(offset),
         ));
         let ty = self.cx.value_type(base);
-        self.value(GenericOp::PtrAdd, &ty, &[base, index])
+        {
+            let at = self.cx.block_of(self.fills.anchor);
+            self.cx.build_value(
+                at,
+                GenericOp::PtrAdd,
+                &ty,
+                &[base, index],
+                crate::mir::generic::Plain,
+            )
+        }
     }
 
     fn fill(&mut self, source: ValueId, ty: &LlvmType) -> ValueId {
@@ -303,15 +274,32 @@ impl<X> Emitter<'_, '_, X> {
                     let undefined = self.constant(Const::Undef(ty.clone()));
                     let i32_type = LlvmType::Integer(32);
                     let zero = self.constant(Const::Int(i32_type.clone(), BigInt::from(0)));
-                    let inserted =
-                        self.value(GenericOp::InsertElement, ty, &[undefined, scalar, zero]);
+                    let inserted = {
+                        let at = self.cx.block_of(self.fills.anchor);
+                        self.cx.build_value(
+                            at,
+                            GenericOp::InsertElement,
+                            ty,
+                            &[undefined, scalar, zero],
+                            crate::mir::generic::Plain,
+                        )
+                    };
                     let mask_type = LlvmType::Vector {
                         count: *count,
                         scalable: false,
                         element: Box::new(i32_type),
                     };
                     let mask = self.constant(Const::Text(mask_type, "zeroinitializer".into()));
-                    self.value(GenericOp::ShuffleVector, ty, &[inserted, undefined, mask])
+                    {
+                        let at = self.cx.block_of(self.fills.anchor);
+                        self.cx.build_value(
+                            at,
+                            GenericOp::ShuffleVector,
+                            ty,
+                            &[inserted, undefined, mask],
+                            crate::mir::generic::Plain,
+                        )
+                    }
                 }
             }
             LlvmType::Integer(bits) => {
@@ -329,12 +317,39 @@ impl<X> Emitter<'_, '_, X> {
                     .find(|(t, _)| matches!(t, LlvmType::Integer(b) if b > bits))
                     .cloned()
                 {
-                    self.value(GenericOp::Trunc, ty, &[larger])
+                    {
+                        let at = self.cx.block_of(self.fills.anchor);
+                        self.cx.build_value(
+                            at,
+                            GenericOp::Trunc,
+                            ty,
+                            &[larger],
+                            crate::mir::generic::Cast::new(),
+                        )
+                    }
                 } else {
-                    let byte = self.value(GenericOp::Zext, ty, &[source]);
+                    let byte = {
+                        let at = self.cx.block_of(self.fills.anchor);
+                        self.cx.build_value(
+                            at,
+                            GenericOp::Zext,
+                            ty,
+                            &[source],
+                            crate::mir::generic::Cast::new(),
+                        )
+                    };
                     let multiplier = ((BigInt::from(1) << bits) - 1) / 255;
                     let multiplier = self.constant(Const::Int(ty.clone(), multiplier));
-                    self.value(GenericOp::Mul, ty, &[byte, multiplier])
+                    {
+                        let at = self.cx.block_of(self.fills.anchor);
+                        self.cx.build_value(
+                            at,
+                            GenericOp::Mul,
+                            ty,
+                            &[byte, multiplier],
+                            crate::mir::generic::BinOp::new(),
+                        )
+                    }
                 }
             }
             _ => unreachable!("an integer or integer vector"),
@@ -426,15 +441,22 @@ fn expand<X>(
                 continue;
             }
             let address = emitter.address(source, *offset);
-            let load = emitter.emit(
+            let at = emitter.cx.block_of(emitter.fills.anchor);
+            let [value, after] = build_values(
+                emitter.cx.context,
+                at,
                 GenericOp::Load,
-                Some(&access.ty),
-                &[address],
-                Some(if parallel_loads { incoming } else { state }),
-                Some(gcd(source_alignment, *offset)),
-            );
-            values.push(emitter.cx.result(load));
-            state = emitter.cx.context.operation(load).results()[1];
+                [(&access.ty).result_type(), Type::State],
+                &[address, if parallel_loads { incoming } else { state }],
+                crate::mir::generic::Load {
+                    align: gcd(source_alignment, *offset) as i64,
+                    ..crate::mir::generic::Load::new()
+                },
+            )[..] else {
+                unreachable!("a load's value and state")
+            };
+            values.push(value);
+            state = after;
             reads.push(state);
         }
         if parallel_loads {
@@ -451,29 +473,40 @@ fn expand<X>(
             emitter.constant(constants[index].clone().unwrap())
         } else if routine == "memcpy" {
             let address = emitter.address(source, *offset);
-            let load = emitter.emit(
+            let at = emitter.cx.block_of(emitter.fills.anchor);
+            let [value, after] = build_values(
+                emitter.cx.context,
+                at,
                 GenericOp::Load,
-                Some(&access.ty),
-                &[address],
-                Some(state),
-                Some(gcd(source_alignment, *offset)),
-            );
-            state = emitter.cx.context.operation(load).results()[1];
-            emitter.cx.result(load)
+                [(&access.ty).result_type(), Type::State],
+                &[address, state],
+                crate::mir::generic::Load {
+                    align: gcd(source_alignment, *offset) as i64,
+                    ..crate::mir::generic::Load::new()
+                },
+            )[..] else {
+                unreachable!("a load's value and state")
+            };
+            state = after;
+            value
         } else if routine == "memset" {
             emitter.fill(source, &access.ty)
         } else {
             values[index]
         };
         let address = emitter.address(destination, *offset);
-        let store = emitter.emit(
+        let at = emitter.cx.block_of(emitter.fills.anchor);
+        state = build_values(
+            emitter.cx.context,
+            at,
             GenericOp::Store,
-            None,
-            &[value, address],
-            Some(state),
-            Some(gcd(destination_alignment, *offset)),
-        );
-        state = emitter.cx.context.operation(store).results()[0];
+            [Type::State],
+            &[value, address, state],
+            crate::mir::generic::Store {
+                align: gcd(destination_alignment, *offset) as i64,
+                ..crate::mir::generic::Store::new()
+            },
+        )[0];
         writes.push(state);
     }
     if parallel_stores {
