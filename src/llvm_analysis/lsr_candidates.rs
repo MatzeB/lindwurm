@@ -259,6 +259,9 @@ pub struct CandidatePlan {
     uses: Vec<UseCandidates>,
     register_uses: RegisterUses,
     chain_registers: HashSet<Register>,
+    /// The recurrences an `nsw` address computation vouches for, found on first use (Python's
+    /// `_nsw`, kept by its instance).
+    no_signed_wrap: Option<std::rc::Rc<HashSet<Register>>>,
     next_stage: usize,
     options: GenerationOptions,
 }
@@ -376,6 +379,7 @@ impl CandidatePlan {
             uses,
             register_uses,
             chain_registers: HashSet::default(),
+            no_signed_wrap: None,
             next_stage: 0,
             options,
         })
@@ -479,6 +483,7 @@ impl CandidatePlan {
                 use_,
                 use_index: index,
                 register_uses: &mut self.register_uses,
+                no_signed_wrap: &mut self.no_signed_wrap,
             };
             for position in 0..count {
                 let base = generator.use_.formulas[position].clone();
@@ -510,4 +515,5 @@ struct Generator<'a, 'm, P> {
     use_: &'a mut UseCandidates,
     use_index: usize,
     register_uses: &'a mut RegisterUses,
+    no_signed_wrap: &'a mut Option<std::rc::Rc<HashSet<Register>>>,
 }

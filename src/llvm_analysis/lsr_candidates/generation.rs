@@ -353,7 +353,12 @@ impl<P: StrengthReductionPolicy> Generator<'_, '_, P> {
             value >= -&limit && value < limit
         };
         let group_min = group.min_offset;
-        let flagged = Registers::new(self.analysis, self.header)?.no_signed_wrap()?;
+        if self.no_signed_wrap.is_none() {
+            *self.no_signed_wrap = Some(std::rc::Rc::new(
+                Registers::new(self.analysis, self.header)?.no_signed_wrap()?,
+            ));
+        }
+        let flagged = std::rc::Rc::clone(self.no_signed_wrap.as_ref().expect("found above"));
         for &factor in factors {
             if factor == 0 || !fits(factor) {
                 continue;

@@ -90,6 +90,7 @@ impl CandidatePlan {
                 use_: &mut self.uses[index],
                 use_index: index,
                 register_uses: &mut self.register_uses,
+                no_signed_wrap: &mut self.no_signed_wrap,
             };
             for position in 0..count {
                 let mut formula = generator.use_.formulas[position].clone();
