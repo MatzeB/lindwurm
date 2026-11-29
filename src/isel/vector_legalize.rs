@@ -8,6 +8,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::BlockId;
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::isel::generic_build::{ResultType, build};
+use crate::mir::generic::piece_properties;
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -934,8 +935,9 @@ pub fn integer(cx: Cx<'_, '_>, anchor: OperationId, value: i128, bits: u32) -> V
 }
 
 impl Legalizer<'_> {
-    /// A new operation in front of `anchor`; an operation that threads a state records the state
-    /// it makes for `anchor`.
+    /// A piece of `anchor` of any opcode, a call included, in `anchor`'s block with a record that
+    /// is a piece of `anchor`'s; one that threads a state records the state it makes for `anchor`
+    /// (Python's `build_values()` and `_record_split_state()`, which its sites spell out).
     #[allow(clippy::too_many_arguments)]
     pub fn emit(
         &mut self,
@@ -971,13 +973,19 @@ impl Legalizer<'_> {
         crate::isel::calls::specialize_call(cx.context, cx.data.as_ref(), operation)
             .expect("a call");
         if state.is_some() {
-            let made = crate::mir::state::state_result(cx.context, operation);
-            self.states.entry(anchor).or_default().push(made);
+            let outgoing = crate::mir::state::state_result(cx.context, operation);
+            self.record_split_state(anchor, outgoing);
         }
         operation
     }
 
-    /// The value of a new operation in front of `anchor`, or what it simplifies to (Python's
+    /// Track a stateful piece of `anchor` for the next piece and the final state join (Python's
+    /// `_record_split_state()`).
+    pub fn record_split_state(&mut self, anchor: OperationId, outgoing: ValueId) {
+        self.states.entry(anchor).or_default().push(outgoing);
+    }
+
+    /// The value of a piece of `anchor` (see [`Self::emit`]), or what it simplifies to (Python's
     /// `build_value()`); one that threads a state is built as asked.
     #[allow(clippy::too_many_arguments)]
     pub fn value(
@@ -1008,17 +1016,6 @@ impl Legalizer<'_> {
         cx.build_value(block, op, ty, inputs, properties)
     }
 
-    pub fn emit_value(
-        &mut self,
-        cx: Cx<'_, '_>,
-        anchor: OperationId,
-        op: GenericOp,
-        ty: &LlvmType,
-        inputs: &[ValueId],
-    ) -> ValueId {
-        self.value(cx, anchor, op, ty, inputs, None, Fields::new())
-    }
-
     /// `base` plus `offset` bytes.
     pub fn address(
         &mut self,
@@ -1036,7 +1033,14 @@ impl Legalizer<'_> {
         };
         let bits = cx.layout.index_size_bits(address_space).unwrap_or(64) as u32;
         let index = integer(cx, anchor, i128::from(offset), bits);
-        self.emit_value(cx, anchor, GenericOp::PtrAdd, &ty, &[base, index])
+        cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::PtrAdd,
+            &ty,
+            &[base, index],
+            piece_properties(cx.context, GenericOp::PtrAdd, anchor, Fields::new())
+                .expect("a piece record"),
+        )
     }
 
     /// The alignment of the access `offset` bytes into the memory of `operation`.
@@ -1108,7 +1112,14 @@ impl Legalizer<'_> {
             scalable: false,
             element: Box::new(element),
         };
-        self.emit_value(cx, anchor, GenericOp::ShuffleVector, &result, &[a, b, mask])
+        cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::ShuffleVector,
+            &result,
+            &[a, b, mask],
+            piece_properties(cx.context, GenericOp::ShuffleVector, anchor, Fields::new())
+                .expect("a piece record"),
+        )
     }
 
     /// The lane counts `lanes` lanes of a widened piece are loaded or stored in, so as to touch
@@ -1155,17 +1166,32 @@ impl Legalizer<'_> {
         if whole {
             let address = self.address(cx, anchor, base, offset);
             let state = state.or_else(|| self.load_state(cx, anchor));
-            let load = self.emit(
-                cx,
-                anchor,
+            let block = cx.block_of(anchor);
+            let properties = piece_properties(
+                cx.context,
                 GenericOp::Load,
-                part_type,
-                &[address],
-                state,
-                Some(gcd(align, offset)),
-                Fields::new(),
-            );
-            return cx.result(load);
+                anchor,
+                Fields::new().align(gcd(align, offset)),
+            )
+            .expect("a piece record");
+            let load = match state {
+                None => cx.build_value(block, GenericOp::Load, part_type, &[address], properties),
+                Some(state) => {
+                    let [value, outgoing] = crate::isel::generic_build::build_values(
+                        cx.context,
+                        block,
+                        GenericOp::Load,
+                        [part_type.result_type(), Type::State],
+                        &[address, state],
+                        properties,
+                    )[..] else {
+                        unreachable!("a value and a state")
+                    };
+                    self.record_split_state(anchor, outgoing);
+                    value
+                }
+            };
+            return load;
         }
         let element = element_type_of(part_type);
         let size = t_store_size(cx, &element).expect("a sized element") as i64;
@@ -1185,30 +1211,53 @@ impl Legalizer<'_> {
             let at = offset + first as i64 * size;
             let address = self.address(cx, anchor, base, at);
             let load_state = state.or_else(|| self.load_state(cx, anchor));
-            let load = self.emit(
-                cx,
-                anchor,
+            let block = cx.block_of(anchor);
+            let properties = piece_properties(
+                cx.context,
                 GenericOp::Load,
-                &ty,
-                &[address],
-                load_state,
-                Some(gcd(align, at)),
-                Fields::new(),
-            );
-            let loaded = cx.result(load);
+                anchor,
+                Fields::new().align(gcd(align, at)),
+            )
+            .expect("a piece record");
+            let load = match load_state {
+                None => cx.build_value(block, GenericOp::Load, &ty, &[address], properties),
+                Some(state) => {
+                    let [value, outgoing] = crate::isel::generic_build::build_values(
+                        cx.context,
+                        block,
+                        GenericOp::Load,
+                        [(&ty).result_type(), Type::State],
+                        &[address, state],
+                        properties,
+                    )[..] else {
+                        unreachable!("a value and a state")
+                    };
+                    self.record_split_state(anchor, outgoing);
+                    value
+                }
+            };
+            let loaded = load;
             if count == 1 {
                 let base_value = match result {
                     Some(r) => r,
                     None => constant(cx, anchor, Const::Poison(part_type.clone())),
                 };
                 let position = integer(cx, anchor, i128::from(first), 32);
-                result = Some(self.emit_value(
-                    cx,
-                    anchor,
-                    GenericOp::InsertElement,
-                    part_type,
-                    &[base_value, loaded, position],
-                ));
+                result = Some(
+                    cx.build_value(
+                        cx.block_of(anchor),
+                        GenericOp::InsertElement,
+                        part_type,
+                        &[base_value, loaded, position],
+                        piece_properties(
+                            cx.context,
+                            GenericOp::InsertElement,
+                            anchor,
+                            Fields::new(),
+                        )
+                        .expect("a piece record"),
+                    ),
+                );
             } else {
                 let poison = constant(cx, anchor, Const::Poison(ty.clone()));
                 let mut indices: Vec<Option<u64>> = (0..count).map(Some).collect();
@@ -1259,12 +1308,18 @@ impl Legalizer<'_> {
                 for count in self.sub_parts(&element, lanes) {
                     let value = if count == 1 {
                         let position = integer(cx, anchor, i128::from(first), 32);
-                        self.emit_value(
-                            cx,
-                            anchor,
+                        cx.build_value(
+                            cx.block_of(anchor),
                             GenericOp::ExtractElement,
                             &element,
                             &[part, position],
+                            piece_properties(
+                                cx.context,
+                                GenericOp::ExtractElement,
+                                anchor,
+                                Fields::new(),
+                            )
+                            .expect("a piece record"),
                         )
                     } else {
                         let poison = constant(cx, anchor, Const::Poison(part_type.clone()));
@@ -1283,17 +1338,24 @@ impl Legalizer<'_> {
         let mut state = state;
         for (value, at) in accesses {
             let address = self.address(cx, anchor, base, offset + at);
-            let store = self.emit(
-                cx,
-                anchor,
+            let block = cx.block_of(anchor);
+            let properties = piece_properties(
+                cx.context,
                 GenericOp::Store,
-                &LlvmType::Void,
-                &[value, address],
-                Some(state),
-                Some(gcd(align, offset + at)),
-                Fields::new(),
-            );
-            state = crate::mir::state::state_result(cx.context, store);
+                anchor,
+                Fields::new().align(gcd(align, offset + at)),
+            )
+            .expect("a piece record");
+            let store_state = crate::isel::generic_build::build_values(
+                cx.context,
+                block,
+                GenericOp::Store,
+                [Type::State],
+                &[value, address, state],
+                properties,
+            )[0];
+            self.record_split_state(anchor, store_state);
+            state = store_state;
         }
         state
     }
@@ -1397,12 +1459,13 @@ impl Legalizer<'_> {
         for number in 0..count {
             let lane = self.piece(cx, value, (start + number) as i64, true);
             let position = integer(cx, anchor, i128::from(number), 32);
-            result = self.emit_value(
-                cx,
-                anchor,
+            result = cx.build_value(
+                cx.block_of(anchor),
                 GenericOp::InsertElement,
                 &part,
                 &[result, lane, position],
+                piece_properties(cx.context, GenericOp::InsertElement, anchor, Fields::new())
+                    .expect("a piece record"),
             );
         }
         self.built.insert((value, start, count), result);
@@ -1522,17 +1585,34 @@ impl Legalizer<'_> {
                 let address = self.address(cx, owner, base, offset);
                 let state = self.load_state(cx, owner);
                 let align = self.alignment(cx, owner, offset);
-                let load = self.emit(
-                    cx,
-                    owner,
+                let block = cx.block_of(owner);
+                let properties = piece_properties(
+                    cx.context,
                     GenericOp::Load,
-                    &element,
-                    &[address],
-                    state,
-                    Some(align),
-                    Fields::new(),
-                );
-                let loaded = cx.result(load);
+                    owner,
+                    Fields::new().align(align),
+                )
+                .expect("a piece record");
+                let load = match state {
+                    None => {
+                        cx.build_value(block, GenericOp::Load, &element, &[address], properties)
+                    }
+                    Some(state) => {
+                        let [value, outgoing] = crate::isel::generic_build::build_values(
+                            cx.context,
+                            block,
+                            GenericOp::Load,
+                            [(&element).result_type(), Type::State],
+                            &[address, state],
+                            properties,
+                        )[..] else {
+                            unreachable!("a value and a state")
+                        };
+                        self.record_split_state(owner, outgoing);
+                        value
+                    }
+                };
+                let loaded = load;
                 self.cache.insert(key, loaded);
             }
             return self.cache[&key];
@@ -1540,12 +1620,13 @@ impl Legalizer<'_> {
         let (piece, index) = self.lane(cx, anchor, value, number);
         let piece_type = cx.value_type(piece);
         let position = integer(cx, anchor, i128::from(index), 32);
-        self.emit_value(
-            cx,
-            anchor,
+        cx.build_value(
+            cx.block_of(anchor),
             GenericOp::ExtractElement,
-            &element_type_of(&piece_type),
+            element_type_of(&piece_type),
             &[piece, position],
+            piece_properties(cx.context, GenericOp::ExtractElement, anchor, Fields::new())
+                .expect("a piece record"),
         )
     }
 
@@ -1613,15 +1694,10 @@ impl Legalizer<'_> {
                     crate::mir::generic::GenericProps::Compare(c) => c.pred,
                     _ => unreachable!(),
                 };
-                let result = self.value(
-                    cx,
-                    anchor,
-                    name,
-                    &part,
-                    &[a, b],
-                    None,
-                    Fields::new().pred(predicate),
-                );
+                let properties =
+                    piece_properties(cx.context, name, anchor, Fields::new().pred(predicate))
+                        .expect("a piece record");
+                let result = cx.build_value(cx.block_of(anchor), name, &part, &[a, b], properties);
                 self.cache.insert(key, result);
             }
             return self.cache[&key];
@@ -1652,12 +1728,13 @@ impl Legalizer<'_> {
             anchor,
             Const::Text(mask_type, format!("<{}>", mask.join(", "))),
         );
-        let chunk = self.emit_value(
-            cx,
-            anchor,
+        let chunk = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::ShuffleVector,
             &part,
             &[piece, poison, mask],
+            piece_properties(cx.context, GenericOp::ShuffleVector, anchor, Fields::new())
+                .expect("a piece record"),
         );
         self.chunks.insert((value, start, lanes, anchor), chunk);
         chunk
@@ -1856,19 +1933,26 @@ impl Legalizer<'_> {
             let source_piece = self.get_piece(cx, inputs[0], number);
             if start <= index && index < start + count {
                 let position = integer(cx, anchor, i128::from(index - start), 32);
-                self.emit_value(
-                    cx,
-                    anchor,
+                cx.build_value(
+                    cx.block_of(anchor),
                     name,
                     &part_type,
                     &[source_piece, inputs[1], position],
+                    piece_properties(cx.context, name, anchor, Fields::new())
+                        .expect("a piece record"),
                 )
             } else {
                 source_piece
             }
         } else if !lanes && name == GenericOp::Bitcast && regroups(cx, inputs[0], &ty) {
             let source_piece = self.get_piece(cx, inputs[0], number);
-            self.emit_value(cx, anchor, name, &part_type, &[source_piece])
+            cx.build_value(
+                cx.block_of(anchor),
+                name,
+                &part_type,
+                &[source_piece],
+                piece_properties(cx.context, name, anchor, Fields::new()).expect("a piece record"),
+            )
         } else if !lanes
             && (is_lanewise(name)
                 || name == GenericOp::Gather
@@ -1953,7 +2037,13 @@ impl Legalizer<'_> {
         } else {
             GenericOp::Bitcast
         };
-        self.emit_value(cx, anchor, name, ty, &[value])
+        cx.build_value(
+            cx.block_of(anchor),
+            name,
+            ty,
+            &[value],
+            piece_properties(cx.context, name, anchor, Fields::new()).expect("a piece record"),
+        )
     }
 
     /// Lane `number` of a bitcast to `ty` that regroups bits: the source's lanes, a scalar source
@@ -1997,10 +2087,24 @@ impl Legalizer<'_> {
                     i128::from(first % u64::from(source_bits)),
                     source_bits,
                 );
-                part = self.emit_value(cx, anchor, GenericOp::Lshr, &source_int, &[part, shift]);
+                part = cx.build_value(
+                    cx.block_of(anchor),
+                    GenericOp::Lshr,
+                    &source_int,
+                    &[part, shift],
+                    piece_properties(cx.context, GenericOp::Lshr, anchor, Fields::new())
+                        .expect("a piece record"),
+                );
             }
             if lane_bits < source_bits {
-                part = self.emit_value(cx, anchor, GenericOp::Trunc, &lane_type, &[part]);
+                part = cx.build_value(
+                    cx.block_of(anchor),
+                    GenericOp::Trunc,
+                    &lane_type,
+                    &[part],
+                    piece_properties(cx.context, GenericOp::Trunc, anchor, Fields::new())
+                        .expect("a piece record"),
+                );
             }
             result = part;
         } else {
@@ -2017,7 +2121,14 @@ impl Legalizer<'_> {
                     (first / u64::from(source_bits) + index) as i64,
                 );
                 let part = self.as_integer(cx, anchor, lane, &source_int);
-                let mut part = self.emit_value(cx, anchor, GenericOp::Zext, &lane_type, &[part]);
+                let mut part = cx.build_value(
+                    cx.block_of(anchor),
+                    GenericOp::Zext,
+                    &lane_type,
+                    &[part],
+                    piece_properties(cx.context, GenericOp::Zext, anchor, Fields::new())
+                        .expect("a piece record"),
+                );
                 if index > 0 {
                     let shift = integer(
                         cx,
@@ -2025,10 +2136,23 @@ impl Legalizer<'_> {
                         i128::from(index * u64::from(source_bits)),
                         lane_bits,
                     );
-                    part = self.emit_value(cx, anchor, GenericOp::Shl, &lane_type, &[part, shift]);
+                    part = cx.build_value(
+                        cx.block_of(anchor),
+                        GenericOp::Shl,
+                        &lane_type,
+                        &[part, shift],
+                        piece_properties(cx.context, GenericOp::Shl, anchor, Fields::new())
+                            .expect("a piece record"),
+                    );
                 }
-                accumulated =
-                    self.emit_value(cx, anchor, GenericOp::Or, &lane_type, &[accumulated, part]);
+                accumulated = cx.build_value(
+                    cx.block_of(anchor),
+                    GenericOp::Or,
+                    &lane_type,
+                    &[accumulated, part],
+                    piece_properties(cx.context, GenericOp::Or, anchor, Fields::new())
+                        .expect("a piece record"),
+                );
             }
             result = accumulated;
         }
@@ -2040,7 +2164,13 @@ impl Legalizer<'_> {
         } else {
             GenericOp::Bitcast
         };
-        self.emit_value(cx, anchor, name, &target_element, &[result])
+        cx.build_value(
+            cx.block_of(anchor),
+            name,
+            &target_element,
+            &[result],
+            piece_properties(cx.context, name, anchor, Fields::new()).expect("a piece record"),
+        )
     }
 
     /// Lane `number` of an element-wise intrinsic call: the scalar intrinsic `name` on that lane
@@ -2184,20 +2314,48 @@ impl Legalizer<'_> {
                 } else {
                     GenericOp::Trunc
                 };
-                index = self.emit_value(cx, anchor, name, &index_type, &[index]);
+                index = cx.build_value(
+                    cx.block_of(anchor),
+                    name,
+                    &index_type,
+                    &[index],
+                    piece_properties(cx.context, name, anchor, Fields::new())
+                        .expect("a piece record"),
+                );
             }
             if stride != 1 {
                 let factor = integer(cx, anchor, i128::from(stride), bits);
-                index = self.emit_value(cx, anchor, GenericOp::Mul, &index_type, &[index, factor]);
+                index = cx.build_value(
+                    cx.block_of(anchor),
+                    GenericOp::Mul,
+                    &index_type,
+                    &[index, factor],
+                    piece_properties(cx.context, GenericOp::Mul, anchor, Fields::new())
+                        .expect("a piece record"),
+                );
             }
             if uniform.is_some_and(|u| !u[position + 1]) {
                 lane_terms.push(index);
                 continue;
             }
-            base = self.emit_value(cx, anchor, GenericOp::PtrAdd, ty, &[base, index]);
+            base = cx.build_value(
+                cx.block_of(anchor),
+                GenericOp::PtrAdd,
+                ty,
+                &[base, index],
+                piece_properties(cx.context, GenericOp::PtrAdd, anchor, Fields::new())
+                    .expect("a piece record"),
+            );
         }
         for index in lane_terms {
-            base = self.emit_value(cx, anchor, GenericOp::PtrAdd, ty, &[base, index]);
+            base = cx.build_value(
+                cx.block_of(anchor),
+                GenericOp::PtrAdd,
+                ty,
+                &[base, index],
+                piece_properties(cx.context, GenericOp::PtrAdd, anchor, Fields::new())
+                    .expect("a piece record"),
+            );
         }
         base
     }
@@ -2329,7 +2487,14 @@ impl Legalizer<'_> {
         if cx.value_type(value) == *ty {
             return value;
         }
-        self.emit_value(cx, anchor, GenericOp::Bitcast, ty, &[value])
+        cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Bitcast,
+            ty,
+            &[value],
+            piece_properties(cx.context, GenericOp::Bitcast, anchor, Fields::new())
+                .expect("a piece record"),
+        )
     }
 
     /// The piece of `value` that holds lane `number` and the lane's index in it, or with `narrow`
@@ -2523,12 +2688,13 @@ impl Legalizer<'_> {
             let Some((v, i)) = item else { continue };
             let element = self.extract(cx, anchor, *v, *i);
             let position = integer(cx, anchor, number as i128, 32);
-            result = self.emit_value(
-                cx,
-                anchor,
+            result = cx.build_value(
+                cx.block_of(anchor),
                 GenericOp::InsertElement,
                 &ty,
                 &[result, element, position],
+                piece_properties(cx.context, GenericOp::InsertElement, anchor, Fields::new())
+                    .expect("a piece record"),
             );
         }
         result
@@ -2659,7 +2825,14 @@ impl Legalizer<'_> {
                         "or" => GenericOp::Or,
                         _ => GenericOp::Xor,
                     };
-                    accumulated = self.emit_value(cx, operation, op, &ty, &[accumulated, lane]);
+                    accumulated = cx.build_value(
+                        cx.block_of(operation),
+                        op,
+                        &ty,
+                        &[accumulated, lane],
+                        piece_properties(cx.context, op, operation, Fields::new())
+                            .expect("a piece record"),
+                    );
                 }
             }
             result = accumulated;
@@ -2693,17 +2866,44 @@ impl Legalizer<'_> {
             for n in 0..lanes_of_vector(&vt) {
                 let mut part = self.get_lane(cx, operation, vector, n as i64);
                 if floating {
-                    part = self.emit_value(cx, operation, GenericOp::Bitcast, &lane_type, &[part]);
+                    part = cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Bitcast,
+                        &lane_type,
+                        &[part],
+                        piece_properties(cx.context, GenericOp::Bitcast, operation, Fields::new())
+                            .expect("a piece record"),
+                    );
                 }
                 if width != bits {
-                    part = self.emit_value(cx, operation, GenericOp::Zext, &ty, &[part]);
+                    part = cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Zext,
+                        &ty,
+                        &[part],
+                        piece_properties(cx.context, GenericOp::Zext, operation, Fields::new())
+                            .expect("a piece record"),
+                    );
                 }
                 if n > 0 {
                     let shift = integer(cx, operation, (n * u64::from(width)) as i128, bits);
-                    part = self.emit_value(cx, operation, GenericOp::Shl, &ty, &[part, shift]);
+                    part = cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Shl,
+                        &ty,
+                        &[part, shift],
+                        piece_properties(cx.context, GenericOp::Shl, operation, Fields::new())
+                            .expect("a piece record"),
+                    );
                 }
-                accumulated =
-                    self.emit_value(cx, operation, GenericOp::Or, &ty, &[accumulated, part]);
+                accumulated = cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Or,
+                    &ty,
+                    &[accumulated, part],
+                    piece_properties(cx.context, GenericOp::Or, operation, Fields::new())
+                        .expect("a piece record"),
+                );
             }
             result = accumulated;
         } else {
@@ -2944,17 +3144,32 @@ impl Legalizer<'_> {
             let address = self.address(cx, owner, base, offset);
             let state = self.load_state(cx, owner);
             let align = self.alignment(cx, owner, offset);
-            let load = self.emit(
-                cx,
-                owner,
+            let block = cx.block_of(owner);
+            let properties = piece_properties(
+                cx.context,
                 GenericOp::Load,
-                ty,
-                &[address],
-                state,
-                Some(align),
-                Fields::new(),
-            );
-            let loaded = cx.result(load);
+                owner,
+                Fields::new().align(align),
+            )
+            .expect("a piece record");
+            let load = match state {
+                None => cx.build_value(block, GenericOp::Load, ty, &[address], properties),
+                Some(state) => {
+                    let [value, outgoing] = crate::isel::generic_build::build_values(
+                        cx.context,
+                        block,
+                        GenericOp::Load,
+                        [ty.result_type(), Type::State],
+                        &[address, state],
+                        properties,
+                    )[..] else {
+                        unreachable!("a value and a state")
+                    };
+                    self.record_split_state(owner, outgoing);
+                    value
+                }
+            };
+            let loaded = load;
             self.narrowed_chunks.insert(key.clone(), loaded);
         }
         self.narrowed_chunks[&key]
@@ -3020,7 +3235,16 @@ impl Legalizer<'_> {
         let mut chunks = Vec::new();
         for first in firsts {
             let sub = self.subvector(cx, anchor, source, first, source_lanes);
-            chunks.push(self.emit_value(cx, anchor, in_register, &chunk_type, &[sub]));
+            chunks.push(
+                cx.build_value(
+                    cx.block_of(anchor),
+                    in_register,
+                    &chunk_type,
+                    &[sub],
+                    piece_properties(cx.context, in_register, anchor, Fields::new())
+                        .expect("a piece record"),
+                ),
+            );
         }
         Some(self.concat(cx, anchor, chunks))
     }
@@ -3065,12 +3289,13 @@ impl Legalizer<'_> {
                 Fields::new(),
             );
             let position = integer(cx, anchor, i128::from(number), 32);
-            result = self.emit_value(
-                cx,
-                anchor,
+            result = cx.build_value(
+                cx.block_of(anchor),
                 GenericOp::InsertElement,
                 part_type,
                 &[result, scalar, position],
+                piece_properties(cx.context, GenericOp::InsertElement, anchor, Fields::new())
+                    .expect("a piece record"),
             );
         }
         result
@@ -3202,13 +3427,17 @@ impl Legalizer<'_> {
                     true,
                 );
             } else {
-                combined = self.emit_value(
-                    cx,
-                    operation,
-                    reduction_op(&kind),
-                    &first_type,
-                    &[combined, piece],
-                );
+                combined = {
+                    let op = reduction_op(&kind);
+                    cx.build_value(
+                        cx.block_of(operation),
+                        op,
+                        &first_type,
+                        &[combined, piece],
+                        piece_properties(cx.context, op, operation, Fields::new())
+                            .expect("a piece record"),
+                    )
+                };
             }
         }
         let mut result: Option<ValueId> = None;
@@ -3231,7 +3460,17 @@ impl Legalizer<'_> {
                         false,
                     )
                 }
-                Some(r) => self.emit_value(cx, operation, reduction_op(&kind), &ty, &[r, reduced]),
+                Some(r) => {
+                    let op = reduction_op(&kind);
+                    cx.build_value(
+                        cx.block_of(operation),
+                        op,
+                        &ty,
+                        &[r, reduced],
+                        piece_properties(cx.context, op, operation, Fields::new())
+                            .expect("a piece record"),
+                    )
+                }
             });
         }
         result.expect("a reduction")
@@ -3397,13 +3636,21 @@ impl Legalizer<'_> {
                     anchor,
                     Const::Text(mask_type.clone(), format!("<{}>", mask_text.join(", "))),
                 );
-                next.push(self.emit_value(
-                    cx,
-                    anchor,
-                    GenericOp::ShuffleVector,
-                    &level,
-                    &[a, b, mask],
-                ));
+                next.push(
+                    cx.build_value(
+                        cx.block_of(anchor),
+                        GenericOp::ShuffleVector,
+                        &level,
+                        &[a, b, mask],
+                        piece_properties(
+                            cx.context,
+                            GenericOp::ShuffleVector,
+                            anchor,
+                            Fields::new(),
+                        )
+                        .expect("a piece record"),
+                    ),
+                );
             }
             values = next;
             // Unit `local` of a half is unit `local % half` of twice the lanes.
@@ -3424,13 +3671,16 @@ impl Legalizer<'_> {
             anchor,
             Const::Text(mask_type, format!("<{}>", mask_text.join(", "))),
         );
-        Some(self.emit_value(
-            cx,
-            anchor,
-            GenericOp::ShuffleVector,
-            ty,
-            &[values[0], poison, mask],
-        ))
+        Some(
+            cx.build_value(
+                cx.block_of(anchor),
+                GenericOp::ShuffleVector,
+                ty,
+                &[values[0], poison, mask],
+                piece_properties(cx.context, GenericOp::ShuffleVector, anchor, Fields::new())
+                    .expect("a piece record"),
+            ),
+        )
     }
 }
 
@@ -3451,17 +3701,11 @@ impl Legalizer<'_> {
         let pointer = LlvmType::Pointer {
             address_space: cx.layout.alloca_address_space(),
         };
-        let slot = self.emit(
-            cx,
-            anchor,
-            GenericOp::Alloca,
-            &pointer,
-            &[one],
-            None,
-            None,
-            fields,
-        );
-        (cx.result(slot), align as i64)
+        let block = cx.block_of(anchor);
+        let properties = piece_properties(cx.context, GenericOp::Alloca, anchor, fields)
+            .expect("a piece record");
+        let slot = cx.build_value(block, GenericOp::Alloca, &pointer, &[one], properties);
+        (slot, align as i64)
     }
 
     /// Store the vector `operation` indexes into a new stack slot, part by part in the form
@@ -3508,23 +3752,36 @@ impl Legalizer<'_> {
         let count = lanes_of_vector(&ty);
         let last = integer(cx, operation, i128::from(count - 1), index_bits);
         if count & (count - 1) == 0 {
-            index = self.emit_value(cx, operation, GenericOp::And, &index_type, &[index, last]);
-        } else {
-            let below = self.value(
-                cx,
-                operation,
-                GenericOp::Icmp,
-                &LlvmType::Integer(1),
+            index = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::And,
+                &index_type,
                 &[index, last],
-                None,
-                Fields::new().pred(crate::mir::generic::Predicate::Ult),
+                piece_properties(cx.context, GenericOp::And, operation, Fields::new())
+                    .expect("a piece record"),
             );
-            index = self.emit_value(
-                cx,
+        } else {
+            let properties = piece_properties(
+                cx.context,
+                GenericOp::Icmp,
                 operation,
+                Fields::new().pred(crate::mir::generic::Predicate::Ult),
+            )
+            .expect("a piece record");
+            let below = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Icmp,
+                LlvmType::Integer(1),
+                &[index, last],
+                properties,
+            );
+            index = cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Select,
                 &index_type,
                 &[below, index, last],
+                piece_properties(cx.context, GenericOp::Select, operation, Fields::new())
+                    .expect("a piece record"),
             );
         }
         let bits = cx
@@ -3537,21 +3794,36 @@ impl Legalizer<'_> {
             } else {
                 GenericOp::Trunc
             };
-            index = self.emit_value(cx, operation, name, &LlvmType::Integer(bits), &[index]);
+            index = cx.build_value(
+                cx.block_of(operation),
+                name,
+                LlvmType::Integer(bits),
+                &[index],
+                piece_properties(cx.context, name, operation, Fields::new())
+                    .expect("a piece record"),
+            );
         }
         let size = t_store_size(cx, &element_type_of(&ty)).expect("a sized element") as i128;
         if size != 1 {
             let factor = integer(cx, operation, size, bits);
-            index = self.emit_value(
-                cx,
-                operation,
+            index = cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Mul,
-                &LlvmType::Integer(bits),
+                LlvmType::Integer(bits),
                 &[index, factor],
+                piece_properties(cx.context, GenericOp::Mul, operation, Fields::new())
+                    .expect("a piece record"),
             );
         }
         let pointer = cx.value_type(slot);
-        let address = self.emit_value(cx, operation, GenericOp::PtrAdd, &pointer, &[slot, index]);
+        let address = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::PtrAdd,
+            &pointer,
+            &[slot, index],
+            piece_properties(cx.context, GenericOp::PtrAdd, operation, Fields::new())
+                .expect("a piece record"),
+        );
         (slot, align, address, state)
     }
 
@@ -3561,17 +3833,26 @@ impl Legalizer<'_> {
         let (_, align, address, state) = self.stack_store(cx, operation, lanes);
         let ty = cx.value_type(cx.result(operation));
         let size = t_store_size(cx, &ty).expect("a sized lane") as i64;
-        let load = self.emit(
-            cx,
-            operation,
+        let block = cx.block_of(operation);
+        let properties = piece_properties(
+            cx.context,
             GenericOp::Load,
-            &ty,
-            &[address],
-            Some(state),
-            Some(gcd(align, size)),
-            Fields::new(),
-        );
-        cx.result(load)
+            operation,
+            Fields::new().align(gcd(align, size)),
+        )
+        .expect("a piece record");
+        let [value, outgoing] = crate::isel::generic_build::build_values(
+            cx.context,
+            block,
+            GenericOp::Load,
+            [(&ty).result_type(), Type::State],
+            &[address, state],
+            properties,
+        )[..] else {
+            unreachable!("a value and a state")
+        };
+        self.record_split_state(operation, outgoing);
+        value
     }
 
     /// The parts of an `insertelement` at a variable index: the vector stored to a stack slot, the
@@ -3588,17 +3869,24 @@ impl Legalizer<'_> {
         let (slot, align, address, state) = self.stack_store(cx, operation, lanes);
         let lane = matchers::data_inputs(cx.context, operation)[1];
         let lane_size = t_store_size(cx, &cx.value_type(lane)).expect("a sized lane") as i64;
-        let store = self.emit(
-            cx,
-            operation,
+        let block = cx.block_of(operation);
+        let properties = piece_properties(
+            cx.context,
             GenericOp::Store,
-            &LlvmType::Void,
-            &[lane, address],
-            Some(state),
-            Some(gcd(align, lane_size)),
-            Fields::new(),
-        );
-        let state = crate::mir::state::state_result(cx.context, store);
+            operation,
+            Fields::new().align(gcd(align, lane_size)),
+        )
+        .expect("a piece record");
+        let store_state = crate::isel::generic_build::build_values(
+            cx.context,
+            block,
+            GenericOp::Store,
+            [Type::State],
+            &[lane, address, state],
+            properties,
+        )[0];
+        self.record_split_state(operation, store_state);
+        let state = store_state;
         let ty = cx.value_type(cx.result(operation));
         let llvm = ty.to_llvm().expect("a sized vector");
         let alloc = cx.layout.alloc_size(&llvm).expect("a size") as i64;
