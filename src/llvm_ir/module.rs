@@ -5850,6 +5850,18 @@ impl Module {
     /// Successor edges in terminator operand order. Duplicate targets remain
     /// duplicate edges, which matters for phi incoming multiplicity.
     pub fn successors(&self, block: BlockId) -> Result<Vec<BlockId>, IrError> {
+        let mut targets = Vec::new();
+        self.each_successor(block, |target| targets.push(target))?;
+        Ok(targets)
+    }
+
+    /// The targets of [`Module::successors`], given to `visit` one by one instead of collected.
+    /// On an error, `visit` may have seen some of them.
+    pub(crate) fn each_successor(
+        &self,
+        block: BlockId,
+        mut visit: impl FnMut(BlockId),
+    ) -> Result<(), IrError> {
         let block = self.block(block)?;
         let terminator = *block.instructions.last().ok_or(IrError::BrokenLink)?;
         let instruction = self.instruction(terminator)?;
@@ -5857,7 +5869,6 @@ impl Module {
             InstructionForm::Branch => &[0],
             InstructionForm::ConditionalBranch => &[1, 2],
             InstructionForm::Switch => {
-                let mut targets = Vec::new();
                 for slot in instruction
                     .switch_operands()
                     .ok_or(IrError::InvalidSwitch)?
@@ -5871,9 +5882,9 @@ impl Module {
                     if self.block(target)?.parent != block.parent {
                         return Err(IrError::CrossFunction);
                     }
-                    targets.push(target);
+                    visit(target);
                 }
-                return Ok(targets);
+                return Ok(());
             }
             InstructionForm::IndirectBranch
             | InstructionForm::Invoke
@@ -5881,7 +5892,6 @@ impl Module {
             | InstructionForm::CatchSwitch
             | InstructionForm::CatchRet
             | InstructionForm::CleanupRet => {
-                let mut targets = Vec::new();
                 let operands = if matches!(
                     instruction.opcode,
                     Opcode::IndirectBr
@@ -5904,9 +5914,9 @@ impl Module {
                     if self.block(target)?.parent != block.parent {
                         return Err(IrError::CrossFunction);
                     }
-                    targets.push(target);
+                    visit(target);
                 }
-                return Ok(targets);
+                return Ok(());
             }
             InstructionForm::ReturnVoid
             | InstructionForm::ReturnValue
@@ -5914,7 +5924,6 @@ impl Module {
             InstructionForm::Resume => &[],
             _ => return Err(IrError::BrokenLink),
         };
-        let mut targets = Vec::with_capacity(indices.len());
         for &index in indices {
             let operand = self.operand(instruction.operands[index])?;
             let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
@@ -5924,9 +5933,9 @@ impl Module {
             if self.block(target)?.parent != block.parent {
                 return Err(IrError::CrossFunction);
             }
-            targets.push(target);
+            visit(target);
         }
-        Ok(targets)
+        Ok(())
     }
 
     /// Predecessor edges in function block order, preserving repeated edges.

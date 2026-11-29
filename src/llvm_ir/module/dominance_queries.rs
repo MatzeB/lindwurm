@@ -1,5 +1,5 @@
 //! Reusable value availability at ordinary instruction and PHI-edge uses.
-use super::cfg_queries::CfgData;
+use super::cfg_queries::{CfgData, InvokeEdges};
 use super::{
     BlockId, ControlFlowGraph, FunctionId, InstructionId, IrError, Module, Opcode, OperandId,
     OperandOwner, ValueId, ValueKind,
@@ -21,13 +21,34 @@ pub struct DominanceInfo<'a> {
     data: Arc<CfgData>,
     /// Positions within their blocks, of the blocks asked about so far.
     positions: RefCell<HashMap<InstructionId, usize>>,
-    invoke_edges: HashMap<InstructionId, (BlockId, bool)>,
+    invoke_edges: Arc<InvokeEdges>,
 }
 
 impl<'a> ControlFlowGraph<'a> {
     pub fn dominance_info(&self) -> Result<DominanceInfo<'a>, IrError> {
+        let edges = || self.scan_invoke_edges();
+        let invoke_edges = self
+            .data
+            .invoke_edges
+            .get_or_init(|| edges().map(Arc::new))
+            .clone()?;
+        // The cached edges are the graph's: a function with the same signature has the same
+        // terminators. Dev builds check that the instructions still say so.
+        if cfg!(debug_assertions) {
+            assert_eq!(edges()?, *invoke_edges, "stale invoke edges");
+        }
+        Ok(DominanceInfo {
+            module: self.module,
+            function: self.function(),
+            data: Arc::clone(&self.data),
+            positions: RefCell::new(HashMap::default()),
+            invoke_edges,
+        })
+    }
+
+    /// Check that terminators end their blocks, and find the normal edges of the invokes.
+    fn scan_invoke_edges(&self) -> Result<InvokeEdges, IrError> {
         let module = self.module;
-        let data = Arc::clone(&self.data);
         let tree = self.dominator_tree();
         let mut invoke_edges = HashMap::default();
         for &block in self.blocks() {
@@ -69,13 +90,7 @@ impl<'a> ControlFlowGraph<'a> {
                 );
             }
         }
-        Ok(DominanceInfo {
-            module,
-            function: self.function(),
-            data,
-            positions: RefCell::new(HashMap::default()),
-            invoke_edges,
-        })
+        Ok(invoke_edges)
     }
 }
 

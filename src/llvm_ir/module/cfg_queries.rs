@@ -12,17 +12,21 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// the module keeps it ([`AnalysisCache`]) for as long as the graph stays the same.
 #[derive(Debug)]
 pub(super) struct CfgData {
-    /// The graph itself, by which a later request recognizes it: for each block of the function
-    /// in layout order its slot, the number of its successors (twice, plus whether its
-    /// terminator is one a preheader may end in) and the successors' slots.
+    /// The graph itself, by which a later request recognizes it (`cfg_signature_with`).
     signature: Vec<usize>,
     successors: HashMap<BlockId, Vec<BlockId>>,
     predecessors: HashMap<BlockId, Vec<BlockId>>,
     tree: OnceLock<Option<DominatorTree<BlockId>>>,
+    /// Per invoke with a result, its normal destination and whether that edge dominates it,
+    /// made on the first dominance query (`DominanceInfo`). An error is the graph's.
+    pub(super) invoke_edges: OnceLock<Result<Arc<InvokeEdges>, IrError>>,
     pub(super) loops: OnceLock<Arc<LoopData>>,
     /// The loops as Python's `function_loops` finds them ([`CycleLoops`]).
     pub(super) cycle_loops: OnceLock<Arc<LoopData>>,
 }
+
+/// Per invoke, its normal destination and whether its normal edge dominates that destination.
+pub(super) type InvokeEdges = HashMap<super::InstructionId, (BlockId, bool)>;
 
 impl CfgData {
     pub(super) fn successors(&self) -> &HashMap<BlockId, Vec<BlockId>> {
@@ -145,47 +149,83 @@ impl ControlFlowGraph<'_> {
 impl Module {
     /// The graph of `function` as [`CfgData::signature`] writes it down.
     fn cfg_signature(&self, function: FunctionId) -> Result<Vec<usize>, IrError> {
-        let blocks = self.function(function)?.blocks();
-        let mut signature = Vec::with_capacity(blocks.len() * 4);
-        for &block in blocks {
+        let mut signature = Vec::with_capacity(self.function(function)?.blocks().len() * 5);
+        self.cfg_signature_with(function, |item| {
+            signature.push(item);
+            true
+        })?;
+        Ok(signature)
+    }
+
+    /// Give the items of the signature to `item`, which may stop the walk by returning false:
+    /// whether it ran to the end. For each block in layout order: its slot, its terminator's,
+    /// the successors' slots, and their number (four times, plus whether the terminator is one a
+    /// preheader may end in, plus twice whether it has a result); read from the end, the items
+    /// say the graph. The terminator stands for what [`DominanceInfo`] keeps of it (an invoke's
+    /// normal edge): a new terminator is a new graph.
+    ///
+    /// [`DominanceInfo`]: super::DominanceInfo
+    fn cfg_signature_with(
+        &self,
+        function: FunctionId,
+        mut item: impl FnMut(usize) -> bool,
+    ) -> Result<bool, IrError> {
+        for &block in self.function(function)?.blocks() {
             let data = self.block(block)?;
             if data.parent != function {
                 return Err(IrError::CrossFunction);
             }
-            let targets = self.successors(block)?;
-            let hoistable = data.instructions().last().is_some_and(|&terminator| {
-                self.instruction(terminator).is_ok_and(|instruction| {
-                    matches!(
-                        instruction.opcode,
-                        Opcode::Br | Opcode::Switch | Opcode::IndirectBr
-                    )
-                })
-            });
-            signature.push(block.slot);
-            signature.push(targets.len() * 2 + usize::from(hoistable));
-            signature.extend(targets.iter().map(|target| target.slot));
+            let terminator = *data.instructions().last().ok_or(IrError::BrokenLink)?;
+            let instruction = self.instruction(terminator)?;
+            let hoistable = matches!(
+                instruction.opcode,
+                Opcode::Br | Opcode::Switch | Opcode::IndirectBr
+            );
+            if !item(block.slot) || !item(terminator.slot) {
+                return Ok(false);
+            }
+            let mut count = 0;
+            let mut going = true;
+            self.each_successor(block, |target| {
+                count += 1;
+                going = going && item(target.slot);
+            })?;
+            if !going
+                || !item(
+                    count * 4
+                        + usize::from(hoistable)
+                        + 2 * usize::from(instruction.result.is_some()),
+                )
+            {
+                return Ok(false);
+            }
         }
-        Ok(signature)
+        Ok(true)
     }
 
     pub fn control_flow_graph(
         &self,
         function: FunctionId,
     ) -> Result<ControlFlowGraph<'_>, IrError> {
+        // The cached graph is compared with the function's as it is, item by item.
+        if let Some((cached, data)) = &*self.analyses.0.lock().unwrap()
+            && *cached == function
+        {
+            let mut items = data.signature.iter();
+            let same = self
+                .cfg_signature_with(function, |item| items.next() == Some(&item))
+                .unwrap_or(false);
+            if same && items.next().is_none() {
+                return Ok(ControlFlowGraph {
+                    module: self,
+                    function,
+                    blocks: self.function(function)?.blocks(),
+                    data: Arc::clone(data),
+                });
+            }
+        }
         // A graph that cannot be written down fails below as it always did.
         let signature = self.cfg_signature(function).ok();
-        if let Some(signature) = &signature
-            && let Some((cached, data)) = &*self.analyses.0.lock().unwrap()
-            && *cached == function
-            && data.signature == *signature
-        {
-            return Ok(ControlFlowGraph {
-                module: self,
-                function,
-                blocks: self.function(function)?.blocks(),
-                data: Arc::clone(data),
-            });
-        }
         let blocks = self.function(function)?.blocks();
         let mut successors = HashMap::default();
         let mut predecessors: HashMap<_, Vec<_>> = blocks
@@ -213,6 +253,7 @@ impl Module {
             tree: OnceLock::new(),
             loops: OnceLock::new(),
             cycle_loops: OnceLock::new(),
+            invoke_edges: OnceLock::new(),
         });
         // A function without blocks has nothing worth keeping.
         if !data.signature.is_empty() {
