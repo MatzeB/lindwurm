@@ -28,6 +28,7 @@ use super::generic_analysis::known_bits::value_num_sign_bits as num_sign_bits;
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{OperationId, ValueId, ValueProducer};
+use crate::isel::generic_build::{ResultType, build_values};
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::state::{input_state, state_result};
 use crate::mir::{GenericOp, LlvmType};
@@ -356,14 +357,9 @@ impl Emitter {
         ty: &LlvmType,
         inputs: &[ValueId],
     ) -> R<ValueId> {
-        let operation = cx
-            .build(op)
-            .before(self.call)
-            .fresh()
-            .ty(ty)
-            .operands(inputs.iter().copied())
-            .value()?;
-        Ok(operation)
+        let properties = crate::mir::generic::generic_properties(op, Fields::new())?;
+        let block = cx.block_of(self.call);
+        Ok(cx.build_value(block, op, ty, inputs, properties))
     }
 
     fn constant<X>(&self, cx: &mut RewriteContext<'_, X>, constant: Const) -> ValueId {
@@ -663,16 +659,18 @@ pub fn form_gather<X>(
     };
     let (index, scale) = index_of(cx, &emitter, &address, *count, bits)?;
     let state = input_state(cx.context, call);
-    let gather = cx
-        .build(GenericOp::Gather)
-        .before(call)
-        .fresh()
-        .ty(ty)
-        .operands([base, index, mask, passthru])
-        .state(state)
-        .fields(Fields::new().scale(scale as i64).align(align))
-        .emit()?;
-    let results = cx.context.operation(gather).results().to_vec();
+    let block = cx.block_of(call);
+    let results = build_values(
+        cx.context,
+        block,
+        GenericOp::Gather,
+        [ty.result_type(), crate::mir::Type::State],
+        &[base, index, mask, passthru, state],
+        crate::mir::generic::Gather {
+            align,
+            ..crate::mir::generic::Gather::new(scale as i64)
+        },
+    );
     let old = cx.result(call);
     cx.context.replace_uses_with(old, Some(results[0]));
     let old_state = state_result(cx.context, call);

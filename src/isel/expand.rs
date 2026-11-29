@@ -36,15 +36,13 @@ fn eb<X>(
     operands: Vec<Arg>,
     fields: Fields,
 ) -> R<ValueId> {
-    let operation = cx
-        .build(op)
-        .before(anchor)
-        .fresh()
-        .ty(ty)
-        .operands(operands)
-        .fields(fields)
-        .value()?;
-    Ok(operation)
+    let block = cx.block_of(anchor);
+    let operands: Vec<ValueId> = operands
+        .iter()
+        .map(|operand| crate::isel::rewrite::builder::as_value(cx.context, block, operand))
+        .collect();
+    let properties = crate::mir::generic::generic_properties(op, fields)?;
+    Ok(cx.build_value(block, op, ty, &operands, properties))
 }
 
 fn int<X>(cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
@@ -161,17 +159,17 @@ pub fn expand_odd_bitreverse<X>(
         cx.function,
         &Const::Global(pointer, callee_name),
     );
-    let reversed = eb(
-        cx,
-        value,
+    let properties = crate::isel::calls::build_call_properties(
         GenericOp::Call,
-        &wide,
-        vec![Arg::Value(constant), Arg::Value(operand)],
         Fields::new()
             .function_type(&signature)
             .num_arguments(1)
             .argument_attributes(vec![vec![]]),
+        None,
     )?;
+    let block = cx.block_of(value);
+    let call = cx.build_call(block, &wide, &[constant, operand], properties)?;
+    let reversed = cx.result(call);
     let constant = int(cx, &wide, width - bits);
     let shifted = simple(cx, value, GenericOp::Lshr, &wide, reversed, constant)?;
     Ok(Some(eb(

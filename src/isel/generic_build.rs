@@ -358,6 +358,46 @@ pub fn build(
     operation
 }
 
+/// The record of an operation of opcode `op` made from `fields` in place of `anchor`, as the
+/// rewrites of a piece of it take it: [`crate::mir::generic::piece_properties`], except that a
+/// call keeps only the attributes of the same callee
+/// ([`crate::isel::calls::build_call_properties`]).
+pub fn anchored_properties(
+    context: &Context,
+    op: GenericOp,
+    anchor: OperationId,
+    fields: crate::mir::generic::Fields,
+) -> Result<GenericProps, String> {
+    if crate::isel::rewrite::builder::call_record(op) {
+        let source = crate::isel::rewrite::matchers::generic(context, anchor);
+        crate::isel::calls::build_call_properties(op, fields, Some(source))
+    } else {
+        crate::mir::generic::piece_properties(context, op, anchor, fields)
+    }
+}
+
+/// [`build`] with the result of type `ty` (none for `void`) and, after the operands, `state`,
+/// which makes a state result too: the shape of a memory access or call threading its state.
+pub fn build_threaded(
+    context: &mut Context,
+    block: BlockId,
+    op: impl Opcode,
+    ty: Option<Type>,
+    operands: &[ValueId],
+    state: Option<ValueId>,
+    properties: impl Into<GenericProps>,
+) -> OperationId {
+    let operation = build(context, block, op, operands, properties);
+    if let Some(ty) = ty.filter(|ty| *ty != Type::Llvm("void".into())) {
+        context.add_result(operation, ty);
+    }
+    if let Some(state) = state {
+        add_mi_operand(context, operation, Some(state), None);
+        context.add_result(operation, Type::State);
+    }
+    operation
+}
+
 /// Build one operation and return its results in the order of `types`, state results
 /// included, without construction-time simplification (Python's `build_values()`).
 pub fn build_values<T: ResultType>(
@@ -392,6 +432,12 @@ pub fn build_value(
     properties: impl Into<GenericProps>,
 ) -> ValueId {
     let properties = checked(op, properties);
+    // A call is built with `isel::calls::build_call()`, which specializes it.
+    assert!(
+        !op.generic()
+            .is_some_and(crate::isel::rewrite::builder::call_record),
+        "{op:?}"
+    );
     let ty = ty.result_type();
     let operation = context.add_operation(block, op.id(), OperationProperties::new(properties));
     if let Some(generic) = op.generic()

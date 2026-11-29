@@ -93,16 +93,17 @@ pub fn select_float_constant_bits<X>(cx: Cx<'_, '_, X>, operation: OperationId) 
         ))
     });
     let [true_arm, false_arm] = arms;
-    let select = cx
-        .build(GenericOp::Select)
-        .before(operation)
-        .copy_fields_of(operation)
-        .ty(&integer)
-        .operand(condition)
-        .operand(true_arm)
-        .operand(false_arm)
-        .value()
-        .expect("an integer select");
+    let block = cx.block_of(operation);
+    let properties = matchers::generic(cx.context, operation).clone();
+    let true_arm = crate::isel::rewrite::builder::as_value(cx.context, block, &true_arm);
+    let false_arm = crate::isel::rewrite::builder::as_value(cx.context, block, &false_arm);
+    let select = cx.build_value(
+        block,
+        GenericOp::Select,
+        &integer,
+        &[condition, true_arm, false_arm],
+        properties,
+    );
     let cast = cx.build_value(
         cx.block_of(operation),
         GenericOp::Bitcast,

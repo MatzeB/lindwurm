@@ -1216,7 +1216,7 @@ fn widen_overflow_arithmetic(
     let overflow = cx.build_value(
         block,
         GenericOp::Icmp,
-        &LlvmType::Integer(1),
+        LlvmType::Integer(1),
         &[again, exact],
         crate::mir::generic::Compare::new(crate::mir::generic::Predicate::Ne),
     );

@@ -17,8 +17,8 @@ use super::rewrite::builder::{Arg, replace_pure};
 use super::rewrite::matchers::{self, IntLane};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
+use crate::mir::generic::GenericProps;
 use crate::mir::generic::Plain;
-use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::state::{input_state, join_states, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -343,16 +343,19 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
         GenericProps::Load(record) if record.align != 0 => record.align,
         _ => 1,
     };
-    let replacement = cx
-        .build(GenericOp::Load)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operand(address)
-        .state(state)
-        .fields(Fields::new().align(gcd(align as u64, offset as u64) as i64))
-        .emit()
-        .expect("a well-formed load");
+    let at = cx.block_of(operation);
+    let replacement = crate::isel::generic_build::build_threaded(
+        cx.context,
+        at,
+        GenericOp::Load,
+        Some(crate::isel::generic_build::ResultType::result_type(&ty)),
+        &[address],
+        Some(state),
+        crate::mir::generic::Load {
+            align: gcd(align as u64, offset as u64) as i64,
+            ..crate::mir::generic::Load::new()
+        },
+    );
     let output = state_result(cx.context, replacement);
     let joined = join_states(
         cx.context,

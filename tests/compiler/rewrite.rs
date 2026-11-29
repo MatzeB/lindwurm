@@ -147,7 +147,7 @@ fn calls_are_one_snapshot_and_other_rules_are_refused() {
 }
 
 #[test]
-fn emit_replaces_a_call_and_splitting_keeps_the_module_valid() {
+fn build_call_replaces_a_call_and_splitting_keeps_the_module_valid() {
     let mut module = module();
     let call = calls(&mut module)[0];
     with_context(&mut module, |cx| {
@@ -157,14 +157,16 @@ fn emit_replaces_a_call_and_splitting_keeps_the_module_valid() {
             cx.context.operation(call).operands()[0],
         );
         let args = cx.call_arguments(call);
+        let properties = llparse::isel::calls::build_call_properties(
+            GenericOp::Call,
+            Fields::new().function_type(&LlvmType::parse("i32 (i32)").unwrap()),
+            None,
+        )
+        .unwrap();
+        let block = cx.block_of(call);
+        let operands: Vec<_> = std::iter::once(callee).chain(args).collect();
         let new = cx
-            .build(GenericOp::Call)
-            .before(call)
-            .ty(&LlvmType::Integer(32))
-            .operand(callee)
-            .operands(args)
-            .fields(Fields::new().function_type(&LlvmType::parse("i32 (i32)").unwrap()))
-            .emit()
+            .build_call(block, LlvmType::Integer(32), &operands, properties)
             .unwrap();
         builder::replace_call(cx.context, call, new);
         let record = llparse::isel::rewrite::matchers::call_view(cx.context, new).unwrap();

@@ -167,16 +167,6 @@ impl<'a, X> RewriteContext<'a, X> {
         matchers::input_value(self.context, value, index)
     }
 
-    /// Start making an operation; see [`builder::Emit`].
-    pub fn build(&mut self, op: GenericOp) -> builder::Emit<'_, 'a, X> {
-        builder::Emit::new(self, op)
-    }
-
-    /// Start making an operation of the x86 dialect; see [`builder::Emit`].
-    pub fn build_x86(&mut self, op: crate::mir::x86_ops::X86Op) -> builder::Emit<'_, 'a, X> {
-        builder::Emit::new(self, GenericOp::Add).x86(op)
-    }
-
     /// End `block` with a `g.br`: with a condition it takes the first successor if it is true.
     /// Each successor is a block and the values it receives, its state first. `probabilities`
     /// are the successors' branch weights.
@@ -187,11 +177,14 @@ impl<'a, X> RewriteContext<'a, X> {
         successors: &[(BlockId, &[ValueId])],
         probabilities: Option<&[u32]>,
     ) -> Result<OperationId, String> {
-        let branch = self
-            .build(GenericOp::Br)
-            .at_end(block)
-            .operands(condition)
-            .emit()?;
+        let condition: Vec<ValueId> = condition.into_iter().collect();
+        let branch = crate::isel::generic_build::build(
+            self.context,
+            block,
+            GenericOp::Br,
+            &condition,
+            crate::mir::generic::Branch::new(),
+        );
         for &(target, arguments) in successors {
             self.context.add_successor(block, target, arguments);
         }

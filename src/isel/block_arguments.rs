@@ -424,16 +424,14 @@ fn duplicate_over_invariant_phi(cx: Cx<'_, '_>, operation: OperationId) -> bool 
             continue;
         }
         let terminator = cx.context.block(source).terminator().expect("a terminator");
-        let copy = cx
-            .build(name)
-            .before(terminator)
-            .fresh()
-            .ty(&result_type)
-            .operands(operands)
-            .copy_fields_of(operation)
-            .emit()
-            .expect("a copy");
-        let copied = cx.result(copy);
+        let _ = terminator;
+        let properties = matchers::generic(cx.context, operation).clone();
+        let copy =
+            crate::isel::generic_build::build(cx.context, source, name, &operands, properties);
+        let copied = cx.context.add_result(
+            copy,
+            crate::isel::generic_build::ResultType::result_type(&result_type),
+        );
         cx.context.set_operand(slot, Some(copied));
     }
     // The argument carries the operation's value now, and its name.

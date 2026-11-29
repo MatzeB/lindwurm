@@ -26,6 +26,7 @@ use super::gather::form_gather;
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
+use crate::isel::generic_build::{ResultType, anchored_properties, build_threaded};
 use crate::mir::generic::Fields;
 use crate::mir::state::{join_states, state_operand, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -190,15 +191,8 @@ impl Lanes {
         inputs: &[ValueId],
         before: Option<OperationId>,
     ) -> ValueId {
-        let emit = cx.build(op);
-        let emit = match before {
-            Some(anchor) => emit.before(anchor),
-            None => emit.at_end(block),
-        };
-        emit.ty(ty)
-            .operands(inputs.iter().copied())
-            .value()
-            .expect("a well-formed operation")
+        let (block, properties) = placed(cx, block, op, Fields::new(), before);
+        cx.build_value(block, op, ty, inputs, properties)
     }
 
     /// Make an operation of the call's neighborhood: in front of `before`, else at the end of
@@ -216,23 +210,23 @@ impl Lanes {
         align: Option<i64>,
         before: Option<OperationId>,
     ) -> OperationId {
-        let mut emit = cx.build(op);
-        emit = match before {
-            Some(anchor) => emit.before(anchor),
-            None => emit.at_end(block),
+        let fields = match align {
+            Some(align) => Fields::new().align(align),
+            None => Fields::new(),
         };
-        if let Some(ty) = ty {
-            emit = emit.ty(ty);
-        }
-        if let Some(state) = state {
-            emit = emit.state(state);
-        }
-        if let Some(align) = align {
-            emit = emit.fields(Fields::new().align(align));
-        }
-        emit.operands(inputs.iter().copied())
-            .emit()
-            .expect("a well-formed operation")
+        let (block, properties) = placed(cx, block, op, fields, before);
+        let operation = build_threaded(
+            cx.context,
+            block,
+            op,
+            ty.map(|ty| ty.result_type()),
+            inputs,
+            state,
+            properties,
+        );
+        crate::isel::calls::specialize_call(cx.context, cx.data.as_ref(), operation)
+            .expect("a call");
+        operation
     }
 
     fn constant<X>(
@@ -908,4 +902,25 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
         changed = true;
     }
     Ok(changed)
+}
+
+/// The block an operation of the call's neighborhood goes in, and its record: in front of
+/// `before` a piece of that operation's, else at the end of `block`.
+fn placed<X>(
+    cx: &RewriteContext<'_, X>,
+    block: BlockId,
+    op: GenericOp,
+    fields: Fields,
+    before: Option<OperationId>,
+) -> (BlockId, crate::mir::generic::GenericProps) {
+    match before {
+        Some(anchor) => (
+            cx.block_of(anchor),
+            anchored_properties(cx.context, op, anchor, fields).expect("a well-formed record"),
+        ),
+        None => (
+            block,
+            crate::mir::generic::generic_properties(op, fields).expect("a well-formed record"),
+        ),
+    }
 }

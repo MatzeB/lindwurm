@@ -5,7 +5,7 @@
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_rewrite::{GenericExtra, constant, emit};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
-use crate::mir::generic::{Fields, GenericProps};
+use crate::mir::generic::GenericProps;
 use crate::mir::state::{input_state, state_result};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -90,21 +90,20 @@ fn widen_masked_rmw(cx: &mut RewriteContext<'_, GenericExtra>, store: OperationI
         GenericProps::Load(record) => record.align,
         _ => 0,
     };
-    let mut fields = Fields::new();
-    if align != 0 {
-        fields = fields.align(align);
-    }
     let state = input_state(cx.context, load);
-    let widened = cx
-        .build(GenericOp::Load)
-        .before(load)
-        .fresh()
-        .ty(&wide)
-        .operand(pointer)
-        .state(state)
-        .fields(fields)
-        .emit()
-        .expect("a well-formed load");
+    let block = cx.block_of(load);
+    let widened = crate::isel::generic_build::build_threaded(
+        cx.context,
+        block,
+        GenericOp::Load,
+        Some(crate::isel::generic_build::ResultType::result_type(&wide)),
+        &[pointer],
+        Some(state),
+        crate::mir::generic::Load {
+            align,
+            ..crate::mir::generic::Load::new()
+        },
+    );
     let result = cx.result(widened);
     let mask = constant(cx, store, &wide, mask);
     let replacement = emit(cx, store, GenericOp::And, &[result, mask], &wide, 0, None);

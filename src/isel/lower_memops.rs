@@ -9,6 +9,7 @@ use super::constant_bytes::constant_global_bytes;
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::{ResultType, anchored_properties, build_threaded};
 use crate::mir::generic::{Fields, TailCallKind};
 use crate::mir::state::{input_state, join_states};
 use crate::mir::{GenericOp, LlvmType};
@@ -241,30 +242,35 @@ impl<X> Emitter<'_, '_, X> {
         state: Option<ValueId>,
         align: Option<u64>,
     ) -> OperationId {
-        let mut emit = self.cx.build(op).before(self.fills.anchor);
-        if let Some(ty) = ty {
-            emit = emit.ty(ty);
-        }
-        if let Some(state) = state {
-            emit = emit.state(state);
-        }
-        if let Some(align) = align {
-            emit = emit.fields(Fields::new().align(align as i64));
-        }
-        emit.operands(operands.iter().copied())
-            .emit()
-            .expect("a well-formed operation")
+        let fields = match align {
+            Some(align) => Fields::new().align(align as i64),
+            None => Fields::new(),
+        };
+        let anchor = self.fills.anchor;
+        let properties =
+            anchored_properties(self.cx.context, op, anchor, fields).expect("a well-formed record");
+        let block = self.cx.block_of(anchor);
+        let operation = build_threaded(
+            self.cx.context,
+            block,
+            op,
+            ty.map(|ty| ty.result_type()),
+            operands,
+            state,
+            properties,
+        );
+        crate::isel::calls::specialize_call(self.cx.context, self.cx.data.as_ref(), operation)
+            .expect("a call");
+        operation
     }
 
     /// The value of a pure operation, or what it simplifies to (Python's `build_value()`).
     fn value(&mut self, op: GenericOp, ty: &LlvmType, operands: &[ValueId]) -> ValueId {
-        self.cx
-            .build(op)
-            .before(self.fills.anchor)
-            .ty(ty)
-            .operands(operands.iter().copied())
-            .value()
-            .expect("a well-formed operation")
+        let anchor = self.fills.anchor;
+        let properties = anchored_properties(self.cx.context, op, anchor, Fields::new())
+            .expect("a well-formed record");
+        let block = self.cx.block_of(anchor);
+        self.cx.build_value(block, op, ty, operands, properties)
     }
 
     fn address(&mut self, base: ValueId, offset: u64) -> ValueId {

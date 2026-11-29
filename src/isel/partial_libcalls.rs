@@ -97,13 +97,15 @@ fn instruction<X>(
     );
     let entry = cx.function.entry(cx.context).expect("an entry block");
     let state = arbitrary_state(cx.context, entry);
-    cx.build(GenericOp::Call)
-        .before(call)
-        .ty(ty)
-        .operands([target, argument])
-        .state(state)
-        .fields(Fields::new().function_type(&signature).num_arguments(1))
-        .emit()
+    let properties = crate::isel::calls::build_call_properties(
+        GenericOp::Call,
+        Fields::new().function_type(&signature).num_arguments(1),
+        None,
+    )?;
+    let block = cx.block_of(call);
+    let operation = cx.build_call(block, ty, &[target, argument, state], properties)?;
+    cx.context.add_result(operation, Type::State);
+    Ok(operation)
 }
 
 const POINTER: LlvmType = LlvmType::Pointer { address_space: 0 };
@@ -125,14 +127,14 @@ fn inline<X>(
         cx.function,
         &Const::Float(ty.clone(), "0x0p+0".into()),
     );
-    let compare = cx
-        .build(GenericOp::Fcmp)
-        .before(call)
-        .ty(&LlvmType::Integer(1))
-        .operands([argument, zero])
-        .fields(Fields::new().pred(Predicate::Oge))
-        .value()?;
-    let condition = compare;
+    let block = cx.block_of(call);
+    let condition = cx.build_value(
+        block,
+        GenericOp::Fcmp,
+        LlvmType::Integer(1),
+        &[argument, zero],
+        crate::mir::generic::Compare::new(Predicate::Oge),
+    );
 
     // The call moves to the library block; what read its results reads the join's arguments.
     let library = cx.new_block("call.sqrt");

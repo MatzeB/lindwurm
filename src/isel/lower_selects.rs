@@ -344,7 +344,7 @@ fn lower<X>(
         condition = cx.build_value(
             block,
             GenericOp::Freeze,
-            &LlvmType::Integer(1),
+            LlvmType::Integer(1),
             &[condition],
             Plain,
         );

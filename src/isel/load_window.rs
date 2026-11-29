@@ -14,7 +14,7 @@ use super::memory_disambiguate::{
 use super::rewrite::builder::{Arg, replace_pure};
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{OperationId, ValueId};
-use crate::mir::generic::{Fields, GenericProps};
+use crate::mir::generic::GenericProps;
 use crate::mir::state::{join_states, optional_input_state, state_result};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -113,16 +113,19 @@ pub fn rewrite_load_window<X>(cx: &mut RewriteContext<'_, X>, operation: Operati
         GenericProps::Load(record) if record.align != 0 => record.align,
         _ => 1,
     };
-    let load = cx
-        .build(GenericOp::Load)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operand(pointer)
-        .state(after)
-        .fields(Fields::new().align(align))
-        .emit()
-        .expect("a well-formed load");
+    let at = cx.block_of(operation);
+    let load = crate::isel::generic_build::build_threaded(
+        cx.context,
+        at,
+        GenericOp::Load,
+        Some(crate::isel::generic_build::ResultType::result_type(&ty)),
+        &[pointer],
+        Some(after),
+        crate::mir::generic::Load {
+            align,
+            ..crate::mir::generic::Load::new()
+        },
+    );
     let output = state_result(cx.context, load);
     let original = state_result(cx.context, packed_load);
     let users = cx.context.value(original).uses().to_vec();

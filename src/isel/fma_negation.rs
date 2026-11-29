@@ -14,7 +14,7 @@
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
 use crate::ir::{OperandOwner, OperationId, ValueId};
-use crate::mir::generic::{FMA, Fields, GenericProps};
+use crate::mir::generic::{FMA, GenericProps};
 use crate::mir::{GenericOp, OperationProperties};
 
 /// The opcodes that negate: `g.fneg` and those of `lowered` (x86's `FloatNeg`).
@@ -173,16 +173,18 @@ fn negate_result<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId) -> O
     // The product might overflow or become NaN even when the original FNeg's input satisfied its
     // nnan/ninf promises.
     let ty = cx.value_type(result);
-    let replacement = cx
-        .build(GenericOp::Fneg)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operand(result)
-        .fields(Fields::new())
-        .emit()
-        .expect("an fneg");
-    let negated = cx.result(replacement);
+    let block = cx.block_of(operation);
+    let replacement = crate::isel::generic_build::build(
+        cx.context,
+        block,
+        GenericOp::Fneg,
+        &[result],
+        crate::mir::generic::FNeg::new(),
+    );
+    let negated = cx.context.add_result(
+        replacement,
+        crate::isel::generic_build::ResultType::result_type(&ty),
+    );
     for use_ in remaining {
         cx.context.set_operand(use_, Some(negated));
     }

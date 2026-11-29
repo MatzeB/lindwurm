@@ -21,6 +21,7 @@ use super::constant_bytes::constant_global_bytes;
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
+use crate::isel::generic_build::{ResultType, anchored_properties, build, build_threaded};
 use crate::llvm_ir::GlobalId;
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::state::{arbitrary_state, join_states};
@@ -172,19 +173,19 @@ impl Builder {
         fields: Fields,
         state: Option<ValueId>,
     ) -> OperationId {
-        let mut emit = cx.build(op);
-        emit = match self.anchor {
-            Some(anchor) => emit.before(anchor),
-            None => emit.at_end(self.block),
-        };
-        if let Some(state) = state {
-            emit = emit.state(state);
-        }
-        emit.ty(ty)
-            .operands(operands.iter().copied())
-            .fields(fields)
-            .emit()
-            .expect("a well-formed operation")
+        let (block, properties) = self.place(cx, op, fields);
+        let operation = build_threaded(
+            cx.context,
+            block,
+            op,
+            Some(ty.result_type()),
+            operands,
+            state,
+            properties,
+        );
+        crate::isel::calls::specialize_call(cx.context, cx.data.as_ref(), operation)
+            .expect("a call");
+        operation
     }
 
     fn op<X>(
@@ -195,16 +196,35 @@ impl Builder {
         operands: &[ValueId],
         fields: Fields,
     ) -> ValueId {
-        let mut emit = cx.build(op);
-        emit = match self.anchor {
-            Some(anchor) => emit.before(anchor),
-            None => emit.at_end(self.block),
-        };
-        emit.ty(ty)
-            .operands(operands.iter().copied())
-            .fields(fields)
-            .value()
-            .expect("a well-formed operation")
+        let (block, properties) = self.place(cx, op, fields);
+        if crate::isel::rewrite::builder::call_record(op) {
+            let operation = build(cx.context, block, op, operands, properties);
+            let result = cx.context.add_result(operation, ty.result_type());
+            crate::isel::calls::specialize_call(cx.context, cx.data.as_ref(), operation)
+                .expect("a call");
+            return result;
+        }
+        cx.build_value(block, op, ty, operands, properties)
+    }
+
+    /// The block an operation goes in, and its record: a piece of the anchor's, if there is
+    /// one.
+    fn place<X>(
+        &self,
+        cx: &RewriteContext<'_, X>,
+        op: GenericOp,
+        fields: Fields,
+    ) -> (BlockId, GenericProps) {
+        match self.anchor {
+            Some(anchor) => (
+                cx.block_of(anchor),
+                anchored_properties(cx.context, op, anchor, fields).expect("a well-formed record"),
+            ),
+            None => (
+                self.block,
+                crate::mir::generic::generic_properties(op, fields).expect("a well-formed record"),
+            ),
+        }
     }
 
     fn icmp<X>(

@@ -38,14 +38,14 @@ pub fn eb(
     operands: Vec<Arg>,
     fields: Fields,
 ) -> ValueId {
-    cx.build(op)
-        .before(anchor)
-        .fresh()
-        .ty(ty)
-        .operands(operands)
-        .fields(fields)
-        .value()
-        .expect("an operation")
+    let block = cx.block_of(anchor);
+    let operands: Vec<ValueId> = operands
+        .iter()
+        .map(|operand| crate::isel::rewrite::builder::as_value(cx.context, block, operand))
+        .collect();
+    let properties =
+        crate::mir::generic::generic_properties(op, fields).expect("a well-formed record");
+    cx.build_value(block, op, ty, &operands, properties)
 }
 
 /// The integer `value` of `bits` bits, as an operand.
@@ -119,7 +119,25 @@ pub fn builtin_with(
             crate::isel::call_state::unordered_attributes(),
         );
     }
-    eb(cx, anchor, GenericOp::BuiltinCall, ty, arguments, fields)
+    let properties =
+        crate::isel::calls::build_call_properties(GenericOp::BuiltinCall, fields, None)
+            .expect("a builtin call");
+    let block = cx.block_of(anchor);
+    let arguments: Vec<ValueId> = arguments
+        .iter()
+        .map(|argument| crate::isel::rewrite::builder::as_value(cx.context, block, argument))
+        .collect();
+    let call = crate::isel::generic_build::build(
+        cx.context,
+        block,
+        GenericOp::BuiltinCall,
+        &arguments,
+        properties,
+    );
+    cx.context.add_result(
+        call,
+        crate::isel::generic_build::ResultType::result_type(ty),
+    )
 }
 
 fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {

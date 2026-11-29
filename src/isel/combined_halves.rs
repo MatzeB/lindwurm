@@ -34,6 +34,7 @@ use super::memory_disambiguate::{
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
+use crate::isel::generic_build::ResultType;
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::state::{input_state, optional_input_state, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -352,14 +353,10 @@ fn emit<X>(
     operands: &[ValueId],
     fields: Fields,
 ) -> ValueId {
-    cx.build(op)
-        .before(anchor)
-        .fresh()
-        .ty(ty)
-        .operands(operands.iter().copied())
-        .fields(fields)
-        .value()
-        .expect("a well-formed operation")
+    let properties =
+        crate::mir::generic::generic_properties(op, fields).expect("a well-formed record");
+    let block = cx.block_of(anchor);
+    cx.build_value(block, op, ty, operands, properties)
 }
 
 fn build<X>(cx: Cx<'_, '_, X>, found: &Match, plan: &Plan, anchor: OperationId) -> ValueId {
@@ -394,15 +391,19 @@ fn emit_load<X>(
     state: ValueId,
 ) -> OperationId {
     let (pointer, align) = (pointer(cx, source), alignment(cx, source));
-    cx.build(GenericOp::Load)
-        .before(anchor)
-        .fresh()
-        .ty(ty)
-        .operand(pointer)
-        .state(state)
-        .fields(Fields::new().align(align))
-        .emit()
-        .expect("a well-formed load")
+    let block = cx.block_of(anchor);
+    crate::isel::generic_build::build_threaded(
+        cx.context,
+        block,
+        GenericOp::Load,
+        Some(ty.result_type()),
+        &[pointer],
+        Some(state),
+        crate::mir::generic::Load {
+            align,
+            ..crate::mir::generic::Load::new()
+        },
+    )
 }
 
 /// Load the word at the later load's state. The later load's state output becomes the word

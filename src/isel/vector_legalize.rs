@@ -955,7 +955,9 @@ impl Legalizer<'_> {
         if align.is_some() {
             fields = fields.volatile(false);
         }
-        let properties = piece_record(cx, op, anchor, fields);
+        let properties =
+            crate::isel::generic_build::anchored_properties(cx.context, op, anchor, fields)
+                .expect("a well-formed record");
         let block = cx.block_of(anchor);
         let mut operands = inputs.to_vec();
         operands.extend(state);
@@ -992,7 +994,9 @@ impl Legalizer<'_> {
             let operation = self.emit(cx, anchor, op, ty, inputs, state, None, fields);
             return cx.result(operation);
         }
-        let properties = piece_record(cx, op, anchor, fields);
+        let properties =
+            crate::isel::generic_build::anchored_properties(cx.context, op, anchor, fields)
+                .expect("a well-formed record");
         let block = cx.block_of(anchor);
         if crate::isel::rewrite::builder::call_record(op) {
             let operation = build(cx.context, block, op, inputs, properties);
@@ -3624,21 +3628,4 @@ impl Legalizer<'_> {
         self.stack_parts.insert(operation, parts.clone());
         parts
     }
-}
-
-/// The record of a piece of `anchor` of opcode `op` with `fields` (`piece_properties()`); a call
-/// keeps only the attributes of the same callee (`build_call_properties()`).
-fn piece_record(
-    cx: Cx<'_, '_>,
-    op: GenericOp,
-    anchor: OperationId,
-    fields: Fields,
-) -> GenericProps {
-    if crate::isel::rewrite::builder::call_record(op) {
-        let source = matchers::generic(cx.context, anchor).clone();
-        crate::isel::calls::build_call_properties(op, fields, Some(&source))
-    } else {
-        crate::mir::generic::piece_properties(cx.context, op, anchor, fields)
-    }
-    .expect("a well-formed record")
 }
