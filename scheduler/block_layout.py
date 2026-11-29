@@ -127,6 +127,9 @@ class LayoutTies(Enum):
     NOT_TAKEN = "not-taken"
     TAKEN = "taken"
     TAKEN_DIAMONDS = "taken-diamonds"
+    # Not taken, but an edge into a block whose branch tests the same value
+    # as the source's (an else-if ladder of tests on one value) first.
+    LADDERS = "ladders"
 
 
 @dataclass(slots=True)
@@ -1018,6 +1021,7 @@ def layout_blocks(
     small_loop_alignment: int = 1,
     loop_size: Callable[[Block], tuple[int, int] | None] | None = None,
     ties: LayoutTies = LayoutTies.NOT_TAKEN,
+    tested_value: Callable[[Block], Value | None] | None = None,
 ) -> None:
     """Rewrite forwarding edges and put blocks in emission order in place.
 
@@ -1029,7 +1033,8 @@ def layout_blocks(
     `loop_alignment`.
     `recursive_call` tells whether an operation calls the function itself;
     loops around such calls are not rotated. `ties` decides which edge of a
-    conditional branch wins a frequency tie (`LayoutTies`).
+    conditional branch wins a frequency tie (`LayoutTies`); `tested_value`
+    gives the value a block's branch tests, for `LayoutTies.LADDERS`.
     """
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
@@ -1115,10 +1120,28 @@ def layout_blocks(
     # keeps the sense it was selected with unless frequencies say otherwise.
     # With `LayoutTies.TAKEN` the earlier edge, the IR branch's true target,
     # as LLVM's selectBestSuccessor() keeps the first successor.
-    sense = 1 if ties is not LayoutTies.NOT_TAKEN else -1
+    # With `LayoutTies.LADDERS` an edge to a block that only tests the value
+    # the source's branch tests, the next step of an else-if ladder, first.
+    sense = 1 if ties in (LayoutTies.TAKEN, LayoutTies.TAKEN_DIAMONDS) else -1
+    chained: set[tuple[Block, int]] = set()
+    if ties is LayoutTies.LADDERS and tested_value is not None:
+        tested = {block: tested_value(block) for block in blocks}
+        for edge in edges:
+            value = tested.get(edge.source)
+            if (
+                value is not None
+                and tested.get(edge.target) is value
+                and _only_tests(edge.target)
+            ):
+                chained.add((edge.source, edge.index))
 
-    def by_frequency(edge: _Edge) -> tuple[float, int, int]:
-        return (-edge.frequency, position[edge.source], sense * edge.index)
+    def by_frequency(edge: _Edge) -> tuple[float, int, bool, int]:
+        return (
+            -edge.frequency,
+            position[edge.source],
+            (edge.source, edge.index) not in chained,
+            sense * edge.index,
+        )
 
     edges.sort(key=by_frequency)
 
@@ -1251,6 +1274,12 @@ def layout_blocks(
         placed, loops, frequencies, loop_alignment, small_loop_alignment, loop_size
     )
     function.add_property(BLOCKS_LAYOUTED)
+
+
+def _only_tests(block: Block) -> bool:
+    """Whether `block` emits nothing but its branch and what decides it."""
+    emitted = [op for op in block.operations if not op.has_trait(NO_CODE)]
+    return len(emitted) == 2
 
 
 def _rewrite_forwarded_edges(function: MIFunction, forward: dict[Block, Block]) -> None:

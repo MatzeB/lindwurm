@@ -17,7 +17,7 @@ from typing import Literal, cast
 
 from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
 from graph.loops import LoopInfo, compute_loopinfo
-from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
+from ir.ir import Block, Operation, Value, predecessor_blocks, successor_blocks
 from ir_transform.placement import place_operations
 from ir_transform.reassociate import reassociate_scheduled
 from isel.cse import cse_constants
@@ -70,7 +70,15 @@ from x86.flags import (
     x86_prepare_flag_rematerialization,
 )
 from x86.frame import x86_layout_frame
-from x86.gen.instructions import I_CALL64pcrel32, I_CALL64pcrel32_INVOKE
+from x86.gen.instructions import (
+    I_JCC_1,
+    I_CALL64pcrel32,
+    I_CALL64pcrel32_INVOKE,
+    I_TEST8ri,
+    I_TEST16ri,
+    I_TEST32ri,
+    I_TEST64ri32,
+)
 from x86.gen.registers import R_RBP, R_RSP
 from x86.instruction_lists import REGISTER_EXTENSIONS
 from x86.isel import x86_select_instructions
@@ -314,6 +322,21 @@ def x86_calls_itself(function: MIFunction, operation: Operation) -> bool:
         return False
     destination = cast(DirectCallProperties, operation.properties).dst
     return destination.symbol_or_stackaddress == function.name
+
+
+_MASK_TESTS = frozenset((I_TEST8ri, I_TEST16ri, I_TEST32ri, I_TEST64ri32))
+
+
+def x86_tested_value(block: Block) -> Value | None:
+    """The register whose bits `block`'s conditional branch tests with a
+    mask (`TEST reg, imm`), for block layout's test chains; None otherwise."""
+    terminator = block.terminator()
+    if terminator.name is not I_JCC_1:
+        return None
+    producer = terminator.operands[0].value.owner
+    if not isinstance(producer, Operation) or producer.name not in _MASK_TESTS:
+        return None
+    return producer.operands[0].value
 
 
 @dataclass(slots=True, kw_only=True)
@@ -612,6 +635,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                     state.policy.small_loop_alignment,
                     small_loop_size,
                     state.policy.layout_ties,
+                    x86_tested_value,
                 ),
             ),
             _mir_stage(
