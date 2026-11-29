@@ -138,17 +138,18 @@ func @call_sum {
 // ```output
 // call_sum:
 // 	.cfi_startproc
-// 	subq	$56, %rsp
-// 	.cfi_def_cfa_offset 64
 // 	vmovups	(%rsi), %ymm0
 // 	vmovups	(%rdx), %ymm1
-// 	movq	%rdi, (%rsp)
-// 	vmovups	%ymm0, 16(%rsp)
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	vmovups	%ymm0, (%rsp)
 // 	callq	ext_sum@PLT
-// 	vpaddq	16(%rsp), %ymm0, %ymm0
-// 	movq	(%rsp), %rax
+// 	vpaddq	(%rsp), %ymm0, %ymm0
+// 	movq	32(%rsp), %rax
 // 	vmovups	%ymm0, (%rax)
-// 	addq	$56, %rsp
+// 	addq	$40, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	vzeroupper
 // 	retq

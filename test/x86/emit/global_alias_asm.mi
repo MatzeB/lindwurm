@@ -82,9 +82,8 @@ func @use {
 // ```output
 // use:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
 // 	callq	_ZN1SC1Ev@PLT
 // 	movl	$3, %esi
 // 	movq	(%rsp), %rdi

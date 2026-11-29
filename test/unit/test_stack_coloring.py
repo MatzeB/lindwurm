@@ -6,6 +6,7 @@ import platform
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
 from x86.frame import x86_layout_frame
 from x86.gen.registers import R_RAX
+from x86.policy import function_policy
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.stack_ssa import x86_reconstruct_stack_contents
@@ -102,7 +104,9 @@ def test_disjoint_contents_share_offsets_and_retain_identity() -> None:
 def test_disabled_coloring_keeps_distinct_offsets_and_contents_ssa() -> None:
     function = _straight()
     a, b = _slots(function)
-    x86_layout_frame(function, stack_coloring=False)
+    # Offsets by first use, without the first store pushed at the setup.
+    policy = replace(function_policy(function), prologue_spill_pushes=False)
+    x86_layout_frame(function, policy, stack_coloring=False)
     assert a.offset == 0 and b.offset == 8
     assert function.frame_size == 24
     assert a.model is b.model is StackModel.CONTENTS_SSA

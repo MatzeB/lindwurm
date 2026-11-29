@@ -197,20 +197,20 @@ func @_ZN3geo3useEiONS_5ShapeE {
 // 	.cfi_def_cfa_register %rbp
 // 	pushq	%rbx
 // 	.cfi_offset %rbx, -24
-// 	subq	$24, %rsp
-// 	movq	%rsi, -32(%rbp)
-// 	movq	%rdi, -24(%rbp)
+// 	pushq	%rsi
+// 	pushq	%rdi
+// 	pushq	%rax
 // 	callq	_ZN3geo5twiceIiEET_S1_
 // 	movq	-24(%rbp), %rcx
 // 	movslq	%ecx, %rdi
-// 	movl	%eax, -16(%rbp)
+// 	movl	%eax, -32(%rbp)
 // 	callq	_ZN3geo5twiceIlEET_S1_
 // 	movl	%eax, %ebx
-// 	addl	-16(%rbp), %ebx
+// 	addl	-32(%rbp), %ebx
 // 	movq	-24(%rbp), %rdi
 // 	callq	_ZN3geo6sharedEi
 // 	addl	%eax, %ebx
-// 	movq	-32(%rbp), %rax
+// 	movq	-16(%rbp), %rax
 // 	movq	(%rax), %rcx
 // 	movq	%rax, %rdi
 // 	callq	*16(%rcx)
@@ -400,11 +400,11 @@ func @_ZN3geo5ShapeD0Ev {
 // 	.cfi_offset %rbp, -16
 // 	movq	%rsp, %rbp
 // 	.cfi_def_cfa_register %rbp
-// 	subq	$16, %rsp
-// 	movq	%rdi, -16(%rbp)
+// 	pushq	%rdi
+// 	pushq	%rax
 // 	callq	_ZN3geo4BaseD2Ev@PLT
 // 	movl	$24, %esi
-// 	movq	-16(%rbp), %rdi
+// 	movq	-8(%rbp), %rdi
 // 	addq	$16, %rsp
 // 	popq	%rbp
 // 	.cfi_def_cfa %rsp, 8

@@ -3376,6 +3376,54 @@ A pushed register has one save slot from the push to the pops, whatever
 register the value happens to be in meanwhile. Call-frame information derives
 that location from the final push (`doc/x86_unwind.md`).
 
+### Pushing stores at the frame setup
+
+The block that sets the frame up often starts by storing values into their
+slots: arguments that live across the calls to come, or a sum computed
+from them. Such a store needs nothing of the frame but its slot, so until
+the first operation that uses the frame otherwise, the setup can push the
+value instead, at the store's place, and subtract the rest of the frame
+after the last such push. `subq $24, %rsp; ...; movq %rax, (%rsp); movq
+%rsi, 8(%rsp)` becomes `...; pushq %rax; pushq %rsi; subq $8, %rsp`: a push
+is 1 or 2 bytes where the store was 4 to 8, executes where the store did,
+and the frame is the same size. Seen the other way round, the SUB moves
+down past the register operations in front of these stores.
+
+`setup_stores()` in x86/frame.py finds them, scanning the setup block
+(`setup_block()`: the entry with a frame pointer, else the shrink-wrapping
+save point) from its top. A store qualifies if it writes a whole register
+to offset 0 of an 8-byte object of its own (not an ABI area) that no
+earlier store in the scan wrote, and its state result is unused, as a
+spill's is. The scan passes over the stores into callee-saved slots that
+the prologue pushes anyway, and stops at the first operation that needs
+the frame: one that addresses a stack object, calls, takes the
+frame-ready state, or reads or writes RSP. Later accesses to the object,
+reloads and folded reads alike, are unaffected, as the push writes what the
+store would have. Functions with dynamic stack allocation keep their
+stores.
+
+Frame layout (`_spill_pushes()`, `_profitable_spill_pushes()`) marks the
+slots it pushes (`pushed_store=true` in MIR) and puts them right below the
+pushed callee-saved registers, in store order. It leaves a slot alone
+
+- that shares its offset with other objects through stack coloring: as a
+  push it would leave them a slot of their own, and the frame would grow;
+- whose reloads would need a 32-bit displacement at the top of the frame
+  where its place by density gives them an 8-bit one, as in a large frame
+  without a frame pointer;
+- and all of them if the frame would still grow, from alignment padding.
+
+Prologue lowering (`_set_up()` in x86/prologue_epilogue.py) pushes in place
+of the stores, the push defining the slot's contents as the store did, and
+subtracts what is left of the frame after the last push, with a LEA where
+a flags value lives across that point. The epilogues are unchanged: their
+ADD releases the pushed slots with the rest. `--no-prologue-spill-pushes`
+keeps the stores.
+
+LLVM's frame lowering does not do this; its prologue allocates the whole
+frame before any spill, and its spill slots are only ever stored by
+`mov`.
+
 ### Shrink-wrapping
 
 Register allocation must first leave the frame-free paths free of preservation

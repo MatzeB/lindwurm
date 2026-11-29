@@ -316,9 +316,8 @@ func @delete_tree {
 // 	movq	(%rdi), %rax
 // 	testq	%rax, %rax
 // 	je	.LBB3_2
-// 	pushq	%rax
+// 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
 // 	movq	%rax, %rdi
 // 	callq	delete_tree
 // 	movq	(%rsp), %rax

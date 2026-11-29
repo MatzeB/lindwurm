@@ -81,12 +81,11 @@ func @record_saved {
 // 	.cfi_offset %rbp, -16
 // 	movq	%rsp, %rbp
 // 	.cfi_def_cfa_register %rbp
-// 	subq	$16, %rsp
-// 	movq	%rsi, -16(%rbp)
-// 	movq	%rdi, -8(%rbp)
+// 	pushq	%rsi
+// 	pushq	%rdi
 // 	callq	*%rdx
-// 	addq	-8(%rbp), %rax
 // 	addq	-16(%rbp), %rax
+// 	addq	-8(%rbp), %rax
 // 	addq	$16, %rsp
 // 	popq	%rbp
 // 	.cfi_def_cfa %rsp, 8
@@ -112,14 +111,14 @@ func @record_three {
 // 	.cfi_offset %rbp, -16
 // 	movq	%rsp, %rbp
 // 	.cfi_def_cfa_register %rbp
-// 	subq	$32, %rsp
-// 	movq	%rdx, -32(%rbp)
-// 	movq	%rsi, -24(%rbp)
-// 	movq	%rdi, -16(%rbp)
+// 	pushq	%rdx
+// 	pushq	%rsi
+// 	pushq	%rdi
+// 	pushq	%rax
 // 	callq	*%rcx
-// 	addq	-16(%rbp), %rax
 // 	addq	-24(%rbp), %rax
-// 	addq	-32(%rbp), %rax
+// 	addq	-16(%rbp), %rax
+// 	addq	-8(%rbp), %rax
 // 	addq	$32, %rsp
 // 	popq	%rbp
 // 	.cfi_def_cfa %rsp, 8
@@ -322,11 +321,11 @@ func @record_saved_tail {
 // 	.cfi_offset %rbp, -16
 // 	movq	%rsp, %rbp
 // 	.cfi_def_cfa_register %rbp
-// 	subq	$16, %rsp
-// 	movq	%rdi, -16(%rbp)
+// 	pushq	%rdi
+// 	pushq	%rax
 // 	callq	*%rsi
 // 	movq	%rax, %rdi
-// 	addq	-16(%rbp), %rdi
+// 	addq	-8(%rbp), %rdi
 // 	movl	$5, %esi
 // 	addq	$16, %rsp
 // 	popq	%rbp

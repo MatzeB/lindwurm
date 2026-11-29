@@ -349,6 +349,7 @@ class X86PipelineOptions:
     x86_stack_argument_homes: bool = False
     cmov_conversion: bool = True
     merge_blocks: bool = True
+    prologue_spill_pushes: bool = True
     # Reassociate scheduled sums for the critical path
     # (ir_transform/reassociate.py).
     reassociate: bool = True
@@ -637,6 +638,8 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, cmov_conversion=False)
     if not ctx.merge_blocks:
         policy = replace(policy, merge_blocks=False)
+    if not ctx.prologue_spill_pushes:
+        policy = replace(policy, prologue_spill_pushes=False)
     if ctx.tls_descriptors:
         policy = replace(policy, tls_descriptors=True)
     if ctx.early_tail_duplication is not None:

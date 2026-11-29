@@ -30,9 +30,8 @@ func @signed_compare scheduled {
 // ```output
 // signed_compare:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
 // 	callq	compare_rhs@PLT
 // 	xorl	%ecx, %ecx
 // 	xorl	%edx, %edx
@@ -127,9 +126,8 @@ func @sign_cannot_swap scheduled {
 // ```output
 // sign_cannot_swap:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
 // 	callq	compare_rhs@PLT
 // 	movq	(%rsp), %rcx
 // 	xorl	%edx, %edx

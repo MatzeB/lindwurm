@@ -619,9 +619,8 @@ func @wide_indirect {
 // ```output
 // wide_indirect:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
 // 	movq	%rsi, %rdi
 // 	movq	%rdx, %rsi
 // 	movq	%rcx, %rdx

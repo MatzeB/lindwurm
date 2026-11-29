@@ -281,10 +281,9 @@ func @wide_unused_div {
 // ```output
 // wide_unused_div:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
 // 	movq	$1, (%r8)
-// 	movq	%r8, (%rsp)
+// 	pushq	%r8
+// 	.cfi_def_cfa_offset 16
 // 	callq	__udivti3@PLT
 // 	movq	(%rsp), %rax
 // 	movq	$2, (%rax)

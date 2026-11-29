@@ -168,17 +168,18 @@ func @tail_after_call {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbx, -16
-// 	subq	$16, %rsp
-// 	.cfi_def_cfa_offset 32
 // 	addq	%rdi, %rsi
 // 	addq	%rcx, %rdx
 // 	addq	%rdx, %rsi
 // 	addq	%r9, %r8
 // 	leaq	(%rsi,%r8), %rbx
-// 	movq	%rdi, (%rsp)
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
 // 	callq	touch@PLT
 // 	movq	%rbx, %rdi
-// 	movq	(%rsp), %rsi
+// 	movq	8(%rsp), %rsi
 // 	xorl	%eax, %eax
 // 	addq	$16, %rsp
 // 	.cfi_def_cfa_offset 16
@@ -242,9 +243,8 @@ func @ordinary_store {
 // ```output
 // ordinary_store:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rsi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rsi, (%rsp)
 // 	callq	integer_sink@PLT
 // 	movq	(%rsp), %rcx
 // 	movq	%rax, (%rcx)
@@ -265,9 +265,8 @@ func @ordinary_load {
 // ```output
 // ordinary_load:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rsi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rsi, (%rsp)
 // 	callq	integer_sink@PLT
 // 	movq	(%rsp), %rcx
 // 	movq	(%rcx), %rcx

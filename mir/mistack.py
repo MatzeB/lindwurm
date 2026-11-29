@@ -39,6 +39,11 @@ class StackObject:
     # epilogue pops again, instead of the spills and reloads that fill and
     # read it. Frame layout decides it and puts the slot at the top.
     pushed: Register | None = None
+    # A spill slot the frame setup pushes its first store into, at the
+    # store's place, with the rest of the frame subtracted after it; its
+    # reloads stay. Frame layout decides it and puts the slot right below
+    # the pushed callee-saved registers (x86/frame.py, `setup_stores()`).
+    pushed_store: bool = False
     # Conservative unless the creator or an escape analysis proves otherwise.
     # This describes the object's address, not pointer values stored inside it.
     # Nonescaping objects still need access/liveness analysis before slot reuse.

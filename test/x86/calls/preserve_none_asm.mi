@@ -370,12 +370,13 @@ func @c_calls_pn {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 48
 // 	.cfi_offset %rbx, -48
-// 	subq	$16, %rsp
-// 	.cfi_def_cfa_offset 64
 // 	leaq	(%rdi,%rsi), %rax
-// 	movq	%rax, (%rsp)
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 56
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 64
 // 	callq	pn_function@PLT
-// 	movq	(%rsp), %rax
+// 	movq	8(%rsp), %rax
 // 	addq	$16, %rsp
 // 	.cfi_def_cfa_offset 48
 // 	popq	%rbx
@@ -403,10 +404,9 @@ func @pn_calls_pn {
 // ```output
 // pn_calls_pn:
 // 	.cfi_startproc
+// 	leaq	(%r12,%r13), %rax
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	leaq	(%r12,%r13), %rax
-// 	movq	%rax, (%rsp)
 // 	callq	pn_function@PLT
 // 	movq	(%rsp), %rax
 // 	popq	%rcx

@@ -239,18 +239,20 @@ func @clobbers {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 56
 // 	.cfi_offset %rbx, -56
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 80
 // 	movq	%rdi, %rax
-// 	movq	%rdx, (%rsp)
-// 	movq	%rsi, 8(%rsp)
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 72
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 80
 // 	#APP
 // 	#NO_APP
 // 	movq	8(%rsp), %rcx
 // 	#APP
 // 	imulq %rcx, %rax
 // 	#NO_APP
-// 	addq	(%rsp), %rax
+// 	addq	16(%rsp), %rax
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 56
 // 	popq	%rbx

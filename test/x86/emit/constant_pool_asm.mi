@@ -53,9 +53,8 @@ func @series {
 // .type	series,@function
 // series:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
 // 	callq	clobber@PLT
 // 	movq	(%rsp), %rax
 // 	decq	%rax

@@ -82,8 +82,6 @@ func @umul_v8i64 {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 56
 // 	.cfi_offset %rbx, -56
-// 	subq	$56, %rsp
-// 	.cfi_def_cfa_offset 112
 // 	movq	(%rdx), %r8
 // 	movq	(%rcx), %r9
 // 	movq	%r8, %rax
@@ -102,15 +100,20 @@ func @umul_v8i64 {
 // 	movq	40(%r10), %r13
 // 	movq	48(%r10), %rbp
 // 	movq	56(%r10), %r10
-// 	movq	%r11, (%rsp)
+// 	pushq	%r11
+// 	.cfi_def_cfa_offset 64
 // 	movq	16(%rcx), %r11
-// 	movq	%rbx, 8(%rsp)
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 72
 // 	movq	24(%rcx), %rbx
-// 	movq	%rsi, 16(%rsp)
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 80
 // 	movq	32(%rcx), %rsi
-// 	movq	%r8, 24(%rsp)
+// 	pushq	%r8
+// 	.cfi_def_cfa_offset 88
 // 	movq	40(%rcx), %r8
-// 	movq	%r9, 32(%rsp)
+// 	pushq	%r9
+// 	.cfi_def_cfa_offset 96
 // 	movq	48(%rcx), %r9
 // 	movq	56(%rcx), %rcx
 // 	movups	%xmm0, (%rdi)
@@ -135,19 +138,22 @@ func @umul_v8i64 {
 // 	movq	%rax, %xmm0
 // 	movq	%r10, %rax
 // 	mulq	%rcx
-// 	movq	%rax, 40(%rsp)
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 104
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 112
 // 	movq	24(%rsp), %rax
-// 	movq	32(%rsp), %rdx
+// 	movq	16(%rsp), %rdx
 // 	mulq	%rdx
-// 	movq	40(%rsp), %rax
+// 	movq	8(%rsp), %rax
 // 	movq	%rax, %xmm1
 // 	shufpd	$0, %xmm1, %xmm0
 // 	movups	%xmm0, 48(%rdi)
-// 	movq	16(%rsp), %rax
+// 	movq	32(%rsp), %rax
 // 	seto	(%rax)
 // 	movq	%rax, %rdi
-// 	movq	(%rsp), %rax
-// 	movq	8(%rsp), %rdx
+// 	movq	48(%rsp), %rax
+// 	movq	40(%rsp), %rdx
 // 	mulq	%rdx
 // 	seto	1(%rdi)
 // 	movq	%r14, %rax
@@ -966,8 +972,6 @@ func @umul_v8i64_lane0 {
 // ```output
 // umul_v8i64_lane0:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
 // 	movq	8(%rsi), %rax
 // 	movq	8(%rdx), %rcx
 // 	movq	%rdx, %r8
@@ -988,7 +992,8 @@ func @umul_v8i64_lane0 {
 // 	movq	40(%rsi), %rax
 // 	movq	40(%r8), %rdx
 // 	mulq	%rdx
-// 	movq	%rax, (%rsp)
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
 // 	movq	48(%rsi), %rax
 // 	movq	48(%r8), %rdx
 // 	mulq	%rdx

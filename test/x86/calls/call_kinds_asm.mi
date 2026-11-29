@@ -36,9 +36,8 @@ func @calls {
 // ```output
 // calls:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rsi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rsi, (%rsp)
 // 	callq	ordinary@PLT
 // 	movq	%rax, %rdi
 // 	movq	(%rsp), %rax

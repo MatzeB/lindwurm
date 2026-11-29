@@ -37,12 +37,11 @@ func @guarded_setjmp {
 // ```output
 // guarded_setjmp:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
 // 	movq	context@GOTPCREL(%rip), %rdi
 // 	movq	value@GOTPCREL(%rip), %rax
 // 	movq	(%rax), %rcx
-// 	movq	%rcx, (%rsp)
+// 	pushq	%rcx
+// 	.cfi_def_cfa_offset 16
 // 	callq	_setjmp@PLT
 // 	testl	%eax, %eax
 // 	je	.LBB0_2
@@ -86,13 +85,12 @@ func @guarded_setjmp_indirect {
 // ```output
 // guarded_setjmp_indirect:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
 // 	movq	%rdi, %rax
 // 	movq	context@GOTPCREL(%rip), %rdi
 // 	movq	value@GOTPCREL(%rip), %rcx
 // 	movq	(%rcx), %rdx
-// 	movq	%rdx, (%rsp)
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 16
 // 	callq	*%rax
 // 	testl	%eax, %eax
 // 	je	.LBB1_2

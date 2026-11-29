@@ -729,10 +729,11 @@ class Parser:
                     self.advance()
                     kind = self.expect_name(
                         "'incoming', 'outgoing', 'offset', 'pushed', "
-                        "'model', 'does_not_escape' or 'lifetime_scoped'"
+                        "'pushed_store', 'model', 'does_not_escape' or "
+                        "'lifetime_scoped'"
                     )
                     self.expect(EQUAL)
-                    if kind in ("does_not_escape", "lifetime_scoped"):
+                    if kind in ("does_not_escape", "lifetime_scoped", "pushed_store"):
                         escape = self.expect_name("'true' or 'false'")
                         if escape not in ("true", "false"):
                             raise self.fail(f"expected 'true' or 'false' for {kind}")

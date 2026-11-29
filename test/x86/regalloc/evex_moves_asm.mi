@@ -381,12 +381,14 @@ func @tie_zero {
 // ```output
 // tie_zero:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 16
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
 // 	.cfi_def_cfa_offset 32
-// 	movq	%rsi, (%rsp)
-// 	movq	%rdi, 8(%rsp)
 // 	callq	clobber@PLT
-// 	movq	(%rsp), %rax
+// 	movq	16(%rsp), %rax
 // 	vmovups	96(%rax), %ymm0
 // 	vmovups	128(%rax), %ymm1
 // 	vmovups	160(%rax), %ymm2
@@ -503,12 +505,14 @@ func @tie_ones {
 // ```output
 // tie_ones:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 16
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
 // 	.cfi_def_cfa_offset 32
-// 	movq	%rsi, (%rsp)
-// 	movq	%rdi, 8(%rsp)
 // 	callq	clobber@PLT
-// 	movq	(%rsp), %rax
+// 	movq	16(%rsp), %rax
 // 	vmovups	96(%rax), %ymm0
 // 	vmovups	128(%rax), %ymm1
 // 	vmovups	160(%rax), %ymm2

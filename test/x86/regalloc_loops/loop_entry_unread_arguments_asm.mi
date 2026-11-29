@@ -143,14 +143,18 @@ func @run scheduled {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 56
 // 	.cfi_offset %rbx, -56
-// 	subq	$88, %rsp
-// 	.cfi_def_cfa_offset 144
-// 	movq	%rdi, 80(%rsp)
-// 	movq	%rsi, 64(%rsp)
-// 	movq	%rdx, 72(%rsp)
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 72
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 80
 // 	xorl	%eax, %eax
 // 	movl	$8, %r11d
-// 	movq	%r11, 56(%rsp)
+// 	pushq	%r11
+// 	.cfi_def_cfa_offset 88
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 144
 // 	movl	$2, %ebx
 // 	movl	$3, %ebp
 // 	movl	$4, %r12d
@@ -194,7 +198,7 @@ func @run scheduled {
 // 	movq	%r8, (%rdi,%rax,8)
 // 	testq	%r9, %r9
 // 	je	.LBB0_4
-// 	movq	64(%rsp), %rdx
+// 	movq	72(%rsp), %rdx
 // 	addq	(%rdx,%rax,8), %rcx
 // 	movq	(%rsp), %r8
 // 	addq	8(%rdx,%rax,8), %r8
@@ -245,7 +249,7 @@ func @run scheduled {
 // 	movq	%rbx, 136(%rdx,%rax,8)
 // 	movq	%r8, 128(%rdx,%rax,8)
 // 	addq	$12, %rax
-// 	cmpq	72(%rsp), %rax
+// 	cmpq	64(%rsp), %rax
 // 	jae	.LBB0_4
 // 	movq	80(%rsp), %rdi
 // 	movq	(%rsp), %r8

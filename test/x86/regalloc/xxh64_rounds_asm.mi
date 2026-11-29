@@ -208,8 +208,7 @@ func @best_row {
 // 	pushq	%r13
 // 	pushq	%r12
 // 	pushq	%rbx
-// 	pushq	%rax
-// 	movq	%rdi, (%rsp)
+// 	pushq	%rdi
 // 	movq	(%rcx), %rax
 // 	movq	8(%rcx), %r8
 // 	movq	16(%rcx), %r9

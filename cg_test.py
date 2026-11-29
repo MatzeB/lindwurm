@@ -1317,6 +1317,13 @@ def main(argv: list[str] | None = None) -> None:
         help="keep every copy of blocks that emit the same instructions",
     )
     parser.add_argument(
+        "--no-prologue-spill-pushes",
+        dest="prologue_spill_pushes",
+        action="store_false",
+        help="store spills at the top of the frame's setup block instead of "
+        "pushing them",
+    )
+    parser.add_argument(
         "--enable-tlsdesc",
         dest="tls_descriptors",
         action="store_true",
@@ -1560,6 +1567,7 @@ def main(argv: list[str] | None = None) -> None:
             x86_stack_argument_homes=args.x86_stack_argument_homes,
             cmov_conversion=args.cmov_conversion,
             merge_blocks=args.merge_blocks,
+            prologue_spill_pushes=args.prologue_spill_pushes,
             reassociate=args.reassociate,
             carried_readers_unreached=args.carried_readers_unreached,
             tls_descriptors=args.tls_descriptors,

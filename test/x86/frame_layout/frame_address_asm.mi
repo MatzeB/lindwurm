@@ -88,11 +88,11 @@ func @caller_frame {
 // 	.cfi_offset %rbp, -16
 // 	movq	%rsp, %rbp
 // 	.cfi_def_cfa_register %rbp
-// 	subq	$16, %rsp
-// 	movq	%rdi, -16(%rbp)
+// 	pushq	%rdi
+// 	pushq	%rax
 // 	callq	current_frame@PLT
 // 	movq	(%rax), %rax
-// 	movq	-16(%rbp), %rcx
+// 	movq	-8(%rbp), %rcx
 // 	movq	%rax, (%rcx)
 // 	movq	%rbp, %rax
 // 	addq	$16, %rsp

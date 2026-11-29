@@ -39,6 +39,9 @@ and MIR serialization; reconstruction from numeric addresses is unsupported.
 `regalloc.stack_coloring.color_stack_objects` to group its ordinary objects.
 Pushed slots are explicitly excluded; a callee-save spill that remains an
 ordinary memory slot is still eligible if its contents do not interfere.
+A slot whose store the frame setup pushes (doc/x86_isel.md, "Pushing
+stores at the frame setup") is chosen only if coloring left it alone in
+its color, and then leaves the color.
 Incoming/outgoing ABI storage and objects still opaque after access analysis
 keep their existing treatment. Private objects carrying contents SSA are
 eligible; callers using allocation and layout directly without reconstruction

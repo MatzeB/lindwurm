@@ -287,6 +287,8 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
             out.write(f", offset={stack_object.offset}")
         if stack_object.pushed is not None:
             out.write(f", pushed={format_register(stack_object.pushed)}")
+        if stack_object.pushed_store:
+            out.write(", pushed_store=true")
         out.write("\n")
     if frame_size != 0:
         out.write(f"    size={frame_size}\n")

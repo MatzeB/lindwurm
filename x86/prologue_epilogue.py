@@ -69,23 +69,28 @@ from .callee_saves import (
     remove_unused,
     saved_value,
 )
+from .combine import operand_value
+from .combine import result as result_value
 from .frame import (
     PUSH_SIZE,
     dominated,
     flags_live_into,
     save_point,
+    setup_stores,
     spill_slots,
     stack_addresses,
+    stored_slot,
 )
 from .gen.instructions import (
     I_ADD64ri32,
     I_LEA64r,
+    I_MOV64mr,
     I_MOV64rr,
     I_POP64r,
     I_PUSH64r,
     I_SUB64ri32,
 )
-from .gen.registers import CLS_GR64, R_RBP, R_RSP
+from .gen.registers import CLS_GR64, R_EFLAGS, R_RBP, R_RSP
 from .lifetime import discard_lifetimes
 from .mutate import insert_before
 from .operands import (
@@ -211,9 +216,12 @@ def _set_up(
     frame_size: int,
     saves: Sequence[CalleeSave] = (),
     keep_flags: bool = False,
+    stores: Sequence[Operation] = (),
 ) -> tuple[Value, Value]:
-    """Push `pushes`, then subtract the rest of the frame, without writing
-    flags if `keep_flags`. Returns the body's stack pointer and the
+    """Push `pushes`, then each of `stores` in its place (`setup_stores()`
+    in x86/frame.py), then subtract the rest of the frame after the last
+    one, without writing flags if `keep_flags` or a flags value lives
+    across that point. Returns the body's stack pointer and the
     frame-ready state."""
     for index, value in enumerate(pushes):
         stack_pointer, state = _push(before, value, stack_pointer, state)
@@ -224,12 +232,47 @@ def _set_up(
             function = before.block.parent
             assert isinstance(function, MIFunction)
             _replace_saved_contents(function, save)
-    rest = frame_size - PUSH_SIZE * len(pushes)
+    for store in stores:
+        stack_pointer, state = _push(
+            store, operand_value(store, I_MOV64mr.OP_src), stack_pointer, state
+        )
+        for stored in store.results:
+            if isinstance(stored.type, StackContentsType):
+                assert isinstance(state.owner, Operation)
+                replace_uses_with(
+                    stored,
+                    state.owner.add_result(StackContentsType(stored.type.stack_object)),
+                )
+    if stores:
+        operations = before.block.operations
+        before = operations[operations.index(stores[-1]) + 1]
+        keep_flags = keep_flags or _flags_live_across(before)
+    rest = frame_size - PUSH_SIZE * (len(pushes) + len(stores))
     if rest:
         stack_pointer, state = _adjust_stack_pointer(
             before, stack_pointer, state, -rest, keep_flags
         )
+    for store in stores:
+        assert not result_value(store, I_MOV64mr.RES_state).uses
+        invalidate_operation(store)
     return stack_pointer, state
+
+
+def _flags_live_across(before: Operation) -> bool:
+    """Whether a flags value defined above `before` in its block is read at
+    or below it."""
+    operations = before.block.operations
+    above = operations[: operations.index(before)]
+    earlier = set(above)
+    return any(
+        assigned_register(value) is R_EFLAGS
+        and any(
+            not isinstance(use, OpOperand) or use.owner not in earlier
+            for use in value.uses
+        )
+        for operation in above
+        for value in operation.results
+    )
 
 
 def _replace_saved_contents(function: MIFunction, save: CalleeSave) -> None:
@@ -447,9 +490,10 @@ def _shrink_wrapped_frame(
     entry_rsp: Value,
     pushes: Sequence[CalleeSave],
     saved: Sequence[Value],
+    stores: Sequence[Operation] = (),
 ) -> None:
-    """Set the frame up at the top of `save`, pushing `saved`, and tear it
-    down where control leaves the blocks `save` dominates.
+    """Set the frame up at the top of `save`, pushing `saved` and `stores`,
+    and tear it down where control leaves the blocks `save` dominates.
 
     Inside those blocks the stack pointer is the one after the pushes and the
     SUB. Outside, it is the entry's, or where paths with and without a frame
@@ -483,7 +527,14 @@ def _shrink_wrapped_frame(
     # an edge the teardown goes on, survive a LEA (doc/scheduling.md).
     flags_live_in = flags_live_into(function)
     body_rsp, frame_state = _set_up(
-        before, entry_rsp, incoming_state, saved, size, pushes, save in flags_live_in
+        before,
+        entry_rsp,
+        incoming_state,
+        saved,
+        size,
+        pushes,
+        save in flags_live_in,
+        stores,
     )
     replace_uses_with(setup.results[0], frame_state)
     known = set(old_uses)
@@ -635,6 +686,34 @@ def _pushes(function: MIFunction) -> list[CalleeSave]:
     return pushes
 
 
+def _pushed_stores(
+    function: MIFunction,
+    setup: Operation,
+    save: Block | None,
+    pushes: Sequence[CalleeSave],
+) -> list[Operation]:
+    """The stores frame layout decided the setup pushes (`pushed_store`), in
+    push order: the first of those `setup_stores()` finds at the top of the
+    setup block."""
+    marked = {
+        slot
+        for _, _, properties in stack_addresses(function)
+        if properties.address is not None
+        and isinstance(slot := properties.address.symbol_or_stackaddress, StackObject)
+        and slot.pushed_store
+    }
+    if not marked:
+        return []
+    block = function.entry() if save is None else save
+    found = setup_stores(setup, block, {push.slot for push in pushes})
+    stores = found[: len(marked)]
+    assert {stored_slot(store) for store in stores} == marked, (
+        "the slots marked pushed_store are not those of the first stores at "
+        "the top of the setup block"
+    )
+    return stores
+
+
 def x86_prologue_epilogue(
     function: MIFunction, policy: X86Policy | None = None
 ) -> None:
@@ -678,12 +757,15 @@ def x86_prologue_epilogue(
             else save_point(function, setup, pushes)
         )
         saved = _pushed_values(function, save, pushes)
+        stores = _pushed_stores(function, setup, save, pushes)
         # The pushes fill the slots now; `save_point()` counted these stores
         # among the blocks needing the frame.
         slots = spill_slots(function)
         if save is not None:
             assert body_rsp is not None
-            _shrink_wrapped_frame(function, setup, save, body_rsp, pushes, saved)
+            _shrink_wrapped_frame(
+                function, setup, save, body_rsp, pushes, saved, stores
+            )
         elif function.frame_size:
             assert body_rsp is not None
             # Unscheduled FrameSetup has no execution position. Establish the
@@ -700,7 +782,13 @@ def x86_prologue_epilogue(
                 )
                 allocation_size -= PUSH_SIZE
             body_rsp, state = _set_up(
-                before, body_rsp, state, saved, allocation_size, pushes
+                before,
+                body_rsp,
+                state,
+                saved,
+                allocation_size,
+                pushes,
+                stores=stores,
             )
             for use in old_uses:
                 use.set(body_rsp)

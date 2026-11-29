@@ -9,7 +9,7 @@ up in the block `save_point()` chooses.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -18,9 +18,11 @@ from analysis.block_frequency import (
 from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import compute_loopinfo
 from ir.ir import (
+    TERMINATOR,
     Block,
     Operation,
     OpOperand,
+    Value,
     predecessor_blocks,
     successor_blocks,
 )
@@ -31,21 +33,24 @@ from mir.mifunction import (
     MIFunction,
 )
 from mir.mioperation import (
+    IS_CALL,
     ControlFlowShape,
     MIOperationName,
     is_mi_operation,
 )
-from mir.mistack import StackObject, frame_setup
+from mir.mistack import FRAME_SETUP, StackObject, frame_setup
 from mir.mistate import StateType
 from mir.registers import assigned_register
 from mir.stack_model import StackModel
+from mir.traits import UNSCHEDULED
 from regalloc.liveness import compute_liveness
 from regalloc.stack_coloring import StackColor, color_stack_objects
 from regalloc.stack_lifetimes import LifetimeEvent, color_lifetime_regions
 
 from .callee_saves import CalleeSave, SpillSlot, callee_saves, overlaps, saved_value
+from .combine import result
 from .gen.instructions import I_LEA32r, I_LEA64_32r, I_LEA64r, I_MOV64mr, I_MOV64rm
-from .gen.registers import R_EFLAGS, R_RBP
+from .gen.registers import R_EFLAGS, R_RBP, R_RSP
 from .lifetime import LIFETIME_END, LIFETIME_START
 from .operands import AddressProperties, RelocationType
 from .policy import X86Policy, function_policy, has_calls
@@ -124,6 +129,120 @@ def spill_slots(function: MIFunction) -> dict[StackObject, SpillSlot]:
         spill = slots.setdefault(slot, SpillSlot())
         (spill.stores if is_store else spill.loads).append(operation)
     return {slot: spill for slot, spill in slots.items() if slot not in other}
+
+
+def _uses_frame(operation: Operation, ready: Value) -> bool:
+    """Whether `operation` needs the frame or the stack pointer: it addresses
+    a stack object, calls, takes the frame-readiness state, or reads or
+    writes RSP."""
+    return (
+        bool(_operation_stack_addresses(operation))
+        or operation.has_trait(IS_CALL)
+        or any(
+            operand.value is ready or assigned_register(operand.value) is R_RSP
+            for operand in operation.operands
+        )
+        or any(assigned_register(result) is R_RSP for result in operation.results)
+    )
+
+
+def setup_stores(
+    setup: Operation,
+    block: Block,
+    saved: Collection[StackObject] = (),
+) -> list[Operation]:
+    """The stores that frame setup in `block` can push instead.
+
+    Scanning `block` from its top, where the frame is set up, these are the
+    stores of whole registers into 8-byte frame objects of their own, each
+    object's first, until an operation that needs the frame
+    (`_uses_frame()`): only register operations come before each. Pushing
+    them at their places and subtracting the rest of the frame after the
+    last one gives the same frame, with a 1- or 2-byte push for each 4- to
+    8-byte store; the push writes what the store did, so other accesses
+    to the object, after it, are unaffected. The store's state result must
+    be unused, as the spills' are: the frame-ready state is only defined
+    after the SUB. Stores into `saved`, the slots of the callee-saved
+    registers the prologue pushes, go with those pushes and are passed
+    over.
+    """
+    ready = setup.results[0]
+    stores: list[Operation] = []
+    stored: set[StackObject] = set()
+    for operation in block.operations:
+        if operation.has_trait(UNSCHEDULED):
+            continue
+        if operation.has_trait(TERMINATOR):
+            break
+        addresses = _operation_stack_addresses(operation)
+        if operation.name is I_MOV64mr and len(addresses) == 1:
+            ((name, properties),) = addresses
+            assert properties.address is not None
+            slot = properties.address.symbol_or_stackaddress
+            if name == "dst" and slot in saved:
+                continue
+            if (
+                name == "dst"
+                and isinstance(slot, StackObject)
+                and slot.size_bytes == 8
+                and slot.incoming_offset is None
+                and slot.outgoing_offset is None
+                and properties.address.offset == 0
+                and properties.index < 0
+                and slot not in stored
+                and slot.pushed is None
+                and not result(operation, I_MOV64mr.RES_state).uses
+            ):
+                stores.append(operation)
+                stored.add(slot)
+                continue
+        if _uses_frame(operation, ready):
+            break
+    return stores
+
+
+def setup_block(
+    function: MIFunction,
+    policy: X86Policy,
+    setup: Operation,
+    pushes: Sequence[CalleeSave],
+) -> Block:
+    """The block prologue lowering sets a nonempty frame up in."""
+    if policy.has_frame_pointer:
+        return function.entry()
+    return save_point(function, setup, pushes) or function.entry()
+
+
+def _spill_pushes(
+    function: MIFunction, policy: X86Policy, pushes: Sequence[CalleeSave]
+) -> list[StackObject]:
+    """The slots frame setup pushes a store into (`setup_stores()`), in
+    push order."""
+    if not policy.prologue_spill_pushes or function.has_property(DYNAMIC_STACK):
+        return []
+    setup = function._frame_setup or next(
+        (
+            operation
+            for block in function.blocks
+            for operation in block.operations
+            if operation.name is FRAME_SETUP
+        ),
+        None,
+    )
+    if setup is None:
+        return []
+    block = setup_block(function, policy, setup, pushes)
+    saved = {push.slot for push in pushes}
+    return [stored_slot(store) for store in setup_stores(setup, block, saved)]
+
+
+def stored_slot(store: Operation) -> StackObject:
+    """The stack object a store of `setup_stores()` writes."""
+    ((_, properties),) = _operation_stack_addresses(store)
+    assert properties.address is not None
+    slot = properties.address.symbol_or_stackaddress
+    assert isinstance(slot, StackObject)
+    return slot
 
 
 def _frame_users(function: MIFunction, setup: Operation) -> list[Block] | None:
@@ -405,7 +524,8 @@ def x86_layout_frame(
     Record each object's body-rsp-relative offset and the frame size, then set
     FRAME_LAYOUTED. The slots of pushed callee-saved registers go at the top,
     in push order, below the frame record when present and otherwise below
-    the return address. Prologue/epilogue lowering
+    the return address, and below them the spill slots frame setup pushes
+    a store into (`setup_stores()`). Prologue/epilogue lowering
     resolves the symbolic addresses. Objects go in order of access density,
     weighted by block frequency, the densest nearest the register that
     addresses them. By default, private contents-SSA objects with disjoint
@@ -417,7 +537,7 @@ def x86_layout_frame(
     if policy is None:
         policy = function_policy(function)
     pushes = _pushes(function, policy)
-    pushed = {push.slot for push in pushes}
+    spill_pushes = _spill_pushes(function, policy, pushes)
     address_properties = [props for _, _, props in stack_addresses(function)]
 
     # Collect objects in first-use order, which breaks ties of density.
@@ -440,20 +560,125 @@ def x86_layout_frame(
         # outgoing arguments would go: selection gives each call an area of
         # its own instead (x86/isel/_isel_dynamic_stack.py).
         raise AssertionError("Outgoing argument slots with a dynamic stack")
-    offsets: dict[StackObject, int] = {}
-    colors = (
-        color_stack_objects(function, stack_objects, excluded=pushed)
-        if stack_coloring
-        else {}
+    colors = _colors(
+        function, stack_objects, {push.slot for push in pushes}, stack_coloring
     )
-    if stack_coloring:
-        colors.update(
-            color_lifetime_regions(
-                function,
-                stack_objects,
-                _lifetime_events(function, stack_objects, pushed),
-            )
+    offsets, frame_size = _offsets(function, policy, stack_objects, colors, pushes, [])
+    if spill_pushes:
+        spill_pushes = _profitable_spill_pushes(
+            function, policy, stack_objects, colors, pushes, spill_pushes, offsets
         )
+    if spill_pushes:
+        pushed_offsets, pushed_size = _offsets(
+            function, policy, stack_objects, colors, pushes, spill_pushes
+        )
+        # Alignment padding could still make the frame larger.
+        if pushed_size <= frame_size:
+            offsets, frame_size = pushed_offsets, pushed_size
+        else:
+            spill_pushes = []
+
+    if frame_size >= 1 << 31:
+        raise ValueError("Stack frame exceeds the supported signed 32-bit size")
+
+    for push in pushes:
+        push.slot.pushed = push.register
+    for slot in spill_pushes:
+        slot.pushed_store = True
+    for stack_object in stack_objects:
+        stack_object.offset = (
+            frame_size + stack_object.incoming_offset
+            if stack_object.incoming_offset is not None
+            else offsets[stack_object]
+        )
+    for properties in address_properties:
+        address = properties.address
+        assert address is not None
+        stack_object = address.symbol_or_stackaddress
+        assert isinstance(stack_object, StackObject)
+        assert stack_object.offset is not None
+        if not -(1 << 31) <= address.offset + stack_object.offset < 1 << 31:
+            raise ValueError("Stack address exceeds the signed 32-bit displacement")
+
+    function.frame_size = frame_size
+    if frame_size:
+        # Also support manually constructed MIR with stack accesses or calls.
+        frame_setup(function)
+    function.add_property(FRAME_LAYOUTED)
+
+
+# The first displacement from RSP that takes four bytes instead of one.
+_DISP8_LIMIT = 128
+
+
+def _profitable_spill_pushes(
+    function: MIFunction,
+    policy: X86Policy,
+    stack_objects: list[StackObject],
+    colors: dict[StackObject, StackColor],
+    pushes: Sequence[CalleeSave],
+    candidates: list[StackObject],
+    dense: dict[StackObject, int],
+) -> list[StackObject]:
+    """The `candidates` whose push saves bytes. Not a slot that shares its
+    offset with other objects (stack coloring): pushed, it would leave them
+    a slot of their own to take. And not one whose reloads would need a
+    32-bit displacement at the top of the frame where they have an 8-bit
+    one at the slot's place by density (`dense`); from RBP, the top is
+    always near.
+
+    The result is a prefix of `candidates`: a store that stays a store
+    needs the frame, so the pushes end before it. Shortening the prefix
+    moves the pushes it keeps nowhere, so the displacement test needs one
+    pass."""
+    for index, slot in enumerate(candidates):
+        color = colors.get(slot)
+        if color is not None and len(color.objects) > 1:
+            candidates = candidates[:index]
+            break
+    if candidates and not policy.has_frame_pointer:
+        offsets, _ = _offsets(
+            function, policy, stack_objects, colors, pushes, candidates
+        )
+        for index, slot in enumerate(candidates):
+            if dense[slot] < _DISP8_LIMIT <= offsets[slot]:
+                candidates = candidates[:index]
+                break
+    return candidates
+
+
+def _colors(
+    function: MIFunction,
+    stack_objects: list[StackObject],
+    excluded: set[StackObject],
+    stack_coloring: bool,
+) -> dict[StackObject, StackColor]:
+    """The colors whose members share an offset; pushed slots take none."""
+    if not stack_coloring:
+        return {}
+    colors = color_stack_objects(function, stack_objects, excluded=excluded)
+    colors.update(
+        color_lifetime_regions(
+            function,
+            stack_objects,
+            _lifetime_events(function, stack_objects, excluded),
+        )
+    )
+    return colors
+
+
+def _offsets(
+    function: MIFunction,
+    policy: X86Policy,
+    stack_objects: list[StackObject],
+    colors: dict[StackObject, StackColor],
+    pushes: Sequence[CalleeSave],
+    spill_pushes: Sequence[StackObject],
+) -> tuple[dict[StackObject, int], int]:
+    """The offset of every stack object but the incoming ones, and the frame
+    size, with `pushes` and `spill_pushes` at the top. Changes nothing."""
+    pushed = {push.slot for push in pushes} | set(spill_pushes)
+    offsets: dict[StackObject, int] = {}
     # Reserve the maximum outgoing argument area at rsp+0. Locals and spills
     # must never overlap it, even when their first reference precedes a call.
     size = max(
@@ -513,10 +738,10 @@ def x86_layout_frame(
         if unit in unit_offsets:
             offsets[stack_object] = unit_offsets[unit]
 
-    # The frame record is the first push; other pushed registers follow it.
-    # Its location does not depend on padding: [rbp] holds the caller's rbp and
-    # [rbp+8] the return address.
-    size += PUSH_SIZE * len(pushes)
+    # The frame record is the first push; other pushed registers follow it,
+    # then the pushed stores. Its location does not depend on padding: [rbp]
+    # holds the caller's rbp and [rbp+8] the return address.
+    size += PUSH_SIZE * (len(pushes) + len(spill_pushes))
     if policy.has_frame_pointer:
         size += 8
     if size == 0 and not has_calls(function):
@@ -526,32 +751,9 @@ def x86_layout_frame(
         frame_size = (
             _align_up(size + _ENTRY_MISALIGNMENT, STACK_ALIGNMENT) - _ENTRY_MISALIGNMENT
         )
-
-    if frame_size >= 1 << 31:
-        raise ValueError("Stack frame exceeds the supported signed 32-bit size")
-
-    for index, push in enumerate(pushes):
-        push.slot.pushed = push.register
-        offsets[push.slot] = frame_size - PUSH_SIZE * (
+    top = [push.slot for push in pushes] + list(spill_pushes)
+    for index, slot in enumerate(top):
+        offsets[slot] = frame_size - PUSH_SIZE * (
             index + 1 + int(policy.has_frame_pointer)
         )
-    for stack_object in stack_objects:
-        stack_object.offset = (
-            frame_size + stack_object.incoming_offset
-            if stack_object.incoming_offset is not None
-            else offsets[stack_object]
-        )
-    for properties in address_properties:
-        address = properties.address
-        assert address is not None
-        stack_object = address.symbol_or_stackaddress
-        assert isinstance(stack_object, StackObject)
-        assert stack_object.offset is not None
-        if not -(1 << 31) <= address.offset + stack_object.offset < 1 << 31:
-            raise ValueError("Stack address exceeds the signed 32-bit displacement")
-
-    function.frame_size = frame_size
-    if frame_size:
-        # Also support manually constructed MIR with stack accesses or calls.
-        frame_setup(function)
-    function.add_property(FRAME_LAYOUTED)
+    return offsets, frame_size

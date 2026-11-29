@@ -155,7 +155,6 @@ func @resume_cold scheduled {
 // 	pushq	%r13
 // 	pushq	%r12
 // 	pushq	%rbx
-// 	subq	$72, %rsp
 // 	movl	(%rdi), %eax
 // 	movl	4(%rdi), %r8d
 // 	movl	8(%rdi), %r9d
@@ -167,7 +166,8 @@ func @resume_cold scheduled {
 // 	movl	32(%rdi), %r12d
 // 	movl	36(%rdi), %r13d
 // 	movl	40(%rdi), %ebp
-// 	movq	%rdx, 48(%rsp)
+// 	pushq	%rdx
+// 	subq	$64, %rsp
 // 	movl	44(%rdi), %edx
 // 	movl	%edx, (%rsp)
 // 	movl	48(%rdi), %edx
@@ -225,8 +225,8 @@ func @resume_cold scheduled {
 // 	cmpl	$41, %esi
 // 	je	.LBB0_12
 // 	xorl	%esi, %esi
-// 	movl	%edx, 60(%rsp)
-// 	movl	%ebp, 56(%rsp)
+// 	movl	%edx, 52(%rsp)
+// 	movl	%ebp, 48(%rsp)
 // 	movl	%r13d, 44(%rsp)
 // 	movl	%r12d, 40(%rsp)
 // 	movl	%r15d, 36(%rsp)
@@ -237,7 +237,7 @@ func @resume_cold scheduled {
 // 	movl	%r9d, 16(%rsp)
 // 	movl	%eax, %edi
 // 	xorl	%eax, %eax
-// 	movq	48(%rsp), %rdx
+// 	movq	64(%rsp), %rdx
 // 	.p2align	4
 // .LBB0_5:
 // 	cmpl	%ecx, %eax
@@ -296,8 +296,8 @@ func @resume_cold scheduled {
 // 	movl	40(%rsp), %r12d
 // 	movl	44(%rsp), %r13d
 // .LBB0_10:
-// 	movl	56(%rsp), %ebp
-// 	movl	60(%rsp), %edx
+// 	movl	48(%rsp), %ebp
+// 	movl	52(%rsp), %edx
 // 	jmp	.LBB0_2
 // .LBB0_11:
 // 	movl	%edi, %eax
@@ -309,16 +309,16 @@ func @resume_cold scheduled {
 // 	movl	168(%rdi), %r12d
 // 	movl	172(%rdi), %r13d
 // 	movl	176(%rdi), %ebp
-// 	movl	%ecx, 64(%rsp)
+// 	movl	%ecx, 56(%rsp)
 // 	movl	180(%rdi), %ecx
 // 	movl	%ecx, 8(%rsp)
 // 	movl	184(%rdi), %ecx
 // 	movl	188(%rdi), %edi
-// 	movl	%edi, 60(%rsp)
+// 	movl	%edi, 52(%rsp)
 // 	movl	%ecx, 12(%rsp)
 // 	movl	%ebp, 4(%rsp)
 // 	movl	%r13d, (%rsp)
-// 	movl	%r12d, 56(%rsp)
+// 	movl	%r12d, 48(%rsp)
 // 	movl	%esi, 44(%rsp)
 // 	movl	%edx, 40(%rsp)
 // 	movl	%r15d, 36(%rsp)
@@ -333,7 +333,7 @@ func @resume_cold scheduled {
 // 	movl	%eax, %ecx
 // 	xorl	%eax, %eax
 // 	movl	%ecx, %edi
-// 	movq	48(%rsp), %rdx
-// 	movl	64(%rsp), %ecx
+// 	movq	64(%rsp), %rdx
+// 	movl	56(%rsp), %ecx
 // 	jmp	.LBB0_7
 // ```

@@ -110,15 +110,16 @@ func @rmw_local {
 // ```output
 // rmw_local:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	subq	$16, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	movq	%rdi, 8(%rsp)
-// 	leaq	16(%rsp), %rdi
+// 	leaq	4(%rsp), %rdi
 // 	movl	%esi, (%rsp)
 // 	callq	touch@PLT
-// 	movl	$3, 16(%rsp)
+// 	movl	$3, 4(%rsp)
 // 	movl	(%rsp), %eax
-// 	movq	8(%rsp), %rcx
+// 	movq	16(%rsp), %rcx
 // 	xorl	%eax, (%rcx)
 // 	movl	$3, %eax
 // 	addq	$24, %rsp
@@ -165,14 +166,15 @@ func @rmw_call_other {
 // ```output
 // rmw_call_other:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	subq	$16, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	movq	%rdi, 8(%rsp)
 // 	movq	other@GOTPCREL(%rip), %rdi
 // 	movl	%esi, (%rsp)
 // 	callq	fill_word@PLT
 // 	movl	(%rsp), %eax
-// 	movq	8(%rsp), %rcx
+// 	movq	16(%rsp), %rcx
 // 	addl	%eax, (%rcx)
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
@@ -193,12 +195,14 @@ func @rmw_call_errno {
 // ```output
 // rmw_call_errno:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 16
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
 // 	.cfi_def_cfa_offset 32
-// 	movq	%rsi, (%rsp)
-// 	movq	%rdi, 8(%rsp)
 // 	callq	scale@PLT
-// 	movq	(%rsp), %rax
+// 	movq	16(%rsp), %rax
 // 	movq	8(%rsp), %rcx
 // 	addq	%rax, (%rcx)
 // 	addq	$24, %rsp
@@ -224,16 +228,16 @@ func @rmw_call_selected {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbx, -16
-// 	subq	$16, %rsp
-// 	.cfi_def_cfa_offset 32
 // 	movq	%rsi, %rbx
 // 	addq	(%rdi), %rbx
-// 	movq	%rdx, (%rsp)
-// 	movq	%rdi, 8(%rsp)
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 32
 // 	callq	scale@PLT
-// 	movq	8(%rsp), %rax
-// 	movq	%rbx, (%rax)
 // 	movq	(%rsp), %rax
+// 	movq	%rbx, (%rax)
+// 	movq	8(%rsp), %rax
 // 	movsd	%xmm0, (%rax)
 // 	addq	$16, %rsp
 // 	.cfi_def_cfa_offset 16
@@ -383,15 +387,16 @@ func @rmw_call {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbx, -16
-// 	subq	$16, %rsp
-// 	.cfi_def_cfa_offset 32
 // 	movl	%esi, %ebx
 // 	addl	(%rdi), %ebx
 // 	leaq	8(%rdi), %rax
-// 	movq	%rdi, (%rsp)
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
 // 	movq	%rax, %rdi
 // 	callq	touch@PLT
-// 	movq	(%rsp), %rax
+// 	movq	8(%rsp), %rax
 // 	movl	%ebx, (%rax)
 // 	addq	$16, %rsp
 // 	.cfi_def_cfa_offset 16
@@ -441,15 +446,16 @@ func @rmw_call_same {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbx, -16
-// 	subq	$16, %rsp
-// 	.cfi_def_cfa_offset 32
 // 	movl	%esi, %ebx
 // 	addl	(%rdi), %ebx
 // 	leaq	8(%rdi), %rax
-// 	movq	%rdi, (%rsp)
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
 // 	movq	%rax, %rdi
 // 	callq	fill_word@PLT
-// 	movq	(%rsp), %rax
+// 	movq	8(%rsp), %rax
 // 	movl	%ebx, (%rax)
 // 	addq	$16, %rsp
 // 	.cfi_def_cfa_offset 16

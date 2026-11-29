@@ -398,6 +398,10 @@ Frame slots can carry `does_not_escape=true`, `lifetime_scoped=true`, and
 complete whole-object lifetime regions; it is independent of contents SSA.
 See [stack coloring](stack_coloring.md) for the required proof and preservation
 rules. These flags describe compiler guarantees, not optimization requests.
+Frame layout's decisions follow them: `offset=N`, `pushed=REG` for the slot
+of a callee-saved register the prologue pushes, and `pushed_store=true` for a
+slot whose store the frame setup pushes ([x86 isel](x86_isel.md), "Pushing
+stores at the frame setup").
 
 Integer-pair and carry operations are defined in `isel/generic_ext_ops.py`.
 Integer pairs use `%pair:llvm<i128> = g.join_integers %low, %high`, with i64

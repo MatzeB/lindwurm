@@ -234,8 +234,14 @@ def test_lowering_retains_contents_edges_and_roundtrips() -> None:
     x86_layout_frame(function)
     x86_prologue_epilogue(function)
     _verify(function)
-    assert use.value is definition
-    assert definition.owner is store
+    # The frame setup pushes the store's value (doc/x86_isel.md, "Pushing
+    # stores at the frame setup"): the push defines the contents instead.
+    assert definition.owner is store and not definition.uses
+    assert isinstance(use.value.owner, Operation)
+    assert use.value.owner.name is I_PUSH64r
+    assert isinstance(use.value.type, StackContentsType)
+    assert isinstance(definition.type, StackContentsType)
+    assert use.value.type.stack_object is definition.type.stack_object
     assert _text(_parse(_text(function))) == _text(function)
 
 

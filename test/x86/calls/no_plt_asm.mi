@@ -139,9 +139,8 @@ func @tail_frame {
 // ```output
 // tail_frame:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
 // 	callq	plain@PLT
 // 	movq	%rax, %rdi
 // 	addq	(%rsp), %rdi

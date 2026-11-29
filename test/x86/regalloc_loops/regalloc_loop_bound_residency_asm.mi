@@ -33,19 +33,19 @@ func @inner_bound scheduled {
 // 	pushq	%r15
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %r15, -16
-// 	subq	$16, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	movq	%rax, (%rsp)
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 24
 // 	movabsq	$42, %rax
-// 	movq	%rax, 8(%rsp)
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
 // 	xorl	%eax, %eax
-// 	movq	(%rsp), %r15
+// 	movq	8(%rsp), %r15
 // 	.p2align	5
 // .LBB0_1:
 // 	incq	%rax
 // 	cmpq	%rax, %r15
 // 	ja	.LBB0_1
-// 	movq	8(%rsp), %rax
+// 	movq	(%rsp), %rax
 // 	addq	$16, %rsp
 // 	.cfi_def_cfa_offset 16
 // 	popq	%r15
