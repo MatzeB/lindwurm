@@ -1,6 +1,8 @@
 //! Parse LLVM text into module-owned values with linked operands.
+mod keywords;
 mod lexical;
 mod module;
+pub mod scanner;
 mod summary;
 pub use module::{
     ParseOptions, parse_module, parse_module as parse, parse_module_unverified,

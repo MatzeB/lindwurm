@@ -6,6 +6,7 @@ mod llvm_region_cloning;
 mod llvm_removal_queries;
 mod llvm_return_edits;
 mod llvm_scalable_layout;
+mod llvm_scanner;
 mod llvm_shadow_iv;
 mod llvm_shuffle_queries;
 mod llvm_signature_attributes;
