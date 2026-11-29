@@ -1,0 +1,88 @@
+// RUN: --run-pass=x86.frame.x86_layout_frame,x86.prologue_epilogue.x86_prologue_epilogue --compact-frame
+// With --compact-frame, a store whose slot stack coloring shares with others
+// stays a store, and so do those after it: stack.0 shares its offset with
+// stack.1, so only stack is pushed, and the frame keeps its size
+// (prologue_spill_pushes.mi has the default).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @g(i64)
+declare i64 @h()
+declare i64 @computed(i64, i64, i64) uwtable
+declare i64 @wrapped(i64, i64, i64) uwtable
+declare i64 @framed(i64, i64) uwtable "frame-pointer"="all"
+declare i64 @late(i64) uwtable
+}
+g = import generic
+x = import x86
+func @flags scheduled registers_assigned {
+  attributes nounwind
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
+    %13:state, %14:contents(stack) = x.MOV64mr [stack] %10:state, %2:x.gr64
+    %15:state, %16:contents(stack.0) = x.MOV64mr [stack.0] %10:state, %1:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %11:x.eflags
+    > ^l %0
+    > ^r %0
+  ^l(%12:state):
+    %17:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %1:x.rdi, %10:state
+    %18:state, %19:x.gr64[x.rdi] = x.MOV64rm [stack] %10:state, %14:contents(stack)
+    %20:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %19:x.rdi, %10:state
+    %21:state, %22:x.gr64[x.rax] = x.MOV64rm [stack.0] %10:state, %16:contents(stack.0)
+    x.RET64
+    > ^exit %20, %22, %3, %4, %5, %6, %7, %8, %9
+  ^r(%23:state):
+    %50:state, %51:contents(stack.1) = x.MOV64mr [stack.1] %10:state, %1:x.gr64
+    %26:x.gr64[x.rdi] = x.MOV64rr %2:x.gr64
+    %29:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %26:x.rdi, %10:state
+    %30:state, %31:x.gr64[x.rdi] = x.MOV64rm [stack.1] %10:state, %51:contents(stack.1)
+    %32:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %31:x.rdi, %10:state
+    %33:state, %34:x.gr64[x.rax] = x.MOV64rm [stack] %10:state, %14:contents(stack)
+    x.RET64
+    > ^exit %32, %34, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%35:state, %36:x.rax, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa
+    stack.1: size=8, align=8, does_not_escape=true, model=ssa
+  }
+}
+// ```output
+// func @flags scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes nounwind
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
+//     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %2:x.gr64
+//     %14:x.gr64[x.rsp], %15:state = x.LEA64r [-16(#0)] %12:x.gr64, %11:state
+//     %16:state, %17:contents(stack.0) = x.MOV64mr [0(#2)] %15:state, %1:x.gr64, %14:x.gr64
+//     x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %10:x.eflags
+//     > ^l %0
+//     > ^r %0
+//   ^l(%18:state):
+//     %19:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %1:x.rdi, %15:state
+//     %20:state, %21:x.gr64[x.rdi] = x.MOV64rm [16(#2)] %15:state, %13:contents(stack), %14:x.gr64
+//     %22:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %21:x.rdi, %15:state
+//     %23:state, %24:x.gr64[x.rax] = x.MOV64rm [0(#2)] %15:state, %17:contents(stack.0), %14:x.gr64
+//     %25:x.gr64[x.rsp], %26:x.eflags, %27:state = x.ADD64ri32 [24] %14:x.gr64, %22:state
+//     x.RET64 %27:state
+//     > ^exit %27, %24, %25, %4, %5, %6, %7, %8, %9
+//   ^r(%28:state):
+//     %29:state, %30:contents(stack.1) = x.MOV64mr [0(#2)] %15:state, %1:x.gr64, %14:x.gr64
+//     %31:x.gr64[x.rdi] = x.MOV64rr %2:x.gr64
+//     %32:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %31:x.rdi, %15:state
+//     %33:state, %34:x.gr64[x.rdi] = x.MOV64rm [0(#2)] %15:state, %30:contents(stack.1), %14:x.gr64
+//     %35:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %32:state, %34:x.rdi, %15:state
+//     %36:state, %37:x.gr64[x.rax] = x.MOV64rm [16(#2)] %15:state, %13:contents(stack), %14:x.gr64
+//     %38:x.gr64[x.rsp], %39:x.eflags, %40:state = x.ADD64ri32 [24] %14:x.gr64, %35:state
+//     x.RET64 %40:state
+//     > ^exit %40, %37, %38, %4, %5, %6, %7, %8, %9
+//   ^exit(%41:state, %42:x.rax, %43:x.rsp, %44:x.rbx, %45:x.rbp, %46:x.r12, %47:x.r13, %48:x.r14, %49:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed_store=true
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     size=24
+//   }
+// }
+// ```

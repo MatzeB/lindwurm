@@ -560,23 +560,42 @@ def x86_layout_frame(
         # outgoing arguments would go: selection gives each call an area of
         # its own instead (x86/isel/_isel_dynamic_stack.py).
         raise AssertionError("Outgoing argument slots with a dynamic stack")
-    colors = _colors(
-        function, stack_objects, {push.slot for push in pushes}, stack_coloring
-    )
+    saved = {push.slot for push in pushes}
+    colors = _colors(function, stack_objects, saved, stack_coloring)
     offsets, frame_size = _offsets(function, policy, stack_objects, colors, pushes, [])
     if spill_pushes:
-        spill_pushes = _profitable_spill_pushes(
-            function, policy, stack_objects, colors, pushes, spill_pushes, offsets
+        compact = policy.compact_frame
+        # Pushed slots take no part in stack coloring; with a compact frame,
+        # those that share an offset stay stores (_profitable_spill_pushes()).
+        pushed_colors = (
+            colors
+            if compact
+            else _colors(
+                function, stack_objects, saved | set(spill_pushes), stack_coloring
+            )
         )
-    if spill_pushes:
-        pushed_offsets, pushed_size = _offsets(
-            function, policy, stack_objects, colors, pushes, spill_pushes
+        kept = _profitable_spill_pushes(
+            function,
+            policy,
+            stack_objects,
+            pushed_colors,
+            pushes,
+            spill_pushes,
+            offsets,
         )
-        # Alignment padding could still make the frame larger.
-        if pushed_size <= frame_size:
-            offsets, frame_size = pushed_offsets, pushed_size
-        else:
-            spill_pushes = []
+        if kept and not compact and len(kept) < len(spill_pushes):
+            pushed_colors = _colors(
+                function, stack_objects, saved | set(kept), stack_coloring
+            )
+        spill_pushes = []
+        if kept:
+            pushed_offsets, pushed_size = _offsets(
+                function, policy, stack_objects, pushed_colors, pushes, kept
+            )
+            # Alignment padding could still make a compact frame larger.
+            if not compact or pushed_size <= frame_size:
+                offsets, frame_size = pushed_offsets, pushed_size
+                spill_pushes = kept
 
     if frame_size >= 1 << 31:
         raise ValueError("Stack frame exceeds the supported signed 32-bit size")
@@ -620,12 +639,13 @@ def _profitable_spill_pushes(
     candidates: list[StackObject],
     dense: dict[StackObject, int],
 ) -> list[StackObject]:
-    """The `candidates` whose push saves bytes. Not a slot that shares its
-    offset with other objects (stack coloring): pushed, it would leave them
-    a slot of their own to take. And not one whose reloads would need a
-    32-bit displacement at the top of the frame where they have an 8-bit
-    one at the slot's place by density (`dense`); from RBP, the top is
-    always near.
+    """The `candidates` whose push saves bytes: not one whose reloads would
+    need a 32-bit displacement at the top of the frame where they have an
+    8-bit one at the slot's place by density (`dense`); from RBP, the top
+    is always near. With `policy.compact_frame`, not a slot either that
+    shares its offset with other objects (stack coloring, `colors`):
+    pushed, it would leave them a slot of their own, and the frame would
+    grow. Otherwise the push is worth those bytes of stack.
 
     The result is a prefix of `candidates`: a store that stays a store
     needs the frame, so the pushes end before it. Shortening the prefix
@@ -633,7 +653,7 @@ def _profitable_spill_pushes(
     pass."""
     for index, slot in enumerate(candidates):
         color = colors.get(slot)
-        if color is not None and len(color.objects) > 1:
+        if policy.compact_frame and color is not None and len(color.objects) > 1:
             candidates = candidates[:index]
             break
     if candidates and not policy.has_frame_pointer:

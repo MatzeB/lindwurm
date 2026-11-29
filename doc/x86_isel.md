@@ -3404,14 +3404,18 @@ stores.
 
 Frame layout (`_spill_pushes()`, `_profitable_spill_pushes()`) marks the
 slots it pushes (`pushed_store=true` in MIR) and puts them right below the
-pushed callee-saved registers, in store order. It leaves a slot alone
-
-- that shares its offset with other objects through stack coloring: as a
-  push it would leave them a slot of their own, and the frame would grow;
-- whose reloads would need a 32-bit displacement at the top of the frame
-  where its place by density gives them an 8-bit one, as in a large frame
-  without a frame pointer;
-- and all of them if the frame would still grow, from alignment padding.
+pushed callee-saved registers, in store order. The pushed slots take no
+part in stack coloring. A slot that shared its offset with other objects
+is pushed all the same, and they take a slot of their own: a push is worth
+a few bytes of stack. Layout leaves a slot a store only where its reloads
+would need a 32-bit displacement at the top of the frame where its place
+by density gives them an 8-bit one, as in a large frame without a frame
+pointer, which costs more bytes of code than the push saves. With
+`--compact-frame` (`compact_frame` in the x86 policy) the frame keeps its
+size instead: a slot that coloring shares stays a store, and nothing is
+pushed if alignment padding would still grow the frame. Since a store that
+stays one needs the frame, the pushed stores are always the first ones of
+the scan: the first slot that stays a store ends them.
 
 Prologue lowering (`_set_up()` in x86/prologue_epilogue.py) pushes in place
 of the stores, the push defining the slot's contents as the store did, and

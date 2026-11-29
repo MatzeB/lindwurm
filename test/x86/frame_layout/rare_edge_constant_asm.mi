@@ -58,28 +58,29 @@ func @count {
 // ```output
 // count:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
 // 	testl	%esi, %esi
 // 	je	.LBB0_4
 // 	decl	%esi
 // 	callq	next@PLT
 // .LBB0_2:
-// 	movq	(%rsp), %rcx
+// 	movq	16(%rsp), %rcx
 // 	decl	%ecx
 // 	jne	.LBB0_5
 // 	incl	%eax
-// 	popq	%rcx
+// 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_4:
-// 	.cfi_def_cfa_offset 16
+// 	.cfi_def_cfa_offset 32
 // 	movl	$1, %eax
 // 	jmp	.LBB0_2
 // .LBB0_5:
 // 	movq	%r15, (%rsp)
-// 	.cfi_offset %r15, -16
+// 	.cfi_offset %r15, -32
 // 	movl	%ecx, %r15d
 // .LBB0_6:
 // 	testl	%eax, %eax
@@ -97,7 +98,7 @@ func @count {
 // .LBB0_10:
 // 	incl	%eax
 // 	movq	(%rsp), %r15
-// 	popq	%rcx
+// 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

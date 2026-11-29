@@ -25,23 +25,25 @@ func @better {
 // ```output
 // better:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	movq	%rsi, (%rsp)
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 16
 // 	movq	%rdx, %rsi
-// 	movq	%rdx, 8(%rsp)
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 24
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 48
 // 	callq	best@PLT
-// 	movq	(%rsp), %rdi
-// 	movq	8(%rsp), %rsi
-// 	movl	%edx, 8(%rsp)
-// 	movq	%rax, (%rsp)
+// 	movq	32(%rsp), %rdi
+// 	movq	24(%rsp), %rsi
+// 	movl	%edx, (%rsp)
+// 	movq	%rax, 8(%rsp)
 // 	callq	best@PLT
-// 	movl	8(%rsp), %ecx
+// 	movl	(%rsp), %ecx
 // 	cmpl	%edx, %ecx
-// 	movq	(%rsp), %rsi
+// 	movq	8(%rsp), %rsi
 // 	cmovlq	%rsi, %rax
 // 	cmovll	%ecx, %edx
-// 	addq	$24, %rsp
+// 	addq	$40, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

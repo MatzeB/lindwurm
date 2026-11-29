@@ -60,9 +60,10 @@ func @cleanup {
 // 	.cfi_startproc
 // 	.cfi_personality 155, DW.ref.__gxx_personality_v0
 // 	.cfi_lsda 27, .Lexception0
-// 	subq	$24, %rsp
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	subq	$16, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	movq	%rdi, 8(%rsp)
 // 	movq	%rsi, %rdi
 // .Leh0_1:
 // 	callq	may_throw@PLT
@@ -80,13 +81,13 @@ func @cleanup {
 // 	.cfi_def_cfa_offset 32
 // 	movl	$1, %ecx
 // .LBB0_4:
-// 	movq	8(%rsp), %rdi
-// 	movq	%rax, 8(%rsp)
-// 	movq	%rcx, (%rsp)
+// 	movq	16(%rsp), %rdi
+// 	movq	%rax, (%rsp)
+// 	movq	%rcx, 8(%rsp)
 // 	callq	destroy@PLT
-// 	movq	(%rsp), %rdi
-// 	callq	may_throw@PLT
 // 	movq	8(%rsp), %rdi
+// 	callq	may_throw@PLT
+// 	movq	(%rsp), %rdi
 // 	callq	_Unwind_Resume@PLT
 // 	ud2
 // .LBB0_5:

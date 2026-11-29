@@ -121,6 +121,10 @@ class X86Policy:
     # the block setting it up, moving the frame's SUB below them
     # (x86/frame.py, `setup_stores()`).
     prologue_spill_pushes: bool = True
+    # Push only those stores that keep the frame its size: none whose slot
+    # shares its offset with other objects through stack coloring, and none
+    # if alignment would grow the frame. Off: pushes are worth some stack.
+    compact_frame: bool = False
     # Unfactor computed-goto dispatches after allocation, when calls and
     # shared landing-register assignments are fixed. Count the terminator.
     indirect_tail_duplication: int = 10

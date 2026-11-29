@@ -1324,6 +1324,12 @@ def main(argv: list[str] | None = None) -> None:
         "pushing them",
     )
     parser.add_argument(
+        "--compact-frame",
+        action="store_true",
+        help="push spills at the frame setup only where the frame keeps its "
+        "size: not those whose slot stack coloring shares",
+    )
+    parser.add_argument(
         "--enable-tlsdesc",
         dest="tls_descriptors",
         action="store_true",
@@ -1568,6 +1574,7 @@ def main(argv: list[str] | None = None) -> None:
             cmov_conversion=args.cmov_conversion,
             merge_blocks=args.merge_blocks,
             prologue_spill_pushes=args.prologue_spill_pushes,
+            compact_frame=args.compact_frame,
             reassociate=args.reassociate,
             carried_readers_unreached=args.carried_readers_unreached,
             tls_descriptors=args.tls_descriptors,

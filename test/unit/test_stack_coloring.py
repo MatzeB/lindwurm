@@ -82,13 +82,21 @@ def _roundtrip(function: MIFunction) -> None:
     assert again.getvalue() == text.getvalue()
 
 
+def _layout(function: MIFunction, *, stack_coloring: bool = True) -> None:
+    """Frame layout with every store kept a store: pushing one at the frame
+    setup takes its slot out of coloring (doc/x86_isel.md, "Pushing stores
+    at the frame setup")."""
+    policy = replace(function_policy(function), prologue_spill_pushes=False)
+    x86_layout_frame(function, policy, stack_coloring=stack_coloring)
+
+
 def test_disjoint_contents_share_offsets_and_retain_identity() -> None:
     function = _straight()
     a, b = _slots(function)
     results = [
         r for block in function.blocks for op in block.operations for r in op.results
     ]
-    x86_layout_frame(function)
+    _layout(function)
     assert a is not b and a.offset == b.offset == 0
     assert function.frame_size == 8
     assert results == [
@@ -104,9 +112,7 @@ def test_disjoint_contents_share_offsets_and_retain_identity() -> None:
 def test_disabled_coloring_keeps_distinct_offsets_and_contents_ssa() -> None:
     function = _straight()
     a, b = _slots(function)
-    # Offsets by first use, without the first store pushed at the setup.
-    policy = replace(function_policy(function), prologue_spill_pushes=False)
-    x86_layout_frame(function, policy, stack_coloring=False)
+    _layout(function, stack_coloring=False)
     assert a.offset == 0 and b.offset == 8
     assert function.frame_size == 24
     assert a.model is b.model is StackModel.CONTENTS_SSA
@@ -144,7 +150,7 @@ def test_disabled_coloring_keeps_distinct_offsets_and_contents_ssa() -> None:
 def test_interfering_objects_never_share(body: str) -> None:
     function = _straight(body)
     a, b = _slots(function)
-    x86_layout_frame(function)
+    _layout(function)
     assert a.offset != b.offset
     _verify(function)
 
@@ -157,7 +163,7 @@ def test_all_versions_can_share_when_overwrites_follow_last_reads() -> None:
       %la2:state, %va2:x.gr64[x.rdx] = x.MOV64rm [a] %f:state
     """
     )
-    x86_layout_frame(function)
+    _layout(function)
     a, b = _slots(function)
     assert a.offset == b.offset
 
@@ -168,7 +174,7 @@ def test_folded_reload_extends_lifetime() -> None:
       %sb:state = x.MOV64mr [b] %f:state, %y:x.gr64
       %sum:state, %r:x.gr64[x.rdi], %flags:x.eflags = x.ADD64rm [a] %f:state, %x:x.gr64
     """)
-    x86_layout_frame(function)
+    _layout(function)
     a, b = _slots(function)
     assert a.offset != b.offset
 
@@ -190,7 +196,7 @@ def test_different_sizes_and_alignments_share_a_large_enough_color() -> None:
     colors = color_stack_objects(function, [a, b])
     assert colors[a] is colors[b]
     assert colors[a].size_bytes == colors[a].alignment == 16
-    x86_layout_frame(function)
+    _layout(function)
     assert a.offset == b.offset == 16
     assert function.stack_objects[2].offset == 0
     assert function.frame_size == 40
@@ -228,7 +234,7 @@ def test_coloring_checks_every_member_of_a_color() -> None:
         ),
         _FRAME + "c: size=8, align=8, does_not_escape=true, model=direct",
     )
-    x86_layout_frame(function)
+    _layout(function)
     a, b, c = function.stack_objects
     assert a.offset == b.offset and c.offset != b.offset
 
@@ -257,7 +263,7 @@ def test_mutually_exclusive_branches_share_storage() -> None:
       ^exit(%e:state):
       frame {{ {_FRAME} }}
     }}""")
-    x86_layout_frame(function)
+    _layout(function)
     a, b = _slots(function)
     assert a.offset == b.offset
     _verify(function)
@@ -279,7 +285,7 @@ def test_loop_carried_contents_interfere_with_body_write() -> None:
         ^exit():
       frame {{ {_FRAME} }}
     }}""")
-    x86_layout_frame(function)
+    _layout(function)
     a, b = _slots(function)
     assert a.offset != b.offset
     _verify(function)
@@ -297,7 +303,7 @@ def test_native_shared_storage_preserves_values(tmp_path: Path) -> None:
     )
     function.exit().add_argument(FixedRegisterResult(R_RAX))
     function.entry().outs[0].add_operand(function.entry().operations[-2].results[0])
-    x86_layout_frame(function)
+    _layout(function)
     a, b = _slots(function)
     assert a.offset == b.offset
     x86_prologue_epilogue(function)
@@ -338,6 +344,7 @@ def test_codegen_cli_coloring_switch(tmp_path: Path) -> None:
             [
                 sys.executable,
                 "cg_test.py",
+                "--no-prologue-spill-pushes",
                 *options,
                 "--function=check",
                 "--stop-after=x86.frame.x86_layout_frame",
@@ -369,7 +376,7 @@ def test_pushed_callee_save_slot_is_not_shared() -> None:
       frame {{ {_FRAME} }}
     }}""".replace("%va:x.gr64[x.rax]", "%va:x.gr64[x.rbx]")
     )
-    x86_layout_frame(function)
+    _layout(function)
     a, b = _slots(function)
     assert a.pushed is not None and b.pushed is None
     assert a.offset != b.offset
@@ -401,7 +408,7 @@ def test_merge_contents_remain_live_on_predecessor_edges() -> None:
         ^exit(%e:state, %result:x.rax):
       frame {{ {_FRAME} }}
     }}""")
-    x86_layout_frame(function)
+    _layout(function)
     a, b = _slots(function)
     assert a.offset != b.offset
     _verify(function)

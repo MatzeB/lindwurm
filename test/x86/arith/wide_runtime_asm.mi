@@ -234,21 +234,24 @@ func @wide_div_effects {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 24
 // 	.cfi_offset %rbx, -24
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 48
 // 	movq	(%rdx), %rbx
 // 	movq	8(%rdx), %r14
-// 	movq	%rdx, (%rsp)
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 32
 // 	movq	%rbx, %rdx
 // 	movq	%r14, %rcx
-// 	movq	%rsi, 8(%rsp)
-// 	movq	%rdi, 16(%rsp)
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 40
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 48
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 64
 // 	callq	__divti3@PLT
-// 	movq	(%rsp), %rcx
+// 	movq	32(%rsp), %rcx
 // 	movq	%rax, (%rcx)
 // 	movq	%rdx, 8(%rcx)
 // 	movq	16(%rsp), %rdi
-// 	movq	8(%rsp), %rsi
+// 	movq	24(%rsp), %rsi
 // 	movq	%rdx, (%rsp)
 // 	movq	%rbx, %rdx
 // 	movq	%r14, %rcx
@@ -258,7 +261,7 @@ func @wide_div_effects {
 // 	movq	(%rsp), %rcx
 // 	adcq	%rdx, %rcx
 // 	movq	%rcx, %rdx
-// 	addq	$24, %rsp
+// 	addq	$40, %rsp
 // 	.cfi_def_cfa_offset 24
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 16
