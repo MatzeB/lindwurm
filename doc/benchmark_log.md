@@ -46,6 +46,68 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-29 11:46 UTC — switch tables, memory inc/dec, common tails, kept addresses (fable52_code_size2 3a158d5c on b1dfb253)
+
+Base `b1dfb253`. Three changes are on by default: the switch planner cuts
+the cases into jump tables when its search runs out of states (`010fa5c4`),
+`add $±1` to memory becomes `inc`/`dec` (`b391398a`), and rare blocks
+outside loops share the instructions they end in (`4bf7dde6`, three
+instructions, static frequency at most 0.05 per call;
+doc/block_merging.md). `--regalloc-experiment=keep-addresses` (`3a158d5c`,
+off) keeps a symbol's address in a callee-saved register where calls would
+make the code recreate it (doc/regalloc.md, "Experiments"). The report is
+section 11 of `~/bench_reports_keep/fable52_code_size/report.md`.
+
+**Static bytes** of the linked program's functions without padding, and
+**executed** instructions of those functions (DynamoRIO, exact) summed
+over the suite's workloads; laptop, `--march native`, no PGO or LTO. Each
+column adds its change to the one on its left, against base. The
+experiment is measured without common tails, against the "+inc/dec" build.
+The builds are snapshots that hold the code of these commits with the
+options given on the command line.
+
+| Program | Base bytes | Switch | +inc/dec | +tails | +tails, executed | Gap to llc, base → tails | Addresses, bytes | Addresses, executed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| zlib | 73,470 | 0.00% | -0.06% | -1.03% | +0.0001% | 12.4% → 11.2% | 0.00% | 0.0000% |
+| bzip2 | 78,934 | 0.00% | -0.25% | -2.48% | +0.0001% | 5.5% → 2.9% | 0.00% | 0.0000% |
+| xz | 129,677 | 0.00% | -0.02% | -1.69% | +0.0031% | 14.5% → 12.5% | 0.00% | 0.0000% |
+| zstd | 691,427 | 0.00% | -0.02% | -0.70% | +0.0004% | 14.9% → 14.1% | 0.00% | 0.0000% |
+| doom | 234,431 | 0.00% | -0.04% | -1.17% | +0.0013% | 6.4% → 5.1% | -0.26% | -0.0054% |
+| 403.gcc | 2,791,442 | -0.03% | -0.05% | -2.01% | +0.0735% | 13.7% → 11.4% | -0.16% | -0.0242% |
+| 445.gobmk | 802,593 | 0.00% | -0.04% | -0.65% | +0.0205% | 9.1% → 8.4% | -0.15% | +0.0843% |
+| 456.hmmer | 306,237 | 0.00% | -0.03% | -0.38% | 0.0000% | 12.0% → 11.6% | -0.35% | 0.0000% |
+| 462.libquantum | 44,389 | 0.00% | 0.00% | -0.09% | 0.0000% | 7.8% → 7.7% | 0.00% | 0.0000% |
+| cpython | 3,447,328 | -0.76% | -0.85% | -3.12% | +0.0339% | 20.5% → 16.7% | -0.51% | +0.0070% |
+
+The switch change is one CPython function, `_PyUnicode_ToNumeric`: its
+unit goes from 9,722 to 1,923 instructions and from 2,290 to 376
+conditional branches, with 36 jump tables as llc has. CPython's executed
+counts move by 0.0025% with the path of the executable alone
+(`ucs1lib_fastsearch`, identical code), which is the whole "+inc/dec"
+difference there.
+
+Common tails cost a jump where a block the static estimate calls rare
+runs after all: `_PyObject_Malloc`'s free-list refill and
+`scanstring_unicode` in CPython, the rtx walkers in gcc (about +1% each in
+`side_effects_p`, `canon_hash`, `nonzero_bits`), gobmk's
+`incremental_order_moves` (+0.37%). A threshold of 0.5 instead of 0.05
+saves more bytes (zlib -1.22%, bzip2 -2.79%, zstd -1.29%, xz -2.78%,
+cpython -3.86%, against -0.96%, -2.22%, -0.68%, -1.67%, -2.29% for 0.05,
+both relative to the build without tails) and executes more (xz +0.067%,
+cpython +0.133%). Without the rule that blocks in loops never take the
+jump, bzip2 executed 0.11% more: the blocks of `BZ2_decompress`'s state
+machine look cold and run for every byte.
+
+The address experiment moves executed counts both ways: gobmk's
+`do_play_move` +0.66% and `do_dfa_matchpat` +0.77% against
+`count_common_libs` -1.5%; CPython's `tok_get_normal_mode` +0.77% with an
+unchanged instruction count, the kept address taking a register from
+another value. Two simpler rules were measured on CPython before it: any
+address read three times (-1.56% bytes, +0.069% executed,
+`PyFloat_AsDouble` +18.6%), and reads weighing two function entries
+(-0.53%, +0.005%).
+
+
 ## 2026-11-29 03:49 UTC — block merging and 32-bit negative constants (fable52_code_size a6113622 on 86e74fd4)
 
 Base `86e74fd4`, new `a6113622`: blocks that emit the same instructions
