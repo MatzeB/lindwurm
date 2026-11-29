@@ -249,13 +249,6 @@ pub struct OperationProperties {
     /// `__builtin_expect`, or follow from such weights where a pass split the branch; false for
     /// the static estimate. Only with probabilities.
     pub profiled_probabilities: bool,
-    /// What a conditional move (CMOV16rr/32rr/64rr) keeps of the select it comes from, for the
-    /// branch cmov conversion may make of it: the probabilities of the move taking its second
-    /// source (the select's true value) and keeping its first, and whether they are the select's
-    /// own `!prof` weights (Python's `SelectHintProperties`). They follow the sources, not the
-    /// condition, print by name after the fields and take no part in equality.
-    pub select_probabilities: Option<Vec<u32>>,
-    pub select_profiled: bool,
     /// The properties fields of an x86 machine instruction, in the order of its layout
     /// (`InstructionInfo::properties`); empty for every other operation.
     pub machine: Vec<crate::x86::operands::PropValue>,
@@ -267,8 +260,6 @@ impl OperationProperties {
             operand_constraints: Vec::new(),
             successor_probabilities: None,
             profiled_probabilities: false,
-            select_probabilities: None,
-            select_profiled: false,
             machine: Vec::new(),
         }
     }

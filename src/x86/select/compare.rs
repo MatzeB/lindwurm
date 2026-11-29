@@ -1656,8 +1656,11 @@ impl Selector<'_> {
                     .cx
                     .properties_mut::<crate::mir::OperationProperties>(move_)
                     .expect("MIR properties");
-                properties.select_profiled = hints.profiled && hints.probabilities.is_some();
-                properties.select_probabilities = hints
+                let (probabilities, profiled) =
+                    crate::x86::operands::select_hints_mut(&mut properties.machine)
+                        .expect("a conditional move has select hints");
+                *profiled = hints.profiled && hints.probabilities.is_some();
+                *probabilities = hints
                     .probabilities
                     .map(|p| p.iter().map(|&x| x as u32).collect());
             }

@@ -168,6 +168,19 @@ pub enum PropKind {
     Asm,
     /// The operands a `TRAP_KEEP` read from stack slots instead, and the slots.
     TrapSlots,
+    /// A conditional move's select hint: the probabilities of the select it comes from
+    /// (Python's `SelectHintProperties`).
+    Probabilities,
+    /// A conditional move's select hint: whether the probabilities are the select's own `!prof`
+    /// weights.
+    Profiled,
+}
+impl PropKind {
+    /// Whether the field is a select hint, which prints by name after the others and takes no
+    /// part in equality (Python's `metadata={"hint": True}`).
+    pub fn is_hint(self) -> bool {
+        matches!(self, Self::Probabilities | Self::Profiled)
+    }
 }
 
 /// A field of an instruction's properties: its kind and the TableGen name of the operand.

@@ -268,7 +268,25 @@ pub enum PropValue {
     Asm(AsmOperands),
     /// The operands of a `TRAP_KEEP` folded into slots: the operand's position and the slot's name.
     TrapSlots(Vec<(usize, String)>),
+    /// What a conditional move (CMOV16rr/32rr/64rr) keeps of the select it comes from, for the
+    /// branch cmov conversion may make of it: the probabilities of the move taking its second
+    /// source (the select's true value) and keeping its first. They follow the sources, not the
+    /// condition.
+    Probabilities(Hint<Option<Vec<u32>>>),
+    /// Whether the select hint's probabilities are the select's own `!prof` weights.
+    Profiled(Hint<bool>),
 }
+
+/// A field that takes no part in equality (Python's `compare=False`): two values are always
+/// equal.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Hint<T>(pub T);
+impl<T> PartialEq for Hint<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl<T> Eq for Hint<T> {}
 
 /// What `$N` of an inline assembly template stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -340,6 +358,8 @@ impl PropValue {
             PropKind::Template => Self::Template(String::new()),
             PropKind::Asm => Self::Asm(AsmOperands::default()),
             PropKind::TrapSlots => Self::TrapSlots(Vec::new()),
+            PropKind::Probabilities => Self::Probabilities(Hint(None)),
+            PropKind::Profiled => Self::Profiled(Hint(false)),
         }
     }
     /// Whether the value is one a field of `kind` can hold.
@@ -353,6 +373,8 @@ impl PropValue {
             (Self::Template(_), PropKind::Template) => true,
             (Self::Asm(_), PropKind::Asm) => true,
             (Self::TrapSlots(_), PropKind::TrapSlots) => true,
+            (Self::Probabilities(_), PropKind::Probabilities) => true,
+            (Self::Profiled(_), PropKind::Profiled) => true,
             _ => false,
         }
     }
@@ -366,11 +388,32 @@ pub fn default_properties(layout: &[PropField]) -> Vec<PropValue> {
         .collect()
 }
 
-/// Whether `opcode` keeps the select hints of the select it comes from (Python's
-/// `SELECT_HINTS`): the register forms of CMOV.
-pub fn has_select_hints(opcode: super::instructions::Opcode) -> bool {
-    use super::instructions::{CMOV16rr, CMOV32rr, CMOV64rr};
-    [CMOV16rr, CMOV32rr, CMOV64rr].contains(&opcode)
+/// The select hints of a conditional move's properties (Python's `select_hints`): the
+/// probabilities and whether they are profiled; None for an instruction without them.
+pub fn select_hints(machine: &[PropValue]) -> Option<(&Option<Vec<u32>>, bool)> {
+    let probabilities = machine.iter().find_map(|value| match value {
+        PropValue::Probabilities(Hint(probabilities)) => Some(probabilities),
+        _ => None,
+    })?;
+    let profiled = machine
+        .iter()
+        .any(|value| matches!(value, PropValue::Profiled(Hint(true))));
+    Some((probabilities, profiled))
+}
+
+/// The select hints of a conditional move's properties to change; None for an instruction
+/// without them.
+pub fn select_hints_mut(machine: &mut [PropValue]) -> Option<(&mut Option<Vec<u32>>, &mut bool)> {
+    let mut probabilities = None;
+    let mut profiled = None;
+    for value in machine {
+        match value {
+            PropValue::Probabilities(Hint(value)) => probabilities = Some(value),
+            PropValue::Profiled(Hint(value)) => profiled = Some(value),
+            _ => {}
+        }
+    }
+    Some((probabilities?, profiled?))
 }
 
 #[cfg(test)]

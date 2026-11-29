@@ -209,9 +209,9 @@ impl CommutationInfo {
                 let negated = CondCode(cond.0 ^ CondCode::NEGATED);
                 set_property(cx, operation, opcode, "cond", PropValue::Cond(negated));
                 // The probabilities follow the sources.
-                if let Some(probabilities) = cx
+                if let Some((Some(probabilities), _)) = cx
                     .properties_mut::<crate::mir::OperationProperties>(operation)
-                    .and_then(|p| p.select_probabilities.as_mut())
+                    .and_then(|p| crate::x86::operands::select_hints_mut(&mut p.machine))
                 {
                     probabilities.reverse();
                 }

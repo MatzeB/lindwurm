@@ -459,7 +459,8 @@ def instruction_operands(data, instance, omitted=None):
 
 def instruction_properties(instance):
     """The kinds of the properties fields in Python's order (`InOperandList` order, then the
-    clobber mask): "int", "sym" (int or ConstantAddress), "cc", "call", ("address", kind), "clobbers"."""
+    clobber mask): "int", "sym" (int or ConstantAddress), "cc", "call", ("address", kind), "clobbers", and a conditional move's
+    select hints, "probabilities" and "profiled"."""
     fields = []
     for arg, name in instance["InOperandList"]["args"]:
         kind = OPERAND_TYPES.get(arg["def"])
@@ -473,12 +474,20 @@ def instruction_properties(instance):
             fields.append((kind[0], name))
     if instance.get("clobbers"):
         fields.append(("clobbers", "clobbers"))
+    if instance["!name"] in SELECT_HINTS:
+        fields.extend(SELECT_HINT_FIELDS)
     return tuple(fields)
+
+
+# A conditional move keeps the select hints of the select it comes from (Python's
+# SELECT_HINTS): the probabilities and whether they are the select's own weights.
+SELECT_HINTS = frozenset(("CMOV16rr", "CMOV32rr", "CMOV64rr"))
+SELECT_HINT_FIELDS = (("probabilities", "probabilities"), ("profiled", "profiled"))
 
 
 PYTHON_PROPERTY_TYPES = {
     "int": "int", "sym": "int | ConstantAddress", "cc": "CCODE", "call": "ConstantAddress",
-    "clobbers": "RegisterUnits",
+    "clobbers": "RegisterUnits", "probabilities": "tuple[int, ...] | None", "profiled": "bool",
 }
 PYTHON_ADDRESS_TYPES = {"plain": "AddressProperties", "norex": "NoRexAddress",
                         "xmm": "XMMIndexAddress", "ymm": "YMMIndexAddress"}
@@ -703,11 +712,7 @@ def check_instructions_against_python(data, py, supported, unsupported) -> None:
         fields = instruction_properties(instance)
         mine = [PYTHON_ADDRESS_TYPES[f[1]] if isinstance(f, tuple) else PYTHON_PROPERTY_TYPES[f]
                 for f, _ in fields]
-        # A conditional move's select hints are no fields here: Rust keeps them in
-        # OperationProperties (select_probabilities, select_profiled).
-        properties = [
-            p for p in theirs.properties if '"hint": True' not in (p.field_spec or "")
-        ]
+        properties = theirs.properties
         assert mine == [p.python_type for p in properties], (name, mine, theirs.properties)
         assert [n for _, n in fields] == [p.name for p in properties], name
     for name, reason in unsupported:
@@ -788,7 +793,8 @@ def instructions(supported, unsupported, evex, no_state=(), defined_here=()) -> 
         return {"int": "PropKind::Int", "sym": "PropKind::IntOrAddress", "cc": "PropKind::CondCode",
                 "call": "PropKind::ConstantAddress", "clobbers": "PropKind::Clobbers",
                 "template": "PropKind::Template", "asm": "PropKind::Asm",
-                "trapslots": "PropKind::TrapSlots"}[f]
+                "trapslots": "PropKind::TrapSlots", "probabilities": "PropKind::Probabilities",
+                "profiled": "PropKind::Profiled"}[f]
 
     out.append("\n/// The kinds of the properties fields, in Python's order; shared between instructions.")
     out.append(f"pub static PROP_LAYOUTS: [&[PropField]; {len(layouts)}] = [")

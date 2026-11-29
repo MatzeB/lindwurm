@@ -34,14 +34,18 @@ impl Parser<'_> {
                 info.name
             )));
         }
+        // The select hints come last and are written by name.
         for (position, field) in layout.iter().enumerate() {
+            if field.kind.is_hint() {
+                continue;
+            }
             if position != 0 {
                 self.expect(',')?;
             }
             properties.machine[position] = self.property_value(field.kind)?;
         }
         if self.eat(',') {
-            if crate::x86::operands::has_select_hints(opcode) {
+            if layout.iter().any(|field| field.kind.is_hint()) {
                 // A conditional move's select hints.
                 if !self.eat_word("probabilities") {
                     return Err(self.error("expected 'probabilities=(...)' after the properties"));
@@ -51,8 +55,12 @@ impl Parser<'_> {
                 if probabilities.len() != 2 {
                     return Err(self.error("a conditional move's probabilities are two"));
                 }
-                properties.select_probabilities = Some(probabilities);
-                properties.select_profiled = self.machine_profiled()?;
+                let profiled = self.machine_profiled()?;
+                let (hint, hint_profiled) =
+                    crate::x86::operands::select_hints_mut(&mut properties.machine)
+                        .expect("a layout with select hints");
+                *hint = Some(probabilities);
+                *hint_profiled = profiled;
             } else {
                 properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);
                 properties.profiled_probabilities = self.machine_profiled()?;
@@ -155,6 +163,9 @@ impl Parser<'_> {
                     }
                 }
                 PropValue::TrapSlots(slots)
+            }
+            PropKind::Probabilities | PropKind::Profiled => {
+                return Err(self.error("select hints are written by name"));
             }
         })
     }

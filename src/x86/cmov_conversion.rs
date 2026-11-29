@@ -676,14 +676,16 @@ fn group_probabilities(cx: &Context, group: &Group) -> Option<(Vec<u32>, bool)> 
         let Some(properties) = cx.operation(cmov).properties::<OperationProperties>() else {
             continue;
         };
-        let Some(probabilities) = &properties.select_probabilities else {
+        let Some((Some(probabilities), profiled)) =
+            crate::x86::operands::select_hints(&properties.machine)
+        else {
             continue;
         };
         let mut probabilities = probabilities.clone();
         if condition(cx, cmov) != first {
             probabilities.reverse();
         }
-        if properties.select_profiled {
+        if profiled {
             return Some((probabilities, true));
         }
         if found.is_none() {

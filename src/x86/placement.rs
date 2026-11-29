@@ -324,8 +324,12 @@ fn structural_key(cx: &Context, operation: OperationId) -> Option<String> {
     // A conditional move's select hints take no part in equality.
     let properties = op.properties::<OperationProperties>().map(|p| {
         let mut p = p.clone();
-        p.select_probabilities = None;
-        p.select_profiled = false;
+        if let Some((probabilities, profiled)) =
+            crate::x86::operands::select_hints_mut(&mut p.machine)
+        {
+            *probabilities = None;
+            *profiled = false;
+        }
         p
     });
     Some(format!("{:?}|{:?}|{:?}", op.name, operands, properties))

@@ -152,6 +152,8 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
             None => format!("$x.{:#x}", code.0),
         },
         PropValue::Template(text) => quote_string(text),
+        // Printed by name after the other fields (`attribute_texts`).
+        PropValue::Probabilities(_) | PropValue::Profiled(_) => String::new(),
         PropValue::TrapSlots(slots) => slots
             .iter()
             .map(|(position, name)| format!("{position}: {}", quote_name(name)))
@@ -222,20 +224,27 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
     let op = context.operation(o);
     let Some(generic_op) = GenericOp::from_id(op.name) else {
         if crate::mir::x86_instructions::instruction_of(context, op.name).is_some() {
+            use crate::x86::operands::PropValue;
             // A trap with nothing folded prints no entry.
             // A jump table is written with its number in block order, not its key.
             let region = op.block.map(|block| context.block(block).parent);
             let mut attrs: Vec<String> = p
                 .machine
                 .iter()
-                .filter(|v| !matches!(v, crate::x86::operands::PropValue::TrapSlots(slots) if slots.is_empty()))
+                .filter(|v| {
+                    !matches!(v, PropValue::Probabilities(_) | PropValue::Profiled(_))
+                        && !matches!(v, PropValue::TrapSlots(slots) if slots.is_empty())
+                })
                 .map(|value| match numbered_jump_table(context, region, value) {
                     Some(numbered) => format_machine_value(&numbered),
                     None => format_machine_value(value),
                 })
                 .collect();
-            // A conditional move's select hints, in the spelling of successor probabilities.
-            if let Some(probabilities) = &p.select_probabilities {
+            // A conditional move's select hints, by name after the other fields, in the
+            // spelling of successor probabilities.
+            if let Some((Some(probabilities), profiled)) =
+                crate::x86::operands::select_hints(&p.machine)
+            {
                 attrs.push(format!(
                     "probabilities=({})",
                     probabilities
@@ -244,7 +253,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
                         .collect::<Vec<_>>()
                         .join(", ")
                 ));
-                if p.select_profiled {
+                if profiled {
                     attrs.push("profiled=true".into());
                 }
             }
