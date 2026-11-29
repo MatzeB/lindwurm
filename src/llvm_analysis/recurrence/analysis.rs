@@ -97,10 +97,22 @@ pub struct RecurrenceCaches {
 pub struct RecurrenceState {
     data: ExpressionData,
     caches: RecurrenceCaches,
+    /// The graph of the loops, while the function's graph has not changed: Python's
+    /// `LoopRecurrences` keeps its loops through the plan, and strength reduction makes them
+    /// anew only where it splits an edge ([`Self::forget_graph`]).
+    graph: Option<crate::llvm_ir::HeldGraph>,
 }
 impl RecurrenceState {
     pub fn new(data: ExpressionData, caches: RecurrenceCaches) -> Self {
-        Self { data, caches }
+        Self {
+            data,
+            caches,
+            graph: None,
+        }
+    }
+    /// The function's graph changes: the loops are found again when the analysis resumes.
+    pub fn forget_graph(&mut self) {
+        self.graph = None;
     }
 }
 impl<'m> LoopRecurrences<'m> {
@@ -120,7 +132,7 @@ impl<'m> LoopRecurrences<'m> {
     /// Take the analysis up again where [`Self::suspend`] left it: the terms and every cached
     /// description stay, as Python's `Recurrences` keeps them while the function changes under
     /// it. A description made before a change is not made again. The loops are those of the
-    /// function as it is now.
+    /// function as it is now: those of the suspended analysis while its graph is held.
     pub fn resume(
         module: &'m Module,
         function: FunctionId,
@@ -128,10 +140,19 @@ impl<'m> LoopRecurrences<'m> {
         state: RecurrenceState,
     ) -> Result<Self, RecurrenceError> {
         let mut expressions = RecurrenceExpressions::for_expansion(module, layout, state.data);
-        expressions.ensure_function(function)?;
+        let loops = match state.graph.filter(|held| held.function() == function) {
+            Some(held) => {
+                expressions.ensure_held_function(&held)?;
+                module.held_loop_info(&held)?
+            }
+            None => {
+                expressions.ensure_function(function)?;
+                module.loop_info(function)?
+            }
+        };
         Ok(Self {
             expressions,
-            loops: module.loop_info(function)?,
+            loops,
             analyses: state.caches.analyses,
             range_guards: state.caches.range_guards,
             range_counts: state.caches.range_counts,
@@ -140,9 +161,11 @@ impl<'m> LoopRecurrences<'m> {
     /// Release the module so that it can change, keeping the terms and the caches.
     pub fn suspend(mut self) -> RecurrenceState {
         let caches = self.take_caches();
+        let graph = Some(self.loops.hold());
         RecurrenceState {
             data: self.expressions.into_data(),
             caches,
+            graph,
         }
     }
     /// The caches alone, for a caller that hands the terms on (`into_data`).

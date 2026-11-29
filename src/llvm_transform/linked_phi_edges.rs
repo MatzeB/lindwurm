@@ -49,6 +49,10 @@ pub fn prepare_lsr_phi_edges_reading(
         })
         .collect::<Result<Vec<_>, IrError>>()?;
     let mut added = Vec::new();
+    if !pending.is_empty() {
+        // Python makes its dominators anew for each edge it splits.
+        super::loop_analysis::graph_changed();
+    }
     for (phi, source) in pending {
         // The first entry from the source is the one that stays, in its place.
         let slot = first_incoming_from(module, phi, source)?;

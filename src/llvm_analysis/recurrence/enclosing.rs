@@ -13,6 +13,18 @@ impl<'m> RecurrenceExpressions<'m> {
         }
         Ok(())
     }
+    /// Know the loops of `function` from the graph `held` was taken from, which must not
+    /// have changed since.
+    pub(super) fn ensure_held_function(
+        &mut self,
+        held: &crate::llvm_ir::HeldGraph,
+    ) -> Result<(), RecurrenceError> {
+        if !self.loop_forests.contains_key(&held.function()) {
+            self.loop_forests
+                .insert(held.function(), self.module.held_loop_info(held)?);
+        }
+        Ok(())
+    }
     fn ensure_loop(&mut self, header: BlockId) -> Result<(), RecurrenceError> {
         let function = self.module.block(header)?.parent;
         if !self.loop_forests.contains_key(&function) {

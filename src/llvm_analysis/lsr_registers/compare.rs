@@ -172,8 +172,7 @@ impl Registers<'_, '_> {
             return Ok(result);
         };
         let members: HashSet<_> = natural.blocks().iter().copied().collect();
-        let dominance = module.dominance_info(function)?;
-        let Some(tree) = dominance.dominator_tree() else {
+        let Some(tree) = self.analysis.loop_info().dominance_info().dominator_tree() else {
             return Ok(result);
         };
         let mut candidates = Vec::new();

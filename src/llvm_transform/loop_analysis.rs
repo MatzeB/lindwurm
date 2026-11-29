@@ -39,6 +39,15 @@ pub fn store(state: RecurrenceState) {
     });
 }
 
+/// The function's graph changes: the suspended analysis finds its loops again.
+pub fn graph_changed() {
+    CURRENT.with(|current| {
+        if let Some(Some(state)) = current.borrow_mut().as_mut() {
+            state.forget_graph();
+        }
+    });
+}
+
 /// An analysis that goes back to its scope when it is dropped.
 pub struct Opened<'m>(Option<LoopRecurrences<'m>>);
 impl<'m> Opened<'m> {

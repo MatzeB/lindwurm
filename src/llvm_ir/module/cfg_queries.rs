@@ -46,6 +46,21 @@ impl CfgData {
 #[derive(Default)]
 pub(super) struct AnalysisCache(Mutex<Option<(FunctionId, Arc<CfgData>)>>);
 
+/// A function's control flow graph as it was taken, for a caller that knows the graph has not
+/// changed since (Python's strength reduction keeps its loops and dominators through the plan
+/// of a loop and makes them anew where it splits an edge). [`Module::held_control_flow_graph`]
+/// gives it back without comparing it with the function; dev builds compare it.
+#[derive(Clone, Debug)]
+pub struct HeldGraph {
+    function: FunctionId,
+    data: Arc<CfgData>,
+}
+impl HeldGraph {
+    pub fn function(&self) -> FunctionId {
+        self.function
+    }
+}
+
 impl fmt::Debug for AnalysisCache {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Not part of the module's state: the same text whatever is cached.
@@ -76,6 +91,13 @@ impl fmt::Debug for ControlFlowGraph<'_> {
 }
 
 impl ControlFlowGraph<'_> {
+    /// The graph, kept for [`Module::held_control_flow_graph`].
+    pub fn hold(&self) -> HeldGraph {
+        HeldGraph {
+            function: self.function,
+            data: Arc::clone(&self.data),
+        }
+    }
     pub fn function(&self) -> FunctionId {
         self.function
     }
@@ -288,6 +310,25 @@ impl Module {
             }
         }
         Ok(true)
+    }
+
+    /// The graph `held` was taken from, which must not have changed since.
+    pub fn held_control_flow_graph(
+        &self,
+        held: &HeldGraph,
+    ) -> Result<ControlFlowGraph<'_>, IrError> {
+        if cfg!(debug_assertions) {
+            assert!(
+                self.cfg_signature_matches(held.function, &held.data.signature),
+                "a held control flow graph that changed"
+            );
+        }
+        Ok(ControlFlowGraph {
+            module: self,
+            function: held.function,
+            blocks: self.function(held.function)?.blocks(),
+            data: Arc::clone(&held.data),
+        })
     }
 
     pub fn control_flow_graph(

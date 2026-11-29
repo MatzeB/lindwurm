@@ -81,6 +81,10 @@ pub(super) struct LoopData {
     innermost: HashMap<BlockId, BlockId>,
 }
 impl LoopInfo<'_> {
+    /// The graph of these loops, kept for [`Module::held_loop_info`].
+    pub fn hold(&self) -> HeldGraph {
+        self.cfg.hold()
+    }
     pub fn function(&self) -> FunctionId {
         self.cfg.function()
     }
@@ -194,7 +198,15 @@ impl Module {
     /// Reachable edges whose destinations dominate their sources seed natural
     /// loops; reverse traversal unions their bodies. Dead cycles are omitted.
     pub fn loop_info(&self, function: FunctionId) -> Result<LoopInfo<'_>, IrError> {
-        let cfg = self.control_flow_graph(function)?;
+        self.loop_info_of(self.control_flow_graph(function)?)
+    }
+
+    /// The loops of the graph `held` was taken from, which must not have changed since.
+    pub fn held_loop_info(&self, held: &HeldGraph) -> Result<LoopInfo<'_>, IrError> {
+        self.loop_info_of(self.held_control_flow_graph(held)?)
+    }
+
+    fn loop_info_of<'m>(&'m self, cfg: ControlFlowGraph<'m>) -> Result<LoopInfo<'m>, IrError> {
         if let Some(entry) = cfg.entry()
             && !cfg.predecessors(entry)?.is_empty()
         {
