@@ -267,6 +267,50 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
     pub fn into_inserted(self) -> Vec<InstructionId> {
         self.emitter.into_inserted()
     }
+    /// The recurrence the analysis describes a counter the expansion made as, projected: what
+    /// Python's `_reusable_phi` compares with when it looks for a phi to reuse. None where it
+    /// describes none.
+    fn described_counter(
+        &mut self,
+        header: BlockId,
+        counter: &EmittedCounter,
+    ) -> Result<Option<NodeId>, ExpansionError> {
+        let phi = self
+            .emitter
+            .module
+            .instruction(counter.phi())?
+            .result
+            .ok_or(IrError::BrokenLink)?;
+        let data = match std::mem::replace(&mut self.data, Cow::Borrowed(self.source_data)) {
+            Cow::Borrowed(data) => data.clone(),
+            Cow::Owned(data) => data,
+        };
+        let module: &Module = self.emitter.module;
+        let mut analysis = crate::llvm_analysis::recurrence::LoopRecurrences::resume(
+            module,
+            self.emitter.function(),
+            self.emitter.layout,
+            crate::llvm_analysis::recurrence::RecurrenceState::new(data, Default::default()),
+        )?;
+        let described = analysis.describe(header, phi);
+        self.data = Cow::Owned(analysis.into_data());
+        let Some(expression) = described? else {
+            return Ok(None);
+        };
+        match self
+            .nodes
+            .project(&expression, header, &self.data, &self.emitter)
+        {
+            Ok(node) if matches!(self.nodes.node(node).kind, Kind::Counter { .. }) => {
+                Ok(Some(node))
+            }
+            Ok(_)
+            | Err(ExpansionError::PointerIndexWidth { .. } | ExpansionError::NonCanonicalLoop(_)) => {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
     /// The options a counter of `node` at `header` is known by: its own read phase does not
     /// make it another counter, and neither do the post-increment reads of other loops where its
     /// start and step read none of them. Python's `_reusable_phi` takes a header phi of the same
@@ -329,8 +373,13 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 // A consumed enclosing source is only safe after its guard.
                 // Keep that placement while trying exact/offset source reuse;
                 // ordinary counter emission still uses its header and cache.
-                if !self.tested_counter_available(node, before, options)? {
-                    before = e.placement.first_insertion(e.module, header)?;
+                // Python's `_insertion_point` goes to the header's first insertion point,
+                // unless the use is in the header after it.
+                let first = e.placement.first_insertion(e.module, header)?;
+                if !self.tested_counter_available(node, before, options)?
+                    && (e.module.instruction(before)?.parent != header || before == first)
+                {
+                    before = first;
                     e.placement.anchor(e.module, before, false)?;
                 }
             }
@@ -518,8 +567,13 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                                 key.before,
                                 self.options[key.options].post_increment.contains(&header),
                             )?;
-                            let options = self.counter_options(key.options, header, key.node);
-                            self.emitted_counters.insert((key.node, options), counter);
+                            // Python's `_reusable_phi` takes the new phi later for the
+                            // recurrence its description is, which need not be the one it was
+                            // made for: the analysis folds what the expansion spelled out.
+                            if let Some(described) = self.described_counter(header, &counter)? {
+                                let options = self.counter_options(key.options, header, described);
+                                self.emitted_counters.insert((described, options), counter);
+                            }
                             self.index_offset_counter(key.node);
                             value
                         }

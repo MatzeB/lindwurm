@@ -364,7 +364,7 @@ fn folds_constants_reuses_plain_ops_and_hoists_only_available_values() {
     stable(e.module());
 }
 #[test]
-fn materializes_counter_links_post_reads_and_reuses_its_cached_phi() {
+fn materializes_counter_links_post_reads_and_makes_a_new_phi_each_time() {
     let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_emitter.ll")).unwrap();
     let f = function(&m, "arithmetic");
     let a = value(&m, f, "a");
@@ -388,9 +388,11 @@ fn materializes_counter_links_post_reads_and_reuses_its_cached_phi() {
     };
     let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
     let counter = e.recurrence(request.clone()).unwrap();
+    // As Python's `phi_for`: whether a phi is reused is the expander's decision.
     let count = e.inserted().len();
-    assert_eq!(e.recurrence(request).unwrap(), counter);
-    assert_eq!(e.inserted().len(), count);
+    let again = e.recurrence(request).unwrap();
+    assert_ne!(again, counter);
+    assert_eq!(e.inserted().len(), 2 * count);
     let phi = e.module().instruction(counter.phi()).unwrap();
     assert_eq!(phi.opcode, Opcode::Phi);
     assert_eq!(phi.operands().len(), 4);

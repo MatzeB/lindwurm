@@ -113,7 +113,6 @@ pub struct InstructionEmitter<'m, 'l> {
     layout: &'l DataLayout,
     placement: Placement,
     inserted: Vec<InstructionId>,
-    counters: HashMap<RecurrenceRequest, EmittedCounter>,
     /// Emit at the requested point itself, as Python does for a counter's
     /// update: no hoisting, reuse of nearby instructions or folding.
     exact: bool,
@@ -139,7 +138,6 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             layout,
             placement,
             inserted: Vec::new(),
-            counters: HashMap::default(),
             exact: false,
             no_hoist: false,
             name_override: None,
@@ -184,11 +182,8 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         }
     }
     fn rollback(&mut self, mark: usize) -> Result<(), ExpansionError> {
-        let erased: HashSet<_> = self.inserted[mark..].iter().copied().collect();
         self.module.erase_instructions(&self.inserted[mark..])?;
         self.inserted.truncate(mark);
-        self.counters
-            .retain(|_, c| !erased.contains(&c.phi) && !erased.contains(&c.increment));
         Ok(())
     }
     fn bits(&self, ty: &Type) -> Result<u32, ExpansionError> {
@@ -745,9 +740,6 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         self.placement.anchor(self.module, before, false)?;
         self.available(request.start, entry)?;
         self.available(request.step, before)?;
-        if let Some(counter) = self.counters.get(&request) {
-            return Ok(counter.clone());
-        }
         let pointer = self.pointer(&request.ty)?.is_some();
         if pointer && request.direction == IncrementDirection::Subtract {
             return Err(IrError::UnsupportedOpcode.into());
@@ -841,7 +833,6 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             ty: request.ty.clone(),
             direction: request.direction,
         };
-        self.counters.insert(request, counter.clone());
         Ok(counter)
     }
     pub fn counter_value(
