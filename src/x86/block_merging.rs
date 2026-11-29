@@ -16,11 +16,20 @@
 //! names, blocks that are their own successor and blocks whose values are used outside them stay
 //! as they are; so does a block whose predecessor already leads to the kept one, and the trap
 //! behind the never-taken exit of an infinite loop.
-use crate::hash::HashMap;
+//!
+//! With [`CommonTails`], blocks that only end the same share those instructions as well, if there
+//! are at least `minimum` of them. The tail goes into a block of its own behind the block of the
+//! group that runs most often, and the others jump there. Only blocks that run at most
+//! `frequency` times per call of the function take that jump; a block that runs more often joins
+//! only where the whole of it is the tail of the others. Whole blocks merge again afterwards,
+//! since blocks in front of one tail may now be the same.
+use crate::hash::{HashMap, HashSet};
 
-use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
-use crate::mir::{Context, FunctionProperty, MIFunction, OperationProperties, Type};
-use crate::x86::emit::unwind::unwind_entry_states;
+use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::mir::{
+    BlockProperties, Context, FunctionProperty, MIFunction, OperationProperties, Type,
+};
+use crate::x86::emit::unwind::{unwind_entry_states, unwind_state_after};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::passes::{remove_block, self_contained, shape};
 use crate::x86::regalloc::support::assigned_register;
@@ -93,7 +102,8 @@ fn local(cx: &Context, use_: crate::ir::OperandId, block: BlockId) -> bool {
     }
 }
 
-fn candidate(cx: &Context, block: BlockId, entry: BlockId) -> bool {
+/// Whether `block` ends the way another block may too.
+fn ends_alike(cx: &Context, block: BlockId, entry: BlockId) -> bool {
     let data = cx.block(block);
     if block == entry || data.operations().is_empty() || data.incoming().is_empty() {
         return false;
@@ -115,14 +125,14 @@ fn candidate(cx: &Context, block: BlockId, entry: BlockId) -> bool {
     ) {
         return false;
     }
-    if data
+    !data
         .outgoing()
         .iter()
         .any(|&edge| cx.edge(edge).dest == block)
-    {
-        return false;
-    }
-    self_contained(cx, block)
+}
+
+fn candidate(cx: &Context, block: BlockId, entry: BlockId) -> bool {
+    ends_alike(cx, block, entry) && self_contained(cx, block)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -193,9 +203,10 @@ impl Matching<'_> {
     }
 }
 
-/// What `a` reads from outside, its arguments included, each mapped to what `b` reads in its
-/// place; None if the two do not emit the same.
-fn match_blocks(cx: &Context, a: BlockId, b: BlockId) -> Option<Outside> {
+/// What the last `count` operations of `a` and its edges out read from outside them, each mapped
+/// to what those of `b` read in its place; if the two do not emit the same, the number of
+/// operations behind the last pair that differs, which may still agree.
+fn match_tails(cx: &Context, a: BlockId, b: BlockId, count: usize) -> Result<Outside, usize> {
     let mut matching = Matching {
         cx,
         positions_a: HashMap::default(),
@@ -203,46 +214,53 @@ fn match_blocks(cx: &Context, a: BlockId, b: BlockId) -> Option<Outside> {
         outside: Outside::default(),
     };
     let (ops_a, ops_b) = (cx.block(a).operations(), cx.block(b).operations());
-    if ops_a.len() != ops_b.len() {
-        return None;
-    }
-    for (index, (&x, &y)) in ops_a.iter().zip(ops_b).enumerate() {
+    let xs = &ops_a[ops_a.len() - count..];
+    let ys = &ops_b[ops_b.len() - count..];
+    for (index, (&x, &y)) in xs.iter().zip(ys).enumerate() {
+        let differs = Err(count - index - 1);
         if cx.opcode(x) != cx.opcode(y) || !same_properties(cx, x, y) {
-            return None;
+            return differs;
         }
         let (x, y) = (cx.operation(x), cx.operation(y));
         if x.operands().len() != y.operands().len() || x.results().len() != y.results().len() {
-            return None;
+            return differs;
         }
         for (&p, &q) in x.operands().iter().zip(y.operands()) {
             if !matching.same_value(cx.operand(p).value, cx.operand(q).value) {
-                return None;
+                return differs;
             }
         }
         for (number, (&r, &s)) in x.results().iter().zip(y.results()).enumerate() {
             if cx.value(r).ty != cx.value(s).ty {
-                return None;
+                return differs;
             }
             matching.positions_a.insert(r, (index, number));
             matching.positions_b.insert(s, (index, number));
         }
     }
     let (outs_a, outs_b) = (cx.block(a).outgoing(), cx.block(b).outgoing());
-    if outs_a.len() != outs_b.len() {
-        return None;
-    }
     for (&e, &f) in outs_a.iter().zip(outs_b) {
         let (e, f) = (cx.edge(e), cx.edge(f));
         if e.dest != f.dest || e.operands().len() != f.operands().len() {
-            return None;
+            return Err(0);
         }
         for (&p, &q) in e.operands().iter().zip(f.operands()) {
             if !matching.same_value(cx.operand(p).value, cx.operand(q).value) {
-                return None;
+                return Err(0);
             }
         }
     }
-    Some(matching.outside)
+    Ok(matching.outside)
+}
+
+/// What `a` reads from outside, its arguments included, each mapped to what `b` reads in its
+/// place; None if the two do not emit the same.
+fn match_blocks(cx: &Context, a: BlockId, b: BlockId) -> Option<Outside> {
+    let count = cx.block(a).operations().len();
+    if count != cx.block(b).operations().len() {
+        return None;
+    }
+    match_tails(cx, a, b, count).ok()
 }
 
 fn is_argument_of(cx: &Context, value: ValueId, block: BlockId) -> bool {
@@ -333,20 +351,387 @@ fn merge(cx: &mut Context, a: BlockId, b: BlockId, outside: &Outside) {
     remove_block(cx, b);
 }
 
-/// Merge the blocks of `function` that emit the same instructions and lead to the same blocks;
-/// return how many went. `entry_states` gives, per block, what else has to agree at its top
-/// before two blocks may share their instructions; a block it does not list stays. It is called
-/// once, when the first pair of equal blocks turns up.
-pub fn merge_identical_blocks<S: PartialEq>(
+/// The expected visits of each block per call of a function.
+pub type Visits = Box<dyn Fn(&Context, &MIFunction) -> HashMap<BlockId, f64>>;
+
+/// What sharing common tails takes from its caller (Python's `CommonTails`).
+pub struct CommonTails<S> {
+    /// The fewest instructions a shared tail has, its terminator included.
+    pub minimum: usize,
+    /// A block that runs at most this often per call of the function may end in a jump to a tail
+    /// it used to hold.
+    pub frequency: f64,
+    /// The expected visits of each block per call of the function; infinite where the estimate
+    /// has no bound, as in a loop.
+    pub visits: Visits,
+    /// An entry state as it is behind the given operations.
+    pub state_after: fn(&Context, &S, &[OperationId]) -> S,
+    /// Appends a jump to a block without a terminator.
+    pub make_jump: fn(&mut Context, BlockId),
+}
+
+fn emitted(cx: &Context, operation: OperationId) -> bool {
+    !cx.has_trait(operation, &Trait::Unscheduled) && !cx.has_trait(operation, &Trait::NoCode)
+}
+
+/// What the tails of two blocks have in common at least if they are to be shared: the opcodes of
+/// the last `minimum` instructions and where the block leads. None if `block` has fewer.
+fn tail_signature(cx: &Context, block: BlockId, minimum: usize) -> Option<Vec<Signature>> {
+    let mut names = Vec::new();
+    let mut count = 0;
+    for &operation in cx.block(block).operations().iter().rev() {
+        names.push(Signature::Operation(cx.opcode(operation)));
+        count += usize::from(emitted(cx, operation));
+        if count == minimum {
+            names.push(Signature::Separator);
+            names.extend(
+                cx.block(block)
+                    .outgoing()
+                    .iter()
+                    .map(|&edge| Signature::Destination(cx.edge(edge).dest)),
+            );
+            return Some(names);
+        }
+    }
+    None
+}
+
+/// How many operations at the ends of `a` and `b` can be one block: 0, or those of at least
+/// `minimum` instructions.
+fn common_tail(cx: &Context, a: BlockId, b: BlockId, minimum: usize) -> usize {
+    let (ops_a, ops_b) = (cx.block(a).operations(), cx.block(b).operations());
+    let mut count = ops_a
+        .iter()
+        .rev()
+        .zip(ops_b.iter().rev())
+        .take_while(|&(&x, &y)| cx.opcode(x) == cx.opcode(y))
+        .count();
+    let mut outside = None;
+    while count != 0 {
+        match match_tails(cx, a, b, count) {
+            Ok(matched) => {
+                outside = Some(matched);
+                break;
+            }
+            Err(behind) => count = behind,
+        }
+    }
+    if count == 0 {
+        return 0;
+    }
+    for block in [a, b] {
+        let operations = cx.block(block).operations();
+        let tail = &operations[operations.len() - count..];
+        if tail.iter().filter(|&&op| emitted(cx, op)).count() < minimum {
+            return 0;
+        }
+        if count == operations.len() {
+            if !self_contained(cx, block) {
+                return 0;
+            }
+            continue;
+        }
+        for &operation in tail {
+            for &result in cx.operation(operation).results() {
+                if !cx
+                    .value(result)
+                    .uses()
+                    .iter()
+                    .all(|&use_| local(cx, use_, block))
+                {
+                    return 0;
+                }
+            }
+        }
+    }
+    if count == ops_a.len() {
+        if count == ops_b.len() {
+            // Whole blocks, which stayed apart for a reason.
+            return 0;
+        }
+        // Nothing feeds an argument that only the kept block has.
+        let outside = outside.expect("the tails matched");
+        if !cx
+            .block(a)
+            .arguments()
+            .iter()
+            .all(|argument| outside.index.contains_key(argument))
+        {
+            return 0;
+        }
+    }
+    count
+}
+
+/// Move the last `count` operations of `block` and its edges out into a new block behind it, to
+/// which `block` jumps.
+fn split<S>(
     cx: &mut Context,
     function: &MIFunction,
-    entry_states: impl FnOnce(&Context, &MIFunction) -> HashMap<BlockId, S>,
+    block: BlockId,
+    count: usize,
+    tails: &CommonTails<S>,
+    labels: &mut HashSet<String>,
+) -> BlockId {
+    // Python's `set_value_name` reserves a block's name for good, also once the block is gone,
+    // and adds a number to one that is taken.
+    let wanted = format!("{}_tail", cx.block(block).label);
+    let mut label = wanted.clone();
+    let mut index = 0;
+    while labels.contains(&label) {
+        label = format!("{wanted}.{index}");
+        index += 1;
+    }
+    labels.insert(label.clone());
+    let tail = cx.add_block(function.body, label, BlockProperties::default());
+    cx.move_block_after(tail, block);
+    let operations = cx.block(block).operations();
+    let moved = operations[operations.len() - count..].to_vec();
+    for (index, operation) in moved.into_iter().enumerate() {
+        cx.move_operation(operation, tail, index);
+    }
+    for edge in cx.block(block).outgoing().to_vec() {
+        cx.set_edge_source(edge, tail);
+    }
+    if let Some(probabilities) = crate::mir::successor_probabilities(cx, block).map(<[u32]>::to_vec)
+    {
+        // They are those of the edges that moved.
+        let profiled = crate::mir::has_profiled_probabilities(cx, block);
+        crate::mir::set_successor_probabilities(cx, tail, Some(probabilities), profiled);
+        crate::mir::set_successor_probabilities(cx, block, None, false);
+    }
+    (tails.make_jump)(cx, block);
+    cx.add_successor(block, tail, &[]);
+    tail
+}
+
+/// What the caller says about the blocks, asked for when two blocks first look alike and kept up
+/// from there.
+struct Known<S, E> {
+    entry_states: Option<E>,
+    states: Option<HashMap<BlockId, S>>,
+    visits: Option<HashMap<BlockId, f64>>,
+    /// The block names given so far, those of removed blocks included.
+    labels: HashSet<String>,
+}
+impl<S, E: FnOnce(&Context, &MIFunction) -> HashMap<BlockId, S>> Known<S, E> {
+    fn states(&mut self, cx: &Context, function: &MIFunction) -> &mut HashMap<BlockId, S> {
+        if self.states.is_none() {
+            let entry_states = self.entry_states.take().expect("asked for once");
+            self.states = Some(entry_states(cx, function));
+        }
+        self.states.as_mut().expect("known")
+    }
+}
+
+/// The entry state in front of the last `count` operations of `block`.
+fn state_before_tail<S: Clone>(
+    cx: &Context,
+    states: &HashMap<BlockId, S>,
+    block: BlockId,
+    count: usize,
+    tails: &CommonTails<S>,
+) -> Option<S> {
+    let state = states.get(&block)?;
+    let operations = cx.block(block).operations();
+    if count == operations.len() {
+        return Some(state.clone());
+    }
+    Some((tails.state_after)(
+        cx,
+        state,
+        &operations[..operations.len() - count],
+    ))
+}
+
+/// Give blocks that end in the same instructions one copy of those: the block that runs most
+/// often keeps them in a block behind it, and the others, if they run rarely, jump there. Return
+/// how many tails went.
+fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap<BlockId, S>>(
+    cx: &mut Context,
+    function: &MIFunction,
+    known: &mut Known<S, E>,
+    tails: &CommonTails<S>,
 ) -> usize {
     let Some(entry) = function.entry(cx) else {
         return 0;
     };
-    let mut entry_states = Some(entry_states);
-    let mut states: Option<HashMap<BlockId, S>> = None;
+    let mut groups: Vec<Vec<BlockId>> = Vec::new();
+    let mut keys: HashMap<Vec<Signature>, usize> = HashMap::default();
+    for &block in function.blocks(cx) {
+        if ends_alike(cx, block, entry)
+            && let Some(key) = tail_signature(cx, block, tails.minimum)
+        {
+            let index = *keys.entry(key).or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+            groups[index].push(block);
+        }
+    }
+    let mut shared = 0;
+    for group in groups {
+        if group.len() < 2 {
+            continue;
+        }
+        known.states(cx, function);
+        if known.visits.is_none() {
+            known.visits = Some((tails.visits)(cx, function));
+        }
+        let rare = tails.frequency;
+        // The one that runs most often first: layout puts the tail behind it if behind any.
+        let mut left = group;
+        {
+            let visits = known.visits.as_ref().expect("known");
+            left.sort_by(|a, b| visits[b].partial_cmp(&visits[a]).expect("no NaN"));
+        }
+        while left.len() > 1 {
+            let mut keeper = left.remove(0);
+            let visits = known.visits.as_ref().expect("known");
+            let states = known.states.as_ref().expect("known");
+            // One that runs often shares only what it holds as a whole: nothing says that it
+            // would fall into a tail of its own.
+            let whole = visits[&keeper] > rare;
+            let mut best = 0;
+            let mut partners: Vec<BlockId> = Vec::new();
+            for &block in &left {
+                if visits[&block] > rare {
+                    continue;
+                }
+                let count = common_tail(cx, keeper, block, tails.minimum);
+                if count < best || count == 0 {
+                    continue;
+                }
+                if whole && count < cx.block(keeper).operations().len() {
+                    continue;
+                }
+                let state = state_before_tail(cx, states, keeper, count, tails);
+                if state.is_none() || state != state_before_tail(cx, states, block, count, tails) {
+                    continue;
+                }
+                if count > best {
+                    best = count;
+                    partners.clear();
+                }
+                partners.push(block);
+            }
+            // A block that is the tail as a whole brings its predecessors along, and none of them
+            // may lead to the tail twice.
+            let mut sources: HashSet<BlockId> = HashSet::default();
+            if best == cx.block(keeper).operations().len() {
+                sources.extend(
+                    cx.block(keeper)
+                        .incoming()
+                        .iter()
+                        .map(|&edge| cx.edge(edge).source),
+                );
+            }
+            for block in partners.clone() {
+                if best < cx.block(block).operations().len() {
+                    continue;
+                }
+                let incoming = cx.block(block).incoming();
+                let arriving: HashSet<BlockId> =
+                    incoming.iter().map(|&edge| cx.edge(edge).source).collect();
+                if arriving.len() < incoming.len() || !arriving.is_disjoint(&sources) {
+                    let position = partners
+                        .iter()
+                        .position(|&p| p == block)
+                        .expect("a partner");
+                    partners.remove(position);
+                } else {
+                    sources.extend(arriving);
+                }
+            }
+            if partners.is_empty() {
+                continue;
+            }
+            let state = state_before_tail(cx, states, keeper, best, tails);
+            if best < cx.block(keeper).operations().len() {
+                let frequency = visits[&keeper];
+                keeper = split(cx, function, keeper, best, tails, &mut known.labels);
+                if let Some(state) = state {
+                    known.states.as_mut().expect("known").insert(keeper, state);
+                }
+                known
+                    .visits
+                    .as_mut()
+                    .expect("known")
+                    .insert(keeper, frequency);
+            }
+            for block in partners {
+                let position = left.iter().position(|&b| b == block).expect("left");
+                left.remove(position);
+                let frequency = known.visits.as_ref().expect("known")[&block];
+                let block = if best < cx.block(block).operations().len() {
+                    split(cx, function, block, best, tails, &mut known.labels)
+                } else {
+                    block
+                };
+                let mut outside = match_blocks(cx, keeper, block).expect("the tails match");
+                let unread =
+                    unread_arguments(cx, keeper, block, &outside).expect("the arguments pair up");
+                for (argument, partner) in unread {
+                    outside.insert(argument, partner);
+                }
+                merge(cx, keeper, block, &outside);
+                *known
+                    .visits
+                    .as_mut()
+                    .expect("known")
+                    .get_mut(&keeper)
+                    .expect("known") += frequency;
+                shared += 1;
+            }
+        }
+    }
+    shared
+}
+
+/// Merge the blocks of `function` that emit the same instructions and lead to the same blocks,
+/// and with `tails` the ends of blocks that have those in common; return how many blocks and
+/// tails went. `entry_states` gives, per block, what else has to agree at its top before two
+/// blocks may share their instructions; a block it does not list stays. It is called once, when
+/// the first pair of equal blocks turns up.
+pub fn merge_identical_blocks<S: PartialEq + Clone>(
+    cx: &mut Context,
+    function: &MIFunction,
+    entry_states: impl FnOnce(&Context, &MIFunction) -> HashMap<BlockId, S>,
+    tails: Option<&CommonTails<S>>,
+) -> usize {
+    let mut known = Known {
+        entry_states: Some(entry_states),
+        states: None,
+        visits: None,
+        labels: function
+            .blocks(cx)
+            .iter()
+            .map(|&block| cx.block(block).label.clone())
+            .collect(),
+    };
+    let mut removed = merge_whole_blocks(cx, function, &mut known);
+    let Some(tails) = tails.filter(|tails| tails.minimum > 0) else {
+        return removed;
+    };
+    loop {
+        let shared = share_tails(cx, function, &mut known, tails);
+        if shared == 0 {
+            return removed;
+        }
+        removed += shared;
+        // The blocks in front of a shared tail may be the same now.
+        removed += merge_whole_blocks(cx, function, &mut known);
+    }
+}
+
+fn merge_whole_blocks<S: PartialEq, E: FnOnce(&Context, &MIFunction) -> HashMap<BlockId, S>>(
+    cx: &mut Context,
+    function: &MIFunction,
+    known: &mut Known<S, E>,
+) -> usize {
+    let Some(entry) = function.entry(cx) else {
+        return 0;
+    };
     let mut removed = 0;
     let mut changed = true;
     while changed {
@@ -380,9 +765,7 @@ pub fn merge_identical_blocks<S: PartialEq>(
                     }) {
                         continue;
                     }
-                    let states = states.get_or_insert_with(|| {
-                        (entry_states.take().expect("called once"))(cx, function)
-                    });
+                    let states = known.states(cx, function);
                     match (states.get(&keeper), states.get(&block)) {
                         (Some(state), Some(other)) if state == other => {}
                         _ => continue,
@@ -405,11 +788,49 @@ pub fn merge_identical_blocks<S: PartialEq>(
     removed
 }
 
+/// How often each block runs per call of `function` by the static frequencies: at most once
+/// outside loops, and unknown in them, where the estimate may be off by a trip count (Python's
+/// `_block_visits`).
+fn block_visits(cx: &Context, function: &MIFunction) -> HashMap<BlockId, f64> {
+    let entry = function.entry(cx).expect("an entry block");
+    let loops = crate::graph::loops::compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
+    let probabilities =
+        crate::mir::branch_probability::mir_branch_probabilities(cx, function, &loops);
+    let frequencies =
+        crate::graph::block_frequency::compute_block_frequencies(&loops, &probabilities);
+    function
+        .blocks(cx)
+        .iter()
+        .map(|&block| {
+            let visits = match loops.node_to_loop.get(&block) {
+                Some(&loop_) if loops.loops[loop_.0].depth == 0 => frequencies.frequency(block),
+                _ => f64::INFINITY,
+            };
+            (block, visits)
+        })
+        .collect()
+}
+
+/// Python's `make_jump` of `x86/mutate.py`: a `JMP_1` at the end of `block`.
+pub fn make_jump(cx: &mut Context, block: BlockId) {
+    crate::x86::builder::MachineBuilder::new(crate::x86::instructions::JMP_1, block)
+        .build(cx)
+        .expect("a jump");
+}
+
 /// Python's `x86_merge_identical_blocks`: keep one copy of the blocks that emit the same
-/// instructions, lead to the same blocks and are described the same to the unwinder.
+/// instructions, lead to the same blocks and are described the same to the unwinder; of blocks
+/// that only end the same, one copy of at least `common_tails` such instructions for those that
+/// run at most `common_tail_frequency` times per call.
 pub fn x86_merge_identical_blocks(
     cx: &mut Context,
     function: &mut MIFunction,
+    common_tails: usize,
+    common_tail_frequency: f64,
 ) -> Result<(), String> {
     if !function
         .properties
@@ -417,6 +838,13 @@ pub fn x86_merge_identical_blocks(
     {
         return Err("merge_identical_blocks needs registers_assigned".into());
     }
-    merge_identical_blocks(cx, function, unwind_entry_states);
+    let tails = (common_tails > 0).then_some(CommonTails {
+        minimum: common_tails,
+        frequency: common_tail_frequency,
+        visits: Box::new(block_visits),
+        state_after: unwind_state_after,
+        make_jump,
+    });
+    merge_identical_blocks(cx, function, unwind_entry_states, tails.as_ref());
     Ok(())
 }

@@ -3,7 +3,7 @@
 use llparse::hash::HashMap;
 use llparse::ir::BlockId;
 use llparse::mir::{Context, MIFunction};
-use llparse::x86::block_merging::merge_identical_blocks;
+use llparse::x86::block_merging::{CommonTails, make_jump, merge_identical_blocks};
 
 fn returns() -> (Context, MIFunction) {
     let path = concat!(
@@ -29,7 +29,7 @@ fn equal_states_merge() {
     let equal = |cx: &Context, f: &MIFunction| -> HashMap<BlockId, i32> {
         f.blocks(cx).iter().map(|&b| (b, 0)).collect()
     };
-    assert_eq!(merge_identical_blocks(&mut cx, &function, equal), 2);
+    assert_eq!(merge_identical_blocks(&mut cx, &function, equal, None), 2);
     assert_eq!(function.blocks(&cx).len(), blocks - 2);
 }
 
@@ -44,7 +44,10 @@ fn different_states_stay() {
             .map(|(i, &b)| (b, i))
             .collect()
     };
-    assert_eq!(merge_identical_blocks(&mut cx, &function, distinct), 0);
+    assert_eq!(
+        merge_identical_blocks(&mut cx, &function, distinct, None),
+        0
+    );
     assert_eq!(function.blocks(&cx), blocks);
 }
 
@@ -52,5 +55,84 @@ fn different_states_stay() {
 fn unlisted_blocks_stay() {
     let (mut cx, function) = returns();
     let none = |_: &Context, _: &MIFunction| -> HashMap<BlockId, i32> { HashMap::default() };
-    assert_eq!(merge_identical_blocks(&mut cx, &function, none), 0);
+    assert_eq!(merge_identical_blocks(&mut cx, &function, none, None), 0);
+}
+
+// It also asks how often blocks run before it lets one jump to a tail.
+
+fn exits() -> (Context, MIFunction) {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/python/test/x86/frame_layout/common_tails.mi"
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    let llparse::mir::Module {
+        functions,
+        contexts,
+        ..
+    } = llparse::mir_parse::parse_file(&text).unwrap();
+    let index = functions.iter().position(|f| f.name == "exits").unwrap();
+    let context = contexts.into_iter().nth(index).unwrap();
+    let function = functions.into_iter().nth(index).unwrap();
+    (context, function)
+}
+
+fn same_state(_: &Context, state: &i32, _: &[llparse::ir::OperationId]) -> i32 {
+    *state
+}
+
+fn tails(visits: f64) -> CommonTails<i32> {
+    CommonTails {
+        minimum: 3,
+        frequency: 0.5,
+        visits: Box::new(move |cx, f| f.blocks(cx).iter().map(|&b| (b, visits)).collect()),
+        state_after: same_state,
+        make_jump,
+    }
+}
+
+fn returning(cx: &Context, function: &MIFunction) -> usize {
+    cx.block(function.exit(cx).unwrap()).incoming().len()
+}
+
+fn equal_states(cx: &Context, f: &MIFunction) -> HashMap<BlockId, i32> {
+    f.blocks(cx).iter().map(|&b| (b, 0)).collect()
+}
+
+#[test]
+fn rare_blocks_share_their_tail() {
+    let (mut cx, function) = exits();
+    assert_eq!(returning(&cx, &function), 3);
+    assert_eq!(
+        merge_identical_blocks(&mut cx, &function, equal_states, Some(&tails(0.25))),
+        2
+    );
+    assert_eq!(returning(&cx, &function), 1);
+}
+
+#[test]
+fn frequent_blocks_keep_their_tail() {
+    let (mut cx, function) = exits();
+    let blocks = function.blocks(&cx).to_vec();
+    assert_eq!(
+        merge_identical_blocks(&mut cx, &function, equal_states, Some(&tails(1.0))),
+        0
+    );
+    assert_eq!(function.blocks(&cx), blocks);
+}
+
+#[test]
+fn tails_need_equal_states() {
+    let (mut cx, function) = exits();
+    let distinct = |cx: &Context, f: &MIFunction| -> HashMap<BlockId, i32> {
+        f.blocks(cx)
+            .iter()
+            .enumerate()
+            .map(|(i, &b)| (b, i as i32))
+            .collect()
+    };
+    assert_eq!(
+        merge_identical_blocks(&mut cx, &function, distinct, Some(&tails(0.25))),
+        0
+    );
 }

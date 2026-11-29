@@ -559,6 +559,22 @@ fn states_at_entry(cx: &Context, entry: BlockId) -> HashMap<BlockId, State> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryState(State);
 
+/// A state of [`unwind_entry_states`] as it is behind `operations`, the first instructions of the
+/// block it belongs to (Python's `unwind_state_after`).
+pub fn unwind_state_after(
+    cx: &Context,
+    state: &EntryState,
+    operations: &[OperationId],
+) -> EntryState {
+    let mut state = state.0.clone();
+    for &operation in operations {
+        if !cx.has_trait(operation, &Trait::Unscheduled) {
+            state = step(cx, operation, &state);
+        }
+    }
+    EntryState(state)
+}
+
 /// [`EntryState`] for each block reachable from the entry.
 pub fn unwind_entry_states(cx: &Context, function: &MIFunction) -> HashMap<BlockId, EntryState> {
     let Some(entry) = function.entry(cx) else {

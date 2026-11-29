@@ -314,6 +314,20 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
             "--strip-debug-info" => selection.strip_debug_info = true,
             "--dwarf-dump" => selection.dwarf_dump = true,
+            "--common-tails" => {
+                let text = value(&mut iter)?;
+                let count = text
+                    .parse()
+                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                selection.policy.common_tails = Some(count);
+            }
+            "--common-tail-frequency" => {
+                let text = value(&mut iter)?;
+                let frequency = text
+                    .parse()
+                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                selection.policy.common_tail_frequency = Some(frequency);
+            }
             "--early-tail-duplication" => {
                 let text = value(&mut iter)?;
                 let limit = text
@@ -1255,6 +1269,8 @@ fn run_stage(
                 crate::x86::block_merging::x86_merge_identical_blocks(
                     &mut contexts[function],
                     &mut functions[function],
+                    policy.common_tails,
+                    policy.common_tail_frequency,
                 )
                 .map_err(DriverError)?;
             }
