@@ -536,7 +536,7 @@ pub fn specialize_call(
             .expect("a call record")
             .clone();
         let mut fields = Fields::default();
-        for (name, value) in GenericProps::Call(old).to_attributes() {
+        for (name, value) in GenericProps::from(old).to_attributes() {
             fields.0.insert(name.to_string(), value);
         }
         // The bundles' operand positions lose the callee.

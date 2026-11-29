@@ -293,10 +293,21 @@ macro_rules! record {
     };
 }
 macro_rules! generic_props {
-    ($($kind:ident),* $(,)?) => {
-        /// The properties of a generic operation: the record its opcode names.
+    (inline: [$($inline:ident),* $(,)?], boxed: [$($boxed:ident),* $(,)?] $(,)?) => {
+        /// The properties of a generic operation: the record its opcode names. The large
+        /// records are boxed, so that the small ones do not take their size (Python keeps every
+        /// record as an object of its own).
         #[derive(Clone, Debug, PartialEq)]
-        pub enum GenericProps { $($kind($kind)),* }
+        pub enum GenericProps { $($inline($inline),)* $($boxed(Box<$boxed>),)* }
+        $(impl From<$inline> for GenericProps {
+            fn from(record: $inline) -> Self { Self::$inline(record) }
+        })*
+        $(impl From<$boxed> for GenericProps {
+            fn from(record: $boxed) -> Self { Self::$boxed(Box::new(record)) }
+        })*
+        generic_props!(@common $($inline,)* $($boxed,)*);
+    };
+    (@common $($kind:ident),* $(,)?) => {
         impl GenericProps {
             pub fn kind(&self) -> super::PropsKind {
                 match self { $(Self::$kind(_) => super::PropsKind::$kind),* }
@@ -308,21 +319,18 @@ macro_rules! generic_props {
             ) -> Result<Self, String> {
                 let mut attributes = $crate::mir::generic::Attributes::new(attributes);
                 let props = match kind {
-                    $(super::PropsKind::$kind => Self::$kind(<$kind as $crate::mir::generic::Record>::from_attributes(&mut attributes)?)),*
+                    $(super::PropsKind::$kind => <$kind as $crate::mir::generic::Record>::from_attributes(&mut attributes)?.into()),*
                 };
                 attributes.finish()?;
                 Ok(props)
             }
             /// The attributes to print, sorted by name.
             pub fn to_attributes(&self) -> Vec<(&'static str, $crate::mir::DataValue)> {
-                let mut out = match self { $(Self::$kind(record) => $crate::mir::generic::Record::to_attributes(record)),* };
+                let mut out = match self { $(Self::$kind(record) => <$kind as $crate::mir::generic::Record>::to_attributes(record)),* };
                 out.sort_by_key(|(name, _)| *name);
                 out
             }
         }
-        $(impl From<$kind> for GenericProps {
-            fn from(record: $kind) -> Self { Self::$kind(record) }
-        })*
     };
 }
 pub(super) use {generic_props, init_field, print_field, record};
