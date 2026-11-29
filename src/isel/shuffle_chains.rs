@@ -8,7 +8,7 @@ use super::rewrite::builder::{Arg, Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use super::vector_legalize::{const_text, constant_lane};
 use crate::ir::{OperationId, ValueId};
-use crate::mir::generic::Fields;
+use crate::mir::generic::Plain;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 
@@ -230,29 +230,26 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                 LlvmType::Integer(64),
                 0,
             );
-            let inserted = cx
-                .build(GenericOp::InsertElement)
-                .before(shuffle)
-                .fresh()
-                .ty(&ty)
-                .operands([poison, s, zero])
-                .fields(Fields::new())
-                .value()
-                .expect("insert_element");
+            let inserted = cx.build_value(
+                cx.block_of(shuffle),
+                GenericOp::InsertElement,
+                &ty,
+                &[poison, s, zero],
+                Plain,
+            );
             let constant1 = crate::isel::generic_build::build_poison(cx.context, cx.function, &ty);
             let constant2 = crate::isel::generic_build::build_constant(
                 cx.context,
                 cx.function,
                 &Const::Text(index_type.clone(), "zeroinitializer".into()),
             );
-            let splat = cx
-                .build(GenericOp::ShuffleVector)
-                .before(shuffle)
-                .fresh()
-                .ty(&ty)
-                .operands([inserted, constant1, constant2])
-                .value()
-                .expect("shuffle_vector");
+            let splat = cx.build_value(
+                cx.block_of(shuffle),
+                GenericOp::ShuffleVector,
+                &ty,
+                &[inserted, constant1, constant2],
+                Plain,
+            );
             let mut result = Arg::Value(splat);
             if any_constant {
                 let mask: Vec<String> = lanes
@@ -274,14 +271,13 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                     cx.function,
                     &Const::Text(index_type, format!("<{}>", mask.join(", "))),
                 );
-                let blend = cx
-                    .build(GenericOp::ShuffleVector)
-                    .before(shuffle)
-                    .fresh()
-                    .ty(&ty)
-                    .operands([splat, constant1, constant2])
-                    .value()
-                    .expect("shuffle_vector");
+                let blend = cx.build_value(
+                    cx.block_of(shuffle),
+                    GenericOp::ShuffleVector,
+                    &ty,
+                    &[splat, constant1, constant2],
+                    Plain,
+                );
                 result = Arg::Value(blend);
             }
             replacement = result;

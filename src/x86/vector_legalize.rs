@@ -8,6 +8,8 @@ use super::vector_masks::X86MaskTarget;
 use super::vector_policy::{TypeAction, X86VectorPolicy};
 use crate::hash::HashSet;
 use crate::ir::{OperationId, ValueId};
+use crate::isel::calls::build_call_properties;
+use crate::isel::generic_build::{ResultType, build};
 use crate::isel::generic_build::{build_constant, build_iconst, build_poison};
 use crate::isel::generic_rewrite::signed_low_bits;
 use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
@@ -17,6 +19,8 @@ use crate::isel::vector_components::is_constant_operation;
 use crate::isel::vector_legalize::{Legalizer, OperationAction, VectorPolicy};
 use crate::isel::vector_masks::lower_vector_masks;
 use crate::mir::generic::Fields;
+use crate::mir::generic::Plain;
+use crate::mir::generic::{BinOp, Cast, Select};
 use crate::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
 
@@ -106,14 +110,13 @@ fn serialized_scalar_bytes(cx: &mut RewriteContext<'_, ()>, operation: Operation
             .expect("a byte swap");
         replacement = cx.result(swap);
     }
-    let cast = cx
-        .build(GenericOp::Bitcast)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operand(replacement)
-        .value()
-        .expect("a bitcast");
+    let cast = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Bitcast,
+        &ty,
+        &[replacement],
+        Cast::new(),
+    );
     replace_pure(cx.context, operation, &Arg::Value(cast));
     true
 }
@@ -356,28 +359,26 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
     let name = GenericOp::from_id(cx.context.opcode(operation)).expect("arithmetic");
     for user in users {
         let narrowed: Vec<ValueId> = if square {
-            let operand = cx
-                .build(GenericOp::Trunc)
-                .before(user)
-                .fresh()
-                .ty(&ty)
-                .operand(inputs[0])
-                .value()
-                .expect("trunc");
+            let operand = cx.build_value(
+                cx.block_of(user),
+                GenericOp::Trunc,
+                &ty,
+                &[inputs[0]],
+                Cast::new(),
+            );
             vec![operand, operand]
         } else {
             // The truncations first, then the constants, as the operation reads them.
             let mut narrowed = Vec::new();
             for (&value, constant) in inputs.iter().zip(&constants) {
                 narrowed.push(match constant {
-                    None => Ok(cx
-                        .build(GenericOp::Trunc)
-                        .before(user)
-                        .fresh()
-                        .ty(&ty)
-                        .operand(value)
-                        .value()
-                        .expect("trunc")),
+                    None => Ok(cx.build_value(
+                        cx.block_of(user),
+                        GenericOp::Trunc,
+                        &ty,
+                        &[value],
+                        Cast::new(),
+                    )),
                     Some(c) => Err(c.clone()),
                 });
             }
@@ -436,14 +437,13 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
         scalable: false,
         element: Box::new(LlvmType::Integer(32)),
     };
-    let cast = cx
-        .build(GenericOp::Bitcast)
-        .before(operation)
-        .fresh()
-        .ty(&dwords)
-        .operand(source)
-        .value()
-        .expect("bitcast");
+    let cast = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Bitcast,
+        &dwords,
+        &[source],
+        Cast::new(),
+    );
     let index_type = LlvmType::Vector {
         count: *lanes,
         scalable: false,
@@ -453,14 +453,13 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
     let mask = Const::Text(index_type, format!("<{}>", indices.join(", ")));
     let poison = build_poison(cx.context, cx.function, &dwords);
     let mask = build_constant(cx.context, cx.function, &mask);
-    let shuffle = cx
-        .build(GenericOp::ShuffleVector)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operands([cast, poison, mask])
-        .value()
-        .expect("shuffle");
+    let shuffle = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::ShuffleVector,
+        &ty,
+        &[cast, poison, mask],
+        Plain,
+    );
     replace_pure(cx.context, operation, &Arg::Value(shuffle));
     true
 }
@@ -496,14 +495,13 @@ fn packed_memory(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> boo
     }
     let integer = LlvmType::Integer(lane_bits * *count as u32);
     if !loading {
-        let packed = cx
-            .build(GenericOp::Bitcast)
-            .before(operation)
-            .fresh()
-            .ty(&integer)
-            .operand(value)
-            .value()
-            .expect("bitcast");
+        let packed = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Bitcast,
+            &integer,
+            &[value],
+            Cast::new(),
+        );
         let slot = cx.context.operation(operation).operands()[0];
         cx.context.set_operand(slot, Some(packed));
         return true;
@@ -514,14 +512,13 @@ fn packed_memory(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> boo
     let block = cx.block_of(operation);
     let operations = cx.context.block(block).operations();
     let after = operations[operations.iter().position(|&o| o == operation).unwrap() + 1];
-    let vector = cx
-        .build(GenericOp::Bitcast)
-        .before(after)
-        .fresh()
-        .ty(&ty)
-        .operand(value)
-        .value()
-        .expect("bitcast");
+    let vector = cx.build_value(
+        cx.block_of(after),
+        GenericOp::Bitcast,
+        &ty,
+        &[value],
+        Cast::new(),
+    );
     for use_ in uses {
         cx.context.set_operand(use_, Some(vector));
     }
@@ -649,29 +646,27 @@ fn shift_abs(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> ValueId
         ),
     );
     let count = build_constant(cx.context, cx.function, &count);
-    let sign = cx
-        .build(GenericOp::Ashr)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operands([x, count])
-        .value()
-        .expect("ashr");
-    let flipped = cx
-        .build(GenericOp::Xor)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operands([Arg::Value(x), Arg::Value(sign)])
-        .value()
-        .expect("xor");
-    cx.build(GenericOp::Sub)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operands([Arg::Value(flipped), Arg::Value(sign)])
-        .value()
-        .expect("sub")
+    let sign = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Ashr,
+        &ty,
+        &[x, count],
+        BinOp::new(),
+    );
+    let flipped = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Xor,
+        &ty,
+        &[x, sign],
+        BinOp::new(),
+    );
+    cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Sub,
+        &ty,
+        &[flipped, sign],
+        BinOp::new(),
+    )
 }
 
 /// Integer min/max of vectors `a` and `b` as `select(a < b, a, b)` and the like.
@@ -707,17 +702,13 @@ fn compare_select_minmax(cx: &mut RewriteContext<'_, ()>, operation: OperationId
         .fields(Fields::new().pred(predicate))
         .value()
         .expect("icmp");
-    cx.build(GenericOp::Select)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operands([
-            Arg::Value(condition),
-            Arg::Value(inputs[0]),
-            Arg::Value(inputs[1]),
-        ])
-        .value()
-        .expect("select")
+    cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Select,
+        &ty,
+        &[condition, inputs[0], inputs[1]],
+        Select::new(),
+    )
 }
 
 /// An integer reduction of a power of two lanes as a tree of halves, as LLVM's
@@ -740,7 +731,8 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
         scalable: false,
         element: element.clone(),
     };
-    let mut value = Arg::Value(vector);
+    let block = cx.block_of(operation);
+    let mut value = vector;
     let mut width = lanes;
     while width > 1 {
         width /= 2;
@@ -761,17 +753,15 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
                 );
                 let poison = build_poison(cx.context, cx.function, &ty);
                 let mask = build_constant(cx.context, cx.function, &mask);
-                halves.push(
-                    cx.build(GenericOp::ShuffleVector)
-                        .before(operation)
-                        .fresh()
-                        .ty(&half)
-                        .operands([value.clone(), Arg::Value(poison), Arg::Value(mask)])
-                        .value()
-                        .expect("shuffle"),
-                );
+                halves.push(cx.build_value(
+                    block,
+                    GenericOp::ShuffleVector,
+                    &half,
+                    &[value, poison, mask],
+                    Plain,
+                ));
             }
-            value = Arg::Value(halves[0]);
+            value = halves[0];
             upper = halves[1];
             ty = half;
             lanes = width;
@@ -795,14 +785,13 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
             );
             let poison = build_poison(cx.context, cx.function, &ty);
             let mask = build_constant(cx.context, cx.function, &mask);
-            upper = cx
-                .build(GenericOp::ShuffleVector)
-                .before(operation)
-                .fresh()
-                .ty(&ty)
-                .operands([value.clone(), Arg::Value(poison), Arg::Value(mask)])
-                .value()
-                .expect("shuffle");
+            upper = cx.build_value(
+                block,
+                GenericOp::ShuffleVector,
+                &ty,
+                &[value, poison, mask],
+                Plain,
+            );
         }
         if ["smax", "smin", "umax", "umin"].contains(&kind.as_str()) {
             let LlvmType::Integer(bits) = *element else {
@@ -823,16 +812,16 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
                 &Const::Global(LlvmType::Pointer { address_space: 0 }, callee.clone()),
             );
             fields.set("callee_name", callee);
-            value = Arg::Op(
-                cx.build(GenericOp::BuiltinCall)
-                    .before(operation)
-                    .fresh()
-                    .ty(&ty)
-                    .operands([value.clone(), Arg::Value(upper)])
-                    .fields(fields)
-                    .emit()
-                    .expect("call"),
+            let properties = build_call_properties(GenericOp::BuiltinCall, fields, None)
+                .expect("a builtin call");
+            let call = build(
+                cx.context,
+                block,
+                GenericOp::BuiltinCall,
+                &[value, upper],
+                properties,
             );
+            value = cx.context.add_result(call, (&ty).result_type());
         } else {
             let op = match kind.as_str() {
                 "add" => GenericOp::Add,
@@ -841,25 +830,17 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
                 "or" => GenericOp::Or,
                 _ => GenericOp::Xor,
             };
-            value = Arg::Value(
-                cx.build(op)
-                    .before(operation)
-                    .fresh()
-                    .ty(&ty)
-                    .operands([value.clone(), Arg::Value(upper)])
-                    .value()
-                    .expect("operation"),
-            );
+            value = cx.build_value(block, op, &ty, &[value, upper], BinOp::new());
         }
     }
     let index = build_iconst(cx.context, cx.function, LlvmType::Integer(64), 0);
-    cx.build(GenericOp::ExtractElement)
-        .before(operation)
-        .fresh()
-        .ty(&element)
-        .operands([value, Arg::Value(index)])
-        .value()
-        .expect("extract_element")
+    cx.build_value(
+        block,
+        GenericOp::ExtractElement,
+        &*element,
+        &[value, index],
+        Plain,
+    )
 }
 
 /// Replace the operations the policy expands by other vector operations; whether there were any.
@@ -986,29 +967,28 @@ fn convert_through_dwords(cx: &mut RewriteContext<'_, ()>) {
                     .operand(input)
                     .value()
                     .expect("extension");
-                cx.build(GenericOp::Sitofp)
-                    .before(operation)
-                    .fresh()
-                    .ty(&ty)
-                    .operand(extension)
-                    .value()
-                    .expect("sitofp")
+                cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Sitofp,
+                    &ty,
+                    &[extension],
+                    Cast::new(),
+                )
             } else {
-                let converted = cx
-                    .build(GenericOp::Fptosi)
-                    .before(operation)
-                    .fresh()
-                    .ty(&dwords)
-                    .operand(input)
-                    .value()
-                    .expect("fptosi");
-                cx.build(GenericOp::Trunc)
-                    .before(operation)
-                    .fresh()
-                    .ty(&ty)
-                    .operand(converted)
-                    .value()
-                    .expect("trunc")
+                let converted = cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Fptosi,
+                    &dwords,
+                    &[input],
+                    Cast::new(),
+                );
+                cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Trunc,
+                    &ty,
+                    &[converted],
+                    Cast::new(),
+                )
             };
             replace_pure(cx.context, operation, &Arg::Value(replacement));
         }
@@ -1220,14 +1200,13 @@ fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
         return false;
     };
     if cx.value_type(vector) != ty {
-        let cast = cx
-            .build(GenericOp::Bitcast)
-            .before(operation)
-            .fresh()
-            .ty(&ty)
-            .operand(vector)
-            .value()
-            .expect("bitcast");
+        let cast = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Bitcast,
+            &ty,
+            &[vector],
+            Cast::new(),
+        );
         vector = cast;
     }
     let result_type = LlvmType::Integer(32);

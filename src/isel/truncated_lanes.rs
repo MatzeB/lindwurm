@@ -17,6 +17,8 @@ use super::rewrite::builder::{Arg, Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::vector_legalize::constant_lane;
+use crate::mir::generic::Cast;
+use crate::mir::generic::Plain;
 use crate::mir::{GenericOp, LlvmType};
 
 /// By how many bits `shifted`, a shift right, moves lane `lane`: a constant below `bits`, or none.
@@ -95,26 +97,16 @@ fn extract_truncated_lane(cx: &mut RewriteContext<'_, ()>, extract: OperationId)
         .operation(extract)
         .block
         .expect("a placed extract");
-    let bytes = cx
-        .build(GenericOp::Bitcast)
-        .ty(&pieces)
-        .operand(source)
-        .at_end(block)
-        .value()
-        .expect("a bitcast");
-    let at = Arg::Value(crate::isel::generic_build::build_iconst(
-        cx.context,
-        cx.function,
-        &index_type,
-        position,
-    ));
-    let narrow_lane = cx
-        .build(GenericOp::ExtractElement)
-        .ty(&element)
-        .operands([Arg::Value(bytes), at])
-        .at_end(block)
-        .value()
-        .expect("an extract");
+    let bytes = cx.build_value(block, GenericOp::Bitcast, &pieces, &[source], Cast::new());
+    let at =
+        crate::isel::generic_build::build_iconst(cx.context, cx.function, &index_type, position);
+    let narrow_lane = cx.build_value(
+        block,
+        GenericOp::ExtractElement,
+        &element,
+        &[bytes, at],
+        Plain,
+    );
     replace_pure(cx.context, extract, &Arg::Value(narrow_lane));
     true
 }

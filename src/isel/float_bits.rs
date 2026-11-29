@@ -10,6 +10,7 @@
 use super::rewrite::builder::Arg;
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{OperandOwner, OperationId, ValueId};
+use crate::mir::generic::Cast;
 use crate::mir::generic::GenericProps;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -102,14 +103,13 @@ pub fn select_float_constant_bits<X>(cx: Cx<'_, '_, X>, operation: OperationId) 
         .operand(false_arm)
         .value()
         .expect("an integer select");
-    let cast = cx
-        .build(GenericOp::Bitcast)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operand(select)
-        .value()
-        .expect("a bitcast");
+    let cast = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Bitcast,
+        &ty,
+        &[select],
+        Cast::new(),
+    );
     cx.context.replace_uses_with(result, Some(cast));
     cx.context.invalidate_operation(operation);
     true

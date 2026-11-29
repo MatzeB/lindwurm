@@ -17,6 +17,7 @@ use super::rewrite::{RewriteContext, matchers};
 use super::vector_components::{is_constant_operation, vector_components};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::mir::generic::Compare;
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -1276,25 +1277,23 @@ fn read<X, T: MaskTarget>(
             match kind.as_str() {
                 "or" => {
                     let zero = int_constant(cx, user, bits, 0);
-                    cx.build(GenericOp::Icmp)
-                        .before(user)
-                        .fresh()
-                        .ty(&boolean)
-                        .operands([word, zero])
-                        .fields(Fields::new().pred(Predicate::Ne))
-                        .value()
-                        .expect("icmp")
+                    cx.build_value(
+                        cx.block_of(user),
+                        GenericOp::Icmp,
+                        &boolean,
+                        &[word, zero],
+                        Compare::new(Predicate::Ne),
+                    )
                 }
                 "and" => {
                     let all = int_constant(cx, user, bits, (1i128 << lanes) - 1);
-                    cx.build(GenericOp::Icmp)
-                        .before(user)
-                        .fresh()
-                        .ty(&boolean)
-                        .operands([word, all])
-                        .fields(Fields::new().pred(Predicate::Eq))
-                        .value()
-                        .expect("icmp")
+                    cx.build_value(
+                        cx.block_of(user),
+                        GenericOp::Icmp,
+                        &boolean,
+                        &[word, all],
+                        Compare::new(Predicate::Eq),
+                    )
                 }
                 _ => {
                     let count = call(

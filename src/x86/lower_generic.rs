@@ -10,12 +10,14 @@
 use super::features::{FeatureFMA, FeaturePOPCNT, FeatureSSE41};
 use super::policy::X86Policy;
 use crate::ir::{OperationId, ValueId};
+use crate::isel::calls::build_call_properties;
 use crate::isel::constant_expr::{operand_const, parse_constant_expr};
 use crate::isel::expand::{
     expand_abs_difference, expand_byte_funnel_shift, expand_deposit_extract, expand_fmuladd,
     expand_integer_intrinsic, expand_is_fpclass, expand_minmax, expand_odd_bitreverse,
     expand_three_way_compare,
 };
+use crate::isel::generic_build::{ResultType, build, build_values};
 use crate::isel::generic_build::{build_constant, build_iconst, build_poison, build_undef};
 use crate::isel::generic_rewrite::{
     GenericExtra, GenericRewritePolicy, generic_rewrite_context, rewrite_generic_mir, rule_abs,
@@ -29,12 +31,12 @@ use crate::isel::generic_rewrite::{
 };
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
 use crate::isel::lower_memops::memory_intrinsic;
-use crate::isel::rewrite::builder::{self, Arg, Const, as_value, replace_call, replace_pure};
+use crate::isel::rewrite::builder::{self, Arg, Const, replace_call, replace_pure};
 use crate::isel::rewrite::{RewriteContext, Rewrites, apply_rewrites, module_layout, rewrites_of};
 use crate::isel::rewrite::{RewriteRule, matchers};
 use crate::mir::DataValue;
 use crate::mir::generic::Fields;
-use crate::mir::generic::GenericProps;
+use crate::mir::generic::{BinOp, Cast, FMA, GenericProps, Indices, Load, Plain};
 use crate::mir::x86_ops::X86Op;
 use crate::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
@@ -63,25 +65,12 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
     let pointer = LlvmType::Pointer { address_space: 0 };
     let (size_type, int_type) = (LlvmType::Integer(64), LlvmType::Integer(32));
     let (destination, mut source, mut length) = (arguments[0], arguments[1], arguments[2]);
+    let block = cx.block_of(operation);
     if routine == "memset" {
-        let zext = cx
-            .build(GenericOp::Zext)
-            .before(operation)
-            .ty(&int_type)
-            .operand(source)
-            .value()
-            .expect("a zext");
-        source = zext;
+        source = cx.build_value(block, GenericOp::Zext, &int_type, &[source], Cast::new());
     }
     if length_bits < 64 {
-        let zext = cx
-            .build(GenericOp::Zext)
-            .before(operation)
-            .ty(&size_type)
-            .operand(length)
-            .value()
-            .expect("a zext");
-        length = zext;
+        length = cx.build_value(block, GenericOp::Zext, &size_type, &[length], Cast::new());
     }
     let function_type = LlvmType::Function {
         result: Box::new(pointer.clone()),
@@ -94,19 +83,23 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
         cx.function,
         &Const::Global(pointer.clone(), routine.to_string()),
     );
+    let properties = build_call_properties(
+        GenericOp::Call,
+        Fields::new()
+            .function_type(&function_type)
+            .num_arguments(3)
+            .runtime_call(true),
+        None,
+    )
+    .expect("a call");
+    let block = cx.block_of(operation);
     let call = cx
-        .build(GenericOp::Call)
-        .before(operation)
-        .ty(&pointer)
-        .operand(callee)
-        .operands([destination, source, length])
-        .fields(
-            Fields::new()
-                .function_type(&function_type)
-                .num_arguments(3)
-                .runtime_call(true),
+        .build_call(
+            block,
+            &pointer,
+            &[callee, destination, source, length],
+            properties,
         )
-        .emit()
         .expect("a call");
     replace_call(cx.context, operation, call);
     true
@@ -334,14 +327,8 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         for (index, lane) in lanes.into_iter().enumerate() {
             let lane = build_constant(cx.context, cx.function, &lane);
             let position = build_iconst(cx.context, cx.function, LlvmType::Integer(32), index);
-            result = cx
-                .build(InsertElement)
-                .before(operation)
-                .fresh()
-                .ty(&ty)
-                .operands([result, lane, position])
-                .value()
-                .expect("insert_element");
+            let block = cx.block_of(operation);
+            result = cx.build_value(block, InsertElement, &ty, &[result, lane, position], Plain);
         }
         let result = Arg::Value(result);
         replace_pure(cx.context, operation, &result);
@@ -365,15 +352,14 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         let mut result = build_undef(cx.context, cx.function, &ty);
         for (index, element) in elements.into_iter().enumerate() {
             let element = build_constant(cx.context, cx.function, &element);
-            result = cx
-                .build(InsertValue)
-                .before(operation)
-                .fresh()
-                .ty(&ty)
-                .operands([result, element])
-                .fields(Fields::new().indices(vec![index as i64]))
-                .value()
-                .expect("insert_value");
+            let block = cx.block_of(operation);
+            result = cx.build_value(
+                block,
+                InsertValue,
+                &ty,
+                &[result, element],
+                Indices::new(vec![index as i64]),
+            );
         }
         let result = Arg::Value(result);
         replace_pure(cx.context, operation, &result);
@@ -410,14 +396,22 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
             .iter()
             .map(|c| build_constant(cx.context, cx.function, c))
             .collect();
-        let result = cx
-            .build(op)
-            .before(operation)
-            .ty(&ty)
-            .operands(operands)
-            .fields(Fields::new().flags(crate::mir::generic::Flags(flag_bits(&expr.flags))))
-            .value()
-            .expect("an operation");
+        let flags = crate::mir::generic::Flags(flag_bits(&expr.flags));
+        let properties: GenericProps = if binary.iter().any(|&(_, binary)| binary == op) {
+            BinOp {
+                flags,
+                ..BinOp::new()
+            }
+            .into()
+        } else {
+            Cast {
+                flags,
+                ..Cast::new()
+            }
+            .into()
+        };
+        let block = cx.block_of(operation);
+        let result = cx.build_value(block, op, &ty, &operands, properties);
         replace_pure(cx.context, operation, &Arg::Value(result));
         return true;
     }
@@ -451,20 +445,14 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
             .iter()
             .map(|c| build_constant(cx.context, cx.function, c))
             .collect();
-        let gep = cx
-            .build(Gep)
-            .before(operation)
-            .ty(&ty)
-            .operands(operands)
-            .fields(
-                Fields::new()
-                    .source_element_type(&source)
-                    .inbounds(has("inbounds"))
-                    .nusw(has("nusw"))
-                    .nuw(has("nuw")),
-            )
-            .value()
-            .expect("a gep");
+        let block = cx.block_of(operation);
+        let properties = crate::mir::generic::Gep {
+            inbounds: has("inbounds"),
+            nusw: has("nusw"),
+            nuw: has("nuw"),
+            ..crate::mir::generic::Gep::new(source.result_type())
+        };
+        let gep = cx.build_value(block, Gep, &ty, &operands, properties);
         replace_pure(cx.context, operation, &Arg::Value(gep));
         return true;
     }
@@ -475,13 +463,8 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         LlvmType::Integer(index_bits),
         constant_offset,
     );
-    let result = cx
-        .build(PtrAdd)
-        .before(operation)
-        .ty(&ty)
-        .operands([base, offset])
-        .value()
-        .expect("a pointer addition");
+    let block = cx.block_of(operation);
+    let result = cx.build_value(block, PtrAdd, &ty, &[base, offset], Plain);
     replace_pure(cx.context, operation, &Arg::Value(result));
     true
 }
@@ -546,15 +529,17 @@ fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
             .any(|&r| cx.context.value(r).ty == crate::mir::Type::State)
         {
             let inputs = matchers::data_inputs(cx.context, operation);
-            let replacement = cx
-                .build(GenericOp::BuiltinCall)
-                .before(operation)
-                .copy_fields_of(operation)
-                .ty(&ty)
-                .operands(inputs)
-                .emit()
-                .expect("a call");
-            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            let block = cx.block_of(operation);
+            let properties = matchers::generic(cx.context, operation).clone();
+            let call = build(
+                cx.context,
+                block,
+                GenericOp::BuiltinCall,
+                &inputs,
+                properties,
+            );
+            let replacement = cx.context.add_result(call, (&ty).result_type());
+            replace_pure(cx.context, operation, &Arg::Value(replacement));
             return true;
         }
         return false;
@@ -624,14 +609,8 @@ fn form_native_fma(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
     if arguments.len() != 3 || arguments.iter().any(|&a| cx.value_type(a) != *ty) || variadic {
         panic!("Invalid floating-point intrinsic {name}");
     }
-    let fused = cx
-        .build(GenericOp::Fma)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operands(arguments)
-        .value()
-        .expect("an fma");
+    let block = cx.block_of(operation);
+    let fused = cx.build_value(block, GenericOp::Fma, &*ty, &arguments, FMA::new());
     replace_pure(cx.context, operation, &Arg::Value(fused));
     true
 }
@@ -747,26 +726,23 @@ fn lower_libm_call(
         cx.function,
         &Const::Global(LlvmType::Pointer { address_space: 0 }, function),
     );
+    let mut fields = Fields::new()
+        .function_type(&function_type)
+        .num_arguments(arguments.len())
+        .runtime_call(true);
+    if unordered {
+        fields.set(
+            "attributes",
+            crate::isel::call_state::unordered_attributes(),
+        );
+    }
+    let properties = build_call_properties(GenericOp::Call, fields, None).expect("a call");
+    let block = cx.block_of(operation);
+    let operands: Vec<ValueId> = std::iter::once(callee)
+        .chain(arguments.iter().copied())
+        .collect();
     let call = cx
-        .build(GenericOp::Call)
-        .before(operation)
-        .ty(&ty)
-        .operand(callee)
-        .operands(arguments.iter().copied())
-        .fields({
-            let mut fields = Fields::new()
-                .function_type(&function_type)
-                .num_arguments(arguments.len())
-                .runtime_call(true);
-            if unordered {
-                fields.set(
-                    "attributes",
-                    crate::isel::call_state::unordered_attributes(),
-                );
-            }
-            fields
-        })
-        .emit()
+        .build_call(block, &ty, &operands, properties)
         .expect("a call");
     replace_call(cx.context, operation, call);
     true
@@ -808,17 +784,13 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
         cx.value_type(cx.result(operation))
     };
     let name = cx.callee_name(operation);
+    let block = cx.block_of(operation);
     let sign_bit = |ty: &LlvmType| BigInt::from(1) << if *ty == LlvmType::Float { 31 } else { 63 };
     let result = if opcode == Some(GenericOp::Fneg) && is_float_or_double(&ty) {
         let operand =
             matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
         let mask = build_constant(cx.context, cx.function, &float_const(&ty, sign_bit(&ty)));
-        cx.build_x86(X86Op::FloatNeg)
-            .before(operation)
-            .ty(&ty)
-            .operands([operand, mask])
-            .emit()
-            .expect("an x86 operation")
+        cx.build_value(block, X86Op::FloatNeg, &ty, &[operand, mask], Plain)
     } else if matches!(name.as_deref(), Some("llvm.fabs.f32" | "llvm.fabs.f64")) {
         let arguments = cx.call_arguments(operation);
         if !is_float_or_double(&ty) || arguments.len() != 1 || cx.value_type(arguments[0]) != ty {
@@ -829,12 +801,7 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
             cx.function,
             &float_const(&ty, sign_bit(&ty) - 1),
         );
-        cx.build_x86(X86Op::FloatAbs)
-            .before(operation)
-            .ty(&ty)
-            .operands([arguments[0], mask])
-            .emit()
-            .expect("an x86 operation")
+        cx.build_value(block, X86Op::FloatAbs, &ty, &[arguments[0], mask], Plain)
     } else if matches!(
         name.as_deref(),
         Some("llvm.copysign.f32" | "llvm.copysign.f64")
@@ -848,27 +815,17 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
         }
         let sign = sign_bit(&ty);
         let mask = build_constant(cx.context, cx.function, &float_const(&ty, sign.clone() - 1));
-        let magnitude = cx
-            .build_x86(X86Op::FloatAbs)
-            .before(operation)
-            .ty(&ty)
-            .operands([arguments[0], mask])
-            .emit()
-            .expect("an x86 operation");
+        let magnitude = cx.build_value(block, X86Op::FloatAbs, &ty, &[arguments[0], mask], Plain);
         let mask = build_constant(cx.context, cx.function, &float_const(&ty, sign));
-        let sign_bit_value = cx
-            .build_x86(X86Op::FloatSign)
-            .before(operation)
-            .ty(&ty)
-            .operands([arguments[1], mask])
-            .emit()
-            .expect("an x86 operation");
-        cx.build_x86(X86Op::FloatOr)
-            .before(operation)
-            .ty(&ty)
-            .operands([Arg::Op(magnitude), Arg::Op(sign_bit_value)])
-            .emit()
-            .expect("an x86 operation")
+        let sign_bit_value =
+            cx.build_value(block, X86Op::FloatSign, &ty, &[arguments[1], mask], Plain);
+        cx.build_value(
+            block,
+            X86Op::FloatOr,
+            &ty,
+            &[magnitude, sign_bit_value],
+            Plain,
+        )
     } else if opcode == Some(GenericOp::Fptoui)
         && ty == LlvmType::Integer(64)
         && is_float_or_double(&cx.value_type(matchers::operand_value(
@@ -885,16 +842,11 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
             4890909195324358656u64.into()
         };
         let threshold = build_constant(cx.context, cx.function, &float_const(&source_type, bits));
-        cx.build_x86(X86Op::FpToUi64)
-            .before(operation)
-            .ty(&ty)
-            .operands([operand, threshold])
-            .emit()
-            .expect("an x86 operation")
+        cx.build_value(block, X86Op::FpToUi64, &ty, &[operand, threshold], Plain)
     } else {
         return false;
     };
-    replace_pure(cx.context, operation, &Arg::Op(result));
+    replace_pure(cx.context, operation, &Arg::Value(result));
     true
 }
 
@@ -938,45 +890,42 @@ fn emit_runtime_call(
         cx.function,
         &Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
     );
-    let mut build = cx
-        .build(GenericOp::Call)
-        .before(anchor)
-        .operand(callee)
-        .operands(arguments.iter().copied())
-        .fields({
-            let mut fields = Fields::new()
-                .function_type(&function_type)
-                .num_arguments(arguments.len())
-                .runtime_call(true);
-            if unordered {
-                fields.set(
-                    "attributes",
-                    crate::isel::call_state::unordered_attributes(),
-                );
-            }
-            fields
-        });
-    if *ty != LlvmType::Void {
-        build = build.ty(ty);
+    let mut fields = Fields::new()
+        .function_type(&function_type)
+        .num_arguments(arguments.len())
+        .runtime_call(true);
+    if unordered {
+        fields.set(
+            "attributes",
+            crate::isel::call_state::unordered_attributes(),
+        );
     }
-    if let Some(state) = state {
-        build = build.state(state);
+    let properties = build_call_properties(GenericOp::Call, fields, None).expect("a call");
+    let mut operands = vec![callee];
+    operands.extend_from_slice(arguments);
+    operands.extend(state);
+    let block = cx.block_of(anchor);
+    let call = cx
+        .build_call(block, ty, &operands, properties)
+        .expect("a runtime call");
+    if state.is_some() {
+        cx.context.add_result(call, crate::mir::Type::State);
     }
-    build.emit().expect("a runtime call")
+    call
 }
 
 /// `resume` calls the unwinder's `_Unwind_Resume` with the exception pointer.
 fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let value = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
     let pointer = LlvmType::Pointer { address_space: 0 };
-    let exception = cx
-        .build(GenericOp::ExtractValue)
-        .before(operation)
-        .ty(&pointer)
-        .operand(value)
-        .fields(Fields::new().indices(vec![0]))
-        .value()
-        .expect("an extract");
+    let block = cx.block_of(operation);
+    let exception = cx.build_value(
+        block,
+        GenericOp::ExtractValue,
+        &pointer,
+        &[value],
+        Indices::new(vec![0]),
+    );
     let input = crate::mir::state::input_state(cx.context, operation);
     let call = emit_runtime_call(
         cx,
@@ -989,11 +938,7 @@ fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
     );
     let state = *cx.context.operation(call).results().last().unwrap();
     // A fresh terminator rather than the parsed one, whose operand constraints no longer fit.
-    cx.build(GenericOp::Unreachable)
-        .before(operation)
-        .operand(state)
-        .emit()
-        .expect("an unreachable");
+    build(cx.context, block, GenericOp::Unreachable, &[state], Plain);
     cx.context.invalidate_operation(operation);
     true
 }
@@ -1118,19 +1063,17 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     let argument = cx.call_arguments(operation)[0];
     let entry = cx.function.entry(cx.context).expect("an entry block");
     let pointer = LlvmType::Pointer { address_space: 0 };
-    let mut fields = Fields::new().align(0);
-    fields.set("allocated_type", crate::mir::Type::Llvm(ty.mir_text()));
     let one = build_iconst(cx.context, cx.function, LlvmType::Integer(32), 1);
-    let slot = cx
-        .build(GenericOp::Alloca)
-        .at_end(entry)
-        .fresh()
-        .ty(&pointer)
-        .operand(one)
-        .fields(fields)
-        .emit()
-        .expect("an alloca");
-    let slot_value = cx.result(slot);
+    let [slot_value] = build_values(
+        cx.context,
+        entry,
+        GenericOp::Alloca,
+        [&pointer],
+        &[one],
+        crate::mir::generic::Alloca::new((&ty).result_type()),
+    )[..] else {
+        unreachable!("an alloca's address")
+    };
     // The call writes the slot, which is its own: where `llvm.modf` orders against nothing, call
     // and load go in a chain of their own from the block's state rather than from the arbitrary
     // one, which a call that writes memory may not read (`isel::call_state`).
@@ -1151,41 +1094,36 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     );
     let call_value = cx.result(call);
     let state = *cx.context.operation(call).results().last().unwrap();
-    let load = cx
-        .build(GenericOp::Load)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operand(slot_value)
-        .state(state)
-        .fields(Fields::new().align(if double { 8 } else { 4 }))
-        .emit()
-        .expect("a load");
-    let loaded = cx.result(load);
-    let after = cx.context.operation(load).results()[1];
+    let block = cx.block_of(operation);
+    let [loaded, after] = build_values(
+        cx.context,
+        block,
+        GenericOp::Load,
+        [(&ty).result_type(), crate::mir::Type::State],
+        &[slot_value, state],
+        Load {
+            align: if double { 8 } else { 4 },
+            ..Load::new()
+        },
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
     let pair_type = cx.value_type(cx.result(operation));
     let poison = build_poison(cx.context, cx.function, &pair_type);
-    let pair = cx
-        .build(GenericOp::InsertValue)
-        .before(operation)
-        .fresh()
-        .ty(&pair_type)
-        .operand(poison)
-        .operand(call_value)
-        .fields(Fields::new().indices(vec![0]))
-        .value()
-        .expect("insert_value");
-    let pair_value = pair;
-    let pair = cx
-        .build(GenericOp::InsertValue)
-        .before(operation)
-        .fresh()
-        .ty(&pair_type)
-        .operands([pair_value, loaded])
-        .fields(Fields::new().indices(vec![1]))
-        .value()
-        .expect("insert_value");
-    let pair_value = pair;
+    let pair = cx.build_value(
+        block,
+        GenericOp::InsertValue,
+        &pair_type,
+        &[poison, call_value],
+        Indices::new(vec![0]),
+    );
+    let pair_value = cx.build_value(
+        block,
+        GenericOp::InsertValue,
+        &pair_type,
+        &[pair, loaded],
+        Indices::new(vec![1]),
+    );
     let results = cx.context.operation(operation).results().to_vec();
     for result in results {
         let replacement = if cx.context.value(result).ty == crate::mir::Type::State {
@@ -1268,53 +1206,34 @@ fn widen_overflow_arithmetic(
     } else {
         GenericOp::Zext
     };
-    let value = |cx: &mut RewriteContext<'_, GenericExtra>,
-                 op: GenericOp,
-                 ty: &LlvmType,
-                 operands: Vec<Arg>,
-                 fields: Fields| {
-        cx.build(op)
-            .before(operation)
-            .fresh()
-            .ty(ty)
-            .operands(operands)
-            .fields(fields)
-            .value()
-            .expect("an overflow widening operation")
-    };
+    let block = cx.block_of(operation);
     let arguments = cx.call_arguments(operation);
-    let first = value(cx, extend, &wide, vec![arguments[0].into()], Fields::new());
-    let second = value(cx, extend, &wide, vec![arguments[1].into()], Fields::new());
-    let exact = value(
-        cx,
-        op,
-        &wide,
-        vec![first.into(), second.into()],
-        Fields::new(),
-    );
-    let narrow = value(cx, GenericOp::Trunc, &ty, vec![exact.into()], Fields::new());
-    let again = value(cx, extend, &wide, vec![narrow.into()], Fields::new());
-    let overflow = value(
-        cx,
+    let first = cx.build_value(block, extend, &wide, &[arguments[0]], Cast::new());
+    let second = cx.build_value(block, extend, &wide, &[arguments[1]], Cast::new());
+    let exact = cx.build_value(block, op, &wide, &[first, second], BinOp::new());
+    let narrow = cx.build_value(block, GenericOp::Trunc, &ty, &[exact], Cast::new());
+    let again = cx.build_value(block, extend, &wide, &[narrow], Cast::new());
+    let overflow = cx.build_value(
+        block,
         GenericOp::Icmp,
         &LlvmType::Integer(1),
-        vec![again.into(), exact.into()],
-        Fields::new().pred(crate::mir::generic::Predicate::Ne),
+        &[again, exact],
+        crate::mir::generic::Compare::new(crate::mir::generic::Predicate::Ne),
     );
     let poison = build_poison(cx.context, cx.function, &pair_type);
-    let pair = value(
-        cx,
+    let pair = cx.build_value(
+        block,
         GenericOp::InsertValue,
         &pair_type,
-        vec![poison.into(), narrow.into()],
-        Fields::new().indices(vec![0]),
+        &[poison, narrow],
+        Indices::new(vec![0]),
     );
-    let pair = value(
-        cx,
+    let pair = cx.build_value(
+        block,
         GenericOp::InsertValue,
         &pair_type,
-        vec![pair.into(), overflow.into()],
-        Fields::new().indices(vec![1]),
+        &[pair, overflow],
+        Indices::new(vec![1]),
     );
     let input = crate::mir::state::input_state(cx.context, operation);
     let results = cx.context.operation(operation).results().to_vec();
@@ -1439,71 +1358,55 @@ pub fn expand_round<X>(
                 &Const::Text(integer.clone(), format!("<{}>", lanes.join(", "))),
             )
         };
-        let pattern = cx
-            .build(GenericOp::Bitcast)
-            .before(operation)
-            .fresh()
-            .ty(&integer)
-            .operand(x)
-            .value()
-            .expect("bitcast");
+        let pattern = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Bitcast,
+            &integer,
+            &[x],
+            Cast::new(),
+        );
         let sign_mask = splat_of(cx, sign);
-        let sign_bits = cx
-            .build(GenericOp::And)
-            .before(operation)
-            .fresh()
-            .ty(&integer)
-            .operands([pattern, sign_mask])
-            .value()
-            .expect("and");
+        let sign_bits = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::And,
+            &integer,
+            &[pattern, sign_mask],
+            BinOp::new(),
+        );
         let half_mask = splat_of(cx, BigInt::from(below_half(bits)));
-        let offset_bits = cx
-            .build(GenericOp::Or)
-            .before(operation)
-            .fresh()
-            .ty(&integer)
-            .operands([sign_bits, half_mask])
-            .value()
-            .expect("or");
+        let offset_bits = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Or,
+            &integer,
+            &[sign_bits, half_mask],
+            BinOp::new(),
+        );
 
-        cx.build(GenericOp::Bitcast)
-            .before(operation)
-            .fresh()
-            .ty(&ty)
-            .operand(offset_bits)
-            .value()
-            .expect("bitcast")
+        cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Bitcast,
+            &ty,
+            &[offset_bits],
+            Cast::new(),
+        )
     } else {
         let mask = build_constant(cx.context, cx.function, &float_const(&ty, sign));
-        let sign_bit = cx
-            .build_x86(X86Op::FloatSign)
-            .before(operation)
-            .ty(&ty)
-            .operands([x, mask])
-            .emit()
-            .expect("an x86 operation");
+        let block = cx.block_of(operation);
+        let sign_bit = cx.build_value(block, X86Op::FloatSign, &ty, &[x, mask], Plain);
         let half = build_constant(
             cx.context,
             cx.function,
             &float_const(&ty, BigInt::from(below_half(bits))),
         );
-        let offset = cx
-            .build_x86(X86Op::FloatOr)
-            .before(operation)
-            .ty(&ty)
-            .operands([Arg::Op(sign_bit), Arg::Value(half)])
-            .emit()
-            .expect("an x86 operation");
-        cx.result(offset)
+        cx.build_value(block, X86Op::FloatOr, &ty, &[sign_bit, half], Plain)
     };
-    let total = cx
-        .build(GenericOp::Fadd)
-        .before(operation)
-        .fresh()
-        .ty(&ty)
-        .operands([x, offset])
-        .value()
-        .expect("fadd");
+    let total = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Fadd,
+        &ty,
+        &[x, offset],
+        BinOp::new(),
+    );
     let target = format!("llvm.trunc.{}", parts[2]);
     cx.declare_function(&target, &function_type);
     if let Some(props) = cx
@@ -1576,13 +1479,13 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
     let stored_value = if loading || typ == original {
         original_value
     } else {
-        cx.build(GenericOp::Zext)
-            .before(operation)
-            .fresh()
-            .ty(&typ)
-            .operand(original_value)
-            .value()
-            .expect("zext")
+        cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Zext,
+            &typ,
+            &[original_value],
+            Cast::new(),
+        )
     };
     let pointer = cx.value_type(address);
     let mut value: Option<ValueId> = None;
@@ -1592,107 +1495,102 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
             address
         } else {
             let offset = build_iconst(cx.context, cx.function, LlvmType::Integer(64), offset);
-            cx.build(GenericOp::PtrAdd)
-                .before(operation)
-                .fresh()
-                .ty(&pointer)
-                .operands([address, offset])
-                .value()
-                .expect("ptr_add")
+            cx.build_value(
+                cx.block_of(operation),
+                GenericOp::PtrAdd,
+                &pointer,
+                &[address, offset],
+                Plain,
+            )
         };
         let piece_align = if offset != 0 {
             gcd_u64(align, u64::from(offset))
         } else {
             align
         } as i64;
-        let fields = || Fields::new().align(piece_align);
+        let block = cx.block_of(operation);
         if loading {
-            let piece = cx
-                .build(GenericOp::Load)
-                .before(operation)
-                .fresh()
-                .ty(&piece_type)
-                .operand(piece_address)
-                .state(state)
-                .fields(fields())
-                .emit()
-                .expect("load");
-            state = cx.context.operation(piece).results()[1];
-            let piece = cx.result(piece);
-            let mut part = cx
-                .build(GenericOp::Zext)
-                .before(operation)
-                .fresh()
-                .ty(&typ)
-                .operand(piece)
-                .value()
-                .expect("zext");
+            let [piece, after] = build_values(
+                cx.context,
+                block,
+                GenericOp::Load,
+                [(&piece_type).result_type(), crate::mir::Type::State],
+                &[piece_address, state],
+                Load {
+                    align: piece_align,
+                    ..Load::new()
+                },
+            )[..] else {
+                unreachable!("a load's value and state")
+            };
+            state = after;
+            let mut part = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Zext,
+                &typ,
+                &[piece],
+                Cast::new(),
+            );
             if offset != 0 {
                 let amount = build_iconst(cx.context, cx.function, &typ, offset * 8);
-                part = cx
-                    .build(GenericOp::Shl)
-                    .before(operation)
-                    .fresh()
-                    .ty(&typ)
-                    .operands([part, amount])
-                    .value()
-                    .expect("shl");
+                part = cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Shl,
+                    &typ,
+                    &[part, amount],
+                    BinOp::new(),
+                );
             }
             value = Some(match value {
                 None => part,
-                Some(v) => cx
-                    .build(GenericOp::Or)
-                    .before(operation)
-                    .fresh()
-                    .ty(&typ)
-                    .operands([v, part])
-                    .value()
-                    .expect("or"),
+                Some(v) => cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Or,
+                    &typ,
+                    &[v, part],
+                    BinOp::new(),
+                ),
             });
         } else {
             let mut stored = stored_value;
             if offset != 0 {
                 let amount = build_iconst(cx.context, cx.function, &typ, offset * 8);
-                stored = cx
-                    .build(GenericOp::Lshr)
-                    .before(operation)
-                    .fresh()
-                    .ty(&typ)
-                    .operands([stored, amount])
-                    .value()
-                    .expect("lshr");
+                stored = cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Lshr,
+                    &typ,
+                    &[stored, amount],
+                    BinOp::new(),
+                );
             }
-            stored = cx
-                .build(GenericOp::Trunc)
-                .before(operation)
-                .fresh()
-                .ty(&piece_type)
-                .operand(stored)
-                .value()
-                .expect("trunc");
-            let piece = cx
-                .build(GenericOp::Store)
-                .before(operation)
-                .fresh()
-                .ty(&LlvmType::Void)
-                .operands([stored, piece_address])
-                .state(state)
-                .fields(fields())
-                .emit()
-                .expect("store");
-            state = cx.context.operation(piece).results()[0];
+            stored = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Trunc,
+                &piece_type,
+                &[stored],
+                Cast::new(),
+            );
+            state = build_values(
+                cx.context,
+                block,
+                GenericOp::Store,
+                [crate::mir::Type::State],
+                &[stored, piece_address, state],
+                crate::mir::generic::Store {
+                    align: piece_align,
+                    ..crate::mir::generic::Store::new()
+                },
+            )[0];
         }
     }
     if let Some(v) = value.filter(|_| typ != original) {
-        value = Some(
-            cx.build(GenericOp::Trunc)
-                .before(operation)
-                .fresh()
-                .ty(&original)
-                .operand(v)
-                .value()
-                .expect("trunc"),
-        );
+        value = Some(cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Trunc,
+            &original,
+            &[v],
+            Cast::new(),
+        ));
     }
     let results = cx.context.operation(operation).results().to_vec();
     for result in results {
@@ -1722,44 +1620,41 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
     let (condition, chosen, other) = (inputs[0], inputs[1], inputs[2]);
     // The poison the members go into is made where the first goes in, as it was when the builder
     // defined constant operands.
+    let block = cx.block_of(operation);
     let mut result: Option<ValueId> = None;
     for (index, member) in fields.iter().enumerate() {
         let mut sides = Vec::new();
         for side in [chosen, other] {
-            let extract = cx
-                .build(GenericOp::ExtractValue)
-                .before(operation)
-                .fresh()
-                .ty(member)
-                .operand(side)
-                .fields(Fields::new().indices(vec![index as i64]))
-                .value()
-                .expect("extract_value");
+            let extract = cx.build_value(
+                block,
+                GenericOp::ExtractValue,
+                member,
+                &[side],
+                Indices::new(vec![index as i64]),
+            );
             sides.push(extract);
         }
         // Each member's select is a piece of this one: its probabilities, mark and flags describe
         // the same condition.
-        let picked = cx
-            .build(GenericOp::Select)
-            .before(operation)
-            .like(operation)
-            .ty(member)
-            .operands([condition, sides[0], sides[1]])
-            .value()
-            .expect("select");
+        let properties = matchers::generic(cx.context, operation).clone();
+        let picked = cx.build_value(
+            block,
+            GenericOp::Select,
+            member,
+            &[condition, sides[0], sides[1]],
+            properties,
+        );
         let base = match result {
             Some(value) => value,
             None => build_poison(cx.context, cx.function, &ty),
         };
-        let insert = cx
-            .build(GenericOp::InsertValue)
-            .before(operation)
-            .fresh()
-            .ty(&ty)
-            .operands([base, picked])
-            .fields(Fields::new().indices(vec![index as i64]))
-            .value()
-            .expect("insert_value");
+        let insert = cx.build_value(
+            block,
+            GenericOp::InsertValue,
+            &ty,
+            &[base, picked],
+            Indices::new(vec![index as i64]),
+        );
         result = Some(insert);
     }
     let result = result.unwrap_or_else(|| build_poison(cx.context, cx.function, &ty));
@@ -1882,14 +1777,17 @@ fn lower_thread_local(
     let x86 = |cx: &mut RewriteContext<'_, GenericExtra>,
                op: X86Op,
                ty: &LlvmType,
-               attributes: Vec<(&str, DataValue)>,
-               operands: Vec<Arg>| {
-        let mut build = cx.build_x86(op).before(operation).ty(ty).operands(operands);
-        for (key, value) in attributes {
-            build = build.x86_attribute(key, value);
+               attributes: Vec<(&str, DataValue)>| {
+        let properties: GenericProps = crate::mir::generic::LlvmSource {
+            payload: DataValue::Null,
+            attributes: attributes
+                .into_iter()
+                .map(|(key, value)| (key.to_string(), value))
+                .collect(),
         }
-        let created = build.emit().expect("an x86 operation");
-        cx.result(created)
+        .into();
+        let block = cx.block_of(operation);
+        cx.build_value(block, op, ty, &[], properties)
     };
     let thread_pointer = |cx: &mut RewriteContext<'_, GenericExtra>| {
         x86(
@@ -1897,17 +1795,12 @@ fn lower_thread_local(
             X86Op::ThreadPointer,
             &ty,
             vec![("segment", DataValue::Bool(policy.thread_pointer_segment))],
-            vec![],
         )
     };
     let expanded = match policy.object_format {
-        crate::x86::policy::ObjectFormat::MachO => x86(
-            cx,
-            X86Op::TlvAddress,
-            &ty,
-            vec![("symbol", symbol())],
-            vec![],
-        ),
+        crate::x86::policy::ObjectFormat::MachO => {
+            x86(cx, X86Op::TlvAddress, &ty, vec![("symbol", symbol())])
+        }
         crate::x86::policy::ObjectFormat::Elf => {
             let model = tls_model(cx, value, &variable, policy.shared_library);
             if model == 1 {
@@ -1919,22 +1812,16 @@ fn lower_thread_local(
                         X86Op::TlsDescriptor,
                         &i64_type,
                         vec![("symbol", symbol())],
-                        vec![],
                     );
-                    cx.build(GenericOp::PtrAdd)
-                        .before(operation)
-                        .ty(&ty)
-                        .operands([base, offset])
-                        .value()
-                        .expect("a pointer addition")
-                } else {
-                    x86(
-                        cx,
-                        X86Op::TlsAddress,
+                    cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::PtrAdd,
                         &ty,
-                        vec![("symbol", symbol())],
-                        vec![],
+                        &[base, offset],
+                        Plain,
                     )
+                } else {
+                    x86(cx, X86Op::TlsAddress, &ty, vec![("symbol", symbol())])
                 }
             } else {
                 let descriptor = model == 2 && policy.tls_descriptors;
@@ -1950,7 +1837,6 @@ fn lower_thread_local(
                         X86Op::TlsModuleBase,
                         &ty,
                         vec![("symbol", DataValue::String(name))],
-                        vec![],
                     )
                 } else {
                     thread_pointer(cx)
@@ -1963,7 +1849,6 @@ fn lower_thread_local(
                         ("model", DataValue::Enum(tls_model_name(model).into())),
                         ("symbol", symbol()),
                     ],
-                    vec![],
                 );
                 if descriptor {
                     // The offset of the module's block plus that of the variable in it: the
@@ -1974,24 +1859,24 @@ fn lower_thread_local(
                         X86Op::TlsDescriptor,
                         &i64_type,
                         vec![("symbol", DataValue::String("_TLS_MODULE_BASE_".into()))],
-                        vec![],
                     );
-                    let sum = cx
-                        .build(GenericOp::Add)
-                        .before(operation)
-                        .ty(&i64_type)
-                        .operands([block, offset])
-                        .value()
-                        .expect("an add");
-                    offset = sum;
+                    let at = cx.block_of(operation);
+                    offset = cx.build_value(
+                        at,
+                        GenericOp::Add,
+                        &i64_type,
+                        &[block, offset],
+                        BinOp::new(),
+                    );
                 }
 
-                cx.build(GenericOp::PtrAdd)
-                    .before(operation)
-                    .ty(&ty)
-                    .operands([base, offset])
-                    .value()
-                    .expect("a pointer addition")
+                cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::PtrAdd,
+                    &ty,
+                    &[base, offset],
+                    Plain,
+                )
             }
         }
         format => panic!("No thread-local variables for {format:?}"),
@@ -2237,7 +2122,9 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
             .expect("a sized type");
         let element_size = cx.layout.alloc_size(&element).expect("a size");
         let count = matchers::operand_value(cx.context, cx.context.operation(alloca).operands()[0]);
-        let size: Arg = if let Some(constant) = matchers::int_constant(cx.context, count).cloned() {
+        let size: ValueId = if let Some(constant) =
+            matchers::int_constant(cx.context, count).cloned()
+        {
             let LlvmType::Integer(bits) = cx.value_type(count) else {
                 panic!("an integer count");
             };
@@ -2248,45 +2135,51 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
             if total >= BigInt::from(1) << 31 {
                 panic!("Alloca size exceeds a signed 32-bit immediate");
             }
-            Arg::Value(build_iconst(cx.context, cx.function, &i64_type, total))
+            build_iconst(cx.context, cx.function, &i64_type, total)
         } else {
             let LlvmType::Integer(bits) = cx.value_type(count) else {
                 panic!("an integer count");
             };
             let mut count = count;
-            let step =
-                |cx: &mut RewriteContext<'_, GenericExtra>, op: GenericOp, operands: Vec<Arg>| {
-                    cx.build(op)
-                        .before(alloca)
-                        .fresh()
-                        .ty(&i64_type)
-                        .operands(operands)
-                        .value()
-                        .expect("an operation")
-                };
+            let block = cx.block_of(alloca);
             if bits < 64 {
-                count = step(cx, GenericOp::Zext, vec![Arg::Value(count)]);
+                count = cx.build_value(block, GenericOp::Zext, &i64_type, &[count], Cast::new());
             } else if bits > 64 {
-                count = step(cx, GenericOp::Trunc, vec![Arg::Value(count)]);
+                count = cx.build_value(block, GenericOp::Trunc, &i64_type, &[count], Cast::new());
             }
             if element_size != 1 {
                 let size = build_iconst(cx.context, cx.function, &i64_type, element_size);
-                count = step(cx, GenericOp::Mul, vec![count.into(), size.into()]);
+                count = cx.build_value(
+                    block,
+                    GenericOp::Mul,
+                    &i64_type,
+                    &[count, size],
+                    BinOp::new(),
+                );
             }
             let below = build_iconst(cx.context, cx.function, &i64_type, STACK_ALIGNMENT - 1);
-            let rounded = step(cx, GenericOp::Add, vec![count.into(), below.into()]);
+            let rounded = cx.build_value(
+                block,
+                GenericOp::Add,
+                &i64_type,
+                &[count, below],
+                BinOp::new(),
+            );
             let mask = build_iconst(
                 cx.context,
                 cx.function,
                 &i64_type,
                 -(STACK_ALIGNMENT as i64),
             );
-            let size = step(cx, GenericOp::And, vec![rounded.into(), mask.into()]);
-            Arg::Value(size)
+            cx.build_value(
+                block,
+                GenericOp::And,
+                &i64_type,
+                &[rounded, mask],
+                BinOp::new(),
+            )
         };
-        let block = cx.block_of(alloca);
-        let size_value = as_value(cx.context, block, &size);
-        builder::set_operand(cx.context, alloca, 0, &Arg::Value(size_value));
+        builder::set_operand(cx.context, alloca, 0, &Arg::Value(size));
         builder::update_fields(cx.context, alloca, |fields| {
             fields.set(
                 "allocated_type",

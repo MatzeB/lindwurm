@@ -11,6 +11,7 @@ use super::rewrite::{RewriteContext, matchers};
 use crate::graph::dominance::compute_dominator_tree;
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::mir::generic::Plain;
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
 
@@ -187,14 +188,13 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
             }
             let uses = cx.context.value(argument).uses().to_vec();
             let anchor = cx.context.block(block).operations()[0];
-            let pointer = cx
-                .build(GenericOp::PtrAdd)
-                .before(anchor)
-                .fresh()
-                .ty(&ty)
-                .operands([base, argument])
-                .value()
-                .expect("a ptr_add");
+            let pointer = cx.build_value(
+                cx.block_of(anchor),
+                GenericOp::PtrAdd,
+                &ty,
+                &[base, argument],
+                Plain,
+            );
             // The uses from before the sum was built: not the sum's own.
             for use_ in uses {
                 cx.context.set_operand(use_, Some(pointer));

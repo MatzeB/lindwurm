@@ -259,11 +259,29 @@ impl<'a, X> crate::isel::rewrite::RewriteContext<'a, X> {
         )
     }
 
+    /// [`crate::isel::calls::build_call`] in this context, with the module's data.
+    pub fn build_call(
+        &mut self,
+        block: BlockId,
+        ty: impl ResultType,
+        operands: &[ValueId],
+        properties: GenericProps,
+    ) -> Result<OperationId, String> {
+        crate::isel::calls::build_call(
+            self.context,
+            self.data.as_ref(),
+            block,
+            ty,
+            operands,
+            properties,
+        )
+    }
+
     /// [`build_value`] in this context.
     pub fn build_value(
         &mut self,
         block: BlockId,
-        op: GenericOp,
+        op: impl Opcode,
         ty: impl ResultType,
         operands: &[ValueId],
         properties: impl Into<GenericProps>,
@@ -273,11 +291,39 @@ impl<'a, X> crate::isel::rewrite::RewriteContext<'a, X> {
     }
 }
 
+/// An opcode the builders make: one of generic MIR, or of a target's dialect of it (x86's
+/// `x86/generic_ops.py`), which carries plain properties and is never simplified.
+pub trait Opcode: Copy + std::fmt::Debug {
+    fn id(self) -> crate::ir::OpId;
+    /// The generic opcode, if this is one.
+    fn generic(self) -> Option<GenericOp>;
+}
+
+impl Opcode for GenericOp {
+    fn id(self) -> crate::ir::OpId {
+        GenericOp::id(self)
+    }
+    fn generic(self) -> Option<GenericOp> {
+        Some(self)
+    }
+}
+
+impl Opcode for crate::mir::x86_ops::X86Op {
+    fn id(self) -> crate::ir::OpId {
+        crate::mir::x86_ops::X86Op::id(self)
+    }
+    fn generic(self) -> Option<GenericOp> {
+        None
+    }
+}
+
 /// The record `properties` is the one `op` carries (Python's assertion
 /// `type(properties) is name.properties_type`).
-fn checked(op: GenericOp, properties: impl Into<GenericProps>) -> GenericProps {
+fn checked(op: impl Opcode, properties: impl Into<GenericProps>) -> GenericProps {
     let properties = properties.into();
-    assert_eq!(properties.kind(), op.info().props, "{op:?}");
+    if let Some(generic) = op.generic() {
+        assert_eq!(properties.kind(), generic.info().props, "{op:?}");
+    }
     properties
 }
 
@@ -287,12 +333,25 @@ fn checked(op: GenericOp, properties: impl Into<GenericProps>) -> GenericProps {
 pub fn build(
     context: &mut Context,
     block: BlockId,
-    op: GenericOp,
+    op: impl Opcode,
     operands: &[ValueId],
     properties: impl Into<GenericProps>,
 ) -> OperationId {
     let properties = checked(op, properties);
-    let operation = new_mi_operation(context, block, op, OperationProperties::new(properties));
+    let operation = match op.generic() {
+        Some(generic) => new_mi_operation(
+            context,
+            block,
+            generic,
+            OperationProperties::new(properties),
+        ),
+        None => {
+            let operation =
+                context.add_operation(block, op.id(), OperationProperties::new(properties));
+            crate::isel::rewrite::builder::append_operation(context, operation);
+            operation
+        }
+    };
     for &value in operands {
         add_mi_operand(context, operation, Some(value), None);
     }
@@ -304,7 +363,7 @@ pub fn build(
 pub fn build_values<T: ResultType>(
     context: &mut Context,
     block: BlockId,
-    op: GenericOp,
+    op: impl Opcode,
     types: impl IntoIterator<Item = T>,
     operands: &[ValueId],
     properties: impl Into<GenericProps>,
@@ -327,7 +386,7 @@ pub fn build_value(
     context: &mut Context,
     scope: &Construction<'_>,
     block: BlockId,
-    op: GenericOp,
+    op: impl Opcode,
     ty: impl ResultType,
     operands: &[ValueId],
     properties: impl Into<GenericProps>,
@@ -335,7 +394,10 @@ pub fn build_value(
     let properties = checked(op, properties);
     let ty = ty.result_type();
     let operation = context.add_operation(block, op.id(), OperationProperties::new(properties));
-    if let Some(found) = construction_simplified(context, scope, operation, op, operands, &ty) {
+    if let Some(generic) = op.generic()
+        && let Some(found) =
+            construction_simplified(context, scope, operation, generic, operands, &ty)
+    {
         return found;
     }
     assert!(ty != Type::Llvm("void".into()), "{op:?}");

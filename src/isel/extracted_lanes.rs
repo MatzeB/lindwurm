@@ -23,6 +23,7 @@ use super::rewrite::builder::{Arg, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperandId, OperandOwner, OperationId, ValueId};
 use crate::mir::generic::GenericProps;
+use crate::mir::generic::{BinOp, Cast, Plain};
 use crate::mir::{GenericOp, LlvmType};
 
 /// Whether `use_` reads in `block`: an operation there or an edge that leaves it.
@@ -121,30 +122,19 @@ fn load_word(cx: &mut RewriteContext<'_, ()>, extract: OperationId) -> bool {
     }
     let word_type = LlvmType::Integer(bits as u32);
     let lane_type = LlvmType::Integer(lane_bits);
-    let frozen = cx
-        .build(GenericOp::Freeze)
-        .ty(&typ)
-        .operand(vector)
-        .at_end(block)
-        .emit()
-        .expect("a freeze");
-    let word = cx
-        .build(GenericOp::Bitcast)
-        .ty(&word_type)
-        .operand(frozen)
-        .at_end(block)
-        .value()
-        .expect("a bitcast");
+    let frozen = cx.build_value(block, GenericOp::Freeze, &typ, &[vector], Plain);
+    let word = cx.build_value(
+        block,
+        GenericOp::Bitcast,
+        &word_type,
+        &[frozen],
+        Cast::new(),
+    );
     let mut back: Option<ValueId> = None;
     for (use_, index) in lanes {
         let Some(index) = index else {
             let back = *back.get_or_insert_with(|| {
-                cx.build(GenericOp::Bitcast)
-                    .ty(&typ)
-                    .operand(word)
-                    .at_end(block)
-                    .value()
-                    .expect("a bitcast")
+                cx.build_value(block, GenericOp::Bitcast, &typ, &[word], Cast::new())
             });
             cx.context.set_operand(use_, Some(back));
             continue;
@@ -159,27 +149,27 @@ fn load_word(cx: &mut RewriteContext<'_, ()>, extract: OperationId) -> bool {
             .expect("a placed extract");
         let mut shifted = word;
         if index != 0 {
-            let amount = Arg::Value(crate::isel::generic_build::build_iconst(
+            let amount = crate::isel::generic_build::build_iconst(
                 cx.context,
                 cx.function,
                 &word_type,
                 index * u64::from(lane_bits),
-            ));
-            shifted = cx
-                .build(GenericOp::Lshr)
-                .ty(&word_type)
-                .operands([Arg::Value(word), amount])
-                .at_end(reader_block)
-                .value()
-                .expect("a shift");
+            );
+            shifted = cx.build_value(
+                reader_block,
+                GenericOp::Lshr,
+                &word_type,
+                &[word, amount],
+                BinOp::new(),
+            );
         }
-        let lane = cx
-            .build(GenericOp::Trunc)
-            .ty(&lane_type)
-            .operand(shifted)
-            .at_end(reader_block)
-            .value()
-            .expect("a truncation");
+        let lane = cx.build_value(
+            reader_block,
+            GenericOp::Trunc,
+            &lane_type,
+            &[shifted],
+            Cast::new(),
+        );
         replace_pure(cx.context, reader, &Arg::Value(lane));
     }
     true

@@ -10,6 +10,7 @@ use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::isel::generic_rewrite::{GenericExtra, constant, emit, replace};
 use crate::isel::rewrite::builder::Const;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
+use crate::mir::generic::Plain;
 use crate::mir::{GenericOp, LlvmType};
 
 type Cx<'a, 'b> = &'a mut RewriteContext<'b, GenericExtra>;
@@ -32,13 +33,13 @@ fn shuffle(
         format!("<{}>", indices.join(", ")),
     );
     let mask = crate::isel::generic_build::build_constant(cx.context, cx.function, &constant);
-    cx.build(GenericOp::ShuffleVector)
-        .before(anchor)
-        .fresh()
-        .ty(ty)
-        .operands([first, second, mask])
-        .value()
-        .expect("a shuffle")
+    cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::ShuffleVector,
+        ty,
+        &[first, second, mask],
+        Plain,
+    )
 }
 
 /// The earlier of two operations of one block.

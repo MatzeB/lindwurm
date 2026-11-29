@@ -17,6 +17,7 @@ use super::rewrite::builder::{Arg, replace_pure};
 use super::rewrite::matchers::{self, IntLane};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
+use crate::mir::generic::Plain;
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::state::{input_state, join_states, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -327,14 +328,13 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
             LlvmType::Integer(bits),
             offset,
         );
-        let moved = cx
-            .build(GenericOp::PtrAdd)
-            .before(operation)
-            .fresh()
-            .ty(&pointer_type)
-            .operands([address, offset])
-            .value()
-            .expect("a well-formed address");
+        let moved = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::PtrAdd,
+            &pointer_type,
+            &[address, offset],
+            Plain,
+        );
         address = moved;
     }
     let original = state_result(cx.context, last);

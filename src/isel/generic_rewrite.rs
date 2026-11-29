@@ -10,6 +10,7 @@ use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::graph::loops::LoopInfo;
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperationId, ValueId};
+use crate::mir::generic::Cast;
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -2968,12 +2969,7 @@ fn extend_at_definition(cx: Cx<'_, '_>, value: ValueId, wide: &LlvmType) -> Valu
         return extended;
     }
     let block = value_block(cx, value);
-    cx.build(GenericOp::Sext)
-        .at_end(block)
-        .ty(wide)
-        .operand(value)
-        .value()
-        .expect("an extension")
+    cx.build_value(block, GenericOp::Sext, wide, &[value], Cast::new())
 }
 
 /// Whether every use of `value` is the offset of a `ptr_add`, directly or scaled by a constant

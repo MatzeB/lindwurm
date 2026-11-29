@@ -461,15 +461,16 @@ pub fn build_call_properties(
 }
 
 /// Build a callee-first call at the end of `block` and specialize a builtin target (Python's
-/// `build_call()`): `ty` is the type of its result, none for a void call.
+/// `build_call()`): `ty` is the type of its result, `void` for none.
 pub fn build_call(
     context: &mut MirContext,
     data: Option<&LlvmModule>,
     block: BlockId,
-    ty: Option<MirType>,
+    ty: impl crate::isel::generic_build::ResultType,
     operands: &[ValueId],
     properties: GenericProps,
 ) -> Result<OperationId, String> {
+    let ty = ty.result_type();
     let operation = crate::mir::new_mi_operation(
         context,
         block,
@@ -479,7 +480,7 @@ pub fn build_call(
     for &value in operands {
         crate::mir::add_mi_operand(context, operation, Some(value), None);
     }
-    if let Some(ty) = ty {
+    if ty != MirType::Llvm("void".into()) {
         context.add_result(operation, ty);
     }
     specialize_call(context, data, operation)?;
