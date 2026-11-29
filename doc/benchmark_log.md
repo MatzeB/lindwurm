@@ -46,6 +46,33 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-29 17:52 UTC — cycles of the stores at the frame setup as pushes (claude_2_prologue_pushes 2721dd2b on 0cae3ee7)
+
+Cycles, `--no-prologue-spill-pushes` (off) against the default, at
+`b76f93c3`; plain builds, laptop `--march native`, CPU 2, perf 7.2.9, four
+code offsets of three runs each, `--remeasure-perf`, 17:41 to 17:52 UTC on
+a quiet machine (load 0.02 at the start, the core's other thread busy at
+most 1.8% of a run). The spread is each mean's min and max sample.
+
+| workload | off | default | cycles | spread off / default |
+| --- | ---: | ---: | ---: | ---: |
+| xz/containers | 4.311G | 4.305G | -0.14% | ±0.13% / ±0.10% |
+| xz/decode | 5.355G | 5.359G | +0.07% | ±0.17% / ±0.30% |
+| xz/fast | 2.528G | 2.523G | -0.20% | ±0.24% / ±0.52% |
+| xz/filters-checks | 13.917G | 13.929G | +0.09% | ±0.09% / ±0.18% |
+| xz/normal | 10.517G | 10.535G | +0.17% | ±0.06% / ±0.22% |
+| zstd/decompress | 16.648G | 16.647G | -0.01% | ±0.13% / ±0.04% |
+| zstd/ref | 17.978G | 17.986G | +0.04% | ±0.19% / ±0.36% |
+| zstd/test | 2.039G | 2.037G | -0.12% | ±0.50% / ±0.44% |
+| zstd/train | 6.130G | 6.140G | +0.16% | ±0.16% / ±0.54% |
+
+Totals: xz +0.06%, zstd +0.03%; perf's instructions move by -0.06% to
++0.02%. Every difference is within the spread of the two builds, so the
+pushes are cycle neutral here, including in xz, whose `lzma_mf_find`
+runs 47.9M pushes in place of stores; the static savings of the 09:26 UTC
+entry (xz -0.57%, zstd -0.14%) cost nothing measurable. No per-function
+profile was taken.
+
 ## 2026-11-29 13:55 UTC — the frequency threshold of common tails (fable52_code_size2 4bf7dde6 on b1dfb253)
 
 `--common-tail-frequency` at 0.002, 0.01, 0.02 and 0.05 (the default) with
