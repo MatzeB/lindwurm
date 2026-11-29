@@ -3,7 +3,8 @@
 //! These target rules run after the narrowing fixpoint, so their whole-word forms survive until
 //! selection. They do not move memory accesses in state.
 use crate::ir::{OperationId, ValueId};
-use crate::isel::generic_rewrite::{GenericExtra, constant, emit};
+use crate::isel::generic_build::build_iconst;
+use crate::isel::generic_rewrite::GenericExtra;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::mir::generic::GenericProps;
 use crate::mir::state::{input_state, state_result};
@@ -105,8 +106,14 @@ fn widen_masked_rmw(cx: &mut RewriteContext<'_, GenericExtra>, store: OperationI
         },
     );
     let result = cx.result(widened);
-    let mask = constant(cx, store, &wide, mask);
-    let replacement = emit(cx, store, GenericOp::And, &[result, mask], &wide, 0, None);
+    let mask = build_iconst(cx.context, cx.function, &wide, mask);
+    let replacement = cx.build_value(
+        cx.block_of(store),
+        GenericOp::And,
+        &wide,
+        &[result, mask],
+        crate::mir::generic::BinOp::new(),
+    );
     let slot = cx.context.operation(store).operands()[0];
     cx.context.set_operand(slot, Some(replacement));
     let new_state = state_result(cx.context, widened);
@@ -236,24 +243,20 @@ fn truncated_field(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
     if !call_free_loop(cx, loops, outer) {
         return false;
     }
-    let mask = constant(cx, operation, &wide, BigInt::from(u32::MAX));
-    let field = emit(
-        cx,
-        operation,
+    let mask = build_iconst(cx.context, cx.function, &wide, BigInt::from(u32::MAX));
+    let field = cx.build_value(
+        cx.block_of(operation),
         GenericOp::And,
-        &[shifted, mask],
         &wide,
-        0,
-        None,
+        &[shifted, mask],
+        crate::mir::generic::BinOp::new(),
     );
-    let result = emit(
-        cx,
-        operation,
+    let result = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Trunc,
-        &[field],
         &LlvmType::Integer(32),
-        0,
-        None,
+        &[field],
+        crate::mir::generic::Cast::new(),
     );
     crate::isel::generic_rewrite::replace(cx, operation, result);
     true

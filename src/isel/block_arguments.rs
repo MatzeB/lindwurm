@@ -1,7 +1,7 @@
 //! Merging block arguments that carry the same value (parts of Python's `generic_rewrite.py`:
 //! `_merge_offset_arguments`, `_merge_congruent_arguments`).
 use super::generic_rewrite::{
-    Cx, GenericExtra, constant, constant_add, emit, ensure_loops, signed_low_bits, value_block,
+    Cx, GenericExtra, constant_add, ensure_loops, signed_low_bits, value_block,
 };
 use super::rewrite::RewriteRule;
 use super::rewrite::builder::Const;
@@ -125,15 +125,18 @@ pub fn merge_offset_arguments(cx: Cx<'_, '_>) -> bool {
                     continue;
                 };
                 let anchor = cx.context.block(block).operations()[0];
-                let number = constant(cx, anchor, &LlvmType::Integer(bits), distance);
-                let total = emit(
-                    cx,
-                    anchor,
-                    GenericOp::Add,
-                    &[first, number],
+                let number = crate::isel::generic_build::build_iconst(
+                    cx.context,
+                    cx.function,
                     &LlvmType::Integer(bits),
-                    0,
-                    None,
+                    distance,
+                );
+                let total = cx.build_value(
+                    cx.block_of(anchor),
+                    GenericOp::Add,
+                    &LlvmType::Integer(bits),
+                    &[first, number],
+                    crate::mir::generic::BinOp::new(),
                 );
                 let argument_number = cx.context.value(argument).number;
                 let updates: Vec<ValueId> = cx
@@ -647,14 +650,12 @@ pub fn scale_vector_inductions(cx: Cx<'_, '_>) -> bool {
                             let scaled_lanes: Vec<BigInt> =
                                 step_lanes.iter().map(|v| v * &factor).collect();
                             let step_constant = vector_constant(cx, step_add, &ty, &scaled_lanes);
-                            let next = emit(
-                                cx,
-                                step_add,
+                            let next = cx.build_value(
+                                cx.block_of(step_add),
                                 GenericOp::Add,
-                                &[product, step_constant],
                                 &ty,
-                                0,
-                                None,
+                                &[product, step_constant],
+                                crate::mir::generic::BinOp::new(),
                             );
                             cx.context
                                 .add_operand(crate::ir::OperandOwner::Edge(edge), Some(next));

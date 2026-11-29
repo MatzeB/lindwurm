@@ -5,11 +5,11 @@
 //! immediately before the original. Replacements use ordinary SSA mutation and leave state edges
 //! intact. Rules are run to a fixed point so an expansion's new operations may simplify
 //! immediately.
-use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::graph::loops::LoopInfo;
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperationId, ValueId};
+use crate::isel::generic_build::build_iconst;
 use crate::isel::generic_build::build_values;
 use crate::mir::generic::{Cast, Load, Plain};
 use crate::mir::generic::{Fields, GenericProps, Predicate};
@@ -131,40 +131,6 @@ pub fn rewrite_generic_mir(
 
 pub type Cx<'a, 'b> = &'a mut RewriteContext<'b, GenericExtra>;
 
-/// A new operation in the block of `anchor` with the given operands and result type, or what
-/// it simplifies to (Python's `build_value()`); `flags` and `predicate` as the opcode takes them.
-pub fn emit(
-    cx: Cx<'_, '_>,
-    anchor: OperationId,
-    op: GenericOp,
-    operands: &[ValueId],
-    result: &LlvmType,
-    flags: u32,
-    predicate: Option<Predicate>,
-) -> ValueId {
-    let mut fields = Fields::new();
-    if flags != 0 {
-        fields = fields.flags(crate::mir::generic::Flags(flags));
-    }
-    if let Some(predicate) = predicate {
-        fields = fields.pred(predicate);
-    }
-    let properties =
-        GenericProps::from_attributes(op.info().props, fields.0).expect("a well-formed operation");
-    let block = cx.block_of(anchor);
-    cx.build_value(block, op, result, operands, properties)
-}
-
-/// An integer constant in front of `anchor`.
-pub fn constant(
-    cx: Cx<'_, '_>,
-    _anchor: OperationId,
-    ty: &LlvmType,
-    value: impl Into<BigInt>,
-) -> ValueId {
-    crate::isel::generic_build::build_iconst(cx.context, cx.function, ty, value)
-}
-
 /// Replace the operation by `result`, which takes over the operation's name unless it has one
 /// of its own (Python `replace_pure`).
 pub fn replace(cx: Cx<'_, '_>, operation: OperationId, result: ValueId) {
@@ -253,14 +219,12 @@ fn peel_constant(
     }
     let mut lhs = lhs;
     if narrow {
-        lhs = emit(
-            cx,
-            anchor,
+        lhs = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::Sext,
-            &[lhs],
             &LlvmType::Integer(bits),
-            0,
-            None,
+            &[lhs],
+            crate::mir::generic::Cast::new(),
         );
     }
     (lhs, constant)
@@ -436,28 +400,24 @@ fn rewrite_gep(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             peeled_indices.push(original);
         }
         if index_bits < bits && !peeled_any {
-            value = emit(
-                cx,
-                operation,
+            value = cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Sext,
-                &[value],
                 &index_type,
-                0,
-                None,
+                &[value],
+                crate::mir::generic::Cast::new(),
             );
         } else if index_bits > bits {
-            value = emit(
-                cx,
-                operation,
+            value = cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Trunc,
-                &[value],
                 &index_type,
-                0,
-                None,
+                &[value],
+                crate::mir::generic::Cast::new(),
             );
         }
         if stride != 1 {
-            let factor = constant(cx, operation, &index_type, stride);
+            let factor = build_iconst(cx.context, cx.function, &index_type, stride);
             // The flags describe the original index; without its constant, the product may
             // overflow where that one did not.
             let flags = if peeled_any {
@@ -465,37 +425,34 @@ fn rewrite_gep(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             } else {
                 (if inbounds || nusw { FLAG_NSW } else { 0 }) | (if nuw { FLAG_NUW } else { 0 })
             };
-            value = emit(
-                cx,
-                operation,
+            value = cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Mul,
-                &[value, factor],
                 &index_type,
-                flags,
-                None,
+                &[value, factor],
+                crate::mir::generic::BinOp {
+                    flags: crate::mir::generic::Flags(flags),
+                    ..crate::mir::generic::BinOp::new()
+                },
             );
         }
-        base = emit(
-            cx,
-            operation,
+        base = cx.build_value(
+            cx.block_of(operation),
             GenericOp::PtrAdd,
-            &[base, value],
             &pointer_type,
-            0,
-            None,
+            &[base, value],
+            crate::mir::generic::Plain,
         );
     }
     let total = signed_low_bits(&total, bits);
     if total != BigInt::from(0) {
-        let offset = constant(cx, operation, &index_type, total);
-        base = emit(
-            cx,
-            operation,
+        let offset = build_iconst(cx.context, cx.function, &index_type, total);
+        base = cx.build_value(
+            cx.block_of(operation),
             GenericOp::PtrAdd,
-            &[base, offset],
             &pointer_type,
-            0,
-            None,
+            &[base, offset],
+            crate::mir::generic::Plain,
         );
     }
     replace(cx, operation, base);
@@ -566,27 +523,29 @@ fn peel_ptradd_offset(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let mut rest = rest;
     if scaled != index {
-        let factor = constant(cx, operation, &ty, scale);
-        rest = emit(cx, operation, GenericOp::Mul, &[rest, factor], &ty, 0, None);
+        let factor = build_iconst(cx.context, cx.function, &ty, scale);
+        rest = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Mul,
+            &ty,
+            &[rest, factor],
+            crate::mir::generic::BinOp::new(),
+        );
     }
-    let result = emit(
-        cx,
-        operation,
+    let result = cx.build_value(
+        cx.block_of(operation),
         GenericOp::PtrAdd,
+        &pointer_type,
         &[base, rest],
-        &pointer_type,
-        0,
-        None,
+        crate::mir::generic::Plain,
     );
-    let offset = constant(cx, operation, &ty, displacement);
-    let result = emit(
-        cx,
-        operation,
+    let offset = build_iconst(cx.context, cx.function, &ty, displacement);
+    let result = cx.build_value(
+        cx.block_of(operation),
         GenericOp::PtrAdd,
-        &[result, offset],
         &pointer_type,
-        0,
-        None,
+        &[result, offset],
+        crate::mir::generic::Plain,
     );
     replace(cx, operation, result);
     if scaled != index && cx.context.value(index).uses().is_empty() {
@@ -623,23 +582,19 @@ fn narrow_ptradd(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let (base, mut offset) = (inputs[0], inputs[1]);
     let index_type = LlvmType::Integer(bits);
     let integer_type = LlvmType::Integer(pointer_bits);
-    let address = emit(
-        cx,
-        operation,
+    let address = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Ptrtoint,
-        &[base],
         &integer_type,
-        0,
-        None,
+        &[base],
+        crate::mir::generic::Cast::new(),
     );
-    let low = emit(
-        cx,
-        operation,
+    let low = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Trunc,
-        &[address],
         &index_type,
-        0,
-        None,
+        &[address],
+        crate::mir::generic::Cast::new(),
     );
     let LlvmType::Integer(offset_bits) = cx.value_type(offset) else {
         return false;
@@ -650,53 +605,58 @@ fn narrow_ptradd(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         } else {
             GenericOp::Trunc
         };
-        offset = emit(cx, operation, cast, &[offset], &index_type, 0, None);
+        offset = cx.build_value(
+            cx.block_of(operation),
+            cast,
+            &index_type,
+            &[offset],
+            crate::mir::generic::generic_properties(cast, Fields::new())
+                .expect("a well-formed record"),
+        );
     }
-    let low = emit(
-        cx,
-        operation,
+    let low = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Add,
-        &[low, offset],
         &index_type,
-        0,
-        None,
+        &[low, offset],
+        crate::mir::generic::BinOp::new(),
     );
-    let low = emit(
-        cx,
-        operation,
+    let low = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Zext,
+        &integer_type,
         &[low],
-        &integer_type,
-        0,
-        None,
+        crate::mir::generic::Cast::new(),
     );
-    let mask = constant(cx, operation, &integer_type, -(BigInt::from(1) << bits));
-    let high = emit(
-        cx,
-        operation,
+    let mask = build_iconst(
+        cx.context,
+        cx.function,
+        &integer_type,
+        -(BigInt::from(1) << bits),
+    );
+    let high = cx.build_value(
+        cx.block_of(operation),
         GenericOp::And,
+        &integer_type,
         &[address, mask],
-        &integer_type,
-        0,
-        None,
+        crate::mir::generic::BinOp::new(),
     );
-    let combined = emit(
-        cx,
-        operation,
+    let combined = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Or,
-        &[high, low],
         &integer_type,
-        FLAG_DISJOINT,
-        None,
+        &[high, low],
+        crate::mir::generic::BinOp {
+            flags: crate::mir::generic::Flags(FLAG_DISJOINT),
+            ..crate::mir::generic::BinOp::new()
+        },
     );
-    let result = emit(
-        cx,
-        operation,
+    let result = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Inttoptr,
-        &[combined],
         &pointer_type,
-        0,
-        None,
+        &[combined],
+        crate::mir::generic::Cast::new(),
     );
     replace(cx, operation, result);
     true
@@ -745,14 +705,15 @@ fn double_fmul(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         GenericProps::BinOp(b) => b.flags.0,
         _ => 0,
     };
-    let result = emit(
-        cx,
-        operation,
+    let result = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Fadd,
-        &[left, left],
         &ty,
-        flags,
-        None,
+        &[left, left],
+        crate::mir::generic::BinOp {
+            flags: crate::mir::generic::Flags(flags),
+            ..crate::mir::generic::BinOp::new()
+        },
     );
     replace(cx, operation, result);
     true
@@ -821,7 +782,7 @@ fn fold_constant_cast(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         value -= &result_modulus;
     }
     let ty = LlvmType::Integer(bits);
-    let folded = constant(cx, operation, &ty, value);
+    let folded = build_iconst(cx.context, cx.function, &ty, value);
     replace(cx, operation, folded);
     true
 }
@@ -946,42 +907,54 @@ fn fold_bound(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let value = lhs;
     let result = if predicate == Predicate::Ugt && bound == BigInt::from(1) {
-        let zero_value = constant(cx, operation, &ty, 0);
-        let zero = emit(
-            cx,
-            operation,
+        let zero_value = build_iconst(cx.context, cx.function, &ty, 0);
+        let zero = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Icmp,
-            &[value, zero_value],
             &LlvmType::Integer(1),
-            0,
-            Some(Predicate::Eq),
+            &[value, zero_value],
+            crate::mir::generic::Compare::new(Predicate::Eq),
         );
-        let extended = emit(cx, operation, GenericOp::Zext, &[zero], &ty, 0, None);
-        emit(
-            cx,
-            operation,
-            GenericOp::Add,
-            &[value, extended],
+        let extended = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Zext,
             &ty,
-            0,
-            None,
+            &[zero],
+            crate::mir::generic::Cast::new(),
+        );
+        cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Add,
+            &ty,
+            &[value, extended],
+            crate::mir::generic::BinOp::new(),
         )
     } else if matches!(predicate, Predicate::Sgt | Predicate::Slt) && bound == BigInt::from(0) {
-        let shift = constant(cx, operation, &ty, bits - 1);
-        let mut sign = emit(
-            cx,
-            operation,
+        let shift = build_iconst(cx.context, cx.function, &ty, bits - 1);
+        let mut sign = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Ashr,
-            &[value, shift],
             &ty,
-            0,
-            None,
+            &[value, shift],
+            crate::mir::generic::BinOp::new(),
         );
         if predicate == Predicate::Sgt {
-            let ones = constant(cx, operation, &ty, -1);
-            sign = emit(cx, operation, GenericOp::Xor, &[sign, ones], &ty, 0, None);
+            let ones = build_iconst(cx.context, cx.function, &ty, -1);
+            sign = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Xor,
+                &ty,
+                &[sign, ones],
+                crate::mir::generic::BinOp::new(),
+            );
         }
-        emit(cx, operation, GenericOp::And, &[value, sign], &ty, 0, None)
+        cx.build_value(
+            cx.block_of(operation),
+            GenericOp::And,
+            &ty,
+            &[value, sign],
+            crate::mir::generic::BinOp::new(),
+        )
     } else {
         return false;
     };
@@ -1063,43 +1036,82 @@ fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         };
         let opcode = GenericOp::from_id(cx.context.opcode(comparison)).expect("a comparison");
         let parts = matchers::data_inputs(cx.context, comparison);
-        condition = emit(
-            cx,
-            operation,
+        condition = cx.build_value(
+            cx.block_of(operation),
             opcode,
-            &parts,
             &LlvmType::Integer(1),
-            flags,
-            Some(predicate),
+            &parts,
+            crate::mir::generic::generic_properties(
+                opcode,
+                Fields::new()
+                    .flags(crate::mir::generic::Flags(flags))
+                    .pred(predicate),
+            )
+            .expect("a well-formed record"),
         );
         base = true_value.clone();
         difference = -difference;
     }
-    let mut term = emit(cx, operation, GenericOp::Zext, &[condition], &ty, 0, None);
+    let mut term = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Zext,
+        &ty,
+        &[condition],
+        crate::mir::generic::Cast::new(),
+    );
     let magnitude = u128::try_from(difference.magnitude().clone()).expect("a small difference");
     if magnitude > 1 {
         if magnitude & (magnitude - 1) == 0 {
-            let amount = constant(cx, operation, &ty, 127 - magnitude.leading_zeros() as i64);
-            term = emit(cx, operation, GenericOp::Shl, &[term, amount], &ty, 0, None);
+            let amount = build_iconst(
+                cx.context,
+                cx.function,
+                &ty,
+                127 - magnitude.leading_zeros() as i64,
+            );
+            term = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Shl,
+                &ty,
+                &[term, amount],
+                crate::mir::generic::BinOp::new(),
+            );
         } else {
-            let factor = constant(
-                cx,
-                operation,
+            let factor = build_iconst(
+                cx.context,
+                cx.function,
                 &ty,
                 i64::try_from(magnitude).expect("a cheap factor"),
             );
-            term = emit(cx, operation, GenericOp::Mul, &[term, factor], &ty, 0, None);
+            term = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Mul,
+                &ty,
+                &[term, factor],
+                crate::mir::generic::BinOp::new(),
+            );
         }
     }
     let base = signed_value(&base, bits);
     if difference > BigInt::from(0) {
         if base != BigInt::from(0) {
-            let offset = constant(cx, operation, &ty, base);
-            term = emit(cx, operation, GenericOp::Add, &[term, offset], &ty, 0, None);
+            let offset = build_iconst(cx.context, cx.function, &ty, base);
+            term = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Add,
+                &ty,
+                &[term, offset],
+                crate::mir::generic::BinOp::new(),
+            );
         }
     } else {
-        let from = constant(cx, operation, &ty, base);
-        term = emit(cx, operation, GenericOp::Sub, &[from, term], &ty, 0, None);
+        let from = build_iconst(cx.context, cx.function, &ty, base);
+        term = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Sub,
+            &ty,
+            &[from, term],
+            crate::mir::generic::BinOp::new(),
+        );
     }
     replace(cx, operation, term);
     if let Some(inverted) = inverted {
@@ -1128,14 +1140,12 @@ fn relative_index(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, index_bit
     } else {
         GenericOp::Trunc
     };
-    emit(
-        cx,
-        anchor,
+    cx.build_value(
+        cx.block_of(anchor),
         op,
-        &[value],
         &LlvmType::Integer(index_bits),
-        0,
-        None,
+        &[value],
+        crate::mir::generic::generic_properties(op, Fields::new()).expect("a well-formed record"),
     )
 }
 
@@ -1185,14 +1195,12 @@ fn rewrite_relative_load(cx: Cx<'_, '_>, call: OperationId) -> bool {
     let index_bits = cx.layout.index_size_bits(0).unwrap_or(64) as u32;
     let displacement_address = {
         let offset = relative_index(cx, call, offset, index_bits);
-        emit(
-            cx,
-            call,
+        cx.build_value(
+            cx.block_of(call),
             GenericOp::PtrAdd,
-            &[base, offset],
             &pointer_type,
-            0,
-            None,
+            &[base, offset],
+            crate::mir::generic::Plain,
         )
     };
     let state = crate::mir::state::input_state(cx.context, call);
@@ -1211,14 +1219,12 @@ fn rewrite_relative_load(cx: Cx<'_, '_>, call: OperationId) -> bool {
         unreachable!("a load's value and state")
     };
     let displacement = relative_index(cx, call, loaded, index_bits);
-    let relative = emit(
-        cx,
-        call,
+    let relative = cx.build_value(
+        cx.block_of(call),
         GenericOp::PtrAdd,
-        &[base, displacement],
         &pointer_type,
-        0,
-        None,
+        &[base, displacement],
+        crate::mir::generic::Plain,
     );
     for old in cx.context.operation(call).results().to_vec() {
         let replacement = if matches!(cx.context.value(old).ty, Type::State) {
@@ -1363,49 +1369,54 @@ fn rewrite_widen_signed_byte_compose(cx: Cx<'_, '_>, operation: OperationId) -> 
     for term in &terms {
         // Anchored at the old leaf extend's position, right after its load: x86 selection only
         // folds a load into an extending move when nothing stateful comes between them.
-        let wide = emit(
-            cx,
-            term.anchor,
+        let wide = cx.build_value(
+            cx.block_of(term.anchor),
             if term.signed {
                 GenericOp::Sext
             } else {
                 GenericOp::Zext
             },
-            &[term.byte],
             &bits64,
-            0,
-            None,
+            &[term.byte],
+            crate::mir::generic::generic_properties(
+                if term.signed {
+                    GenericOp::Sext
+                } else {
+                    GenericOp::Zext
+                },
+                Fields::new(),
+            )
+            .expect("a well-formed record"),
         );
         let shifted = if term.shift != 0 {
-            let amount = constant(cx, operation, &bits64, BigInt::from(term.shift));
+            let amount = build_iconst(cx.context, cx.function, &bits64, BigInt::from(term.shift));
             // A negative signed byte shifts ones out: no `nuw`.
             let flags = if term.signed {
                 FLAG_NSW
             } else {
                 FLAG_NUW | FLAG_NSW
             };
-            emit(
-                cx,
-                operation,
+            cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Shl,
-                &[wide, amount],
                 &bits64,
-                flags,
-                None,
+                &[wide, amount],
+                crate::mir::generic::BinOp {
+                    flags: crate::mir::generic::Flags(flags),
+                    ..crate::mir::generic::BinOp::new()
+                },
             )
         } else {
             wide
         };
         built = Some(match built {
             None => shifted,
-            Some(built) => emit(
-                cx,
-                operation,
+            Some(built) => cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Or,
-                &[built, shifted],
                 &bits64,
-                0,
-                None,
+                &[built, shifted],
+                crate::mir::generic::BinOp::new(),
             ),
         });
     }
@@ -1850,29 +1861,43 @@ fn parallel_bit_choice(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             if !known_defined(cx, mask) {
                 // One observation shared by both arms, before selection splits undefined
                 // reads. An existing freeze stays at its definition.
-                mask = emit(cx, operation, GenericOp::Freeze, &[mask], &ty, 0, None);
+                mask = cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Freeze,
+                    &ty,
+                    &[mask],
+                    crate::mir::generic::Plain,
+                );
                 made.push(mask);
             }
-            let ones = constant(cx, operation, &ty, -1);
-            let complement = emit(cx, operation, GenericOp::Xor, &[mask, ones], &ty, 0, None);
-            let negative = emit(
-                cx,
-                operation,
-                GenericOp::And,
-                &[complement, base],
+            let ones = build_iconst(cx.context, cx.function, &ty, -1);
+            let complement = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Xor,
                 &ty,
-                0,
-                None,
+                &[mask, ones],
+                crate::mir::generic::BinOp::new(),
             );
-            let positive = emit(cx, operation, GenericOp::And, &[other, mask], &ty, 0, None);
-            let result = emit(
-                cx,
-                operation,
-                GenericOp::Or,
-                &[positive, negative],
+            let negative = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::And,
                 &ty,
-                0,
-                None,
+                &[complement, base],
+                crate::mir::generic::BinOp::new(),
+            );
+            let positive = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::And,
+                &ty,
+                &[other, mask],
+                crate::mir::generic::BinOp::new(),
+            );
+            let result = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Or,
+                &ty,
+                &[positive, negative],
+                crate::mir::generic::BinOp::new(),
             );
             made.extend([ones, complement, negative, positive, result]);
             // A value the builder found has its own type.
@@ -1936,35 +1961,38 @@ fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let ty = *result;
     let input = arguments[0];
-    let frozen = emit(cx, operation, GenericOp::Freeze, &[input], &ty, 0, None);
-    let zero = constant(cx, operation, &ty, 0);
-    let negative = emit(
-        cx,
-        operation,
+    let frozen = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Freeze,
+        &ty,
+        &[input],
+        crate::mir::generic::Plain,
+    );
+    let zero = build_iconst(cx.context, cx.function, &ty, 0);
+    let negative = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Icmp,
-        &[frozen, zero],
         &LlvmType::Integer(1),
-        0,
-        Some(Predicate::Slt),
+        &[frozen, zero],
+        crate::mir::generic::Compare::new(Predicate::Slt),
     );
     let flags = if poison == Some(1) { FLAG_NSW } else { 0 };
-    let negated = emit(
-        cx,
-        operation,
+    let negated = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Sub,
+        &ty,
         &[zero, frozen],
-        &ty,
-        flags,
-        None,
+        crate::mir::generic::BinOp {
+            flags: crate::mir::generic::Flags(flags),
+            ..crate::mir::generic::BinOp::new()
+        },
     );
-    let result = emit(
-        cx,
-        operation,
+    let result = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Select,
-        &[negative, negated, frozen],
         &ty,
-        0,
-        None,
+        &[negative, negated, frozen],
+        crate::mir::generic::Select::new(),
     );
     let results = cx.context.operation(operation).results().to_vec();
     if results.len() > 1 {
@@ -1982,21 +2010,6 @@ fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 
 pub fn rule_abs() -> RewriteRule<GenericExtra> {
     RewriteRule::new(rewrite_abs).on_callee_prefixes(&["llvm.abs."])
-}
-
-/// `value` in an integer type, or in every lane of an integer vector.
-pub fn splat(cx: Cx<'_, '_>, anchor: OperationId, ty: &LlvmType, value: BigInt) -> ValueId {
-    match ty {
-        LlvmType::Vector { count, element, .. } => {
-            let lanes: Vec<String> = (0..*count).map(|_| format!("{element} {value}")).collect();
-            crate::isel::generic_build::build_constant(
-                cx.context,
-                cx.function,
-                &Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))),
-            )
-        }
-        _ => constant(cx, anchor, ty, value),
-    }
 }
 
 fn integer_lane_bits(ty: &LlvmType) -> Option<u32> {
@@ -2065,15 +2078,13 @@ fn combine_constant_adds(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let result = if total == BigInt::from(0) {
         value
     } else {
-        let amount = splat(cx, operation, &ty, total);
-        emit(
-            cx,
-            operation,
+        let amount = crate::isel::generic_build::build_splat(cx.context, cx.function, &ty, total);
+        cx.build_value(
+            cx.block_of(operation),
             GenericOp::Add,
-            &[value, amount],
             &ty,
-            0,
-            None,
+            &[value, amount],
+            crate::mir::generic::BinOp::new(),
         )
     };
     let inner_add = matchers::defining_op(cx.context, outer_value).expect("an add");
@@ -2176,13 +2187,33 @@ fn combine_repeated_adds(cx: Cx<'_, '_>, operation: OperationId) -> bool {
                 let scaled = if total == BigInt::from(1) {
                     base
                 } else if (&total & (&total - 1u8)) == BigInt::from(0) {
-                    let shift = constant(cx, operation, &ty, total.bits() - 1);
-                    emit(cx, operation, GenericOp::Shl, &[base, shift], &ty, 0, None)
+                    let shift = build_iconst(cx.context, cx.function, &ty, total.bits() - 1);
+                    cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Shl,
+                        &ty,
+                        &[base, shift],
+                        crate::mir::generic::BinOp::new(),
+                    )
                 } else {
-                    let factor = constant(cx, operation, &ty, signed_low_bits(&total, bits));
-                    emit(cx, operation, GenericOp::Mul, &[base, factor], &ty, 0, None)
+                    let factor =
+                        build_iconst(cx.context, cx.function, &ty, signed_low_bits(&total, bits));
+                    cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Mul,
+                        &ty,
+                        &[base, factor],
+                        crate::mir::generic::BinOp::new(),
+                    )
                 };
-                emit(cx, operation, name, &[rest, scaled], &ty, 0, None)
+                cx.build_value(
+                    cx.block_of(operation),
+                    name,
+                    &ty,
+                    &[rest, scaled],
+                    crate::mir::generic::generic_properties(name, Fields::new())
+                        .expect("a well-formed record"),
+                )
             };
             replace(cx, operation, result);
             cx.context.invalidate_operation(inner);
@@ -2237,37 +2268,36 @@ fn split_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if matchers::int_constant(cx.context, value).is_some() {
         return false;
     }
-    let first_factor = constant(cx, operation, &ty, first);
-    let product = emit(
-        cx,
-        operation,
+    let first_factor = build_iconst(cx.context, cx.function, &ty, first);
+    let product = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Mul,
-        &[value, first_factor],
         &ty,
-        0,
-        None,
+        &[value, first_factor],
+        crate::mir::generic::BinOp::new(),
     );
     let result = if rest & (rest - 1) == 0 {
-        let amount = constant(cx, operation, &ty, 63 - rest.leading_zeros() as i64);
-        emit(
-            cx,
-            operation,
-            GenericOp::Shl,
-            &[product, amount],
+        let amount = build_iconst(
+            cx.context,
+            cx.function,
             &ty,
-            0,
-            None,
+            63 - rest.leading_zeros() as i64,
+        );
+        cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Shl,
+            &ty,
+            &[product, amount],
+            crate::mir::generic::BinOp::new(),
         )
     } else {
-        let second_factor = constant(cx, operation, &ty, rest);
-        emit(
-            cx,
-            operation,
+        let second_factor = build_iconst(cx.context, cx.function, &ty, rest);
+        cx.build_value(
+            cx.block_of(operation),
             GenericOp::Mul,
-            &[product, second_factor],
             &ty,
-            0,
-            None,
+            &[product, second_factor],
+            crate::mir::generic::BinOp::new(),
         )
     };
     replace(cx, operation, result);
@@ -2308,16 +2338,21 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         if result_bits == source_bits {
             source
         } else if result_bits > source_bits {
-            emit(cx, operation, inner_name, &[source], &result_type, 0, None)
-        } else {
-            emit(
-                cx,
-                operation,
-                GenericOp::Trunc,
-                &[source],
+            cx.build_value(
+                cx.block_of(operation),
+                inner_name,
                 &result_type,
-                0,
-                None,
+                &[source],
+                crate::mir::generic::generic_properties(inner_name, Fields::new())
+                    .expect("a well-formed record"),
+            )
+        } else {
+            cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Trunc,
+                &result_type,
+                &[source],
+                crate::mir::generic::Cast::new(),
             )
         }
     } else {
@@ -2330,7 +2365,14 @@ fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             // zext(sext x) keeps the sign bits only up to the inner width.
             return false;
         }
-        emit(cx, operation, new_name, &[source], &result_type, 0, None)
+        cx.build_value(
+            cx.block_of(operation),
+            new_name,
+            &result_type,
+            &[source],
+            crate::mir::generic::generic_properties(new_name, Fields::new())
+                .expect("a well-formed record"),
+        )
     };
     replace(cx, operation, replacement);
     if cx.context.value(inner).uses().is_empty() {
@@ -2422,14 +2464,12 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     )[..] else {
         unreachable!("a load's value and state")
     };
-    let extended = emit(
-        cx,
-        operation,
+    let extended = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Zext,
-        &[value],
         &LlvmType::Integer(width),
-        0,
-        None,
+        &[value],
+        crate::mir::generic::Cast::new(),
     );
     let old_state = cx.context.operation(operation).results()[1];
     cx.context.replace_uses_with(loaded, Some(extended));
@@ -2501,15 +2541,13 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     };
     let index = LlvmType::Integer(cx.layout.index_size_bits(address_space).unwrap_or(64) as u32);
-    let offset = constant(cx, load, &index, count / 8);
-    let moved = emit(
-        cx,
-        load,
+    let offset = build_iconst(cx.context, cx.function, &index, count / 8);
+    let moved = cx.build_value(
+        cx.block_of(load),
         GenericOp::PtrAdd,
-        &[address, offset],
         &pointer,
-        0,
-        None,
+        &[address, offset],
+        crate::mir::generic::Plain,
     );
     let byte_offset = i64::from(count / 8);
     let align = (if align == 0 { 1 } else { align }).min(byte_offset & -byte_offset);
@@ -2531,14 +2569,12 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     };
     let old_state = cx.context.operation(load).results()[1];
     cx.context.replace_uses_with(old_state, Some(new_state));
-    let extended = emit(
-        cx,
-        operation,
+    let extended = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Zext,
-        &[value],
         &LlvmType::Integer(width),
-        0,
-        None,
+        &[value],
+        crate::mir::generic::Cast::new(),
     );
     replace(cx, operation, extended);
     cx.context.invalidate_operation(load);
@@ -2621,9 +2657,9 @@ fn narrow_extended_comparison(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         other => other,
     };
     let narrow_type = LlvmType::Integer(narrow);
-    let small = constant(
-        cx,
-        operation,
+    let small = build_iconst(
+        cx.context,
+        cx.function,
         &narrow_type,
         signed_low_bits(&number, narrow),
     );
@@ -2632,14 +2668,12 @@ fn narrow_extended_comparison(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     } else {
         [small, source]
     };
-    let result = emit(
-        cx,
-        operation,
+    let result = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Icmp,
-        &operands,
         &LlvmType::Integer(1),
-        0,
-        Some(predicate),
+        &operands,
+        crate::mir::generic::Compare::new(predicate),
     );
     replace(cx, operation, result);
     if cx.context.value(extension).uses().is_empty() {
@@ -2690,26 +2724,22 @@ fn fold_negation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             return false;
         }
         if magnitude > BigInt::from(1) {
-            let amount = constant(cx, operation, &result_type, magnitude.bits() - 1);
-            lhs = emit(
-                cx,
-                operation,
+            let amount = build_iconst(cx.context, cx.function, &result_type, magnitude.bits() - 1);
+            lhs = cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Shl,
-                &[lhs, amount],
                 &result_type,
-                0,
-                None,
+                &[lhs, amount],
+                crate::mir::generic::BinOp::new(),
             );
         }
-        let zero = constant(cx, operation, &result_type, 0);
-        let negation = emit(
-            cx,
-            operation,
+        let zero = build_iconst(cx.context, cx.function, &result_type, 0);
+        let negation = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Sub,
-            &[zero, lhs],
             &result_type,
-            0,
-            None,
+            &[zero, lhs],
+            crate::mir::generic::BinOp::new(),
         );
         replace(cx, operation, negation);
         return true;
@@ -2725,14 +2755,13 @@ fn fold_negation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     } else {
         GenericOp::Sub
     };
-    let result = emit(
-        cx,
-        operation,
+    let result = cx.build_value(
+        cx.block_of(operation),
         new_name,
-        &[lhs, negated],
         &result_type,
-        0,
-        None,
+        &[lhs, negated],
+        crate::mir::generic::generic_properties(new_name, Fields::new())
+            .expect("a well-formed record"),
     );
     replace(cx, operation, result);
     if cx.context.value(rhs).uses().is_empty() {
@@ -2781,7 +2810,13 @@ fn complement_subtraction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if first != matchers::IntLane::Value(mask) || defined.any(|&lane| lane != first) {
         return false;
     }
-    let complement = emit(cx, operation, GenericOp::Xor, &[value, ones], &ty, 0, None);
+    let complement = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Xor,
+        &ty,
+        &[value, ones],
+        crate::mir::generic::BinOp::new(),
+    );
     // A new value takes the subtraction's MIR type, a carrier included; one the builder found
     // has its own.
     let carrier = cx.context.value(result).ty.clone();
@@ -2831,23 +2866,19 @@ fn sign_extend_in_register(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     {
         return false;
     }
-    let narrow = emit(
-        cx,
-        operation,
+    let narrow = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Trunc,
-        &[source],
         &LlvmType::Integer(bits),
-        0,
-        None,
+        &[source],
+        crate::mir::generic::Cast::new(),
     );
-    let result = emit(
-        cx,
-        operation,
+    let result = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Sext,
-        &[narrow],
         &LlvmType::Integer(width),
-        0,
-        None,
+        &[narrow],
+        crate::mir::generic::Cast::new(),
     );
     replace(cx, operation, result);
     if cx.context.value(shifted).uses().is_empty() {
@@ -3058,19 +3089,31 @@ fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             };
             [
                 extended,
-                constant(cx, add, &wide, signed_low_bits(&number, narrow)),
+                build_iconst(
+                    cx.context,
+                    cx.function,
+                    &wide,
+                    signed_low_bits(&number, narrow),
+                ),
             ]
         }
     };
-    let value = emit(cx, add, GenericOp::Add, &operands, &wide, FLAG_NSW, None);
-    let truncated = emit(
-        cx,
-        add,
+    let value = cx.build_value(
+        cx.block_of(add),
+        GenericOp::Add,
+        &wide,
+        &operands,
+        crate::mir::generic::BinOp {
+            flags: crate::mir::generic::Flags(FLAG_NSW),
+            ..crate::mir::generic::BinOp::new()
+        },
+    );
+    let truncated = cx.build_value(
+        cx.block_of(add),
         GenericOp::Trunc,
-        &[value],
         &LlvmType::Integer(narrow),
-        0,
-        None,
+        &[value],
+        crate::mir::generic::Cast::new(),
     );
     let old = cx.result(operation);
     cx.context.replace_uses_with(old, Some(value));
@@ -3123,17 +3166,15 @@ fn narrow_demanded_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let product = if narrow == BigInt::from(1) {
         value
     } else if narrow == BigInt::from(0) {
-        constant(cx, operation, &ty, 0)
+        build_iconst(cx.context, cx.function, &ty, 0)
     } else {
-        let factor = constant(cx, operation, &ty, narrow);
-        emit(
-            cx,
-            operation,
+        let factor = build_iconst(cx.context, cx.function, &ty, narrow);
+        cx.build_value(
+            cx.block_of(operation),
             GenericOp::Mul,
-            &[value, factor],
             &ty,
-            0,
-            None,
+            &[value, factor],
+            crate::mir::generic::BinOp::new(),
         )
     };
     replace(cx, operation, product);
@@ -3256,7 +3297,13 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         // so they read one freeze of it, an existing one where there is.
         value = match local_users(cx, value, GenericOp::Freeze).first() {
             Some(&(_, user)) => cx.result(user),
-            None => emit(cx, operation, GenericOp::Freeze, &[value], &ty, 0, None),
+            None => cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Freeze,
+                &ty,
+                &[value],
+                crate::mir::generic::Plain,
+            ),
         };
     }
     let quotient = match quotient {
@@ -3264,26 +3311,29 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         None => {
             let mut operands = vec![value, amount];
             operands.extend(states);
-            emit(cx, operation, division, &operands, &ty, 0, None)
+            cx.build_value(
+                cx.block_of(operation),
+                division,
+                &ty,
+                &operands,
+                crate::mir::generic::generic_properties(division, Fields::new())
+                    .expect("a well-formed record"),
+            )
         }
     };
-    let product = emit(
-        cx,
-        operation,
+    let product = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Mul,
+        &ty,
         &[quotient, amount],
-        &ty,
-        0,
-        None,
+        crate::mir::generic::BinOp::new(),
     );
-    let difference = emit(
-        cx,
-        operation,
+    let difference = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Sub,
-        &[value, product],
         &ty,
-        0,
-        None,
+        &[value, product],
+        crate::mir::generic::BinOp::new(),
     );
     replace(cx, operation, difference);
     true
@@ -3430,8 +3480,20 @@ fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
                 return false;
             }
             ty = LlvmType::Integer(cx.layout.pointer_size_bits(address_space).unwrap_or(64) as u32);
-            x = emit(cx, operation, GenericOp::Ptrtoint, &[x], &ty, 0, None);
-            y = emit(cx, operation, GenericOp::Ptrtoint, &[y], &ty, 0, None);
+            x = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Ptrtoint,
+                &ty,
+                &[x],
+                crate::mir::generic::Cast::new(),
+            );
+            y = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Ptrtoint,
+                &ty,
+                &[y],
+                crate::mir::generic::Cast::new(),
+            );
         }
         LlvmType::Integer(bits) if bits <= 64 => {}
         _ => return false,
@@ -3461,21 +3523,37 @@ fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if cx.context.opcode(operation) == GenericOp::Select.id() {
         // The select kept a poison `y` from mattering when the first comparison decided; the join
         // reads it always.
-        y = emit(cx, operation, GenericOp::Freeze, &[y], &ty, 0, None);
+        y = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Freeze,
+            &ty,
+            &[y],
+            crate::mir::generic::Plain,
+        );
     }
-    let mut joined = emit(cx, operation, join, &[x, y], &ty, 0, None);
+    let mut joined = cx.build_value(
+        cx.block_of(operation),
+        join,
+        &ty,
+        &[x, y],
+        crate::mir::generic::generic_properties(join, Fields::new()).expect("a well-formed record"),
+    );
     if let Some((_, _, mask)) = masked {
-        joined = emit(cx, operation, GenericOp::And, &[joined, mask], &ty, 0, None);
+        joined = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::And,
+            &ty,
+            &[joined, mask],
+            crate::mir::generic::BinOp::new(),
+        );
     }
-    let bound = constant(cx, operation, &ty, number);
-    let compared = emit(
-        cx,
-        operation,
+    let bound = build_iconst(cx.context, cx.function, &ty, number);
+    let compared = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Icmp,
-        &[joined, bound],
         &LlvmType::Integer(1),
-        0,
-        Some(predicate),
+        &[joined, bound],
+        crate::mir::generic::Compare::new(predicate),
     );
     replace(cx, operation, compared);
     for value in [first, second] {
@@ -3592,47 +3670,65 @@ fn equality_conjunction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             {
                 continue;
             }
-            a = emit(cx, operation, GenericOp::Ptrtoint, &[a], &ty, 0, None);
-            b = emit(cx, operation, GenericOp::Ptrtoint, &[b], &ty, 0, None);
+            a = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Ptrtoint,
+                &ty,
+                &[a],
+                crate::mir::generic::Cast::new(),
+            );
+            b = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Ptrtoint,
+                &ty,
+                &[b],
+                crate::mir::generic::Cast::new(),
+            );
         } else if compared_type != ty {
             continue;
         }
-        let mut difference = emit(cx, operation, GenericOp::Xor, &[a, b], &ty, 0, None);
+        let mut difference = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Xor,
+            &ty,
+            &[a, b],
+            crate::mir::generic::BinOp::new(),
+        );
         if is_select {
             // The second comparison is ignored when the first is false. Freeze only that term
             // before making its evaluation unconditional.
             if equality == second {
-                difference = emit(
-                    cx,
-                    operation,
+                difference = cx.build_value(
+                    cx.block_of(operation),
                     GenericOp::Freeze,
-                    &[difference],
                     &ty,
-                    0,
-                    None,
+                    &[difference],
+                    crate::mir::generic::Plain,
                 );
             } else {
-                tested = emit(cx, operation, GenericOp::Freeze, &[tested], &ty, 0, None);
+                tested = cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Freeze,
+                    &ty,
+                    &[tested],
+                    crate::mir::generic::Plain,
+                );
             }
         }
-        let combined = emit(
-            cx,
-            operation,
+        let combined = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Or,
-            &[difference, tested],
             &ty,
-            0,
-            None,
+            &[difference, tested],
+            crate::mir::generic::BinOp::new(),
         );
-        let zero = constant(cx, operation, &ty, 0);
-        let result = emit(
-            cx,
-            operation,
+        let zero = build_iconst(cx.context, cx.function, &ty, 0);
+        let result = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Icmp,
-            &[combined, zero],
             &LlvmType::Integer(1),
-            0,
-            Some(Predicate::Eq),
+            &[combined, zero],
+            crate::mir::generic::Compare::new(Predicate::Eq),
         );
         replace(cx, operation, result);
         cx.context.invalidate_operation(first_op);
@@ -3675,8 +3771,19 @@ fn mask_odd_truncation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if cx.value_type(source) != ty || [1, 8, 16, 32, 64].contains(&narrow) || bits > 64 {
         return false;
     }
-    let mask = constant(cx, operation, &ty, (BigInt::from(1) << narrow) - 1);
-    let result = emit(cx, operation, GenericOp::And, &[source, mask], &ty, 0, None);
+    let mask = build_iconst(
+        cx.context,
+        cx.function,
+        &ty,
+        (BigInt::from(1) << narrow) - 1,
+    );
+    let result = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::And,
+        &ty,
+        &[source, mask],
+        crate::mir::generic::BinOp::new(),
+    );
     replace(cx, operation, result);
     if cx.context.value(truncated).uses().is_empty() {
         let producer = matchers::defining_op(cx.context, truncated).expect("a truncation");
@@ -3727,17 +3834,26 @@ fn distribute_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if product < BigInt::from(-(1i64 << 31)) || product >= BigInt::from(1i64 << 31) {
         return false;
     }
-    let scale = splat(cx, operation, &ty, signed_low_bits(&factor, bits));
-    let scaled = emit(cx, operation, GenericOp::Mul, &[value, scale], &ty, 0, None);
-    let offset = splat(cx, operation, &ty, product);
-    let result = emit(
-        cx,
-        operation,
-        GenericOp::Add,
-        &[scaled, offset],
+    let scale = crate::isel::generic_build::build_splat(
+        cx.context,
+        cx.function,
         &ty,
-        0,
-        None,
+        signed_low_bits(&factor, bits),
+    );
+    let scaled = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Mul,
+        &ty,
+        &[value, scale],
+        crate::mir::generic::BinOp::new(),
+    );
+    let offset = crate::isel::generic_build::build_splat(cx.context, cx.function, &ty, product);
+    let result = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Add,
+        &ty,
+        &[scaled, offset],
+        crate::mir::generic::BinOp::new(),
     );
     replace(cx, operation, result);
     cx.context.invalidate_operation(add);
@@ -3809,19 +3925,23 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             keep &= BigInt::from(known.maximum());
         }
         let keep = signed_value(&keep, field_bits);
-        let constant = constant(cx, operation, &field_type, keep);
-        let mut value = emit(
-            cx,
-            operation,
+        let constant = build_iconst(cx.context, cx.function, &field_type, keep);
+        let mut value = cx.build_value(
+            cx.block_of(operation),
             GenericOp::And,
-            &[source, constant],
             &field_type,
-            0,
-            None,
+            &[source, constant],
+            crate::mir::generic::BinOp::new(),
         );
         if extension.is_some() {
             // The restored sign bit need not satisfy the old ZExt's nneg.
-            value = emit(cx, operation, GenericOp::Zext, &[value], &ty, 0, None);
+            value = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Zext,
+                &ty,
+                &[value],
+                crate::mir::generic::Cast::new(),
+            );
         }
         replace(cx, operation, value);
         if let Some(extension) = extension {
@@ -3860,43 +3980,42 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let remaining;
     if shift <= scale {
         let moved = signed_low_bits(&(mask_value << shift), field_bits);
-        let bound = constant(cx, operation, &field_type, moved);
-        value = emit(
-            cx,
-            operation,
+        let bound = build_iconst(cx.context, cx.function, &field_type, moved);
+        value = cx.build_value(
+            cx.block_of(operation),
             GenericOp::And,
-            &[source, bound],
             &field_type,
-            0,
-            None,
+            &[source, bound],
+            crate::mir::generic::BinOp::new(),
         );
         remaining = scale - shift;
     } else if folds_shift_pair(cx, operation, scale, width, shift, field_bits) {
         let width = width.expect("a low mask");
-        let amount = constant(cx, operation, &field_type, BigInt::from(shift - scale));
-        value = emit(
-            cx,
-            operation,
-            GenericOp::Lshr,
-            &[source, amount],
+        let amount = build_iconst(
+            cx.context,
+            cx.function,
             &field_type,
-            0,
-            None,
+            BigInt::from(shift - scale),
         );
-        let bound = constant(
-            cx,
-            operation,
+        value = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Lshr,
+            &field_type,
+            &[source, amount],
+            crate::mir::generic::BinOp::new(),
+        );
+        let bound = build_iconst(
+            cx.context,
+            cx.function,
             &field_type,
             ((BigInt::from(1) << width) - 1) << scale,
         );
-        value = emit(
-            cx,
-            operation,
+        value = cx.build_value(
+            cx.block_of(operation),
             GenericOp::And,
-            &[value, bound],
             &field_type,
-            0,
-            None,
+            &[value, bound],
+            crate::mir::generic::BinOp::new(),
         );
         remaining = 0;
     } else {
@@ -3907,22 +4026,32 @@ fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
             GenericProps::Cast(cast) => cast.flags.0,
             _ => 0,
         };
-        value = emit(cx, operation, GenericOp::Zext, &[value], &ty, flags, None);
+        value = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Zext,
+            &ty,
+            &[value],
+            crate::mir::generic::Cast {
+                flags: crate::mir::generic::Flags(flags),
+                ..crate::mir::generic::Cast::new()
+            },
+        );
     }
     if remaining != 0 {
         let flags = match matchers::generic(cx.context, operation) {
             GenericProps::BinOp(b) => b.flags.0,
             _ => 0,
         };
-        let amount = constant(cx, operation, &ty, BigInt::from(remaining));
-        value = emit(
-            cx,
-            operation,
+        let amount = build_iconst(cx.context, cx.function, &ty, BigInt::from(remaining));
+        value = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Shl,
-            &[value, amount],
             &ty,
-            flags,
-            None,
+            &[value, amount],
+            crate::mir::generic::BinOp {
+                flags: crate::mir::generic::Flags(flags),
+                ..crate::mir::generic::BinOp::new()
+            },
         );
     }
     replace(cx, operation, value);
@@ -4001,33 +4130,27 @@ fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let narrow_type = LlvmType::Integer(narrow);
-    let low = emit(
-        cx,
-        operation,
+    let low = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Trunc,
+        &narrow_type,
         &[source],
-        &narrow_type,
-        0,
-        None,
+        crate::mir::generic::Cast::new(),
     );
-    let amount = constant(cx, operation, &narrow_type, shift);
-    let value = emit(
-        cx,
-        operation,
+    let amount = build_iconst(cx.context, cx.function, &narrow_type, shift);
+    let value = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Lshr,
-        &[low, amount],
         &narrow_type,
-        0,
-        None,
+        &[low, amount],
+        crate::mir::generic::BinOp::new(),
     );
-    let extended = emit(
-        cx,
-        operation,
+    let extended = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Zext,
-        &[value],
         &LlvmType::Integer(bits),
-        0,
-        None,
+        &[value],
+        crate::mir::generic::Cast::new(),
     );
     replace(cx, operation, extended);
     cx.context.invalidate_operation(shift_operation);
@@ -4052,7 +4175,13 @@ fn free_width_value(
             return source;
         }
     }
-    emit(cx, operation, GenericOp::Trunc, &[value], ty, 0, None)
+    cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Trunc,
+        ty,
+        &[value],
+        crate::mir::generic::Cast::new(),
+    )
 }
 
 /// Use the target's free word width for bitwise integer operations.
@@ -4123,9 +4252,22 @@ fn narrow_bitwise(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     } else if name == GenericOp::And && is_mask(cx, first) {
         right
     } else {
-        emit(cx, operation, name, &[left, right], &narrow, 0, None)
+        cx.build_value(
+            cx.block_of(operation),
+            name,
+            &narrow,
+            &[left, right],
+            crate::mir::generic::generic_properties(name, Fields::new())
+                .expect("a well-formed record"),
+        )
     };
-    let extended = emit(cx, operation, GenericOp::Zext, &[value], &ty, 0, None);
+    let extended = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Zext,
+        &ty,
+        &[value],
+        crate::mir::generic::Cast::new(),
+    );
     replace(cx, operation, extended);
     // Cast wrappers left unread here must not give the new shifts apparent extra users: the
     // selector folds a one-use pair into a rotate/funnel.

@@ -7,7 +7,8 @@
 //! `<2 x i32>` go through one native integer word.
 
 use crate::ir::{OperandOwner, OperationId, ValueId};
-use crate::isel::generic_rewrite::{GenericExtra, constant, emit, replace};
+use crate::isel::generic_build::build_iconst;
+use crate::isel::generic_rewrite::{GenericExtra, replace};
 use crate::isel::rewrite::builder::Const;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::mir::generic::Plain;
@@ -243,28 +244,42 @@ fn shared_packed_signed_extracts(cx: Cx<'_, '_>, operation: OperationId) -> bool
     let anchor = earlier(cx, low, high);
     let i64 = LlvmType::Integer(64);
     let vector_type = cx.value_type(vector);
-    let frozen = emit(
-        cx,
-        anchor,
+    let frozen = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Freeze,
-        &[vector],
         &vector_type,
-        0,
-        None,
+        &[vector],
+        crate::mir::generic::Plain,
     );
-    let word = emit(cx, anchor, GenericOp::Bitcast, &[frozen], &i64, 0, None);
-    let narrow = emit(
-        cx,
-        anchor,
+    let word = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Bitcast,
+        &i64,
+        &[frozen],
+        crate::mir::generic::Cast::new(),
+    );
+    let narrow = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Trunc,
-        &[word],
         &LlvmType::Integer(32),
-        0,
-        None,
+        &[word],
+        crate::mir::generic::Cast::new(),
     );
-    let lower = emit(cx, anchor, GenericOp::Sext, &[narrow], &i64, 0, None);
-    let amount = constant(cx, anchor, &i64, 32);
-    let upper = emit(cx, anchor, GenericOp::Ashr, &[word, amount], &i64, 0, None);
+    let lower = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Sext,
+        &i64,
+        &[narrow],
+        crate::mir::generic::Cast::new(),
+    );
+    let amount = build_iconst(cx.context, cx.function, &i64, 32);
+    let upper = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Ashr,
+        &i64,
+        &[word, amount],
+        crate::mir::generic::BinOp::new(),
+    );
     replace(cx, low, lower);
     replace(cx, high, upper);
     true
