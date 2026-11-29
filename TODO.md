@@ -60,14 +60,6 @@ still differs from Python's on about half of a corpus sample, all of it text tha
 Python commits that change no output but restructure code Rust has a counterpart for (AGENTS.md,
 "Porting Python commits").
 
-- [ ] The rest of the generic builder API (`isel/generic_build.py`, `isel/rewrite_utils.py`). Done:
-  `build`/`build_value`/`build_values` with SSA operands and typed records, `build_call`, the
-  constants; the `Emit` chain is gone. Left: the modules' forwarding builders inlined as in Python
-  (`emit` of `generic_rewrite.rs` and `wide_integers.rs`, `make`/`make_value` of `lower_switch.rs`,
-  `eb` of `expand.rs` and `vector_intrinsics.rs`, the emitters of `memcmp.rs`, `masked_memory.rs`,
-  `lower_memops.rs`, `vector_legalize.rs`, `vector_masks.rs`, `byte_combine.rs`,
-  `combined_halves.rs`), with typed records in place of their `Fields`; `Arg` out of
-  `replace_pure`, `set_operand` and the operand lists.
 - [ ] llvm2mir's constants through the shared constant builder (9085c56e), once that takes the
   transfer's constants.
 - [ ] Rewrite statistics, limits and the contract check (160c0020): rule names, `--rewrite-statistics`,
