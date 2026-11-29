@@ -211,24 +211,16 @@ fn match_scale(
     })
 }
 
-fn match_incdec(cx: &Context, operation: OperationId) -> Option<Replacement> {
-    let opcode = opcode_of(cx, operation)?;
-    if ![ADD32ri, ADD64ri32, SUB32ri, SUB64ri32].contains(&opcode) {
-        return None;
-    }
-    if cx.operation(operation).operands().len() != 1 || cx.operation(operation).results().len() != 2
-    {
-        return None;
-    }
-    // INC/DEC preserve carry. ZF/SF/OF/PF agree with +/-1 arithmetic. AF can also differ for ADD
-    // -1 / SUB -1, but no condition below reads it; unknown consumers (e.g. LAHF) and edge uses
-    // veto the rewrite.
-    for &use_ in cx.value(cx.operation(operation).results()[1]).uses() {
+/// Whether the readers of an addition's or subtraction's `flags` get the same from INC/DEC, which
+/// preserve carry. ZF/SF/OF/PF agree with +/-1 arithmetic. AF can also differ for ADD -1 / SUB -1,
+/// but no condition below reads it; unknown consumers (e.g. LAHF) and edge uses veto the rewrite.
+fn carry_unread(cx: &Context, flags: ValueId) -> bool {
+    for &use_ in cx.value(flags).uses() {
         let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
-            return None;
+            return false;
         };
         let Some(PropValue::Cond(condition)) = property(cx, owner, "cond") else {
-            return None;
+            return false;
         };
         if [
             CondCode::BELOW,
@@ -238,8 +230,99 @@ fn match_incdec(cx: &Context, operation: OperationId) -> Option<Replacement> {
         ]
         .contains(condition)
         {
-            return None;
+            return false;
         }
+    }
+    true
+}
+
+/// An addition to memory or a subtraction from it, with the INC and DEC that replace it for +1
+/// and -1 and the bits of its immediate.
+fn memory_incdec_forms(opcode: Opcode) -> Option<(Opcode, Opcode, u32)> {
+    Some(match opcode {
+        ADD8mi => (INC8m, DEC8m, 8),
+        ADD16mi => (INC16m, DEC16m, 16),
+        ADD32mi => (INC32m, DEC32m, 32),
+        ADD64mi32 => (INC64m, DEC64m, 32),
+        SUB8mi => (DEC8m, INC8m, 8),
+        SUB16mi => (DEC16m, INC16m, 16),
+        SUB32mi => (DEC32m, INC32m, 32),
+        SUB64mi32 => (DEC64m, INC64m, 32),
+        _ => return None,
+    })
+}
+
+/// `incl mem` for `addl $1, mem`, one byte less; the operation as it is now (Python's
+/// `_memory_incdec`).
+fn memory_incdec(cx: &mut Context, operation: OperationId) -> OperationId {
+    let Some((increment, decrement, bits)) = opcode_of(cx, operation).and_then(memory_incdec_forms)
+    else {
+        return operation;
+    };
+    if cx.operation(operation).results().len() != 2 {
+        return operation;
+    }
+    if !carry_unread(cx, cx.operation(operation).results()[1]) {
+        return operation;
+    }
+    // Selection represents negative immediates by their unsigned bits too.
+    let half = 1i128 << (bits - 1);
+    let Some(immediate) = int_property(cx, operation, "src2") else {
+        return operation;
+    };
+    let amount = (immediate + half).rem_euclid(1i128 << bits) - half;
+    if amount != 1 && amount != -1 {
+        return operation;
+    }
+    let opcode = if amount == 1 { increment } else { decrement };
+    let old = cx
+        .operation(operation)
+        .properties::<OperationProperties>()
+        .expect("MIR properties")
+        .clone();
+    let source = property(cx, operation, "src1")
+        .cloned()
+        .expect("a memory destination");
+    let mut properties = OperationProperties::machine(opcode);
+    let position = opcode
+        .info()
+        .properties()
+        .iter()
+        .position(|field| field.name == "src1")
+        .expect("INC/DEC have a memory operand");
+    properties.machine[position] = source;
+    let block = block_of(cx, operation);
+    let id = crate::mir::x86_instructions::instruction_op(cx, opcode);
+    let replacement = cx.add_operation(block, id, properties);
+    let index = cx.operation_index(operation);
+    cx.move_operation(replacement, block, index);
+    // The state and the registers of the address, in the same places.
+    let operands = cx.operation(operation).operands().to_vec();
+    for (&operand, constraint) in operands.iter().zip(old.operand_constraints) {
+        let value = cx.operand(operand).value;
+        add_mi_operand(cx, replacement, value, constraint);
+    }
+    let results = cx.operation(operation).results().to_vec();
+    let state = cx.add_result(replacement, Type::State);
+    let flags_type = cx.value(results[1]).ty.clone();
+    let flags = cx.add_result(replacement, flags_type);
+    cx.replace_uses_with(results[0], Some(state));
+    cx.replace_uses_with(results[1], Some(flags));
+    cx.invalidate_operation(operation);
+    replacement
+}
+
+fn match_incdec(cx: &Context, operation: OperationId) -> Option<Replacement> {
+    let opcode = opcode_of(cx, operation)?;
+    if ![ADD32ri, ADD64ri32, SUB32ri, SUB64ri32].contains(&opcode) {
+        return None;
+    }
+    if cx.operation(operation).operands().len() != 1 || cx.operation(operation).results().len() != 2
+    {
+        return None;
+    }
+    if !carry_unread(cx, cx.operation(operation).results()[1]) {
+        return None;
     }
     // Selection represents 32-bit negative immediates by their unsigned bits.
     let src2 = int_property(cx, operation, "src2")?;
@@ -1237,7 +1320,10 @@ pub fn x86_late_combine(
                     matched = match_lea(cx, operation, use_inc_dec, &mut flags_liveness);
                 }
                 Some(MOV32ri) => matched = match_zero(cx, operation, &mut flags_liveness),
-                _ if use_inc_dec => matched = match_incdec(cx, operation),
+                _ if use_inc_dec => {
+                    matched = match_incdec(cx, operation);
+                    operation = memory_incdec(cx, operation);
+                }
                 _ => {}
             }
             if let Some(matched) = matched {
