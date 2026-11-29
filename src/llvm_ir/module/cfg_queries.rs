@@ -1,6 +1,6 @@
 //! A function CFG with immutable module ownership and reusable adjacency lists.
 use super::loop_queries::LoopData;
-use super::{BlockId, FunctionId, IrError, Module, Opcode};
+use super::{BlockId, FunctionId, IrError, Module, Opcode, ValueKind};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::hash::{HashMap, HashSet};
 use std::fmt;
@@ -157,6 +157,93 @@ impl Module {
         Ok(signature)
     }
 
+    /// Whether `function` has the graph `cached` writes down (`cfg_signature_with`), read
+    /// from the arenas directly: on a cache hit this walks every block, for every query of the
+    /// graph. A `br`, `ret` or `unreachable` gives its targets by its operands; other
+    /// terminators go the general way. Anything that does not match makes the graph anew,
+    /// where it is checked in full.
+    fn cfg_signature_matches(&self, function: FunctionId, cached: &[usize]) -> bool {
+        let Ok(owner) = self.function(function) else {
+            return false;
+        };
+        let mut at = 0;
+        let mut next = |want: usize| {
+            let same = cached.get(at) == Some(&want);
+            at += 1;
+            same
+        };
+        for &block in owner.blocks() {
+            let Some(Some(data)) = self.blocks.get(block.slot) else {
+                return false;
+            };
+            if data.parent != function {
+                return false;
+            }
+            let Some(&terminator) = data.instructions.last() else {
+                return false;
+            };
+            let Some(Some(instruction)) = self.instructions.get(terminator.slot) else {
+                return false;
+            };
+            if !next(block.slot) || !next(terminator.slot) {
+                return false;
+            }
+            let hoistable = matches!(
+                instruction.opcode,
+                Opcode::Br | Opcode::Switch | Opcode::IndirectBr
+            );
+            let quick: Option<&[usize]> = match (
+                instruction.opcode,
+                instruction.operands.len(),
+                instruction.result,
+            ) {
+                (Opcode::Br, 1, None) => Some(&[0]),
+                (Opcode::Br, 3, None) => Some(&[1, 2]),
+                (Opcode::Ret, 0 | 1, None) | (Opcode::Unreachable, 0, None) => Some(&[]),
+                _ => None,
+            };
+            let count = if let Some(indices) = quick {
+                for &index in indices {
+                    let target = self
+                        .operands
+                        .get(instruction.operands[index].slot)
+                        .and_then(Option::as_ref)
+                        .and_then(|operand| operand.value)
+                        .and_then(|value| self.values.get(value.slot))
+                        .and_then(|value| match value.kind {
+                            ValueKind::Block(target) => Some(target),
+                            _ => None,
+                        });
+                    match target {
+                        Some(target) if next(target.slot) => {}
+                        _ => return false,
+                    }
+                }
+                indices.len()
+            } else {
+                let mut count = 0;
+                let mut going = true;
+                if self
+                    .each_successor(block, |target| {
+                        count += 1;
+                        going = going && next(target.slot);
+                    })
+                    .is_err()
+                    || !going
+                {
+                    return false;
+                }
+                count
+            };
+            if !next(
+                count * 4 + usize::from(hoistable) + 2 * usize::from(instruction.result.is_some()),
+            ) {
+                return false;
+            }
+        }
+        at == cached.len()
+    }
+
     /// Give the items of the signature to `item`, which may stop the walk by returning false:
     /// whether it ran to the end. For each block in layout order: its slot, its terminator's,
     /// the successors' slots, and their number (four times, plus whether the terminator is one a
@@ -210,19 +297,14 @@ impl Module {
         // The cached graph is compared with the function's as it is, item by item.
         if let Some((cached, data)) = &*self.analyses.0.lock().unwrap()
             && *cached == function
+            && self.cfg_signature_matches(function, &data.signature)
         {
-            let mut items = data.signature.iter();
-            let same = self
-                .cfg_signature_with(function, |item| items.next() == Some(&item))
-                .unwrap_or(false);
-            if same && items.next().is_none() {
-                return Ok(ControlFlowGraph {
-                    module: self,
-                    function,
-                    blocks: self.function(function)?.blocks(),
-                    data: Arc::clone(data),
-                });
-            }
+            return Ok(ControlFlowGraph {
+                module: self,
+                function,
+                blocks: self.function(function)?.blocks(),
+                data: Arc::clone(data),
+            });
         }
         // A graph that cannot be written down fails below as it always did.
         let signature = self.cfg_signature(function).ok();
