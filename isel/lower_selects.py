@@ -2,8 +2,9 @@
 
 Target policy selects profitable exclusive arm slices. Splitting follows SSA
 users and the effects ordered with neither the select nor its users,
-forwards the state dependencies crossing the split, and retains outgoing
-edges (including loop backedges) on the merge.
+forwards the state dependencies crossing the split, but not reads of the
+arbitrary state, which order nothing, and retains outgoing edges (including
+loop backedges) on the merge.
 
 A select whose own `!prof` weights make one side all but certain becomes a
 branch whatever its arms compute, as CodeGenPrepare makes one
@@ -25,6 +26,7 @@ from isel.generic_build import build, build_value
 from isel.generic_ops import BranchProperties
 from isel.rewrite_utils import move_operation
 from llvm_ir.types import IntegerType, VectorType, typ_i1
+from mir.arbitrary import is_arbitrary
 from mir.definition_order import sort_into_definition_order
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import (
@@ -245,6 +247,8 @@ def _lower(
         set_block_jump_table(merge, table)
     # Consolidate state crossing the split. All remaining prefix effects stay
     # unconditional, and every suffix effect depends on the chosen arm's state.
+    # What reads the arbitrary state is ordered after nothing and stays so:
+    # a division by a constant writes no state, so must read no real one.
     boundary_uses = [
         operand
         for operand in [
@@ -252,6 +256,7 @@ def _lower(
             *(operand for edge in merge.outs for operand in edge.operands),
         ]
         if isinstance(operand.value.type, StateType)
+        and not is_arbitrary(operand.value)
         and not (
             isinstance(operand.value.owner, Operation) and operand.value.owner in moved
         )

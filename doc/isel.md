@@ -975,6 +975,10 @@ select result. This preserves repeated successor edges and loop backedges
 without reconstructing predecessor maps. Jump tables move with their dispatch
 terminator and ordered successor edges. State dependencies crossing the split
 join before the branch and pass through the arm and merge state arguments.
+A read of the arbitrary state stays one: it is ordered after nothing, and a
+division by a constant, which reads it, writes no state that a real one
+would need (zstd's `ZSTD_estimateCCtxSize_usingCCtxParams_internal` with a
+profile).
 Keeping suffix loads behind the diamond avoids extending their result
 lifetimes across the comparison and branch. The list traversal in
 `test/x86/schedule/macro_fusion.ll` can compare the current node, conditionally

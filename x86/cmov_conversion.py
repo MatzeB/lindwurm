@@ -39,6 +39,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
+from mir.arbitrary import is_arbitrary
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import (
     MIFunction,
@@ -590,7 +591,8 @@ def _convert(function: MIFunction, group: _Group) -> None:
     _sink_operands(block, merge, set(cmovs))
 
     # State that crosses the split: what stays in the block happens before
-    # the branch, so the moved part continues from all of it.
+    # the branch, so the moved part continues from all of it. A read of the
+    # arbitrary state is ordered after nothing and stays so.
     boundary_uses = [
         operand
         for operand in [
@@ -598,6 +600,7 @@ def _convert(function: MIFunction, group: _Group) -> None:
             *(operand for edge in merge.outs for operand in edge.operands),
         ]
         if isinstance(operand.value.type, StateType)
+        and not is_arbitrary(operand.value)
         and not (
             isinstance(operand.value.owner, Operation) and operand.value.owner in moved
         )

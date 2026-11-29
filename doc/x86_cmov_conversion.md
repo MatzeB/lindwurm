@@ -144,7 +144,8 @@ For a group in block `B` with condition `c`:
    otherwise overlap the new branch's.
 2. State that crosses the split is joined in `B`, as for select diamonds
    (`isel/lower_selects.py`): effects left in `B` happen before the branch,
-   and the moved ones continue from all of them.
+   and the moved ones continue from all of them. Reads of the arbitrary
+   state stay such: they are ordered after nothing.
 3. `B` ends in `JCC c` to an empty `B.cmov.true` and falls through to an
    empty `B.cmov.false`; both jump to `B.cmov.end`. Each CMOV result becomes
    an argument of `B.cmov.end`: the true side passes what a CMOV on `c`
