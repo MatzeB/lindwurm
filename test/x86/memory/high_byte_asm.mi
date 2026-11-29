@@ -74,9 +74,9 @@ func @count_bytes {
 // 	.cfi_startproc
 // 	movl	(%rdi), %eax
 // 	movzbl	%al, %ecx
-// 	addl	$1, (%rsi,%rcx,4)
+// 	incl	(%rsi,%rcx,4)
 // 	movzbl	%ah, %eax
-// 	addl	$1, 1024(%rsi,%rax,4)
+// 	incl	1024(%rsi,%rax,4)
 // 	retq
 // 	.cfi_endproc
 // ```

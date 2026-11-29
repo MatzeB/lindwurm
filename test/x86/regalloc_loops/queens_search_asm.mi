@@ -470,7 +470,7 @@ func @all {
 // 	.cfi_restore %r13
 // 	.cfi_restore %r12
 // 	.cfi_restore %rbx
-// 	addq	$1, solutions(%rip)
+// 	incq	solutions(%rip)
 // 	retq
 // .LBB1_10:
 // 	retq
