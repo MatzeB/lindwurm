@@ -1957,6 +1957,12 @@ Static assembly excludes padding variants and qualifies duplicate symbols by
 unit name. Static counts say nothing about execution frequency. Comparing
 commits still needs checkouts with generated tables (`make generated`).
 
+### Basic-block cycle attribution
+
+Use [block cycle analysis](block_cycles.md) when a cycle gap survives
+placement controls and instruction counts only narrow it to a function.
+`scripts/block_cycles.py` records timed branch stacks on an Intel P-core
+and compares linked images at the level of blocks and fallthrough runs.
 
 ### DynamoRIO profiling
 
