@@ -3894,6 +3894,14 @@ impl Module {
             .ok_or(IrError::InvalidHandle)
     }
 
+    /// Room for `instructions` more instructions and `values` more values and operands, as a
+    /// reader expects them, so that the arenas need not grow (and copy) as it adds them.
+    pub fn reserve(&mut self, instructions: usize, values: usize) {
+        self.instructions.reserve(instructions);
+        self.values.reserve(values);
+        self.operands.reserve(values);
+    }
+
     fn add_value(&mut self, ty: Type, name: Option<super::ValueName>, kind: ValueKind) -> ValueId {
         let id = ValueId {
             module: self.id,
@@ -5747,8 +5755,8 @@ impl Module {
         let result = result
             .map(|(ty, name)| self.prepare_type(ty).map(|ty| (ty, name)))
             .transpose()?;
+        // `prepare_type` checked the type's structure.
         if let Some((ty, _)) = &result {
-            self.check_type_structure(ty)?;
             self.check_instruction_result_type(&opcode, ty)?;
         }
         InstructionForm::for_signature(&opcode, result.as_ref().map(|(ty, _)| ty), operand_count)?;
