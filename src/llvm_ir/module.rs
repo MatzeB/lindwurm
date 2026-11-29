@@ -5873,64 +5873,79 @@ impl Module {
         let block = self.block(block)?;
         let terminator = *block.instructions.last().ok_or(IrError::BrokenLink)?;
         let instruction = self.instruction(terminator)?;
-        let indices: &[usize] = match self.instruction_form(terminator)? {
-            InstructionForm::Branch => &[0],
-            InstructionForm::ConditionalBranch => &[1, 2],
-            InstructionForm::Switch => {
-                for slot in instruction
-                    .switch_operands()
-                    .ok_or(IrError::InvalidSwitch)?
-                    .destinations()
-                {
-                    let operand = self.operand(slot)?;
-                    let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
-                    let ValueKind::Block(target) = value.kind else {
-                        return Err(IrError::TypeMismatch);
-                    };
-                    if self.block(target)?.parent != block.parent {
-                        return Err(IrError::CrossFunction);
+        // The common terminators by their opcode and operand count, without classifying the
+        // instruction's whole form (as `instruction_form` would, the same way).
+        let quick: Option<&[usize]> = match (
+            instruction.opcode,
+            instruction.operands.len(),
+            instruction.result,
+        ) {
+            (Opcode::Br, 1, None) => Some(&[0]),
+            (Opcode::Br, 3, None) => Some(&[1, 2]),
+            (Opcode::Ret, 0 | 1, None) | (Opcode::Unreachable, 0, None) => Some(&[]),
+            _ => None,
+        };
+        let indices: &[usize] = match quick {
+            Some(indices) => indices,
+            None => match self.instruction_form(terminator)? {
+                InstructionForm::Branch => &[0],
+                InstructionForm::ConditionalBranch => &[1, 2],
+                InstructionForm::Switch => {
+                    for slot in instruction
+                        .switch_operands()
+                        .ok_or(IrError::InvalidSwitch)?
+                        .destinations()
+                    {
+                        let operand = self.operand(slot)?;
+                        let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
+                        let ValueKind::Block(target) = value.kind else {
+                            return Err(IrError::TypeMismatch);
+                        };
+                        if self.block(target)?.parent != block.parent {
+                            return Err(IrError::CrossFunction);
+                        }
+                        visit(target);
                     }
-                    visit(target);
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            InstructionForm::IndirectBranch
-            | InstructionForm::Invoke
-            | InstructionForm::CallBr
-            | InstructionForm::CatchSwitch
-            | InstructionForm::CatchRet
-            | InstructionForm::CleanupRet => {
-                let operands = if matches!(
-                    instruction.opcode,
-                    Opcode::IndirectBr
-                        | Opcode::CatchSwitch
-                        | Opcode::CatchRet
-                        | Opcode::CleanupRet
-                ) {
-                    &instruction.operands[1..]
-                } else {
-                    instruction
-                        .call_destinations()
-                        .ok_or(IrError::InvalidCall)?
-                };
-                for &slot in operands {
-                    let operand = self.operand(slot)?;
-                    let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
-                    let ValueKind::Block(target) = value.kind else {
-                        return Err(IrError::TypeMismatch);
+                InstructionForm::IndirectBranch
+                | InstructionForm::Invoke
+                | InstructionForm::CallBr
+                | InstructionForm::CatchSwitch
+                | InstructionForm::CatchRet
+                | InstructionForm::CleanupRet => {
+                    let operands = if matches!(
+                        instruction.opcode,
+                        Opcode::IndirectBr
+                            | Opcode::CatchSwitch
+                            | Opcode::CatchRet
+                            | Opcode::CleanupRet
+                    ) {
+                        &instruction.operands[1..]
+                    } else {
+                        instruction
+                            .call_destinations()
+                            .ok_or(IrError::InvalidCall)?
                     };
-                    if self.block(target)?.parent != block.parent {
-                        return Err(IrError::CrossFunction);
+                    for &slot in operands {
+                        let operand = self.operand(slot)?;
+                        let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
+                        let ValueKind::Block(target) = value.kind else {
+                            return Err(IrError::TypeMismatch);
+                        };
+                        if self.block(target)?.parent != block.parent {
+                            return Err(IrError::CrossFunction);
+                        }
+                        visit(target);
                     }
-                    visit(target);
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            InstructionForm::ReturnVoid
-            | InstructionForm::ReturnValue
-            | InstructionForm::Unreachable => &[],
-            InstructionForm::Resume => &[],
-            _ => return Err(IrError::BrokenLink),
+                InstructionForm::ReturnVoid
+                | InstructionForm::ReturnValue
+                | InstructionForm::Unreachable => &[],
+                InstructionForm::Resume => &[],
+                _ => return Err(IrError::BrokenLink),
+            },
         };
         for &index in indices {
             let operand = self.operand(instruction.operands[index])?;
