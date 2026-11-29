@@ -269,12 +269,12 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
     }
     /// The recurrence the analysis describes a counter the expansion made as, projected: what
     /// Python's `_reusable_phi` compares with when it looks for a phi to reuse. None where it
-    /// describes none.
+    /// describes none; Some(None) where the description is no counter of the nodes.
     fn described_counter(
         &mut self,
         header: BlockId,
         counter: &EmittedCounter,
-    ) -> Result<Option<NodeId>, ExpansionError> {
+    ) -> Result<Option<Option<NodeId>>, ExpansionError> {
         let phi = self
             .emitter
             .module
@@ -302,11 +302,11 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             .project(&expression, header, &self.data, &self.emitter)
         {
             Ok(node) if matches!(self.nodes.node(node).kind, Kind::Counter { .. }) => {
-                Ok(Some(node))
+                Ok(Some(Some(node)))
             }
             Ok(_)
             | Err(ExpansionError::PointerIndexWidth { .. } | ExpansionError::NonCanonicalLoop(_)) => {
-                Ok(None)
+                Ok(Some(None))
             }
             Err(error) => Err(error),
         }
@@ -568,11 +568,18 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                                 self.options[key.options].post_increment.contains(&header),
                             )?;
                             // Python's `_reusable_phi` takes the new phi later for the
-                            // recurrence its description is, which need not be the one it was
-                            // made for: the analysis folds what the expansion spelled out.
+                            // recurrence it was made for (`phi_nodes`) and for the one its
+                            // description is, which may differ: the analysis folds what the
+                            // expansion spelled out. A phi it describes as nothing it passes over.
                             if let Some(described) = self.described_counter(header, &counter)? {
-                                let options = self.counter_options(key.options, header, described);
-                                self.emitted_counters.insert((described, options), counter);
+                                let options = self.counter_options(key.options, header, key.node);
+                                self.emitted_counters
+                                    .insert((key.node, options), counter.clone());
+                                if let Some(described) = described {
+                                    let options =
+                                        self.counter_options(key.options, header, described);
+                                    self.emitted_counters.insert((described, options), counter);
+                                }
                             }
                             self.index_offset_counter(key.node);
                             value

@@ -75,7 +75,7 @@ Found while porting `isel/simplify/`. Rust copies each until Python changes it.
 
 Found on corpus seed 2054 (`0b1c236d…`, `PyUnicode_FindChar`). Rust copies it until Python changes it.
 
-- [ ] `Expander._reusable_phi` compares `node_of(describe(phi))` with the recurrence to expand,
+- [x] `Expander._reusable_phi` compares `node_of(describe(phi))` with the recurrence to expand,
   also for the phis the expander made itself. Their description is taken from the instructions it
   emitted, and the analysis folds them (`zext (zext (trunc x))` is one extension) where the node
   keeps both, so the expander does not recognise its own phi: it makes a new one for the same
@@ -84,6 +84,7 @@ Found on corpus seed 2054 (`0b1c236d…`, `PyUnicode_FindChar`). Rust copies it 
   one seen per description, and the re-expanded start has other poison sources. In that loop,
   three pointer phis with the same start and step stay where one would do. Either remember the
   node each new phi was made for, or make `node_of` canonical in the same way as the analysis.
+  Fixed in 41747bc7: the expander remembers the node of each new phi (`phi_nodes`).
 
 ## Block merging (pin 4bf7dde6)
 
