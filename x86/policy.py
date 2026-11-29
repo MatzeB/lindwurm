@@ -21,6 +21,7 @@ from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
 from mir.mifunction import DYNAMIC_STACK, FRAME_ADDRESS_TAKEN, MIFunction
 from mir.mioperation import IS_CALL
+from scheduler.block_layout import LayoutTies
 from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
 
 
@@ -111,6 +112,9 @@ class X86Policy:
     # Keep one copy of blocks that emit the same instructions and lead to
     # the same blocks (scheduler/block_merging.py).
     merge_blocks: bool = True
+    # Which edge of a branch block layout lets fall through on a frequency
+    # tie (scheduler/block_layout.py, an experiment).
+    layout_ties: LayoutTies = LayoutTies.NOT_TAKEN
     # Share the instructions that blocks end in, when there are at least
     # this many, the terminator included: the blocks that run at most
     # `common_tail_frequency` times per call of the function jump to the

@@ -97,7 +97,7 @@ from regalloc.check import (
     snapshot_value_flow,
 )
 from regalloc.regalloc import REGALLOC_EXPERIMENTS
-from scheduler.block_layout import layout_blocks
+from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, print_schedule_statistics
 from x86.combine import x86_combine
@@ -1317,6 +1317,14 @@ def main(argv: list[str] | None = None) -> None:
         help="keep every copy of blocks that emit the same instructions",
     )
     parser.add_argument(
+        "--layout-ties",
+        choices=[ties.value for ties in LayoutTies],
+        default=LayoutTies.NOT_TAKEN.value,
+        help="which edge of a branch block layout lets fall through on a "
+        "frequency tie: the one not taken (default), the taken one, or that "
+        "in simple diamonds too (an experiment)",
+    )
+    parser.add_argument(
         "--no-prologue-spill-pushes",
         dest="prologue_spill_pushes",
         action="store_false",
@@ -1573,6 +1581,7 @@ def main(argv: list[str] | None = None) -> None:
             x86_stack_argument_homes=args.x86_stack_argument_homes,
             cmov_conversion=args.cmov_conversion,
             merge_blocks=args.merge_blocks,
+            layout_ties=LayoutTies(args.layout_ties),
             prologue_spill_pushes=args.prologue_spill_pushes,
             compact_frame=args.compact_frame,
             reassociate=args.reassociate,

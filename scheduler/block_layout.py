@@ -57,6 +57,7 @@ from __future__ import annotations
 import heapq
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum
 from itertools import pairwise
 
 from analysis.block_frequency import (
@@ -116,6 +117,16 @@ PROFILE_TRIANGLE_ODDS = 102 / 48
 # take one branch per iteration, for a branch into and one out of the loop
 # per entry, where the arm outlined from the loop takes two more each time
 # it runs. LLVM weighs the same in `findBestLoopTop()` (`FallThroughGains()`).
+
+
+class LayoutTies(Enum):
+    """Which edge of a conditional branch wins a frequency tie: the one not
+    taken (the IR branch's false target), the taken one (its true target,
+    LLVM's choice) in the order of edges, or that in simple diamonds too."""
+
+    NOT_TAKEN = "not-taken"
+    TAKEN = "taken"
+    TAKEN_DIAMONDS = "taken-diamonds"
 
 
 @dataclass(slots=True)
@@ -210,13 +221,15 @@ def _diamond_constraints(
     incoming: dict[Block, list[_Edge]],
     loops: LoopInfo[Block],
     odds: _JoinOdds,
+    ties: LayoutTies = LayoutTies.NOT_TAKEN,
 ) -> tuple[set[tuple[Block, Block]], set[tuple[Block, Block]]]:
     """Keep simple diamond arms inline with the likely arm next to the join.
 
     Either arm needs one jump over its sibling. Give that jump to the
     less frequent arm, using the original not-taken arm on a frequency tie
-    as the likely one. A diamond whose likely arm carries more than its
-    `odds` times the other keeps the outlining rule.
+    as the likely one (the taken one with `LayoutTies.TAKEN_DIAMONDS`). A
+    diamond whose likely arm carries more than its `odds` times the other
+    keeps the outlining rule.
     """
     outgoing: dict[Block, list[_Edge]] = {}
     for edge in edges:
@@ -243,9 +256,12 @@ def _diamond_constraints(
             )
         ):
             continue
-        likely, other = (
-            (first, second) if first.frequency > second.frequency else (second, first)
+        taken_likely = (
+            first.frequency >= second.frequency
+            if ties is LayoutTies.TAKEN_DIAMONDS
+            else first.frequency > second.frequency
         )
+        likely, other = (first, second) if taken_likely else (second, first)
         if likely.frequency > odds.of(source, join, other.frequency) * other.frequency:
             continue
         preferred.add((likely.target, join))
@@ -1001,6 +1017,7 @@ def layout_blocks(
     recursive_call: Callable[[Operation], bool] | None = None,
     small_loop_alignment: int = 1,
     loop_size: Callable[[Block], tuple[int, int] | None] | None = None,
+    ties: LayoutTies = LayoutTies.NOT_TAKEN,
 ) -> None:
     """Rewrite forwarding edges and put blocks in emission order in place.
 
@@ -1011,7 +1028,8 @@ def layout_blocks(
     within one line of fetched code; 1 or less than `loop_alignment` keeps
     `loop_alignment`.
     `recursive_call` tells whether an operation calls the function itself;
-    loops around such calls are not rotated.
+    loops around such calls are not rotated. `ties` decides which edge of a
+    conditional branch wins a frequency tie (`LayoutTies`).
     """
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
@@ -1081,7 +1099,7 @@ def layout_blocks(
     for edge in edges:
         incoming.setdefault(edge.target, []).append(edge)
     odds = _join_odds(function, blocks, loops, frequencies, successors)
-    preferred, rejected = _diamond_constraints(edges, incoming, loops, odds)
+    preferred, rejected = _diamond_constraints(edges, incoming, loops, odds, ties)
     edges = [
         edge
         for edge in edges
@@ -1095,8 +1113,12 @@ def layout_blocks(
     # Most frequent first. On a tie, the edge from the earlier block, and of a
     # conditional branch the later edge, which is the one not taken: a branch
     # keeps the sense it was selected with unless frequencies say otherwise.
+    # With `LayoutTies.TAKEN` the earlier edge, the IR branch's true target,
+    # as LLVM's selectBestSuccessor() keeps the first successor.
+    sense = 1 if ties is not LayoutTies.NOT_TAKEN else -1
+
     def by_frequency(edge: _Edge) -> tuple[float, int, int]:
-        return (-edge.frequency, position[edge.source], -edge.index)
+        return (-edge.frequency, position[edge.source], sense * edge.index)
 
     edges.sort(key=by_frequency)
 

@@ -45,7 +45,7 @@ from passes.run import (
     run_named_pass,
     run_pass_transform,
 )
-from scheduler.block_layout import layout_blocks
+from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.block_merging import CommonTails, merge_identical_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, schedule_pressure
@@ -349,6 +349,7 @@ class X86PipelineOptions:
     x86_stack_argument_homes: bool = False
     cmov_conversion: bool = True
     merge_blocks: bool = True
+    layout_ties: LayoutTies = LayoutTies.NOT_TAKEN
     prologue_spill_pushes: bool = True
     compact_frame: bool = False
     # Reassociate scheduled sums for the critical path
@@ -610,6 +611,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                     partial(x86_calls_itself, state.mir()),
                     state.policy.small_loop_alignment,
                     small_loop_size,
+                    state.policy.layout_ties,
                 ),
             ),
             _mir_stage(
@@ -639,6 +641,8 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, cmov_conversion=False)
     if not ctx.merge_blocks:
         policy = replace(policy, merge_blocks=False)
+    if ctx.layout_ties is not LayoutTies.NOT_TAKEN:
+        policy = replace(policy, layout_ties=ctx.layout_ties)
     if not ctx.prologue_spill_pushes:
         policy = replace(policy, prologue_spill_pushes=False)
     if ctx.compact_frame:
