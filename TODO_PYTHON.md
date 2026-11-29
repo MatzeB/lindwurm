@@ -84,3 +84,13 @@ Found on corpus seed 2054 (`0b1c236d…`, `PyUnicode_FindChar`). Rust copies it 
   one seen per description, and the re-expanded start has other poison sources. In that loop,
   three pointer phis with the same start and step stay where one would do. Either remember the
   node each new phi was made for, or make `node_of` canonical in the same way as the analysis.
+
+## Block merging (pin 4bf7dde6)
+
+Found on corpus seed 2054 (`621630d3…`, `X509at_get0_data_by_OBJ`). Rust follows Python.
+
+- [ ] `_share_tails` merges tails that read different `g.arbitrary` values in one register home
+  (here the unused fourth argument of a tail call). `_merge` gives the kept tail a block argument for
+  them, of the arbitrary value's type, which has no register: the verifier reports `No register
+  assigned` after `x86_merge_identical_blocks`, and the file fails. The argument could take the
+  register the operand reads, or `_same_value` could treat two arbitrary values as the same.

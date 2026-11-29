@@ -83,7 +83,7 @@ impl MachineCheck<'_> {
         }
     }
 
-    fn check_result_constraint(&mut self, constraint: &Type) {
+    pub(super) fn check_result_constraint(&mut self, constraint: &Type) {
         match constraint {
             Type::Register(fixed) => self.check_subregister(fixed.register, fixed.subregister),
             Type::Class(class) => match class.assigned {

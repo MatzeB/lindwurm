@@ -170,6 +170,19 @@ impl MIFunction {
                 check_landing_pad(c, b, &ctx, &mut errors);
             }
             check_successor_probabilities(c, b, &ctx, &mut errors);
+            // The register of each argument, as of a result (Python's `_check_result_constraint`
+            // of `check_block`).
+            for &argument in block.arguments() {
+                let location = || ctx.clone();
+                super::verify_machine::MachineCheck {
+                    context: c,
+                    function: self,
+                    registers_assigned,
+                    errors: &mut errors,
+                    location: &location,
+                }
+                .check_result_constraint(&c.value(argument).ty);
+            }
             for &v in block.arguments().iter().chain(
                 block
                     .operations()
