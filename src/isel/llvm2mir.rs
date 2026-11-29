@@ -606,24 +606,66 @@ impl Transfer<'_> {
         if let Some(&known) = self.iconsts.get(&key) {
             return Ok(known);
         }
-        let operation = self.context.add_operation(
+        let ty = self.value_type(&ty)?;
+        let result = crate::isel::generic_build::build_constant_of(
+            self.context,
             self.entry,
-            GenericOp::Iconst.id(),
-            OperationProperties::new(GenericProps::IConst(IConst {
+            GenericOp::Iconst,
+            ty,
+            GenericProps::IConst(IConst {
                 value: value.into(),
-            })),
+            }),
         );
-        // A constant goes to the end of the entry block, as the builders put it.
-        crate::isel::rewrite::builder::append_operation(self.context, operation);
-        let result = self.context.add_result(operation, self.value_type(&ty)?);
         self.iconsts.insert(key, result);
         Ok(result)
     }
 
-    /// Define a constant or global in the entry block.
+    /// Define a constant, a global or a metadata operand in the entry block. A constant or
+    /// global is built by the shared constant builder (Python's `build_constant`).
     fn define(&mut self, source: LlvmValueId) -> Result<MirValue, Error> {
         let value = self.llvm.value(source)?;
-        let (name, properties) = match (&value.kind, &value.constant) {
+        let ValueKind::MetadataAsValue(id) = value.kind else {
+            let (name, properties) = self.constant_definition(source)?;
+            let ty = self.value_type(&value.ty)?;
+            let result = crate::isel::generic_build::build_constant_of(
+                self.context,
+                self.entry,
+                name,
+                ty,
+                properties,
+            );
+            self.name_value(result, source)?;
+            return Ok(result);
+        };
+        let mut properties = OperationProperties::new(GenericProps::LlvmSource(LlvmSource {
+            payload: DataValue::Null,
+            attributes: Default::default(),
+        }));
+        let data = self.llvm.metadata_as_value(id)?.data();
+        if let crate::llvm_ir::MetadataAsValueData::String(text) = data {
+            properties.metadata_string = Some(String::from_utf8_lossy(text).into_owned());
+        }
+        let operation =
+            self.context
+                .add_operation(self.entry, GenericOp::MetadataAsValue.id(), properties);
+        self.context.move_operation(operation, self.entry, 0);
+        let result = self
+            .context
+            .add_result(operation, self.value_type(&value.ty)?);
+        self.name_value(result, source)?;
+        // A value in a metadata operand is a use like any other.
+        if let crate::llvm_ir::MetadataAsValueData::Value { operand, .. } = data {
+            let inner = self.operand_value(*operand)?;
+            add_mi_operand(self.context, operation, Some(inner), None);
+        }
+        Ok(result)
+    }
+
+    /// The opcode and properties that define the constant or global `source` (Python's
+    /// `constant_operation_name` and `constant_properties`).
+    fn constant_definition(&self, source: LlvmValueId) -> Result<(GenericOp, GenericProps), Error> {
+        let value = self.llvm.value(source)?;
+        match (&value.kind, &value.constant) {
             (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
                 let symbol = self.llvm.name(source)?.unwrap_or_default().to_string();
                 let ty = self.printer.type_text(&value.ty)?;
@@ -641,7 +683,7 @@ impl Transfer<'_> {
                         .is_some(),
                     _ => false,
                 };
-                (
+                Ok((
                     if thread_local {
                         GenericOp::ThreadLocal
                     } else {
@@ -651,47 +693,11 @@ impl Transfer<'_> {
                         payload,
                         attributes: Default::default(),
                     }),
-                )
+                ))
             }
-            (ValueKind::Constant, Some(constant)) => self.constant(source, constant, &value.ty)?,
-            (ValueKind::MetadataAsValue(_), _) => (
-                GenericOp::MetadataAsValue,
-                GenericProps::LlvmSource(LlvmSource {
-                    payload: DataValue::Null,
-                    attributes: Default::default(),
-                }),
-            ),
-            _ => return unsupported("LLVM value kind without a MIR definition"),
-        };
-        let mut properties = OperationProperties::new(properties);
-        if let ValueKind::MetadataAsValue(id) = value.kind
-            && let crate::llvm_ir::MetadataAsValueData::String(text) =
-                self.llvm.metadata_as_value(id)?.data()
-        {
-            properties.metadata_string = Some(String::from_utf8_lossy(text).into_owned());
+            (ValueKind::Constant, Some(constant)) => self.constant(source, constant, &value.ty),
+            _ => unsupported("LLVM value kind without a MIR definition"),
         }
-        let operation = self
-            .context
-            .add_operation(self.entry, name.id(), properties);
-        if matches!(value.kind, ValueKind::MetadataAsValue(_)) {
-            self.context.move_operation(operation, self.entry, 0);
-        } else {
-            // A constant goes to the end of the entry block, as the builders put it.
-            crate::isel::rewrite::builder::append_operation(self.context, operation);
-        }
-        let result = self
-            .context
-            .add_result(operation, self.value_type(&value.ty)?);
-        self.name_value(result, source)?;
-        // A value in a metadata operand is a use like any other.
-        if let ValueKind::MetadataAsValue(id) = value.kind
-            && let crate::llvm_ir::MetadataAsValueData::Value { operand, .. } =
-                self.llvm.metadata_as_value(id)?.data()
-        {
-            let inner = self.operand_value(*operand)?;
-            add_mi_operand(self.context, operation, Some(inner), None);
-        }
-        Ok(result)
     }
 
     fn constant(

@@ -60,8 +60,6 @@ still differs from Python's on about half of a corpus sample, all of it text tha
 Python commits that change no output but restructure code Rust has a counterpart for (AGENTS.md,
 "Porting Python commits").
 
-- [ ] llvm2mir's constants through the shared constant builder (9085c56e), once that takes the
-  transfer's constants.
 - [ ] Rewrite statistics, limits and the contract check (160c0020): rule names, `--rewrite-statistics`,
   `--rewrite-limit`, `--check-rewrites`.
 - [ ] The options `--[no-]llvm-intrinsic-attributes` (Python's own attribute table written over the

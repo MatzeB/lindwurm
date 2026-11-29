@@ -85,9 +85,10 @@ fn entry(context: &Context, function: &MIFunction) -> BlockId {
         .expect("a function with an entry block")
 }
 
-/// A constant of `function`, in its entry block, before the terminator: the constants of the
-/// source are there too, it dominates every use, and placement moves it to its uses.
-fn constant_in(
+/// A constant of `function` (Python's `_build_constant`), in its entry block `entry`, before
+/// the terminator: the constants of the source are there too, it dominates every use, and
+/// placement moves it to its uses.
+pub(crate) fn build_constant_of(
     context: &mut Context,
     entry: BlockId,
     op: GenericOp,
@@ -149,7 +150,7 @@ pub(crate) fn build_constant_at(
 ) -> ValueId {
     let (op, ty, properties) = definition(constant);
     let ty = ty.result_type();
-    constant_in(context, entry, op, ty, properties)
+    build_constant_of(context, entry, op, ty, properties)
 }
 
 /// The constant `constant`, by the opcode that defines it: `g.iconst`, `g.fconst`, `g.undef`,
@@ -167,7 +168,7 @@ pub fn build_iconst(
     value: impl Into<BigInt>,
 ) -> ValueId {
     let entry = entry(context, function);
-    constant_in(
+    build_constant_of(
         context,
         entry,
         GenericOp::Iconst,
