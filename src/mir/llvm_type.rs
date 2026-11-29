@@ -302,6 +302,27 @@ impl LlvmType {
     }
     /// The type of a `Type::Llvm` text, which quotes function and target types.
     pub fn from_mir_text(text: &str) -> Self {
+        // The passes ask for the same few types over and over.
+        std::thread_local! {
+            static PARSED: std::cell::RefCell<crate::hash::HashMap<String, LlvmType>> =
+                Default::default();
+        }
+        if let Some(ty) = PARSED.with(|parsed| parsed.borrow().get(text).cloned()) {
+            return ty;
+        }
+        let ty = Self::from_mir_text_uncached(text);
+        PARSED.with(|parsed| {
+            let mut parsed = parsed.borrow_mut();
+            // Bounded: a module with many distinct types does not grow it without end.
+            if parsed.len() > 4096 {
+                parsed.clear();
+            }
+            parsed.insert(text.to_string(), ty.clone());
+        });
+        ty
+    }
+
+    fn from_mir_text_uncached(text: &str) -> Self {
         let unquoted = text
             .strip_prefix('"')
             .and_then(|t| t.strip_suffix('"'))
