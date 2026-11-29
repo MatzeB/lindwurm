@@ -179,6 +179,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "entry-admits-unread",
         "entry-unread-to-memory",
         "unread-out-first",
+        "keep-addresses",
     }
 )
 
@@ -426,6 +427,13 @@ class RegAllocContext:
     # then keeps such a value in a register for the reads that overwrite it
     # as well (_reads_in_place()).
     copy_cheaper: Callable[[Value], bool] = field(default=lambda _: False)
+    # Whether recreating a rematerializable value takes a long instruction
+    # or a load, as a symbol's address does: one read several times is then
+    # better kept in a register that the calls between its reads leave.
+    long_recreation: Callable[[Value], bool] = field(default=lambda _: False)
+    # The weight of the recreations of each such value that is read several
+    # times, were every call to drop it (_prepare_address_recreations()).
+    address_recreations: dict[Value, float] = field(default_factory=dict)
     # The type of a value the allocator adds to hold a value in a class, such
     # as a block argument: mir's stand_in_type(), of the same bits. A target
     # that moves a whole register value as a narrower one gives its stand-ins
@@ -949,15 +957,96 @@ def _survivor_exists(avoid_units: RegisterUnits, register_class: RegisterClass) 
     return any(not _clobbered(avoid_units, register) for register in register_class)
 
 
+def _keeps_address(state: RegAllocState, original: Value) -> bool:
+    """Whether a rematerializable `original` is worth a register that the
+    calls ahead leave, although it could be recreated behind each: an
+    address that the calls would have recreated often enough to pay for
+    saving and restoring that register, once per call of the function."""
+    ctx = state.ctx
+    saved = ctx.address_recreations.get(original)
+    if saved is None:
+        return False
+    function = state.block.parent
+    assert isinstance(function, MIFunction)
+    return saved >= 2.0 * _weight(ctx, function.entry())
+
+
+def _prepare_address_recreations(ctx: RegAllocContext, function: MIFunction) -> None:
+    """For each value with a long recreation that is read several times, how
+    often it is recreated when every call drops it: the weight of the reads
+    that a call lies in front of on a path from its definition or the read
+    before. A forward walk over the function finds them for all such values
+    at once; a bit per value says whether a register holds it."""
+    bits: dict[Value, int] = {}
+    for block in function.blocks:
+        for operation in block.operations:
+            for result in operation.results:
+                if (
+                    len(result.uses) >= 3
+                    and _is_rematerializable(result)
+                    and ctx.long_recreation(result)
+                ):
+                    bits[result] = 1 << len(bits)
+    if not bits:
+        return
+    everything = (1 << len(bits)) - 1
+    order = _cfg_rpo(function.entry())
+    held_at_end: dict[Block, int] = {}
+    recreations: dict[Value, float] = {}
+    changed = True
+    while changed:
+        # Loops start with the best case and lose what their calls drop.
+        changed = False
+        recreations = dict.fromkeys(bits, 0.0)
+        for block in order:
+            held = everything
+            for edge in block.ins:
+                held &= held_at_end.get(edge.source, everything)
+            weight = _weight(ctx, block)
+            for operation in block.operations:
+                for operand in operation.operands:
+                    held = _read_address(bits, recreations, operand.value, held, weight)
+                if operation.name.has_trait(IS_CALL):
+                    held = 0
+                for result in operation.results:
+                    held |= bits.get(result, 0)
+            for edge in block.outs:
+                for edge_operand in edge.operands:
+                    held = _read_address(
+                        bits, recreations, edge_operand.value, held, weight
+                    )
+            if held_at_end.get(block) != held:
+                held_at_end[block] = held
+                changed = True
+    ctx.address_recreations = recreations
+
+
+def _read_address(
+    bits: dict[Value, int],
+    recreations: dict[Value, float],
+    value: Value,
+    held: int,
+    weight: float,
+) -> int:
+    bit = bits.get(value, 0)
+    if bit and not held & bit:
+        recreations[value] += weight
+    return held | bit
+
+
 def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
     # Most constants are cheap to recreate. A repeated loop-entry recreation
     # can cost more than a store/reload pair around their definition, though.
     original = _origin(state.ctx, value)
     rematerializable = _is_rematerializable(original)
-    if rematerializable and (
-        original not in state.ctx.loop_rematerialization
-        or _rematerialization_cost(state, original)
-        <= 4.0 * _weight(state.ctx, value_block(original))
+    if (
+        rematerializable
+        and (
+            original not in state.ctx.loop_rematerialization
+            or _rematerialization_cost(state, original)
+            <= 4.0 * _weight(state.ctx, value_block(original))
+        )
+        and not _keeps_address(state, original)
     ):
         return 0
     ahead = state.next_uses.lookahead(original)
@@ -6932,6 +7021,8 @@ def allocate_registers(
     )
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx, pressure)
+    if "keep-addresses" in ctx.experiments:
+        _prepare_address_recreations(ctx, function)
     if "no-call-exchange" not in ctx.experiments:
         _call_reloads(ctx, function)
     _coalesce_spill_slots(ctx, function)

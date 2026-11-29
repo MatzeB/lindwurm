@@ -1764,6 +1764,28 @@ decoders the other way; ranking those values first at each eviction
 instead of turning them out kept less of the gain and lost elsewhere
 (doc/benchmark_log.md, 2026-11-18).
 
+`keep-addresses` gives the address of a symbol (a RIP-relative `lea`, or
+its load from the GOT: the target's `long_recreation` hook) a register that
+calls leave. Such an address has a recipe, so by default every call drops
+it and the next read recreates it, seven bytes each time; LLVM computes it
+once and keeps it in a callee-saved register, which is a large part of why
+functions that pass one global to many calls are smaller there. A forward
+walk over the function before allocation (`_prepare_address_recreations()`)
+counts, for every such address read three times or more, the reads that a
+call lies in front of on a path from the read before, each with its block's
+weight: the recreations a surviving register saves. The address gets one
+when they weigh at least two entries of the function, what saving and
+restoring the register costs at worst (`_keeps_address()`). Counting reads
+instead is wrong: reads between two calls share one recreation, and a
+function that checks two arguments against one type object would pay a
+push and a pop on its only hot path to save one `lea`. The count knows
+nothing of the other values that want the register, and in large functions
+whose callee-saved registers are all taken the kept address displaces one
+of them; that is why it is not the default (doc/benchmark_log.md,
+2026-11-29). A version that asks for the address only where a callee-saved
+register stays free, or that keeps it in cold regions alone, is the open
+part.
+
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult
 it. A read is what a reload would serve: one per operation reading the

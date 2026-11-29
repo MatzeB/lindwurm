@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import cast
 
 from analysis.register_pressure import PressureBank
 from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, OpOperand, Value
@@ -26,7 +27,7 @@ from regalloc.regalloc import RegAllocContext, allocate_registers
 from .evex import admit_extended_registers, evex_forms, widen_evex_classes
 from .extension_analysis import KnownExtensions, x86_extension_rule
 from .gen import registers
-from .gen.instructions import I_MOV64ri
+from .gen.instructions import I_LEA64r, I_MOV64ri, I_MOV64rm
 from .gen.registers import (
     CLS_GR64,
     CLS_VR128,
@@ -64,6 +65,7 @@ from .mutate import (
     swap,
     value_bits,
 )
+from .operands import MemorySourceProperties, RelocationType
 from .policy import X86Policy, function_policy
 from .trap import I_TRAP_KEEP, fold_trap, trap_operands
 from .vex import use_vex_moves
@@ -87,6 +89,20 @@ def _copy_cheaper(value: Value) -> bool:
     """A 64-bit immediate: `movabs` takes ten bytes, a copy three."""
     owner = value.owner
     return isinstance(owner, Operation) and owner.name is I_MOV64ri
+
+
+def _long_recreation(value: Value) -> bool:
+    """The address of a symbol: seven bytes RIP-relative, or a load from
+    the GOT."""
+    owner = value.owner
+    if not isinstance(owner, Operation) or owner.name not in (I_LEA64r, I_MOV64rm):
+        return False
+    address = cast(MemorySourceProperties, owner.properties).src.address
+    if address is None or not isinstance(address.symbol_or_stackaddress, str):
+        return False
+    if owner.name is I_LEA64r:
+        return address.relocation is RelocationType.RIPREL
+    return address.relocation is RelocationType.GOTPCREL
 
 
 def _fold_reload(
@@ -365,6 +381,7 @@ def x86_allocate_registers(
         classify=classify_transfer,
         copy_register_class=copy_register_class,
         copy_cheaper=_copy_cheaper,
+        long_recreation=_long_recreation,
         pressure_banks=pressure_banks,
         cheaper_registers=_cheaper_registers(policy),
         carry_loop_invariants=carry_loop_invariants,
