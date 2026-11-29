@@ -130,6 +130,43 @@ address read three times (-1.56% bytes, +0.069% executed,
 `PyFloat_AsDouble` +18.6%), and reads weighing two function entries
 (-0.53%, +0.005%).
 
+## 2026-11-29 09:26 UTC — stores at the frame setup as pushes (claude_2_prologue_pushes c62fa4d3, f0bedde6 on b1dfb253)
+
+Static bytes without padding and DynamoRIO counts, plain builds, laptop
+`--march native`. Three modes of one checkout (`f0bedde6`):
+- off: `--no-prologue-spill-pushes`;
+- compact: `--compact-frame`, which equals `c62fa4d3`;
+- default: also pushes slots that stack coloring shared, at the cost of
+  frame size.
+
+| program | off | compact | default | default vs off |
+| --- | ---: | ---: | ---: | ---: |
+| zlib | 73,470 | 73,439 | 73,412 | −58 (−0.08%) |
+| bzip2 | 78,934 | 78,902 | 78,872 | −62 (−0.08%) |
+| xz | 129,677 | 129,065 | 128,932 | −745 (−0.57%) |
+| zstd | 691,427 | 690,644 | 690,448 | −979 (−0.14%) |
+| CPython | 3,447,328 | 3,438,442 | 3,434,392 | −12,936 (−0.38%) |
+
+The default is smaller than compact everywhere: the slots it gives up
+sharing cost frame bytes, not code bytes, except where a frame that was
+one slot (a push and a pop) needs a SUB and an ADD again. The static
+estimate of `~/bench_reports_keep/claude2_push_pop_spills/plan.md` was
+64, 532, 991 and 8,396 bytes for zlib, xz, zstd and CPython.
+
+**Executed instructions, compact against off.** The pushes replace the
+stores one for one; xz's `lzma_mf_find` runs 47,868,579 pushes instead
+of as many stack stores. The totals still move, by executed alignment
+padding:
+- zlib: −0.0019% to 0;
+- bzip2: +0.0032% to +0.0073%;
+- xz: −0.027% to −0.066%;
+- zstd: 0 to +0.057%.
+
+Functions whose code is the same in both builds (bzip2
+`add_pair_to_block` +2.2M, zstd `ZSTD_btGetAllMatches_noDict_3` +3.2M)
+differ only in total instructions, in no instruction class, as their
+loops' alignment `nop`s move with the code before them. Cycles were not
+measured.
 
 ## 2026-11-29 03:49 UTC — block merging and 32-bit negative constants (fable52_code_size a6113622 on 86e74fd4)
 
