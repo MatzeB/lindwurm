@@ -123,7 +123,7 @@ impl<'a> ControlFlowGraph<'a> {
                 Some(block) => predecessors[&block].iter().copied().map(Some).collect(),
             },
         );
-        debug_assert_eq!(tree.nodes.len(), self.blocks().len() + 1);
+        debug_assert_eq!(tree.len(), self.blocks().len() + 1);
         let virtual_children = self
             .blocks()
             .iter()

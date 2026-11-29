@@ -1,7 +1,6 @@
 use super::dfs::depth_first;
-use super::{FnGraph, Graph};
+use super::{FnGraph, Graph, NodeKey, NodeTable};
 use crate::hash::HashMap;
-use std::hash::Hash;
 
 #[derive(Clone, Debug)]
 pub struct DomTreeNode<N> {
@@ -14,29 +13,45 @@ pub struct DomTreeNode<N> {
 }
 
 #[derive(Clone, Debug)]
-pub struct DominatorTree<N> {
+pub struct DominatorTree<N: NodeKey> {
     pub root: N,
-    pub nodes: HashMap<N, DomTreeNode<N>>,
+    nodes: N::Table<DomTreeNode<N>>,
     pub preorder: Vec<N>,
 }
 
-impl<N: Copy + Eq + Hash> DominatorTree<N> {
+impl<N: NodeKey> DominatorTree<N> {
     pub fn is_reachable(&self, node: N) -> bool {
         self.nodes.contains_key(&node)
     }
+    /// The tree's node for `node`. Panics for unreachable nodes, matching the Python API's
+    /// KeyError policy.
+    pub fn node(&self, node: N) -> &DomTreeNode<N> {
+        self.nodes.get(&node).expect("a reachable node")
+    }
+    /// The number of reachable nodes.
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+    /// The reachable nodes, in the tree's preorder.
+    pub fn reachable(&self) -> impl Iterator<Item = N> + '_ {
+        self.preorder.iter().copied()
+    }
     pub fn immediate_dominator(&self, node: N) -> Option<N> {
-        self.nodes[&node].idom
+        self.node(node).idom
     }
     pub fn depth(&self, node: N) -> usize {
-        self.nodes[&node].depth
+        self.node(node).depth
     }
     pub fn children(&self, node: N) -> &[N] {
-        &self.nodes[&node].children
+        &self.node(node).children
     }
     /// Panics for unreachable nodes, matching the Python API's KeyError policy.
     pub fn dominates(&self, a: N, b: N) -> bool {
-        let a = &self.nodes[&a];
-        let b = &self.nodes[&b];
+        let a = self.node(a);
+        let b = self.node(b);
         a.pre <= b.pre && b.pre <= a.last
     }
     pub fn strictly_dominates(&self, a: N, b: N) -> bool {
@@ -82,7 +97,7 @@ fn evaluate(
 }
 
 /// Lengauer–Tarjan with path compression (O(E log V)); no recursive traversals.
-pub fn compute_dominator_tree<N: Copy + Eq + Hash, I, J>(
+pub fn compute_dominator_tree<N: NodeKey, I, J>(
     entry: N,
     predecessors: impl Fn(N) -> I,
     successors: impl Fn(N) -> J,
@@ -97,14 +112,14 @@ where
 /// [`compute_dominator_tree`] of a [`Graph`].
 pub fn dominator_tree<G: Graph>(graph: &G, entry: G::Node) -> DominatorTree<G::Node> {
     // Preorder numbers and the DFS tree's parents, by number.
-    let mut number: HashMap<G::Node, usize> = HashMap::default();
+    let mut number: <G::Node as NodeKey>::Table<usize> = Default::default();
     number.insert(entry, 0);
     let mut parent = vec![0];
     let order = depth_first(
         [entry],
         |n| graph.successors(n),
         |above, below| {
-            let above = number[&above];
+            let above = number.get(&above).copied().expect("a numbered node");
             number.insert(below, parent.len());
             parent.push(above);
         },
@@ -158,21 +173,20 @@ pub fn dominator_tree<G: Graph>(graph: &G, entry: G::Node) -> DominatorTree<G::N
             stack.pop();
         }
     }
-    let nodes = (0..count)
-        .map(|i| {
-            (
-                order[i],
-                DomTreeNode {
-                    node: order[i],
-                    idom: (i != 0).then(|| order[idom[i]]),
-                    children: children[i].iter().map(|&c| order[c]).collect(),
-                    depth: depth[i],
-                    pre: pre[i],
-                    last: last[i],
-                },
-            )
-        })
-        .collect();
+    let mut nodes: <G::Node as NodeKey>::Table<DomTreeNode<G::Node>> = Default::default();
+    for i in 0..count {
+        nodes.insert(
+            order[i],
+            DomTreeNode {
+                node: order[i],
+                idom: (i != 0).then(|| order[idom[i]]),
+                children: children[i].iter().map(|&c| order[c]).collect(),
+                depth: depth[i],
+                pre: pre[i],
+                last: last[i],
+            },
+        );
+    }
     DominatorTree {
         root: entry,
         nodes,
@@ -185,14 +199,14 @@ pub fn dominator_tree<G: Graph>(graph: &G, entry: G::Node) -> DominatorTree<G::N
 /// `dominance_frontiers`). Cooper, Harvey and Kennedy's walk: from each predecessor of a node up
 /// the tree to the node's immediate dominator. Frontiers are ordered by when the walk finds them,
 /// the nodes in the tree's preorder; unreachable predecessors are ignored.
-pub fn dominance_frontiers<N: Copy + Eq + Hash, I: IntoIterator<Item = N>>(
+pub fn dominance_frontiers<N: NodeKey, I: IntoIterator<Item = N>>(
     tree: &DominatorTree<N>,
     predecessors: impl Fn(N) -> I,
 ) -> HashMap<N, Vec<N>> {
     let mut frontiers: HashMap<N, Vec<N>> =
         tree.preorder.iter().map(|&n| (n, Vec::new())).collect();
     for &join in &tree.preorder {
-        let stop = tree.nodes[&join].idom;
+        let stop = tree.node(join).idom;
         for source in predecessors(join) {
             if !tree.is_reachable(source) {
                 continue;
@@ -206,7 +220,7 @@ pub fn dominance_frontiers<N: Copy + Eq + Hash, I: IntoIterator<Item = N>>(
                 if !frontier.contains(&join) {
                     frontier.push(join);
                 }
-                runner = tree.nodes[&node].idom;
+                runner = tree.node(node).idom;
             }
         }
     }

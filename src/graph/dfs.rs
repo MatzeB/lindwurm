@@ -1,8 +1,8 @@
+use super::NodeKey;
 use crate::hash::HashSet;
-use std::hash::Hash;
 
 /// Iterative DFS, preserving root and successor order, including overlapping roots.
-pub fn pre_and_postorder<N: Copy + Eq + Hash, I: IntoIterator<Item = N>>(
+pub fn pre_and_postorder<N: NodeKey, I: IntoIterator<Item = N>>(
     roots: impl IntoIterator<Item = N>,
     successors: impl Fn(N) -> I,
 ) -> (Vec<N>, Vec<N>) {
@@ -11,7 +11,7 @@ pub fn pre_and_postorder<N: Copy + Eq + Hash, I: IntoIterator<Item = N>>(
     (pre, post)
 }
 
-pub fn postorder<N: Copy + Eq + Hash, I: IntoIterator<Item = N>>(
+pub fn postorder<N: NodeKey, I: IntoIterator<Item = N>>(
     roots: impl IntoIterator<Item = N>,
     successors: impl Fn(N) -> I,
 ) -> Vec<N> {
@@ -20,7 +20,7 @@ pub fn postorder<N: Copy + Eq + Hash, I: IntoIterator<Item = N>>(
 
 /// The DFS of [`pre_and_postorder`]: returns the preorder, and reports each tree edge (parent,
 /// child) as the walk takes it and each node as it finishes.
-pub(crate) fn depth_first<N: Copy + Eq + Hash, I: IntoIterator<Item = N>>(
+pub(crate) fn depth_first<N: NodeKey, I: IntoIterator<Item = N>>(
     roots: impl IntoIterator<Item = N>,
     successors: impl Fn(N) -> I,
     mut tree_edge: impl FnMut(N, N),

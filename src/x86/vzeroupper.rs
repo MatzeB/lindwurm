@@ -14,7 +14,7 @@ use crate::x86::instructions::{AVX_SET0, ControlFlow, VZEROUPPER, traits};
 use crate::x86::operands::PropValue;
 use crate::x86::regalloc::support::bounded_weight;
 use crate::x86::registers::{CLS_VR256, CLS_VR256X};
-use crate::x86::schedule::pressure::{BlockLiveness, compute_liveness};
+use crate::x86::schedule::pressure::compute_liveness;
 
 /// Whether `value` may have a nonzero upper half: not a VEX instruction's XMM result serving as
 /// a 256-bit value (`sub_xmm`), which zeroes it.
@@ -210,7 +210,7 @@ fn site(
     cx: &Context,
     block: BlockId,
     inside: bool,
-    liveness: &HashMap<BlockId, BlockLiveness>,
+    liveness: &crate::x86::schedule::pressure::Liveness,
 ) -> Option<OperationId> {
     let operations = cx.block(block).operations();
     if operations.is_empty() {
@@ -265,7 +265,7 @@ fn join_entry_sites(
     let loops = loops_of(cx, function);
     let frequencies = block_frequencies(cx, function, &loops);
     let states = dirty_states(cx, function, blocks, sites);
-    let mut liveness: Option<HashMap<BlockId, BlockLiveness>> = None;
+    let mut liveness: Option<crate::x86::schedule::pressure::Liveness> = None;
     let mut selected: Vec<OperationId> = Vec::new();
     let in_inner_loop = |b: BlockId| {
         loops
@@ -413,7 +413,7 @@ fn loop_entry_sites(
         return Vec::new();
     }
     let frequencies = block_frequencies(cx, function, &loops);
-    let mut liveness: Option<HashMap<BlockId, BlockLiveness>> = None;
+    let mut liveness: Option<crate::x86::schedule::pressure::Liveness> = None;
     let mut indices: HashMap<LoopId, Option<DemandPlacementIndex<BlockId>>> = HashMap::default();
     let mut budget = PlacementBudget::default();
     let mut sites: Vec<OperationId> = Vec::new();

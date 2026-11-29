@@ -5,6 +5,7 @@
 //! containing irreducible control flow uses a local linear solve instead. The order of every
 //! sum follows Python's dict orders, so that the floating-point results are the same.
 
+use super::NodeKey;
 use super::loops::{LoopId, LoopInfo, Member};
 use crate::hash::{HashMap, HashSet};
 use std::collections::VecDeque;
@@ -25,7 +26,7 @@ pub struct BlockFrequencyInfo<N> {
     pub frequencies: HashMap<N, f64>,
 }
 
-impl<N: Copy + Eq + Hash> BlockFrequencyInfo<N> {
+impl<N: NodeKey> BlockFrequencyInfo<N> {
     /// Expected visits; unreachable nodes have zero, closed cycles infinity.
     pub fn frequency(&self, node: N) -> f64 {
         self.frequencies.get(&node).copied().unwrap_or(0.0)
@@ -158,7 +159,7 @@ struct LoopSummary<N> {
     exits: Ordered<N>,
 }
 
-fn loop_scopes<N: Copy + Eq + Hash>(
+fn loop_scopes<N: NodeKey>(
     info: &LoopInfo<N>,
     root: LoopId,
 ) -> (Vec<LoopId>, HashMap<LoopId, HashSet<N>>) {
@@ -188,7 +189,7 @@ fn loop_scopes<N: Copy + Eq + Hash>(
     (loops, scopes)
 }
 
-fn owners<N: Copy + Eq + Hash>(
+fn owners<N: NodeKey>(
     info: &LoopInfo<N>,
     id: LoopId,
     scopes: &HashMap<LoopId, HashSet<N>>,
@@ -212,7 +213,7 @@ fn owners<N: Copy + Eq + Hash>(
     result
 }
 
-fn topological_order<N: Copy + Eq + Hash>(
+fn topological_order<N: NodeKey>(
     members: &[Key<N>],
     edges: &HashMap<Key<N>, Ordered<Key<N>>>,
 ) -> Vec<Key<N>> {
@@ -246,7 +247,7 @@ fn topological_order<N: Copy + Eq + Hash>(
     order
 }
 
-fn summarize<N: Copy + Eq + Hash>(
+fn summarize<N: NodeKey>(
     info: &LoopInfo<N>,
     id: LoopId,
     scopes: &HashMap<LoopId, HashSet<N>>,
@@ -326,7 +327,7 @@ fn summarize<N: Copy + Eq + Hash>(
     }
 }
 
-fn solve_irreducible<N: Copy + Eq + Hash>(
+fn solve_irreducible<N: NodeKey>(
     nodes: &[N],
     branches: &BranchProbabilityInfo<N>,
     incoming: &HashMap<N, f64>,
@@ -465,7 +466,7 @@ fn pinned_shares(weights: &[Option<u64>], internal: &[(usize, usize, f64)]) -> V
 /// uniform split towards its dominant eigenvector, at most `IRREDUCIBLE_ITERATIONS` times. The
 /// members' visits are their shares of that vector divided by the share that leaves, the SCC's
 /// scale (Python `_summarize_entered`).
-fn summarize_entered<N: Copy + Eq + Hash>(
+fn summarize_entered<N: NodeKey>(
     info: &LoopInfo<N>,
     id: LoopId,
     scopes: &HashMap<LoopId, HashSet<N>>,
@@ -574,7 +575,7 @@ fn summarize_entered<N: Copy + Eq + Hash>(
     );
 }
 
-pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
+pub fn compute_block_frequencies<N: NodeKey>(
     info: &LoopInfo<N>,
     branches: &BranchProbabilityInfo<N>,
 ) -> BlockFrequencyInfo<N> {
@@ -583,7 +584,7 @@ pub fn compute_block_frequencies<N: Copy + Eq + Hash>(
 
 /// `compute_block_frequencies` with irreducible regions of more than `exact_limit` blocks
 /// approximated.
-fn frequencies_with_limit<N: Copy + Eq + Hash>(
+fn frequencies_with_limit<N: NodeKey>(
     info: &LoopInfo<N>,
     branches: &BranchProbabilityInfo<N>,
     exact_limit: usize,

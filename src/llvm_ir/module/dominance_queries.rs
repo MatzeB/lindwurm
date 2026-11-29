@@ -213,7 +213,7 @@ impl DominanceInfo<'_> {
         let mut visited_subtrees = HashSet::default();
         for &block in &definitions {
             if tree.is_reachable(block) {
-                roots.push((tree.depth(block), tree.nodes[&block].pre));
+                roots.push((tree.depth(block), tree.node(block).pre));
                 visited_subtrees.insert(block);
             }
         }
@@ -231,7 +231,7 @@ impl DominanceInfo<'_> {
                     }
                     members.insert(target);
                     if !definitions.contains(&target) {
-                        roots.push((tree.depth(target), tree.nodes[&target].pre));
+                        roots.push((tree.depth(target), tree.node(target).pre));
                     }
                 }
                 for &child in tree.children(source) {

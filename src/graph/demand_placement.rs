@@ -1,6 +1,6 @@
+use super::NodeKey;
 use super::loops::{LoopId, LoopInfo, Member};
 use crate::hash::{HashMap, HashSet};
-use std::hash::Hash;
 
 #[derive(Debug)]
 pub struct PlacementBudget {
@@ -47,7 +47,7 @@ fn push_unique<N: Eq + Copy>(items: &mut Vec<N>, n: N) {
         items.push(n);
     }
 }
-impl<N: Copy + Eq + Hash> DemandPlacementIndex<N> {
+impl<N: NodeKey> DemandPlacementIndex<N> {
     /// Whether `n` lies in a loop (or is not covered by the index).
     pub fn in_cycle(&self, n: N) -> bool {
         self.component

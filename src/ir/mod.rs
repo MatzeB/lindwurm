@@ -1,7 +1,9 @@
 //! Arena-owned SSA IR. Handles are context-local and never reused; do not mix contexts.
 //! All link mutations go through Context, keeping def/use and both CFG endpoints in sync.
+pub mod dense;
 pub mod ssa_construction;
 mod verify;
+pub use dense::{IdMap, IdSet};
 pub use verify::LazyStr;
 
 pub use crate::hash::{FastBuild, IdHasher};
@@ -21,6 +23,11 @@ macro_rules! id {
         pub struct $name(usize);
         impl $name {
             pub fn index(self) -> usize {
+                self.0
+            }
+        }
+        impl dense::DenseId for $name {
+            fn index(self) -> usize {
                 self.0
             }
         }
@@ -431,6 +438,18 @@ impl<T, B> Context<T, B> {
             operands: Vec::new(),
             edges: Vec::new(),
         }
+    }
+    /// The number of block ids the arena has handed out: a bound for [`IdMap`]s of blocks.
+    pub fn block_bound(&self) -> usize {
+        self.block_data.len()
+    }
+    /// The number of value ids the arena has handed out.
+    pub fn value_bound(&self) -> usize {
+        self.values.len()
+    }
+    /// The number of operation ids the arena has handed out.
+    pub fn operation_bound(&self) -> usize {
+        self.operations.len()
     }
     /// An empty context that knows the opcodes of `other`, with the same ids.
     pub fn with_ops_of<U, C>(other: &Context<U, C>) -> Self {

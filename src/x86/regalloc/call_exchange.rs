@@ -9,7 +9,7 @@ use super::finish::cfg_rpo;
 use super::ordered::OrderedMap;
 use crate::graph::dominance::compute_dominator_tree;
 use crate::hash::{HashMap, HashSet};
-use crate::ir::{BlockId, OperationId, ValueId};
+use crate::ir::{BlockId, IdMap, IdSet, OperationId, ValueId};
 use crate::mir::{Context, MIFunction};
 use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::extension_analysis::opcode_of;
@@ -135,7 +135,7 @@ pub fn call_reloads(env: &mut Env) {
     let cx = &*env.cx;
     let function: &MIFunction = &*env.function;
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
-    let mut entries: HashMap<BlockId, Reads> = blocks
+    let mut entries: IdMap<BlockId, Reads> = blocks
         .iter()
         .map(|&b| (b, (HashSet::default(), HashMap::default())))
         .collect();
@@ -174,8 +174,12 @@ pub fn call_reloads(env: &mut Env) {
             Some((&mut reloads, &mut positions)),
         );
     }
-    let mut reachable: HashMap<BlockId, HashSet<BlockId>> =
-        blocks.iter().map(|&b| (b, HashSet::default())).collect();
+    // Python's bit masks by block index: the blocks are numbered within the function.
+    let bound = cx.block_bound();
+    let mut reachable: IdMap<BlockId, IdSet<BlockId>> = blocks
+        .iter()
+        .map(|&b| (b, IdSet::with_bound(bound)))
+        .collect();
     let mut changed = true;
     while changed {
         changed = false;
@@ -184,7 +188,7 @@ pub fn call_reloads(env: &mut Env) {
             for &edge in cx.block(block).outgoing() {
                 let dest = cx.edge(edge).dest;
                 bits.insert(dest);
-                bits.extend(reachable[&dest].iter().copied());
+                bits.union_with(&reachable[&dest]);
             }
             if bits.len() != reachable[&block].len() {
                 reachable.insert(block, bits);
@@ -224,7 +228,7 @@ fn reads_before_call(
     cx: &Context,
     ctx: &RegAllocContext,
     block: BlockId,
-    entries: &HashMap<BlockId, Reads>,
+    entries: &IdMap<BlockId, Reads>,
     mut record: Option<(
         &mut OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>>,
         &mut HashMap<OperationId, usize>,

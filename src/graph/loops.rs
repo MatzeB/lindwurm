@@ -1,3 +1,4 @@
+use super::NodeKey;
 use super::dfs::pre_and_postorder;
 use crate::hash::{HashMap, HashSet};
 use std::hash::Hash;
@@ -45,7 +46,7 @@ impl<N: Copy> LoopInfo<N> {
 }
 
 /// Kosaraju on an induced subgraph, returning components and members in DFS order.
-pub(crate) fn components<N: Copy + Eq + Hash>(
+pub(crate) fn components<N: NodeKey>(
     nodes: &[N],
     preds: &HashMap<N, Vec<N>>,
     succs: &HashMap<N, Vec<N>>,
@@ -86,7 +87,7 @@ pub(crate) fn components<N: Copy + Eq + Hash>(
 
 /// Nested cyclic SCCs, including irreducible loops, using the Python header-removal model.
 /// Requires a dedicated entry without predecessors. O(D * (V + E)), iterative.
-pub fn compute_loopinfo<N: Copy + Eq + Hash, I, J>(
+pub fn compute_loopinfo<N: NodeKey, I, J>(
     entry: N,
     predecessors: impl Fn(N) -> I,
     successors: impl Fn(N) -> J,

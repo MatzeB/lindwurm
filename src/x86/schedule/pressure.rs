@@ -2,7 +2,7 @@
 //! `x86/register_pressure.py`), and block liveness (`regalloc/liveness.py`).
 
 use crate::hash::{HashMap, HashSet};
-use crate::ir::{BlockId, OperationId, Trait, ValueId};
+use crate::ir::{BlockId, IdMap, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::value_of_operand as value_of;
@@ -328,6 +328,9 @@ impl LiveValues {
     }
 }
 
+/// The values live at the boundaries of each block of a function.
+pub type Liveness = IdMap<BlockId, BlockLiveness>;
+
 #[derive(Default)]
 pub struct BlockLiveness {
     pub live_in: LiveValues,
@@ -336,32 +339,18 @@ pub struct BlockLiveness {
 
 /// Sparse SSA liveness at block boundaries. Instruction uses propagate backwards through
 /// predecessors to their definition; edge operands are uses after their source terminator.
-pub fn compute_liveness(cx: &Context, function: &MIFunction) -> HashMap<BlockId, BlockLiveness> {
+pub fn compute_liveness(cx: &Context, function: &MIFunction) -> Liveness {
     let blocks = function.blocks(cx);
-    let mut liveness: HashMap<BlockId, BlockLiveness> = blocks
-        .iter()
-        .map(|&b| (b, BlockLiveness::default()))
-        .collect();
-    let predecessors: HashMap<BlockId, Vec<BlockId>> = blocks
-        .iter()
-        .map(|&b| {
-            (
-                b,
-                cx.block(b)
-                    .incoming()
-                    .iter()
-                    .map(|&e| cx.edge(e).source)
-                    .collect(),
-            )
-        })
-        .collect();
+    let mut liveness: Liveness = IdMap::with_bound(cx.block_bound());
+    for &b in blocks {
+        liveness.insert(b, BlockLiveness::default());
+    }
     fn propagate(
         cx: &Context,
         value: ValueId,
         block: BlockId,
         at_end: bool,
-        liveness: &mut HashMap<BlockId, BlockLiveness>,
-        predecessors: &HashMap<BlockId, Vec<BlockId>>,
+        liveness: &mut Liveness,
     ) {
         if is_arbitrary(cx, value) {
             return;
@@ -371,18 +360,15 @@ pub fn compute_liveness(cx: &Context, function: &MIFunction) -> HashMap<BlockId,
         if at_end {
             pending = vec![block];
         } else {
-            if Some(block) == definition || liveness[&block].live_in.contains(value) {
+            let info = &mut liveness[&block];
+            if Some(block) == definition || info.live_in.contains(value) {
                 return;
             }
-            liveness
-                .get_mut(&block)
-                .expect("a block")
-                .live_in
-                .insert(value);
-            pending = predecessors[&block].clone();
+            info.live_in.insert(value);
+            pending = cx.predecessors_iter(block).collect();
         }
         while let Some(current) = pending.pop() {
-            let info = liveness.get_mut(&current).expect("a block");
+            let info = &mut liveness[&current];
             if info.live_out.contains(value) {
                 continue;
             }
@@ -391,7 +377,7 @@ pub fn compute_liveness(cx: &Context, function: &MIFunction) -> HashMap<BlockId,
                 continue;
             }
             info.live_in.insert(value);
-            pending.extend(predecessors[&current].iter().copied());
+            pending.extend(cx.predecessors_iter(current));
         }
     }
     // Edges read terminator results, so an edge use in the definition block still needs
@@ -400,20 +386,13 @@ pub fn compute_liveness(cx: &Context, function: &MIFunction) -> HashMap<BlockId,
         for &edge in cx.block(block).outgoing() {
             for &operand in cx.edge(edge).operands() {
                 if let Some(value) = cx.operand(operand).value {
-                    propagate(cx, value, block, true, &mut liveness, &predecessors);
+                    propagate(cx, value, block, true, &mut liveness);
                 }
             }
         }
         for &operation in cx.block(block).operations().iter().rev() {
             for &operand in cx.operation(operation).operands() {
-                propagate(
-                    cx,
-                    value_of(cx, operand),
-                    block,
-                    false,
-                    &mut liveness,
-                    &predecessors,
-                );
+                propagate(cx, value_of(cx, operand), block, false, &mut liveness);
             }
         }
     }

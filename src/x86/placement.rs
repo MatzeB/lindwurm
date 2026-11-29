@@ -908,7 +908,7 @@ fn constant_sites(
     while let Some(block) = stack.pop() {
         order.push(block);
         if let Some(below) = children.get_mut(&block) {
-            below.sort_by_key(|child| std::cmp::Reverse(tree.nodes[child].pre));
+            below.sort_by_key(|child| std::cmp::Reverse(tree.node(*child).pre));
             stack.extend(below.iter().copied());
         }
     }

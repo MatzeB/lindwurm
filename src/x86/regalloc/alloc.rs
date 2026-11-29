@@ -33,7 +33,7 @@ use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_
 use crate::x86::placement::is_frame_ready;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
-use crate::x86::schedule::pressure::{BlockLiveness, PressureBank};
+use crate::x86::schedule::pressure::PressureBank;
 use std::rc::Rc;
 
 pub type ValueSet = OrderedSet<ValueId>;
@@ -145,7 +145,7 @@ pub struct Transfer {
 }
 
 pub struct RegAllocContext {
-    pub liveness: HashMap<BlockId, BlockLiveness>,
+    pub liveness: crate::x86::schedule::pressure::Liveness,
     pub unallocatable_units: RegisterUnits,
     pub unallocatable_modeled: Vec<Register>,
     /// Target hooks that depend on the function (x86/regalloc.py `_NarrowMoves`).
@@ -217,7 +217,7 @@ pub struct RegAllocContext {
     /// weight, and how often a reload for a read that needs the value in a register runs after.
     pub call_reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>>,
     /// Under call-exchange: the blocks reachable from each block.
-    pub reachable: HashMap<BlockId, HashSet<BlockId>>,
+    pub reachable: crate::ir::IdMap<BlockId, crate::ir::IdSet<BlockId>>,
     pub dominators: Option<crate::graph::dominance::DominatorTree<BlockId>>,
     /// For joins without a call ahead: the blocks from which a call or a loop is reachable, made when
     /// first asked for (`reaches_call_or_loop`).
@@ -235,7 +235,7 @@ pub type JoinClaims = (usize, Rc<Vec<(ValueId, RegisterUnits)>>);
 
 impl RegAllocContext {
     pub fn new(
-        liveness: HashMap<BlockId, BlockLiveness>,
+        liveness: crate::x86::schedule::pressure::Liveness,
         unallocatable_units: RegisterUnits,
         unallocatable_modeled: Vec<Register>,
         moves: Moves,
@@ -280,7 +280,7 @@ impl RegAllocContext {
             experiments: Vec::new(),
             call_positions: HashMap::default(),
             call_reloads: OrderedMap::new(),
-            reachable: HashMap::default(),
+            reachable: crate::ir::IdMap::default(),
             dominators: None,
             reaching_calls: std::cell::RefCell::new(None),
             dispatch_reads: Default::default(),

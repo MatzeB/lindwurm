@@ -121,12 +121,12 @@ impl Module {
                     .unwrap();
                 return Ok(Some(other.conflict_with(unreachable)));
             }
-            group.sort_by_key(|decl| (tree.nodes[&decl.block].pre, decl.position));
+            group.sort_by_key(|decl| (tree.node(decl.block).pre, decl.position));
             // Dominator-subtree intervals are nested or disjoint. If any two
             // intervals overlap, an adjacent pair in preorder must overlap.
             // Same-block declarations sort by position and the earlier wins.
             for pair in group.windows(2) {
-                if tree.nodes[&pair[1].block].pre <= tree.nodes[&pair[0].block].last {
+                if tree.node(pair[1].block).pre <= tree.node(pair[0].block).last {
                     return Ok(Some(pair[0].conflict_with(pair[1])));
                 }
             }

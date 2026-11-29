@@ -206,8 +206,8 @@ impl<'a> SSALivenessQuery<'a> {
         }
         let definition = value_block(self.cx, value);
         let allowed = match &self.dom {
-            Some(dom) if dom.is_reachable(definition) && starts.bit_length() <= dom.nodes.len() => {
-                let info = &dom.nodes[&definition];
+            Some(dom) if dom.is_reachable(definition) && starts.bit_length() <= dom.len() => {
+                let info = dom.node(definition);
                 // An old SSA instance cannot survive passing its definition again. Search only
                 // its strict dominance subtree.
                 if info.last > info.pre {

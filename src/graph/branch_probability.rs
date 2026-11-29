@@ -9,11 +9,11 @@
 //! exits scaled by the loop branch heuristic's trip count); comparisons of the branch
 //! condition; otherwise every successor equally. What the IR says about a node comes from a
 //! `BranchFacts` adapter.
+use super::NodeKey;
 use super::dfs::pre_and_postorder;
 use super::dominance::{DominatorTree, compute_dominator_tree};
 use super::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
 use crate::hash::{HashMap, HashSet};
-use std::hash::Hash;
 use std::rc::Rc;
 
 /// The probability 1; numerators are out of it.
@@ -130,7 +130,7 @@ pub trait BranchFacts<N> {
 /// The nodes of a loop in loop order, and as a set.
 type LoopNodes<N> = (Vec<N>, HashSet<N>);
 
-struct Estimate<N> {
+struct Estimate<N: NodeKey> {
     loops: LoopInfo<N>,
     predecessors: HashMap<N, Vec<N>>,
     successors: HashMap<N, Vec<N>>,
@@ -142,7 +142,7 @@ struct Estimate<N> {
     scopes: HashMap<LoopId, Rc<LoopNodes<N>>>,
 }
 
-impl<N: Copy + Eq + Hash> Estimate<N> {
+impl<N: NodeKey> Estimate<N> {
     fn cycle(&self, node: N) -> Option<LoopId> {
         let id = self.loops.node_to_loop[&node];
         (self.loops.loops[id.0].depth > 0).then_some(id)
@@ -419,7 +419,7 @@ impl<N: Copy + Eq + Hash> Estimate<N> {
 
 /// Post-dominators, below a virtual exit (`None`) that every node without successors leads
 /// to. Nodes that reach no such node are not in the tree.
-fn post_dominators<N: Copy + Eq + Hash>(
+fn post_dominators<N: NodeKey>(
     successors: &HashMap<N, Vec<N>>,
     order: &[N],
 ) -> DominatorTree<Option<N>> {
@@ -451,7 +451,7 @@ fn post_dominators<N: Copy + Eq + Hash>(
 /// Probabilities of every reachable node with several successors, one numerator over
 /// `DENOMINATOR` per successor slot, in postorder. `weighted`, if given, receives the nodes whose
 /// probabilities are their metadata weights rather than the estimate.
-pub fn compute_successor_probabilities<N: Copy + Eq + Hash, I, J>(
+pub fn compute_successor_probabilities<N: NodeKey, I, J>(
     entry: N,
     predecessors: impl Fn(N) -> I,
     successors: impl Fn(N) -> J,

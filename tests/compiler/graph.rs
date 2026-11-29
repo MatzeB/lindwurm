@@ -45,10 +45,7 @@ fn dominators_match_vertex_removal_for_every_four_node_graph() {
         let preds = predecessors(&edges);
         let reachable = reachable(&edges, None);
         let dom = dominance::compute_dominator_tree(0, |n| preds[n].clone(), |n| edges[n].clone());
-        assert_eq!(
-            dom.nodes.keys().copied().collect::<BTreeSet<_>>(),
-            reachable
-        );
+        assert_eq!(dom.reachable().collect::<BTreeSet<_>>(), reachable);
         let dominators: Vec<BTreeSet<_>> = (0..4)
             .map(|n| {
                 reachable

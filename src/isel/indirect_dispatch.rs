@@ -181,8 +181,7 @@ fn dominates_use(
     let Some(defining) = cx.value_block(value) else {
         return true;
     };
-    if defining == block || !tree.nodes.contains_key(&defining) || !tree.nodes.contains_key(&block)
-    {
+    if defining == block || !tree.is_reachable(defining) || !tree.is_reachable(block) {
         return true;
     }
     tree.dominates(defining, block)

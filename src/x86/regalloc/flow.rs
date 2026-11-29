@@ -6,7 +6,7 @@
 //! - `compute_flow(cx, function, &liveness, loops: Rc<LoopInfo<BlockId>>,
 //!   frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
 //!   copy_register_class: Option<&dyn Fn(&Context, ValueId) -> Option<RegisterClass>>) -> FlowInfo`
-//!   (`liveness`: `&HashMap<BlockId, BlockLiveness>` from `compute_liveness`).
+//!   (`liveness`: `&crate::x86::schedule::pressure::Liveness` from `compute_liveness`).
 //! - `FlowInfo { blocks, entries, loops (pub, Rc<LoopInfo>), frequencies }`, `FlowInfo::weight(block)`,
 //!   `FlowInfo::cursor(self: &Rc<FlowInfo>, block) -> FlowCursor` (the cursor owns an `Rc<FlowInfo>`).
 //! - `FlowCursor::move_to(operation)` (Python `move`), `FlowCursor::lookahead(value) -> Summary`.
@@ -19,14 +19,14 @@ use super::support::bounded_weight;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::dfs::postorder;
 use crate::graph::loops::LoopInfo;
-use crate::hash::{HashMap, HashSet};
-use crate::ir::{BlockId, OperationId, Trait, ValueId};
+use crate::hash::HashMap;
+use crate::ir::{BlockId, IdMap, IdSet, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::value_of_operand;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
-use crate::x86::schedule::pressure::{BlockLiveness, operand_tied_result};
+use crate::x86::schedule::pressure::operand_tied_result;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -216,8 +216,8 @@ pub struct BlockFlow {
 fn block_events(
     cx: &Context,
     block: BlockId,
-    liveness: &HashMap<BlockId, BlockLiveness>,
-    possible_units: &HashMap<ValueId, RegisterUnits>,
+    liveness: &crate::x86::schedule::pressure::Liveness,
+    possible_units: &IdMap<ValueId, RegisterUnits>,
 ) -> BlockFlow {
     let nonzero = |v: ValueId| possible_units.get(&v).copied().filter(|u| !u.is_empty());
     let mut events: Vec<Event> = Vec::new();
@@ -394,8 +394,8 @@ fn block_events(
 }
 
 pub struct FlowInfo {
-    pub blocks: HashMap<BlockId, BlockFlow>,
-    pub entries: HashMap<BlockId, HashMap<ValueId, Summary>>,
+    pub blocks: IdMap<BlockId, BlockFlow>,
+    pub entries: IdMap<BlockId, HashMap<ValueId, Summary>>,
     pub loops: Rc<LoopInfo<BlockId>>,
     pub frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
 }
@@ -612,13 +612,13 @@ impl FlowCursor {
 pub fn compute_flow(
     cx: &Context,
     function: &MIFunction,
-    liveness: &HashMap<BlockId, BlockLiveness>,
+    liveness: &crate::x86::schedule::pressure::Liveness,
     loops: Rc<LoopInfo<BlockId>>,
     frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
     copy_register_class: Option<RegisterClassOf>,
 ) -> FlowInfo {
     let blocks = function.blocks(cx);
-    let mut possible_units: HashMap<ValueId, RegisterUnits> = HashMap::default();
+    let mut possible_units: IdMap<ValueId, RegisterUnits> = IdMap::with_bound(cx.value_bound());
     for &block in blocks {
         for &argument in cx.block(block).arguments() {
             possible_units.insert(argument, units_of(cx, argument, copy_register_class));
@@ -641,7 +641,7 @@ pub fn compute_flow(
     // A backward analysis: visit successors before predecessors on the first sweep.
     let mut worklist: VecDeque<BlockId> =
         postorder(blocks.iter().copied(), |b| cx.successors_iter(b)).into();
-    let mut pending: HashSet<BlockId> = blocks.iter().copied().collect();
+    let mut pending: IdSet<BlockId> = blocks.iter().copied().collect();
     while let Some(block) = worklist.pop_front() {
         pending.remove(&block);
         let entry = flow.summarize(block);

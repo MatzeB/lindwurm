@@ -16,12 +16,12 @@ use super::branch_probability::{
 };
 use super::notes::{NoteItem, Notes};
 use super::{Context, MIFunction};
+use crate::graph::NodeKey;
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree, dominance_frontiers};
 use crate::graph::loops::compute_loopinfo;
 use crate::hash::HashMap;
 use crate::ir::BlockId;
-use std::hash::Hash;
 
 fn name(context: &Context, block: BlockId) -> String {
     format!("^{}", context.block(block).label)
@@ -138,7 +138,7 @@ fn block_list(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn add_tree_notes<N: Copy + Eq + Hash>(
+fn add_tree_notes<N: NodeKey>(
     context: &Context,
     notes: &mut Notes,
     block: BlockId,

@@ -59,9 +59,8 @@ impl Placement {
             .dominance_info()
             .dominator_tree()
             .map(|tree| {
-                tree.nodes
-                    .iter()
-                    .map(|(&b, n)| (b, (n.pre, n.last)))
+                tree.reachable()
+                    .map(|b| (b, (tree.node(b).pre, tree.node(b).last)))
                     .collect()
             })
             .unwrap_or_default();
