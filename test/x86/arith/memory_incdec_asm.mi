@@ -1,0 +1,87 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// An addition of 1 or -1 to memory is INC or DEC (x86/late_combine.py),
+// unless a reader of its flags needs the carry, which those leave alone.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @count(ptr, ptr, i64)
+declare i1 @carry(ptr)
+declare i1 @zero(ptr)
+}
+g = import generic
+func @count {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %i:llvm<i64>):
+    %a:llvm<i32>, %1:state = g.load %p, %0
+    %2:llvm<i32> = g.iconst [1]
+    %b:llvm<i32> = g.add %a, %2
+    %3:state = g.store %b, %p, %1
+    %s:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %q, %i
+    %c:llvm<i64>, %4:state = g.load %s, %3
+    %5:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %c, %5
+    %6:state = g.store %d, %s, %4
+    %7:llvm<i64> = g.iconst [9]
+    %e:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %f:llvm<i8>, %8:state = g.load %e, %6
+    %9:llvm<i8> = g.iconst [1]
+    %g:llvm<i8> = g.sub %f, %9
+    %10:state = g.store %g, %e, %8
+    %11:llvm<i64> = g.iconst [20]
+    %h:llvm<ptr> = g.gep [source_element_type=llvm<i16>] %p, %11
+    %j:llvm<i16>, %12:state = g.load %h, %10
+    %13:llvm<i16> = g.iconst [2]
+    %k:llvm<i16> = g.add %j, %13
+    %14:state = g.store %k, %h, %12
+    g.return
+    > ^exit %14
+  ^exit(%15:state):
+}
+// ```output
+// count:
+// 	.cfi_startproc
+// 	incl	(%rdi)
+// 	decq	(%rsi,%rdx,8)
+// 	decb	9(%rdi)
+// 	addw	$2, 40(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @carry {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<i32>, %1:state = g.load %p, %0
+    %2:llvm<i32> = g.iconst [1]
+    %b:llvm<i32> = g.add %a, %2
+    %3:state = g.store %b, %p, %1
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %b, %a
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// carry:
+// 	.cfi_startproc
+// 	addl	$1, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zero {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<i32>, %1:state = g.load %p, %0
+    %2:llvm<i32> = g.iconst [-1]
+    %b:llvm<i32> = g.add %a, %2
+    %3:state = g.store %b, %p, %1
+    %4:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %b, %4
+    g.return
+    > ^exit %3, %c
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// zero:
+// 	.cfi_startproc
+// 	decl	(%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```

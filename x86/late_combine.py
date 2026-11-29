@@ -6,7 +6,8 @@ becomes SHL, and a plain 64-bit base with no displacement becomes MOV without
 changing flags (saving the SIB byte of an RSP base). `movl $0` becomes
 MOV32r0, which emission writes as `xorl %r, %r`: shorter, and a zeroing idiom
 the CPU resolves without executing it. Both introduce flags and so require
-dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
+dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry,
+with a register and with a memory operand (`incl (%rdi)`, a byte less).
 Zero moves can move before a local flags definition when their assigned
 register is untouched across the move; all other instruction order is kept.
 Whole-register GPR copies whose source and destination agree are removed,
@@ -39,6 +40,7 @@ block-exit facts and advances a backward cursor.
 
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import fields
 from typing import cast
 
@@ -70,16 +72,28 @@ from .gen.instructions import (
     I_AVX512_256_SET0,
     I_AVX_SET0,
     I_V_SET0,
+    I_ADD8mi,
+    I_ADD16mi,
+    I_ADD32mi,
     I_ADD32ri,
     I_ADD32rr,
+    I_ADD64mi32,
     I_ADD64ri32,
     I_ADD64rr,
+    I_DEC8m,
+    I_DEC16m,
+    I_DEC32m,
     I_DEC32r,
+    I_DEC64m,
     I_DEC64r,
     I_IMUL32rri,
     I_IMUL64r,
     I_IMUL64rri32,
+    I_INC8m,
+    I_INC16m,
+    I_INC32m,
     I_INC32r,
+    I_INC64m,
     I_INC64r,
     I_LEA32r,
     I_LEA64_32r,
@@ -101,8 +115,12 @@ from .gen.instructions import (
     I_PUSH64r,
     I_SHL32ri,
     I_SHL64ri,
+    I_SUB8mi,
+    I_SUB16mi,
+    I_SUB32mi,
     I_SUB32ri,
     I_SUB32rr,
+    I_SUB64mi32,
     I_SUB64ri32,
     I_SUB64rr,
     LEA64rProperties,
@@ -131,6 +149,7 @@ from .operands import (
     ConstantAddress,
     ImmediateSource2Properties,
     MemoryDestinationProperties,
+    MemorySource1Properties,
     MemorySourceProperties,
     RelocationType,
     add_address_op,
@@ -230,18 +249,15 @@ def _match_scale(
     return (I_SHL64ri if operation.name is I_LEA64r else I_SHL32ri), (source,), shift
 
 
-def _match_incdec(operation: Operation) -> Replacement | None:
-    name = operation.name
-    if name not in (I_ADD32ri, I_ADD64ri32, I_SUB32ri, I_SUB64ri32):
-        return None
-    if len(operation.operands) != 1 or len(operation.results) != 2:
-        return None
-    # INC/DEC preserve carry. ZF/SF/OF/PF agree with +/-1 arithmetic. AF can
-    # also differ for ADD -1 / SUB -1, but no condition below reads it;
-    # unknown consumers (e.g. LAHF) and edge uses veto the rewrite.
-    for use in operation.results[1].uses:
+def _carry_unread(flags: Value) -> bool:
+    """Whether the readers of an addition's or subtraction's `flags` get the
+    same from INC/DEC, which preserve carry. ZF/SF/OF/PF agree with +/-1
+    arithmetic. AF can also differ for ADD -1 / SUB -1, but no condition
+    below reads it; unknown consumers (e.g. LAHF) and edge uses veto the
+    rewrite."""
+    for use in flags.uses:
         if not isinstance(use, OpOperand):
-            return None
+            return False
         condition = getattr(use.owner.properties, "cond", None)
         if not isinstance(condition, CCODE) or condition in (
             CCODE.BELOW,
@@ -249,7 +265,71 @@ def _match_incdec(operation: Operation) -> Replacement | None:
             CCODE.BELOW_EQUAL,
             CCODE.ABOVE,
         ):
-            return None
+            return False
+    return True
+
+
+# An addition to memory or a subtraction from it, with the INC and DEC that
+# replace it for +1 and -1 and the bits of its immediate.
+_MEMORY_INCDEC = {
+    I_ADD8mi: (I_INC8m, I_DEC8m, 8),
+    I_ADD16mi: (I_INC16m, I_DEC16m, 16),
+    I_ADD32mi: (I_INC32m, I_DEC32m, 32),
+    I_ADD64mi32: (I_INC64m, I_DEC64m, 32),
+    I_SUB8mi: (I_DEC8m, I_INC8m, 8),
+    I_SUB16mi: (I_DEC16m, I_INC16m, 16),
+    I_SUB32mi: (I_DEC32m, I_INC32m, 32),
+    I_SUB64mi32: (I_DEC64m, I_INC64m, 32),
+}
+
+
+def _memory_incdec(operation: Operation) -> Operation:
+    """`incl mem` for `addl $1, mem`, one byte less; the operation as it is
+    now."""
+    forms = _MEMORY_INCDEC.get(cast(MIOperationName, operation.name))
+    if forms is None or len(operation.results) != 2:
+        return operation
+    increment, decrement, bits = forms
+    if not _carry_unread(operation.results[1]):
+        return operation
+    # Selection represents negative immediates by their unsigned bits too.
+    half = 1 << (bits - 1)
+    immediate = cast(ImmediateSource2Properties, operation.properties).src2
+    amount = (immediate + half) % (1 << bits) - half
+    if amount not in (-1, 1):
+        return operation
+    opcode = increment if amount == 1 else decrement
+    replacement = Operation(opcode, INVALID_BLOCK, opcode.properties_type())
+    # The state and the registers of the address, in the same places.
+    for operand, constraint in zip(
+        operation.operands, operand_constraints(operation), strict=True
+    ):
+        assert constraint is not None
+        add_mi_operand(replacement, copy(constraint)).set(operand.value)
+    old = cast(MemorySource1Properties, operation.properties).src1
+    new = cast(MemorySource1Properties, replacement.properties).src1
+    new.address = copy(old.address)
+    new.base = old.base
+    new.index = old.index
+    new.scale = old.scale
+    new.segment = old.segment
+    state = add_state_res(replacement, opcode.RES_state)
+    flags = add_reg_res(replacement, opcode.RES_EFLAGS)
+    insert_before(operation, replacement)
+    replace_uses_with(operation.results[0], state)
+    replace_uses_with(operation.results[1], flags)
+    invalidate_operation(operation)
+    return replacement
+
+
+def _match_incdec(operation: Operation) -> Replacement | None:
+    name = operation.name
+    if name not in (I_ADD32ri, I_ADD64ri32, I_SUB32ri, I_SUB64ri32):
+        return None
+    if len(operation.operands) != 1 or len(operation.results) != 2:
+        return None
+    if not _carry_unread(operation.results[1]):
+        return None
     # Selection represents 32-bit negative immediates by their unsigned bits.
     amount = (
         cast(ImmediateSource2Properties, operation.properties).src2 + (1 << 31)
@@ -1075,6 +1155,7 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                 match = _match_zero(operation, flags_liveness)
             elif policy.use_inc_dec:
                 match = _match_incdec(operation)
+                operation = _memory_incdec(operation)
             if match is not None:
                 operation = _replace(operation, match)
             _fold_negation(operation, extensions)
