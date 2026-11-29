@@ -238,17 +238,11 @@ impl DataValue {
     }
 }
 /// What a MIR operation carries beyond its opcode and SSA operands: its typed generic
-/// record, the operand constraints (target dialects) and, for a terminator, the successor
-/// probabilities (numerators over 2^31, one per outgoing edge).
+/// record, the operand constraints (target dialects) and an x86 instruction's fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OperationProperties {
     pub generic: GenericProps,
     pub operand_constraints: Vec<Option<Type>>,
-    pub successor_probabilities: Option<Vec<u32>>,
-    /// The probabilities are the branch's own `!prof` weights, from a profile or
-    /// `__builtin_expect`, or follow from such weights where a pass split the branch; false for
-    /// the static estimate. Only with probabilities.
-    pub profiled_probabilities: bool,
     /// The properties fields of an x86 machine instruction, in the order of its layout
     /// (`InstructionInfo::properties`); empty for every other operation.
     pub machine: Vec<crate::x86::operands::PropValue>,
@@ -258,8 +252,6 @@ impl OperationProperties {
         Self {
             generic: generic.into(),
             operand_constraints: Vec::new(),
-            successor_probabilities: None,
-            profiled_probabilities: false,
             machine: Vec::new(),
         }
     }
@@ -308,9 +300,68 @@ pub struct BlockProperties {
     pub block_address: Option<String>,
     /// The jump table the block's dispatch (`g.jump_table`) indexes.
     pub jump_table: Option<JumpTable>,
+    /// One numerator over 2^31 per outgoing edge slot; None if unknown.
+    pub successor_probabilities: Option<Vec<u32>>,
+    /// The probabilities are the branch's own `!prof` weights, from a profile or
+    /// `__builtin_expect`, or follow from such weights where a pass split the branch; false for
+    /// the static estimate. Only with probabilities.
+    pub profiled_probabilities: bool,
     /// How often a profile saw control enter the block as a header of an irreducible loop, from
     /// LLVM's `!irr_loop`. It stays with the block's start when the block is split.
     pub irr_loop_weight: Option<u64>,
+}
+
+/// The block's outgoing-edge probabilities, or None if unknown (Python's
+/// `successor_probabilities`).
+pub fn successor_probabilities(context: &Context, block: ir::BlockId) -> Option<&[u32]> {
+    context
+        .block(block)
+        .properties
+        .successor_probabilities
+        .as_deref()
+}
+
+/// Whether the block's probabilities come from `!prof` weights rather than from the static
+/// estimate (Python's `has_profiled_probabilities`).
+pub fn has_profiled_probabilities(context: &Context, block: ir::BlockId) -> bool {
+    context.block(block).properties.profiled_probabilities
+}
+
+/// Record one probability per outgoing edge, or forget them with None; `profiled` says they
+/// come from `!prof` weights (Python's `set_successor_probabilities`).
+pub fn set_successor_probabilities(
+    context: &mut Context,
+    block: ir::BlockId,
+    probabilities: Option<Vec<u32>>,
+    profiled: bool,
+) {
+    assert!(probabilities.is_some() || !profiled);
+    let properties = context.block_properties_mut(block);
+    properties.successor_probabilities = probabilities;
+    properties.profiled_probabilities = profiled;
+}
+
+/// Give `destination` the probabilities of `source`, and their origin, for outgoing edges in
+/// the same order (Python's `copy_successor_probabilities`).
+pub fn copy_successor_probabilities(
+    context: &mut Context,
+    source: ir::BlockId,
+    destination: ir::BlockId,
+) {
+    let probabilities = successor_probabilities(context, source).map(<[u32]>::to_vec);
+    let profiled = has_profiled_probabilities(context, source);
+    set_successor_probabilities(context, destination, probabilities, profiled);
+}
+
+/// Move edge metadata along with all of a block's outgoing edges (Python's
+/// `move_successor_probabilities`).
+pub fn move_successor_probabilities(
+    context: &mut Context,
+    source: ir::BlockId,
+    destination: ir::BlockId,
+) {
+    copy_successor_probabilities(context, source, destination);
+    set_successor_probabilities(context, source, None, false);
 }
 impl Default for BlockProperties {
     fn default() -> Self {
@@ -321,6 +372,8 @@ impl Default for BlockProperties {
             no_edge_hoist: false,
             block_address: None,
             jump_table: None,
+            successor_probabilities: None,
+            profiled_probabilities: false,
             irr_loop_weight: None,
         }
     }
@@ -701,35 +754,13 @@ pub mod branch_probability {
             .collect()
     }
 
-    /// The probabilities a block's terminator records for its successor slots, if it does.
+    /// The probabilities the block records for its successor slots, if it does.
     pub fn successor_probabilities(context: &Context, block: BlockId) -> Option<Vec<u64>> {
-        context
-            .block(block)
-            .operations()
-            .last()
-            .and_then(|&t| {
-                context
-                    .operation(t)
-                    .properties::<super::OperationProperties>()
-            })
-            .and_then(|p| p.successor_probabilities.clone())
-            .map(|p| p.into_iter().map(u64::from).collect())
+        super::successor_probabilities(context, block)
+            .map(|p| p.iter().copied().map(u64::from).collect())
     }
 
-    /// Whether the block's probabilities come from `!prof` weights rather than from the static
-    /// estimate (Python's `has_profiled_probabilities`).
-    pub fn has_profiled_probabilities(context: &Context, block: BlockId) -> bool {
-        context
-            .block(block)
-            .operations()
-            .last()
-            .and_then(|&t| {
-                context
-                    .operation(t)
-                    .properties::<super::OperationProperties>()
-            })
-            .is_some_and(|p| p.profiled_probabilities)
-    }
+    pub use super::has_profiled_probabilities;
 
     /// The weights of the successor slots of a block with several successors, each at least 1,
     /// which `mir_branch_probabilities` normalizes: the block's own probabilities if it has

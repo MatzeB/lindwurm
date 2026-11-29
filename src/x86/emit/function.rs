@@ -951,9 +951,8 @@ impl<'a> Emitter<'a> {
             let PropValue::Cond(condition) = field(cx, operation, opcode, "cond")? else {
                 return Err("a conditional without condition".into());
             };
-            let probabilities = properties_of(cx, operation)?
-                .successor_probabilities
-                .as_deref();
+            let block = cx.operation(operation).block.ok_or("a placed terminator")?;
+            let probabilities = crate::mir::successor_probabilities(cx, block);
             let prefer_not_taken = probabilities.is_some_and(|p| p.len() > 1 && p[1] > p[0]);
             return self.emit_conditional(
                 *condition,

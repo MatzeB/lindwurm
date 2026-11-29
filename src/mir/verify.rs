@@ -57,6 +57,39 @@ fn check_landing_pad(c: &Context, pad: BlockId, ctx: &str, errors: &mut Vec<Veri
     }
 }
 
+/// CFG edits preserve outgoing slots or update their probabilities. Rounding permits one
+/// numerator of error per edge in their sum (Python's `_check_successor_probabilities`).
+fn check_successor_probabilities(
+    c: &Context,
+    block: BlockId,
+    ctx: &str,
+    errors: &mut Vec<VerifyError>,
+) {
+    let properties = &c.block(block).properties;
+    let Some(probabilities) = &properties.successor_probabilities else {
+        if properties.profiled_probabilities {
+            report(errors, ctx, "Profiled mark without successor probabilities");
+        }
+        return;
+    };
+    let edges = c.block(block).outgoing().len();
+    if probabilities.len() != edges || probabilities.len() < 2 {
+        report(
+            errors,
+            ctx,
+            format!(
+                "{} successor probabilities for {edges} outgoing edges",
+                probabilities.len()
+            ),
+        );
+    } else {
+        let sum: i64 = probabilities.iter().map(|&p| i64::from(p)).sum();
+        if (sum - (1 << 31)).abs() > probabilities.len() as i64 {
+            report(errors, ctx, "Successor probabilities do not sum to 1");
+        }
+    }
+}
+
 impl Module {
     pub fn verify(&self) -> Vec<VerifyError> {
         self.verify_with(&[])
@@ -136,6 +169,7 @@ impl MIFunction {
             if block.properties.landing_pad {
                 check_landing_pad(c, b, &ctx, &mut errors);
             }
+            check_successor_probabilities(c, b, &ctx, &mut errors);
             for &v in block.arguments().iter().chain(
                 block
                     .operations()
@@ -281,32 +315,6 @@ impl MIFunction {
                         crate::isel::generic_type_verify::generic_type_errors(c, o, generic_op)
                     {
                         report(&mut errors, &ctx, message);
-                    }
-                }
-                if p.profiled_probabilities && p.successor_probabilities.is_none() {
-                    report(
-                        &mut errors,
-                        &ctx,
-                        "Profiled mark without successor probabilities",
-                    );
-                }
-                if let Some(probs) = &p.successor_probabilities {
-                    if !generic_op.is_terminator() || probs.len() != block.outgoing().len() {
-                        report(
-                            &mut errors,
-                            &ctx,
-                            "probability count must match terminator successor count",
-                        );
-                    }
-                    let sum: u64 = probs.iter().map(|&n| u64::from(n)).sum();
-                    if sum.abs_diff(1 << 31) > probs.len() as u64
-                        || probs.iter().any(|&p| p > 1 << 31)
-                    {
-                        report(
-                            &mut errors,
-                            &ctx,
-                            "successor probabilities must sum to 2^31 within rounding",
-                        );
                     }
                 }
                 if let GenericProps::Load(load) = &p.generic

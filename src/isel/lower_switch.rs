@@ -877,6 +877,7 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
             masses,
             profiled: super::branch_conditions::has_profiled_probabilities(cx.context, block),
         };
+        crate::mir::set_successor_probabilities(cx.context, block, None, false);
         for edge in cx.context.block(block).outgoing().to_vec() {
             cx.context.remove_edge(edge);
         }

@@ -1161,7 +1161,6 @@ pub fn llvm2mir(
         llvm_branch_probabilities(llvm, function_id, Some(&mut weighted))?
     {
         let terminator = *llvm.block(source)?.instructions().last().unwrap();
-        let operation = transfer.operations[&terminator];
         let mut probabilities: Vec<u32> = probabilities.into_iter().map(|p| p as u32).collect();
         if llvm.instruction(terminator)?.opcode == Opcode::IndirectBr {
             // The probabilities of a block it lists several times are added up.
@@ -1175,12 +1174,12 @@ pub fn llvm2mir(
             }
             probabilities = merged.into_iter().map(|(_, p)| p).collect();
         }
-        let properties = transfer
-            .context
-            .properties_mut::<OperationProperties>(operation)
-            .expect("MIR properties");
-        properties.successor_probabilities = Some(probabilities);
-        properties.profiled_probabilities = weighted.contains(&source);
+        crate::mir::set_successor_probabilities(
+            transfer.context,
+            transfer.blocks[&source],
+            Some(probabilities),
+            weighted.contains(&source),
+        );
     }
     for (&source, &block) in &transfer.blocks {
         let terminator = *llvm.block(source)?.instructions().last().unwrap();

@@ -461,8 +461,10 @@ impl MachineBuilder {
         let mut pending = Vec::new();
         let mut empty = Vec::new();
         let mut properties = OperationProperties::machine(opcode);
-        properties.successor_probabilities = probabilities;
-        properties.profiled_probabilities = profiled;
+        if probabilities.is_some() {
+            // The probabilities of a terminator's edges are its block's.
+            crate::mir::set_successor_probabilities(context, block, probabilities, profiled);
+        }
         for (key, value) in values {
             let position = layout
                 .iter()

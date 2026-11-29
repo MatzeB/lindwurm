@@ -170,7 +170,7 @@ fn verifier_reports_type_arity_probability_and_dependency_errors() {
         ),
         (
             "func @f {\n^a:\n g.br [probabilities=(1)]\n > ^exit\n^exit:\n}\n",
-            "sum to 2^31",
+            "1 successor probabilities for 1 outgoing edges",
         ),
         (
             "func @f {\n^a(%v:contents(missing)):\n}\n",

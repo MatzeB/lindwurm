@@ -465,8 +465,7 @@ fn merge_group(cx: &mut Context, function: &MIFunction, members: &[BlockId], lab
     for (position, &member) in members.iter().enumerate() {
         let jump = terminator(cx, member);
         let outgoing = cx.block(member).outgoing().to_vec();
-        let jump_properties = properties(cx, jump);
-        match &jump_properties.successor_probabilities {
+        match crate::mir::successor_probabilities(cx, member) {
             None => known = false,
             Some(probabilities) => {
                 for (&edge, &probability) in outgoing.iter().zip(probabilities) {
@@ -476,7 +475,7 @@ fn merge_group(cx: &mut Context, function: &MIFunction, members: &[BlockId], lab
                 }
             }
         }
-        profiled = profiled && jump_properties.profiled_probabilities;
+        profiled = profiled && crate::mir::has_profiled_probabilities(cx, member);
         let first_state = cx
             .operand(cx.edge(outgoing[0]).operands()[0])
             .value
@@ -529,6 +528,7 @@ fn merge_group(cx: &mut Context, function: &MIFunction, members: &[BlockId], lab
         }
         cx.add_operation(member, GenericOp::Br.id(), plain(GenericOp::Br));
         cx.add_successor(member, dispatch, &values);
+        crate::mir::set_successor_probabilities(cx, member, None, false);
     }
     let target_address = match &read {
         None => leaf_values[0],
@@ -561,10 +561,11 @@ fn merge_group(cx: &mut Context, function: &MIFunction, members: &[BlockId], lab
             .fold(0, |best, (i, &m)| if m > merged[best] { i } else { best });
         let total: u64 = merged.iter().sum();
         merged[largest] += (1u64 << 31) - total;
-        let properties = cx
-            .properties_mut::<OperationProperties>(jump)
-            .expect("MIR properties");
-        properties.successor_probabilities = Some(merged.into_iter().map(|p| p as u32).collect());
-        properties.profiled_probabilities = profiled;
+        crate::mir::set_successor_probabilities(
+            cx,
+            dispatch,
+            Some(merged.into_iter().map(|p| p as u32).collect()),
+            profiled,
+        );
     }
 }

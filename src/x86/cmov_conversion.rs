@@ -721,6 +721,7 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
             move_to_end(cx, operation, merge);
         }
     }
+    crate::mir::move_successor_probabilities(cx, block, merge);
     for edge in cx.block(block).outgoing().to_vec() {
         cx.set_edge_source(edge, merge);
     }

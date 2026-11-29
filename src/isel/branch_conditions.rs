@@ -267,22 +267,12 @@ impl Edges {
     }
 }
 
-/// The probabilities of the block's terminator.
+/// The probabilities of the block's outgoing edges.
 pub fn successor_probabilities(context: &Context, block: BlockId) -> Option<Vec<u32>> {
-    let terminator = context.block(block).terminator()?;
-    matchers::properties(context, terminator)
-        .successor_probabilities
-        .clone()
+    crate::mir::successor_probabilities(context, block).map(<[u32]>::to_vec)
 }
 
-/// Whether the block's probabilities come from `!prof` weights rather than from the static
-/// estimate.
-pub fn has_profiled_probabilities(context: &Context, block: BlockId) -> bool {
-    context
-        .block(block)
-        .terminator()
-        .is_some_and(|terminator| matchers::properties(context, terminator).profiled_probabilities)
-}
+pub use crate::mir::has_profiled_probabilities;
 
 /// Record one probability per outgoing edge; `profiled` says they come from `!prof` weights.
 pub fn set_successor_probabilities(
@@ -291,12 +281,7 @@ pub fn set_successor_probabilities(
     probabilities: Vec<u32>,
     profiled: bool,
 ) {
-    let terminator = context.block(block).terminator().expect("a terminator");
-    let properties = context
-        .properties_mut::<OperationProperties>(terminator)
-        .expect("MIR properties");
-    properties.successor_probabilities = Some(probabilities);
-    properties.profiled_probabilities = profiled;
+    crate::mir::set_successor_probabilities(context, block, Some(probabilities), profiled);
 }
 
 /// The instruction defining `value`, in LLVM's sense: not a constant.

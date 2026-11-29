@@ -37,6 +37,8 @@ struct FunctionState {
     calls: Vec<OperationId>,
     jump_tables: Vec<(String, crate::mir::JumpTable, Token)>,
 }
+/// The successor probabilities a terminator is written with, and whether they are profiled.
+type Probabilities = Option<(Vec<u32>, bool)>;
 struct Parser<'a> {
     input: &'a str,
     tokens: Vec<Token>,
@@ -642,7 +644,7 @@ impl<'a> Parser<'a> {
             },
         )))
     }
-    fn attributes(&mut self, op: GenericOp) -> Result<OperationProperties> {
+    fn attributes(&mut self, op: GenericOp) -> Result<(OperationProperties, Probabilities)> {
         let start = self.token().clone();
         let mut payload = None;
         let mut map = BTreeMap::new();
@@ -667,9 +669,12 @@ impl<'a> Parser<'a> {
             for _ in 0..3 {
                 self.bump();
             }
-            return Ok(OperationProperties::new(generic::Arbitrary {
-                register_class: class,
-            }));
+            return Ok((
+                OperationProperties::new(generic::Arbitrary {
+                    register_class: class,
+                }),
+                None,
+            ));
         }
         if self.eat('[') {
             self.skip_lines();
@@ -769,10 +774,10 @@ impl<'a> Parser<'a> {
         if profiled && probabilities.is_none() {
             return Err(self.error("'profiled=true' requires probabilities"));
         }
-        let mut properties = OperationProperties::new(generic);
-        properties.successor_probabilities = probabilities;
-        properties.profiled_probabilities = profiled;
-        Ok(properties)
+        Ok((
+            OperationProperties::new(generic),
+            probabilities.map(|p| (p, profiled)),
+        ))
     }
     fn operation(&mut self, s: &mut FunctionState, block: BlockId) -> Result<()> {
         let mut results = Vec::new();
@@ -794,15 +799,16 @@ impl<'a> Parser<'a> {
         };
         let dialect = self.aliases.get(alias).map(String::as_str);
         let mut machine = None;
-        let (opcode, properties) = match dialect {
+        let ((opcode, properties), probabilities) = match dialect {
             Some("generic") => {
                 let generic_op = GenericOp::from_spelling(mnemonic)
                     .ok_or_else(|| self.error(format!("unknown generic operation '{mnemonic}'")))?;
-                (generic_op.id(), self.attributes(generic_op)?)
+                let (properties, probabilities) = self.attributes(generic_op)?;
+                ((generic_op.id(), properties), probabilities)
             }
             Some("x86") => {
                 if let Some(x86_op) = crate::mir::x86_ops::X86Op::from_spelling(mnemonic) {
-                    (x86_op.id(), self.x86_attributes()?)
+                    ((x86_op.id(), self.x86_attributes()?), None)
                 } else if let Some(instruction) =
                     crate::x86::instructions::Opcode::by_name(mnemonic)
                 {
@@ -811,7 +817,8 @@ impl<'a> Parser<'a> {
                         instruction,
                     );
                     machine = Some(instruction);
-                    (id, self.machine_properties(instruction)?)
+                    let (properties, probabilities) = self.machine_properties(instruction)?;
+                    ((id, properties), probabilities)
                 } else if let Some((_, reason)) = crate::x86::instructions::UNSUPPORTED
                     .iter()
                     .find(|(name, _)| *name == mnemonic)
@@ -828,6 +835,15 @@ impl<'a> Parser<'a> {
             }
         };
         let op = self.context.add_operation(block, opcode, properties);
+        // The probabilities are written with the terminator and belong to its block.
+        if let Some((probabilities, profiled)) = probabilities {
+            crate::mir::set_successor_probabilities(
+                &mut self.context,
+                block,
+                Some(probabilities),
+                profiled,
+            );
+        }
         if let Some(properties) = self.context.properties_mut::<OperationProperties>(op)
             && properties.generic.num_arguments() == Some(-1)
         {

@@ -104,7 +104,7 @@ fn never_taken_exit(context: &mut Context, function: &MIFunction, block: BlockId
         .expect("a jump carries the state");
     let jump = context.block(block).terminator().expect("a jump");
     context.invalidate_operation(jump);
-    let branch = context.add_operation(
+    context.add_operation(
         block,
         GenericOp::LoopInfinite.id(),
         OperationProperties::new(GenericProps::Plain(Plain)),
@@ -130,12 +130,12 @@ fn never_taken_exit(context: &mut Context, function: &MIFunction, block: BlockId
         OperationProperties::new(GenericProps::Plain(Plain)),
     );
     add_mi_operand(context, unreachable, Some(never_state), None);
-    let properties = context
-        .properties_mut::<OperationProperties>(branch)
-        .expect("MIR properties");
-    properties.successor_probabilities =
-        Some(vec![(1 << 31) - NEVER_PROBABILITY, NEVER_PROBABILITY]);
-    properties.profiled_probabilities = false;
+    crate::mir::set_successor_probabilities(
+        context,
+        block,
+        Some(vec![(1 << 31) - NEVER_PROBABILITY, NEVER_PROBABILITY]),
+        false,
+    );
 }
 
 /// Give each loop with no way out one that is never taken.

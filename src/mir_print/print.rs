@@ -555,7 +555,14 @@ pub fn print_function_with_notes(
                 .properties::<OperationProperties>()
                 .expect("MIR operation properties");
             let mut attrs = attribute_texts(context, o, p);
-            if let Some(probabilities) = &p.successor_probabilities {
+            // The block's probabilities print with its terminator.
+            let block_properties = op
+                .block
+                .filter(|_| context.has_trait(o, &crate::ir::Trait::Terminator))
+                .map(|block| &context.block(block).properties);
+            if let Some(block_properties) = block_properties
+                && let Some(probabilities) = &block_properties.successor_probabilities
+            {
                 attrs.push(format!(
                     "probabilities=({})",
                     probabilities
@@ -564,7 +571,7 @@ pub fn print_function_with_notes(
                         .collect::<Vec<_>>()
                         .join(", ")
                 ));
-                if p.profiled_probabilities {
+                if block_properties.profiled_probabilities {
                     attrs.push("profiled=true".into());
                 }
             }

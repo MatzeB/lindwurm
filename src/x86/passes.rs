@@ -308,6 +308,7 @@ pub(crate) fn copy_into(
             add_mi_operand(context, clone, mapped, constraint);
         }
     }
+    crate::mir::copy_successor_probabilities(context, block, predecessor);
     for edge in context.block(block).outgoing().to_vec() {
         let dest = context.edge(edge).dest;
         let operands: Vec<ValueId> = context

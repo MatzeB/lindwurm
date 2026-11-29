@@ -195,10 +195,12 @@ impl<'a, X> RewriteContext<'a, X> {
             self.context.add_successor(block, target, arguments);
         }
         if let Some(weights) = probabilities {
-            self.context
-                .properties_mut::<crate::mir::OperationProperties>(branch)
-                .expect("MIR properties")
-                .successor_probabilities = Some(weights.to_vec());
+            crate::mir::set_successor_probabilities(
+                self.context,
+                block,
+                Some(weights.to_vec()),
+                false,
+            );
         }
         Ok(branch)
     }

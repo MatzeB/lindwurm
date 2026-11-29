@@ -102,7 +102,7 @@ pub fn split_after(
     let moved = dependents(context, operation);
     let final_block = names.new_block(context, function, stem);
     context.move_operations_where(block, final_block, |op| moved.contains(&op));
-    // The probabilities of the edges are a property of the terminator, which moved.
+    crate::mir::move_successor_probabilities(context, block, final_block);
     for edge in context.block(block).outgoing().to_vec() {
         context.set_edge_source(edge, final_block);
     }

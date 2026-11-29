@@ -493,20 +493,6 @@ impl MachineCheck<'_> {
         if info.has_trait(traits::TERMINATOR) != (info.control_flow != ControlFlow::None) {
             self.error("a terminator has a control-flow shape, and only a terminator");
         }
-        if properties.profiled_probabilities && properties.successor_probabilities.is_none() {
-            self.error("Profiled mark without successor probabilities");
-        }
-        if let Some(probabilities) = &properties.successor_probabilities {
-            if !info.has_trait(traits::TERMINATOR) || probabilities.len() != edges {
-                self.error("probability count must match terminator successor count");
-            }
-            let sum: u64 = probabilities.iter().map(|&n| u64::from(n)).sum();
-            if sum.abs_diff(1 << 31) > probabilities.len() as u64
-                || probabilities.iter().any(|&p| p > 1 << 31)
-            {
-                self.error("successor probabilities must sum to 2^31 within rounding");
-            }
-        }
     }
 }
 

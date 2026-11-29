@@ -273,7 +273,7 @@ fn lower<X>(
             move_to_end(cx.context, operation, merge);
         }
     }
-    // (The successor probabilities are on the terminator, which moved.)
+    crate::mir::move_successor_probabilities(cx.context, block, merge);
     for edge in cx.context.block(block).outgoing().to_vec() {
         cx.context.set_edge_source(edge, merge);
     }
@@ -349,7 +349,7 @@ fn lower<X>(
             Plain,
         );
     }
-    let branch = build(
+    build(
         cx.context,
         block,
         GenericOp::Br,
@@ -370,12 +370,7 @@ fn lower<X>(
     let profiled = probabilities.is_some()
         && matches!(matchers::generic(cx.context, select),
             crate::mir::GenericProps::Select(s) if s.profiled);
-    let properties = cx
-        .context
-        .properties_mut::<crate::mir::OperationProperties>(branch)
-        .expect("MIR properties");
-    properties.successor_probabilities = probabilities;
-    properties.profiled_probabilities = profiled;
+    crate::mir::set_successor_probabilities(cx.context, block, probabilities, profiled);
     cx.context.replace_uses_with(select_result, Some(result));
     let (name, numbered) = {
         let old = cx.context.value(select_result);

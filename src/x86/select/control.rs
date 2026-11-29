@@ -194,11 +194,8 @@ impl Selector<'_> {
             Some((probabilities, profiled)) => (Some(probabilities), profiled),
             None => (None, false),
         };
-        let properties = crate::mir::OperationProperties {
-            successor_probabilities: probabilities,
-            profiled_probabilities: profiled,
-            ..crate::mir::OperationProperties::new(crate::mir::generic::Plain)
-        };
+        crate::mir::set_successor_probabilities(self.cx, block, probabilities, profiled);
+        let properties = crate::mir::OperationProperties::new(crate::mir::generic::Plain);
         crate::mir::new_mi_operation(self.cx, block, GenericOp::LoopInfinite, properties);
         Ok(Selected::Nothing)
     }
@@ -211,15 +208,15 @@ impl Selector<'_> {
         self.build(builder.source_probabilities(probabilities))
     }
 
-    /// The probabilities of `terminator`'s outgoing edges and whether they are its profile
-    /// weights (Python's `copy_successor_probabilities`).
+    /// The probabilities of the outgoing edges of `terminator`'s block and whether they are its
+    /// profile weights (Python's `copy_successor_probabilities`).
     pub(super) fn source_probabilities(&self, terminator: OperationId) -> Option<(Vec<u32>, bool)> {
-        let properties = self
-            .cx
-            .operation(terminator)
-            .properties::<crate::mir::OperationProperties>()?;
-        let probabilities = properties.successor_probabilities.clone()?;
-        Some((probabilities, properties.profiled_probabilities))
+        let block = self.cx.operation(terminator).block?;
+        let probabilities = crate::mir::successor_probabilities(self.cx, block)?.to_vec();
+        Some((
+            probabilities,
+            crate::mir::has_profiled_probabilities(self.cx, block),
+        ))
     }
 
     pub(super) fn select_return(&mut self, ret: OperationId) -> Result<Selected> {

@@ -10,22 +10,31 @@ use crate::x86::registers::{RegisterUnits, UNIT_LIMBS};
 
 impl Parser<'_> {
     /// `[value, ...]` for an instruction with properties, then optionally `probabilities=(...)`;
-    /// an instruction without may still have `[probabilities=(...)]`.
-    pub(super) fn machine_properties(&mut self, opcode: Opcode) -> Result<OperationProperties> {
+    /// an instruction without may still have `[probabilities=(...)]`. The successor
+    /// probabilities, which are the block's, come back apart.
+    pub(super) fn machine_properties(
+        &mut self,
+        opcode: Opcode,
+    ) -> Result<(OperationProperties, Probabilities)> {
         let info = opcode.info();
         let layout = info.properties();
-        let mut properties = OperationProperties::machine(opcode);
+        let properties = OperationProperties::machine(opcode);
         if layout.is_empty() {
+            let mut probabilities = None;
             if self.eat('[') {
-                properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);
-                properties.profiled_probabilities = self.machine_profiled()?;
+                probabilities = Some((
+                    self.machine_probabilities(opcode)?,
+                    self.machine_profiled()?,
+                ));
                 self.expect(']')?;
             }
-            return Ok(properties);
+            return Ok((properties, probabilities));
         }
+        let mut properties = properties;
+        let mut successors = None;
         if layout.iter().all(|f| f.kind == PropKind::TrapSlots) && !self.is('[') {
             // A trap with nothing folded has no brackets.
-            return Ok(properties);
+            return Ok((properties, None));
         }
         if !self.eat('[') {
             return Err(self.error(format!(
@@ -62,12 +71,14 @@ impl Parser<'_> {
                 *hint = Some(probabilities);
                 *hint_profiled = profiled;
             } else {
-                properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);
-                properties.profiled_probabilities = self.machine_profiled()?;
+                successors = Some((
+                    self.machine_probabilities(opcode)?,
+                    self.machine_profiled()?,
+                ));
             }
         }
         self.expect(']')?;
-        Ok(properties)
+        Ok((properties, successors))
     }
     /// `, profiled=true` after the probabilities: they are the branch's own profile weights.
     fn machine_profiled(&mut self) -> Result<bool> {
