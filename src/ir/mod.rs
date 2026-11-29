@@ -4,12 +4,16 @@ pub mod dense;
 pub mod ssa_construction;
 mod verify;
 pub use dense::{IdMap, IdSet};
+
+/// The operands of an operation or an edge: most have up to three, kept inline.
+type OperandList = SmallVec<[OperandId; 3]>;
 pub use verify::LazyStr;
 
 pub use crate::hash::{FastBuild, IdHasher};
 pub type FastSet<T> = crate::hash::HashSet<T>;
 pub type FastMap<K, V> = crate::hash::HashMap<K, V>;
 use crate::hash::HashMap;
+use smallvec::SmallVec;
 use std::any::Any;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -308,7 +312,7 @@ pub struct Value<T> {
     pub numbered: bool,
     pub owner: ValueProducer,
     pub number: usize,
-    uses: Vec<OperandId>,
+    uses: SmallVec<[OperandId; 2]>,
 }
 impl<T> Value<T> {
     pub fn uses(&self) -> &[OperandId] {
@@ -328,8 +332,8 @@ pub struct Operation {
     pub name: OpId,
     properties: Box<dyn Any>,
     pub block: Option<BlockId>,
-    operands: Vec<OperandId>,
-    results: Vec<ValueId>,
+    operands: OperandList,
+    results: SmallVec<[ValueId; 1]>,
 }
 impl fmt::Debug for Operation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -361,8 +365,8 @@ pub struct Block<B> {
     pub parent: RegionId,
     arguments: Vec<ValueId>,
     operations: Vec<OperationId>,
-    ins: Vec<EdgeId>,
-    outs: Vec<EdgeId>,
+    ins: SmallVec<[EdgeId; 2]>,
+    outs: SmallVec<[EdgeId; 2]>,
 }
 impl<B> Block<B> {
     pub fn arguments(&self) -> &[ValueId] {
@@ -385,7 +389,7 @@ impl<B> Block<B> {
 pub struct BlockEdge {
     pub source: BlockId,
     pub dest: BlockId,
-    operands: Vec<OperandId>,
+    operands: OperandList,
 }
 impl BlockEdge {
     pub fn operands(&self) -> &[OperandId] {
@@ -649,8 +653,8 @@ impl<T, B> Context<T, B> {
             parent: region,
             arguments: Vec::new(),
             operations: Vec::new(),
-            ins: Vec::new(),
-            outs: Vec::new(),
+            ins: SmallVec::new(),
+            outs: SmallVec::new(),
         });
         self.regions[region.0].blocks.push(id);
         id
@@ -681,7 +685,7 @@ impl<T, B> Context<T, B> {
             numbered: false,
             owner,
             number,
-            uses: Vec::new(),
+            uses: SmallVec::new(),
         });
         id
     }
@@ -706,8 +710,8 @@ impl<T, B> Context<T, B> {
             name,
             properties: Box::new(properties),
             block: Some(block),
-            operands: Vec::new(),
-            results: Vec::new(),
+            operands: SmallVec::new(),
+            results: SmallVec::new(),
         }));
         self.positions.push(std::cell::Cell::new(
             self.block_data[block.0].operations.len(),
@@ -764,7 +768,7 @@ impl<T, B> Context<T, B> {
             OperandOwner::Edge(e) => self.edge(e).operands(),
         }
     }
-    fn operand_list_mut(&mut self, owner: OperandOwner) -> &mut Vec<OperandId> {
+    fn operand_list_mut(&mut self, owner: OperandOwner) -> &mut OperandList {
         match owner {
             OperandOwner::Operation(o) => &mut self.operations[o.0].as_mut().unwrap().operands,
             OperandOwner::Edge(e) => &mut self.edges[e.0].as_mut().unwrap().operands,
@@ -804,7 +808,7 @@ impl<T, B> Context<T, B> {
             let _ = self.value(v);
         }
         if let Some(old) = self.operand(id).value {
-            self.values[old.0].uses.retain(|&u| u != id);
+            self.values[old.0].uses.retain(|u| *u != id);
         }
         self.operands[id.0].as_mut().unwrap().value = value;
         if let Some(v) = value {
@@ -896,8 +900,8 @@ impl<T, B> Context<T, B> {
         sorted.sort_by_key(|e| e.0);
         let mut current = self.block(block).outs.clone();
         current.sort_by_key(|e| e.0);
-        assert_eq!(sorted, current, "the same edges in another order");
-        self.block_data[block.0].outs = order;
+        assert_eq!(sorted[..], current[..], "the same edges in another order");
+        self.block_data[block.0].outs = order.into();
     }
     pub fn add_successor(&mut self, source: BlockId, dest: BlockId, values: &[ValueId]) -> EdgeId {
         self.insert_successor(source, self.block(source).outs.len(), dest, values)
@@ -922,7 +926,7 @@ impl<T, B> Context<T, B> {
         self.edges.push(Some(BlockEdge {
             source,
             dest,
-            operands: Vec::new(),
+            operands: SmallVec::new(),
         }));
         self.block_data[source.0].outs.insert(index, id);
         self.block_data[dest.0].ins.push(id);
@@ -941,7 +945,7 @@ impl<T, B> Context<T, B> {
         if old == source {
             return;
         }
-        self.block_data[old.0].outs.retain(|&id| id != e);
+        self.block_data[old.0].outs.retain(|id| *id != e);
         self.block_data[source.0].outs.push(e);
         self.edges[e.0].as_mut().unwrap().source = source;
     }
@@ -958,7 +962,7 @@ impl<T, B> Context<T, B> {
         }
         let old = self.edge(e).dest;
         if old != dest {
-            self.block_data[old.0].ins.retain(|&id| id != e);
+            self.block_data[old.0].ins.retain(|id| *id != e);
             self.block_data[dest.0].ins.push(e);
             self.edges[e.0].as_mut().unwrap().dest = dest;
         }
@@ -971,8 +975,8 @@ impl<T, B> Context<T, B> {
     }
     pub fn remove_edge(&mut self, e: EdgeId) {
         let (s, d) = (self.edge(e).source, self.edge(e).dest);
-        self.block_data[s.0].outs.retain(|&id| id != e);
-        self.block_data[d.0].ins.retain(|&id| id != e);
+        self.block_data[s.0].outs.retain(|id| *id != e);
+        self.block_data[d.0].ins.retain(|id| *id != e);
         self.remove_operands(OperandOwner::Edge(e), 0, self.edge(e).operands.len());
         self.edges[e.0] = None;
     }
@@ -1003,7 +1007,7 @@ impl<T, B> Context<T, B> {
             .as_mut()
             .unwrap()
             .results
-            .retain(|&r| r != value);
+            .retain(|r| *r != value);
         let number = self.operation(op).results.len();
         self.operations[op.0].as_mut().unwrap().results.push(value);
         self.values[value.0].owner = ValueProducer::Operation(op);
