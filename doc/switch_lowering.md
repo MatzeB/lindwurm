@@ -243,6 +243,19 @@ constants are not uniqued in our LLVM model.
    simplify decisions using path facts, and re-evaluate local choices if the
    resulting costs favor the comparison baseline. Stable tie-breaking makes
    dumps and tests reproducible.
+8. Where the search ends before it has seen the whole switch
+   (`max_search_states`), partition first: cut the clusters into the fewest
+   parts that are each dense enough for a jump table, by the dynamic
+   program of LLVM's `findJumpTables()` (`table_parts()`), build a balanced
+   tree of comparisons over the tables and the stretches between them, and
+   search each of those by itself with a fresh budget. The better of this
+   plan and the one the search had is taken. The search runs depth first,
+   so what it does not reach is everything but its first arm; that used to
+   be a comparison per case, and a switch over a thousand scattered values
+   in dense groups got a tree of two thousand branches where LLVM emits a
+   few dozen tables. The baseline itself also takes a table or bit tests
+   for a subtree that is dense enough, so a stretch the second search gives
+   up on does not fall back to comparisons alone.
 
 This borrows LLVM's decomposition but evaluates value-producing alternatives
 alongside control-flow regions. Even the initial heuristic must support
@@ -512,8 +525,10 @@ The planner already covers the strategy forms below, bounded recursive search,
 exception peeling, local bounds proofs, several constant phis and typed tables.
 Its tests interpret plans independently and exhaustively compare small integer
 domains against the original switch, including mixed strategies. Search stops
-after `max_search_states` unique explored subproblems and falls back to balanced
-comparisons; this bounds optimization work, not parsing and baseline construction.
+after `max_search_states` unique explored subproblems; the switch is then cut
+into table-sized parts first and each is searched alone (step 8 above), and a
+part that is still too large falls back to balanced comparisons over dense
+subtrees. This bounds optimization work, not parsing and baseline construction.
 Table spans and bytes have separate limits. Costs are deliberately estimates
 rather than a claim of globally optimal partitioning.
 

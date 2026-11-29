@@ -758,6 +758,25 @@ def test_wide_sparse_switch_has_bounded_tables_and_search() -> None:
     )
 
 
+def test_search_that_ends_early_still_finds_the_tables() -> None:
+    # Eight islands of six cases, too far apart for one table.
+    values = [island * 100_000 + 2 * case for island in range(8) for case in range(6)]
+    switch = _dispatch([(n, f"dest{i}") for i, n in enumerate(values)], bits=32)
+    limited = replace(POLICY, max_search_states=3)
+    plan = plan_switch(switch, limited, layout=DataLayout())
+    tables = [node for node in _nodes(plan.root) if isinstance(node, JumpTable)]
+    assert len(tables) == 8 and all(len(node.entries) == 11 for node in tables)
+    for value in [*values, -1, 1, 11, 99_999, 700_011, 1 << 30]:
+        assert _evaluate(plan, value) == _reference(switch, value)
+    # Islands of three cases are below a table's size and are compared.
+    values = [island * 100_000 + 2 * case for island in range(8) for case in range(3)]
+    switch = _dispatch([(n, f"dest{i}") for i, n in enumerate(values)], bits=32)
+    plan = plan_switch(switch, limited, layout=DataLayout())
+    assert not any(isinstance(node, JumpTable) for node in _nodes(plan.root))
+    for value in [*values, -1, 1, 5, 99_999, 700_005]:
+        assert _evaluate(plan, value) == _reference(switch, value)
+
+
 def test_pure_deterministic_planning_and_short_reprs() -> None:
     switch = _results({i: (i * i,) for i in range(16)})
     blocks = _function(switch).blocks

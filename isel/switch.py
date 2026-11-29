@@ -49,7 +49,12 @@ class SwitchLoweringPolicy:
     dispatch alone, as LLVM does: its entries only have to fit the table limits
     and be at least `min_table_density` of its range (LLVM's generic density,
     10%; 40% when optimizing for size). Search is bounded by `max_search_states`
-    and `max_split_candidates`; exhaustion uses a balanced comparison tree.
+    and `max_split_candidates`. Where it ends early, the cases are cut into
+    the fewest parts that can each be a jump table, as LLVM's
+    findJumpTables() does, and what is between them is searched part by
+    part; a part the search does not get to is a balanced tree of
+    comparisons whose subtrees are tables or bit tests where they are dense
+    enough.
     Table limits apply before allocating entries. No backend capabilities are
     implied by these defaults: a consumer must explicitly disable unsupported
     strategies before materializing a plan.
@@ -529,7 +534,19 @@ class _Planner:
                 self.mass(cases, domain),
             )
         middle = len(cases) // 2
-        return self.split(cases, domain, middle, search=False)
+        best = self.split(cases, domain, middle, search=False)
+        size = cases[-1].value - cases[0].value + 1
+        if (
+            size <= self.policy.word_bits
+            or len(cases) >= size * self.policy.min_table_density
+        ):
+            # Dense enough for a table or bit tests: where the search ends,
+            # the halves of a large switch still get those.
+            best = min(
+                (best, *self.indexed_candidates(cases, domain)),
+                key=lambda choice: choice.score(self.policy),
+            )
+        return best
 
     def split(
         self,
@@ -570,6 +587,84 @@ class _Planner:
                 result.append(cases[start:end])
                 start = end
         return result
+
+    def table_parts(self, cases: tuple[_Case, ...]) -> list[tuple[_Case, ...]]:
+        """The cases in the fewest parts that are each one cluster or dense
+        enough for a jump table, as LLVM's findJumpTables() cuts them before
+        it builds its tree; consecutive parts too small for a table come
+        back as one."""
+        policy = self.policy
+        runs = self.runs(cases)
+        count = len(runs)
+        # The cases in front of each run.
+        before = [0]
+        for run in runs:
+            before.append(before[-1] + len(run))
+        limit = min(
+            policy.max_table_entries,
+            policy.max_table_bytes // policy.jump_table_entry_bytes,
+        )
+        few = policy.min_jump_table_cases // 2
+        parts = [0] * (count + 1)
+        score = [0] * (count + 1)
+        last = list(range(count))
+        for first in range(count - 1, -1, -1):
+            parts[first] = parts[first + 1] + 1
+            score[first] = score[first + 1] + 8
+            base = runs[first][0].value
+            for end in range(first + 1, count):
+                size = runs[end][-1].value - base + 1
+                if size > limit:
+                    break
+                if before[end + 1] - before[first] < size * policy.min_table_density:
+                    continue
+                clusters = end - first + 1
+                points = score[end + 1]
+                if clusters <= few:
+                    points += 4
+                elif clusters >= policy.min_jump_table_cases:
+                    points += 2
+                if parts[end + 1] + 1 < parts[first] or (
+                    parts[end + 1] + 1 == parts[first] and points > score[first]
+                ):
+                    parts[first] = parts[end + 1] + 1
+                    score[first] = points
+                    last[first] = end
+        result: list[tuple[_Case, ...]] = []
+        loose = -1
+        first = 0
+        while first < count:
+            end = last[first]
+            if end - first + 1 >= policy.min_jump_table_cases:
+                if loose >= 0:
+                    result.append(cases[before[loose] : before[first]])
+                    loose = -1
+                result.append(cases[before[first] : before[end + 1]])
+            elif loose < 0:
+                loose = first
+            first = end + 1
+        if loose >= 0:
+            result.append(cases[before[loose] :])
+        return result
+
+    def partitioned(self, parts: list[tuple[_Case, ...]], domain: _Domain) -> _Choice:
+        """A balanced tree of comparisons over `parts`, each searched by
+        itself."""
+        if len(parts) == 1:
+            return self.solve(parts[0], domain, peel=True)
+        middle = len(parts) // 2
+        pivot = parts[middle][0].value
+        left = _Domain(domain.low, pivot - 1, domain.excluded)
+        right = _Domain(pivot, domain.high, domain.excluded)
+        below = tuple(case for part in parts[:middle] for case in part)
+        above = tuple(case for part in parts[middle:] for case in part)
+        return self.branch(
+            LessThan(pivot),
+            self.partitioned(parts[:middle], left),
+            self.partitioned(parts[middle:], right),
+            self.mass(below, left),
+            self.mass(below + above, domain),
+        )
 
     def chain(self, runs: list[tuple[_Case, ...]], domain: _Domain) -> _Choice:
         """Each cluster tested in turn, the heaviest first, as LLVM lowers a
@@ -1088,7 +1183,20 @@ def plan_switch(
             domain.size() - len(ordered),
             policy.max_search_states,
         )
-        root = planner.solve(ordered, domain, peel=True, root=True).node
+        choice = planner.solve(ordered, domain, peel=True, root=True)
+        if not planner.remaining and policy.allow_jump_tables:
+            # The search ended early, and the parts it did not get to are
+            # trees of comparisons. Cut the cases into tables first, as
+            # LLVM does, and search what is between them.
+            parts = planner.table_parts(ordered)
+            if len(parts) > 1:
+                planner.remaining = policy.max_search_states
+                choice = min(
+                    choice,
+                    planner.partitioned(parts, domain),
+                    key=lambda choice: choice.score(policy),
+                )
+        root = choice.node
     return SwitchPlan(selector, bits, root)
 
 
