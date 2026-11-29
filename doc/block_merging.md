@@ -60,6 +60,11 @@ frame information cannot describe both. Blocks that end in a return undo
 the frame with their own instructions and differ there if their frames do;
 the check matters for blocks that never get that far.
 
+The trap behind the never-taken exit of an infinite loop
+([infinite loops](infinite_loops.md)) stays the block of its own that the
+exit needs. Two loops in one function have two such traps that look alike;
+neither is emitted, so there is nothing to save.
+
 ## Where it runs
 
 Once, after the late return duplication and `vzeroupper` insertion, in

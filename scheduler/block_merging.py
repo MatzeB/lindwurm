@@ -32,7 +32,9 @@ It is called once, when the first pair of equal blocks turns up.
 
 The entry, landing pads, blocks a `blockaddress` names, blocks that are
 their own successor, and blocks whose values are used outside them stay as
-they are; so does a block whose predecessor already leads to the kept one.
+they are; so does a block whose predecessor already leads to the kept one,
+and the trap behind the never-taken exit of an infinite loop, which has to
+be that exit's own and is not emitted (mir/infinite_loops.py).
 Terminators are jumps, conditional branches, exits and traps; computed
 jumps and invokes have targets of their own.
 
@@ -47,6 +49,7 @@ from dataclasses import fields
 
 from ir.ir import Block, BlockEdgeOperand, OpOperand, Type, Value
 from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
+from mir.infinite_loops import never_reached
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
     MIFunction,
@@ -152,6 +155,8 @@ def _candidate(block: Block, entry: Block) -> bool:
     if block is entry or not block.operations or not block.ins:
         return False
     if is_landing_pad(block) or block_address(block) is not None:
+        return False
+    if never_reached(block):
         return False
     name = block.terminator().name
     if not isinstance(name, MIOperationName) or name.control_flow not in _SHAPES:
