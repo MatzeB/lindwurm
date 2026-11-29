@@ -16,7 +16,9 @@ use super::rewrite::{RewriteContext, matchers};
 use super::store_merging::base_offset;
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
-use crate::mir::generic::{Fields, GenericProps};
+use crate::isel::generic_build::{ResultType, build_values};
+use crate::mir::Type;
+use crate::mir::generic::{Cast, GenericProps, Load, Store};
 use crate::mir::state::input_state;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -231,13 +233,10 @@ fn make<X>(
     operands: &[ValueId],
     ty: &LlvmType,
 ) -> ValueId {
-    cx.build(op)
-        .before(anchor)
-        .fresh()
-        .ty(ty)
-        .operands(operands.iter().copied())
-        .value()
-        .expect("a well-formed operation")
+    let properties = GenericProps::from_attributes(op.info().props, Default::default())
+        .expect("a record without required fields");
+    let block = cx.block_of(anchor);
+    cx.build_value(block, op, ty, operands, properties)
 }
 
 fn offset_of(offset: &BigInt) -> Option<i128> {
@@ -298,18 +297,20 @@ fn combine_load<X>(cx: Cx<'_, '_, X>, root: OperationId, max_bytes: u32) -> bool
     }
     let ty = LlvmType::Integer(8 * count);
     let align = align_of(cx, first);
-    let wide = cx
-        .build(GenericOp::Load)
-        .before(root)
-        .fresh()
-        .ty(&ty)
-        .operand(pointer)
-        .state(state)
-        .fields(Fields::new().align(align))
-        .emit()
-        .expect("a well-formed load");
-    let output = cx.context.operation(wide).results()[1];
-    let mut value = cx.result(wide);
+    let block = cx.block_of(root);
+    let [mut value, output] = build_values(
+        cx.context,
+        block,
+        GenericOp::Load,
+        [(&ty).result_type(), Type::State],
+        &[pointer, state],
+        Load {
+            align,
+            ..Load::new()
+        },
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
     if swapped {
         value = make(cx, root, GenericOp::Bswap, &[value], &ty);
     }
@@ -445,14 +446,14 @@ pub fn rewrite_integer_slices<X>(cx: Cx<'_, '_, X>, operation: OperationId) -> b
     let replacement = if cx.value_type(source) == ty {
         super::rewrite::builder::Arg::Value(source)
     } else {
-        super::rewrite::builder::Arg::Value(
-            cx.build(GenericOp::Bitcast)
-                .before(operation)
-                .ty(&ty)
-                .operand(source)
-                .value()
-                .expect("a bitcast"),
-        )
+        let block = cx.block_of(operation);
+        super::rewrite::builder::Arg::Value(cx.build_value(
+            block,
+            GenericOp::Bitcast,
+            &ty,
+            &[source],
+            Cast::new(),
+        ))
     };
     super::rewrite::builder::replace_pure(cx.context, operation, &replacement);
     true
@@ -523,18 +524,18 @@ fn merge_stores<X>(cx: Cx<'_, '_, X>, stores: &[OperationId]) -> bool {
         source = make(cx, anchor, GenericOp::Bswap, &[source], &ty);
     }
     let align = align_of(cx, first);
-    let merged = cx
-        .build(GenericOp::Store)
-        .before(anchor)
-        .fresh()
-        .ty(&LlvmType::Void)
-        .operand(source)
-        .operand(pointer)
-        .state(state)
-        .fields(Fields::new().align(align))
-        .emit()
-        .expect("a store");
-    let output = cx.context.operation(merged).results()[0];
+    let block = cx.block_of(anchor);
+    let output = build_values(
+        cx.context,
+        block,
+        GenericOp::Store,
+        [Type::State],
+        &[source, pointer, state],
+        Store {
+            align,
+            ..Store::new()
+        },
+    )[0];
     let old = cx.context.operation(anchor).results()[0];
     cx.context.replace_uses_with(old, Some(output));
     for &store in stores {

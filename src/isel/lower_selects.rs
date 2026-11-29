@@ -10,7 +10,9 @@
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::isel::generic_build::build;
 use crate::mir::generic::GenericProps;
+use crate::mir::generic::{Branch, Plain};
 use crate::mir::state::join_states;
 use crate::mir::{Context, GenericOp, LlvmType, Type};
 use std::collections::VecDeque;
@@ -334,26 +336,26 @@ fn lower<X>(
         for &instruction in instructions {
             move_to_end(cx.context, instruction, arm);
         }
-        cx.build(GenericOp::Br).at_end(arm).like(select).emit()?;
+        build(cx.context, arm, GenericOp::Br, &[], Branch::new());
         let arm_state = cx.context.block(arm).arguments()[0];
         cx.context.add_successor(arm, merge, &[arm_state, value]);
     }
     if !matchers::matches(cx.context, condition, &[GenericOp::Freeze]) {
-        let frozen = cx
-            .build(GenericOp::Freeze)
-            .at_end(block)
-            .like(select)
-            .ty(&LlvmType::Integer(1))
-            .operand(condition)
-            .emit()?;
-        condition = cx.result(frozen);
+        condition = cx.build_value(
+            block,
+            GenericOp::Freeze,
+            &LlvmType::Integer(1),
+            &[condition],
+            Plain,
+        );
     }
-    let branch = cx
-        .build(GenericOp::Br)
-        .at_end(block)
-        .like(select)
-        .operand(condition)
-        .emit()?;
+    let branch = build(
+        cx.context,
+        block,
+        GenericOp::Br,
+        &[condition],
+        Branch::new(),
+    );
     for (&destination, value) in destinations.iter().zip([true_value, false_value]) {
         if destination == merge {
             cx.context

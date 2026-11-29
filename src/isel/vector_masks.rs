@@ -17,6 +17,7 @@ use super::rewrite::{RewriteContext, matchers};
 use super::vector_components::{is_constant_operation, vector_components};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::isel::generic_build::{ResultType, build};
 use crate::mir::generic::Compare;
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -718,13 +719,10 @@ fn emit<X>(
     ty: &LlvmType,
     inputs: &[ValueId],
 ) -> ValueId {
-    cx.build(op)
-        .before(anchor)
-        .fresh()
-        .ty(ty)
-        .operands(inputs.iter().copied())
-        .value()
-        .expect("an operation")
+    let properties = crate::mir::generic::generic_properties(op, Fields::new())
+        .expect("a record without required fields");
+    let block = cx.block_of(anchor);
+    cx.build_value(block, op, ty, inputs, properties)
 }
 
 fn int_constant<X>(cx: Cx<'_, '_, X>, _anchor: OperationId, bits: u32, number: i128) -> ValueId {
@@ -983,16 +981,18 @@ fn call<X>(
         cx.function,
         &Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
     );
-    let operation = cx
-        .build(GenericOp::BuiltinCall)
-        .before(anchor)
-        .fresh()
-        .ty(ty)
-        .operands(arguments.iter().copied())
-        .fields(fields)
-        .emit()
-        .expect("a call");
-    cx.result(operation)
+    let properties =
+        crate::isel::calls::build_call_properties(GenericOp::BuiltinCall, fields, None)
+            .expect("a builtin call");
+    let block = cx.block_of(anchor);
+    let operation = build(
+        cx.context,
+        block,
+        GenericOp::BuiltinCall,
+        arguments,
+        properties,
+    );
+    cx.context.add_result(operation, ty.result_type())
 }
 
 /// An `iN` (N the lanes, at most 64) of the mask's lanes, lane 0 lowest, from the target's

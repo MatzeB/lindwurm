@@ -12,6 +12,8 @@ use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::graph::branch_probability::{HOT_PROBABILITY, probabilities_from_masses};
 use crate::graph::loops::{LoopId, LoopInfo, compute_loopinfo};
 use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::isel::generic_build::{ResultType, build};
+use crate::mir::generic::{Fields, Plain, piece_properties};
 use crate::mir::generic::{GenericProps, Predicate};
 use crate::mir::{Context, GenericOp, LlvmType, OperationProperties, Type};
 use num_bigint::BigInt;
@@ -96,17 +98,18 @@ fn split_select<X>(cx: &mut RewriteContext<'_, X>, root: OperationId) -> bool {
         if !single_use(cx.context, condition) {
             continue;
         }
-        let inner = cx
-            .build(GenericOp::Select)
-            .before(select)
-            .ty(&ty)
-            .operands([second, true_value, false_value])
-            .emit()
-            .expect("a select");
+        let block = cx.block_of(select);
+        let inner = build(
+            cx.context,
+            block,
+            GenericOp::Select,
+            &[second, true_value, false_value],
+            crate::mir::generic::Select::new(),
+        );
+        let inner_result = cx.context.add_result(inner, ty.result_type());
         split_select_hints(cx.context, select, inner, is_and);
         let operands = cx.context.operation(select).operands().to_vec();
         cx.context.set_operand(operands[0], Some(first));
-        let inner_result = cx.result(inner);
         cx.context
             .set_operand(operands[if is_and { 1 } else { 2 }], Some(inner_result));
         let condition_op = matchers::defining_op(cx.context, condition).expect("an operation");
@@ -669,21 +672,13 @@ fn frozen<X>(
     cx: &mut RewriteContext<'_, X>,
     block: BlockId,
     part: ValueId,
-    branch: OperationId,
+    _branch: OperationId,
 ) -> ValueId {
     if crate::isel::generic_rewrite::known_defined(cx, part) {
         return part;
     }
     let i1 = crate::mir::LlvmType::Integer(1);
-    let in_block = cx.context.operation(branch).block == Some(block);
-    let builder = cx.build(GenericOp::Freeze).ty(&i1).operand(part);
-    let builder = if in_block {
-        builder.before(branch)
-    } else {
-        builder.at_end(block)
-    };
-    let freeze = builder.emit().expect("a freeze");
-    cx.result(freeze)
+    cx.build_value(block, GenericOp::Freeze, &i1, &[part], Plain)
 }
 
 fn split<X>(
@@ -766,12 +761,9 @@ fn split<X>(
                 crate::isel::rewrite::builder::move_to_block(cx.context, operation, source);
             }
             let part = frozen(cx, source, leaf, branch);
-            cx.build(GenericOp::Br)
-                .at_end(source)
-                .like(branch)
-                .operand(part)
-                .emit()
+            let properties = piece_properties(cx.context, GenericOp::Br, branch, Fields::new())
                 .expect("a branch");
+            build(cx.context, source, GenericOp::Br, &[part], properties);
         }
         let source_state = if source == block {
             state

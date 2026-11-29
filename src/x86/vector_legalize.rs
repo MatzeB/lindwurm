@@ -100,15 +100,8 @@ fn serialized_scalar_bytes(cx: &mut RewriteContext<'_, ()>, operation: Operation
         &decreasing
     };
     if &amounts != native {
-        let swap = cx
-            .build(GenericOp::Bswap)
-            .before(operation)
-            .fresh()
-            .ty(&scalar_type)
-            .operand(scalar)
-            .emit()
-            .expect("a byte swap");
-        replacement = cx.result(swap);
+        let block = cx.block_of(operation);
+        replacement = cx.build_value(block, GenericOp::Bswap, &scalar_type, &[scalar], Plain);
     }
     let cast = cx.build_value(
         cx.block_of(operation),
@@ -390,14 +383,8 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
                 })
                 .collect()
         };
-        let made = cx
-            .build(name)
-            .before(user)
-            .fresh()
-            .ty(&ty)
-            .operands(narrowed)
-            .value()
-            .expect("an operation");
+        let block = cx.block_of(user);
+        let made = cx.build_value(block, name, &ty, &narrowed, BinOp::new());
         replace_pure(cx.context, user, &Arg::Value(made));
     }
     cx.context.invalidate_operation(operation);
@@ -620,15 +607,8 @@ fn frozen_or_constant(
     if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
         return value;
     }
-    let frozen = cx
-        .build(GenericOp::Freeze)
-        .before(anchor)
-        .fresh()
-        .ty(ty)
-        .operand(value)
-        .emit()
-        .expect("freeze");
-    cx.result(frozen)
+    let block = cx.block_of(anchor);
+    cx.build_value(block, GenericOp::Freeze, ty, &[value], Plain)
 }
 
 /// Integer abs of vector `x` as `(x ^ s) - s`, s the sign of each lane in every bit.
@@ -671,7 +651,7 @@ fn shift_abs(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> ValueId
 
 /// Integer min/max of vectors `a` and `b` as `select(a < b, a, b)` and the like.
 fn compare_select_minmax(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> ValueId {
-    use crate::mir::generic::{Fields, Predicate};
+    use crate::mir::generic::Predicate;
     let name = cx.callee_name(operation).unwrap_or_default();
     let kind = name.split('.').nth(1).unwrap_or("").to_string();
     let ty = cx.value_type(cx.result(operation));
@@ -693,15 +673,14 @@ fn compare_select_minmax(cx: &mut RewriteContext<'_, ()>, operation: OperationId
         scalable: false,
         element: Box::new(LlvmType::Integer(1)),
     };
-    let condition = cx
-        .build(GenericOp::Icmp)
-        .before(operation)
-        .fresh()
-        .ty(&mask)
-        .operands(inputs.clone())
-        .fields(Fields::new().pred(predicate))
-        .value()
-        .expect("icmp");
+    let block = cx.block_of(operation);
+    let condition = cx.build_value(
+        block,
+        GenericOp::Icmp,
+        &mask,
+        &inputs,
+        crate::mir::generic::Compare::new(predicate),
+    );
     cx.build_value(
         cx.block_of(operation),
         GenericOp::Select,
@@ -959,14 +938,8 @@ fn convert_through_dwords(cx: &mut RewriteContext<'_, ()>) {
                 } else {
                     GenericOp::Zext
                 };
-                let extension = cx
-                    .build(extension)
-                    .before(operation)
-                    .fresh()
-                    .ty(&dwords)
-                    .operand(input)
-                    .value()
-                    .expect("extension");
+                let block = cx.block_of(operation);
+                let extension = cx.build_value(block, extension, &dwords, &[input], Cast::new());
                 cx.build_value(
                     cx.block_of(operation),
                     GenericOp::Sitofp,
@@ -1056,15 +1029,18 @@ fn step_casts(cx: &mut RewriteContext<'_, ()>, features: &Features) {
             scalable: false,
             element: Box::new(LlvmType::Integer(step)),
         };
-        let middle = cx
-            .build(name)
-            .before(operation)
-            .fresh()
-            .ty(&middle_type)
-            .operand(input)
-            .emit()
-            .expect("a cast");
-        let result = cx.result(middle);
+        let block = cx.block_of(operation);
+        let crate::mir::generic::GenericProps::Cast(record) =
+            matchers::generic(cx.context, operation)
+        else {
+            unreachable!("a cast's record")
+        };
+        let properties = Cast {
+            flags: crate::mir::generic::Flags(0),
+            ..record.clone()
+        };
+        let middle = build(cx.context, block, name, &[input], properties);
+        let result = cx.context.add_result(middle, (&middle_type).result_type());
         let slot = cx.context.operation(operation).operands()[0];
         cx.context.set_operand(slot, Some(result));
         pending.push(operation);
@@ -1227,16 +1203,18 @@ fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
         "attributes",
         crate::isel::call_state::unordered_attributes(),
     );
-    let call = cx
-        .build(GenericOp::BuiltinCall)
-        .before(operation)
-        .fresh()
-        .ty(&result_type)
-        .operand(vector)
-        .fields(fields)
-        .emit()
-        .expect("call");
-    replace_pure(cx.context, operation, &Arg::Op(call));
+    let properties =
+        build_call_properties(GenericOp::BuiltinCall, fields, None).expect("a builtin call");
+    let block = cx.block_of(operation);
+    let call = build(
+        cx.context,
+        block,
+        GenericOp::BuiltinCall,
+        &[vector],
+        properties,
+    );
+    let result = cx.context.add_result(call, (&result_type).result_type());
+    replace_pure(cx.context, operation, &Arg::Value(result));
     true
 }
 

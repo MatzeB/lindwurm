@@ -123,3 +123,36 @@ pub const SPECIAL_CALLS: [GenericOp; 4] = [
     GenericOp::BuiltinCallBr,
     GenericOp::InlineAsmCallBr,
 ];
+
+/// The record of `op` from fields by their names in the text format (Python's
+/// `generic_properties()`); unknown fields are an error.
+pub fn generic_properties(op: GenericOp, fields: Fields) -> Result<GenericProps, String> {
+    GenericProps::from_attributes(op.info().props, fields.0)
+}
+
+/// The record of a piece of `source` of opcode `op`, with `changes` applied (Python's
+/// `piece_properties()`): the semantic fields of `source` when it has the same opcode, else the
+/// opcode's defaults. Alias facts describe the original access's bytes, so a memory piece
+/// restates its own.
+pub fn piece_properties(
+    context: &crate::mir::Context,
+    op: GenericOp,
+    source: crate::ir::OperationId,
+    mut changes: Fields,
+) -> Result<GenericProps, String> {
+    if context.opcode(source) == op.id() {
+        let record = &context
+            .operation(source)
+            .properties::<crate::mir::OperationProperties>()
+            .expect("MIR properties")
+            .generic;
+        let memory_access = matches!(record.kind(), PropsKind::Load | PropsKind::Store);
+        for (name, value) in record.to_attributes() {
+            if memory_access && matches!(name, "tbaa" | "alias_scopes" | "noalias_scopes") {
+                continue;
+            }
+            changes.0.entry(name.to_string()).or_insert(value);
+        }
+    }
+    generic_properties(op, changes)
+}

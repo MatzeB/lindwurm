@@ -20,7 +20,10 @@ use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
-use crate::mir::generic::{Fields, GenericProps};
+use crate::isel::generic_build::{ResultType, build_values};
+use crate::mir::Type;
+use crate::mir::generic::GenericProps;
+use crate::mir::generic::Load;
 use crate::mir::state::{input_state, state_result};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -328,21 +331,19 @@ fn merge<X>(cx: &mut RewriteContext<'_, X>, parts: &[usize], run: &[Store]) {
     };
     let state = input_state(cx.context, last);
     let stored = crate::isel::generic_build::build_constant(cx.context, cx.function, &value);
-    let merged = cx
-        .build(GenericOp::Store)
-        .before(last)
-        .fresh()
-        .ty(&LlvmType::Void)
-        .operand(stored)
-        .operand(address)
-        .state(state)
-        .fields(Fields::new().align(align))
-        .emit()
-        .expect("a store");
-    let (old, new) = (
-        state_result(cx.context, last),
-        state_result(cx.context, merged),
-    );
+    let block = cx.block_of(last);
+    let new = build_values(
+        cx.context,
+        block,
+        GenericOp::Store,
+        [Type::State],
+        &[stored, address, state],
+        crate::mir::generic::Store {
+            align,
+            ..crate::mir::generic::Store::new()
+        },
+    )[0];
+    let old = state_result(cx.context, last);
     cx.context.replace_uses_with(old, Some(new));
     cx.context.invalidate_operation(last);
 }
@@ -611,32 +612,32 @@ fn merge_copy<X>(cx: &mut RewriteContext<'_, X>, second: OperationId, max_bytes:
     }
     let (source, source_align) = (load_pointer(cx, source_load), alignment(cx, source_load));
     let (target, target_align) = (pointer(cx, target_store), alignment(cx, target_store));
-    let copy = cx
-        .build(GenericOp::Load)
-        .before(second)
-        .fresh()
-        .ty(&vector_type)
-        .operand(source)
-        .state(start)
-        .fields(Fields::new().align(source_align))
-        .emit()
-        .expect("a load");
-    let (value, copied) = (cx.result(copy), state_result(cx.context, copy));
-    let merged = cx
-        .build(GenericOp::Store)
-        .before(second)
-        .fresh()
-        .ty(&LlvmType::Void)
-        .operand(value)
-        .operand(target)
-        .state(copied)
-        .fields(Fields::new().align(target_align))
-        .emit()
-        .expect("a store");
-    let (old, new) = (
-        state_result(cx.context, second),
-        state_result(cx.context, merged),
-    );
+    let block = cx.block_of(second);
+    let [value, copied] = build_values(
+        cx.context,
+        block,
+        GenericOp::Load,
+        [(&vector_type).result_type(), Type::State],
+        &[source, start],
+        Load {
+            align: source_align,
+            ..Load::new()
+        },
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
+    let new = build_values(
+        cx.context,
+        block,
+        GenericOp::Store,
+        [Type::State],
+        &[value, target, copied],
+        crate::mir::generic::Store {
+            align: target_align,
+            ..crate::mir::generic::Store::new()
+        },
+    )[0];
+    let old = state_result(cx.context, second);
     cx.context.replace_uses_with(old, Some(new));
     for operation in [second, first, first_load, second_load] {
         cx.context.invalidate_operation(operation);

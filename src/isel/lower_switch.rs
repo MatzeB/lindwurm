@@ -8,6 +8,8 @@
 //! results up to 64 bits, with 32/64-bit comparison words. A selector narrower than 32 bits whose
 //! cases lie closer together as unsigned values is zero-extended before planning, as
 //! CodeGenPrepare's optimizeSwitchType does.
+use crate::isel::generic_build::{ResultType, build};
+
 use super::branch_conditions::{set_successor_probabilities, successor_probabilities};
 use super::rewrite::builder::{Arg, Const, as_value};
 use super::rewrite::{RewriteContext, matchers};
@@ -19,6 +21,7 @@ use crate::graph::branch_probability::{DENOMINATOR, probabilities_from_masses};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::generic_build::build_iconst;
+use crate::mir::generic::{Cast, GenericProps};
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{BlockProperties, GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -124,11 +127,16 @@ fn make<X>(
     operands: Vec<Arg>,
     fields: Fields,
 ) -> R<OperationId> {
-    let mut emit = cx.build(op).at_end(block);
-    if let Some(ty) = ty {
-        emit = emit.ty(ty);
+    let operands: Vec<ValueId> = operands
+        .iter()
+        .map(|operand| as_value(cx.context, block, operand))
+        .collect();
+    let properties = GenericProps::from_attributes(op.info().props, fields.0)?;
+    let operation = build(cx.context, block, op, &operands, properties);
+    if let Some(ty) = ty.filter(|ty| **ty != LlvmType::Void) {
+        cx.context.add_result(operation, ty.result_type());
     }
-    emit.operands(operands).fields(fields).emit()
+    Ok(operation)
 }
 
 /// The value of a pure operation at the end of `block`, or what it simplifies to (Python's
@@ -141,12 +149,12 @@ fn make_value<X>(
     operands: Vec<Arg>,
     fields: Fields,
 ) -> R<ValueId> {
-    cx.build(op)
-        .at_end(block)
-        .ty(ty)
-        .operands(operands)
-        .fields(fields)
-        .value()
+    let operands: Vec<ValueId> = operands
+        .iter()
+        .map(|operand| as_value(cx.context, block, operand))
+        .collect();
+    let properties = GenericProps::from_attributes(op.info().props, fields.0)?;
+    Ok(cx.build_value(block, op, ty, &operands, properties))
 }
 
 fn cast<X>(
@@ -792,12 +800,8 @@ fn zero_extend_selector<X>(
     let wide = int_type(width);
     let operands = cx.context.operation(switch).operands().to_vec();
     let selector = matchers::operand_value(cx.context, operands[0]);
-    let extended = cx
-        .build(GenericOp::Zext)
-        .before(switch)
-        .ty(&wide)
-        .operand(selector)
-        .value()?;
+    let block = cx.block_of(switch);
+    let extended = cx.build_value(block, GenericOp::Zext, &wide, &[selector], Cast::new());
     cx.context.set_operand(operands[0], Some(extended));
     let mut cases = Vec::new();
     let _block = cx.block_of(switch);

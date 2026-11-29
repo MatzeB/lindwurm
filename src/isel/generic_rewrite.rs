@@ -10,7 +10,8 @@ use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::graph::loops::LoopInfo;
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperationId, ValueId};
-use crate::mir::generic::Cast;
+use crate::isel::generic_build::build_values;
+use crate::mir::generic::{Cast, Load, Plain};
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -148,14 +149,10 @@ pub fn emit(
     if let Some(predicate) = predicate {
         fields = fields.pred(predicate);
     }
-    cx.build(op)
-        .before(anchor)
-        .fresh()
-        .ty(result)
-        .operands(operands.iter().copied())
-        .fields(fields)
-        .value()
-        .expect("a well-formed operation")
+    let properties =
+        GenericProps::from_attributes(op.info().props, fields.0).expect("a well-formed operation");
+    let block = cx.block_of(anchor);
+    cx.build_value(block, op, result, operands, properties)
 }
 
 /// An integer constant in front of `anchor`.
@@ -1199,17 +1196,21 @@ fn rewrite_relative_load(cx: Cx<'_, '_>, call: OperationId) -> bool {
         )
     };
     let state = crate::mir::state::input_state(cx.context, call);
-    let load = cx
-        .build(GenericOp::Load)
-        .before(call)
-        .fresh()
-        .ty(&LlvmType::Integer(32))
-        .operand(displacement_address)
-        .state(state)
-        .fields(Fields::new().align(4))
-        .emit()
-        .expect("a well-formed load");
-    let displacement = relative_index(cx, call, cx.result(load), index_bits);
+    let block = cx.block_of(call);
+    let [loaded, new_state] = build_values(
+        cx.context,
+        block,
+        GenericOp::Load,
+        [Type::Llvm(LlvmType::Integer(32).mir_text()), Type::State],
+        &[displacement_address, state],
+        Load {
+            align: 4,
+            ..Load::new()
+        },
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
+    let displacement = relative_index(cx, call, loaded, index_bits);
     let relative = emit(
         cx,
         call,
@@ -1219,7 +1220,6 @@ fn rewrite_relative_load(cx: Cx<'_, '_>, call: OperationId) -> bool {
         0,
         None,
     );
-    let new_state = crate::mir::state::state_result(cx.context, load);
     for old in cx.context.operation(call).results().to_vec() {
         let replacement = if matches!(cx.context.value(old).ty, Type::State) {
             new_state
@@ -1468,17 +1468,12 @@ fn rewrite_bswap(cx: Cx<'_, '_>, call: OperationId) -> bool {
     {
         panic!("Invalid byte-swap intrinsic {target}");
     }
-    let swapped = cx
-        .build(GenericOp::Bswap)
-        .before(call)
-        .ty(&result)
-        .operands(arguments)
-        .emit()
-        .expect("a bswap");
+    let block = cx.block_of(call);
+    let swapped = cx.build_value(block, GenericOp::Bswap, &*result, &arguments, Plain);
     super::rewrite::builder::replace_pure(
         cx.context,
         call,
-        &super::rewrite::builder::Arg::Op(swapped),
+        &super::rewrite::builder::Arg::Value(swapped),
     );
     true
 }
@@ -2413,17 +2408,20 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let address = matchers::operand_value(cx.context, operands[0]);
     let state = matchers::operand_value(cx.context, operands[1]);
     let narrow_type = LlvmType::Integer(bits);
-    let narrow = cx
-        .build(GenericOp::Load)
-        .before(operation)
-        .fresh()
-        .ty(&narrow_type)
-        .operand(address)
-        .state(state)
-        .fields(Fields::new().align(align))
-        .emit()
-        .expect("a well-formed load");
-    let value = cx.result(narrow);
+    let block = cx.block_of(operation);
+    let [value, new_state] = build_values(
+        cx.context,
+        block,
+        GenericOp::Load,
+        [Type::Llvm(narrow_type.mir_text()), Type::State],
+        &[address, state],
+        Load {
+            align,
+            ..Load::new()
+        },
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
     let extended = emit(
         cx,
         operation,
@@ -2434,7 +2432,6 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         None,
     );
     let old_state = cx.context.operation(operation).results()[1];
-    let new_state = cx.context.operation(narrow).results()[1];
     cx.context.replace_uses_with(loaded, Some(extended));
     cx.context.replace_uses_with(old_state, Some(new_state));
     cx.context.invalidate_operation(operation);
@@ -2518,20 +2515,22 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let align = (if align == 0 { 1 } else { align }).min(byte_offset & -byte_offset);
     let state = matchers::operand_value(cx.context, cx.context.operation(load).operands()[1]);
     let narrow_type = LlvmType::Integer(bits);
-    let narrow = cx
-        .build(GenericOp::Load)
-        .before(load)
-        .fresh()
-        .ty(&narrow_type)
-        .operand(moved)
-        .state(state)
-        .fields(Fields::new().align(align))
-        .emit()
-        .expect("a well-formed load");
+    let block = cx.block_of(load);
+    let [value, new_state] = build_values(
+        cx.context,
+        block,
+        GenericOp::Load,
+        [Type::Llvm(narrow_type.mir_text()), Type::State],
+        &[moved, state],
+        Load {
+            align,
+            ..Load::new()
+        },
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
     let old_state = cx.context.operation(load).results()[1];
-    let new_state = cx.context.operation(narrow).results()[1];
     cx.context.replace_uses_with(old_state, Some(new_state));
-    let value = cx.result(narrow);
     let extended = emit(
         cx,
         operation,

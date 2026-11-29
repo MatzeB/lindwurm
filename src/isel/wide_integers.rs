@@ -20,7 +20,8 @@ use super::rewrite::builder::{Arg, Const, replace_pure};
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
 use crate::ir::{OperationId, ValueId, ValueProducer};
-use crate::mir::generic::{Fields, GenericProps, Predicate};
+use crate::isel::generic_build::{ResultType, build_values};
+use crate::mir::generic::{Fields, GenericProps, Load, Plain, Predicate, Store};
 use crate::mir::state::{input_state, join_states};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -87,13 +88,9 @@ fn emit<X>(
     ty: Option<&LlvmType>,
     fields: Fields,
 ) -> R<ValueId> {
-    cx.build(op)
-        .before(anchor)
-        .fresh()
-        .ty(ty.unwrap_or(&I64))
-        .operands(inputs.iter().copied())
-        .fields(fields)
-        .value()
+    let properties = GenericProps::from_attributes(op.info().props, fields.0)?;
+    let block = cx.block_of(anchor);
+    Ok(cx.build_value(block, op, ty.unwrap_or(&I64), inputs, properties))
 }
 
 fn e<X>(
@@ -352,15 +349,19 @@ fn carry_chain<X>(
                 )
             }
         };
-        let link = cx
-            .build(name)
-            .before(operation)
-            .ty(&I64)
-            .operands([a, b, incoming])
-            .emit()?;
-        let out = cx.context.add_result(link, Type::Llvm(I1.mir_text()));
+        let block = cx.block_of(operation);
+        let [word, out] = build_values(
+            cx.context,
+            block,
+            name,
+            [&I64, &I1],
+            &[a, b, incoming],
+            Plain,
+        )[..] else {
+            unreachable!("a word and its carry")
+        };
         carry = Some(out);
-        words.push(cx.result(link));
+        words.push(word);
     }
     Ok(words)
 }
@@ -788,17 +789,26 @@ fn split_memory<X>(
                 Fields::new(),
             )?
         };
-        let mut build = cx.build(opcode).before(operation).fresh().state(state);
-        let fields = Fields::new()
-            .align(gcd(alignment, offset) as i64)
-            .volatile(volatile);
-        let part = if load {
-            build = build.ty(&piece_type).operand(address);
-            build.fields(fields).emit()?
+        let block = cx.block_of(operation);
+        let (align, volatile) = (gcd(alignment, offset) as i64, volatile);
+        let (part, part_state) = if load {
+            let [value, after] = build_values(
+                cx.context,
+                block,
+                opcode,
+                [(&piece_type).result_type(), Type::State],
+                &[address, state],
+                Load {
+                    align,
+                    volatile,
+                    ..Load::new()
+                },
+            )[..] else {
+                unreachable!("a load's value and state")
+            };
+            (Some(value), after)
         } else {
             let mut word = words.as_ref().unwrap()[index];
-            // (Operations made now go in front of the access, before it is emitted.)
-            drop(build);
             if shift_bits != 0 {
                 let amount = small(cx, operation, shift_bits);
                 word = e(cx, operation, GenericOp::Lshr, &[word, amount])?;
@@ -813,22 +823,26 @@ fn split_memory<X>(
                     Fields::new(),
                 )?;
             }
-            cx.build(opcode)
-                .before(operation)
-                .fresh()
-                .state(state)
-                .operands([word, address])
-                .fields(fields)
-                .emit()?
+            let after = build_values(
+                cx.context,
+                block,
+                opcode,
+                [Type::State],
+                &[word, address, state],
+                Store {
+                    align,
+                    volatile,
+                    ..Store::new()
+                },
+            )[0];
+            (None, after)
         };
-        let part_state = *cx.context.operation(part).results().last().unwrap();
         state = part_state;
         if parallel {
             reads.push(state);
             state = incoming;
         }
-        if load {
-            let mut word = cx.result(part);
+        if let Some(mut word) = part {
             if piece_type != I64 {
                 word = e(cx, operation, GenericOp::Zext, &[word])?;
             }

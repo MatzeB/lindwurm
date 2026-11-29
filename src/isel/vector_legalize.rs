@@ -7,6 +7,7 @@ use super::vector_masks::{element_type_of, lanes_of_vector};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::BlockId;
 use crate::ir::{OperationId, ValueId, ValueProducer};
+use crate::isel::generic_build::{ResultType, build};
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -954,22 +955,19 @@ impl Legalizer<'_> {
         if align.is_some() {
             fields = fields.volatile(false);
         }
-        let same = cx.context.opcode(anchor) == op.id();
-        let mut build = cx
-            .build(op)
-            .before(anchor)
-            .operands(inputs.iter().copied())
-            .fields(fields);
-        if same {
-            build = build.like(anchor);
-        }
+        let properties = piece_record(cx, op, anchor, fields);
+        let block = cx.block_of(anchor);
+        let mut operands = inputs.to_vec();
+        operands.extend(state);
+        let operation = build(cx.context, block, op, &operands, properties);
         if *ty != LlvmType::Void {
-            build = build.ty(ty);
+            cx.context.add_result(operation, ty.result_type());
         }
-        if let Some(state) = state {
-            build = build.state(state);
+        if state.is_some() {
+            cx.context.add_result(operation, Type::State);
         }
-        let operation = build.emit().expect("an operation");
+        crate::isel::calls::specialize_call(cx.context, cx.data.as_ref(), operation)
+            .expect("a call");
         if state.is_some() {
             let made = crate::mir::state::state_result(cx.context, operation);
             self.states.entry(anchor).or_default().push(made);
@@ -994,17 +992,16 @@ impl Legalizer<'_> {
             let operation = self.emit(cx, anchor, op, ty, inputs, state, None, fields);
             return cx.result(operation);
         }
-        let same = cx.context.opcode(anchor) == op.id();
-        let mut build = cx
-            .build(op)
-            .before(anchor)
-            .operands(inputs.iter().copied())
-            .fields(fields)
-            .ty(ty);
-        if same {
-            build = build.like(anchor);
+        let properties = piece_record(cx, op, anchor, fields);
+        let block = cx.block_of(anchor);
+        if crate::isel::rewrite::builder::call_record(op) {
+            let operation = build(cx.context, block, op, inputs, properties);
+            let result = cx.context.add_result(operation, ty.result_type());
+            crate::isel::calls::specialize_call(cx.context, cx.data.as_ref(), operation)
+                .expect("a call");
+            return result;
         }
-        build.value().expect("an operation")
+        cx.build_value(block, op, ty, inputs, properties)
     }
 
     pub fn emit_value(
@@ -3627,4 +3624,21 @@ impl Legalizer<'_> {
         self.stack_parts.insert(operation, parts.clone());
         parts
     }
+}
+
+/// The record of a piece of `anchor` of opcode `op` with `fields` (`piece_properties()`); a call
+/// keeps only the attributes of the same callee (`build_call_properties()`).
+fn piece_record(
+    cx: Cx<'_, '_>,
+    op: GenericOp,
+    anchor: OperationId,
+    fields: Fields,
+) -> GenericProps {
+    if crate::isel::rewrite::builder::call_record(op) {
+        let source = matchers::generic(cx.context, anchor).clone();
+        crate::isel::calls::build_call_properties(op, fields, Some(&source))
+    } else {
+        crate::mir::generic::piece_properties(cx.context, op, anchor, fields)
+    }
+    .expect("a well-formed record")
 }
