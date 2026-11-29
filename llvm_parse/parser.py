@@ -3477,9 +3477,6 @@ class Parser:
 
         block_name_or_id: str | int | None = None
         while True:
-            if self._t is eos:
-                break
-
             if self._t is id_uselistorder:
                 # Behind the last block, followed by nothing else.
                 while self._t is id_uselistorder:
@@ -3501,6 +3498,12 @@ class Parser:
 
                 self._value_def(block_name_or_id, current_block)
                 block_name_or_id = None
+
+            # Only a '}' ends the body, as in LLVM's parseFunctionBody; a
+            # label just read is defined first, so that it is the only error.
+            if self._t is eos:
+                self._error("Found end of file when expecting more instructions")
+                break
 
             instruction = self._parse_instruction()
             while self._attachment_comma_eaten or self._maybe_eat(comma) is not None:

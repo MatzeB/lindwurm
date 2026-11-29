@@ -95,3 +95,23 @@
   $ check 'define void @1() {' '  ret void' '}' 'define void @0() {' '  ret void' '}'
   line 4: Variable expected to be numbered '@2' or greater
   [1]
+
+Only a '}' ends a function body: one that runs to the end of the file is
+rejected, as llvm-as does, after a terminator, inside a block or right after a
+label.
+
+  $ check 'define void @f() {' '  ret void'
+  line 3: Found end of file when expecting more instructions
+  [1]
+  $ check 'define void @f() {'
+  line 2: Found end of file when expecting more instructions
+  [1]
+  $ check 'define i32 @f() {' '  %x = add i32 1, 2'
+  line 3: Found end of file when expecting more instructions
+  [1]
+  $ check 'define void @f() {' '  br label %b' 'b:'
+  line 4: Found end of file when expecting more instructions
+  [1]
+  $ check 'define void @f() {' '  ret void' '}' 'define void @g() {' '  ret void'
+  line 6: Found end of file when expecting more instructions
+  [1]
