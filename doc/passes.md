@@ -339,14 +339,16 @@ The surrounding passes and callee-save value model make allocation tractable:
   again after the epilogue is in place, any return of at most two
   instructions. After block layout, a jump to a block of two instructions
   that jumps on, where layout left the jump taken, takes a copy of it.
-- **Block merging** (`scheduler/block_merging.py`, the whole-block part of
-  LLVM's BranchFolder) keeps one copy of blocks that emit the same
+- **Block merging** (`scheduler/block_merging.py`, after LLVM's
+  BranchFolder) keeps one copy of blocks that emit the same
   instructions and lead to the same blocks: the edge blocks of branches
   that bring a join the same values, copied returns, repeated traps. It
   needs registers assigned and the frame lowered, and runs behind the last
   pass that adds instructions to blocks; the kept block gets arguments
-  where the copies read different values from one register
-  (doc/block_merging.md).
+  where the copies read different values from one register. Blocks that
+  only end in the same instructions share that tail where the jump to it
+  hardly ever runs: rare blocks outside loops, such as error exits with the
+  same cleanup and epilogue (doc/block_merging.md).
 - **Block layout** (`scheduler/block_layout.py`, libfirm's greedy algorithm)
   runs after frame layout as an in-place pass. It reorders the function blocks,
   rewrites forwarding edges and their arguments, removes unreachable and safe

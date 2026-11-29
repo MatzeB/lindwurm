@@ -223,7 +223,7 @@ func @resume_cold scheduled {
 // 	retq
 // .LBB0_3:
 // 	cmpl	$41, %esi
-// 	je	.LBB0_11
+// 	je	.LBB0_12
 // 	xorl	%esi, %esi
 // 	movl	%edx, 60(%rsp)
 // 	movl	%ebp, 56(%rsp)
@@ -256,7 +256,7 @@ func @resume_cold scheduled {
 // 	andl	$63, %ebp
 // 	movl	(%rdx,%rbp,4), %ebp
 // 	cmpl	$4294967295, %ebp
-// 	je	.LBB0_10
+// 	je	.LBB0_11
 // 	movl	4(%rdx), %r13d
 // 	addl	%r13d, %ebp
 // 	movl	8(%rdx), %r12d
@@ -295,16 +295,15 @@ func @resume_cold scheduled {
 // 	movl	36(%rsp), %r15d
 // 	movl	40(%rsp), %r12d
 // 	movl	44(%rsp), %r13d
-// 	movl	56(%rsp), %ebp
-// 	movl	60(%rsp), %edx
-// 	jmp	.LBB0_2
 // .LBB0_10:
-// 	movl	%edi, %eax
-// 	movl	%esi, %ecx
 // 	movl	56(%rsp), %ebp
 // 	movl	60(%rsp), %edx
 // 	jmp	.LBB0_2
 // .LBB0_11:
+// 	movl	%edi, %eax
+// 	movl	%esi, %ecx
+// 	jmp	.LBB0_10
+// .LBB0_12:
 // 	movl	160(%rdi), %edx
 // 	movl	164(%rdi), %esi
 // 	movl	168(%rdi), %r12d

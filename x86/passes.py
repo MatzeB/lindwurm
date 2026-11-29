@@ -12,9 +12,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import partial
+from math import inf
 from typing import Literal, cast
 
-from ir.ir import Operation
+from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
+from graph.loops import LoopInfo, compute_loopinfo
+from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
 from ir_transform.placement import place_operations
 from ir_transform.reassociate import reassociate_scheduled
 from isel.cse import cse_constants
@@ -31,6 +34,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.transform import strip_definition
 from mir.arbitrary import localize_unallocated_arbitrary
+from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_critical_edges, split_edge
 from mir.mifunction import REGISTERS_ASSIGNED, FunctionDebug, MIFunction
 from mir.mimodule import MIModule
@@ -42,7 +46,7 @@ from passes.run import (
     run_pass_transform,
 )
 from scheduler.block_layout import layout_blocks
-from scheduler.block_merging import merge_identical_blocks
+from scheduler.block_merging import CommonTails, merge_identical_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, schedule_pressure
 from scheduler.schedule import (
@@ -95,7 +99,7 @@ from x86.register_pressure import x86_pressure_banks
 from x86.setcc import widen_setcc
 from x86.stack_ssa import x86_reconstruct_stack_contents
 from x86.strength_reduction import x86_strength_reduce
-from x86.unwind import unwind_entry_states
+from x86.unwind import unwind_entry_states, unwind_state_after
 from x86.vzeroupper import x86_insert_vzeroupper
 
 
@@ -148,11 +152,47 @@ def x86_duplicate_return_blocks(
     )
 
 
-def x86_merge_identical_blocks(function: MIFunction, enabled: bool = True) -> None:
+def _visits(
+    loops: LoopInfo[Block], frequencies: BlockFrequencyInfo[Block], block: Block
+) -> float:
+    loop = loops.node2loop.get(block)
+    if loop is None or loop.depth:
+        return inf
+    return frequencies.frequency(block)
+
+
+def _block_visits(function: MIFunction) -> Callable[[Block], float]:
+    """How often each block runs per call of `function` by the static
+    frequencies: at most once outside loops, and unknown in them, where the
+    estimate may be off by a trip count."""
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    frequencies = compute_block_frequencies(loops, mir_branch_probabilities(loops))
+    return partial(_visits, loops, frequencies)
+
+
+def x86_merge_identical_blocks(
+    function: MIFunction,
+    enabled: bool = True,
+    common_tails: int = 0,
+    common_tail_frequency: float = 0.0,
+) -> None:
     """Keep one copy of the blocks that emit the same instructions, lead to
-    the same blocks and are described the same to the unwinder."""
-    if enabled:
-        merge_identical_blocks(function, partial(unwind_entry_states, function))
+    the same blocks and are described the same to the unwinder; of blocks
+    that only end the same, one copy of at least `common_tails` such
+    instructions for those that run at most `common_tail_frequency` times
+    per call."""
+    if not enabled:
+        return
+    tails = None
+    if common_tails > 0:
+        tails = CommonTails(
+            common_tails,
+            common_tail_frequency,
+            partial(_block_visits, function),
+            unwind_state_after,
+            make_jump,
+        )
+    merge_identical_blocks(function, partial(unwind_entry_states, function), tails)
 
 
 def x86_duplicate_jump_targets(function: MIFunction, limit: int) -> None:
@@ -316,6 +356,8 @@ class X86PipelineOptions:
     early_tail_duplication: int | None = None
     tail_duplication: int | None = None
     early_tail_duplication_frame_frequency: float | None = None
+    common_tails: int | None = None
+    common_tail_frequency: float | None = None
     stack_coloring: bool = True
     # Replaces the policy's memory query proofs and limits when given.
     disambiguation: DisambiguationPolicy | None = None
@@ -553,7 +595,11 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             _mir_stage(x86_insert_vzeroupper),
             _mir_stage(
                 x86_merge_identical_blocks,
-                arguments=lambda state: (state.policy.merge_blocks,),
+                arguments=lambda state: (
+                    state.policy.merge_blocks,
+                    state.policy.common_tails,
+                    state.policy.common_tail_frequency,
+                ),
             ),
             _mir_stage(
                 layout_blocks,
@@ -604,6 +650,10 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
                 ctx.early_tail_duplication_frame_frequency
             ),
         )
+    if ctx.common_tails is not None:
+        policy = replace(policy, common_tails=ctx.common_tails)
+    if ctx.common_tail_frequency is not None:
+        policy = replace(policy, common_tail_frequency=ctx.common_tail_frequency)
     if ctx.disambiguation is not None:
         policy = replace(policy, disambiguation=ctx.disambiguation)
     return policy

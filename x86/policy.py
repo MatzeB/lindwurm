@@ -111,6 +111,12 @@ class X86Policy:
     # Keep one copy of blocks that emit the same instructions and lead to
     # the same blocks (scheduler/block_merging.py).
     merge_blocks: bool = True
+    # Share the instructions that blocks end in, when there are at least
+    # this many, the terminator included: the blocks that run at most
+    # `common_tail_frequency` times per call of the function jump to the
+    # one copy (doc/block_merging.md). 0 shares nothing.
+    common_tails: int = 3
+    common_tail_frequency: float = 0.05
     # Unfactor computed-goto dispatches after allocation, when calls and
     # shared landing-register assignments are fixed. Count the terminator.
     indirect_tail_duplication: int = 10

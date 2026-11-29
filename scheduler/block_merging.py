@@ -38,23 +38,55 @@ be that exit's own and is not emitted (mir/infinite_loops.py).
 Terminators are jumps, conditional branches, exits and traps; computed
 jumps and invokes have targets of their own.
 
+With `tails` (`CommonTails`), blocks that only end the same share those
+instructions as well, if there are at least `minimum` of them:
+
+    ^fail1:                      ^fail1:
+      store 1                      store 1
+      call release; ret            jmp ^fail1_tail
+    ^fail2:                      ^fail1_tail:
+      store 2                      call release; ret
+      call release; ret          ^fail2:
+                                   store 2
+                                   jmp ^fail1_tail
+
+The tail goes into a block of its own behind the block of the group that
+runs most often, and the others jump there: one instruction more on their
+paths, unless layout lets one fall through. Only blocks that `visits()`
+says run at most `frequency` times per call of the function take that
+jump; a block that runs more often joins only where the whole of it is the
+tail of the others, which changes nothing on its own paths. `state_after()`
+gives the entry state in front of a tail, and `make_jump()` ends the block
+that lost its own. Whole blocks merge again afterwards, since blocks in
+front of one tail may now be the same.
+
 Why and where it runs: doc/block_merging.md.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from copy import copy
-from dataclasses import fields
+from dataclasses import dataclass, fields
 
-from ir.ir import Block, BlockEdgeOperand, OpOperand, Type, Value
-from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
+from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Type, Value
+from ir.mutate import (
+    invalidate_operation,
+    remove_edge,
+    set_edge_destination,
+    set_edge_source,
+)
 from mir.infinite_loops import never_reached
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
     MIFunction,
     block_address,
+    get_value_name,
+    has_profiled_probabilities,
     is_landing_pad,
+    set_successor_probabilities,
+    set_value_name,
+    successor_probabilities,
 )
 from mir.mioperation import (
     ControlFlowShape,
@@ -65,8 +97,28 @@ from mir.mioperation import (
 )
 from mir.registers import assigned_register
 from mir.stack_model import StackContentsType
+from mir.traits import NO_CODE, UNSCHEDULED
 
 type EntryStates = Callable[[], Mapping[Block, object]]
+
+
+@dataclass(slots=True, frozen=True)
+class CommonTails:
+    """What sharing common tails takes from its caller."""
+
+    # The fewest instructions a shared tail has, its terminator included.
+    minimum: int
+    # A block that runs at most this often per call of the function may
+    # end in a jump to a tail it used to hold.
+    frequency: float
+    # The expected visits of a block per call of the function; infinite
+    # where the estimate has no bound, as in a loop.
+    visits: Callable[[], Callable[[Block], float]]
+    # An entry state as it is behind the given operations.
+    state_after: Callable[[object, Sequence[Operation]], object]
+    # Appends a jump to a block without a terminator.
+    make_jump: Callable[[Block], object]
+
 
 _SHAPES = frozenset(
     (
@@ -151,7 +203,8 @@ def _self_contained(block: Block) -> bool:
     return True
 
 
-def _candidate(block: Block, entry: Block) -> bool:
+def _ends_alike(block: Block, entry: Block) -> bool:
+    """Whether `block` ends the way another block may too."""
     if block is entry or not block.operations or not block.ins:
         return False
     if is_landing_pad(block) or block_address(block) is not None:
@@ -161,9 +214,11 @@ def _candidate(block: Block, entry: Block) -> bool:
     name = block.terminator().name
     if not isinstance(name, MIOperationName) or name.control_flow not in _SHAPES:
         return False
-    if any(edge.dest is block for edge in block.outs):
-        return False
-    return _self_contained(block)
+    return not any(edge.dest is block for edge in block.outs)
+
+
+def _candidate(block: Block, entry: Block) -> bool:
+    return _ends_alike(block, entry) and _self_contained(block)
 
 
 def _signature(block: Block) -> tuple[object, ...]:
@@ -194,31 +249,44 @@ def _same_value(
     return True
 
 
-def _match(a: Block, b: Block) -> dict[Value, Value] | None:
-    """What `a` reads from outside, its arguments included, each mapped to
-    what `b` reads in its place; None if the two do not emit the same."""
+def _match_tails(a: Block, b: Block, count: int) -> dict[Value, Value] | int:
+    """What the last `count` operations of `a` and its edges out read from
+    outside them, each mapped to what those of `b` read in its place; if the
+    two do not emit the same, the number of operations behind the last pair
+    that differs, which may still agree."""
     positions_a: dict[Value, tuple[int, int]] = {}
     positions_b: dict[Value, tuple[int, int]] = {}
     outside: dict[Value, Value] = {}
-    for index, (x, y) in enumerate(zip(a.operations, b.operations, strict=True)):
+    xs = a.operations[len(a.operations) - count :]
+    ys = b.operations[len(b.operations) - count :]
+    for index, (x, y) in enumerate(zip(xs, ys, strict=True)):
         if x.name is not y.name or not _same_properties(x.properties, y.properties):
-            return None
+            return count - index - 1
         if len(x.operands) != len(y.operands) or len(x.results) != len(y.results):
-            return None
+            return count - index - 1
         for p, q in zip(x.operands, y.operands, strict=True):
             if not _same_value(p.value, q.value, positions_a, positions_b, outside):
-                return None
+                return count - index - 1
         for number, (r, s) in enumerate(zip(x.results, y.results, strict=True)):
             if not _same_type(r.type, s.type):
-                return None
+                return count - index - 1
             positions_a[r] = positions_b[s] = (index, number)
     for e, f in zip(a.outs, b.outs, strict=True):
         if e.dest is not f.dest or len(e.operands) != len(f.operands):
-            return None
+            return 0
         for p, q in zip(e.operands, f.operands, strict=True):
             if not _same_value(p.value, q.value, positions_a, positions_b, outside):
-                return None
+                return 0
     return outside
+
+
+def _match(a: Block, b: Block) -> dict[Value, Value] | None:
+    """What `a` reads from outside, its arguments included, each mapped to
+    what `b` reads in its place; None if the two do not emit the same."""
+    if len(a.operations) != len(b.operations):
+        return None
+    outside = _match_tails(a, b, len(a.operations))
+    return None if isinstance(outside, int) else outside
 
 
 def _unread_arguments(
@@ -283,12 +351,221 @@ def _merge(
     _remove_block(function, b)
 
 
-def merge_identical_blocks(function: MIFunction, entry_states: EntryStates) -> int:
-    """Merge the blocks of `function` that emit the same instructions and
-    lead to the same blocks; return how many went."""
-    assert function.has_property(REGISTERS_ASSIGNED)
+def _emitted(operation: Operation) -> bool:
+    return not operation.has_trait(UNSCHEDULED) and not operation.has_trait(NO_CODE)
+
+
+def _tail_signature(block: Block, minimum: int) -> tuple[object, ...] | None:
+    """What the tails of two blocks have in common at least if they are to
+    be shared: the opcodes of the last `minimum` instructions and where the
+    block leads. None if `block` has fewer."""
+    names: list[object] = []
+    count = 0
+    for operation in reversed(block.operations):
+        names.append(operation.name)
+        count += _emitted(operation)
+        if count == minimum:
+            return (*names, None, *(edge.dest for edge in block.outs))
+    return None
+
+
+def _common_tail(a: Block, b: Block, minimum: int) -> int:
+    """How many operations at the ends of `a` and `b` can be one block: 0,
+    or those of at least `minimum` instructions."""
+    count = 0
+    for x, y in zip(reversed(a.operations), reversed(b.operations), strict=False):
+        if x.name is not y.name:
+            break
+        count += 1
+    while count:
+        outside = _match_tails(a, b, count)
+        if not isinstance(outside, int):
+            break
+        count = outside
+    if not count:
+        return 0
+    for block in (a, b):
+        tail = block.operations[len(block.operations) - count :]
+        if sum(map(_emitted, tail)) < minimum:
+            return 0
+        if count == len(block.operations):
+            if not _self_contained(block):
+                return 0
+            continue
+        for operation in tail:
+            for result in operation.results:
+                if not all(_local(use, block) for use in result.uses):
+                    return 0
+    if count == len(a.operations):
+        if count == len(b.operations):
+            # Whole blocks, which stayed apart for a reason.
+            return 0
+        # Nothing feeds an argument that only the kept block has.
+        assert not isinstance(outside, int)
+        if not all(argument in outside for argument in a.arguments):
+            return 0
+    return count
+
+
+def _split(function: MIFunction, block: Block, count: int, tails: CommonTails) -> Block:
+    """Move the last `count` operations of `block` and its edges out into a
+    new block behind it, to which `block` jumps."""
+    tail = Block(parent=function)
+    function.blocks.insert(function.blocks.index(block) + 1, tail)
+    set_value_name(tail, f"{get_value_name(block)}_tail")
+    start = len(block.operations) - count
+    moved = block.operations[start:]
+    del block.operations[start:]
+    for operation in moved:
+        operation.block = tail
+    tail.operations.extend(moved)
+    for edge in list(block.outs):
+        set_edge_source(edge, tail)
+    probabilities = successor_probabilities(block)
+    if probabilities is not None:
+        # They are those of the edges that moved.
+        profiled = has_profiled_probabilities(block)
+        set_successor_probabilities(tail, probabilities, profiled)
+        set_successor_probabilities(block, None)
+    tails.make_jump(block)
+    block.add_successor(tail)
+    return tail
+
+
+@dataclass(slots=True)
+class _Known:
+    """What the caller says about the blocks, asked for when two blocks
+    first look alike and kept up from there."""
+
+    entry_states: EntryStates
+    tails: CommonTails | None
+    states: dict[Block, object] | None = None
+    visits: dict[Block, float] | None = None
+
+
+def _states(known: _Known) -> dict[Block, object]:
+    if known.states is None:
+        known.states = dict(known.entry_states())
+    return known.states
+
+
+def _state_before_tail(
+    states: dict[Block, object], block: Block, count: int, tails: CommonTails
+) -> object:
+    """The entry state in front of the last `count` operations of `block`."""
+    state = states.get(block)
+    if state is None or count == len(block.operations):
+        return state
+    return tails.state_after(state, block.operations[: len(block.operations) - count])
+
+
+def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int:
+    """Give blocks that end in the same instructions one copy of those: the
+    block that runs most often keeps them in a block behind it, and the
+    others, if they run rarely, jump there. Return how many tails went."""
     entry = function.entry()
-    states: Mapping[Block, object] | None = None
+    groups: dict[tuple[object, ...], list[Block]] = {}
+    for block in function.blocks:
+        if _ends_alike(block, entry):
+            signature = _tail_signature(block, tails.minimum)
+            if signature is not None:
+                groups.setdefault(signature, []).append(block)
+    shared = 0
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        states = _states(known)
+        if known.visits is None:
+            visits_of = tails.visits()
+            known.visits = {block: visits_of(block) for block in function.blocks}
+        visits = known.visits
+        rare = tails.frequency
+        # The one that runs most often first: layout puts the tail behind
+        # it if behind any.
+        left = sorted(group, key=visits.__getitem__, reverse=True)
+        while len(left) > 1:
+            keeper = left.pop(0)
+            # One that runs often shares only what it holds as a whole:
+            # nothing says that it would fall into a tail of its own.
+            whole = visits[keeper] > rare
+            best = 0
+            partners: list[Block] = []
+            for block in left:
+                if visits[block] > rare:
+                    continue
+                count = _common_tail(keeper, block, tails.minimum)
+                if count < best or not count:
+                    continue
+                if whole and count < len(keeper.operations):
+                    continue
+                state = _state_before_tail(states, keeper, count, tails)
+                if state is None or state != _state_before_tail(
+                    states, block, count, tails
+                ):
+                    continue
+                if count > best:
+                    best = count
+                    partners.clear()
+                partners.append(block)
+            # A block that is the tail as a whole brings its predecessors
+            # along, and none of them may lead to the tail twice.
+            sources: set[Block] = set()
+            if best == len(keeper.operations):
+                sources.update(edge.source for edge in keeper.ins)
+            for block in list(partners):
+                if best < len(block.operations):
+                    continue
+                arriving = {edge.source for edge in block.ins}
+                if len(arriving) < len(block.ins) or arriving & sources:
+                    partners.remove(block)
+                else:
+                    sources |= arriving
+            if not partners:
+                continue
+            state = _state_before_tail(states, keeper, best, tails)
+            if best < len(keeper.operations):
+                frequency = visits[keeper]
+                keeper = _split(function, keeper, best, tails)
+                states[keeper] = state
+                visits[keeper] = frequency
+            for block in partners:
+                left.remove(block)
+                frequency = visits[block]
+                if best < len(block.operations):
+                    block = _split(function, block, best, tails)
+                outside = _match(keeper, block)
+                assert outside is not None
+                unread = _unread_arguments(keeper, block, outside)
+                assert unread is not None
+                outside.update(unread)
+                _merge(function, keeper, block, outside)
+                visits[keeper] += frequency
+                shared += 1
+    return shared
+
+
+def merge_identical_blocks(
+    function: MIFunction, entry_states: EntryStates, tails: CommonTails | None = None
+) -> int:
+    """Merge the blocks of `function` that emit the same instructions and
+    lead to the same blocks, and with `tails` the ends of blocks that have
+    those in common; return how many blocks and tails went."""
+    assert function.has_property(REGISTERS_ASSIGNED)
+    known = _Known(entry_states, tails)
+    removed = _merge_whole_blocks(function, known)
+    if tails is None or tails.minimum <= 0:
+        return removed
+    while True:
+        shared = _share_tails(function, known, tails)
+        if not shared:
+            return removed
+        removed += shared
+        # The blocks in front of a shared tail may be the same now.
+        removed += _merge_whole_blocks(function, known)
+
+
+def _merge_whole_blocks(function: MIFunction, known: _Known) -> int:
+    entry = function.entry()
     removed = 0
     changed = True
     while changed:
@@ -313,8 +590,7 @@ def merge_identical_blocks(function: MIFunction, entry_states: EntryStates) -> i
                         for successor in edge.source.outs
                     ):
                         continue
-                    if states is None:
-                        states = entry_states()
+                    states = _states(known)
                     state = states.get(keeper)
                     if state is None or block not in states or state != states[block]:
                         continue

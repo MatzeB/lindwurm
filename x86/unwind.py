@@ -444,6 +444,16 @@ def unwind_entry_states(function: MIFunction) -> dict[Block, object]:
     return dict(_states_at_entry(function))
 
 
+def unwind_state_after(state: object, operations: Iterable[Operation]) -> object:
+    """A state of `unwind_entry_states()` as it is behind `operations`, the
+    first instructions of the block it belongs to."""
+    assert isinstance(state, _State)
+    for operation in operations:
+        if not operation.has_trait(UNSCHEDULED):
+            state = _step(operation, state)
+    return state
+
+
 def _instructions(block: Block) -> Iterable[Operation]:
     return (op for op in block.operations if not op.has_trait(UNSCHEDULED))
 

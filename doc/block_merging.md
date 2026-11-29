@@ -75,13 +75,51 @@ two merged blocks may now be equal themselves.
 
 `cg_test.py --no-merge-blocks` and `X86Policy.merge_blocks` turn it off.
 
+## Common tails
+
+Blocks that differ in their first instructions and end in the same ones,
+such as two exits that store different error codes and then run the same
+cleanup call and epilogue, are not equal, and unlike equal blocks they
+cannot share for nothing: the common part becomes a block of its own, one
+of the blocks falls into it, and every other one needs a jump there. LLVM's
+BranchFolder does this for any common tail of three instructions. That is
+one reason its code is smaller than ours and executes more instructions,
+so here it is done only where the jump hardly ever runs
+(`CommonTails`, `X86Policy.common_tails` and `common_tail_frequency`):
+
+- **Only blocks outside loops, and only those that run rarely** by the
+  static frequencies: at most `common_tail_frequency` times per call of the
+  function. Outside loops a block runs at most once per call, so a wrong
+  estimate costs one jump per call at worst. In a loop it costs one per
+  round, and the estimate is weakest exactly there: the blocks of a state
+  machine that is entered through a switch look cold, because each is one
+  of fifty targets, and run for every byte of input (bzip2's decoder).
+  A block in a loop therefore never takes the jump.
+- **A block that runs often keeps its instructions**, and takes part only
+  where the whole of it is the tail of the others. Its own paths are then
+  unchanged; the rare blocks jump to it, as they would to a tail split off
+  one of themselves.
+- **At least `common_tails` instructions**, the terminator included, as
+  LLVM's `-tail-merge-size`: a jump is two or five bytes, and a tail of
+  `add $24, %rsp; ret` is no longer than that.
+
+The longest tail of the block that runs most often goes first, with every
+other block that ends in the same instructions; the tail is a block again
+and may share a shorter end with further blocks in the next round. The
+state the unwinder is in has to be the same in front of the tail in every
+block that shares it, as at the top of whole blocks. Splitting moves the
+last instructions and the edges out to a new block and leaves a jump; the
+new block and the tail of the other block are then equal blocks and merge
+as those do, block arguments for values in the same home included.
+
+`cg_test.py --common-tails N` and `--common-tail-frequency F` set the two
+numbers; `--common-tails=0` shares whole blocks only.
+
 ## What is left
 
-- **Common tails.** Blocks that differ in their first instructions and end
-  in the same ones, such as two exits that store different values and then
-  run the same epilogue, stay apart. LLVM's tail merging splits such blocks
-  at the common suffix; that adds a jump to all but one path, so it wants a
-  frequency below which the bytes are worth more than the jump.
+- **Tails of blocks that run often.** A block that runs often could give
+  its tail to the others if layout were sure to let it fall through; it
+  does where the tail goes behind it, which nothing guarantees today.
 - **The order of independent instructions.** Two epilogues that restore the
   same registers in different orders are different text. A canonical order
   for restores would make more exits equal.

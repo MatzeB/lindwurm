@@ -1338,6 +1338,19 @@ def main(argv: list[str] | None = None) -> None:
         "epilogue, into the predecessors jumping there (0: none)",
     )
     parser.add_argument(
+        "--common-tails",
+        type=int,
+        metavar="N",
+        help="share N or more instructions that blocks end in, the "
+        "terminator included (0: none)",
+    )
+    parser.add_argument(
+        "--common-tail-frequency",
+        type=float,
+        metavar="F",
+        help="only blocks that run at most F times per call jump to a shared tail",
+    )
+    parser.add_argument(
         "--early-tail-duplication-frame-frequency",
         type=float,
         metavar="F",
@@ -1555,6 +1568,8 @@ def main(argv: list[str] | None = None) -> None:
             early_tail_duplication_frame_frequency=(
                 args.early_tail_duplication_frame_frequency
             ),
+            common_tails=args.common_tails,
+            common_tail_frequency=args.common_tail_frequency,
             stack_coloring=args.stack_coloring,
             pass_context=PassRunContext(
                 print_out=sys.stderr,

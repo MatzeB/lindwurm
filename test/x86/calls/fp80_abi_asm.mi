@@ -795,11 +795,7 @@ func @invoke_phi80 {
 // .LBB14_3:
 // 	.cfi_def_cfa_offset 80
 // 	xorps	%xmm0, %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
-// 	addq	$72, %rsp
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmp	.LBB14_2
 // 	.cfi_endproc
 // .section	.gcc_except_table,"a",@progbits
 // 	.p2align	2, 0x0
