@@ -46,6 +46,43 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-29 03:49 UTC — block merging and 32-bit negative constants (fable52_code_size a6113622 on 86e74fd4)
+
+Base `86e74fd4`, new `a6113622`: blocks that emit the same instructions
+and lead to the same blocks are merged after frame lowering
+(doc/block_merging.md), and a negative constant narrower than 64 bits is
+materialized with a 32-bit move. The report, with the analysis of where
+the size gap to `llc -O3` comes from, is in
+`~/bench_reports_keep/fable52_code_size`.
+
+**Static bytes** of the linked executable's functions without padding
+(objdump and capstone), and **Ir** (DynamoRIO, exact) summed over the
+suite's workloads; laptop, `--march native`, no PGO or LTO. "Constants
+only" is the new commit with `--no-merge-blocks`. zstd and 403.gcc were
+measured at `a6113622`, the others at `1ed17d48`, which differs only in
+functions with infinite loops (those did not compile there).
+
+| Program | Base bytes | New bytes | Change | Constants only | Gap to llc, base → new | Ir new / base | Ir new / llc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| zlib | 78,829 | 73,470 | -6.8% | -0.9% | 20.6% → 12.4% | 0.9995 | 0.969 |
+| bzip2 | 85,144 | 78,934 | -7.3% | -0.3% | 13.8% → 5.5% | 0.9999 | 0.968 |
+| xz | 136,714 | 129,677 | -5.1% | 0.0% | 20.7% → 14.5% | 0.9987 | 0.957 |
+| zstd | 717,449 | 691,427 | -3.6% | 0.0% | 19.2% → 14.9% | 0.9992 | 0.962 |
+| doom | 241,728 | 234,431 | -3.0% | -0.1% | 9.7% → 6.4% | 0.9999 | 0.904 |
+| 403.gcc | 3,096,258 | 2,791,442 | -9.8% | -0.2% | 26.1% → 13.7% | 1.0000 | 0.968 |
+| 445.gobmk | 835,388 | 802,593 | -3.9% | -0.1% | 13.5% → 9.1% | 0.9999 | 0.979 |
+| 456.hmmer | 318,142 | 306,237 | -3.7% | -0.1% | 16.3% → 12.0% | 1.0000 | 1.001 |
+| 462.libquantum | 44,796 | 44,389 | -0.9% | 0.0% | 8.8% → 7.8% | 1.0001 | 0.718 |
+| cpython | 3,846,984 | 3,447,328 | -10.4% | -0.4% | 34.4% → 20.5% | 1.0000 | 0.956 |
+
+The merged blocks are cold: the bytes of instructions that ran at least
+once change by -0.5% (cpython) to +0.3% (bzip2). Exits (returns and tail
+calls) fall from 27,678 to 14,159 in 403.gcc and from 46,565 to 27,496 in
+cpython, against llc's 6,869 and 12,532. What `--early-tail-duplication=0`
+saves in bytes falls from 1.2–2.6% to 0.3–0.8% (zlib, bzip2, xz, zstd),
+since most copies of a return in cold code come back together.
+
+
 ## 2026-11-28 18:11 UTC — early return duplication without the join filter (claude_3_return_dup 71de2894 on 70e52dcf)
 
 Base `70e52dcf`, new `71de2894`: before allocation, return blocks are
