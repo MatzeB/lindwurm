@@ -134,8 +134,9 @@ struct Frame {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct State {
     frame: Frame,
-    /// For each register of `PUSH_ORDER`, where its caller's value is.
-    locations: Vec<Locations>,
+    /// For each register of `PUSH_ORDER`, where its caller's value is. Shared between the
+    /// states of consecutive instructions that move none of them.
+    locations: std::rc::Rc<Vec<Locations>>,
 }
 
 /// The CFA rule, CFA = register + offset, and for each register of `PUSH_ORDER` the location
@@ -153,10 +154,12 @@ fn entry_state() -> State {
             rsp: Some(ENTRY_OFFSET),
             rbp: None,
         },
-        locations: PUSH_ORDER
-            .iter()
-            .map(|&r| BTreeSet::from([Location::Register(r)]))
-            .collect(),
+        locations: std::rc::Rc::new(
+            PUSH_ORDER
+                .iter()
+                .map(|&r| BTreeSet::from([Location::Register(r)]))
+                .collect(),
+        ),
     }
 }
 
@@ -415,19 +418,32 @@ fn step(cx: &Context, operation: OperationId, state: &State) -> State {
     let after = step_frame(cx, operation, &frame);
     let (units, ranges) = written(cx, operation, &frame);
     let call = opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL));
-    let locations = state
-        .locations
-        .iter()
-        .map(|held| {
-            let mut locations: Locations = held
+    // Most instructions neither overwrite a location nor copy a value to a new one: then the
+    // locations are the same sets.
+    let moves = state.locations.iter().any(|held| {
+        held.iter()
+            .any(|&l| !kept(l, &units, &ranges, after.rsp, call))
+            || copied(cx, operation, &frame, held).is_some_and(|new| !held.contains(&new))
+    });
+    let locations = if !moves {
+        std::rc::Rc::clone(&state.locations)
+    } else {
+        std::rc::Rc::new(
+            state
+                .locations
                 .iter()
-                .copied()
-                .filter(|&l| kept(l, &units, &ranges, after.rsp, call))
-                .collect();
-            locations.extend(copied(cx, operation, &frame, held));
-            locations
-        })
-        .collect();
+                .map(|held| {
+                    let mut locations: Locations = held
+                        .iter()
+                        .copied()
+                        .filter(|&l| kept(l, &units, &ranges, after.rsp, call))
+                        .collect();
+                    locations.extend(copied(cx, operation, &frame, held));
+                    locations
+                })
+                .collect(),
+        )
+    };
     State {
         frame: after,
         locations,
@@ -513,12 +529,13 @@ fn states_at_entry(cx: &Context, entry: BlockId) -> HashMap<BlockId, State> {
         },
         |a, b| State {
             frame: a.frame,
-            locations: a
-                .locations
-                .iter()
-                .zip(&b.locations)
-                .map(|(x, y)| x.intersection(y).copied().collect())
-                .collect(),
+            locations: std::rc::Rc::new(
+                a.locations
+                    .iter()
+                    .zip(b.locations.iter())
+                    .map(|(x, y)| x.intersection(y).copied().collect())
+                    .collect(),
+            ),
         },
     );
     states
