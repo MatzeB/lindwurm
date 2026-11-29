@@ -18,8 +18,8 @@ struct Fixture {
 fn fixture() -> Fixture {
     let module = llparse::mir_parse::parse_file(BASE).unwrap();
     let function = &module.functions[0];
-    let block = function.entry(&module.context).unwrap();
-    let arguments = module.context.block(block).arguments().to_vec();
+    let block = function.entry(&module.contexts[0]).unwrap();
+    let arguments = module.contexts[0].block(block).arguments().to_vec();
     Fixture {
         block,
         state: arguments[0],
@@ -58,13 +58,13 @@ fn arithmetic_has_widened_constraints_and_implicit_results() {
     let add = MachineBuilder::new(ADD32rr, f.block)
         .reg("src1", f.a)
         .reg("src2", f.b)
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     assert_eq!(
         add.results().map(|(n, _)| n).collect::<Vec<_>>(),
         ["dst", "eflags"]
     );
-    let context = &f.module.context;
+    let context = &f.module.contexts[0];
     let Type::Class(dst) = &context.value(add.result("dst")).ty else {
         panic!()
     };
@@ -90,7 +90,7 @@ fn loads_take_state_and_address_registers() {
     let load = MachineBuilder::new(MOV64rm, f.block)
         .state(f.state)
         .address("src", Address::base(f.a, 0).index(f.b, 3))
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     assert!(load.state().is_some());
     let text = f.text();
@@ -107,11 +107,11 @@ fn stores_immediates_and_offsets() {
         .state(f.state)
         .address("dst", Address::base(f.a, 8))
         .imm("src", -3)
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     MachineBuilder::new(MOV64ri, f.block)
         .imm("src", 18446744073709551615)
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     let text = f.text();
     let lines = body(&text);
@@ -131,12 +131,12 @@ fn conditions_symbols_and_frame_slots() {
     let compare = MachineBuilder::new(CMP64rr, f.block)
         .reg("src1", f.a)
         .reg("src2", f.b)
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     MachineBuilder::new(SETCCr, f.block)
         .reg("eflags", compare.result("eflags"))
         .cond("cond", CondCode::LESS)
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     f.module.functions[0]
         .stack_objects
@@ -149,7 +149,7 @@ fn conditions_symbols_and_frame_slots() {
     MachineBuilder::new(LEA64r, f.block)
         .address("src", Address::constant(slot))
         .frame_state(f.state)
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     let symbol = ConstantAddress {
         offset: 4,
@@ -158,7 +158,7 @@ fn conditions_symbols_and_frame_slots() {
     };
     MachineBuilder::new(LEA64r, f.block)
         .address("src", Address::constant(symbol))
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     let text = f.text();
     assert!(text.contains("x.SETCCr [$x.less] %"), "{text}");
@@ -171,12 +171,12 @@ fn placement_before_an_anchor() {
     let mut f = fixture();
     let first = MachineBuilder::new(MOV64rr, f.block)
         .reg("src", f.a)
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     MachineBuilder::new(MOV64rr, f.block)
         .reg("src", f.b)
         .before(first.op)
-        .build(&mut f.module.context)
+        .build(&mut f.module.contexts[0])
         .unwrap();
     let text = f.text();
     let lines = body(&text);
@@ -189,8 +189,8 @@ fn placement_before_an_anchor() {
 #[test]
 fn misuse_is_reported_and_builds_nothing() {
     let mut f = fixture();
-    let before = f.module.context.block(f.block).operations().len();
-    let context = &mut f.module.context;
+    let before = f.module.contexts[0].block(f.block).operations().len();
+    let context = &mut f.module.contexts[0];
     let mut error = |builder: MachineBuilder| builder.build(&mut *context).unwrap_err();
     let (a, b, state) = (f.a, f.b, f.state);
     assert!(
@@ -232,7 +232,7 @@ fn misuse_is_reported_and_builds_nothing() {
             .contains("cannot be")
     );
     assert_eq!(
-        f.module.context.block(f.block).operations().len(),
+        f.module.contexts[0].block(f.block).operations().len(),
         before,
         "nothing was made"
     );

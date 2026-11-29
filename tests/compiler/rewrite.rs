@@ -41,11 +41,12 @@ type Cx<'a> = RewriteContext<'a, ()>;
 
 fn with_context<R>(module: &mut Module, run: impl FnOnce(&mut Cx<'_>) -> R) -> R {
     let Module {
-        context,
+        contexts,
         functions,
         data,
         ..
     } = module;
+    let context = &mut contexts[0];
     let mut cx = RewriteContext::new(context, &functions[0], data, ());
     run(&mut cx)
 }

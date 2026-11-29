@@ -109,7 +109,7 @@ impl Trait {
         Trait::Clobbers,
     ];
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct OpEntry {
     name: OperationName,
     traits: u64,
@@ -130,7 +130,7 @@ impl fmt::Debug for StaticOps {
         write!(f, "StaticOps({}, {})", self.namespace, self.len)
     }
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Installed {
     base: usize,
     ops: &'static StaticOps,
@@ -143,7 +143,7 @@ enum Slot<'a> {
     Static(&'a Installed, usize),
 }
 /// The opcodes a Context knows. An opcode is registered once per (namespace, name).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct OpRegistry {
     /// The registered opcodes; those after an installed range have ids past it.
     entries: Vec<OpEntry>,
@@ -404,7 +404,10 @@ impl Region {
 /// Removed objects retain their IDs as tombstones. Arena memory is released with the Context.
 #[derive(Debug)]
 pub struct Context<T, B = ()> {
-    ops: OpRegistry,
+    /// Shared by the contexts made from one ([`Context::with_ops_of`]): the functions of a
+    /// module have a context each, and registering the x86 instructions once per function would
+    /// cost more than many functions. Registering in one context copies it first.
+    ops: Arc<OpRegistry>,
     regions: Vec<Region>,
     block_data: Vec<Block<B>>,
     operations: Vec<Option<Operation>>,
@@ -420,13 +423,20 @@ impl<T, B> Default for Context<T, B> {
 impl<T, B> Context<T, B> {
     pub fn new() -> Self {
         Self {
-            ops: OpRegistry::default(),
+            ops: Arc::default(),
             regions: Vec::new(),
             block_data: Vec::new(),
             operations: Vec::new(),
             values: Vec::new(),
             operands: Vec::new(),
             edges: Vec::new(),
+        }
+    }
+    /// An empty context that knows the opcodes of `other`, with the same ids.
+    pub fn with_ops_of<U, C>(other: &Context<U, C>) -> Self {
+        Self {
+            ops: Arc::clone(&other.ops),
+            ..Self::new()
         }
     }
     pub fn create_region(&mut self, container: Option<OperationId>) -> RegionId {
@@ -479,12 +489,12 @@ impl<T, B> Context<T, B> {
     /// Register an opcode, or find it if its (namespace, name) is known. Dialects register
     /// theirs in a fixed order to give them stable ids.
     pub fn register(&mut self, name: OperationName) -> OpId {
-        self.ops.register(name)
+        Arc::make_mut(&mut self.ops).register(name)
     }
     /// Install a dialect's static opcodes as the next ids: the first is returned, and the
     /// others follow in the range's order.
     pub fn install_static_ops(&mut self, ops: &'static StaticOps) -> OpId {
-        self.ops.install(ops)
+        Arc::make_mut(&mut self.ops).install(ops)
     }
     /// The first id of the installed static range, if any.
     pub fn static_ops_base(&self) -> Option<usize> {

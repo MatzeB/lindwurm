@@ -82,8 +82,8 @@ impl Module {
                 "target triple and datalayout must be nonempty",
             );
         }
-        for function in &self.functions {
-            errors.extend(function.verify_with(&self.context, data, unspillable));
+        for (context, function) in self.contexts.iter().zip(&self.functions) {
+            errors.extend(function.verify_with(context, data, unspillable));
         }
         errors
     }

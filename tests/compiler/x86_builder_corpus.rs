@@ -23,8 +23,13 @@ fn plain(ty: &Type) -> Type {
 }
 
 /// Rebuild `op` into the module's context before it; the new operation.
-fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<OperationId, String> {
-    let context = &module.context;
+fn rebuild(
+    module: &mut Module,
+    function: usize,
+    op: OperationId,
+    opcode: Opcode,
+) -> Result<OperationId, String> {
+    let context = &module.contexts[function];
     let operation = context.operation(op);
     let block = operation.block.unwrap();
     let properties = operation
@@ -121,12 +126,19 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
             Item::Imm(name, value) => builder.value(&name, value),
         };
     }
-    builder.build(&mut module.context).map(|built| built.op)
+    builder
+        .build(&mut module.contexts[function])
+        .map(|built| built.op)
 }
 
 /// What differs between two operations, or None.
-fn difference(module: &Module, original: OperationId, rebuilt: OperationId) -> Option<String> {
-    let context = &module.context;
+fn difference(
+    module: &Module,
+    function: usize,
+    original: OperationId,
+    rebuilt: OperationId,
+) -> Option<String> {
+    let context = &module.contexts[function];
     let (a, b) = (context.operation(original), context.operation(rebuilt));
     let (pa, pb) = (
         a.properties::<OperationProperties>().unwrap(),
@@ -180,23 +192,24 @@ fn builder_reproduces_the_instructions_python_made() {
         let Ok(mut module) = llparse::mir_parse::parse_file(&text) else {
             continue;
         };
-        let ops: Vec<(OperationId, Opcode)> = module
-            .functions
-            .iter()
-            .flat_map(|f| f.blocks(&module.context).to_vec())
-            .flat_map(|b| module.context.block(b).operations().to_vec())
-            .filter_map(|o| {
-                mir::x86_instructions::instruction_of(
-                    &module.context,
-                    module.context.operation(o).name,
-                )
-                .map(|opcode| (o, opcode))
+        let ops: Vec<(usize, OperationId, Opcode)> = (0..module.functions.len())
+            .flat_map(|i| {
+                let context = &module.contexts[i];
+                module.functions[i]
+                    .blocks(context)
+                    .iter()
+                    .flat_map(|&b| context.block(b).operations().to_vec())
+                    .filter_map(|o| {
+                        mir::x86_instructions::instruction_of(context, context.operation(o).name)
+                            .map(|opcode| (i, o, opcode))
+                    })
+                    .collect::<Vec<_>>()
             })
             .collect();
-        for (op, opcode) in ops {
+        for (function, op, opcode) in ops {
             total += 1;
-            let outcome = match rebuild(&mut module, op, opcode) {
-                Ok(rebuilt) => difference(&module, op, rebuilt),
+            let outcome = match rebuild(&mut module, function, op, opcode) {
+                Ok(rebuilt) => difference(&module, function, op, rebuilt),
                 Err(error) => Some(error),
             };
             match outcome {

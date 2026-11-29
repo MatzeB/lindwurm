@@ -16,7 +16,7 @@ fn loop_example_roundtrips_and_tracks_all_uses() {
     let again = llparse::mir_parse::parse_file(&text).unwrap();
     assert_valid(&again);
     assert_eq!(llparse::mir_print::print_file(&again), text);
-    let c = &module.context;
+    let c = &module.contexts[0];
     let f = &module.functions[0];
     assert_eq!(f.blocks(c).len(), 5);
     let header = f.blocks(c)[1];
@@ -89,16 +89,16 @@ fn structured_data_types_constants_probabilities_and_frame_roundtrip() {
     assert_eq!(f.frame_size, 48);
 }
 #[test]
-fn multiple_functions_share_context_but_not_ssa_names() {
+fn functions_have_contexts_of_their_own() {
     let module = parse(
         "func @a {\n^entry(%x:i32):\n  g.return\n  > ^exit %x\n^exit(%y:i32):\n}\nfunc @b {\n^entry(%x:i32):\n  g.return\n  > ^exit %x\n^exit(%y:i32):\n}\n",
     );
     assert_valid(&module);
-    assert_ne!(module.functions[0].body, module.functions[1].body);
-    assert_ne!(
-        module.functions[0].entry(&module.context),
-        module.functions[1].entry(&module.context)
-    );
+    assert_eq!(module.contexts.len(), 2);
+    for (context, function) in module.contexts.iter().zip(&module.functions) {
+        let entry = function.entry(context).unwrap();
+        assert_eq!(context.block(entry).arguments().len(), 1);
+    }
 }
 #[test]
 fn parser_reports_bad_input_with_source_locations() {
@@ -192,13 +192,16 @@ fn dce_removes_unused_instructions_and_loop_argument_cycles() {
     );
     assert_valid(&module);
     let f = &module.functions[0];
-    assert!(mir::dead_code::remove_dead_code(&mut module.context, f));
+    assert!(mir::dead_code::remove_dead_code(&mut module.contexts[0], f));
     assert_valid(&module);
     let text = llparse::mir_print::print_file(&module);
     assert!(!text.contains("g.add"));
     assert!(!text.contains("g.iconst"));
     assert!(!text.contains("%dead"));
-    assert!(!mir::dead_code::remove_dead_code(&mut module.context, f));
+    assert!(!mir::dead_code::remove_dead_code(
+        &mut module.contexts[0],
+        f
+    ));
 }
 #[test]
 fn mi_operand_removal_follows_constraints_and_use_lists() {
@@ -207,11 +210,10 @@ fn mi_operand_removal_follows_constraints_and_use_lists() {
     );
     assert_valid(&module);
     let f = &module.functions[0];
-    let b = f.entry(&module.context).unwrap();
-    let op = module.context.block(b).operations()[0];
-    mir::remove_mi_operands(&mut module.context, op, 0, 1);
-    let props = module
-        .context
+    let b = f.entry(&module.contexts[0]).unwrap();
+    let op = module.contexts[0].block(b).operations()[0];
+    mir::remove_mi_operands(&mut module.contexts[0], op, 0, 1);
+    let props = module.contexts[0]
         .operation(op)
         .properties::<OperationProperties>()
         .unwrap();

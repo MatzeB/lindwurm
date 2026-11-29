@@ -36,11 +36,12 @@ pub fn latency(context: &Context, operation: OperationId) -> i64 {
 /// Select and branch on the parts of an and/or as LLVM's x86 lowering does.
 pub fn split_x86_conditions(module: &mut Module, function: usize) -> Result<bool, String> {
     let Module {
-        context,
+        contexts,
         functions,
         data,
         ..
     } = module;
+    let context = &mut contexts[function];
     let mut cx = RewriteContext::new(context, &functions[function], data, ());
     let selects = apply_rewrites(
         &rewrites_of(vec![rule_select_condition_chain()]),
@@ -130,11 +131,12 @@ pub fn lower_x86_selects(module: &mut Module, function: usize) -> Result<bool, S
         return Ok(false);
     }
     let Module {
-        context,
+        contexts,
         functions,
         data,
         ..
     } = module;
+    let context = &mut contexts[function];
     let mut cx = RewriteContext::new(context, &functions[function], data, ());
     let mut policy = crate::isel::lower_selects::SelectLoweringPolicy::new(&profitable);
     // The selects a profile predicts (LLVM's 99%).
@@ -147,12 +149,13 @@ pub fn lower_x86_selects(module: &mut Module, function: usize) -> Result<bool, S
 pub fn lower_x86_switches(module: &mut Module, function: usize) -> Result<bool, String> {
     let policy = crate::x86::policy::X86Policy::of_function(&module.functions[function])?;
     let Module {
-        context,
+        contexts,
         functions,
         data,
         target,
         ..
     } = module;
+    let context = &mut contexts[function];
     let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
     let switch_policy = crate::isel::switch::SwitchLoweringPolicy {

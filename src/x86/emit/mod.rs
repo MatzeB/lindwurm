@@ -141,8 +141,11 @@ pub fn emit_function(
     // still reads: passes after selection remove loads that became dead.
     {
         let Module {
-            context, functions, ..
+            contexts,
+            functions,
+            ..
         } = &mut *module;
+        let context = &mut contexts[index];
         data::prune_constant_pool(context, &mut functions[index]);
     }
     let policy = X86Policy::for_function(module, index)?;

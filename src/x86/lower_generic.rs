@@ -2253,12 +2253,13 @@ pub fn x86_rewrite_policy(policy: &X86Policy) -> GenericRewritePolicy {
 /// put into the definition order first.
 pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, String> {
     let Module {
-        context,
+        contexts,
         functions,
         data,
         target,
         ..
     } = module;
+    let context = &mut contexts[function];
     let policy = X86Policy::for_function_parts(functions, function, target, data.as_ref())?;
     let layout = module_layout(target, data.as_ref());
     let rewrite_policy = x86_rewrite_policy(&policy);

@@ -48,7 +48,8 @@ fn build_graph() -> Module {
         triple: "x86_64-unknown-linux-gnu".into(),
         data_layout: "e-m:e-p:64:64-i64:64-n8:16:32:64-S128".into(),
     });
-    let c = &mut module.context;
+    let mut context = llparse::mir::new_context();
+    let c = &mut context;
     let f = MIFunction::new(c, "count");
     let entry = c.add_block(f.body, "entry", BlockProperties::default());
     let header = c.add_block(f.body, "loop", BlockProperties::default());
@@ -109,7 +110,7 @@ fn build_graph() -> Module {
     c.add_successor(body, header, &[loop_state, next]);
     operation(c, done, "return", &[], &[], GenericProps::Plain(Plain));
     c.add_successor(done, exit, &[done_state, result]);
-    module.functions.push(f);
+    module.push_function(context, f);
     module
 }
 fn main() -> Result<(), Box<dyn Error>> {
@@ -137,8 +138,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     assert_eq!(llparse::mir_print::print_file(&parsed), text);
     print!("{text}");
     eprintln!("Print → parse → verify → print: identical");
-    for f in &parsed.functions {
-        let c = &parsed.context;
+    for (f, c) in parsed.functions.iter().zip(&parsed.contexts) {
         let Some(entry) = f.entry(c) else {
             continue;
         };

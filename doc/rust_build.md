@@ -13,6 +13,14 @@ Decisions that belong to the Rust port rather than to the Python original.
 Unoptimized code is about ten times slower than optimized, so the dev profile optimizes lightly
 (`opt-level = 1`).
 
+## MIR arenas
+
+Python's MIR objects belong to their function; Rust keeps them in arenas (`ir::Context`), one per
+function: `mir::Module::contexts[i]` holds the blocks, operations and values of
+`functions[i]`, numbered within the function. The contexts share the registry of opcodes, so an
+opcode has one id in all of them. When the driver emits assembly it drops a function's context
+once the function is written.
+
 ## The verifier
 
 `MIFunction::verify` checks the structure, types, def/use links and dominance of the MIR. The

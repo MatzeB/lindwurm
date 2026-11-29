@@ -819,7 +819,9 @@ pub fn llvm2mir(
     };
     let plan = compute_state_plan(llvm, &layout_blocks, &policy)?;
     let name = llvm.name(function.value)?.unwrap_or_default().to_string();
-    let mut mir_function = MIFunction::new(&mut module.context, name);
+    // The function's own arena; it joins the module with the function.
+    let mut function_context = crate::mir::new_context();
+    let mut mir_function = MIFunction::new(&mut function_context, name);
     mir_function.attributes = kept_attributes(llvm, printer, function_id, options.all_attributes)?;
     mir_function.debug = crate::isel::debug_records::function_debug(llvm, function_id)?;
     for data in function.data() {
@@ -840,7 +842,7 @@ pub fn llvm2mir(
             .properties
             .insert(crate::mir::FunctionProperty::Profiled);
     }
-    let context = &mut module.context;
+    let context = &mut function_context;
     let mut block_names = HashSet::default();
     let mut blocks = HashMap::default();
     for (index, &source) in layout_blocks.iter().enumerate() {
@@ -1189,14 +1191,14 @@ pub fn llvm2mir(
         }
     }
     super::indirect_dispatch::merge_indirect_branches(
-        &mut module.context,
+        &mut function_context,
         &mir_function,
         &sources,
         &mut block_names,
         unique_name,
     );
-    super::infinite_loops::end_infinite_loops(&mut module.context, &mir_function);
-    module.functions.push(mir_function);
+    super::infinite_loops::end_infinite_loops(&mut function_context, &mir_function);
+    module.push_function(function_context, mir_function);
     Ok(())
 }
 

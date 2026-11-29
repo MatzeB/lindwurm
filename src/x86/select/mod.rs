@@ -246,11 +246,12 @@ pub fn select_x86_instructions(
     overrides.apply(&mut policy);
     let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
     let Module {
-        context,
+        contexts,
         functions,
         data,
         ..
     } = module;
+    let context = &mut contexts[index];
     let source = &functions[index];
     let plan = source
         .abi_plan

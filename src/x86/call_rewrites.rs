@@ -32,12 +32,13 @@ fn rewrite_families(
     families: &[Rewrites<()>],
 ) -> Result<bool, String> {
     let Module {
-        context,
+        contexts,
         functions,
         data,
         target,
         ..
     } = module;
+    let context = &mut contexts[function];
     let layout = module_layout(target, data.as_ref());
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
     let mut changed = false;

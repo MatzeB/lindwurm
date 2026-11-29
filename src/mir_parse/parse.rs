@@ -42,6 +42,8 @@ struct Parser<'a> {
     tokens: Vec<Token>,
     pos: usize,
     module: Module,
+    /// The arena of the function being read, which joins the module with it.
+    context: crate::mir::Context,
     aliases: HashMap<String, String>,
 }
 impl<'a> Parser<'a> {
@@ -224,11 +226,9 @@ impl<'a> Parser<'a> {
             return Err(self.error(format!("'%{}' is defined twice", name.text)));
         }
         if name.numbered {
-            self.module
-                .context
-                .set_numbered_value_name(value, &name.text);
+            self.context.set_numbered_value_name(value, &name.text);
         } else {
-            self.module.context.set_value_name(value, &name.text);
+            self.context.set_value_name(value, &name.text);
         }
         s.values.insert(name, value);
         Ok(())
@@ -271,7 +271,6 @@ impl<'a> Parser<'a> {
             return b;
         }
         let b = self
-            .module
             .context
             .add_block(s.function.body, &name, BlockProperties::default());
         s.blocks.insert(name, (b, false, t));
@@ -808,7 +807,7 @@ impl<'a> Parser<'a> {
                     crate::x86::instructions::Opcode::by_name(mnemonic)
                 {
                     let id = crate::mir::x86_instructions::instruction_op(
-                        &mut self.module.context,
+                        &mut self.context,
                         instruction,
                     );
                     machine = Some(instruction);
@@ -828,11 +827,8 @@ impl<'a> Parser<'a> {
                 return Err(self.error(format!("unknown or unsupported dialect alias '{alias}'")));
             }
         };
-        let op = self.module.context.add_operation(block, opcode, properties);
-        if let Some(properties) = self
-            .module
-            .context
-            .properties_mut::<OperationProperties>(op)
+        let op = self.context.add_operation(block, opcode, properties);
+        if let Some(properties) = self.context.properties_mut::<OperationProperties>(op)
             && properties.generic.num_arguments() == Some(-1)
         {
             s.calls.push(op);
@@ -850,7 +846,7 @@ impl<'a> Parser<'a> {
             {
                 constraint.early_clobber = true;
             }
-            let result = self.module.context.add_result(op, ty);
+            let result = self.context.add_result(op, ty);
             self.define(s, name, result)?;
         }
         if !matches!(self.token().kind, Kind::Newline | Kind::End) && !self.is('}') {
@@ -862,7 +858,7 @@ impl<'a> Parser<'a> {
                             self.error("only $INVALID_VALUE is supported as a bare operand")
                         );
                     }
-                    add_mi_operand(&mut self.module.context, op, None, None);
+                    add_mi_operand(&mut self.context, op, None, None);
                 } else {
                     let name = self.value_name()?;
                     let constraint = if self.eat(':') {
@@ -870,7 +866,7 @@ impl<'a> Parser<'a> {
                     } else {
                         None
                     };
-                    let operand = add_mi_operand(&mut self.module.context, op, None, constraint);
+                    let operand = add_mi_operand(&mut self.context, op, None, constraint);
                     s.deferred.push((operand, name, token));
                 }
                 if !self.eat(',') {
@@ -886,14 +882,11 @@ impl<'a> Parser<'a> {
         let token = self.token().clone();
         let name = self.name()?;
         let dest = self.block_named(s, name, token);
-        let edge = self.module.context.add_successor(block, dest, &[]);
+        let edge = self.context.add_successor(block, dest, &[]);
         if !matches!(self.token().kind, Kind::Newline | Kind::End) && !self.is('}') {
             loop {
                 let token = self.token().clone();
-                let operand = self
-                    .module
-                    .context
-                    .add_operand(OperandOwner::Edge(edge), None);
+                let operand = self.context.add_operand(OperandOwner::Edge(edge), None);
                 if self.eat('$') {
                     if !self.eat_word("INVALID_VALUE") {
                         return Err(self.error("expected INVALID_VALUE"));
@@ -924,7 +917,7 @@ impl<'a> Parser<'a> {
                 let name = self.value_name()?;
                 self.expect(':')?;
                 let ty = self.ty()?;
-                let arg = self.module.context.add_argument(block, ty);
+                let arg = self.context.add_argument(block, ty);
                 self.define(s, name, arg)?;
                 if !self.eat(',') {
                     self.expect(')')?;
@@ -980,7 +973,7 @@ impl<'a> Parser<'a> {
             self.expect('=')?;
             props.irr_loop_weight = Some(self.u64()?);
         }
-        *self.module.context.block_properties_mut(block) = props;
+        *self.context.block_properties_mut(block) = props;
         self.expect(':')?;
         self.end_line()?;
         while !self.is('^')
@@ -992,11 +985,10 @@ impl<'a> Parser<'a> {
                 return Err(self.error("unterminated function body"));
             }
             let terminated = self
-                .module
                 .context
                 .block(block)
                 .terminator()
-                .is_some_and(|o| self.module.context.has_trait(o, &Trait::Terminator));
+                .is_some_and(|o| self.context.has_trait(o, &Trait::Terminator));
             if self.is('>') {
                 if !terminated {
                     return Err(self.error("edge must follow a terminator"));
@@ -1105,7 +1097,8 @@ impl<'a> Parser<'a> {
         }
         self.expect('@')?;
         let name = self.name()?;
-        let function = MIFunction::new(&mut self.module.context, name);
+        self.context = crate::mir::new_context();
+        let function = MIFunction::new(&mut self.context, name);
         let mut s = FunctionState {
             function,
             values: HashMap::default(),
@@ -1229,12 +1222,12 @@ impl<'a> Parser<'a> {
                 .values
                 .get(&name)
                 .ok_or_else(|| Self::at(&t, format!("'%{}' is not defined", name.text)))?;
-            self.module.context.set_operand(operand, Some(*value));
+            self.context.set_operand(operand, Some(*value));
         }
         // A call that does not count its arguments has every operand but the callee and the
         // state as one.
         for call in s.calls {
-            let context = &self.module.context;
+            let context = &self.context;
             let special = generic::SPECIAL_CALLS
                 .iter()
                 .any(|op| context.opcode(call) == op.id());
@@ -1247,7 +1240,6 @@ impl<'a> Parser<'a> {
                 .count() as i64
                 - i64::from(!special);
             if let Some(count) = self
-                .module
                 .context
                 .properties_mut::<OperationProperties>(call)
                 .and_then(|p| p.generic.num_arguments_mut())
@@ -1259,14 +1251,15 @@ impl<'a> Parser<'a> {
             let Some(&(block, _, _)) = s.blocks.get(&name) else {
                 return Err(Self::at(&token, format!("unknown dispatch block '{name}'")));
             };
-            let properties = self.module.context.block_properties_mut(block);
+            let properties = self.context.block_properties_mut(block);
             if properties.jump_table.is_some() {
                 return Err(Self::at(&token, "dispatch block already owns a jump table"));
             }
             properties.jump_table = Some(entries);
         }
-        self.module.context.reorder_blocks(s.function.body, s.order);
-        self.module.functions.push(s.function);
+        self.context.reorder_blocks(s.function.body, s.order);
+        let context = std::mem::take(&mut self.context);
+        self.module.push_function(context, s.function);
         Ok(())
     }
     fn parse(mut self) -> Result<Module> {
@@ -1364,6 +1357,7 @@ pub fn parse_file(input: &str) -> Result<Module> {
             triple: String::new(),
             data_layout: String::new(),
         }),
+        context: crate::mir::Context::new(),
         aliases: HashMap::default(),
     }
     .parse()

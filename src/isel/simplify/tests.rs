@@ -14,8 +14,8 @@ use crate::llvm_print::ValuePrinter;
 use crate::mir::{self, GenericOp};
 use num_bigint::BigInt;
 
-/// The LLVM module of `text` and the MIR of its `index`th defined function.
-fn transfer(text: &str, index: usize) -> (LlvmModule, mir::Module, mir::MIFunction) {
+/// The LLVM module of `text` and the MIR of its `index`th defined function, with its context.
+fn transfer(text: &str, index: usize) -> (LlvmModule, mir::Context, mir::MIFunction) {
     let llvm = llvm_parse::parse_module_with_options(
         text,
         llvm_parse::ParseOptions {
@@ -40,7 +40,11 @@ fn transfer(text: &str, index: usize) -> (LlvmModule, mir::Module, mir::MIFuncti
     llvm2mir::llvm2mir(&llvm, &printer, function, &mut module, &Options::default())
         .expect("a transfer");
     let mir_function = module.functions.pop().expect("the transferred function");
-    (llvm, module, mir_function)
+    let context = module
+        .contexts
+        .pop()
+        .expect("the transferred function's context");
+    (llvm, context, mir_function)
 }
 
 /// The result of the first operation `name` of the function.
@@ -58,7 +62,7 @@ fn first_result(context: &mir::Context, function: &mir::MIFunction, name: Generi
 /// A PHI query consumes its last recursion level even when another PHI follows.
 #[test]
 fn mutually_recursive_phis_exhaust_the_query_budget() {
-    let (llvm, module, function) = transfer(
+    let (llvm, context, function) = transfer(
         "
         define i64 @exchange(i64 %x, i64 %y, i32 %n) {
         entry:
@@ -78,10 +82,9 @@ fn mutually_recursive_phis_exhaust_the_query_budget() {
         ",
         0,
     );
-    let (mut module, mut data) = (module, Some(llvm));
+    let (mut context, mut data) = (context, Some(llvm));
     let layout = DataLayout::for_module(data.as_ref().unwrap());
-    let rewrite =
-        RewriteContext::new(&mut module.context, &function, &mut data, ()).with_layout(layout);
+    let rewrite = RewriteContext::new(&mut context, &function, &mut data, ()).with_layout(layout);
     let env = SimplifyEnv::new(&function, rewrite.data.as_ref(), false);
     let state = SimplifyState::default();
     let sx = env.context(&rewrite, &state);
@@ -114,7 +117,7 @@ fn mutually_recursive_phis_exhaust_the_query_budget() {
 
 #[test]
 fn builtin_declaration_metadata_survives_without_module_data() {
-    let (llvm, module, function) = transfer(
+    let (llvm, context, function) = transfer(
         "
         declare range(i8 0, 9) i8 @llvm.ctpop.i8(i8)
         define i8 @f(i8 %x) {
@@ -125,9 +128,8 @@ fn builtin_declaration_metadata_survives_without_module_data() {
         0,
     );
     let layout = DataLayout::for_module(&llvm);
-    let (mut module, mut data) = (module, None);
-    let rewrite =
-        RewriteContext::new(&mut module.context, &function, &mut data, ()).with_layout(layout);
+    let (mut context, mut data) = (context, None);
+    let rewrite = RewriteContext::new(&mut context, &function, &mut data, ()).with_layout(layout);
     let mut env = SimplifyEnv::new(&function, None, false);
     env.source = None;
     let state = SimplifyState::default();
@@ -155,22 +157,20 @@ fn assembly_callsite_guarantees_still_apply() {
           ret i8 %r
         }
     "#;
-    let (llvm, module, function) = transfer(text, 0);
-    let (mut module, mut data) = (module, Some(llvm));
+    let (llvm, context, function) = transfer(text, 0);
+    let (mut context, mut data) = (context, Some(llvm));
     let layout = DataLayout::for_module(data.as_ref().unwrap());
-    let rewrite =
-        RewriteContext::new(&mut module.context, &function, &mut data, ()).with_layout(layout);
+    let rewrite = RewriteContext::new(&mut context, &function, &mut data, ()).with_layout(layout);
     let env = SimplifyEnv::new(&function, rewrite.data.as_ref(), false);
     let state = SimplifyState::default();
     let sx = env.context(&rewrite, &state);
     let call = first_result(sx.mir, &function, GenericOp::InlineAsmCall);
     assert!(is_known_nonzero(&sx, &call, 0));
     assert!(is_noalias_call(&sx, &call));
-    let (llvm, module, function) = transfer(text, 1);
-    let (mut module, mut data) = (module, Some(llvm));
+    let (llvm, context, function) = transfer(text, 1);
+    let (mut context, mut data) = (context, Some(llvm));
     let layout = DataLayout::for_module(data.as_ref().unwrap());
-    let rewrite =
-        RewriteContext::new(&mut module.context, &function, &mut data, ()).with_layout(layout);
+    let rewrite = RewriteContext::new(&mut context, &function, &mut data, ()).with_layout(layout);
     let env = SimplifyEnv::new(&function, rewrite.data.as_ref(), false);
     let state = SimplifyState::default();
     let sx = env.context(&rewrite, &state);

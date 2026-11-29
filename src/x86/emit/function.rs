@@ -1454,7 +1454,7 @@ pub fn emit_function_text(
     policy: &X86Policy,
     writer: FunctionContext<'_>,
 ) -> Res<String> {
-    let cx = &module.context;
+    let cx = &module.contexts[index];
     let function = &module.functions[index];
     let format = assembly_format(policy.object_format)?;
     for property in [

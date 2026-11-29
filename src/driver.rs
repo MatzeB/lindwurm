@@ -572,12 +572,14 @@ fn write_functions(
     for index in 0..module.functions.len() {
         if plan_first && module.functions[index].abi_plan.is_none() {
             let function = &module.functions[index];
-            let generic =
-                function.blocks(&module.context).iter().any(|&b| {
-                    module.context.block(b).operations().iter().any(|&o| {
-                        mir::GenericOp::from_id(module.context.operation(o).name).is_some()
-                    })
-                });
+            let context = &module.contexts[index];
+            let generic = function.blocks(context).iter().any(|&b| {
+                context
+                    .block(b)
+                    .operations()
+                    .iter()
+                    .any(|&o| mir::GenericOp::from_id(context.operation(o).name).is_some())
+            });
             if generic {
                 crate::x86::abi::plan_x86_abi(module, index).map_err(DriverError)?;
             }
@@ -602,8 +604,11 @@ fn write_functions(
         }
         {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[index];
             mir::finalize_frame_names(context, &mut functions[index]);
         }
         if emitting {
@@ -613,6 +618,9 @@ fn write_functions(
                 }
                 eprintln!("unsupported @{}: {error}", module.functions[index].name);
             }
+            // The function's arena is done with: the rest of the module's assembly needs
+            // only the function list.
+            module.contexts[index] = mir::Context::default();
             continue;
         }
         let notes = analysis_notes(module, index, &selection.analyses)?;
@@ -647,7 +655,7 @@ fn analysis_notes(
     }
     let policy = crate::x86::policy::X86Policy::of_function(function).map_err(DriverError)?;
     for name in analyses {
-        let notes = one_analysis(name, &module.context, function, &policy)?;
+        let notes = one_analysis(name, &module.contexts[index], function, &policy)?;
         result.push((name.rsplit('.').next().unwrap_or(name).to_string(), notes));
     }
     Ok(result)
@@ -793,7 +801,7 @@ fn run_stages(
         if let Some(error) = timing::time("(verify)", || {
             module.functions[index]
                 .verify_with(
-                    &module.context,
+                    &module.contexts[index],
                     module.data.as_ref(),
                     &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
                 )
@@ -825,8 +833,11 @@ fn run_stage(
         }
         "isel.unread_loads.remove_unread_loads" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::isel::unread_loads::remove_unread_loads(context, &functions[function]);
         }
         "x86.isel.abi_phases.plan_x86_abi" => {
@@ -842,12 +853,13 @@ fn run_stage(
         "isel.legalize.legalize_scalar_types" | "isel.legalize.legalize_scalar_operations" => {
             let operations = STAGES[stage] == "isel.legalize.legalize_scalar_operations";
             let mir::Module {
-                context,
+                contexts,
                 functions,
                 data,
                 target,
                 ..
             } = module;
+            let context = &mut contexts[function];
             let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
             let mut cx = crate::isel::rewrite::RewriteContext::new(
                 context,
@@ -868,12 +880,13 @@ fn run_stage(
             let policy = crate::x86::policy::X86Policy::for_function(module, function)
                 .map_err(DriverError)?;
             let mir::Module {
-                context,
+                contexts,
                 functions,
                 data,
                 target,
                 ..
             } = module;
+            let context = &mut contexts[function];
             let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
             let mut cx =
                 crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
@@ -883,12 +896,13 @@ fn run_stage(
         }
         "isel.generic_simplify.simplify_legalized_mir" => {
             let mir::Module {
-                context,
+                contexts,
                 functions,
                 data,
                 target,
                 ..
             } = module;
+            let context = &mut contexts[function];
             let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
             let mut cx = crate::isel::rewrite::RewriteContext::new(
                 context,
@@ -911,12 +925,13 @@ fn run_stage(
         }
         "isel.wide_integers.lower_wide_integers" => {
             let mir::Module {
-                context,
+                contexts,
                 functions,
                 data,
                 target,
                 ..
             } = module;
+            let context = &mut contexts[function];
             let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
             let mut cx =
                 crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
@@ -934,8 +949,11 @@ fn run_stage(
         }
         "isel.cse.cse_constants" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::isel::cse::cse_constants(context, &functions[function]);
         }
         "x86.isel.call_rewrites.x86_rewrite_memory_calls" => {
@@ -946,8 +964,11 @@ fn run_stage(
             let policy = crate::x86::policy::X86Policy::of_function(&module.functions[function])
                 .map_err(DriverError)?;
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::isel::tail_returns::duplicate_returns_for_tail_calls(
                 context,
                 &functions[function],
@@ -956,14 +977,20 @@ fn run_stage(
         }
         "x86.combine.x86_combine" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::combine::x86_combine(context, &functions[function]);
         }
         "x86.passes.x86_duplicate_return_blocks" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
                 .map_err(DriverError)?;
             overrides.apply(&mut policy);
@@ -976,8 +1003,11 @@ fn run_stage(
         }
         "x86.passes.x86_place_operations" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::placement::place_operations(
                 context,
                 &functions[function],
@@ -1001,8 +1031,11 @@ fn run_stage(
         }
         "x86.cmov_conversion.x86_convert_cmovs" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
                 .map_err(DriverError)?;
             overrides.apply(&mut policy);
@@ -1018,8 +1051,11 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::schedule::x86_schedule(
                 context,
                 &mut functions[function],
@@ -1031,8 +1067,11 @@ fn run_stage(
         }
         "ir_transform.reassociate.reassociate_scheduled" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::reassociation::reassociate_scheduled(
                 context,
                 &functions[function],
@@ -1041,8 +1080,11 @@ fn run_stage(
         }
         "x86.setcc.widen_setcc" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::setcc::widen_setcc(context, &functions[function]);
         }
         "x86.regalloc.x86_allocate_registers" => {
@@ -1051,8 +1093,11 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::regalloc::x86_allocate_registers(
                 context,
                 &mut functions[function],
@@ -1064,8 +1109,11 @@ fn run_stage(
         }
         "x86.stack_ssa.x86_reconstruct_stack_contents" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::stack_ssa::x86_reconstruct_stack_contents(
                 context,
                 &mut functions[function],
@@ -1086,8 +1134,11 @@ fn run_stage(
             let adjacency: crate::x86::edge_moves::Adjacency =
                 if fusion.enabled() { Some(&fused) } else { None };
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::edge_moves::hoist_edge_moves(context, &functions[function], adjacency)
                 .map_err(DriverError)?;
         }
@@ -1097,8 +1148,11 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::frame::x86_layout_frame(
                 context,
                 &mut functions[function],
@@ -1113,8 +1167,11 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::prologue_epilogue::x86_prologue_epilogue(
                 context,
                 &mut functions[function],
@@ -1128,8 +1185,11 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::tail_duplication::duplicate_indirect_branches(
                 context,
                 &mut functions[function],
@@ -1143,8 +1203,11 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::late_combine::x86_late_combine(context, &mut functions[function], &policy)
                 .map_err(DriverError)?;
         }
@@ -1154,8 +1217,11 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::tail_duplication::duplicate_return_blocks_allocated(
                 context,
                 &mut functions[function],
@@ -1165,8 +1231,11 @@ fn run_stage(
         }
         "x86.vzeroupper.x86_insert_vzeroupper" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::vzeroupper::x86_insert_vzeroupper(context, &mut functions[function])
                 .map_err(DriverError)?;
         }
@@ -1176,8 +1245,11 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::block_layout::layout_blocks(context, &mut functions[function], &policy)
                 .map_err(DriverError)?;
         }
@@ -1187,8 +1259,11 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::tail_duplication::duplicate_jump_targets(
                 context,
                 &mut functions[function],
@@ -1198,8 +1273,11 @@ fn run_stage(
         }
         "x86.false_dependencies.x86_break_false_dependencies" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::false_dependencies::x86_break_false_dependencies(
                 context,
                 &mut functions[function],
@@ -1212,16 +1290,22 @@ fn run_stage(
                     .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::regalloc::evex::x86_use_evex_forms(context, &functions[function], &policy);
         }
         // The assembly is written by `write_functions` after the passes.
         "x86.emit.x86_emit_function" => {}
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module {
-                context, functions, ..
+                contexts,
+                functions,
+                ..
             } = module;
+            let context = &mut contexts[function];
             crate::x86::passes::split_critical_edges(context, &functions[function]);
         }
         "x86.isel.vector_legalize.legalize_x86_vectors" => {
@@ -1274,7 +1358,7 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
     let mut numbers: Vec<usize> = (0..module.functions.len()).collect();
     if !options.functions.is_empty() {
         let mut position = 0;
-        module.functions.retain(|f| {
+        module.retain_functions(|_, f| {
             position += 1;
             let keep = options.functions.contains(&f.name);
             if keep {
@@ -1323,8 +1407,9 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
         Some(data) => module
             .functions
             .iter()
+            .zip(&module.contexts)
             .skip(1)
-            .flat_map(|f| crate::mir_print::function_roots(&module, f, data))
+            .flat_map(|(f, context)| crate::mir_print::function_roots(context, f, data))
             .collect(),
         None => Vec::new(),
     };
@@ -1579,9 +1664,13 @@ pub fn simplify_test(text: &str) -> Result<String> {
     let mut out = String::new();
     for mut module in modules {
         let mir_function = module.functions.pop().expect("the transferred function");
+        let mut context = module
+            .contexts
+            .pop()
+            .expect("the transferred function's context");
         {
             let mut cx = crate::isel::rewrite::RewriteContext::new(
-                &mut module.context,
+                &mut context,
                 &mir_function,
                 &mut data,
                 (),
@@ -1590,9 +1679,9 @@ pub fn simplify_test(text: &str) -> Result<String> {
             let env = SimplifyEnv::new(&mir_function, cx.data.as_ref(), false);
             simplify_generic_mir(&mut cx, env, None, &Filters::default()).map_err(DriverError)?;
         }
-        mir::dead_code::remove_dead_code(&mut module.context, &mir_function);
+        mir::dead_code::remove_dead_code(&mut context, &mir_function);
         // Python prints with the generic printer, which has no register class for `ARBITRARY`.
-        let text = crate::mir_print::print_function(&module.context, &mir_function);
+        let text = crate::mir_print::print_function(&context, &mir_function);
         out.push_str(&text.replace("= g.arbitrary [state]", "= g.arbitrary"));
     }
     Ok(out)
@@ -1615,13 +1704,13 @@ fn append_pool_entries(function: &mut mir::MIFunction, entries: Vec<String>) {
 /// Simplify the functions the transfer just built (`simplify_transferred`).
 fn simplify_transferred(module: &mut mir::Module) -> Result<()> {
     let mir::Module {
-        context,
+        contexts,
         functions,
         data,
         target,
         ..
     } = module;
-    for function in functions.iter() {
+    for (context, function) in contexts.iter_mut().zip(functions.iter()) {
         let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
         let mut cx = crate::isel::rewrite::RewriteContext::new(context, function, data, ())
             .with_layout(layout);

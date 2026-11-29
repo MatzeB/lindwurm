@@ -339,13 +339,19 @@ impl Default for BlockProperties {
     }
 }
 pub type Context = ir::Context<Type, BlockProperties>;
-/// A context whose first registered opcodes are the generic dialect's.
+/// A context whose first registered opcodes are the generic dialect's, then the x86 ones. The
+/// opcodes are registered once per thread; the contexts share them, with the same ids.
 pub fn new_context() -> Context {
-    let mut context = Context::new();
-    generic::register_generic_ops(&mut context);
-    x86_ops::register_x86_ops(&mut context);
-    x86_instructions::install_x86_instructions(&mut context);
-    context
+    thread_local! {
+        static OPCODES: Context = {
+            let mut context = Context::new();
+            generic::register_generic_ops(&mut context);
+            x86_ops::register_x86_ops(&mut context);
+            x86_instructions::install_x86_instructions(&mut context);
+            context
+        };
+    }
+    OPCODES.with(Context::with_ops_of)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -524,7 +530,9 @@ pub struct DataBlock {
 #[derive(Debug)]
 pub struct Module {
     pub target: MIRTarget,
-    pub context: Context,
+    /// The arena of each function, by the function's index: a function's blocks, operations
+    /// and values are numbered within its function. The contexts share their opcodes.
+    pub contexts: Vec<Context>,
     /// The data as text, as a file has it. It is cut down to what the functions refer to when
     /// printed. A module with `data` prints that instead.
     pub data_blocks: Vec<DataBlock>,
@@ -558,10 +566,37 @@ impl Module {
     pub fn new(target: MIRTarget) -> Self {
         Self {
             target,
-            context: new_context(),
+            contexts: Vec::new(),
             data_blocks: Vec::new(),
             data: None,
             functions: Vec::new(),
+        }
+    }
+}
+impl Module {
+    /// Add a function made in its own `context` (from [`new_context`]); its index.
+    pub fn push_function(&mut self, context: Context, function: MIFunction) -> usize {
+        self.contexts.push(context);
+        self.functions.push(function);
+        self.functions.len() - 1
+    }
+    /// The function at `index` with its context.
+    pub fn function(&self, index: usize) -> (&Context, &MIFunction) {
+        (&self.contexts[index], &self.functions[index])
+    }
+    /// The function at `index` with its context, both to change.
+    pub fn function_mut(&mut self, index: usize) -> (&mut Context, &mut MIFunction) {
+        (&mut self.contexts[index], &mut self.functions[index])
+    }
+    /// Keep the functions (with their contexts) for which `keep` holds.
+    pub fn retain_functions(&mut self, mut keep: impl FnMut(&Context, &MIFunction) -> bool) {
+        let contexts = std::mem::take(&mut self.contexts);
+        let functions = std::mem::take(&mut self.functions);
+        for (context, function) in contexts.into_iter().zip(functions) {
+            if keep(&context, &function) {
+                self.contexts.push(context);
+                self.functions.push(function);
+            }
         }
     }
 }

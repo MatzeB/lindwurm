@@ -686,7 +686,8 @@ pub fn print_file(module: &Module) -> String {
         let functions: String = module
             .functions
             .iter()
-            .map(|f| print_function(&module.context, f))
+            .zip(&module.contexts)
+            .map(|(f, context)| print_function(context, f))
             .collect();
         for block in &module.data_blocks {
             out.push_str(&prune_declarations(&block.text, &functions));
@@ -696,7 +697,8 @@ pub fn print_file(module: &Module) -> String {
     let dialects: Vec<_> = module
         .functions
         .iter()
-        .map(|f| function_dialects(&module.context, f))
+        .zip(&module.contexts)
+        .map(|(f, context)| function_dialects(context, f))
         .collect();
     if dialects.iter().any(|d| d.0) {
         out.push_str("g = import generic\n");
@@ -704,8 +706,8 @@ pub fn print_file(module: &Module) -> String {
     if dialects.iter().any(|d| d.1) {
         out.push_str("x = import x86\n");
     }
-    for f in &module.functions {
-        out.push_str(&print_function(&module.context, f));
+    for (f, context) in module.functions.iter().zip(&module.contexts) {
+        out.push_str(&print_function(context, f));
     }
     out
 }
@@ -825,7 +827,7 @@ fn symbols_in(text: &str) -> Vec<String> {
 /// operations name, and the globals in constants and personalities. (The intrinsic a builtin
 /// call calls is not a reference.)
 pub fn function_roots(
-    module: &Module,
+    context: &crate::mir::Context,
     function: &MIFunction,
     data: &crate::llvm_ir::Module,
 ) -> Vec<crate::llvm_ir::ValueId> {
@@ -848,18 +850,14 @@ pub fn function_roots(
     for info in function.type_infos.iter().flatten().flatten() {
         add(info, &mut roots);
     }
-    for &block in function.blocks(&module.context) {
-        if let Some(actions) = &module.context.block(block).properties.landing_pad_actions {
+    for &block in function.blocks(context) {
+        if let Some(actions) = &context.block(block).properties.landing_pad_actions {
             for name in symbols_in(actions) {
                 add(&name, &mut roots);
             }
         }
-        for &op in module.context.block(block).operations() {
-            let Some(properties) = module
-                .context
-                .operation(op)
-                .properties::<OperationProperties>()
-            else {
+        for &op in context.block(block).operations() {
+            let Some(properties) = context.operation(op).properties::<OperationProperties>() else {
                 continue;
             };
             // A machine instruction names its symbols in its properties.
@@ -880,8 +878,7 @@ pub fn function_roots(
                 if let DataValue::Symbol(name) | DataValue::TypedSymbol(_, name) = &source.payload {
                     add(name, &mut roots);
                 }
-                let x86 = crate::mir::x86_ops::X86Op::from_id(module.context.operation(op).name)
-                    .is_some();
+                let x86 = crate::mir::x86_ops::X86Op::from_id(context.operation(op).name).is_some();
                 for (key, value) in &source.attributes {
                     if let DataValue::String(text) = value {
                         // An x86 TLS operation names its variable.
@@ -903,8 +900,8 @@ pub fn function_roots(
 fn data_text(module: &Module, data: &crate::llvm_ir::Module) -> String {
     let mut roots = Vec::new();
     let mut nodes = Vec::new();
-    for function in &module.functions {
-        roots.extend(function_roots(module, function, data));
+    for (context, function) in module.contexts.iter().zip(&module.functions) {
+        roots.extend(function_roots(context, function, data));
         nodes.extend(debug_nodes(function));
     }
     crate::llvm_print::DataPrinter::default()
@@ -973,7 +970,7 @@ impl FilePrinter {
         let function = &module.functions[index];
         let mut out = String::new();
         if let Some(data) = &module.data {
-            let mut roots = function_roots(module, function, data);
+            let mut roots = function_roots(&module.contexts[index], function, data);
             if !self.started {
                 roots.extend(self.extra.iter().copied());
             }
@@ -988,7 +985,7 @@ impl FilePrinter {
                 out.push_str("}\n");
             }
         }
-        let (generic, x86) = function_dialects(&module.context, function);
+        let (generic, x86) = function_dialects(&module.contexts[index], function);
         if generic && !self.imported {
             out.push_str("g = import generic\n");
             self.imported = true;
@@ -997,7 +994,11 @@ impl FilePrinter {
             out.push_str("x = import x86\n");
             self.x86_imported = true;
         }
-        out.push_str(&print_function_with_notes(&module.context, function, notes));
+        out.push_str(&print_function_with_notes(
+            &module.contexts[index],
+            function,
+            notes,
+        ));
         out
     }
 }

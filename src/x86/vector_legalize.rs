@@ -116,12 +116,13 @@ fn serialized_scalar_bytes(cx: &mut RewriteContext<'_, ()>, operation: Operation
 
 pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool, String> {
     let Module {
-        context,
+        contexts,
         functions,
         data,
         target,
         ..
     } = module;
+    let context = &mut contexts[function];
     let policy = X86Policy::for_function_parts(functions, function, target, data.as_ref())?;
     let layout = module_layout(target, data.as_ref());
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);

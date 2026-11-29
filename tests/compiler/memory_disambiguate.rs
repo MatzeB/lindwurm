@@ -38,15 +38,16 @@ fn module() -> Module {
 /// Whether the first load of `name` keeps its contents up to the state its last store reads.
 fn unchanged(module: &mut Module, name: &str) -> bool {
     let Module {
-        context,
+        contexts,
         functions,
         data,
         ..
     } = module;
-    let function = functions
+    let index = functions
         .iter()
-        .find(|f| f.name == name)
+        .position(|f| f.name == name)
         .unwrap_or_else(|| panic!("no function {name}"));
+    let (context, function) = (&mut contexts[index], &functions[index]);
     let cx = RewriteContext::new(context, function, data, ());
     let entry = function.entry(cx.context).unwrap();
     let operations = cx.context.block(entry).operations().to_vec();
@@ -103,7 +104,7 @@ fn load_and_stores(module: &Module, name: &str) -> (usize, OperationId, Vec<Oper
         .iter()
         .position(|f| f.name == name)
         .unwrap();
-    let context = &module.context;
+    let context = &module.contexts[index];
     let entry = module.functions[index].entry(context).unwrap();
     let operations = context.block(entry).operations().to_vec();
     let load = *operations
@@ -125,13 +126,14 @@ fn sink(
     selected: &[OperationId],
 ) -> bool {
     let layout = llparse::isel::rewrite::module_layout(&module.target, module.data.as_ref());
-    let target = input_state(&module.context, store);
+    let target = input_state(&module.contexts[index], store);
     let Module {
-        context,
+        contexts,
         functions,
         data,
         ..
     } = module;
+    let context = &mut contexts[index];
     sink_load_state(
         context,
         &functions[index],
@@ -159,10 +161,10 @@ fn sinking_makes_contraction_possible_as_python() {
         let mut module = module();
         let (index, load, stores) = load_and_stores(&module, name);
         let store = *stores.last().unwrap();
-        let before = input_state(&module.context, load);
+        let before = input_state(&module.contexts[index], load);
         let moved = sink(&mut module, index, load, store, &[]);
         assert_eq!(moved, expected, "@{name}");
-        let context = &module.context;
+        let context = &module.contexts[index];
         if !moved {
             assert_eq!(input_state(context, load), before, "@{name}");
             continue;

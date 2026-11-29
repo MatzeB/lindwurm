@@ -791,7 +791,11 @@ fn synthetic_signature(
 /// Classify boundaries before value types lose their source ABI identity, from the signature of
 /// the function's declaration.
 pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
-    check_wide_integers_lowered(&module.context, &module.functions[index], "plan_x86_abi");
+    check_wide_integers_lowered(
+        &module.contexts[index],
+        &module.functions[index],
+        "plan_x86_abi",
+    );
     let name = module.functions[index].name.clone();
     let darwin = is_darwin(&module.target.triple);
     let (result_type, parameter_types, variadic, convention_number, argument_names, return_names) =
@@ -818,7 +822,7 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
                 llvm_names(source.return_attributes()),
             )
         } else {
-            synthetic_signature(&module.context, &module.functions[index])
+            synthetic_signature(&module.contexts[index], &module.functions[index])
         };
     let convention = (supported_convention(convention_number, false)
         && !variadic
@@ -873,12 +877,12 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
         ..AbiPlan::default()
     };
     let function = &module.functions[index];
-    for &block in function.blocks(&module.context) {
-        for &operation in module.context.block(block).operations() {
-            if module.context.opcode(operation) != GenericOp::Call.id() {
+    for &block in function.blocks(&module.contexts[index]) {
+        for &operation in module.contexts[index].block(block).operations() {
+            if module.contexts[index].opcode(operation) != GenericOp::Call.id() {
                 continue;
             }
-            let context = &module.context;
+            let context = &module.contexts[index];
             let Some(view) = matchers::call_view(context, operation) else {
                 continue;
             };
@@ -1071,7 +1075,7 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
     let function = &module.functions[index];
     let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
     let scope = Construction::new(function, module.data.as_ref(), &layout);
-    let context = &mut module.context;
+    let context = &mut module.contexts[index];
     if plan.function.is_some() {
         plan.entry_materialized = entry_registers(context, function, &plan);
     }
