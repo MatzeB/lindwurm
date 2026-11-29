@@ -418,6 +418,12 @@ pub struct Context<T, B = ()> {
     regions: Vec<Region>,
     block_data: Vec<Block<B>>,
     operations: Vec<Option<Operation>>,
+    /// Where each operation was last seen in its block's list: a hint, checked before use, so
+    /// that finding an operation's position costs what it moved since, not the block's length.
+    positions: Vec<std::cell::Cell<usize>>,
+    /// Per block, the position last found in it: passes walk a block forwards, so the next
+    /// operation asked for is usually just after it.
+    cursors: Vec<std::cell::Cell<usize>>,
     values: Vec<Value<T>>,
     operands: Vec<Option<Operand>>,
     edges: Vec<Option<BlockEdge>>,
@@ -434,6 +440,8 @@ impl<T, B> Context<T, B> {
             regions: Vec::new(),
             block_data: Vec::new(),
             operations: Vec::new(),
+            positions: Vec::new(),
+            cursors: Vec::new(),
             values: Vec::new(),
             operands: Vec::new(),
             edges: Vec::new(),
@@ -634,6 +642,7 @@ impl<T, B> Context<T, B> {
     ) -> BlockId {
         let _ = self.region(region);
         let id = BlockId(self.block_data.len());
+        self.cursors.push(std::cell::Cell::new(0));
         self.block_data.push(Block {
             label: label.into(),
             properties,
@@ -700,8 +709,35 @@ impl<T, B> Context<T, B> {
             operands: Vec::new(),
             results: Vec::new(),
         }));
+        self.positions.push(std::cell::Cell::new(
+            self.block_data[block.0].operations.len(),
+        ));
         self.block_data[block.0].operations.push(id);
         id
+    }
+    /// The position of the placed operation `op` in its block's list. The position it had when
+    /// last asked for or moved is tried first, then those around it: edits near an operation
+    /// shift it by little.
+    pub fn operation_index(&self, op: OperationId) -> usize {
+        let block = self.operation(op).block.expect("a placed operation");
+        let operations = &self.block_data[block.0].operations;
+        let at = |i: usize| operations.get(i) == Some(&op);
+        // Near the operation's own hint, then near the block's cursor, then the whole block.
+        // The hints may lie beyond the end of a block that has shrunk since.
+        let own = self.positions[op.0].get();
+        let cursor = self.cursors[block.0].get();
+        let near = |hint: usize| {
+            (0..=4)
+                .flat_map(move |distance| [hint + distance, hint.wrapping_sub(distance)])
+                .find(|&i| at(i))
+        };
+        let index = near(own)
+            .or_else(|| near(cursor))
+            .or_else(|| operations.iter().position(|&o| o == op))
+            .expect("the operation is in its block");
+        self.positions[op.0].set(index);
+        self.cursors[block.0].set(index);
+        index
     }
     pub fn add_result(&mut self, op: OperationId, ty: T) -> ValueId {
         let id = self.add_value(
@@ -951,9 +987,11 @@ impl<T, B> Context<T, B> {
             );
             let remaining = self.block(block).operations.len() - usize::from(b == block);
             assert!(index <= remaining);
-            self.block_data[b.0].operations.retain(|&id| id != op);
+            let old_index = self.operation_index(op);
+            self.block_data[b.0].operations.remove(old_index);
         }
         self.block_data[block.0].operations.insert(index, op);
+        self.positions[op.0].set(index);
         self.operations[op.0].as_mut().unwrap().block = Some(block);
     }
     /// Make the result `value` of one operation the next result of `op` instead.
@@ -984,7 +1022,8 @@ impl<T, B> Context<T, B> {
             "operation results still used"
         );
         if let Some(b) = self.operation(op).block {
-            self.block_data[b.0].operations.retain(|&id| id != op);
+            let index = self.operation_index(op);
+            self.block_data[b.0].operations.remove(index);
         }
         self.remove_operands(
             OperandOwner::Operation(op),

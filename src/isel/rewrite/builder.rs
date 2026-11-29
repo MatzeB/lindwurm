@@ -114,20 +114,8 @@ pub fn move_to_block(context: &mut Context, operation: OperationId, block: Block
 /// Move `new` to just before `anchor`.
 pub fn insert_before(context: &mut Context, anchor: OperationId, new: OperationId) {
     let block = context.operation(anchor).block.expect("a placed anchor");
-    let mut index = context
-        .block(block)
-        .operations()
-        .iter()
-        .position(|&o| o == anchor)
-        .expect("the anchor is in its block");
-    if context.operation(new).block == Some(block)
-        && let Some(old) = context
-            .block(block)
-            .operations()
-            .iter()
-            .position(|&o| o == new)
-        && old < index
-    {
+    let mut index = context.operation_index(anchor);
+    if context.operation(new).block == Some(block) && context.operation_index(new) < index {
         index -= 1;
     }
     context.move_operation(new, block, index);

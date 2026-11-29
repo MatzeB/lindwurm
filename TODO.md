@@ -96,14 +96,10 @@ only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only p
 
 ## Performance
 
-- [ ] **Operation insertion in large blocks.** `Context::insert_before` / `move_operation` find a
-  position by a linear search and shift the block's operation `Vec`, so a block of thousands of
-  operations makes each rematerialization, reload or copy the allocator inserts cost O(block).
-  `test/x86/arith/andn_tests_check.ll` (9,940 lines) spends 388 ms of the allocator's 1.4 s over
-  the corpus there (`restore_value` -> `rematerialize`; 17 of 33 samples), and `fold_reload` another
-  8. Python has the same shape (`list.index` + `list.insert`). Options: scan backwards from the
-  last insertion point, remember the position of the anchor, or a linked-list / chunked block.
-  Worth profiling again once the whole pipeline runs end to end.
+- [ ] **Shifting the block's operation `Vec`.** Finding an operation's position is cheap now
+  (`Context::operation_index`: a hint per operation and per block), but inserting or removing
+  still shifts the rest of the block: a memmove per edit, O(block) in principle. Not visible in
+  profiles so far (`andn_tests_check.ll`, 9,940 lines, the largest blocks seen).
 
 ## MIR tests (`test/**/*.mi`)
 

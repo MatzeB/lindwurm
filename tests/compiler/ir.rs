@@ -239,3 +239,27 @@ fn opcodes_are_registered_once_with_a_trait_mask() {
     assert!(!c.op_has_trait(jump, &Trait::Custom("MI_CLOBBERS".into())));
     assert!(!c.op_has_trait(custom, &Trait::Custom("unknown".into())));
 }
+#[test]
+fn operation_positions_survive_stale_hints() {
+    let mut c = Context::<()>::new();
+    let r = c.create_region(None);
+    let b = c.add_block(r, "entry", ());
+    let other = c.add_block(r, "other", ());
+    let ops: Vec<_> = (0..100)
+        .map(|_| c.add_operation(b, OperationName::new("op"), ()))
+        .collect();
+    // The block's cursor at 90; then 80 operations leave the block in bulk, which updates no
+    // hint: ops[95] is now at 15, far from its own hint (95) and from the cursor, which lies
+    // beyond the end of the block.
+    assert_eq!(c.operation_index(ops[90]), 90);
+    let leaving: std::collections::HashSet<_> = ops[..80].iter().copied().collect();
+    c.move_operations_where(b, other, |op| leaving.contains(&op));
+    assert_eq!(c.block(b).operations().len(), 20);
+    assert_eq!(c.operation_index(ops[95]), 15);
+    assert_eq!(c.operation_index(ops[80]), 0);
+    assert_eq!(c.operation_index(ops[79]), 79);
+    // A move to the front shifts the others: positions follow.
+    c.move_operation(ops[0], b, 0);
+    assert_eq!(c.operation_index(ops[95]), 16);
+    assert_eq!(c.operation_index(ops[0]), 0);
+}
