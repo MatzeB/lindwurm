@@ -6,9 +6,10 @@ use super::{
     lsr_registers::{Register, Registers},
     recurrence::{Expression, LoopRecurrences, RecurrenceError},
 };
+use crate::hash::HashMap;
 use crate::llvm_ir::{BlockId, Type, ValueId, ValueKind};
 use num_bigint::BigInt;
-use std::{collections::HashMap, num::NonZeroI64};
+use std::num::NonZeroI64;
 
 /// The scale and its register are inseparable; a zero scale has no register.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +52,18 @@ impl Formula {
             *counts.entry(value.clone()).or_default() += 1;
         }
         counts
+    }
+    /// Whether `self` and `other` use the same registers as many times each (Python compares
+    /// the sorted register lists). Formulas have few registers: counting by comparison is
+    /// cheaper than hashing the expressions into a map.
+    pub fn has_same_registers(&self, other: &Formula) -> bool {
+        let count = |formula: &Formula, register: &Register| {
+            formula.registers().filter(|&r| r == register).count()
+        };
+        self.num_regs() == other.num_regs()
+            && self
+                .registers()
+                .all(|register| count(self, register) == count(other, register))
     }
     pub fn has_zero_end(&self) -> bool {
         self.base_offset == 0

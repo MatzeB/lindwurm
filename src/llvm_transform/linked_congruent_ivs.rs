@@ -63,10 +63,17 @@ fn replace(module: &mut Module, from: ValueId, to: ValueId) -> Result<bool, IrEr
     if assignments.is_empty() {
         return Ok(false);
     }
-    // The replaced value is an instruction's: its uses are in its function.
-    match module.value_function(from)? {
-        Some(function) => module.set_function_operands_and_verify(function, &assignments)?,
-        None => module.set_operands_and_verify(&assignments)?,
+    // Python replaces all uses without a check. Verifying the function after each of the
+    // many replacements in a large function made the pass quadratic, so that belongs to the
+    // verification between passes (on in dev builds). The replaced value is an instruction's:
+    // its uses are in its function.
+    if !crate::driver::verify_between_passes() {
+        module.set_operands(&assignments)?;
+    } else {
+        match module.value_function(from)? {
+            Some(function) => module.set_function_operands_and_verify(function, &assignments)?,
+            None => module.set_operands_and_verify(&assignments)?,
+        }
     }
     Ok(true)
 }

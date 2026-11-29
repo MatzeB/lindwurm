@@ -115,11 +115,10 @@ impl Use {
     /// Python's `has_formula_with_same_regs`: its uniquifier keeps every formula the use
     /// ever had, also those filtered out since.
     fn has_formula_with_same_regs(&self, plan: &CandidatePlan, formula: &Formula) -> bool {
-        let key = formula.register_counts();
         plan.uses()[self.source]
             .formulas()
             .iter()
-            .any(|other| other.register_counts() == key)
+            .any(|other| other.has_same_registers(formula))
     }
     fn swap_remove(&mut self, position: usize) {
         self.formulas.swap_remove(position);

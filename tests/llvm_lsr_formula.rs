@@ -258,6 +258,22 @@ fn canonicalization_preserves_reconstruction_and_register_multiplicity() {
         ..Default::default()
     };
     assert_eq!(formula.register_counts()[&c], 2);
+    let reordered = Formula {
+        base_regs: vec![c.clone(), recurrence.clone(), c.clone()],
+        scaled: Some(ScaledRegister {
+            scale: NonZeroI64::new(4).unwrap(),
+            register: d.clone(),
+        }),
+        ..Default::default()
+    };
+    assert!(formula.has_same_registers(&reordered));
+    assert!(reordered.has_same_registers(&formula));
+    let fewer_c = Formula {
+        base_regs: vec![c.clone(), recurrence.clone(), d.clone(), d.clone()],
+        ..Default::default()
+    };
+    assert!(!formula.has_same_registers(&fewer_c));
+    assert!(!fewer_c.has_same_registers(&formula));
     assert!(formula.references(&recurrence));
     assert_eq!(formula.delete_base_reg(1), Some(d));
     assert_eq!(formula.base_regs, vec![c.clone(), c, recurrence]);
