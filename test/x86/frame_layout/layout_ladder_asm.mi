@@ -1,0 +1,100 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --layout-ties=ladders
+// An else-if ladder of bit tests on one value, each 50:50 to the static
+// estimate (a single-bit mask compared with zero). With
+// --layout-ties=ladders a tie lets the next test of the ladder fall
+// through, a block that tests nothing but the value the branch tests: the
+// path that finds no bit set takes one branch, the last, where the default
+// (not taken) falls into each body and jumps over all of them
+// (scheduler/block_layout.py, LayoutTies; sqlite3VdbeExec's opcodeProperty
+// tests).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @use(i32)
+declare void @ladder(i8)
+}
+g = import generic
+func @ladder {
+  ^entry(%0:state, %flags:llvm<i8>):
+    %f:llvm<i32> = g.zext %flags
+    %1:llvm<i32> = g.iconst [2]
+    %b2:llvm<i32> = g.and %f, %1
+    %2:llvm<i32> = g.iconst [0]
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %b2, %2
+    %use:llvm<ptr> = g.global [@use]
+    %3:llvm<i32> = g.iconst [4]
+    %4:llvm<i32> = g.iconst [8]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c2
+    > ^test4 %0
+    > ^body2 %0
+  ^body2(%5:state):
+    %6:state = g.call [function_type=llvm<"void (i32)">] %use, %1, %5
+    g.br
+    > ^join %6
+  ^test4(%7:state):
+    %b4:llvm<i32> = g.and %f, %3
+    %c4:llvm<i1> = g.icmp [pred=$g.eq] %b4, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %c4
+    > ^test8 %7
+    > ^body4 %7
+  ^body4(%8:state):
+    %9:state = g.call [function_type=llvm<"void (i32)">] %use, %3, %8
+    g.br
+    > ^join %9
+  ^test8(%10:state):
+    %b8:llvm<i32> = g.and %f, %4
+    %c8:llvm<i1> = g.icmp [pred=$g.eq] %b8, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %c8
+    > ^join %10
+    > ^body8 %10
+  ^body8(%11:state):
+    %12:state = g.call [function_type=llvm<"void (i32)">] %use, %4, %11
+    g.br
+    > ^join %12
+  ^join(%13:state):
+    %14:state = g.call [function_type=llvm<"void (i32)">] %use, %2, %13
+    g.return
+    > ^exit %14
+  ^exit(%15:state):
+}
+// ```output
+// ladder:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	testb	$2, %dil
+// 	jne	.LBB0_4
+// 	testb	$4, %dil
+// 	jne	.LBB0_5
+// 	testb	$8, %dil
+// 	je	.LBB0_6
+// 	movl	$8, %edi
+// 	callq	use@PLT
+// 	xorl	%edi, %edi
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	use@PLT
+// .LBB0_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$2, %edi
+// 	callq	use@PLT
+// 	xorl	%edi, %edi
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	use@PLT
+// .LBB0_5:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$4, %edi
+// 	callq	use@PLT
+// 	xorl	%edi, %edi
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	use@PLT
+// .LBB0_6:
+// 	.cfi_def_cfa_offset 16
+// 	xorl	%edi, %edi
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	use@PLT
+// 	.cfi_endproc
+// ```
