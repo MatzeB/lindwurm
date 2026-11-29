@@ -154,6 +154,9 @@ pub struct RegAllocContext {
     /// free for the values that need them.
     pub cheaper_registers: HashMap<RegisterClass, (RegisterClass, usize)>,
     pub loop_rematerialization: OrderedMap<ValueId, OrderedMap<LoopId, f64>>,
+    /// The weight of the recreations of each value with a long recreation that is read several
+    /// times, were every call to drop it (`prepare_address_recreations`, `keep-addresses`).
+    pub address_recreations: HashMap<ValueId, f64>,
     /// Each loop's blocks, nested loops included, in loop tree order: walks over them sum
     /// weights and emit restores.
     pub loop_members: HashMap<LoopId, OrderedSet<BlockId>>,
@@ -250,6 +253,7 @@ impl RegAllocContext {
             moves,
             cheaper_registers,
             loop_rematerialization: OrderedMap::new(),
+            address_recreations: HashMap::default(),
             loop_members: HashMap::default(),
             loop_uses: HashMap::default(),
             loop_clobbers: HashMap::default(),
@@ -856,6 +860,148 @@ pub fn tie_coalesces(
     !available(&state.assigned_units, desired_register)
 }
 
+/// Whether a rematerializable `original` is worth a register that the calls ahead leave, although
+/// it could be recreated behind each: an address that the calls would have recreated often enough
+/// to pay for saving and restoring that register, once per call of the function.
+fn keeps_address(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    original: ValueId,
+) -> bool {
+    let Some(&saved) = ctx.address_recreations.get(&original) else {
+        return false;
+    };
+    let entry = cx.region(cx.block(state.block).parent).blocks()[0];
+    saved >= 2.0 * weight(ctx, entry)
+}
+
+/// A set of the values `prepare_address_recreations` follows, by their bits.
+#[derive(Clone, PartialEq, Eq)]
+struct Held(Vec<u64>);
+impl Held {
+    fn empty(count: usize) -> Self {
+        Self(vec![0; count.div_ceil(64)])
+    }
+    fn everything(count: usize) -> Self {
+        let mut held = Self::empty(count);
+        for bit in 0..count {
+            held.insert(bit);
+        }
+        held
+    }
+    fn insert(&mut self, bit: usize) {
+        self.0[bit / 64] |= 1 << (bit % 64);
+    }
+    fn contains(&self, bit: usize) -> bool {
+        self.0[bit / 64] & (1 << (bit % 64)) != 0
+    }
+    fn intersect(&mut self, other: &Self) {
+        for (word, other) in self.0.iter_mut().zip(&other.0) {
+            *word &= other;
+        }
+    }
+    fn clear(&mut self) {
+        self.0.iter_mut().for_each(|word| *word = 0);
+    }
+}
+
+/// For each value with a long recreation that is read several times, how often it is recreated
+/// when every call drops it: the weight of the reads that a call lies in front of on a path from
+/// its definition or the read before (Python's `_prepare_address_recreations`). A forward walk
+/// over the function finds them for all such values at once; a bit per value says whether a
+/// register holds it.
+pub fn prepare_address_recreations(
+    cx: &Context,
+    ctx: &mut RegAllocContext,
+    function: &crate::mir::MIFunction,
+) {
+    let mut bits: HashMap<ValueId, usize> = HashMap::default();
+    let mut values = Vec::new();
+    for &block in function.blocks(cx) {
+        for &operation in cx.block(block).operations() {
+            for &result in cx.operation(operation).results() {
+                if cx.value(result).uses().len() >= 3
+                    && is_rematerializable(cx, result)
+                    && crate::x86::regalloc::hooks::long_recreation(cx, result)
+                {
+                    bits.insert(result, values.len());
+                    values.push(result);
+                }
+            }
+        }
+    }
+    if values.is_empty() {
+        return;
+    }
+    let count = values.len();
+    let everything = Held::everything(count);
+    let entry = function.entry(cx).expect("an entry block");
+    let order = super::finish::cfg_rpo(cx, entry);
+    let mut held_at_end: HashMap<BlockId, Held> = HashMap::default();
+    let mut recreations = vec![0.0; count];
+    let read =
+        |value: Option<ValueId>, held: &mut Held, recreations: &mut Vec<f64>, weight: f64| {
+            if let Some(&bit) = value.and_then(|v| bits.get(&v)) {
+                if !held.contains(bit) {
+                    recreations[bit] += weight;
+                }
+                held.insert(bit);
+            }
+        };
+    let mut changed = true;
+    while changed {
+        // Loops start with the best case and lose what their calls drop.
+        changed = false;
+        recreations = vec![0.0; count];
+        for &block in &order {
+            let mut held = everything.clone();
+            for &edge in cx.block(block).incoming() {
+                if let Some(end) = held_at_end.get(&cx.edge(edge).source) {
+                    held.intersect(end);
+                }
+            }
+            let weight = weight(ctx, block);
+            for &operation in cx.block(block).operations() {
+                for &operand in cx.operation(operation).operands() {
+                    read(
+                        cx.operand(operand).value,
+                        &mut held,
+                        &mut recreations,
+                        weight,
+                    );
+                }
+                if crate::x86::extension_analysis::opcode_of(cx, operation).is_some_and(|o| {
+                    o.info()
+                        .has_trait(crate::x86::instructions::traits::IS_CALL)
+                }) {
+                    held.clear();
+                }
+                for &result in cx.operation(operation).results() {
+                    if let Some(&bit) = bits.get(&result) {
+                        held.insert(bit);
+                    }
+                }
+            }
+            for &edge in cx.block(block).outgoing() {
+                for &operand in cx.edge(edge).operands() {
+                    read(
+                        cx.operand(operand).value,
+                        &mut held,
+                        &mut recreations,
+                        weight,
+                    );
+                }
+            }
+            if held_at_end.get(&block) != Some(&held) {
+                held_at_end.insert(block, held);
+                changed = true;
+            }
+        }
+    }
+    ctx.address_recreations = values.into_iter().zip(recreations).collect();
+}
+
 pub fn avoid_units(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -870,6 +1016,7 @@ pub fn avoid_units(
         && (!ctx.loop_rematerialization.contains_key(&original)
             || rematerialization_cost(cx, ctx, state, original)
                 <= 4.0 * weight(ctx, value_block(cx, original)))
+        && !keeps_address(cx, ctx, state, original)
     {
         return RegisterUnits::EMPTY;
     }

@@ -450,6 +450,33 @@ pub fn copy_cheaper(cx: &Context, value: ValueId) -> bool {
     owner_of(cx, value).is_some_and(|owner| opcode_of(cx, owner) == Some(MOV64ri))
 }
 
+/// The address of a symbol: seven bytes RIP-relative, or a load from the GOT (Python
+/// `x86/regalloc.py` `_long_recreation`): one read several times is better kept in a register
+/// that the calls between its reads leave.
+pub fn long_recreation(cx: &Context, value: ValueId) -> bool {
+    let Some(owner) = owner_of(cx, value) else {
+        return false;
+    };
+    let opcode = opcode_of(cx, owner);
+    if opcode != Some(LEA64r) && opcode != Some(MOV64rm) {
+        return false;
+    }
+    let Some(address) = memory_property(cx, owner, "src").and_then(|m| m.address.as_ref()) else {
+        return false;
+    };
+    if !matches!(
+        address.target,
+        crate::x86::operands::AddressTarget::Symbol(_)
+    ) {
+        return false;
+    }
+    if opcode == Some(LEA64r) {
+        address.relocation == crate::x86::operands::Relocation::RipRel
+    } else {
+        address.relocation == crate::x86::operands::Relocation::GotPcRel
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Copies, swaps, rematerialization.
 

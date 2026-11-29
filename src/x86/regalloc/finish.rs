@@ -1786,6 +1786,9 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
             .collect()
     });
     prepare_loop_costs(env.cx, &mut env.ctx, peaks.as_ref());
+    if env.ctx.experiments.iter().any(|e| e == "keep-addresses") {
+        super::alloc::prepare_address_recreations(env.cx, &mut env.ctx, env.function);
+    }
     if !env.ctx.experiments.iter().any(|e| e == "no-call-exchange") {
         super::call_exchange::call_reloads(env);
     }
