@@ -461,6 +461,10 @@ pub struct StackObject {
     pub model: StackModel,
     /// The callee-saved register the slot is pushed from (`pushed=$x.rbx`).
     pub pushed: Option<crate::x86::registers::Register>,
+    /// A spill slot the frame setup pushes its first store into, at the store's place, with the
+    /// rest of the frame subtracted after it; its reloads stay. Frame layout decides it and puts
+    /// the slot right below the pushed callee-saved registers (`pushed_store=true`).
+    pub pushed_store: bool,
     /// The name the slot gets when the function is first printed (`finalize_frame_names`).
     pub base_name: Option<String>,
 }
@@ -477,6 +481,7 @@ impl StackObject {
             lifetime_scoped: false,
             model: StackModel::Opaque,
             pushed: None,
+            pushed_store: false,
             base_name: None,
         }
     }

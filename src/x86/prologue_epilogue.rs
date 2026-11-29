@@ -25,19 +25,20 @@ use crate::mir::{
 use crate::x86::access::{block_of, operand_value, value_of_operand};
 use crate::x86::builder::{Address, Built, Input, MachineBuilder};
 use crate::x86::callee_saves::{
-    CalleeSave, SpillSlot, callee_saves, overlaps, remove_spills, remove_unused, saved_value,
+    CalleeSave, SpillSlot, callee_saves, overlaps, register_operand, remove_spills, remove_unused,
+    saved_value,
 };
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::frame::{PUSH_SIZE, dominated, flags_live_into};
 use crate::x86::instructions::{
-    ADD64ri32, ControlFlow, LEA64r, MOV64rr, Opcode, OperandSpec, POP64r, PUSH64r, PropKind,
-    SUB64ri32,
+    ADD64ri32, ControlFlow, LEA64r, MOV64mr, MOV64rr, Opcode, OperandSpec, POP64r, PUSH64r,
+    PropKind, SUB64ri32,
 };
 use crate::x86::operands::{AddressProps, ConstantAddress, PropValue};
 use crate::x86::policy::{FramePointerKind, X86Policy};
 use crate::x86::regalloc::ordered::OrderedMap;
 use crate::x86::regalloc::support::assigned_register;
-use crate::x86::registers::{CLS_GR64, R_RBP, R_RSP, Register};
+use crate::x86::registers::{CLS_GR64, R_EFLAGS, R_RBP, R_RSP, Register};
 use crate::x86::schedule::pressure::compute_liveness;
 use crate::x86::stack_ssa::stack_addresses;
 
@@ -205,19 +206,22 @@ fn pop(
     (pop, value, sp, state)
 }
 
-/// Push `pushes`, then subtract the rest of the frame, without writing flags if `keep_flags`.
-/// Returns the body's stack pointer and the frame-ready state.
+/// Push `pushes`, then each of `stores` in its place (`setup_stores` in `x86/frame.rs`), then
+/// subtract the rest of the frame after the last one, without writing flags if `keep_flags` or a
+/// flags value lives across that point. Returns the body's stack pointer and the frame-ready
+/// state.
 #[allow(clippy::too_many_arguments)]
 fn set_up(
     cx: &mut Context,
     function: &MIFunction,
-    before: OperationId,
+    mut before: OperationId,
     mut sp: ValueId,
     mut state: ValueId,
     pushes: &[ValueId],
     frame_size: i64,
     saves: &mut [CalleeSave],
-    keep_flags: bool,
+    mut keep_flags: bool,
+    stores: &[OperationId],
 ) -> (ValueId, ValueId) {
     for (index, &value) in pushes.iter().enumerate() {
         let (operation, new_sp, new_state) = push(cx, before, value, sp, state);
@@ -232,11 +236,106 @@ fn set_up(
             replace_saved_contents(cx, function, contents);
         }
     }
-    let rest = frame_size - PUSH_SIZE * pushes.len() as i64;
+    for &store in stores {
+        let value = operand_value(cx, store, register_operand(MOV64mr, "src"));
+        let (operation, new_sp, new_state) = push(cx, store, value, sp, state);
+        sp = new_sp;
+        state = new_state;
+        for stored in cx.operation(store).results().to_vec() {
+            if let Type::StackContents(name) = cx.value(stored).ty.clone() {
+                let contents = cx.add_result(operation.op, Type::StackContents(name));
+                cx.replace_uses_with(stored, Some(contents));
+            }
+        }
+    }
+    if let Some(&last) = stores.last() {
+        let block = block_of(cx, last);
+        let operations = cx.block(block).operations();
+        let index = operations
+            .iter()
+            .position(|&op| op == last)
+            .expect("in its block");
+        before = operations[index + 1];
+        keep_flags = keep_flags || flags_live_across(cx, before);
+    }
+    let rest = frame_size - PUSH_SIZE * (pushes.len() + stores.len()) as i64;
     if rest != 0 {
         (sp, state) = adjust_stack_pointer(cx, before, sp, state, -rest, keep_flags);
     }
+    for &store in stores {
+        assert!(
+            cx.operation(store)
+                .results()
+                .iter()
+                .all(|&r| cx.value(r).ty != Type::State || cx.value(r).uses().is_empty()),
+            "a pushed store's state is unused"
+        );
+        cx.invalidate_operation(store);
+    }
     (sp, state)
+}
+
+/// Whether a flags value defined above `before` in its block is read at or below it.
+fn flags_live_across(cx: &Context, before: OperationId) -> bool {
+    let block = block_of(cx, before);
+    let operations = cx.block(block).operations();
+    let index = operations
+        .iter()
+        .position(|&op| op == before)
+        .expect("in its block");
+    let above = &operations[..index];
+    let earlier: HashSet<OperationId> = above.iter().copied().collect();
+    above.iter().any(|&operation| {
+        cx.operation(operation).results().iter().any(|&value| {
+            assigned_register(cx, value) == Some(R_EFLAGS)
+                && cx
+                    .value(value)
+                    .uses()
+                    .iter()
+                    .any(|&use_| match cx.operand(use_).owner {
+                        OperandOwner::Operation(owner) => !earlier.contains(&owner),
+                        OperandOwner::Edge(_) => true,
+                    })
+        })
+    })
+}
+
+/// The stores frame layout decided the setup pushes (`pushed_store`), in push order: the first
+/// of those `setup_stores` finds at the top of the setup block.
+fn pushed_stores(
+    cx: &Context,
+    function: &MIFunction,
+    setup: OperationId,
+    save: Option<BlockId>,
+    pushes: &[CalleeSave],
+) -> Result<Vec<OperationId>> {
+    let marked: HashSet<usize> = stack_addresses(cx, function)?
+        .iter()
+        .map(|reference| reference.slot)
+        .filter(|&slot| function.stack_objects[slot].pushed_store)
+        .collect();
+    if marked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let block = match save {
+        Some(save) => save,
+        None => function.entry(cx).ok_or("a function without blocks")?,
+    };
+    let saved: HashSet<usize> = pushes.iter().map(|push| push.slot).collect();
+    let mut stores = crate::x86::frame::setup_stores(cx, function, setup, block, &saved)?;
+    stores.truncate(marked.len());
+    let slots = stores
+        .iter()
+        .map(|&store| crate::x86::frame::stored_slot(cx, function, store))
+        .collect::<Result<HashSet<usize>>>()?;
+    if slots != marked {
+        return Err(
+            "the slots marked pushed_store are not those of the first stores at the top \
+                    of the setup block"
+                .into(),
+        );
+    }
+    Ok(stores)
 }
 
 /// The push replaces every store of this one immutable caller value.
@@ -633,6 +732,8 @@ impl StackPointerValues<'_> {
 /// the entry's, or where paths with and without a frame meet, a block argument the edges feed. A
 /// pop on such an edge hands its value on in place of the one it overwrites, which `save_point`
 /// made sure the edge passes as an operand.
+// The parameters of Python's `_shrink_wrapped_frame`.
+#[allow(clippy::too_many_arguments)]
 fn shrink_wrapped_frame(
     cx: &mut Context,
     function: &MIFunction,
@@ -641,6 +742,7 @@ fn shrink_wrapped_frame(
     entry_rsp: ValueId,
     pushes: &mut [CalleeSave],
     saved: &[ValueId],
+    stores: &[OperationId],
 ) -> Result<()> {
     let size = function.frame_size as i64;
     let entry = function.entry(cx).ok_or("a function without blocks")?;
@@ -683,6 +785,7 @@ fn shrink_wrapped_frame(
         size,
         pushes,
         flags_live_in.contains(&save),
+        stores,
     );
     let setup_result = cx.operation(setup).results()[0];
     cx.replace_uses_with(setup_result, Some(frame_state));
@@ -969,6 +1072,7 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
             save_point(cx, function, setup, &pushes)?
         };
         let saved = pushed_values(cx, function, save, &pushes)?;
+        let stores = pushed_stores(cx, function, setup, save, &pushes)?;
         // The pushes fill the slots now; `save_point` counted these stores among the blocks
         // needing the frame.
         let slots = spill_slots(cx, function)?;
@@ -981,6 +1085,7 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
                 body_rsp.ok_or("no stack pointer")?,
                 &mut pushes,
                 &saved,
+                &stores,
             )?;
         } else if frame_size != 0 {
             let rsp = body_rsp.ok_or("no stack pointer")?;
@@ -1015,6 +1120,7 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
                 allocation_size,
                 &mut pushes,
                 false,
+                &stores,
             );
             for use_ in old_uses {
                 cx.set_operand(use_, Some(rsp));

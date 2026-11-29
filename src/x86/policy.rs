@@ -77,6 +77,13 @@ pub struct X86Policy {
     /// the function jump to the one copy. 0 shares nothing.
     pub common_tails: usize,
     pub common_tail_frequency: f64,
+    /// Push spill stores that come before anything else uses the frame in the block setting it
+    /// up, moving the frame's SUB below them (`x86/frame.rs`, `setup_stores`).
+    pub prologue_spill_pushes: bool,
+    /// Push only those stores that keep the frame its size: none whose slot shares its offset
+    /// with other objects through stack coloring, and none if alignment would grow the frame.
+    /// Off: pushes are worth some stack.
+    pub compact_frame: bool,
     /// Unfactor computed-goto dispatches after allocation, when calls and shared landing-register
     /// assignments are fixed; at most this many instructions with the terminator.
     pub indirect_tail_duplication: usize,
@@ -120,6 +127,9 @@ pub struct PolicyOverrides {
     /// `--common-tails`, `--common-tail-frequency`.
     pub common_tails: Option<usize>,
     pub common_tail_frequency: Option<f64>,
+    /// `--no-prologue-spill-pushes`, `--compact-frame`.
+    pub prologue_spill_pushes: Option<bool>,
+    pub compact_frame: Option<bool>,
     pub early_tail_duplication: Option<usize>,
     /// `--early-tail-duplication-frame-frequency`.
     pub early_tail_duplication_frame_frequency: Option<f64>,
@@ -220,6 +230,12 @@ impl PolicyOverrides {
         }
         if let Some(frequency) = self.common_tail_frequency {
             policy.common_tail_frequency = frequency;
+        }
+        if let Some(on) = self.prologue_spill_pushes {
+            policy.prologue_spill_pushes = on;
+        }
+        if let Some(on) = self.compact_frame {
+            policy.compact_frame = on;
         }
         if !self.regalloc_experiments.is_empty() {
             policy.regalloc_experiments = self.regalloc_experiments.clone();
@@ -369,6 +385,8 @@ impl X86Policy {
             merge_blocks: true,
             common_tails: 3,
             common_tail_frequency: 0.05,
+            prologue_spill_pushes: true,
+            compact_frame: false,
             indirect_tail_duplication: 10,
             function_alignment,
             disambiguation: Default::default(),

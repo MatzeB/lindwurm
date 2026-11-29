@@ -49,47 +49,66 @@ pub(crate) fn stack_addresses(
     let mut result = Vec::new();
     for &block in function.blocks(cx) {
         for &operation in cx.block(block).operations() {
-            let Some(opcode) = opcode_of(cx, operation) else {
-                continue;
-            };
-            let Some(properties) = cx.operation(operation).properties::<OperationProperties>()
-            else {
-                continue;
-            };
-            let layout = opcode.info().properties();
-            for spec in opcode.info().operands() {
-                let OperandSpec::Address { name, .. } = spec else {
-                    continue;
-                };
-                let Some(position) = layout.iter().position(|f| f.name == *name) else {
-                    continue;
-                };
-                let Some(PropValue::Mem(address)) = properties.machine.get(position) else {
-                    continue;
-                };
-                let Some(constant) = &address.address else {
-                    continue;
-                };
-                if constant.relocation != Relocation::StackAddress {
-                    continue;
-                }
-                let AddressTarget::FrameSlot(slot) = &constant.target else {
-                    continue;
-                };
-                let Some(&slot) = slots.get(slot.as_str()) else {
-                    return Err(format!(
-                        "{} refers to the unknown slot {slot}",
-                        opcode.name()
-                    ));
-                };
-                result.push(StackReference {
-                    operation,
-                    field: name,
-                    properties: address.clone(),
-                    slot,
-                });
-            }
+            result.extend(addresses_of(cx, &slots, operation)?);
         }
+    }
+    Ok(result)
+}
+
+/// The symbolic stack addresses of `operation` (Python `x86/frame.py`
+/// `_operation_stack_addresses`).
+pub(crate) fn operation_stack_addresses(
+    cx: &Context,
+    function: &MIFunction,
+    operation: OperationId,
+) -> Result<Vec<StackReference>, String> {
+    addresses_of(cx, &slot_indices(function), operation)
+}
+
+fn addresses_of(
+    cx: &Context,
+    slots: &HashMap<&str, usize>,
+    operation: OperationId,
+) -> Result<Vec<StackReference>, String> {
+    let mut result = Vec::new();
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return Ok(result);
+    };
+    let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else {
+        return Ok(result);
+    };
+    let layout = opcode.info().properties();
+    for spec in opcode.info().operands() {
+        let OperandSpec::Address { name, .. } = spec else {
+            continue;
+        };
+        let Some(position) = layout.iter().position(|f| f.name == *name) else {
+            continue;
+        };
+        let Some(PropValue::Mem(address)) = properties.machine.get(position) else {
+            continue;
+        };
+        let Some(constant) = &address.address else {
+            continue;
+        };
+        if constant.relocation != Relocation::StackAddress {
+            continue;
+        }
+        let AddressTarget::FrameSlot(slot) = &constant.target else {
+            continue;
+        };
+        let Some(&slot) = slots.get(slot.as_str()) else {
+            return Err(format!(
+                "{} refers to the unknown slot {slot}",
+                opcode.name()
+            ));
+        };
+        result.push(StackReference {
+            operation,
+            field: name,
+            properties: address.clone(),
+            slot,
+        });
     }
     Ok(result)
 }

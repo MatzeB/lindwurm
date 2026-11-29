@@ -292,6 +292,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
             "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
             "--no-merge-blocks" => selection.policy.merge_blocks = Some(false),
+            "--no-prologue-spill-pushes" => selection.policy.prologue_spill_pushes = Some(false),
+            "--compact-frame" => selection.policy.compact_frame = Some(true),
             "--no-select-diamonds" => selection.policy.select_diamonds = Some(false),
             "--fp80-stack-regions" => selection.policy.fp80_stack_regions = Some(true),
             "--no-fp80-stack-regions" => selection.policy.fp80_stack_regions = Some(false),

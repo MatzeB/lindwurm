@@ -10,8 +10,9 @@ use crate::hash::{HashMap, HashSet};
 use crate::graph::block_frequency::{BlockFrequencyInfo, compute_block_frequencies};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::graph::loops::compute_loopinfo;
-use crate::ir::{BlockId, OperandOwner, OperationId};
+use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::branch_probability::mir_branch_probabilities;
+use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction, StackModel, Type};
 use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::callee_saves::{CalleeSave, SpillSlot, callee_saves, overlaps, saved_value};
@@ -22,12 +23,12 @@ use crate::x86::instructions::{
 use crate::x86::policy::{FramePointerKind, X86Policy};
 use crate::x86::regalloc::ordered::OrderedMap;
 use crate::x86::regalloc::support::{assigned_register, bounded_weight, frame_setup};
-use crate::x86::registers::{R_EFLAGS, R_RBP};
+use crate::x86::registers::{R_EFLAGS, R_RBP, R_RSP};
 use crate::x86::schedule::pressure::compute_liveness;
 use crate::x86::stack_coloring::{
     Coloring, LifetimeEvent, color_lifetime_regions, color_stack_objects,
 };
-use crate::x86::stack_ssa::{StackReference, stack_addresses};
+use crate::x86::stack_ssa::{StackReference, operation_stack_addresses, stack_addresses};
 
 /// SysV requires rsp % 16 == 0 at a `call`. The call that entered us pushed the return address,
 /// so on entry rsp % 16 == 8. A nonempty frame subtracts a size congruent to 8 modulo 16,
@@ -483,7 +484,7 @@ pub fn x86_layout_frame(
     }
     let references = stack_addresses(cx, function)?;
     let pushes = pushes(cx, function, policy, &references);
-    let pushed: HashSet<usize> = pushes.iter().map(|push| push.slot).collect();
+    let mut spill_pushes = spill_pushes(cx, function, policy, &pushes)?;
 
     // Collect objects in first-use order, which breaks ties of density.
     let mut stack_objects: Vec<usize> = Vec::new();
@@ -506,120 +507,79 @@ pub fn x86_layout_frame(
         // would go: selection gives each call an area of its own instead.
         return Err("Outgoing argument slots with a dynamic stack".into());
     }
-    let mut offsets: HashMap<usize, i64> = HashMap::default();
-    let mut colors = Coloring::default();
-    if stack_coloring {
-        colors = color_stack_objects(cx, function, &stack_objects, &pushed)?;
-        let events = lifetime_events(cx, function, &references, &stack_objects, &pushed);
-        let regions = color_lifetime_regions(cx, function, &stack_objects, &events)?;
-        let base = colors.colors.len();
-        colors.colors.extend(regions.colors);
-        for (slot, color) in regions.of {
-            colors.of.insert(slot, base + color);
-        }
-    }
-    let objects = &function.stack_objects;
-    // Reserve the maximum outgoing argument area at rsp+0. Locals and spills must never overlap
-    // it, even when their first reference precedes a call.
-    let mut size: i64 = stack_objects
-        .iter()
-        .filter_map(|&o| {
-            objects[o]
-                .outgoing_offset
-                .map(|offset| offset + objects[o].size_bytes as i64)
-        })
-        .max()
-        .unwrap_or(0);
-    let mut units: Vec<Unit> = Vec::new();
-    let mut placed: HashSet<usize> = HashSet::default();
-    for &slot in &stack_objects {
-        let object = &objects[slot];
-        let alignment = object.alignment as i64;
-        if alignment <= 0 || alignment & (alignment - 1) != 0 || alignment > STACK_ALIGNMENT {
-            return Err("Stack object requires unsupported alignment".into());
-        }
-        if let Some(incoming) = object.incoming_offset {
-            if object.outgoing_offset.is_some() || incoming < 0 {
-                return Err("Invalid incoming stack object".into());
-            }
-            continue;
-        }
-        if let Some(outgoing) = object.outgoing_offset {
-            if outgoing < 0 {
-                return Err("Invalid outgoing stack object".into());
-            }
-            offsets.insert(slot, outgoing);
-            continue;
-        }
-        if pushed.contains(&slot) {
-            continue;
-        }
-        match colors.of.get(&slot) {
-            None => units.push(Unit::Object(slot)),
-            Some(&color) => {
-                if placed.insert(color) {
-                    units.push(Unit::Color(color));
-                }
-            }
-        }
-    }
-    let mut unit_offsets: HashMap<Unit, i64> = HashMap::default();
-    // Alignment padding left behind, as [start, end) ranges a later, smaller unit can take.
-    let mut holes: Vec<(i64, i64)> = Vec::new();
-    let from_top = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;
-    for unit in by_density(cx, function, &references, units, &colors, from_top) {
-        let (unit_size, unit_alignment) = match unit {
-            Unit::Color(c) => (
-                colors.colors[c].size_bytes as i64,
-                colors.colors[c].alignment as i64,
-            ),
-            Unit::Object(o) => (objects[o].size_bytes as i64, objects[o].alignment as i64),
-        };
-        let offset = match take_hole(&mut holes, unit_size, unit_alignment) {
-            Some(offset) => offset,
-            None => {
-                let offset = align_up(size, unit_alignment);
-                if offset > size {
-                    holes.push((size, offset));
-                }
-                size = offset + unit_size;
-                offset
-            }
-        };
-        unit_offsets.insert(unit, offset);
-    }
-    for &slot in &stack_objects {
-        let unit = match colors.of.get(&slot) {
-            None => Unit::Object(slot),
-            Some(&color) => Unit::Color(color),
-        };
-        if let Some(&offset) = unit_offsets.get(&unit) {
-            offsets.insert(slot, offset);
-        }
-    }
-
-    // The frame record is the first push; other pushed registers follow it. Its location does not
-    // depend on padding: [rbp] holds the caller's rbp and [rbp+8] the return address.
-    size += PUSH_SIZE * pushes.len() as i64;
-    if from_top {
-        size += 8;
-    }
-    let frame_size = if size == 0 && !has_calls(cx, function) {
-        0
-    } else {
-        // Subtract 8 modulo 16 so rsp is 16-byte aligned inside the body.
-        align_up(size + ENTRY_MISALIGNMENT, STACK_ALIGNMENT) - ENTRY_MISALIGNMENT
+    let saved: HashSet<usize> = pushes.iter().map(|push| push.slot).collect();
+    let colors = colors(
+        cx,
+        function,
+        &references,
+        &stack_objects,
+        &saved,
+        stack_coloring,
+    )?;
+    let layout = Layout {
+        references: &references,
+        stack_objects: &stack_objects,
+        pushes: &pushes,
     };
+    let (mut offsets, mut frame_size) = layout.offsets(cx, function, policy, &colors, &[])?;
+    if !spill_pushes.is_empty() {
+        let compact = policy.compact_frame;
+        // Pushed slots take no part in stack coloring; with a compact frame, those that share an
+        // offset stay stores (`profitable_spill_pushes`).
+        let with = |slots: &[usize]| -> HashSet<usize> {
+            saved.iter().copied().chain(slots.iter().copied()).collect()
+        };
+        let mut pushed_colors = if compact {
+            colors.clone()
+        } else {
+            self::colors(
+                cx,
+                function,
+                &references,
+                &stack_objects,
+                &with(&spill_pushes),
+                stack_coloring,
+            )?
+        };
+        let kept = layout.profitable_spill_pushes(
+            cx,
+            function,
+            policy,
+            &pushed_colors,
+            &spill_pushes,
+            &offsets,
+        )?;
+        if !kept.is_empty() && !compact && kept.len() < spill_pushes.len() {
+            pushed_colors = self::colors(
+                cx,
+                function,
+                &references,
+                &stack_objects,
+                &with(&kept),
+                stack_coloring,
+            )?;
+        }
+        spill_pushes = Vec::new();
+        if !kept.is_empty() {
+            let (pushed_offsets, pushed_size) =
+                layout.offsets(cx, function, policy, &pushed_colors, &kept)?;
+            // Alignment padding could still make a compact frame larger.
+            if !compact || pushed_size <= frame_size {
+                offsets = pushed_offsets;
+                frame_size = pushed_size;
+                spill_pushes = kept;
+            }
+        }
+    }
     if frame_size >= 1 << 31 {
         return Err("Stack frame exceeds the supported signed 32-bit size".into());
     }
 
-    for (index, push) in pushes.iter().enumerate() {
+    for push in &pushes {
         function.stack_objects[push.slot].pushed = Some(push.register);
-        offsets.insert(
-            push.slot,
-            frame_size - PUSH_SIZE * (index as i64 + 1 + i64::from(from_top)),
-        );
+    }
+    for &slot in &spill_pushes {
+        function.stack_objects[slot].pushed_store = true;
     }
     for &slot in &stack_objects {
         let object = &mut function.stack_objects[slot];
@@ -650,4 +610,354 @@ pub fn x86_layout_frame(
     }
     function.properties.insert(FunctionProperty::FrameLayouted);
     Ok(())
+}
+
+/// Whether `operation` needs the frame or the stack pointer: it addresses a stack object, calls,
+/// takes the frame-readiness state, or reads or writes RSP.
+fn uses_frame(
+    cx: &Context,
+    function: &MIFunction,
+    operation: OperationId,
+    ready: ValueId,
+) -> Result<bool, String> {
+    let op = cx.operation(operation);
+    Ok(
+        !operation_stack_addresses(cx, function, operation)?.is_empty()
+            || opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL))
+            || op.operands().iter().any(|&operand| {
+                cx.operand(operand).value.is_some_and(|value| {
+                    value == ready || assigned_register(cx, value) == Some(R_RSP)
+                })
+            })
+            || op
+                .results()
+                .iter()
+                .any(|&result| assigned_register(cx, result) == Some(R_RSP)),
+    )
+}
+
+/// The stores that frame setup in `block` can push instead (Python's `setup_stores`).
+///
+/// Scanning `block` from its top, where the frame is set up, these are the stores of whole
+/// registers into 8-byte frame objects of their own, each object's first, until an operation
+/// that needs the frame ([`uses_frame`]): only register operations come before each. Pushing them
+/// at their places and subtracting the rest of the frame after the last one gives the same frame,
+/// with a 1- or 2-byte push for each 4- to 8-byte store; the push writes what the store did, so
+/// other accesses to the object, after it, are unaffected. The store's state result must be
+/// unused, as the spills' are: the frame-ready state is only defined after the SUB. Stores into
+/// `saved`, the slots of the callee-saved registers the prologue pushes, go with those pushes and
+/// are passed over.
+pub fn setup_stores(
+    cx: &Context,
+    function: &MIFunction,
+    setup: OperationId,
+    block: BlockId,
+    saved: &HashSet<usize>,
+) -> Result<Vec<OperationId>, String> {
+    let ready = cx.operation(setup).results()[0];
+    let mut stores = Vec::new();
+    let mut stored: HashSet<usize> = HashSet::default();
+    for &operation in cx.block(block).operations() {
+        if cx.has_trait(operation, &Trait::Unscheduled) {
+            continue;
+        }
+        if cx.has_trait(operation, &Trait::Terminator) {
+            break;
+        }
+        let addresses = operation_stack_addresses(cx, function, operation)?;
+        if opcode_of(cx, operation) == Some(MOV64mr) && addresses.len() == 1 {
+            let reference = &addresses[0];
+            let slot = reference.slot;
+            if reference.field == "dst" && saved.contains(&slot) {
+                continue;
+            }
+            let object = &function.stack_objects[slot];
+            let address = reference
+                .properties
+                .address
+                .as_ref()
+                .expect("a stack address");
+            let state_unused = cx.operation(operation).results().iter().all(|&result| {
+                cx.value(result).ty != Type::State || cx.value(result).uses().is_empty()
+            });
+            if reference.field == "dst"
+                && object.size_bytes == 8
+                && object.incoming_offset.is_none()
+                && object.outgoing_offset.is_none()
+                && address.offset == 0
+                && reference.properties.index < 0
+                && !stored.contains(&slot)
+                && object.pushed.is_none()
+                && state_unused
+            {
+                stores.push(operation);
+                stored.insert(slot);
+                continue;
+            }
+        }
+        if uses_frame(cx, function, operation, ready)? {
+            break;
+        }
+    }
+    Ok(stores)
+}
+
+/// The block prologue lowering sets a nonempty frame up in.
+pub fn setup_block(
+    cx: &Context,
+    function: &MIFunction,
+    policy: &X86Policy,
+    setup: OperationId,
+    pushes: &[CalleeSave],
+) -> BlockId {
+    let entry = function.entry(cx).expect("an entry block");
+    if policy.decide_frame_pointer(cx, function) == FramePointerKind::All {
+        return entry;
+    }
+    save_point(cx, function, setup, pushes).unwrap_or(entry)
+}
+
+/// The slots frame setup pushes a store into ([`setup_stores`]), in push order.
+fn spill_pushes(
+    cx: &Context,
+    function: &MIFunction,
+    policy: &X86Policy,
+    pushes: &[CalleeSave],
+) -> Result<Vec<usize>, String> {
+    if !policy.prologue_spill_pushes
+        || function
+            .properties
+            .contains(&FunctionProperty::DynamicStack)
+    {
+        return Ok(Vec::new());
+    }
+    let Some(setup) = function
+        .blocks(cx)
+        .iter()
+        .flat_map(|&block| cx.block(block).operations().iter().copied())
+        .find(|&op| cx.opcode(op) == GenericOp::FrameSetup.id())
+    else {
+        return Ok(Vec::new());
+    };
+    let block = setup_block(cx, function, policy, setup, pushes);
+    let saved: HashSet<usize> = pushes.iter().map(|push| push.slot).collect();
+    setup_stores(cx, function, setup, block, &saved)?
+        .into_iter()
+        .map(|store| stored_slot(cx, function, store))
+        .collect()
+}
+
+/// The stack object a store of [`setup_stores`] writes.
+pub fn stored_slot(
+    cx: &Context,
+    function: &MIFunction,
+    store: OperationId,
+) -> Result<usize, String> {
+    let addresses = operation_stack_addresses(cx, function, store)?;
+    match addresses.as_slice() {
+        [reference] => Ok(reference.slot),
+        _ => Err("a pushed store writes one stack object".into()),
+    }
+}
+
+/// The first displacement from RSP that takes four bytes instead of one.
+const DISP8_LIMIT: i64 = 128;
+
+/// The colors whose members share an offset; pushed slots take none.
+fn colors(
+    cx: &Context,
+    function: &MIFunction,
+    references: &[StackReference],
+    stack_objects: &[usize],
+    excluded: &HashSet<usize>,
+    stack_coloring: bool,
+) -> Result<Coloring, String> {
+    let mut colors = Coloring::default();
+    if stack_coloring {
+        colors = color_stack_objects(cx, function, stack_objects, excluded)?;
+        let events = lifetime_events(cx, function, references, stack_objects, excluded);
+        let regions = color_lifetime_regions(cx, function, stack_objects, &events)?;
+        let base = colors.colors.len();
+        colors.colors.extend(regions.colors);
+        for (slot, color) in regions.of {
+            colors.of.insert(slot, base + color);
+        }
+    }
+    Ok(colors)
+}
+
+/// What laying the frame out compares frames of.
+struct Layout<'a> {
+    references: &'a [StackReference],
+    stack_objects: &'a [usize],
+    pushes: &'a [CalleeSave],
+}
+impl Layout<'_> {
+    /// The `candidates` whose push saves bytes: not one whose reloads would need a 32-bit
+    /// displacement at the top of the frame where they have an 8-bit one at the slot's place by
+    /// density (`dense`); from RBP, the top is always near. With `policy.compact_frame`, not a
+    /// slot either that shares its offset with other objects (stack coloring, `colors`): pushed,
+    /// it would leave them a slot of their own, and the frame would grow. Otherwise the push is
+    /// worth those bytes of stack.
+    ///
+    /// The result is a prefix of `candidates`: a store that stays a store needs the frame, so the
+    /// pushes end before it. Shortening the prefix moves the pushes it keeps nowhere, so the
+    /// displacement test needs one pass.
+    fn profitable_spill_pushes(
+        &self,
+        cx: &Context,
+        function: &MIFunction,
+        policy: &X86Policy,
+        colors: &Coloring,
+        candidates: &[usize],
+        dense: &HashMap<usize, i64>,
+    ) -> Result<Vec<usize>, String> {
+        let mut candidates = candidates.to_vec();
+        if policy.compact_frame
+            && let Some(index) = candidates.iter().position(|slot| {
+                colors
+                    .of
+                    .get(slot)
+                    .is_some_and(|&color| colors.colors[color].objects.len() > 1)
+            })
+        {
+            candidates.truncate(index);
+        }
+        if !candidates.is_empty()
+            && policy.decide_frame_pointer(cx, function) != FramePointerKind::All
+        {
+            let (offsets, _) = self.offsets(cx, function, policy, colors, &candidates)?;
+            if let Some(index) = candidates
+                .iter()
+                .position(|slot| dense[slot] < DISP8_LIMIT && DISP8_LIMIT <= offsets[slot])
+            {
+                candidates.truncate(index);
+            }
+        }
+        Ok(candidates)
+    }
+
+    /// The offset of every stack object but the incoming ones, and the frame size, with the
+    /// pushes and `spill_pushes` at the top. Changes nothing.
+    fn offsets(
+        &self,
+        cx: &Context,
+        function: &MIFunction,
+        policy: &X86Policy,
+        colors: &Coloring,
+        spill_pushes: &[usize],
+    ) -> Result<(HashMap<usize, i64>, i64), String> {
+        let (references, stack_objects, pushes) =
+            (self.references, self.stack_objects, self.pushes);
+        let pushed: HashSet<usize> = pushes
+            .iter()
+            .map(|push| push.slot)
+            .chain(spill_pushes.iter().copied())
+            .collect();
+        let objects = &function.stack_objects;
+        let mut offsets: HashMap<usize, i64> = HashMap::default();
+        // Reserve the maximum outgoing argument area at rsp+0. Locals and spills must never
+        // overlap it, even when their first reference precedes a call.
+        let mut size: i64 = stack_objects
+            .iter()
+            .filter_map(|&o| {
+                objects[o]
+                    .outgoing_offset
+                    .map(|offset| offset + objects[o].size_bytes as i64)
+            })
+            .max()
+            .unwrap_or(0);
+        let mut units: Vec<Unit> = Vec::new();
+        let mut placed: HashSet<usize> = HashSet::default();
+        for &slot in stack_objects {
+            let object = &objects[slot];
+            let alignment = object.alignment as i64;
+            if alignment <= 0 || alignment & (alignment - 1) != 0 || alignment > STACK_ALIGNMENT {
+                return Err("Stack object requires unsupported alignment".into());
+            }
+            if let Some(incoming) = object.incoming_offset {
+                if object.outgoing_offset.is_some() || incoming < 0 {
+                    return Err("Invalid incoming stack object".into());
+                }
+                continue;
+            }
+            if let Some(outgoing) = object.outgoing_offset {
+                if outgoing < 0 {
+                    return Err("Invalid outgoing stack object".into());
+                }
+                offsets.insert(slot, outgoing);
+                continue;
+            }
+            if pushed.contains(&slot) {
+                continue;
+            }
+            match colors.of.get(&slot) {
+                None => units.push(Unit::Object(slot)),
+                Some(&color) => {
+                    if placed.insert(color) {
+                        units.push(Unit::Color(color));
+                    }
+                }
+            }
+        }
+        let mut unit_offsets: HashMap<Unit, i64> = HashMap::default();
+        // Alignment padding left behind, as [start, end) ranges a later, smaller unit can take.
+        let mut holes: Vec<(i64, i64)> = Vec::new();
+        let from_top = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;
+        for unit in by_density(cx, function, references, units, colors, from_top) {
+            let (unit_size, unit_alignment) = match unit {
+                Unit::Color(c) => (
+                    colors.colors[c].size_bytes as i64,
+                    colors.colors[c].alignment as i64,
+                ),
+                Unit::Object(o) => (objects[o].size_bytes as i64, objects[o].alignment as i64),
+            };
+            let offset = match take_hole(&mut holes, unit_size, unit_alignment) {
+                Some(offset) => offset,
+                None => {
+                    let offset = align_up(size, unit_alignment);
+                    if offset > size {
+                        holes.push((size, offset));
+                    }
+                    size = offset + unit_size;
+                    offset
+                }
+            };
+            unit_offsets.insert(unit, offset);
+        }
+        for &slot in stack_objects {
+            let unit = match colors.of.get(&slot) {
+                None => Unit::Object(slot),
+                Some(&color) => Unit::Color(color),
+            };
+            if let Some(&offset) = unit_offsets.get(&unit) {
+                offsets.insert(slot, offset);
+            }
+        }
+
+        // The frame record is the first push; other pushed registers follow it, then the pushed
+        // stores. Its location does not depend on padding: [rbp] holds the caller's rbp and
+        // [rbp+8] the return address.
+        size += PUSH_SIZE * (pushes.len() + spill_pushes.len()) as i64;
+        if from_top {
+            size += 8;
+        }
+        let frame_size = if size == 0 && !has_calls(cx, function) {
+            0
+        } else {
+            // Subtract 8 modulo 16 so rsp is 16-byte aligned inside the body.
+            align_up(size + ENTRY_MISALIGNMENT, STACK_ALIGNMENT) - ENTRY_MISALIGNMENT
+        };
+        let top = pushes
+            .iter()
+            .map(|push| push.slot)
+            .chain(spill_pushes.iter().copied());
+        for (index, slot) in top.enumerate() {
+            offsets.insert(
+                slot,
+                frame_size - PUSH_SIZE * (index as i64 + 1 + i64::from(from_top)),
+            );
+        }
+        Ok((offsets, frame_size))
+    }
 }

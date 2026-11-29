@@ -647,6 +647,9 @@ pub fn print_function_with_notes(
             if let Some(register) = slot.pushed {
                 write!(out, ", pushed=$x.{}", register.text_name()).unwrap();
             }
+            if slot.pushed_store {
+                out.push_str(", pushed_store=true");
+            }
             out.push('\n');
         }
         if function.frame_size != 0 {

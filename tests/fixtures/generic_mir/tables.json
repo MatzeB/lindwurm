@@ -3277,6 +3277,6 @@
   "mir/arbitrary.py": "5fd3233701a8918fcbbf5ce447f1861d783fefc57412c77c0cc8d2275b67eea5",
   "mir/mistate.py": "81d8a7c897dfee6830e65b81f1eb06f4ad6ef18945b0ef9257f0a39405dfec68",
   "mir/infinite_loops.py": "53c3acd65b28e9f7a26dc4670c4bf217f596020a538ec53a2f0cfe26c5d9f844",
-  "mir/mistack.py": "523a3b4d370652e63426ce7867fa660ce3f0ec2d11032e07111d5c3afb7b1532"
+  "mir/mistack.py": "a81751c71eb572f9c90ed4101873c00a2d7250de29e8c11ac550ddd1151cec8a"
  }
 }
