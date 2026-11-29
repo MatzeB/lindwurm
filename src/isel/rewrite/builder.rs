@@ -7,10 +7,10 @@
 //! result-producing operations; constants are made by `isel::generic_build`.
 use super::{RewriteContext, matchers};
 use crate::ir::{BlockId, OperationId, ValueId};
-use crate::isel::calls::{PyAttribute, attributes_data};
+use crate::isel::calls::build_call_properties;
+pub use crate::isel::calls::specialize_call;
 use crate::llvm_ir;
-use crate::llvm_print::ValuePrinter;
-use crate::mir::generic::{Fields, GenericProps, IConst, LlvmSource, Plain, PropsKind};
+use crate::mir::generic::{Fields, GenericProps, LlvmSource, Plain, PropsKind};
 use crate::mir::state::{input_state, optional_input_state};
 use crate::mir::{
     Context, DataValue, GenericOp, LlvmType, OperationProperties, Type, add_mi_operand,
@@ -47,7 +47,7 @@ pub struct Options {
     pub source: Option<OperationId>,
 }
 
-fn call_record(op: GenericOp) -> bool {
+pub(crate) fn call_record(op: GenericOp) -> bool {
     matches!(
         op.info().props,
         PropsKind::Call | PropsKind::BuiltinCall | PropsKind::InlineAsmCall
@@ -56,7 +56,7 @@ fn call_record(op: GenericOp) -> bool {
 
 /// Build an opcode's record from builder fields. Rebuilding the same opcode copies the fields of
 /// `source` that are not overridden; calls start from nothing, except that an intrinsic keeps
-/// the attributes of its callee when the callee is the same.
+/// the attributes of its callee when the callee is the same (`build_call_properties`).
 fn build_properties(
     context: &Context,
     op: GenericOp,
@@ -64,35 +64,22 @@ fn build_properties(
     source: Option<OperationId>,
 ) -> Result<GenericProps, String> {
     let kind = op.info().props;
-    if let Some(source) = source
-        && let Some(opcode) = context.try_opcode(source)
+    let old = source
+        .filter(|&source| context.try_opcode(source).is_some())
+        .map(|source| (context.opcode(source), matchers::generic(context, source)));
+    if call_record(op) {
+        return build_call_properties(op, fields, old.map(|(_, record)| record));
+    }
+    if let Some((opcode, old)) = old
+        && opcode == op.id()
     {
-        let old = matchers::generic(context, source);
-        if call_record(op) {
-            if op == GenericOp::BuiltinCall
-                && opcode == op.id()
-                && let GenericProps::BuiltinCall(old_call) = old
-                && fields.0.get("callee_name")
-                    == Some(&DataValue::String(old_call.callee_name.clone()))
-            {
-                for (name, value) in old.to_attributes() {
-                    if matches!(
-                        name,
-                        "callee_return_attributes" | "callee_argument_attributes"
-                    ) {
-                        fields.0.entry(name.to_string()).or_insert(value);
-                    }
-                }
+        // Alias facts describe the source's bytes; the copy states its own.
+        let memory_access = matches!(kind, PropsKind::Load | PropsKind::Store);
+        for (name, value) in old.to_attributes() {
+            if memory_access && matches!(name, "tbaa" | "alias_scopes" | "noalias_scopes") {
+                continue;
             }
-        } else if opcode == op.id() {
-            // Alias facts describe the source's bytes; the copy states its own.
-            let memory_access = matches!(kind, PropsKind::Load | PropsKind::Store);
-            for (name, value) in old.to_attributes() {
-                if memory_access && matches!(name, "tbaa" | "alias_scopes" | "noalias_scopes") {
-                    continue;
-                }
-                fields.0.entry(name.to_string()).or_insert(value);
-            }
+            fields.0.entry(name.to_string()).or_insert(value);
         }
     }
     GenericProps::from_attributes(kind, fields.0)
@@ -233,7 +220,7 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
             .map(|o| as_value(cx.context, block, o))
             .collect();
         let ty = self.ty.expect("a result type");
-        Ok(cx.build_value(block, self.op, generic, &values, Type::Llvm(ty.mir_text())))
+        Ok(cx.build_value(block, self.op, &ty, &values, generic))
     }
 
     /// Make the operation exactly as asked (Python's `build()`).
@@ -281,150 +268,6 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
         };
         Ok((operation, cx))
     }
-}
-
-/// What the construction-time simplifier reads besides the MIR: the function built in, the
-/// module's data, its layout, and what Python's `construction_simplifier()` takes from the
-/// function's declaration.
-#[derive(Clone, Copy)]
-pub struct Construction<'a> {
-    pub function: &'a crate::mir::MIFunction,
-    pub data: Option<&'a llvm_ir::Module>,
-    pub layout: &'a llvm_ir::DataLayout,
-    pub env: crate::isel::generic_simplify::SimplifyEnv,
-}
-
-impl<'a> Construction<'a> {
-    pub fn new(
-        function: &'a crate::mir::MIFunction,
-        data: Option<&'a llvm_ir::Module>,
-        layout: &'a llvm_ir::DataLayout,
-    ) -> Self {
-        let env = crate::isel::generic_simplify::SimplifyEnv::new(function, data, false);
-        Self {
-            function,
-            data,
-            layout,
-            env,
-        }
-    }
-}
-
-impl<'a, X> RewriteContext<'a, X> {
-    /// The MIR and what its construction-time simplifier reads, the latter made on first use
-    /// (Python's `MIFunction.simplification`).
-    pub fn construction(&mut self) -> (&mut Context, Construction<'_>) {
-        let (function, data) = (self.function, &*self.data);
-        let env = *self.construction.get_or_insert_with(|| {
-            crate::isel::generic_simplify::SimplifyEnv::new(function, data.as_ref(), false)
-        });
-        (
-            &mut *self.context,
-            Construction {
-                function,
-                data: data.as_ref(),
-                layout: &self.layout,
-                env,
-            },
-        )
-    }
-
-    /// [`build_value`] in this context.
-    pub fn build_value(
-        &mut self,
-        block: BlockId,
-        op: GenericOp,
-        properties: GenericProps,
-        operands: &[ValueId],
-        ty: Type,
-    ) -> ValueId {
-        let (context, scope) = self.construction();
-        build_value(context, &scope, block, None, op, properties, operands, ty)
-    }
-}
-
-/// Build the one value of a pure operation `op` in `block`, at its end or in front of `before`,
-/// or return what the function's construction-time simplifier finds it computes (Python's
-/// `build_value()`). The simplifier sees the operation with its properties, not in its block's
-/// order and without operands or results, the operand values and the result type; it answers
-/// with an existing value, or an integer constant defined as `build_iconst()` does. Calls are
-/// built as asked.
-// Python's parameters.
-#[allow(clippy::too_many_arguments)]
-pub fn build_value(
-    context: &mut Context,
-    scope: &Construction<'_>,
-    block: BlockId,
-    before: Option<OperationId>,
-    op: GenericOp,
-    properties: GenericProps,
-    operands: &[ValueId],
-    ty: Type,
-) -> ValueId {
-    let operation = context.add_operation(block, op.id(), OperationProperties::new(properties));
-    if !call_record(op)
-        && let Some(found) = construction_simplified(context, scope, operation, op, operands, &ty)
-    {
-        return found;
-    }
-    match before {
-        Some(anchor) => insert_before(context, anchor, operation),
-        None => append_operation(context, operation),
-    }
-    for &value in operands {
-        add_mi_operand(context, operation, Some(value), None);
-    }
-    context.add_result(operation, ty)
-}
-
-/// Python's `ConstructionSimplifier.simplified()`. `operation` is the planned operation, at the
-/// end of its block's list; it goes when the answer is used.
-fn construction_simplified(
-    context: &mut Context,
-    scope: &Construction<'_>,
-    operation: OperationId,
-    op: GenericOp,
-    operands: &[ValueId],
-    ty: &Type,
-) -> Option<ValueId> {
-    use crate::isel::generic_simplify::{rule, simplify};
-    use crate::isel::simplify::context::{Props, SimplifyState, Term};
-    rule(op)?;
-    if operands
-        .iter()
-        .any(|&value| context.value(value).ty == Type::State)
-    {
-        return None;
-    }
-    let state = SimplifyState::default();
-    let found = {
-        let mut sx =
-            scope
-                .env
-                .construction(context, scope.layout, scope.data, scope.function, &state);
-        let terms: Vec<Term> = operands.iter().map(|&value| Term::Value(value)).collect();
-        simplify(&mut sx, op, &terms, ty, Props::Op(operation), None)?
-    };
-    let value = match found {
-        Term::Value(value) => value,
-        Term::Const(constant) => {
-            let crate::isel::simplify::constant::Const::Int { value, .. } = &*constant else {
-                return None;
-            };
-            let value = value.clone();
-            context.invalidate_operation(operation);
-            let entry = scope.function.entry(context).expect("an entry block");
-            let iconst = crate::mir::new_mi_operation(
-                context,
-                entry,
-                GenericOp::Iconst,
-                OperationProperties::new(GenericProps::IConst(IConst { value })),
-            );
-            return Some(context.add_result(iconst, ty.unconstrained().clone()));
-        }
-    };
-    context.invalidate_operation(operation);
-    Some(value)
 }
 
 /// An operation of the x86 dialect, which has no properties.
@@ -494,116 +337,6 @@ fn emit(
     }
     specialize_call(context, data, operation)?;
     Ok(operation)
-}
-
-/// The attributes of a declared function's return value and parameters as MIR keeps them.
-fn declared_attributes(
-    data: &llvm_ir::Module,
-    function: llvm_ir::FunctionId,
-) -> Result<(Vec<PyAttribute>, Vec<Vec<PyAttribute>>), String> {
-    let declaration = data.function(function).map_err(|e| format!("{e:?}"))?;
-    let mut printer = None;
-    let mut convert = |attributes: &[llvm_ir::Attribute]| -> Result<Vec<PyAttribute>, String> {
-        attributes
-            .iter()
-            .map(|attribute| match PyAttribute::simple(attribute) {
-                Some(simple) => Ok(simple),
-                None => {
-                    if printer.is_none() {
-                        printer = Some(ValuePrinter::new(data).map_err(|e| format!("{e:?}"))?);
-                    }
-                    PyAttribute::from_llvm(printer.as_ref().unwrap(), attribute)
-                        .map_err(|e| e.to_string())
-                }
-            })
-            .collect()
-    };
-    let returned = convert(declaration.return_attributes())?;
-    let mut parameters = Vec::new();
-    for index in 0..declaration.arguments().len() {
-        parameters.push(convert(
-            declaration.argument_attributes(index).unwrap_or(&[]),
-        )?);
-    }
-    Ok((returned, parameters))
-}
-
-/// Finish a call made by a builder. A call whose callee is an intrinsic becomes a builtin call:
-/// the callee operand goes, its name and the attributes of its declaration become fields. Then
-/// the number of arguments is what remains of the operands.
-pub fn specialize_call(
-    context: &mut Context,
-    data: Option<&llvm_ir::Module>,
-    operation: OperationId,
-) -> Result<(), String> {
-    let opcode = context.opcode(operation);
-    if opcode == GenericOp::Call.id()
-        && let Some(callee) = matchers::callee_name(context, operation)
-        && callee.starts_with("llvm.")
-    {
-        let old = matchers::call_record(context, operation)
-            .expect("a call record")
-            .clone();
-        let mut fields = Fields::default();
-        for (name, value) in GenericProps::Call(old).to_attributes() {
-            fields.0.insert(name.to_string(), value);
-        }
-        // The bundles' operand positions lose the callee.
-        if let Some(DataValue::Tuple(bundles)) = fields.0.get_mut("bundles") {
-            for bundle in bundles {
-                if let DataValue::Constructor(_, parts) = bundle {
-                    for (name, value) in parts {
-                        if matches!(name.as_str(), "start" | "end")
-                            && let DataValue::Number(n) = value
-                        {
-                            *value =
-                                DataValue::Number((n.parse::<i64>().unwrap_or(1) - 1).to_string());
-                        }
-                    }
-                }
-            }
-        }
-        fields.set("callee_name", callee.clone());
-        if let Some(data) = data
-            && let Some(value) = data.named_global(callee.as_bytes())
-            && let llvm_ir::ValueKind::Function(function) =
-                data.value(value).map_err(|e| format!("{e:?}"))?.kind
-        {
-            let (returned, parameters) = declared_attributes(data, function)?;
-            fields.set_if("callee_return_attributes", !returned.is_empty(), || {
-                attributes_data(&returned)
-            });
-            fields.set_if(
-                "callee_argument_attributes",
-                parameters.iter().any(|p| !p.is_empty()),
-                || DataValue::Tuple(parameters.iter().map(|p| attributes_data(p)).collect()),
-            );
-        }
-        let rebuilt = GenericProps::from_attributes(PropsKind::BuiltinCall, fields.0)?;
-        let properties = context
-            .properties_mut::<OperationProperties>(operation)
-            .expect("MIR properties");
-        properties.generic = rebuilt;
-        context.set_operation_name(operation, GenericOp::BuiltinCall.id());
-        crate::mir::remove_mi_operands(context, operation, 0, 1);
-    }
-    let opcode = context.opcode(operation);
-    let Some(op) = GenericOp::from_id(opcode).filter(|&op| call_record(op)) else {
-        return Ok(());
-    };
-    let data_inputs = matchers::data_inputs(context, operation).len();
-    let arguments = data_inputs - usize::from(!matchers::is_special_call(opcode));
-    let properties = context
-        .properties_mut::<OperationProperties>(operation)
-        .expect("MIR properties");
-    let _ = op;
-    match &mut properties.generic {
-        GenericProps::Call(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
-        GenericProps::BuiltinCall(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
-        GenericProps::InlineAsmCall(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
-        _ => {}
-    }
-    Ok(())
 }
 
 /// The MIR value of an argument.

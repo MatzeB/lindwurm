@@ -1,9 +1,16 @@
-//! Classify callees and copy the attributes of calls (Python's `isel/calls.py`).
+//! Classify callees, copy the attributes of calls and normalize the calls that builders make
+//! (Python's `isel/calls.py`).
 use super::Error;
+use crate::ir::{BlockId, OperationId, ValueId};
+use crate::isel::rewrite::matchers;
 use crate::llvm_analysis::branch_probability::{FunctionAttribute, function_attributes};
+use crate::llvm_ir;
 use crate::llvm_ir::{Attribute, FunctionId, InstructionId, Module as LlvmModule, Type};
 use crate::llvm_print::ValuePrinter;
-use crate::mir::DataValue;
+use crate::mir::generic::{Fields, GenericProps, PropsKind};
+use crate::mir::{
+    Context as MirContext, DataValue, GenericOp, OperationProperties, Type as MirType,
+};
 
 /// The argument of an attribute in Python's model: a type, an integer, the captured text of
 /// a parenthesized argument, or nothing.
@@ -427,4 +434,166 @@ pub fn call_writes_memory(
         Some(attribute_pairs(&data.function_attributes(function).ok()?))
     });
     !declared.is_some_and(|a| writes_no_memory(&a))
+}
+
+/// The record of a call made from builder fields, rejecting unknown ones (Python's
+/// `build_call_properties()`). A builtin call of the callee `source` names keeps the attributes
+/// of that callee.
+pub fn build_call_properties(
+    op: GenericOp,
+    mut fields: Fields,
+    source: Option<&GenericProps>,
+) -> Result<GenericProps, String> {
+    if op == GenericOp::BuiltinCall
+        && let Some(GenericProps::BuiltinCall(old_call)) = source
+        && fields.0.get("callee_name") == Some(&DataValue::String(old_call.callee_name.clone()))
+    {
+        for (name, value) in GenericProps::BuiltinCall(old_call.clone()).to_attributes() {
+            if matches!(
+                name,
+                "callee_return_attributes" | "callee_argument_attributes"
+            ) {
+                fields.0.entry(name.to_string()).or_insert(value);
+            }
+        }
+    }
+    GenericProps::from_attributes(op.info().props, fields.0)
+}
+
+/// Build a callee-first call at the end of `block` and specialize a builtin target (Python's
+/// `build_call()`): `ty` is the type of its result, none for a void call.
+pub fn build_call(
+    context: &mut MirContext,
+    data: Option<&LlvmModule>,
+    block: BlockId,
+    ty: Option<MirType>,
+    operands: &[ValueId],
+    properties: GenericProps,
+) -> Result<OperationId, String> {
+    let operation = crate::mir::new_mi_operation(
+        context,
+        block,
+        GenericOp::Call,
+        crate::mir::OperationProperties::new(properties),
+    );
+    for &value in operands {
+        crate::mir::add_mi_operand(context, operation, Some(value), None);
+    }
+    if let Some(ty) = ty {
+        context.add_result(operation, ty);
+    }
+    specialize_call(context, data, operation)?;
+    Ok(operation)
+}
+
+/// The attributes of a declared function's return value and parameters as MIR keeps them.
+pub(crate) fn declared_attributes(
+    data: &llvm_ir::Module,
+    function: llvm_ir::FunctionId,
+) -> Result<(Vec<PyAttribute>, Vec<Vec<PyAttribute>>), String> {
+    let declaration = data.function(function).map_err(|e| format!("{e:?}"))?;
+    let mut printer = None;
+    let mut convert = |attributes: &[llvm_ir::Attribute]| -> Result<Vec<PyAttribute>, String> {
+        attributes
+            .iter()
+            .map(|attribute| match PyAttribute::simple(attribute) {
+                Some(simple) => Ok(simple),
+                None => {
+                    if printer.is_none() {
+                        printer = Some(ValuePrinter::new(data).map_err(|e| format!("{e:?}"))?);
+                    }
+                    PyAttribute::from_llvm(printer.as_ref().unwrap(), attribute)
+                        .map_err(|e| e.to_string())
+                }
+            })
+            .collect()
+    };
+    let returned = convert(declaration.return_attributes())?;
+    let mut parameters = Vec::new();
+    for index in 0..declaration.arguments().len() {
+        parameters.push(convert(
+            declaration.argument_attributes(index).unwrap_or(&[]),
+        )?);
+    }
+    Ok((returned, parameters))
+}
+
+/// Finish a call made by a builder. A call whose callee is an intrinsic becomes a builtin call:
+/// the callee operand goes, its name and the attributes of its declaration become fields. Then
+/// the number of arguments is what remains of the operands.
+pub fn specialize_call(
+    context: &mut MirContext,
+    data: Option<&llvm_ir::Module>,
+    operation: OperationId,
+) -> Result<(), String> {
+    let opcode = context.opcode(operation);
+    if opcode == GenericOp::Call.id()
+        && let Some(callee) = matchers::callee_name(context, operation)
+        && callee.starts_with("llvm.")
+    {
+        let old = matchers::call_record(context, operation)
+            .expect("a call record")
+            .clone();
+        let mut fields = Fields::default();
+        for (name, value) in GenericProps::Call(old).to_attributes() {
+            fields.0.insert(name.to_string(), value);
+        }
+        // The bundles' operand positions lose the callee.
+        if let Some(DataValue::Tuple(bundles)) = fields.0.get_mut("bundles") {
+            for bundle in bundles {
+                if let DataValue::Constructor(_, parts) = bundle {
+                    for (name, value) in parts {
+                        if matches!(name.as_str(), "start" | "end")
+                            && let DataValue::Number(n) = value
+                        {
+                            *value =
+                                DataValue::Number((n.parse::<i64>().unwrap_or(1) - 1).to_string());
+                        }
+                    }
+                }
+            }
+        }
+        fields.set("callee_name", callee.clone());
+        if let Some(data) = data
+            && let Some(value) = data.named_global(callee.as_bytes())
+            && let llvm_ir::ValueKind::Function(function) =
+                data.value(value).map_err(|e| format!("{e:?}"))?.kind
+        {
+            let (returned, parameters) = declared_attributes(data, function)?;
+            fields.set_if("callee_return_attributes", !returned.is_empty(), || {
+                attributes_data(&returned)
+            });
+            fields.set_if(
+                "callee_argument_attributes",
+                parameters.iter().any(|p| !p.is_empty()),
+                || DataValue::Tuple(parameters.iter().map(|p| attributes_data(p)).collect()),
+            );
+        }
+        let rebuilt = GenericProps::from_attributes(PropsKind::BuiltinCall, fields.0)?;
+        let properties = context
+            .properties_mut::<OperationProperties>(operation)
+            .expect("MIR properties");
+        properties.generic = rebuilt;
+        context.set_operation_name(operation, GenericOp::BuiltinCall.id());
+        crate::mir::remove_mi_operands(context, operation, 0, 1);
+    }
+    let opcode = context.opcode(operation);
+    let Some(op) =
+        GenericOp::from_id(opcode).filter(|&op| crate::isel::rewrite::builder::call_record(op))
+    else {
+        return Ok(());
+    };
+    let data_inputs = matchers::data_inputs(context, operation).len();
+    let arguments = data_inputs - usize::from(!matchers::is_special_call(opcode));
+    let properties = context
+        .properties_mut::<OperationProperties>(operation)
+        .expect("MIR properties");
+    let _ = op;
+    match &mut properties.generic {
+        GenericProps::Call(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
+        GenericProps::BuiltinCall(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
+        GenericProps::InlineAsmCall(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
+        _ => {}
+    }
+    Ok(())
 }

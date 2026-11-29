@@ -4,6 +4,11 @@ use super::props::*;
 use crate::mir::DataValue;
 
 record!(DbgRecord { kind: String });
+impl DbgRecord {
+    pub fn new(kind: String) -> Self {
+        Self { kind }
+    }
+}
 record!(Cast {
     flags: Flags = Flags(0),
     operation_bits: Option<i64> = None,
@@ -11,6 +16,22 @@ record!(Cast {
     range: Option<Vec<i64>> = None,
     unpredictable: bool = false,
 });
+impl Cast {
+    pub fn new() -> Self {
+        Self {
+            flags: Flags(0),
+            operation_bits: None,
+            nonnull: false,
+            range: None,
+            unpredictable: false,
+        }
+    }
+}
+impl Default for Cast {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(BinOp {
     flags: Flags = Flags(0),
     operation_bits: Option<i64> = None,
@@ -18,6 +39,22 @@ record!(BinOp {
     range: Option<Vec<i64>> = None,
     unpredictable: bool = false,
 });
+impl BinOp {
+    pub fn new() -> Self {
+        Self {
+            flags: Flags(0),
+            operation_bits: None,
+            nonnull: false,
+            range: None,
+            unpredictable: false,
+        }
+    }
+}
+impl Default for BinOp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(Compare {
     pred: Predicate,
     flags: Flags = Flags(0),
@@ -26,30 +63,106 @@ record!(Compare {
     range: Option<Vec<i64>> = None,
     unpredictable: bool = false,
 });
+impl Compare {
+    pub fn new(pred: Predicate) -> Self {
+        Self {
+            pred,
+            flags: Flags(0),
+            operation_bits: None,
+            nonnull: false,
+            range: None,
+            unpredictable: false,
+        }
+    }
+}
 record!(Select {
     flags: Flags = Flags(0),
     probabilities: Option<Vec<i64>> = None,
     unpredictable: bool = false,
     profiled: bool = false,
 });
+impl Select {
+    pub fn new() -> Self {
+        Self {
+            flags: Flags(0),
+            probabilities: None,
+            unpredictable: false,
+            profiled: false,
+        }
+    }
+}
+impl Default for Select {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(FNeg {
     flags: Flags = Flags(0),
 });
+impl FNeg {
+    pub fn new() -> Self {
+        Self { flags: Flags(0) }
+    }
+}
+impl Default for FNeg {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(Branch {
     unpredictable: bool = false,
 });
+impl Branch {
+    pub fn new() -> Self {
+        Self {
+            unpredictable: false,
+        }
+    }
+}
+impl Default for Branch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(Indices {
     indices: Vec<i64>,
 });
+impl Indices {
+    pub fn new(indices: Vec<i64>) -> Self {
+        Self { indices }
+    }
+}
 record!(CatchSwitch {
     unwinds_to_caller: bool = false,
 });
+impl CatchSwitch {
+    pub fn new() -> Self {
+        Self {
+            unwinds_to_caller: false,
+        }
+    }
+}
+impl Default for CatchSwitch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(Gep {
     source_element_type: LlvmType,
     inbounds: bool = false,
     nusw: bool = false,
     nuw: bool = false,
 });
+impl Gep {
+    pub fn new(source_element_type: LlvmType) -> Self {
+        Self {
+            source_element_type,
+            inbounds: false,
+            nusw: false,
+            nuw: false,
+        }
+    }
+}
 record!(Alloca {
     allocated_type: LlvmType,
     align: i64 = 0,
@@ -57,6 +170,17 @@ record!(Alloca {
     swifterror: bool = false,
     dynamic_size_lowered: bool = false,
 });
+impl Alloca {
+    pub fn new(allocated_type: LlvmType) -> Self {
+        Self {
+            allocated_type,
+            align: 0,
+            inalloca: false,
+            swifterror: false,
+            dynamic_size_lowered: false,
+        }
+    }
+}
 record!(Load {
     align: i64 = 0,
     volatile: bool = false,
@@ -72,6 +196,30 @@ record!(Load {
     unpredictable: bool = false,
     extension: Option<ExtensionKind> = None,
 });
+impl Load {
+    pub fn new() -> Self {
+        Self {
+            align: 0,
+            volatile: false,
+            ordering: None,
+            sync_scope: None,
+            memory_bits: None,
+            tbaa: None,
+            alias_scopes: None,
+            noalias_scopes: None,
+            elementwise: false,
+            nonnull: false,
+            range: None,
+            unpredictable: false,
+            extension: None,
+        }
+    }
+}
+impl Default for Load {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(Store {
     align: i64 = 0,
     volatile: bool = false,
@@ -82,6 +230,25 @@ record!(Store {
     alias_scopes: Option<DataValue> = None,
     noalias_scopes: Option<DataValue> = None,
 });
+impl Store {
+    pub fn new() -> Self {
+        Self {
+            align: 0,
+            volatile: false,
+            ordering: None,
+            sync_scope: None,
+            memory_bits: None,
+            tbaa: None,
+            alias_scopes: None,
+            noalias_scopes: None,
+        }
+    }
+}
+impl Default for Store {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(AtomicCmpXchg {
     align: i64 = 0,
     volatile: bool = false,
@@ -90,6 +257,18 @@ record!(AtomicCmpXchg {
     failure_ordering: AtomicOrdering,
     weak: bool = false,
 });
+impl AtomicCmpXchg {
+    pub fn new(success_ordering: AtomicOrdering, failure_ordering: AtomicOrdering) -> Self {
+        Self {
+            success_ordering,
+            failure_ordering,
+            align: 0,
+            volatile: false,
+            sync_scope: None,
+            weak: false,
+        }
+    }
+}
 record!(AtomicRmw {
     align: i64 = 0,
     volatile: bool = false,
@@ -98,10 +277,30 @@ record!(AtomicRmw {
     ordering: AtomicOrdering,
     elementwise: bool = false,
 });
+impl AtomicRmw {
+    pub fn new(operation: String, ordering: AtomicOrdering) -> Self {
+        Self {
+            operation,
+            ordering,
+            align: 0,
+            volatile: false,
+            sync_scope: None,
+            elementwise: false,
+        }
+    }
+}
 record!(Fence {
     ordering: AtomicOrdering,
     sync_scope: Option<Bytes> = None,
 });
+impl Fence {
+    pub fn new(ordering: AtomicOrdering) -> Self {
+        Self {
+            ordering,
+            sync_scope: None,
+        }
+    }
+}
 record!(Call {
     function_type: LlvmType,
     num_arguments: i64 = -1,
@@ -120,6 +319,28 @@ record!(Call {
     range: Option<Vec<i64>> = None,
     unpredictable: bool = false,
 });
+impl Call {
+    pub fn new(function_type: LlvmType) -> Self {
+        Self {
+            function_type,
+            num_arguments: -1,
+            calling_convention: 0,
+            tail_kind: TailCallKind::None,
+            flags: Flags(0),
+            attributes: Vec::new(),
+            argument_attributes: Vec::new(),
+            return_attributes: Vec::new(),
+            callee_return_attributes: Vec::new(),
+            callee_argument_attributes: Vec::new(),
+            bundles: Vec::new(),
+            forwards_variadic_arguments: false,
+            runtime_call: false,
+            nonnull: false,
+            range: None,
+            unpredictable: false,
+        }
+    }
+}
 record!(BuiltinCall {
     function_type: LlvmType,
     num_arguments: i64 = -1,
@@ -139,6 +360,29 @@ record!(BuiltinCall {
     unpredictable: bool = false,
     callee_name: String,
 });
+impl BuiltinCall {
+    pub fn new(function_type: LlvmType, callee_name: String) -> Self {
+        Self {
+            function_type,
+            callee_name,
+            num_arguments: -1,
+            calling_convention: 0,
+            tail_kind: TailCallKind::None,
+            flags: Flags(0),
+            attributes: Vec::new(),
+            argument_attributes: Vec::new(),
+            return_attributes: Vec::new(),
+            callee_return_attributes: Vec::new(),
+            callee_argument_attributes: Vec::new(),
+            bundles: Vec::new(),
+            forwards_variadic_arguments: false,
+            runtime_call: false,
+            nonnull: false,
+            range: None,
+            unpredictable: false,
+        }
+    }
+}
 record!(InlineAsmCall {
     function_type: LlvmType,
     num_arguments: i64 = -1,
@@ -163,17 +407,75 @@ record!(InlineAsmCall {
     intel_dialect: bool = false,
     can_unwind: bool = false,
 });
+impl InlineAsmCall {
+    pub fn new(function_type: LlvmType, asm_string: Bytes, constraints: Bytes) -> Self {
+        Self {
+            function_type,
+            asm_string,
+            constraints,
+            num_arguments: -1,
+            calling_convention: 0,
+            tail_kind: TailCallKind::None,
+            flags: Flags(0),
+            attributes: Vec::new(),
+            argument_attributes: Vec::new(),
+            return_attributes: Vec::new(),
+            callee_return_attributes: Vec::new(),
+            callee_argument_attributes: Vec::new(),
+            bundles: Vec::new(),
+            forwards_variadic_arguments: false,
+            runtime_call: false,
+            nonnull: false,
+            range: None,
+            unpredictable: false,
+            side_effects: false,
+            align_stack: false,
+            intel_dialect: false,
+            can_unwind: false,
+        }
+    }
+}
 record!(Gather {
     scale: i64,
     align: i64 = 0,
 });
+impl Gather {
+    pub fn new(scale: i64) -> Self {
+        Self { scale, align: 0 }
+    }
+}
 record!(FMA {
     negate_product: bool = false,
     negate_addend: bool = false,
 });
+impl FMA {
+    pub fn new() -> Self {
+        Self {
+            negate_product: false,
+            negate_addend: false,
+        }
+    }
+}
+impl Default for FMA {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(Arbitrary {
     register_class: Option<crate::x86::registers::RegisterClass> = None,
 });
+impl Arbitrary {
+    pub fn new() -> Self {
+        Self {
+            register_class: None,
+        }
+    }
+}
+impl Default for Arbitrary {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 // Which record each properties kind carries, for `GenericProps`.
 generic_props! {

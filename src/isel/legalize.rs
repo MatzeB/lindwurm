@@ -12,10 +12,12 @@
 //!
 //! The operation legalizers are rewrite rules; a policy runs the ones it is given,
 //! [`scalar_legalization_rules`] by default.
-use super::rewrite::builder::{Construction, build_value};
+use super::generic_build::{Construction, build_value};
 use super::rewrite::{RewriteContext, RewriteRule, apply_rewrites, matchers, rewrites_of};
+use crate::ir::BlockId;
 use crate::ir::OperandOwner;
 use crate::ir::{OperationId, ValueId, ValueProducer};
+use crate::mir::generic::Cast;
 use crate::mir::generic::{ExtensionKind, Fields, GenericProps, Predicate};
 use crate::mir::{Context, GenericOp, LlvmType, OperationProperties, Type};
 use num_bigint::BigInt;
@@ -223,8 +225,18 @@ fn legalize_compare(cx: Scx<'_, '_>, operation: OperationId) -> bool {
         );
         for operand in operands {
             let value = matchers::operand_value(cx.context, operand);
+            let block = cx
+                .context
+                .operation(operation)
+                .block
+                .expect("a placed operation");
+            let kind = if sign {
+                crate::mir::ExtensionKind::Sign
+            } else {
+                crate::mir::ExtensionKind::Zero
+            };
             let (context, scope) = cx.construction();
-            let extended = extend_before(context, &scope, operation, value, sign, width);
+            let extended = extend_before(context, &scope, block, value, kind, width);
             cx.context.set_operand(operand, Some(extended));
         }
     }
@@ -328,9 +340,9 @@ fn masked_value(cx: Scx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
     cx.build_value(
         block,
         GenericOp::And,
-        GenericProps::from_attributes(GenericOp::And.info().props, fields.0).unwrap(),
-        &[value, mask_value],
         extended,
+        &[value, mask_value],
+        GenericProps::from_attributes(GenericOp::And.info().props, fields.0).unwrap(),
     )
 }
 
@@ -503,7 +515,7 @@ fn form_extending_load(cx: Scx<'_, '_>, cast: OperationId) -> bool {
         };
         let properties =
             GenericProps::from_attributes(GenericOp::Trunc.info().props, Fields::new().0).unwrap();
-        let truncated = cx.build_value(block, GenericOp::Trunc, properties, &[source], build_type);
+        let truncated = cx.build_value(block, GenericOp::Trunc, build_type, &[source], properties);
         // The original narrow view's type, with any ABI information it has (also on a value the
         // simplifier answered with, as Python sets it).
         cx.context.set_value_type(truncated, narrow_type);
@@ -574,41 +586,40 @@ pub fn known_extended(context: &Context, value: ValueId, sign: bool, width: u32)
         .is_some_and(|extension| extension.source_bits == bits && extension.covers(kind, width))
 }
 
-/// `value` extended to `width` bits in front of `anchor`, unless it is known to be, or what the
-/// extension simplifies to (Python's `extend_before()`, which builds it with `build_value()`).
+/// `value` extended by `kind` to `width` bits in `block`, unless its bits above its type are
+/// known to be so already (Python's `extend_before()`).
 pub fn extend_before(
     context: &mut Context,
     scope: &Construction<'_>,
-    anchor: OperationId,
+    block: BlockId,
     value: ValueId,
-    sign: bool,
+    kind: crate::mir::ExtensionKind,
     width: u32,
 ) -> ValueId {
+    let sign = kind == crate::mir::ExtensionKind::Sign;
     if known_extended(context, value, sign, width) {
         return value;
     }
-    let block = context.operation(anchor).block.expect("a placed anchor");
     let op = if sign {
         GenericOp::Sext
     } else {
         GenericOp::Zext
     };
-    let fields = Fields::new().operation_bits(i64::from(width));
-    let properties =
-        GenericProps::from_attributes(op.info().props, fields.0).expect("a cast record");
     // Legalization has run: the result is a carrier of its own width.
     build_value(
         context,
         scope,
         block,
-        Some(anchor),
         op,
-        properties,
-        &[value],
         Type::Scalar {
             bits: width,
             source: None,
             extension: None,
+        },
+        &[value],
+        Cast {
+            operation_bits: Some(i64::from(width)),
+            ..Cast::new()
         },
     )
 }

@@ -65,7 +65,7 @@ pub struct RewriteContext<'a, X = ()> {
     pub disambiguation: crate::isel::memory_disambiguate::DisambiguationPolicy,
     /// What the construction-time simplifier knows of the function, made on first use (Python's
     /// `MIFunction.simplification`).
-    construction: Option<crate::isel::generic_simplify::SimplifyEnv>,
+    pub(crate) construction: Option<crate::isel::generic_simplify::SimplifyEnv>,
 }
 
 impl<'a, X> RewriteContext<'a, X> {

@@ -7,8 +7,8 @@
 //! extensions introduce operations. Stack arguments, aggregates, variadics, invokes, and special
 //! calling conventions remain generic.
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::Construction;
 use crate::isel::legalize::extend_before;
-use crate::isel::rewrite::builder::Construction;
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::TailCallKind;
 use crate::mir::{Constraint, Context, DataValue, Extension, GenericOp, LlvmType, Module, Type};
@@ -972,20 +972,13 @@ fn constrain_result(
 fn extend_argument(
     context: &mut Context,
     scope: &Construction<'_>,
-    anchor: OperationId,
+    block: crate::ir::BlockId,
     value: ValueId,
     extension: Option<Extension>,
 ) -> ValueId {
     match extension {
         None => value,
-        Some(e) => extend_before(
-            context,
-            scope,
-            anchor,
-            value,
-            e.kind == crate::mir::ExtensionKind::Sign,
-            e.extent_bits,
-        ),
+        Some(e) => extend_before(context, scope, block, value, e.kind, e.extent_bits),
     }
 }
 
@@ -1059,7 +1052,8 @@ fn returns(
         let terminator = context.block(source).terminator().unwrap();
         let operand = context.edge(edge).operands()[1];
         let value = matchers::operand_value(context, operand);
-        let extended = extend_argument(context, scope, terminator, value, plan.return_extension);
+        let _ = terminator;
+        let extended = extend_argument(context, scope, source, value, plan.return_extension);
         context.set_operand(operand, Some(extended));
     }
     true
@@ -1120,7 +1114,8 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
             };
             let slot = context.operation(call).operands()[position + 1];
             let value = matchers::operand_value(context, slot);
-            let extended = extend_argument(context, &scope, call, value, *extension);
+            let block = context.operation(call).block.expect("a placed call");
+            let extended = extend_argument(context, &scope, block, value, *extension);
             context.set_operand(slot, Some(extended));
             context
                 .properties_mut::<crate::mir::OperationProperties>(call)
