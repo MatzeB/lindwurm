@@ -58,9 +58,10 @@ pub const DEFAULT_OPTIONS: Options = Options {
     max_call_hoists: 64,
 };
 
-/// A set of small integers (Python's int bit masks).
+/// A set of small integers (Python's int bit masks). A block's values mostly fit two words,
+/// kept inline: the search makes new sets at every step.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
-pub struct Bits(Vec<u64>);
+pub struct Bits(smallvec::SmallVec<[u64; 2]>);
 
 impl Bits {
     fn trim(mut self) -> Self {
@@ -70,12 +71,12 @@ impl Bits {
         self
     }
     pub fn single(index: usize) -> Self {
-        let mut bits = vec![0; index / 64 + 1];
+        let mut bits = smallvec::smallvec![0; index / 64 + 1];
         bits[index / 64] = 1 << (index % 64);
         Self(bits)
     }
     pub fn full(count: usize) -> Self {
-        let mut bits = vec![u64::MAX; count / 64];
+        let mut bits: smallvec::SmallVec<[u64; 2]> = smallvec::smallvec![u64::MAX; count / 64];
         if !count.is_multiple_of(64) {
             bits.push((1u64 << (count % 64)) - 1);
         }
