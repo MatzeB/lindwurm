@@ -47,7 +47,7 @@ fn jumps(cx: &Context, block: BlockId) -> bool {
 }
 
 /// Whether only the never-taken edge of a `LOOP_INFINITE` leads to `block`.
-fn never_reached(cx: &Context, block: BlockId) -> bool {
+pub(crate) fn never_reached(cx: &Context, block: BlockId) -> bool {
     let incoming = cx.block(block).incoming();
     if incoming.len() != 1 {
         return false;

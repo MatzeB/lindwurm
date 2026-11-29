@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 43] = [
+pub const STAGES: [&str; 44] = [
     "isel.debug_records.detach_debug_records",
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
@@ -49,6 +49,7 @@ pub const STAGES: [&str; 43] = [
     "x86.late_combine.x86_late_combine",
     "x86.passes.x86_duplicate_return_blocks@2",
     "x86.vzeroupper.x86_insert_vzeroupper",
+    "x86.passes.x86_merge_identical_blocks",
     "scheduler.block_layout.layout_blocks",
     "x86.passes.x86_duplicate_jump_targets",
     "x86.false_dependencies.x86_break_false_dependencies",
@@ -289,6 +290,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 };
             }
             "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
+            "--no-merge-blocks" => selection.policy.merge_blocks = Some(false),
             "--no-select-diamonds" => selection.policy.select_diamonds = Some(false),
             "--fp80-stack-regions" => selection.policy.fp80_stack_regions = Some(true),
             "--no-fp80-stack-regions" => selection.policy.fp80_stack_regions = Some(false),
@@ -1238,6 +1240,24 @@ fn run_stage(
             let context = &mut contexts[function];
             crate::x86::vzeroupper::x86_insert_vzeroupper(context, &mut functions[function])
                 .map_err(DriverError)?;
+        }
+        "x86.passes.x86_merge_identical_blocks" => {
+            let mut policy =
+                crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                    .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module {
+                contexts,
+                functions,
+                ..
+            } = module;
+            if policy.merge_blocks {
+                crate::x86::block_merging::x86_merge_identical_blocks(
+                    &mut contexts[function],
+                    &mut functions[function],
+                )
+                .map_err(DriverError)?;
+            }
         }
         "scheduler.block_layout.layout_blocks" => {
             let mut policy =

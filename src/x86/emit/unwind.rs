@@ -552,6 +552,24 @@ fn states_at_entry(cx: &Context, entry: BlockId) -> HashMap<BlockId, State> {
         .collect()
 }
 
+/// What `cfi_rows` starts from at the top of a block (Python's `unwind_entry_states`): how far
+/// the stack and frame pointers are from the CFA, and where the callers' values of the
+/// callee-saved registers are. Blocks with equal states and equal instructions have the same
+/// rows, so one can stand for the other (block merging).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryState(State);
+
+/// [`EntryState`] for each block reachable from the entry.
+pub fn unwind_entry_states(cx: &Context, function: &MIFunction) -> HashMap<BlockId, EntryState> {
+    let Some(entry) = function.entry(cx) else {
+        return HashMap::default();
+    };
+    states_at_entry(cx, entry)
+        .into_iter()
+        .map(|(block, state)| (block, EntryState(state)))
+        .collect()
+}
+
 /// A slot first, then the register itself, then another register; the current one first among
 /// equals.
 fn rank(

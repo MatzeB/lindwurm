@@ -69,6 +69,9 @@ pub struct X86Policy {
     /// The same after allocation (`x86_duplicate_return_blocks` the second time and
     /// `x86_duplicate_jump_targets`).
     pub tail_duplication: usize,
+    /// Keep one copy of blocks that emit the same instructions and lead to the same blocks
+    /// (`scheduler/block_merging.py`; `--no-merge-blocks` turns it off).
+    pub merge_blocks: bool,
     /// Unfactor computed-goto dispatches after allocation, when calls and shared landing-register
     /// assignments are fixed; at most this many instructions with the terminator.
     pub indirect_tail_duplication: usize,
@@ -107,6 +110,8 @@ pub enum FramePointerKind {
 #[derive(Clone, Debug, Default)]
 pub struct PolicyOverrides {
     pub cmov_conversion: Option<bool>,
+    /// `--no-merge-blocks`.
+    pub merge_blocks: Option<bool>,
     pub early_tail_duplication: Option<usize>,
     /// `--early-tail-duplication-frame-frequency`.
     pub early_tail_duplication_frame_frequency: Option<f64>,
@@ -198,6 +203,9 @@ impl PolicyOverrides {
         }
         if let Some(on) = self.cmov_conversion {
             policy.cmov_conversion = on;
+        }
+        if let Some(on) = self.merge_blocks {
+            policy.merge_blocks = on;
         }
         if !self.regalloc_experiments.is_empty() {
             policy.regalloc_experiments = self.regalloc_experiments.clone();
@@ -344,6 +352,7 @@ impl X86Policy {
             early_tail_duplication: 3,
             early_tail_duplication_frame_frequency: 0.0,
             tail_duplication: 2,
+            merge_blocks: true,
             indirect_tail_duplication: 10,
             function_alignment,
             disambiguation: Default::default(),
