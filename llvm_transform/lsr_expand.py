@@ -14,7 +14,9 @@ the value. `node_of()` builds the tree of an `Expression`.
   model and new uses may not keep. Otherwise it becomes a new
   phi, `lsr.iv`, with its start expanded in the preheader and its increment
   `lsr.iv.next` placed at the increment position. A post-increment use reads
-  the increment.
+  the increment. A new phi is reused for the recurrence it was made for as
+  well, which its description need not match: the analysis folds the casts
+  of `zext(zext(trunc x))` that the expansion made into one extension.
 - After the rewrite, `Expander.sink_joined_increments()` lets uses of the
   phi plus the step read a branch's increment that dominates them, and
   makes equal branch increments that only the join reads one at the join.
@@ -378,6 +380,10 @@ class Expander:
         # Loops whose recurrences post-increment uses read incremented.
         self.post_increment: set[BasicBlock] = set()
         self.new_phis: list[Phi] = []
+        # The recurrence each new phi was made for. Its description, read
+        # from the instructions made, may fold casts the node keeps
+        # (zext(zext(trunc x)) as one extension), so does not find it.
+        self.phi_nodes: dict[Phi, AddRecNode] = {}
         # Reused header phis whose increment joins those of branches.
         self.reused_joins: list[tuple[Phi, Phi]] = []
         # assumed_not_poison() by block.
@@ -781,7 +787,11 @@ class Expander:
             if not isinstance(phi, Phi):
                 break
             described = analysis.describe(phi)
-            if described is None or node_of(described, header, self.manager) != node:
+            if described is None:
+                continue
+            if self.phi_nodes.get(phi) != node and (
+                node_of(described, header, self.manager) != node
+            ):
                 continue
             increment = phi.operands[phi.operands.index(latch) - 1]
             if not self._plain_increment_of(phi, increment, preheader_end):
@@ -895,6 +905,7 @@ class Expander:
         header.instructions.insert(0, phi)
         self.inserted.add(phi)
         self.new_phis.append(phi)
+        self.phi_nodes[phi] = node
         position = self.increment_positions.get(header, latch.terminator())
         if isinstance(node.type, PointerType):
             step = self.convert(step, _integer(64), position)

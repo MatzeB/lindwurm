@@ -412,6 +412,18 @@ expansions go right before the user. A complement `-1 - x` becomes
 and leaves the `xor` to the DAG combiner; our selection has no such fold,
 and `sub i1 true, x` would select as a move, a subtraction and a mask.
 
+A new phi is found again by the recurrence it was made for, not only by
+its description. The expansion's casts are separate instructions: a start
+that reads `zext(zext(trunc x))` gets a trunc and two zexts, and the
+analysis describes them as one extension, which the tree does not equal.
+Matching by description alone made a further phi and a further copy of the
+start for each use of the same recurrence (CPython's `PyUnicode_FindChar`
+kept three pointers stepping together). SCEVExpander compares SCEVs, which
+fold the casts alike on both sides, so it finds its phis by the SCEV. The
+congruent phi merge does not catch these copies: two copies of a start
+deeper than the poison walk differ in their intermediate instructions, so
+neither phi is provably poison only where the other is.
+
 An invariant already consumed by an `icmp` and a dominating branch is
 reused by its expression, including a low-bit remainder whose expanded
 description uses narrower arithmetic. The consuming branch proves that
