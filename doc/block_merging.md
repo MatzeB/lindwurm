@@ -49,7 +49,13 @@ The MIR stays in SSA form. Where the two blocks read different values from
 one home, the kept block gets an argument in that home, and every
 predecessor passes the value it has there: the predecessors of the kept
 block the one it read, those of the removed block the other. A value both
-read needs nothing; it dominates the predecessors of both.
+read needs nothing; it dominates the predecessors of both. Neither do two
+`ARBITRARY` instances without a register, uncommitted when the allocator
+ran: either read takes any bits, so the kept block reads its own, and an
+argument for them would need a register they never got. A tail that moves
+such a read away from its instance's block gets an instance of its own
+(`localize_unallocated_arbitrary()`, doc/arbitrary_and_undef.md); one
+nothing reads any more goes.
 
 What the instructions do not show has to agree as well, and the target says
 what that is (`entry_states`). On x86 it is the unwinder's description

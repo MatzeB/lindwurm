@@ -112,9 +112,11 @@ an instance: one `freeze(undef)`.
     new block (`carry_edge_arbitrary()`);
   - after allocation, an instance without a register was uncommitted when
     the allocator ran. Edge-move hoisting, block layout's forwarding of
-    jump-only blocks and the late tail duplications may move or copy such a
-    read elsewhere; `localize_unallocated_arbitrary()` then gives each read
-    an instance of its own in front of it.
+    jump-only blocks, the late tail duplications and the tails block merging
+    shares may move or copy such a read elsewhere;
+    `localize_unallocated_arbitrary()` then gives each read an instance of
+    its own in front of it. Block merging pairs two such reads in blocks it
+    makes one without an argument for them: each takes any bits.
 
   Before allocation, an instance left behind by a pass that does not move
   it is committed, which is correct and costs a register.

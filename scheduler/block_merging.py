@@ -20,8 +20,12 @@ What they emit is the same text, so the predecessors of the second go to
 the first and the second is removed. A value from outside that both read is
 the same value, or two that share a home (register and subregister, a stack
 object's contents, the state); for the latter the kept block gets an
-argument, which each predecessor feeds with its own. Merging repeats until
-nothing changes: blocks that led to merged blocks may have become the same.
+argument, which each predecessor feeds with its own. Two `ARBITRARY`
+instances without a register pair up without one: either read takes any
+bits. Merging repeats until nothing changes: blocks that led to merged
+blocks may have become the same. Reads of such instances that end up away
+from their instance's block, as in a shared tail, get one of their own
+(`localize_unallocated_arbitrary()`).
 
 `entry_states()` gives, per block, what else has to agree at its top before
 two blocks may share their instructions, compared with `==`; a block it does
@@ -76,6 +80,7 @@ from ir.mutate import (
     set_edge_destination,
     set_edge_source,
 )
+from mir.arbitrary import ARBITRARY, localize_unallocated_arbitrary
 from mir.infinite_loops import never_reached
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
@@ -240,6 +245,10 @@ def _same_value(
     position_b = positions_b.get(b)
     if position_a is not None or position_b is not None:
         return position_a == position_b
+    if _any_bits(a) and _any_bits(b):
+        # Either read takes any bits: the kept block's own will do, and no
+        # argument stands for them, which would need a register.
+        return True
     known = outside.get(a)
     if known is not None:
         return known is b
@@ -247,6 +256,12 @@ def _same_value(
         return False
     outside[a] = b
     return True
+
+
+def _any_bits(value: Value) -> bool:
+    """Whether `value` is an `ARBITRARY` that allocation gave no register:
+    uncommitted then, so its read takes any bits (mir/arbitrary.py)."""
+    return value.owner.name is ARBITRARY and assigned_register(value) is None
 
 
 def _match_tails(a: Block, b: Block, count: int) -> dict[Value, Value] | int:
@@ -553,15 +568,28 @@ def merge_identical_blocks(
     assert function.has_property(REGISTERS_ASSIGNED)
     known = _Known(entry_states, tails)
     removed = _merge_whole_blocks(function, known)
-    if tails is None or tails.minimum <= 0:
-        return removed
-    while True:
-        shared = _share_tails(function, known, tails)
-        if not shared:
-            return removed
-        removed += shared
-        # The blocks in front of a shared tail may be the same now.
-        removed += _merge_whole_blocks(function, known)
+    if tails is not None and tails.minimum > 0:
+        while True:
+            shared = _share_tails(function, known, tails)
+            if not shared:
+                break
+            removed += shared
+            # The blocks in front of a shared tail may be the same now.
+            removed += _merge_whole_blocks(function, known)
+    if removed:
+        _localize_any_bits(function)
+    return removed
+
+
+def _localize_any_bits(function: MIFunction) -> None:
+    """A read of an `ARBITRARY` without a register that a tail took away
+    from its instance's block, or that a kept block reads for others, gets
+    an instance of its own; one that nothing reads any more goes."""
+    localize_unallocated_arbitrary(function)
+    for block in function.blocks:
+        for operation in list(block.operations):
+            if operation.name is ARBITRARY and not operation.results[0].uses:
+                invalidate_operation(operation)
 
 
 def _merge_whole_blocks(function: MIFunction, known: _Known) -> int:
