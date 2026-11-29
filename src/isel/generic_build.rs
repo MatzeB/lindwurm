@@ -60,6 +60,12 @@ impl ResultType for LlvmType {
     }
 }
 
+impl ResultType for &Box<LlvmType> {
+    fn result_type(self) -> Type {
+        Type::Llvm(self.mir_text())
+    }
+}
+
 impl ResultType for Type {
     fn result_type(self) -> Type {
         self

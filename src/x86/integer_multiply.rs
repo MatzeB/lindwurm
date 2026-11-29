@@ -5,8 +5,7 @@ use super::features::{FeatureAVX2, Features};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
-use crate::isel::vector_intrinsics::{builtin_with, eb};
-use crate::mir::generic::Fields;
+use crate::isel::vector_intrinsics::builtin_with;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 
@@ -209,7 +208,13 @@ fn combine_word_high_product(cx: Cx<'_, '_>, operation: OperationId, features: &
             && cx.context.opcode(user) == GenericOp::Trunc.id()
             && cx.value_type(cx.result(user)) == ty
         {
-            let low = eb(cx, user, GenericOp::Mul, &ty, vec![a, b], Fields::new());
+            let low = cx.build_value(
+                cx.block_of(user),
+                GenericOp::Mul,
+                &ty,
+                &[a, b],
+                crate::mir::generic::BinOp::new(),
+            );
             replace_pure(cx.context, user, low);
         }
     }

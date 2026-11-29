@@ -4,7 +4,7 @@
 use super::rewrite::builder::{Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
-use crate::isel::generic_build::{build_constant, build_iconst, build_undef};
+use crate::isel::generic_build::{build_constant, build_undef};
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -28,25 +28,6 @@ fn lanes(ty: &LlvmType) -> u64 {
         LlvmType::Vector { count, .. } => *count,
         _ => 1,
     }
-}
-
-pub fn eb(
-    cx: Cx<'_, '_>,
-    anchor: OperationId,
-    op: GenericOp,
-    ty: &LlvmType,
-    operands: Vec<ValueId>,
-    fields: Fields,
-) -> ValueId {
-    let block = cx.block_of(anchor);
-    let properties =
-        crate::mir::generic::generic_properties(op, fields).expect("a well-formed record");
-    cx.build_value(block, op, ty, &operands, properties)
-}
-
-/// The integer `value` of `bits` bits, as an operand.
-pub fn int<X>(cx: &mut RewriteContext<'_, X>, bits: u32, value: impl Into<BigInt>) -> ValueId {
-    build_iconst(cx.context, cx.function, LlvmType::Integer(bits), value)
 }
 
 fn call_result_type(cx: &RewriteContext<'_, ()>, operation: OperationId) -> LlvmType {
@@ -140,27 +121,33 @@ fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> 
     };
     let mut result: Option<ValueId> = None;
     for n in 0..count {
-        let constant = int(cx, 64, n);
-        let lane = eb(
-            cx,
-            operation,
+        let constant = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(64),
+            n,
+        );
+        let lane = cx.build_value(
+            cx.block_of(operation),
             GenericOp::ExtractElement,
             &element,
-            vec![vector, constant],
-            Fields::new(),
+            &[vector, constant],
+            crate::mir::generic::Plain,
         );
         let first = match result {
             None => start,
             Some(r) => r,
         };
-        result = Some(eb(
-            cx,
-            operation,
-            step,
-            &element,
-            vec![first, lane],
-            Fields::new(),
-        ));
+        result = Some(
+            cx.build_value(
+                cx.block_of(operation),
+                step,
+                &element,
+                &[first, lane],
+                crate::mir::generic::generic_properties(step, Fields::new())
+                    .expect("a well-formed record"),
+            ),
+        );
     }
     result
 }
@@ -173,38 +160,45 @@ fn count_mask_bits(
     ty: &LlvmType,
 ) -> ValueId {
     let mask_lanes = lanes(&cx.value_type(mask));
-    let mut bits = eb(
-        cx,
-        operation,
+    let mut bits = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Bitcast,
-        &LlvmType::Integer(mask_lanes as u32),
-        vec![mask],
-        Fields::new(),
+        LlvmType::Integer(mask_lanes as u32),
+        &[mask],
+        crate::mir::generic::Cast::new(),
     );
     let count_bits = (mask_lanes as u32).max(32);
     let count_type = LlvmType::Integer(count_bits);
     let flag: ValueId;
     if mask_lanes < 32 {
-        bits = eb(
-            cx,
-            operation,
+        bits = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Zext,
             &count_type,
-            vec![bits],
-            Fields::new(),
+            &[bits],
+            crate::mir::generic::Cast::new(),
         );
         if matchers::int_constant(cx.context, zero_is_poison) != Some(&BigInt::from(1)) {
-            let constant = int(cx, count_bits, BigInt::from(1) << mask_lanes);
-            bits = eb(
-                cx,
-                operation,
+            let constant = crate::isel::generic_build::build_iconst(
+                cx.context,
+                cx.function,
+                LlvmType::Integer(count_bits),
+                BigInt::from(1) << mask_lanes,
+            );
+            bits = cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Or,
                 &count_type,
-                vec![bits, constant],
-                Fields::new(),
+                &[bits, constant],
+                crate::mir::generic::BinOp::new(),
             );
         }
-        flag = int(cx, 1, 1);
+        flag = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(1),
+            1,
+        );
     } else {
         flag = zero_is_poison;
     }
@@ -226,7 +220,14 @@ fn count_mask_bits(
     } else {
         GenericOp::Trunc
     };
-    eb(cx, operation, extend, ty, vec![count], Fields::new())
+    cx.build_value(
+        cx.block_of(operation),
+        extend,
+        ty,
+        &[count],
+        crate::mir::generic::generic_properties(extend, Fields::new())
+            .expect("a well-formed record"),
+    )
 }
 
 fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
@@ -255,13 +256,12 @@ fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
     let zero = Const::Text(counts_type.clone(), "zeroinitializer".into());
     let counts = build_constant(cx.context, cx.function, &counts);
     let zero = build_constant(cx.context, cx.function, &zero);
-    let selected = eb(
-        cx,
-        operation,
+    let selected = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Select,
         &counts_type,
-        vec![arguments[0], counts, zero],
-        Fields::new(),
+        &[arguments[0], counts, zero],
+        crate::mir::generic::Select::new(),
     );
     let maximum = builtin(
         cx,
@@ -270,14 +270,18 @@ fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
         &ty,
         vec![selected],
     );
-    let constant = int(cx, *bits, n);
-    Some(eb(
-        cx,
-        operation,
+    let constant = crate::isel::generic_build::build_iconst(
+        cx.context,
+        cx.function,
+        LlvmType::Integer(*bits),
+        n,
+    );
+    Some(cx.build_value(
+        cx.block_of(operation),
         GenericOp::Sub,
         &ty,
-        vec![constant, maximum],
-        Fields::new(),
+        &[constant, maximum],
+        crate::mir::generic::BinOp::new(),
     ))
 }
 
@@ -299,31 +303,38 @@ fn last_active_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
     let mut result = fallback;
     let mut last = None;
     for n in 0..count {
-        let constant = int(cx, 64, n);
-        let lane = eb(
-            cx,
-            operation,
+        let constant = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(64),
+            n,
+        );
+        let lane = cx.build_value(
+            cx.block_of(operation),
             GenericOp::ExtractElement,
             &element,
-            vec![vector, constant],
-            Fields::new(),
+            &[vector, constant],
+            crate::mir::generic::Plain,
         );
-        let constant = int(cx, 64, n);
-        let active = eb(
-            cx,
-            operation,
+        let constant = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(64),
+            n,
+        );
+        let active = cx.build_value(
+            cx.block_of(operation),
             GenericOp::ExtractElement,
-            &i1(),
-            vec![mask, constant],
-            Fields::new(),
+            i1(),
+            &[mask, constant],
+            crate::mir::generic::Plain,
         );
-        let select = eb(
-            cx,
-            operation,
+        let select = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Select,
             &element,
-            vec![active, lane, result],
-            Fields::new(),
+            &[active, lane, result],
+            crate::mir::generic::Select::new(),
         );
         result = select;
         last = Some(select);
@@ -339,13 +350,12 @@ fn compare(
     right: ValueId,
     ty: &LlvmType,
 ) -> ValueId {
-    eb(
-        cx,
-        anchor,
+    cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Icmp,
-        &vector_of(lanes(ty), &i1()),
-        vec![left, right],
-        Fields::new().pred(predicate),
+        vector_of(lanes(ty), &i1()),
+        &[left, right],
+        crate::mir::generic::Compare::new(predicate),
     )
 }
 
@@ -386,53 +396,62 @@ fn wide_product(
     } else {
         GenericOp::Zext
     };
-    let wa = eb(cx, anchor, extend, &wide, vec![a], Fields::new());
-    let wb = eb(cx, anchor, extend, &wide, vec![b], Fields::new());
-    let product = eb(
-        cx,
-        anchor,
+    let wa = cx.build_value(
+        cx.block_of(anchor),
+        extend,
+        &wide,
+        &[a],
+        crate::mir::generic::generic_properties(extend, Fields::new())
+            .expect("a well-formed record"),
+    );
+    let wb = cx.build_value(
+        cx.block_of(anchor),
+        extend,
+        &wide,
+        &[b],
+        crate::mir::generic::generic_properties(extend, Fields::new())
+            .expect("a well-formed record"),
+    );
+    let product = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Mul,
         &wide,
-        vec![wa, wb],
-        Fields::new(),
+        &[wa, wb],
+        crate::mir::generic::BinOp::new(),
     );
-    let low = eb(
-        cx,
-        anchor,
+    let low = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Trunc,
         &ty,
-        vec![product],
-        Fields::new(),
+        &[product],
+        crate::mir::generic::Cast::new(),
     );
     let constant = splat_vector(cx, &wide, 2 * bits, u64::from(bits));
-    let shifted = eb(
-        cx,
-        anchor,
+    let shifted = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Lshr,
         &wide,
-        vec![product, constant],
-        Fields::new(),
+        &[product, constant],
+        crate::mir::generic::BinOp::new(),
     );
-    let high = eb(
-        cx,
-        anchor,
+    let high = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Trunc,
         &ty,
-        vec![shifted],
-        Fields::new(),
+        &[shifted],
+        crate::mir::generic::Cast::new(),
     );
     if !signed {
         let constant = zero_vector(cx, &ty);
         return (low, compare(cx, anchor, Predicate::Ne, high, constant, &ty));
     }
     let constant = splat_vector(cx, &ty, bits, u64::from(bits - 1));
-    let sign = eb(
-        cx,
-        anchor,
+    let sign = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Ashr,
         &ty,
-        vec![low, constant],
-        Fields::new(),
+        &[low, constant],
+        crate::mir::generic::BinOp::new(),
     );
     (low, compare(cx, anchor, Predicate::Ne, high, sign, &ty))
 }
@@ -462,58 +481,72 @@ fn lane_products(
     let mut overflow = build_undef(cx.context, cx.function, &mask_type);
     let (mut result_op, mut overflow_op) = (None, None);
     for n in 0..*count {
-        let constant = int(cx, 64, n);
-        let x = eb(
-            cx,
-            anchor,
-            GenericOp::ExtractElement,
-            element,
-            vec![a, constant],
-            Fields::new(),
+        let constant = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(64),
+            n,
         );
-        let constant = int(cx, 64, n);
-        let y = eb(
-            cx,
-            anchor,
+        let x = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::ExtractElement,
             element,
-            vec![b, constant],
-            Fields::new(),
+            &[a, constant],
+            crate::mir::generic::Plain,
+        );
+        let constant = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(64),
+            n,
+        );
+        let y = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::ExtractElement,
+            element,
+            &[b, constant],
+            crate::mir::generic::Plain,
         );
         let call = builtin(cx, anchor, &callee, &pair, vec![x, y]);
-        let lane = eb(
-            cx,
-            anchor,
+        let lane = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::ExtractValue,
             element,
-            vec![call],
-            Fields::new().indices(vec![0]),
+            &[call],
+            crate::mir::generic::Indices::new(vec![0]),
         );
-        let bit = eb(
-            cx,
-            anchor,
+        let bit = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::ExtractValue,
-            &i1(),
-            vec![call],
-            Fields::new().indices(vec![1]),
+            i1(),
+            &[call],
+            crate::mir::generic::Indices::new(vec![1]),
         );
-        let constant = int(cx, 64, n);
-        let r = eb(
-            cx,
-            anchor,
+        let constant = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(64),
+            n,
+        );
+        let r = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::InsertElement,
             &ty,
-            vec![result, lane, constant],
-            Fields::new(),
+            &[result, lane, constant],
+            crate::mir::generic::Plain,
         );
-        let constant = int(cx, 64, n);
-        let o = eb(
-            cx,
-            anchor,
+        let constant = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(64),
+            n,
+        );
+        let o = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::InsertElement,
             &mask_type,
-            vec![overflow, bit, constant],
-            Fields::new(),
+            &[overflow, bit, constant],
+            crate::mir::generic::Plain,
         );
         result = r;
         overflow = o;
@@ -593,13 +626,13 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
         } else {
             GenericOp::Sub
         };
-        result = eb(
-            cx,
-            operation,
+        result = cx.build_value(
+            cx.block_of(operation),
             arithmetic,
             vector_type,
-            vec![a, b],
-            Fields::new(),
+            &[a, b],
+            crate::mir::generic::generic_properties(arithmetic, Fields::new())
+                .expect("a well-formed record"),
         );
         overflow = match kind.as_str() {
             "uadd" => compare(cx, operation, Predicate::Ult, result, a, vector_type),
@@ -613,13 +646,12 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
                 };
                 let constant = zero_vector(cx, vector_type);
                 let sign = compare(cx, operation, predicate, b, constant, vector_type);
-                eb(
-                    cx,
-                    operation,
+                cx.build_value(
+                    cx.block_of(operation),
                     GenericOp::Xor,
                     mask_type,
-                    vec![below, sign],
-                    Fields::new(),
+                    &[below, sign],
+                    crate::mir::generic::BinOp::new(),
                 )
             }
         };
@@ -649,21 +681,19 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
     }
     if !cx.context.value(struct_value).uses().is_empty() {
         let constant = build_undef(cx.context, cx.function, &ty);
-        let pair = eb(
-            cx,
-            operation,
+        let pair = cx.build_value(
+            cx.block_of(operation),
             GenericOp::InsertValue,
             &ty,
-            vec![constant, result],
-            Fields::new().indices(vec![0]),
+            &[constant, result],
+            crate::mir::generic::Indices::new(vec![0]),
         );
-        let whole = eb(
-            cx,
-            operation,
+        let whole = cx.build_value(
+            cx.block_of(operation),
             GenericOp::InsertValue,
             &ty,
-            vec![pair, overflow],
-            Fields::new().indices(vec![1]),
+            &[pair, overflow],
+            crate::mir::generic::Indices::new(vec![1]),
         );
         replace_pure(cx.context, operation, whole);
     } else {

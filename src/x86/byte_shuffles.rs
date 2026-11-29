@@ -19,9 +19,8 @@ use super::features::{FeatureSSSE3, Features};
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::isel::rewrite::builder::{Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
-use crate::isel::vector_intrinsics::{builtin_with, eb};
+use crate::isel::vector_intrinsics::builtin_with;
 use crate::isel::vector_legalize::constant_lane;
-use crate::mir::generic::Fields;
 use crate::mir::{GenericOp, LlvmType};
 
 const PSHUFB: &str = "llvm.x86.ssse3.pshuf.b.128";
@@ -73,13 +72,12 @@ fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
     let bytes_source = if cx.value_type(source) == bytes {
         source
     } else {
-        eb(
-            cx,
-            operation,
+        cx.build_value(
+            cx.block_of(operation),
             GenericOp::Bitcast,
             &bytes,
-            vec![source],
-            Fields::new(),
+            &[source],
+            crate::mir::generic::Cast::new(),
         )
     };
     let lanes: Vec<String> = selection
@@ -99,13 +97,12 @@ fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
         vec![bytes_source, mask],
         true,
     );
-    let cast = eb(
-        cx,
-        operation,
+    let cast = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Bitcast,
         &ty,
-        vec![shuffled],
-        Fields::new(),
+        &[shuffled],
+        crate::mir::generic::Cast::new(),
     );
     replace_pure(cx.context, operation, cast);
     for &dead in &chain[1..] {

@@ -15,8 +15,8 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::build_constant;
 use crate::isel::rewrite::builder::{Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
-use crate::isel::vector_intrinsics::{builtin_with, eb, int};
-use crate::mir::generic::{Fields, GenericProps, Predicate};
+use crate::isel::vector_intrinsics::builtin_with;
+use crate::mir::generic::{GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
 
@@ -397,13 +397,12 @@ fn byte_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId {
     if ty == lanes {
         return value;
     }
-    eb(
-        cx,
-        anchor,
+    cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Bitcast,
         &lanes,
-        vec![value],
-        Fields::new(),
+        &[value],
+        crate::mir::generic::Cast::new(),
     )
 }
 
@@ -464,46 +463,47 @@ fn rewrite_as_mask(
             scalable: false,
             element: Box::new(LlvmType::Integer(1)),
         };
-        masks.push(eb(
-            cx,
-            anchor,
+        masks.push(cx.build_value(
+            cx.block_of(anchor),
             GenericOp::Icmp,
             &mask_type,
-            vec![first, second],
-            Fields::new().pred(Predicate::Eq),
+            &[first, second],
+            crate::mir::generic::Compare::new(Predicate::Eq),
         ));
     }
     let mut mask = masks[0];
     for &other in &masks[1..] {
         let ty = cx.value_type(mask);
-        mask = eb(
-            cx,
-            anchor,
+        mask = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::And,
             &ty,
-            vec![mask, other],
-            Fields::new(),
+            &[mask, other],
+            crate::mir::generic::BinOp::new(),
         );
     }
     let (count, _) = vector(&cx.value_type(mask)).unwrap();
     let bits = LlvmType::Integer(count as u32);
-    let cast = eb(
-        cx,
-        anchor,
+    let cast = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Bitcast,
         &bits,
-        vec![mask],
-        Fields::new(),
+        &[mask],
+        crate::mir::generic::Cast::new(),
     );
     let predicate = if zero { Predicate::Eq } else { Predicate::Ne };
-    let constant = int(cx, count as u32, -1);
-    let test = eb(
-        cx,
-        anchor,
+    let constant = crate::isel::generic_build::build_iconst(
+        cx.context,
+        cx.function,
+        LlvmType::Integer(count as u32),
+        -1,
+    );
+    let test = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Icmp,
-        &LlvmType::Integer(1),
-        vec![cast, constant],
-        Fields::new().pred(predicate),
+        LlvmType::Integer(1),
+        &[cast, constant],
+        crate::mir::generic::Compare::new(predicate),
     );
     let inputs = matchers::data_inputs(cx.context, anchor);
     replace_pure(cx.context, anchor, test);
@@ -522,13 +522,12 @@ fn integer_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
             scalable: false,
             element: Box::new(LlvmType::Integer(bits)),
         };
-        let made = eb(
-            cx,
-            anchor,
+        let made = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::Sext,
             &lanes,
-            vec![value],
-            Fields::new(),
+            &[value],
+            crate::mir::generic::Cast::new(),
         );
         return made;
     }
@@ -541,13 +540,12 @@ fn integer_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
         element: Box::new(LlvmType::Integer(64)),
     };
 
-    eb(
-        cx,
-        anchor,
+    cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Bitcast,
         &lanes,
-        vec![value],
-        Fields::new(),
+        &[value],
+        crate::mir::generic::Cast::new(),
     )
 }
 
@@ -565,13 +563,12 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
         a = integer_lanes(cx, anchor, a);
         let second = integer_lanes(cx, anchor, second);
         let ty = cx.value_type(a);
-        let x = eb(
-            cx,
-            anchor,
+        let x = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::Xor,
             &ty,
-            vec![a, second],
-            Fields::new(),
+            &[a, second],
+            crate::mir::generic::BinOp::new(),
         );
         a = x;
     }
@@ -590,14 +587,18 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
         true,
     );
     let predicate = if zero { Predicate::Eq } else { Predicate::Ne };
-    let constant = int(cx, bits, 0);
-    let test = eb(
-        cx,
-        anchor,
+    let constant = crate::isel::generic_build::build_iconst(
+        cx.context,
+        cx.function,
+        LlvmType::Integer(bits),
+        0,
+    );
+    let test = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Icmp,
-        &LlvmType::Integer(1),
-        vec![reduce, constant],
-        Fields::new().pred(predicate),
+        LlvmType::Integer(1),
+        &[reduce, constant],
+        crate::mir::generic::Compare::new(predicate),
     );
     let inputs = matchers::data_inputs(cx.context, anchor);
     replace_pure(cx.context, anchor, test);

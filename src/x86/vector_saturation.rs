@@ -10,7 +10,7 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::build_constant;
 use crate::isel::rewrite::builder::{Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, matchers};
-use crate::isel::vector_intrinsics::{builtin, eb};
+use crate::isel::vector_intrinsics::builtin;
 use crate::mir::generic::{Fields, GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -286,13 +286,12 @@ fn narrow(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization
     } else {
         let constant = splat(cx, &wide, limit);
         let clamped = call(cx, operation, "umin", &wide, vec![y, constant]);
-        eb(
-            cx,
-            operation,
+        cx.build_value(
+            cx.block_of(operation),
             GenericOp::Trunc,
             &ty,
-            vec![clamped],
-            Fields::new(),
+            &[clamped],
+            crate::mir::generic::Cast::new(),
         )
     };
     let mut narrowed = None;
@@ -330,13 +329,12 @@ fn frozen_or_constant(
     if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
         return value;
     }
-    eb(
-        cx,
-        anchor,
+    cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Freeze,
         ty,
-        vec![value],
-        Fields::new(),
+        &[value],
+        crate::mir::generic::Plain,
     )
 }
 
@@ -362,32 +360,39 @@ pub fn expand_saturating_arithmetic(
     if kind == "usub" {
         if policy.native_minmax("umax", &ty) {
             let maximum = call(cx, operation, "umax", &ty, vec![a, b]);
-            return eb(
-                cx,
-                operation,
+            return cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Sub,
                 &ty,
-                vec![maximum, b],
-                fields(),
+                &[maximum, b],
+                crate::mir::generic::generic_properties(GenericOp::Sub, fields())
+                    .expect("a well-formed record"),
             );
         }
-        let difference = eb(cx, operation, GenericOp::Sub, &ty, vec![a, b], fields());
-        let borrow = eb(
-            cx,
-            operation,
+        let difference = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Sub,
+            &ty,
+            &[a, b],
+            crate::mir::generic::generic_properties(GenericOp::Sub, fields())
+                .expect("a well-formed record"),
+        );
+        let borrow = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Icmp,
             &mask,
-            vec![a, b],
-            fields().pred(Predicate::Ugt),
+            &[a, b],
+            crate::mir::generic::generic_properties(GenericOp::Icmp, fields().pred(Predicate::Ugt))
+                .expect("a well-formed record"),
         );
         let constant = splat(cx, &ty, 0);
-        return eb(
-            cx,
-            operation,
+        return cx.build_value(
+            cx.block_of(operation),
             GenericOp::Select,
             &ty,
-            vec![borrow, difference, constant],
-            fields(),
+            &[borrow, difference, constant],
+            crate::mir::generic::generic_properties(GenericOp::Select, fields())
+                .expect("a well-formed record"),
         );
     }
     if kind == "uadd" {
@@ -398,96 +403,116 @@ pub fn expand_saturating_arithmetic(
                 Some(c) => splat(cx, &ty, !c),
                 None => {
                     let ones = splat(cx, &ty, -1);
-                    eb(cx, operation, GenericOp::Xor, &ty, vec![b, ones], fields())
+                    cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Xor,
+                        &ty,
+                        &[b, ones],
+                        crate::mir::generic::generic_properties(GenericOp::Xor, fields())
+                            .expect("a well-formed record"),
+                    )
                 }
             };
             let minimum = call(cx, operation, "umin", &ty, vec![a, inverse]);
-            return eb(
-                cx,
-                operation,
+            return cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Add,
                 &ty,
-                vec![minimum, b],
-                fields(),
+                &[minimum, b],
+                crate::mir::generic::generic_properties(GenericOp::Add, fields())
+                    .expect("a well-formed record"),
             );
         }
-        let total = eb(cx, operation, GenericOp::Add, &ty, vec![a, b], fields());
-        let carry = eb(
-            cx,
-            operation,
+        let total = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Add,
+            &ty,
+            &[a, b],
+            crate::mir::generic::generic_properties(GenericOp::Add, fields())
+                .expect("a well-formed record"),
+        );
+        let carry = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Icmp,
             &mask,
-            vec![a, total],
-            fields().pred(Predicate::Ugt),
+            &[a, total],
+            crate::mir::generic::generic_properties(GenericOp::Icmp, fields().pred(Predicate::Ugt))
+                .expect("a well-formed record"),
         );
         let constant = splat(cx, &ty, -1);
-        return eb(
-            cx,
-            operation,
+        return cx.build_value(
+            cx.block_of(operation),
             GenericOp::Select,
             &ty,
-            vec![carry, constant, total],
-            fields(),
+            &[carry, constant, total],
+            crate::mir::generic::generic_properties(GenericOp::Select, fields())
+                .expect("a well-formed record"),
         );
     }
     let add = kind == "sadd";
-    let result = eb(
-        cx,
-        operation,
+    let result = cx.build_value(
+        cx.block_of(operation),
         if add { GenericOp::Add } else { GenericOp::Sub },
         &ty,
-        vec![a, b],
-        fields(),
+        &[a, b],
+        crate::mir::generic::generic_properties(
+            if add { GenericOp::Add } else { GenericOp::Sub },
+            fields(),
+        )
+        .expect("a well-formed record"),
     );
-    let below = eb(
-        cx,
-        operation,
+    let below = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Icmp,
         &mask,
-        vec![result, a],
-        fields().pred(Predicate::Slt),
+        &[result, a],
+        crate::mir::generic::generic_properties(GenericOp::Icmp, fields().pred(Predicate::Slt))
+            .expect("a well-formed record"),
     );
     let constant = splat(cx, &ty, 0);
-    let side = eb(
-        cx,
-        operation,
+    let side = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Icmp,
         &mask,
-        vec![b, constant],
-        fields().pred(if add { Predicate::Slt } else { Predicate::Sgt }),
+        &[b, constant],
+        crate::mir::generic::generic_properties(
+            GenericOp::Icmp,
+            fields().pred(if add { Predicate::Slt } else { Predicate::Sgt }),
+        )
+        .expect("a well-formed record"),
     );
-    let overflow = eb(
-        cx,
-        operation,
+    let overflow = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Xor,
         &mask,
-        vec![below, side],
-        fields(),
+        &[below, side],
+        crate::mir::generic::generic_properties(GenericOp::Xor, fields())
+            .expect("a well-formed record"),
     );
     let constant = splat(cx, &ty, bits - 1);
-    let sign = eb(
-        cx,
-        operation,
+    let sign = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Ashr,
         &ty,
-        vec![result, constant],
-        fields(),
+        &[result, constant],
+        crate::mir::generic::generic_properties(GenericOp::Ashr, fields())
+            .expect("a well-formed record"),
     );
     let constant = splat(cx, &ty, BigInt::from(1) << (bits - 1));
-    let bound = eb(
-        cx,
-        operation,
+    let bound = cx.build_value(
+        cx.block_of(operation),
         GenericOp::Xor,
         &ty,
-        vec![sign, constant],
-        fields(),
+        &[sign, constant],
+        crate::mir::generic::generic_properties(GenericOp::Xor, fields())
+            .expect("a well-formed record"),
     );
-    eb(
-        cx,
-        operation,
+    cx.build_value(
+        cx.block_of(operation),
         GenericOp::Select,
         &ty,
-        vec![overflow, bound, result],
-        fields(),
+        &[overflow, bound, result],
+        crate::mir::generic::generic_properties(GenericOp::Select, fields())
+            .expect("a well-formed record"),
     )
 }

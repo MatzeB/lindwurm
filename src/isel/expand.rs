@@ -26,53 +26,6 @@ fn i1() -> LlvmType {
     LlvmType::Integer(1)
 }
 
-/// A new operation in front of the anchor; constants among the operands are defined as the
-/// builder needs them, each use its own.
-fn eb<X>(
-    cx: &mut RewriteContext<'_, X>,
-    anchor: OperationId,
-    op: GenericOp,
-    ty: &LlvmType,
-    operands: Vec<ValueId>,
-    fields: Fields,
-) -> R<ValueId> {
-    let block = cx.block_of(anchor);
-    let properties = crate::mir::generic::generic_properties(op, fields)?;
-    Ok(cx.build_value(block, op, ty, &operands, properties))
-}
-
-fn int<X>(cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: impl Into<BigInt>) -> ValueId {
-    build_iconst(cx.context, cx.function, ty, value)
-}
-
-fn simple<X>(
-    cx: &mut RewriteContext<'_, X>,
-    a: OperationId,
-    op: GenericOp,
-    ty: &LlvmType,
-    x: ValueId,
-    y: ValueId,
-) -> R<ValueId> {
-    eb(cx, a, op, ty, vec![x, y], Fields::new())
-}
-
-fn compare<X>(
-    cx: &mut RewriteContext<'_, X>,
-    a: OperationId,
-    predicate: Predicate,
-    x: ValueId,
-    y: ValueId,
-) -> R<ValueId> {
-    eb(
-        cx,
-        a,
-        GenericOp::Icmp,
-        &i1(),
-        vec![x, y],
-        Fields::new().pred(predicate),
-    )
-}
-
 /// The return type, argument values and variadic flag of a builtin call.
 struct CallInfo {
     result: LlvmType,
@@ -134,14 +87,13 @@ pub fn expand_odd_bitreverse<X>(
     }
     let width = [8u32, 16, 32, 64].into_iter().find(|&w| w >= bits).unwrap();
     let wide = LlvmType::Integer(width);
-    let operand = eb(
-        cx,
-        value,
+    let operand = cx.build_value(
+        cx.block_of(value),
         GenericOp::Zext,
         &wide,
-        vec![info.arguments[0]],
-        Fields::new(),
-    )?;
+        &[info.arguments[0]],
+        crate::mir::generic::Cast::new(),
+    );
     let signature = LlvmType::Function {
         result: Box::new(wide.clone()),
         parameters: vec![wide.clone()],
@@ -166,16 +118,21 @@ pub fn expand_odd_bitreverse<X>(
     let block = cx.block_of(value);
     let call = cx.build_call(block, &wide, &[constant, operand], properties)?;
     let reversed = cx.result(call);
-    let constant = int(cx, &wide, width - bits);
-    let shifted = simple(cx, value, GenericOp::Lshr, &wide, reversed, constant)?;
-    Ok(Some(eb(
-        cx,
-        value,
+    let constant = build_iconst(cx.context, cx.function, &wide, width - bits);
+    let shifted = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Lshr,
+        &wide,
+        &[reversed, constant],
+        crate::mir::generic::BinOp::new(),
+    );
+    Ok(Some(cx.build_value(
+        cx.block_of(value),
         GenericOp::Trunc,
         &info.result,
-        vec![shifted],
-        Fields::new(),
-    )?))
+        &[shifted],
+        crate::mir::generic::Cast::new(),
+    )))
 }
 
 fn population_count<X>(
@@ -188,23 +145,21 @@ fn population_count<X>(
     let width = [8u32, 16, 32, 64].into_iter().find(|&w| w >= bits).unwrap();
     if width != bits {
         let wide = LlvmType::Integer(width);
-        let widened = eb(
-            cx,
-            anchor,
+        let widened = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::Zext,
             &wide,
-            vec![operand],
-            Fields::new(),
-        )?;
+            &[operand],
+            crate::mir::generic::Cast::new(),
+        );
         let counted = population_count(cx, anchor, widened, width)?;
-        return eb(
-            cx,
-            anchor,
+        return Ok(cx.build_value(
+            cx.block_of(anchor),
             GenericOp::Trunc,
             &ty,
-            vec![counted],
-            Fields::new(),
-        );
+            &[counted],
+            crate::mir::generic::Cast::new(),
+        ));
     }
     let mut result = operand;
     let mut shift = 1u32;
@@ -215,13 +170,37 @@ fn population_count<X>(
             mask += ((BigInt::from(1) << shift) - 1) << i;
             i += 2 * shift;
         }
-        let constant = int(cx, &ty, shift);
-        let upper = simple(cx, anchor, GenericOp::Lshr, &ty, result, constant)?;
-        let constant = int(cx, &ty, mask.clone());
-        let lower = simple(cx, anchor, GenericOp::And, &ty, result, constant)?;
-        let constant = int(cx, &ty, mask);
-        let upper = simple(cx, anchor, GenericOp::And, &ty, upper, constant)?;
-        result = simple(cx, anchor, GenericOp::Add, &ty, lower, upper)?;
+        let constant = build_iconst(cx.context, cx.function, &ty, shift);
+        let upper = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Lshr,
+            &ty,
+            &[result, constant],
+            crate::mir::generic::BinOp::new(),
+        );
+        let constant = build_iconst(cx.context, cx.function, &ty, mask.clone());
+        let lower = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::And,
+            &ty,
+            &[result, constant],
+            crate::mir::generic::BinOp::new(),
+        );
+        let constant = build_iconst(cx.context, cx.function, &ty, mask);
+        let upper = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::And,
+            &ty,
+            &[upper, constant],
+            crate::mir::generic::BinOp::new(),
+        );
+        result = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Add,
+            &ty,
+            &[lower, upper],
+            crate::mir::generic::BinOp::new(),
+        );
         shift *= 2;
     }
     Ok(result)
@@ -239,15 +218,20 @@ fn select_of<X>(
     other: ValueId,
     ty: &LlvmType,
 ) -> R<ValueId> {
-    let condition = compare(cx, anchor, predicate, lhs, rhs)?;
-    eb(
-        cx,
-        anchor,
+    let condition = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Icmp,
+        i1(),
+        &[lhs, rhs],
+        crate::mir::generic::Compare::new(predicate),
+    );
+    Ok(cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Select,
         ty,
-        vec![condition, chosen, other],
-        Fields::new(),
-    )
+        &[condition, chosen, other],
+        crate::mir::generic::Select::new(),
+    ))
 }
 
 fn saturating<X>(
@@ -266,12 +250,19 @@ fn saturating<X>(
     } else {
         GenericOp::Sub
     };
-    let result = simple(cx, anchor, arithmetic, ty, lhs, rhs)?;
+    let result = cx.build_value(
+        cx.block_of(anchor),
+        arithmetic,
+        ty,
+        &[lhs, rhs],
+        crate::mir::generic::generic_properties(arithmetic, Fields::new())
+            .expect("a well-formed record"),
+    );
     if !signed {
         // The sum wrapped if it is below an operand, the difference if the subtrahend exceeds
         // the minuend.
         return if adding {
-            let constant = int(cx, ty, -1);
+            let constant = build_iconst(cx.context, cx.function, ty, -1);
             select_of(
                 cx,
                 anchor,
@@ -283,25 +274,66 @@ fn saturating<X>(
                 ty,
             )
         } else {
-            let constant = int(cx, ty, 0);
+            let constant = build_iconst(cx.context, cx.function, ty, 0);
             select_of(cx, anchor, Predicate::Ult, lhs, rhs, constant, result, ty)
         };
     }
     // Overflow if the operands' signs agree (for a sum) or differ (for a difference) and the
     // result's sign differs from the first operand's.
-    let flipped = simple(cx, anchor, GenericOp::Xor, ty, lhs, result)?;
+    let flipped = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Xor,
+        ty,
+        &[lhs, result],
+        crate::mir::generic::BinOp::new(),
+    );
     let other = if adding {
-        simple(cx, anchor, GenericOp::Xor, ty, rhs, result)?
+        cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Xor,
+            ty,
+            &[rhs, result],
+            crate::mir::generic::BinOp::new(),
+        )
     } else {
-        simple(cx, anchor, GenericOp::Xor, ty, lhs, rhs)?
+        cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Xor,
+            ty,
+            &[lhs, rhs],
+            crate::mir::generic::BinOp::new(),
+        )
     };
-    let overflow = simple(cx, anchor, GenericOp::And, ty, flipped, other)?;
-    let constant = int(cx, ty, bits - 1);
+    let overflow = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::And,
+        ty,
+        &[flipped, other],
+        crate::mir::generic::BinOp::new(),
+    );
+    let constant = build_iconst(cx.context, cx.function, ty, bits - 1);
     // The bound on the first operand's side: its sign smeared, the largest value flipped by it.
-    let sign = simple(cx, anchor, GenericOp::Ashr, ty, lhs, constant)?;
-    let constant = int(cx, ty, (BigInt::from(1) << (bits - 1)) - 1);
-    let bound = simple(cx, anchor, GenericOp::Xor, ty, sign, constant)?;
-    let constant = int(cx, ty, 0);
+    let sign = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Ashr,
+        ty,
+        &[lhs, constant],
+        crate::mir::generic::BinOp::new(),
+    );
+    let constant = build_iconst(
+        cx.context,
+        cx.function,
+        ty,
+        (BigInt::from(1) << (bits - 1)) - 1,
+    );
+    let bound = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Xor,
+        ty,
+        &[sign, constant],
+        crate::mir::generic::BinOp::new(),
+    );
+    let constant = build_iconst(cx.context, cx.function, ty, 0);
     select_of(
         cx,
         anchor,
@@ -352,14 +384,13 @@ pub fn expand_integer_intrinsic<X>(
     }
     let mut operands = Vec::new();
     for &argument in &info.arguments {
-        operands.push(eb(
-            cx,
-            value,
+        operands.push(cx.build_value(
+            cx.block_of(value),
             GenericOp::Freeze,
             &info.result,
-            vec![argument],
-            Fields::new(),
-        )?);
+            &[argument],
+            crate::mir::generic::Plain,
+        ));
     }
     if stem == "llvm.ctpop" {
         return Ok(Some(population_count(cx, value, operands[0], bits)?));
@@ -409,27 +440,31 @@ pub fn expand_minmax<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R
         // The comparison and select must see the same choice for undef. Keep integer constants
         // visible to immediate-operand matching.
         operands.push(if matchers::int_constant(cx.context, argument).is_none() {
-            eb(
-                cx,
-                value,
+            cx.build_value(
+                cx.block_of(value),
                 GenericOp::Freeze,
                 &info.result,
-                vec![argument],
-                Fields::new(),
-            )?
+                &[argument],
+                crate::mir::generic::Plain,
+            )
         } else {
             argument
         });
     }
-    let condition = compare(cx, value, predicate, operands[0], operands[1])?;
-    Ok(Some(eb(
-        cx,
-        value,
+    let condition = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Icmp,
+        i1(),
+        &[operands[0], operands[1]],
+        crate::mir::generic::Compare::new(predicate),
+    );
+    Ok(Some(cx.build_value(
+        cx.block_of(value),
         GenericOp::Select,
         &info.result,
-        vec![condition, operands[0], operands[1]],
-        Fields::new(),
-    )?))
+        &[condition, operands[0], operands[1]],
+        crate::mir::generic::Select::new(),
+    )))
 }
 
 /// Expand scalar `llvm.scmp`/`llvm.ucmp` to `zext(a > b) - zext(a < b)`: 1, 0 or -1 in the result
@@ -468,14 +503,13 @@ pub fn expand_three_way_compare<X>(
     let mut operands = Vec::new();
     for &argument in &info.arguments {
         operands.push(if matchers::int_constant(cx.context, argument).is_none() {
-            eb(
-                cx,
-                value,
+            cx.build_value(
+                cx.block_of(value),
                 GenericOp::Freeze,
                 &operand_type,
-                vec![argument],
-                Fields::new(),
-            )?
+                &[argument],
+                crate::mir::generic::Plain,
+            )
         } else {
             argument
         });
@@ -487,24 +521,28 @@ pub fn expand_three_way_compare<X>(
     };
     let mut flags = Vec::new();
     for predicate in predicates {
-        let condition = compare(cx, value, predicate, operands[0], operands[1])?;
-        flags.push(eb(
-            cx,
-            value,
+        let condition = cx.build_value(
+            cx.block_of(value),
+            GenericOp::Icmp,
+            i1(),
+            &[operands[0], operands[1]],
+            crate::mir::generic::Compare::new(predicate),
+        );
+        flags.push(cx.build_value(
+            cx.block_of(value),
             GenericOp::Zext,
             &info.result,
-            vec![condition],
-            Fields::new(),
-        )?);
+            &[condition],
+            crate::mir::generic::Cast::new(),
+        ));
     }
-    Ok(Some(simple(
-        cx,
-        value,
+    Ok(Some(cx.build_value(
+        cx.block_of(value),
         GenericOp::Sub,
         &info.result,
-        flags[0],
-        flags[1],
-    )?))
+        &[flags[0], flags[1]],
+        crate::mir::generic::BinOp::new(),
+    )))
 }
 
 /// Expand `llvm.fshl.i8`/`llvm.fshr.i8` of two different values, which x86 has no instruction
@@ -530,55 +568,87 @@ pub fn expand_byte_funnel_shift<X>(
         return Ok(None);
     }
     let wide = LlvmType::Integer(32);
-    let high = eb(
-        cx,
-        value,
+    let high = cx.build_value(
+        cx.block_of(value),
         GenericOp::Zext,
         &wide,
-        vec![first],
-        Fields::new(),
-    )?;
-    let constant = int(cx, &wide, 8);
-    let high = simple(cx, value, GenericOp::Shl, &wide, high, constant)?;
-    let low = eb(
-        cx,
-        value,
+        &[first],
+        crate::mir::generic::Cast::new(),
+    );
+    let constant = build_iconst(cx.context, cx.function, &wide, 8);
+    let high = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Shl,
+        &wide,
+        &[high, constant],
+        crate::mir::generic::BinOp::new(),
+    );
+    let low = cx.build_value(
+        cx.block_of(value),
         GenericOp::Zext,
         &wide,
-        vec![second],
-        Fields::new(),
-    )?;
-    let both = simple(cx, value, GenericOp::Or, &wide, high, low)?;
+        &[second],
+        crate::mir::generic::Cast::new(),
+    );
+    let both = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Or,
+        &wide,
+        &[high, low],
+        crate::mir::generic::BinOp::new(),
+    );
     let amount: ValueId = match matchers::int_constant(cx.context, count).cloned() {
-        Some(constant) => int(cx, &wide, constant & BigInt::from(7)),
+        Some(constant) => build_iconst(cx.context, cx.function, &wide, constant & BigInt::from(7)),
         None => {
-            let widened = eb(
-                cx,
-                value,
+            let widened = cx.build_value(
+                cx.block_of(value),
                 GenericOp::Zext,
                 &wide,
-                vec![count],
-                Fields::new(),
-            )?;
-            let constant = int(cx, &wide, 7);
-            simple(cx, value, GenericOp::And, &wide, widened, constant)?
+                &[count],
+                crate::mir::generic::Cast::new(),
+            );
+            let constant = build_iconst(cx.context, cx.function, &wide, 7);
+            cx.build_value(
+                cx.block_of(value),
+                GenericOp::And,
+                &wide,
+                &[widened, constant],
+                crate::mir::generic::BinOp::new(),
+            )
         }
     };
     let shifted = if info.name == "llvm.fshl.i8" {
-        let shifted = simple(cx, value, GenericOp::Shl, &wide, both, amount)?;
-        let constant = int(cx, &wide, 8);
-        simple(cx, value, GenericOp::Lshr, &wide, shifted, constant)?
+        let shifted = cx.build_value(
+            cx.block_of(value),
+            GenericOp::Shl,
+            &wide,
+            &[both, amount],
+            crate::mir::generic::BinOp::new(),
+        );
+        let constant = build_iconst(cx.context, cx.function, &wide, 8);
+        cx.build_value(
+            cx.block_of(value),
+            GenericOp::Lshr,
+            &wide,
+            &[shifted, constant],
+            crate::mir::generic::BinOp::new(),
+        )
     } else {
-        simple(cx, value, GenericOp::Lshr, &wide, both, amount)?
+        cx.build_value(
+            cx.block_of(value),
+            GenericOp::Lshr,
+            &wide,
+            &[both, amount],
+            crate::mir::generic::BinOp::new(),
+        )
     };
-    Ok(Some(eb(
-        cx,
-        value,
+    Ok(Some(cx.build_value(
+        cx.block_of(value),
         GenericOp::Trunc,
         &i8,
-        vec![shifted],
-        Fields::new(),
-    )?))
+        &[shifted],
+        crate::mir::generic::Cast::new(),
+    )))
 }
 
 /// Expand abs(sub nsw a, b) into a signed absolute-difference expression.
@@ -610,38 +680,53 @@ pub fn expand_abs_difference<X>(
     );
     let ty = info.result.clone();
     // Duplicated operands must have consistent values even if they are undef.
-    let lhs = eb(
-        cx,
-        value,
+    let lhs = cx.build_value(
+        cx.block_of(value),
         GenericOp::Freeze,
         &ty,
-        vec![parts[0]],
-        Fields::new(),
-    )?;
-    let rhs = eb(
-        cx,
-        value,
+        &[parts[0]],
+        crate::mir::generic::Plain,
+    );
+    let rhs = cx.build_value(
+        cx.block_of(value),
         GenericOp::Freeze,
         &ty,
-        vec![parts[1]],
-        Fields::new(),
-    )?;
-    let forward = simple(cx, value, GenericOp::Sub, &ty, lhs, rhs)?;
+        &[parts[1]],
+        crate::mir::generic::Plain,
+    );
+    let forward = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Sub,
+        &ty,
+        &[lhs, rhs],
+        crate::mir::generic::BinOp::new(),
+    );
     // The reverse subtraction must wrap: even a non-overflowing a-b may be INT_MIN, whose negation
     // is INT_MIN when abs's poison flag is false.
-    let reverse = simple(cx, value, GenericOp::Sub, &ty, rhs, lhs)?;
-    let constant = int(cx, &ty, 0);
+    let reverse = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Sub,
+        &ty,
+        &[rhs, lhs],
+        crate::mir::generic::BinOp::new(),
+    );
+    let constant = build_iconst(cx.context, cx.function, &ty, 0);
     // Test the result's sign so selection can reuse the subtraction's flags. For INT_MIN both
     // differences are equal, so either arm is correct.
-    let condition = compare(cx, value, Predicate::Slt, reverse, constant)?;
-    Ok(Some(eb(
-        cx,
-        value,
+    let condition = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Icmp,
+        i1(),
+        &[reverse, constant],
+        crate::mir::generic::Compare::new(Predicate::Slt),
+    );
+    Ok(Some(cx.build_value(
+        cx.block_of(value),
         GenericOp::Select,
         &ty,
-        vec![condition, forward, reverse],
-        Fields::new(),
-    )?))
+        &[condition, forward, reverse],
+        crate::mir::generic::Select::new(),
+    )))
 }
 
 /// Expand scalar fmuladd when the target chooses separate mul/add. The caller selects
@@ -671,8 +756,22 @@ pub fn expand_fmuladd<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> 
     // The call's fast-math flags hold for both halves, as LLVM's expansion.
     let flags = matchers::call_view(cx.context, value).map_or(0, |v| v.flags.0);
     let fields = || Fields::new().flags(Flags(flags));
-    let product = eb(cx, value, GenericOp::Fmul, &ty, vec![a, b], fields())?;
-    eb(cx, value, GenericOp::Fadd, &ty, vec![product, c], fields())
+    let product = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Fmul,
+        &ty,
+        &[a, b],
+        crate::mir::generic::generic_properties(GenericOp::Fmul, fields())
+            .expect("a well-formed record"),
+    );
+    Ok(cx.build_value(
+        cx.block_of(value),
+        GenericOp::Fadd,
+        &ty,
+        &[product, c],
+        crate::mir::generic::generic_properties(GenericOp::Fadd, fields())
+            .expect("a well-formed record"),
+    ))
 }
 
 /// `llvm.pdep` and `llvm.pext` of a scalar integer up to 64 bits in shifts, ANDs and XORs, as
@@ -716,14 +815,13 @@ pub fn expand_deposit_extract<X>(
     let ty = info.result.clone();
     let mut frozen = Vec::new();
     for &argument in &info.arguments {
-        frozen.push(eb(
-            cx,
-            value,
+        frozen.push(cx.build_value(
+            cx.block_of(value),
             GenericOp::Freeze,
             &ty,
-            vec![argument],
-            Fields::new(),
-        )?);
+            &[argument],
+            crate::mir::generic::Plain,
+        ));
     }
     let (source, mask) = (frozen[0], frozen[1]);
     // The powers of two below the width: one round per bit of `bits - 1`.
@@ -743,8 +841,14 @@ fn not_value<X>(
     operand: ValueId,
     ty: &LlvmType,
 ) -> R<ValueId> {
-    let constant = int(cx, ty, -1);
-    simple(cx, anchor, GenericOp::Xor, ty, operand, constant)
+    let constant = build_iconst(cx.context, cx.function, ty, -1);
+    Ok(cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Xor,
+        ty,
+        &[operand, constant],
+        crate::mir::generic::BinOp::new(),
+    ))
 }
 
 fn binary<X>(
@@ -755,7 +859,13 @@ fn binary<X>(
     rhs: ValueId,
     ty: &LlvmType,
 ) -> R<ValueId> {
-    simple(cx, anchor, op, ty, lhs, rhs)
+    Ok(cx.build_value(
+        cx.block_of(anchor),
+        op,
+        ty,
+        &[lhs, rhs],
+        crate::mir::generic::generic_properties(op, Fields::new()).expect("a well-formed record"),
+    ))
 }
 
 fn shifted_by<X>(
@@ -766,8 +876,14 @@ fn shifted_by<X>(
     amount: u32,
     ty: &LlvmType,
 ) -> R<ValueId> {
-    let constant = int(cx, ty, amount);
-    simple(cx, anchor, op, ty, lhs, constant)
+    let constant = build_iconst(cx.context, cx.function, ty, amount);
+    Ok(cx.build_value(
+        cx.block_of(anchor),
+        op,
+        ty,
+        &[lhs, constant],
+        crate::mir::generic::generic_properties(op, Fields::new()).expect("a well-formed record"),
+    ))
 }
 
 /// Each bit the XOR of itself and all bits below it.
@@ -862,8 +978,14 @@ fn compare_bound<X>(
     bound: u64,
 ) -> R<ValueId> {
     let ty = cx.value_type(lhs);
-    let constant = int(cx, &ty, bound);
-    compare(cx, anchor, predicate, lhs, constant)
+    let constant = build_iconst(cx.context, cx.function, &ty, bound);
+    Ok(cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Icmp,
+        i1(),
+        &[lhs, constant],
+        crate::mir::generic::Compare::new(predicate),
+    ))
 }
 
 /// `low <= value < high`, unsigned, as one comparison.
@@ -875,8 +997,14 @@ fn in_range<X>(
     high: u64,
 ) -> R<ValueId> {
     let ty = cx.value_type(value);
-    let constant = int(cx, &ty, low);
-    let shifted = simple(cx, anchor, GenericOp::Sub, &ty, value, constant)?;
+    let constant = build_iconst(cx.context, cx.function, &ty, low);
+    let shifted = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Sub,
+        &ty,
+        &[value, constant],
+        crate::mir::generic::BinOp::new(),
+    );
     compare_bound(cx, anchor, Predicate::Ult, shifted, high - low)
 }
 
@@ -910,16 +1038,21 @@ pub fn expand_is_fpclass<X>(
     let infinity: u64 = ((1u64 << (bits - mantissa - 1)) - 1) << mantissa;
     let quiet: u64 = 1 << (mantissa - 1);
     let smallest_normal: u64 = 1 << mantissa;
-    let pattern = eb(
-        cx,
-        value,
+    let pattern = cx.build_value(
+        cx.block_of(value),
         GenericOp::Bitcast,
         &integer,
-        vec![info.arguments[0]],
-        Fields::new(),
-    )?;
-    let constant = int(cx, &integer, (1u128 << (bits - 1)) - 1);
-    let magnitude = simple(cx, value, GenericOp::And, &integer, pattern, constant)?;
+        &[info.arguments[0]],
+        crate::mir::generic::Cast::new(),
+    );
+    let constant = build_iconst(cx.context, cx.function, &integer, (1u128 << (bits - 1)) - 1);
+    let magnitude = cx.build_value(
+        cx.block_of(value),
+        GenericOp::And,
+        &integer,
+        &[pattern, constant],
+        crate::mir::generic::BinOp::new(),
+    );
     let (signaling_nan, quiet_nan) = (1u64, 2u64);
     let mut tests: Vec<ValueId> = Vec::new();
     let nans = mask & (signaling_nan | quiet_nan);
@@ -973,25 +1106,35 @@ pub fn expand_is_fpclass<X>(
                 Predicate::Sge
             };
             let sign = compare_bound(cx, value, predicate, pattern, 0)?;
-            test = simple(cx, value, GenericOp::And, &boolean, test, sign)?;
+            test = cx.build_value(
+                cx.block_of(value),
+                GenericOp::And,
+                &boolean,
+                &[test, sign],
+                crate::mir::generic::BinOp::new(),
+            );
         }
         tests.push(test);
     }
     if tests.is_empty() {
-        let constant = int(cx, &boolean, 0);
-        return eb(
-            cx,
-            value,
+        let constant = build_iconst(cx.context, cx.function, &boolean, 0);
+        return Ok(Some(cx.build_value(
+            cx.block_of(value),
             GenericOp::Freeze,
             &boolean,
-            vec![constant],
-            Fields::new(),
-        )
-        .map(Some);
+            &[constant],
+            crate::mir::generic::Plain,
+        )));
     }
     let mut result = tests[0];
     for &test in &tests[1..] {
-        result = simple(cx, value, GenericOp::Or, &boolean, result, test)?;
+        result = cx.build_value(
+            cx.block_of(value),
+            GenericOp::Or,
+            &boolean,
+            &[result, test],
+            crate::mir::generic::BinOp::new(),
+        );
     }
     Ok(Some(result))
 }
