@@ -298,5 +298,5 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
 }
 
 pub fn rule_compose_shuffle_chains() -> RewriteRule<()> {
-    RewriteRule::new(compose).on_operations(&[GenericOp::ShuffleVector])
+    RewriteRule::new("R_COMPOSE_SHUFFLE_CHAINS", compose).on_operations(&[GenericOp::ShuffleVector])
 }

@@ -130,7 +130,7 @@ fn widen_masked_rmw(cx: &mut RewriteContext<'_, GenericExtra>, store: OperationI
 /// Python's `R_WIDEN_MASKED_RMW`. Target-dependent: x86 can select the recovered whole-word AND
 /// as a memory read-modify-write.
 pub fn rule_widen_masked_rmw() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(widen_masked_rmw).on_operations(&[GenericOp::Store])
+    RewriteRule::new("R_WIDEN_MASKED_RMW", widen_masked_rmw).on_operations(&[GenericOp::Store])
 }
 
 /// Whether no block of `loop_id`, nested loops included, calls.
@@ -266,5 +266,5 @@ fn truncated_field(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
 
 /// Python's `R_TRUNCATED_FIELD`; x86 lists it on BMI targets with fast BEXTR.
 pub fn rule_truncated_field() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(truncated_field).on_operations(&[GenericOp::Trunc])
+    RewriteRule::new("R_TRUNCATED_FIELD", truncated_field).on_operations(&[GenericOp::Trunc])
 }

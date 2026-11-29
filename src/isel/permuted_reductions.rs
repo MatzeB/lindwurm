@@ -197,11 +197,12 @@ fn reduce_without_permutation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 }
 
 pub fn rule_reduce_without_permutations() -> RewriteRule<()> {
-    RewriteRule::new(reduce_without_permutation).on_callee_prefixes(&[
-        "llvm.vector.reduce.add.",
-        "llvm.vector.reduce.mul.",
-        "llvm.vector.reduce.and.",
-        "llvm.vector.reduce.or.",
-        "llvm.vector.reduce.xor.",
-    ])
+    RewriteRule::new("R_REDUCE_WITHOUT_PERMUTATIONS", reduce_without_permutation)
+        .on_callee_prefixes(&[
+            "llvm.vector.reduce.add.",
+            "llvm.vector.reduce.mul.",
+            "llvm.vector.reduce.and.",
+            "llvm.vector.reduce.or.",
+            "llvm.vector.reduce.xor.",
+        ])
 }

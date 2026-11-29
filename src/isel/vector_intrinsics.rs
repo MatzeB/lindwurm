@@ -704,25 +704,25 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
 
 pub fn vector_intrinsic_rules() -> Vec<RewriteRule<()>> {
     vec![
-        RewriteRule::new(|cx, op| {
+        RewriteRule::new("R_ORDERED_REDUCTIONS", |cx, op| {
             let replacement = ordered_reduction(cx, op).expect("a reduction");
             replace_pure(cx.context, op, replacement);
             true
         })
         .on_callee_prefixes(&["llvm.vector.reduce.fadd.", "llvm.vector.reduce.fmul."]),
-        RewriteRule::new(|cx, op| {
+        RewriteRule::new("R_LAST_ACTIVE_LANE", |cx, op| {
             let replacement = last_active_lane(cx, op).expect("lanes");
             replace_pure(cx.context, op, replacement);
             true
         })
         .on_callee_prefixes(&["llvm.experimental.vector.extract.last.active."]),
-        RewriteRule::new(|cx, op| {
+        RewriteRule::new("R_FIRST_SET_LANE", |cx, op| {
             let replacement = first_set_lane(cx, op).expect("a count");
             replace_pure(cx.context, op, replacement);
             true
         })
         .on_callee_prefixes(&["llvm.experimental.cttz.elts."]),
-        RewriteRule::new(|cx, op| {
+        RewriteRule::new("R_VECTOR_WITH_OVERFLOW", |cx, op| {
             let arguments = cx.call_arguments(op);
             if !matches!(cx.value_type(arguments[0]), LlvmType::Vector { .. }) {
                 return false;

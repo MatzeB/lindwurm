@@ -470,7 +470,11 @@ fn duplicate_over_invariant_phi(cx: Cx<'_, '_>, operation: OperationId) -> bool 
 }
 
 pub fn rule_duplicate_over_invariant_phi() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(duplicate_over_invariant_phi).on_operations(&[
+    RewriteRule::new(
+        "R_DUPLICATE_OVER_INVARIANT_PHI",
+        duplicate_over_invariant_phi,
+    )
+    .on_operations(&[
         GenericOp::Add,
         GenericOp::Sub,
         GenericOp::Mul,

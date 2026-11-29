@@ -232,7 +232,10 @@ pub fn x86_scalar_legalization() -> ScalarLegalizationContext {
 /// The scalar operation, constant and memory rules of x86 (Python's `X86_SCALAR_RULES`).
 pub fn x86_scalar_rules() -> Vec<RewriteRule<ScalarLegalizationContext>> {
     let mut rules = scalar_legalization_rules();
-    rules.push(RewriteRule::new(legalize_float_constant).on_operations(&[GenericOp::Fconst]));
+    rules.push(
+        RewriteRule::new("R_POOL_FLOAT_CONSTANTS", legalize_float_constant)
+            .on_operations(&[GenericOp::Fconst]),
+    );
     rules.push(rule_form_extending_load());
     rules
 }

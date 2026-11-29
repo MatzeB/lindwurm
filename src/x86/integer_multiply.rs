@@ -224,13 +224,17 @@ fn combine_word_high_product(cx: Cx<'_, '_>, operation: OperationId, features: &
 /// PMADDWD for the sums of complementary word products.
 pub fn word_product_rule(features: &Features) -> RewriteRule<()> {
     let features = features.clone();
-    RewriteRule::new(move |cx, op| combine_word_product(cx, op, &features))
-        .on_operations(&[GenericOp::Add])
+    RewriteRule::new("combine_word_product", move |cx, op| {
+        combine_word_product(cx, op, &features)
+    })
+    .on_operations(&[GenericOp::Add])
 }
 
 /// PMULHW and PMULHUW for the high halves of word products.
 pub fn word_high_product_rule(features: &Features) -> RewriteRule<()> {
     let features = features.clone();
-    RewriteRule::new(move |cx, op| combine_word_high_product(cx, op, &features))
-        .on_operations(&[GenericOp::Trunc])
+    RewriteRule::new("combine_word_high_product", move |cx, op| {
+        combine_word_high_product(cx, op, &features)
+    })
+    .on_operations(&[GenericOp::Trunc])
 }

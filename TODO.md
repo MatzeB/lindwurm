@@ -32,6 +32,11 @@ still differs from Python's on about half of a corpus sample, all of it text tha
 - the LLVM parser folds `getelementptr (i8, ptr @g, i64 0)` to `@g`, as LLVM does, where Python keeps the
   expression (`test/x86/memory/store_runs_check.ll`).
 
+`--rewrite-statistics` agrees with Python's but for one rule only Rust has, `retag_thread_local`:
+constant expressions are expanded from their text, which does not say that a global is
+thread-local, so the rule renames such a `g.global` to `g.thread_local`, which Python's
+`build_constant` makes directly.
+
 ## Not ported yet
 
 - [ ] The property checks of the generic MIR verifier, `isel/generic_verify.py`
@@ -60,8 +65,6 @@ still differs from Python's on about half of a corpus sample, all of it text tha
 Python commits that change no output but restructure code Rust has a counterpart for (AGENTS.md,
 "Porting Python commits").
 
-- [ ] Rewrite statistics, limits and the contract check (160c0020): rule names, `--rewrite-statistics`,
-  `--rewrite-limit`, `--check-rewrites`.
 - [ ] The options `--[no-]llvm-intrinsic-attributes` (Python's own attribute table written over the
   declarations, function attributes only), the transfer-state switches (`--serial-state`,
   `--[no-]constant-load-state`, `--[no-]pure-call-state`, `--[no-]safe-div-state`,

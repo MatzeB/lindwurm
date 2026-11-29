@@ -152,8 +152,10 @@ fn shared_ymm_interleaves(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 
 /// `R_SHARED_YMM_INTERLEAVES`, for targets with AVX2.
 pub fn rule_shared_ymm_interleaves(avx2: bool) -> RewriteRule<GenericExtra> {
-    RewriteRule::new(move |cx: Cx<'_, '_>, op| avx2 && shared_ymm_interleaves(cx, op))
-        .on_operations(&[GenericOp::ShuffleVector])
+    RewriteRule::new("R_SHARED_YMM_INTERLEAVES", move |cx: Cx<'_, '_>, op| {
+        avx2 && shared_ymm_interleaves(cx, op)
+    })
+    .on_operations(&[GenericOp::ShuffleVector])
 }
 
 /// The vector and lane of `sext i64 (extractelement <2 x i32> vector, lane)` whose extraction
@@ -287,6 +289,8 @@ fn shared_packed_signed_extracts(cx: Cx<'_, '_>, operation: OperationId) -> bool
 
 /// `R_SHARED_PACKED_SIGNED_EXTRACTS`.
 pub fn rule_shared_packed_signed_extracts() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(|cx: Cx<'_, '_>, op| shared_packed_signed_extracts(cx, op))
-        .on_operations(&[GenericOp::Sext])
+    RewriteRule::new("R_SHARED_PACKED_SIGNED_EXTRACTS", |cx: Cx<'_, '_>, op| {
+        shared_packed_signed_extracts(cx, op)
+    })
+    .on_operations(&[GenericOp::Sext])
 }

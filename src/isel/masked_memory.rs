@@ -678,8 +678,10 @@ pub fn masked_memory_rules<X: 'static>(legal: Rc<MaskedMemoryLegality>) -> Vec<R
         .iter()
         .map(|&(prefix, kind)| {
             let legal = legal.clone();
-            RewriteRule::new(move |cx, call| rewrite_masked_memory(cx, call, legal.as_ref(), kind))
-                .on_callee_prefixes(&[prefix])
+            RewriteRule::new("rewrite_masked_memory", move |cx, call| {
+                rewrite_masked_memory(cx, call, legal.as_ref(), kind)
+            })
+            .on_callee_prefixes(&[prefix])
         })
         .collect()
 }

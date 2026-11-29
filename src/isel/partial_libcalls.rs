@@ -211,6 +211,8 @@ pub fn partial_libcall_rule<X: 'static>(
     fast_sqrt: impl Fn(&LlvmType) -> bool + 'static,
 ) -> RewriteRule<X> {
     let fast_sqrt: Rc<dyn Fn(&LlvmType) -> bool> = Rc::new(fast_sqrt);
-    RewriteRule::new(move |cx, call| rewrite_sqrt_libcall(cx, call, fast_sqrt.as_ref()))
-        .on_callees(&CALLEES)
+    RewriteRule::new("rewrite_sqrt_libcall", move |cx, call| {
+        rewrite_sqrt_libcall(cx, call, fast_sqrt.as_ref())
+    })
+    .on_callees(&CALLEES)
 }

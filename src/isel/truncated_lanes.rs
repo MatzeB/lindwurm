@@ -113,5 +113,6 @@ fn extract_truncated_lane(cx: &mut RewriteContext<'_, ()>, extract: OperationId)
 
 /// The rule of this module (see its documentation).
 pub fn rule_extract_truncated_lane() -> RewriteRule<()> {
-    RewriteRule::new(extract_truncated_lane).on_operations(&[GenericOp::ExtractElement])
+    RewriteRule::new("R_EXTRACT_TRUNCATED_LANE", extract_truncated_lane)
+        .on_operations(&[GenericOp::ExtractElement])
 }

@@ -163,7 +163,7 @@ fn split_select_hints(context: &mut Context, outer: OperationId, inner: Operatio
 /// Python's `R_SELECT_CONDITION_CHAIN` (combinespec: combine.select.condition-chain; backend,
 /// target-dependent).
 pub fn rule_select_condition_chain<X: 'static>() -> RewriteRule<X> {
-    RewriteRule::new(split_select).on_operations(&[GenericOp::Select])
+    RewriteRule::new("R_SELECT_CONDITION_CHAIN", split_select).on_operations(&[GenericOp::Select])
 }
 
 /// Whether a branch on an and/or keeps its parts together, as

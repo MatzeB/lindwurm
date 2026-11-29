@@ -51,7 +51,7 @@ fn in_chain(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Gener
 /// PSHUFB for chains of byte moves and byte masks, with SSSE3.
 pub fn byte_shuffle_rule(features: &Features) -> RewriteRule<()> {
     let ssse3 = features.contains(FeatureSSSE3);
-    RewriteRule::new(move |cx, op| ssse3 && combine(cx, op)).on_operations(&CHAIN)
+    RewriteRule::new("combine", move |cx, op| ssse3 && combine(cx, op)).on_operations(&CHAIN)
 }
 
 fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {

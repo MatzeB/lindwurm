@@ -581,6 +581,8 @@ pub fn memory_intrinsic_rule<X: 'static>(
     parallel_loads: bool,
 ) -> RewriteRule<X> {
     let policy = Rc::new(policy);
-    RewriteRule::new(move |cx, call| rewrite_memory_intrinsic(cx, call, &policy, parallel_loads))
-        .on_callee_prefixes(&["llvm.memcpy.", "llvm.memmove.", "llvm.memset."])
+    RewriteRule::new("rewrite_memory_intrinsic", move |cx, call| {
+        rewrite_memory_intrinsic(cx, call, &policy, parallel_loads)
+    })
+    .on_callee_prefixes(&["llvm.memcpy.", "llvm.memmove.", "llvm.memset."])
 }

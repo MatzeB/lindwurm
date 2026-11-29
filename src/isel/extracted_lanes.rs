@@ -177,5 +177,5 @@ fn load_word(cx: &mut RewriteContext<'_, ()>, extract: OperationId) -> bool {
 
 /// The rule of this module (see its documentation).
 pub fn rule_load_word_for_lanes() -> RewriteRule<()> {
-    RewriteRule::new(load_word).on_operations(&[GenericOp::ExtractElement])
+    RewriteRule::new("R_LOAD_WORD_FOR_LANES", load_word).on_operations(&[GenericOp::ExtractElement])
 }

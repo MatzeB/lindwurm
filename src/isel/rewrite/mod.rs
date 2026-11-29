@@ -8,8 +8,10 @@
 //! changes its operation's opcode in place hands it on to the chain of the new opcode, and
 //! rules that change opcodes in a cycle are an error.
 //!
-//! Modules export rules as [`RewriteRule`]s; a client builds its registry from the ones it
-//! wants with [`rewrites_of`], which also makes their order explicit.
+//! Modules export rules as [`RewriteRule`]s, each with its keys and the name Python knows it
+//! by; a client builds its registry from the ones it wants with [`rewrites_of`], which also makes
+//! their order explicit and refuses a rule without a key and one given twice for a key. The
+//! chains hold the rules, not only their callbacks, so whatever watches a run can tell them apart.
 //!
 //! [`apply_rewrites`] follows per-block operation snapshots, optionally rescanning the whole
 //! function to a fixpoint. [`rewrite_calls`] takes one snapshot of the calls: emitted calls are
@@ -17,9 +19,13 @@
 //! as a scan would. An erased operation has no rules, so dispatch skips stale snapshot entries
 //! by itself.
 //!
+//! An active [`debug::RewriteDebug`] watches every visit of the runners: statistics, limits and
+//! the check of the rule contract. Without one the runners walk the chains directly.
+//!
 //! Dispatch is by opcode id into a dense table, and a callee's chain is looked up by name once
 //! (callee keys are few), so a scan costs one table access per operation.
 pub mod builder;
+pub mod debug;
 pub mod matchers;
 pub mod split_block;
 
@@ -232,8 +238,10 @@ impl<'a, X> RewriteContext<'a, X> {
 pub type Rule<X> = Rc<dyn for<'a> Fn(&mut RewriteContext<'a, X>, OperationId) -> bool>;
 
 /// A rule with the keys it applies under: operations, exact callee names and callee-name
-/// prefixes.
+/// prefixes. `name` is what statistics, limits and messages know it by: Python's `rule_name()`,
+/// the rule's `R_*` constant, its explicit name or its callback's name.
 pub struct RewriteRule<X = ()> {
+    pub name: &'static str,
     pub callback: Rule<X>,
     pub operations: Vec<GenericOp>,
     pub callees: Vec<String>,
@@ -242,9 +250,11 @@ pub struct RewriteRule<X = ()> {
 
 impl<X> RewriteRule<X> {
     pub fn new(
+        name: &'static str,
         callback: impl for<'a> Fn(&mut RewriteContext<'a, X>, OperationId) -> bool + 'static,
     ) -> Self {
         Self {
+            name,
             callback: Rc::new(callback),
             operations: Vec::new(),
             callees: Vec::new(),
@@ -267,23 +277,22 @@ impl<X> RewriteRule<X> {
 }
 
 /// A registry of `rules`, tried in this order where they share a key.
+///
+/// A rule without a key would never run, and a rule given twice for a key would only be tried
+/// twice: both panic.
 pub fn rewrites_of<X>(rules: Vec<RewriteRule<X>>) -> Rewrites<X> {
     let mut rewrites = Rewrites::new();
     for rule in rules {
-        for &operation in &rule.operations {
-            rewrites.on_operation(operation.id(), rule.callback.clone());
+        if rule.operations.is_empty() && rule.callees.is_empty() && rule.callee_prefixes.is_empty()
+        {
+            panic!("Rewrite rule {} has no key", rule.name);
         }
-        for callee in &rule.callees {
-            rewrites.on_call(callee, rule.callback.clone());
-        }
-        for prefix in &rule.callee_prefixes {
-            rewrites.on_call_prefix(prefix, rule.callback.clone());
-        }
+        rewrites.add(Rc::new(rule));
     }
     rewrites
 }
 
-type Chain<X> = Rc<[Rule<X>]>;
+type Chain<X> = Rc<[Rc<RewriteRule<X>>]>;
 
 /// Ordered operation rules and non-overlapping callee rules.
 pub struct Rewrites<X = ()> {
@@ -298,11 +307,19 @@ fn is_call(op: OpId) -> bool {
     op == GenericOp::Call.id() || op == GenericOp::BuiltinCall.id()
 }
 
-fn append<X>(chain: Option<&Chain<X>>, rule: Rule<X>) -> Chain<X> {
+/// `chain` and then `rule`, which it must not hold yet.
+fn append<X>(
+    chain: Option<&Chain<X>>,
+    rule: &Rc<RewriteRule<X>>,
+    key: &dyn Fn() -> String,
+) -> Chain<X> {
+    if chain.is_some_and(|c| c.iter().any(|other| other.name == rule.name)) {
+        panic!("Rewrite rule {} is given twice for {}", rule.name, key());
+    }
     chain
         .into_iter()
         .flat_map(|c| c.iter().cloned())
-        .chain(std::iter::once(rule))
+        .chain(std::iter::once(rule.clone()))
         .collect()
 }
 
@@ -316,35 +333,45 @@ impl<X> Rewrites<X> {
         }
     }
 
-    pub fn on_operation(&mut self, op: OpId, rule: Rule<X>) {
-        let index = op.index();
-        if self.operations.len() <= index {
-            self.operations.resize(index + 1, None);
+    /// Append `rule` to the chain of each of its keys.
+    pub fn add(&mut self, rule: Rc<RewriteRule<X>>) {
+        for &operation in &rule.operations {
+            let index = operation.id().index();
+            if self.operations.len() <= index {
+                self.operations.resize(index + 1, None);
+            }
+            let key = || operation.spelling().to_string();
+            self.operations[index] = Some(append(self.operations[index].as_ref(), &rule, &key));
         }
-        self.operations[index] = Some(append(self.operations[index].as_ref(), rule));
-    }
-
-    pub fn on_call(&mut self, callee: &str, rule: Rule<X>) {
-        if !self.exact.contains_key(callee) {
-            self.check_overlap(callee, false);
+        for callee in &rule.callees {
+            if !self.exact.contains_key(callee.as_str()) {
+                self.check_overlap(callee, false);
+            }
+            let chain = append(self.exact.get(callee.as_str()), &rule, &|| {
+                format!("'{callee}'")
+            });
+            self.exact.insert(callee.clone(), chain);
         }
-        self.exact
-            .insert(callee.to_string(), append(self.exact.get(callee), rule));
+        for prefix in &rule.callee_prefixes {
+            let key = || format!("'{prefix}'");
+            match self.prefix.iter().position(|(p, _)| p == prefix) {
+                Some(index) => {
+                    let chain = append(Some(&self.prefix[index].1), &rule, &key);
+                    self.prefix[index].1 = chain;
+                }
+                None => {
+                    self.check_overlap(prefix, true);
+                    self.prefix
+                        .push((prefix.clone(), append(None, &rule, &key)));
+                }
+            }
+        }
         self.cache.borrow_mut().clear();
     }
 
-    pub fn on_call_prefix(&mut self, prefix: &str, rule: Rule<X>) {
-        match self.prefix.iter().position(|(p, _)| p == prefix) {
-            Some(index) => {
-                let chain = append(Some(&self.prefix[index].1), rule);
-                self.prefix[index].1 = chain;
-            }
-            None => {
-                self.check_overlap(prefix, true);
-                self.prefix.push((prefix.to_string(), append(None, rule)));
-            }
-        }
-        self.cache.borrow_mut().clear();
+    /// The chain of an opcode, without the callee rules of a call.
+    pub fn rules(&self, op: OpId) -> &[Rc<RewriteRule<X>>] {
+        self.chain(op).map_or(&[], |chain| chain)
     }
 
     /// Refuse a key that would share a callee name with an existing one.
@@ -401,18 +428,26 @@ impl<X> Rewrites<X> {
         found
     }
 
-    /// Try the callee's chain of a call, then the chain of its opcode.
-    fn apply(&self, cx: &mut RewriteContext<'_, X>, op: OperationId, opcode: OpId) -> bool {
+    /// Try the callee's chain of a call, then the chain of its opcode; an error is a rule that
+    /// broke the contract under the check.
+    fn apply(
+        &self,
+        cx: &mut RewriteContext<'_, X>,
+        op: OperationId,
+        opcode: OpId,
+    ) -> Result<bool, String> {
         if is_call(opcode)
             && self.has_callee_rules()
             && let Some(name) = matchers::callee_name(cx.context, op)
             && let Some(chain) = self.lookup(&name)
-            && chain.iter().any(|rule| rule(cx, op))
+            && apply_chain(cx, op, &chain)?
         {
-            return true;
+            return Ok(true);
         }
-        self.chain(opcode)
-            .is_some_and(|chain| chain.iter().any(|rule| rule(cx, op)))
+        match self.chain(opcode) {
+            Some(chain) => apply_chain(cx, op, chain),
+            None => Ok(false),
+        }
     }
 }
 
@@ -420,6 +455,18 @@ impl<X> Default for Rewrites<X> {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Walk `chain` for `op`, watched if a [`debug::RewriteDebug`] is active.
+fn apply_chain<X>(
+    cx: &mut RewriteContext<'_, X>,
+    op: OperationId,
+    chain: &[Rc<RewriteRule<X>>],
+) -> Result<bool, String> {
+    if debug::active() {
+        return debug::apply(cx, op, chain);
+    }
+    Ok(chain.iter().any(|rule| (rule.callback)(cx, op)))
 }
 
 /// Follow `op`, which a rule of `opcode` renamed in place, through the chains of its new
@@ -447,7 +494,7 @@ fn apply_renamed<X>(
         }
         seen.push(current);
         opcode = current;
-        if !rewrites.apply(cx, op, current) {
+        if !rewrites.apply(cx, op, current)? {
             return Ok(());
         }
     }
@@ -464,7 +511,7 @@ pub fn rewrite_operation<X>(
     let Some(opcode) = cx.context.try_opcode(op) else {
         return Ok(false);
     };
-    if !rewrites.has_rules(opcode) || !rewrites.apply(cx, op, opcode) {
+    if !rewrites.has_rules(opcode) || !rewrites.apply(cx, op, opcode)? {
         return Ok(false);
     }
     if cx.context.try_opcode(op) != Some(opcode) {
@@ -495,7 +542,7 @@ pub fn apply_rewrites<X>(
                 let Some(opcode) = cx.context.try_opcode(op) else {
                     continue;
                 };
-                if rewrites.has_rules(opcode) && rewrites.apply(cx, op, opcode) {
+                if rewrites.has_rules(opcode) && rewrites.apply(cx, op, opcode)? {
                     rewritten.push(opcode);
                     if cx.context.try_opcode(op) != Some(opcode) {
                         apply_renamed(rewrites, cx, op, opcode)?;

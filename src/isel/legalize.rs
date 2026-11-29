@@ -625,29 +625,42 @@ pub fn extend_before(
 }
 
 fn rule<F: Fn(Scx<'_, '_>, OperationId) -> bool + 'static>(
+    name: &'static str,
     f: F,
     ops: &[GenericOp],
 ) -> RewriteRule<ScalarLegalizationContext> {
-    RewriteRule::new(f).on_operations(ops)
+    RewriteRule::new(name, f).on_operations(ops)
 }
 
 /// The operation legalizers a policy runs by default (Python's `SCALAR_LEGALIZATION_RULES`).
 pub fn scalar_legalization_rules() -> Vec<RewriteRule<ScalarLegalizationContext>> {
     use GenericOp::*;
     vec![
-        rule(legalize_null_pointer, &[Constant]),
-        rule(legalize_undefined, &[Undef, Poison]),
-        rule(legalize_binary, &[Add, Sub, Mul, And, Or, Xor]),
-        rule(legalize_compare, &[Icmp]),
-        rule(legalize_load, &[Load]),
-        rule(legalize_store, &[Store]),
+        rule(
+            "R_LEGALIZE_NULL_POINTER",
+            legalize_null_pointer,
+            &[Constant],
+        ),
+        rule("R_LEGALIZE_UNDEFINED", legalize_undefined, &[Undef, Poison]),
+        rule(
+            "R_LEGALIZE_BINARY",
+            legalize_binary,
+            &[Add, Sub, Mul, And, Or, Xor],
+        ),
+        rule("R_LEGALIZE_COMPARE", legalize_compare, &[Icmp]),
+        rule("R_LEGALIZE_LOAD", legalize_load, &[Load]),
+        rule("R_LEGALIZE_STORE", legalize_store, &[Store]),
     ]
 }
 
 /// Share one native extending load across its users (Python's `R_FORM_EXTENDING_LOAD`), for a
 /// target whose policy lists it.
 pub fn rule_form_extending_load() -> RewriteRule<ScalarLegalizationContext> {
-    rule(form_extending_load, &[GenericOp::Sext, GenericOp::Zext])
+    rule(
+        "R_FORM_EXTENDING_LOAD",
+        form_extending_load,
+        &[GenericOp::Sext, GenericOp::Zext],
+    )
 }
 
 /// Apply the policy's scalar operation, constant and memory rules, to the operations in their

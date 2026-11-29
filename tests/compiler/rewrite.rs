@@ -72,11 +72,11 @@ fn callee_chains_run_before_operation_chains_and_the_first_rule_wins() {
         }
     };
     let rewrites = rewrites_of(vec![
-        RewriteRule::new(note("any", false)).on_operations(&[GenericOp::Call]),
-        RewriteRule::new(note("foo-declines", false)).on_callees(&["foo"]),
-        RewriteRule::new(note("foo", true)).on_callees(&["foo"]),
-        RewriteRule::new(note("foo-late", true)).on_callees(&["foo"]),
-        RewriteRule::new(note("prefix", true)).on_callee_prefixes(&["foob"]),
+        RewriteRule::new("any", note("any", false)).on_operations(&[GenericOp::Call]),
+        RewriteRule::new("foo-declines", note("foo-declines", false)).on_callees(&["foo"]),
+        RewriteRule::new("foo", note("foo", true)).on_callees(&["foo"]),
+        RewriteRule::new("foo-late", note("foo-late", true)).on_callees(&["foo"]),
+        RewriteRule::new("prefix", note("prefix", true)).on_callee_prefixes(&["foob"]),
     ]);
     with_context(&mut module, |cx| {
         apply_rewrites(&rewrites, cx, false).unwrap()
@@ -90,8 +90,8 @@ fn callee_chains_run_before_operation_chains_and_the_first_rule_wins() {
 #[should_panic(expected = "overlaps")]
 fn callee_keys_may_not_overlap() {
     let _ = rewrites_of(vec![
-        RewriteRule::<()>::new(|_, _| true).on_callee_prefixes(&["mem"]),
-        RewriteRule::new(|_, _| true).on_callees(&["memcpy"]),
+        RewriteRule::<()>::new("mem", |_, _| true).on_callee_prefixes(&["mem"]),
+        RewriteRule::new("memcpy", |_, _| true).on_callees(&["memcpy"]),
     ]);
 }
 
@@ -105,15 +105,15 @@ fn rules_that_change_opcodes_in_a_cycle_are_an_error_and_erased_operations_are_s
         }
     };
     let cycle = rewrites_of(vec![
-        RewriteRule::new(rename(GenericOp::Sub)).on_operations(&[GenericOp::Add]),
-        RewriteRule::new(rename(GenericOp::Add)).on_operations(&[GenericOp::Sub]),
+        RewriteRule::new("add_to_sub", rename(GenericOp::Sub)).on_operations(&[GenericOp::Add]),
+        RewriteRule::new("sub_to_add", rename(GenericOp::Add)).on_operations(&[GenericOp::Sub]),
     ]);
     let error = with_context(&mut module, |cx| apply_rewrites(&cycle, cx, true)).unwrap_err();
     assert!(error.contains("cycle"), "{error}");
 
     let mut module = self::module();
     let erase = rewrites_of(vec![
-        RewriteRule::new(|cx: &mut Cx<'_>, op| {
+        RewriteRule::new("erase", |cx: &mut Cx<'_>, op| {
             let a = cx.result(op);
             let x = cx.input(a, 0);
             builder::replace_pure(cx.context, op, x);
@@ -132,7 +132,7 @@ fn calls_are_one_snapshot_and_other_rules_are_refused() {
     let seen = std::rc::Rc::new(std::cell::Cell::new(0));
     let counter = seen.clone();
     let rewrites = rewrites_of(vec![
-        RewriteRule::new(move |_: &mut Cx<'_>, _| {
+        RewriteRule::new("count", move |_: &mut Cx<'_>, _| {
             counter.set(counter.get() + 1);
             false
         })
@@ -141,7 +141,7 @@ fn calls_are_one_snapshot_and_other_rules_are_refused() {
     with_context(&mut module, |cx| rewrite_calls(&rewrites, cx).unwrap());
     assert_eq!(seen.get(), 3);
     let refused = rewrites_of(vec![
-        RewriteRule::<()>::new(|_, _| false).on_operations(&[GenericOp::Add]),
+        RewriteRule::<()>::new("refused", |_, _| false).on_operations(&[GenericOp::Add]),
     ]);
     assert!(with_context(&mut module, |cx| rewrite_calls(&refused, cx)).is_err());
 }
@@ -226,4 +226,282 @@ fn declaring_a_function_adds_it_to_the_data_once() {
         "{text}"
     );
     assert_eq!(text.matches("@foo(").count(), 1, "{text}");
+}
+
+mod watched {
+    use super::*;
+    use llparse::isel::rewrite::debug::{
+        RewriteDebug, active, print_rewrite_limits, print_rewrite_statistics, rewrite_debugging,
+    };
+
+    /// An add becomes a sub.
+    fn add_to_sub(cx: &mut Cx<'_>, op: OperationId) -> bool {
+        cx.context.set_operation_name(op, GenericOp::Sub.id());
+        true
+    }
+
+    fn add_probe() -> RewriteRule<()> {
+        RewriteRule::new("R_ADD_PROBE", add_to_sub).on_operations(&[GenericOp::Add])
+    }
+
+    fn decline_sub() -> RewriteRule<()> {
+        RewriteRule::new("R_DECLINE_SUB", |_, _| false).on_operations(&[GenericOp::Sub])
+    }
+
+    fn watched(
+        debug: RewriteDebug,
+        rules: Vec<RewriteRule<()>>,
+        fixpoint: bool,
+    ) -> (Result<bool, String>, RewriteDebug, Module) {
+        let mut module = module();
+        let rewrites = rewrites_of(rules);
+        let (result, debug) = rewrite_debugging(Some(debug), || {
+            with_context(&mut module, |cx| apply_rewrites(&rewrites, cx, fixpoint))
+        });
+        (result, debug.expect("the watch"), module)
+    }
+
+    fn opcodes(module: &mut Module, op: GenericOp) -> usize {
+        with_context(module, |cx| {
+            cx.blocks()
+                .into_iter()
+                .flat_map(|b| cx.context.block(b).operations().to_vec())
+                .filter(|&o| cx.context.opcode(o) == op.id())
+                .count()
+        })
+    }
+
+    #[test]
+    #[should_panic(expected = "Rewrite rule keyless has no key")]
+    fn rewrites_of_refuses_a_rule_without_a_key() {
+        let _ = rewrites_of(vec![RewriteRule::<()>::new("keyless", add_to_sub)]);
+    }
+
+    #[test]
+    fn rewrites_of_refuses_a_rule_twice_for_a_key() {
+        let cases: Vec<fn() -> Vec<RewriteRule<()>>> = vec![
+            || vec![add_probe(), add_probe()],
+            || {
+                vec![
+                    add_probe(),
+                    RewriteRule::new("R_ADD_PROBE", add_to_sub)
+                        .on_operations(&[GenericOp::Sub, GenericOp::Add]),
+                ]
+            },
+            || {
+                vec![
+                    RewriteRule::new("twice", add_to_sub)
+                        .on_operations(&[GenericOp::Add, GenericOp::Add]),
+                ]
+            },
+            || {
+                vec![
+                    RewriteRule::new("foo", |_, _| false).on_callees(&["foo"]),
+                    RewriteRule::new("foo", |_, _| false).on_callees(&["foo"]),
+                ]
+            },
+            || {
+                vec![
+                    RewriteRule::new("bar", |_, _| false).on_callee_prefixes(&["ba"]),
+                    RewriteRule::new("bar", |_, _| false).on_callee_prefixes(&["ba"]),
+                ]
+            },
+        ];
+        for case in cases {
+            let error = std::panic::catch_unwind(|| rewrites_of(case())).err();
+            let message = error
+                .as_ref()
+                .and_then(|e| e.downcast_ref::<String>())
+                .expect("a refusal");
+            assert!(message.contains("is given twice for"), "{message}");
+        }
+    }
+
+    #[test]
+    fn statistics_count_calls_and_applications() {
+        let (result, debug, _) = watched(
+            RewriteDebug::default(),
+            vec![add_probe(), decline_sub()],
+            true,
+        );
+        assert!(result.unwrap());
+        // The add (`add %x, 0` is gone) becomes a sub, whose chain declines it then and on the
+        // next scan.
+        assert_eq!(debug.calls.get("R_ADD_PROBE"), Some(&1));
+        assert_eq!(debug.calls.get("R_DECLINE_SUB"), Some(&2));
+        assert_eq!(debug.applications.get("R_ADD_PROBE"), Some(&1));
+        assert_eq!(debug.applications.get("R_DECLINE_SUB"), None);
+        let mut out = String::new();
+        print_rewrite_statistics(&debug, &mut out);
+        assert_eq!(
+            out.lines().collect::<Vec<_>>(),
+            [
+                "rewrite rules: 1 applications",
+                "         1 of        1  R_ADD_PROBE",
+                "         0 of        2  R_DECLINE_SUB",
+            ]
+        );
+    }
+
+    #[test]
+    fn callee_rules_are_counted() {
+        let mut module = module();
+        let rewrites = rewrites_of(vec![
+            RewriteRule::new("R_FOO_PROBE", |_, _| false).on_callees(&["foo"]),
+            RewriteRule::new("R_BAR_PROBE", |_, _| false).on_callee_prefixes(&["foob"]),
+        ]);
+        let (_, debug) = rewrite_debugging(Some(RewriteDebug::new(true, [])), || {
+            with_context(&mut module, |cx| rewrite_calls(&rewrites, cx).unwrap())
+        });
+        let debug = debug.unwrap();
+        assert_eq!(debug.calls.get("R_FOO_PROBE"), Some(&1));
+        assert_eq!(debug.calls.get("R_BAR_PROBE"), Some(&1));
+        assert!(debug.applications.is_empty());
+    }
+
+    #[test]
+    fn a_limit_skips_the_rule_after_its_applications() {
+        let limits = [("R_ADD_PROBE".to_string(), 0), ("missing".to_string(), 3)];
+        let (_, debug, mut module) = watched(
+            RewriteDebug::new(false, limits),
+            vec![add_probe(), decline_sub()],
+            true,
+        );
+        assert!(debug.calls.is_empty());
+        assert_eq!(opcodes(&mut module, GenericOp::Add), 1);
+        let mut out = String::new();
+        print_rewrite_limits(&debug, &mut out);
+        assert_eq!(
+            out.lines().collect::<Vec<_>>(),
+            [
+                "rewrite limit: R_ADD_PROBE never applied",
+                "rewrite limit: no rule named missing was tried",
+            ]
+        );
+        let limits = [("R_ADD_PROBE".to_string(), 1)];
+        let (_, debug, mut module) = watched(
+            RewriteDebug::new(false, limits),
+            vec![add_probe(), decline_sub()],
+            true,
+        );
+        assert_eq!(opcodes(&mut module, GenericOp::Add), 0);
+        let mut out = String::new();
+        print_rewrite_limits(&debug, &mut out);
+        assert_eq!(
+            out,
+            "rewrite limit: R_ADD_PROBE applied 1 of at most 1 times, last to add in f\n"
+        );
+    }
+
+    fn decline_after_emitting(cx: &mut Cx<'_>, _: OperationId) -> bool {
+        let function = cx.function;
+        llparse::isel::generic_build::build_iconst(
+            cx.context,
+            function,
+            LlvmType::Integer(32),
+            12345,
+        );
+        false
+    }
+
+    fn decline_after_changing_properties(cx: &mut Cx<'_>, op: OperationId) -> bool {
+        let properties = cx
+            .context
+            .properties_mut::<llparse::mir::OperationProperties>(op)
+            .unwrap();
+        let llparse::mir::generic::GenericProps::BinOp(record) = &mut properties.generic else {
+            panic!("a binary operation");
+        };
+        record.unpredictable = true;
+        false
+    }
+
+    #[test]
+    fn the_check_names_a_rule_that_breaks_the_contract() {
+        type Callback = fn(&mut Cx<'_>, OperationId) -> bool;
+        let cases: [(&'static str, Callback, &str); 3] = [
+            (
+                "decline_after_emitting",
+                decline_after_emitting,
+                "decline_after_emitting declined add in f but changed +1 blocks and operations",
+            ),
+            (
+                "decline_after_changing_properties",
+                decline_after_changing_properties,
+                "decline_after_changing_properties declined add in f but changed add: properties",
+            ),
+            (
+                "accept_without_change",
+                |_, _| true,
+                "accept_without_change accepted add in f without changing anything the check \
+                 compares",
+            ),
+        ];
+        for (name, callback, message) in cases {
+            let rule = || RewriteRule::new(name, callback).on_operations(&[GenericOp::Add]);
+            let (result, _, _) = watched(RewriteDebug::new(true, []), vec![rule()], false);
+            assert_eq!(result.unwrap_err(), message);
+            assert!(!active());
+            // Unwatched, nothing looks.
+            let mut module = module();
+            let rewrites = rewrites_of(vec![rule()]);
+            assert!(with_context(&mut module, |cx| apply_rewrites(&rewrites, cx, false)).is_ok());
+        }
+    }
+
+    #[test]
+    fn the_check_accepts_rules_that_keep_the_contract() {
+        let (result, debug, _) = watched(
+            RewriteDebug::new(true, []),
+            vec![add_probe(), decline_sub()],
+            true,
+        );
+        assert!(result.unwrap());
+        assert_eq!(debug.applications.get("R_ADD_PROBE"), Some(&1));
+    }
+
+    #[test]
+    fn watching_ends_with_its_block() {
+        assert!(!active());
+        let rules = vec![
+            add_probe(),
+            RewriteRule::new("sub_to_add", |cx: &mut Cx<'_>, op| {
+                cx.context.set_operation_name(op, GenericOp::Add.id());
+                true
+            })
+            .on_operations(&[GenericOp::Sub]),
+        ];
+        let (result, _, _) = watched(RewriteDebug::default(), rules, true);
+        assert!(result.unwrap_err().contains("cycle"));
+        assert!(!active());
+    }
+
+    /// The few compilations that run with the check on: every rule of every registry, call
+    /// preparation to scalar legalization.
+    #[test]
+    fn rules_keep_the_contract_on_whole_compilations() {
+        for path in [
+            "inputs/queens.ll",
+            "inputs/fannkuch.ll",
+            "inputs/heapsort.ll",
+            "x86/memory/load_narrowing.ll",
+            "x86/memory/masked_memory.ll",
+            "x86/vector/loop_lanes.ll",
+            "x86/arith/free_width_bits.ll",
+        ] {
+            let source = std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("python/test")
+                    .join(path),
+            )
+            .unwrap();
+            let (result, debug) = llparse::deep_stack::run(|| {
+                rewrite_debugging(Some(RewriteDebug::new(true, [])), || {
+                    driver::compile_llvm(&source, &Options::default()).map(|_| ())
+                })
+            });
+            result.unwrap_or_else(|e| panic!("{path}: {e}"));
+            assert!(!debug.unwrap().calls.is_empty(), "{path}");
+        }
+    }
 }

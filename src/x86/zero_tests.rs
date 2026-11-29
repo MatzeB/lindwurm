@@ -610,7 +610,7 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
 pub fn zero_test_rules(features: &Features) -> Vec<RewriteRule<()>> {
     if features.contains(FeatureSSE41) {
         return vec![
-            RewriteRule::new(|cx, op| {
+            RewriteRule::new("R_ZERO_TESTS", |cx, op| {
                 let Some((a, b, zero)) = zero_test(cx, op) else {
                     return false;
                 };
@@ -626,7 +626,7 @@ pub fn zero_test_rules(features: &Features) -> Vec<RewriteRule<()>> {
     }
     if features.contains(FeatureSSE2) {
         return vec![
-            RewriteRule::new(|cx, op| {
+            RewriteRule::new("R_BITCAST_TESTS", |cx, op| {
                 let Some((a, b, zero)) = bitcast_test(cx, op) else {
                     return false;
                 };

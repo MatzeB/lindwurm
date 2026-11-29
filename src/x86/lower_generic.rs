@@ -106,7 +106,7 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
 }
 
 fn rule_lower_memory_call() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(lower_memory_call).on_callee_prefixes(&[
+    RewriteRule::new("R_LOWER_MEMORY_CALL", lower_memory_call).on_callee_prefixes(&[
         "llvm.memcpy.",
         "llvm.memmove.",
         "llvm.memset.",
@@ -470,7 +470,7 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
 }
 
 fn rule_lower_constant() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(lower_constant).on_operations(&[GenericOp::Constant])
+    RewriteRule::new("R_LOWER_CONSTANT", lower_constant).on_operations(&[GenericOp::Constant])
 }
 
 /// A scalar intrinsic expansion: the value that replaces the call, or none.
@@ -851,7 +851,7 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
 }
 
 fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(lower_float_helpers)
+    RewriteRule::new("R_LOWER_FLOAT_HELPERS", lower_float_helpers)
         .on_operations(&[GenericOp::Fneg, GenericOp::Fptoui])
         .on_callees(&[
             "llvm.fabs.f32",
@@ -944,7 +944,7 @@ fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
 }
 
 fn rule_lower_resume() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(lower_resume).on_operations(&[GenericOp::Resume])
+    RewriteRule::new("R_LOWER_RESUME", lower_resume).on_operations(&[GenericOp::Resume])
 }
 
 /// A scalar `frem` calls libm's `fmod` (`fmodf` for float), which computes the same remainder,
@@ -971,7 +971,7 @@ fn lower_frem(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
 }
 
 fn rule_lower_frem() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(lower_frem).on_operations(&[GenericOp::Frem])
+    RewriteRule::new("R_LOWER_FREM", lower_frem).on_operations(&[GenericOp::Frem])
 }
 
 /// Use compiler runtime helpers for i128 division and float conversions. Divisions keep their
@@ -1039,7 +1039,7 @@ fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
 }
 
 fn rule_lower_i128_runtime() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(lower_i128_runtime).on_operations(&[
+    RewriteRule::new("R_LOWER_I128_RUNTIME", lower_i128_runtime).on_operations(&[
         GenericOp::Sdiv,
         GenericOp::Udiv,
         GenericOp::Srem,
@@ -1140,7 +1140,7 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
 }
 
 fn rule_lower_modf() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(lower_modf).on_callees(&["llvm.modf.f32", "llvm.modf.f64"])
+    RewriteRule::new("R_LOWER_MODF", lower_modf).on_callees(&["llvm.modf.f32", "llvm.modf.f64"])
 }
 
 /// The widths `with_overflow()` of `select/intrinsics.rs` selects an instruction for, whose flags
@@ -1252,14 +1252,16 @@ fn widen_overflow_arithmetic(
 }
 
 fn rule_widen_overflow_arithmetic() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(widen_overflow_arithmetic).on_callee_prefixes(&[
-        "llvm.sadd.with.overflow.",
-        "llvm.ssub.with.overflow.",
-        "llvm.smul.with.overflow.",
-        "llvm.uadd.with.overflow.",
-        "llvm.usub.with.overflow.",
-        "llvm.umul.with.overflow.",
-    ])
+    RewriteRule::new("R_WIDEN_OVERFLOW_ARITHMETIC", widen_overflow_arithmetic).on_callee_prefixes(
+        &[
+            "llvm.sadd.with.overflow.",
+            "llvm.ssub.with.overflow.",
+            "llvm.smul.with.overflow.",
+            "llvm.uadd.with.overflow.",
+            "llvm.usub.with.overflow.",
+            "llvm.umul.with.overflow.",
+        ],
+    )
 }
 
 /// With BMI2 the 8 to 64 bit forms stay for `pdep`/`pext`; the rest expand.
@@ -1423,7 +1425,8 @@ pub fn expand_round<X>(
 }
 
 fn rule_expand_round(sse41: bool) -> RewriteRule<GenericExtra> {
-    RewriteRule::new(move |cx, op| expand_round(cx, op, sse41)).on_callee_prefixes(&["llvm.round."])
+    RewriteRule::new("rewrite_round", move |cx, op| expand_round(cx, op, sse41))
+        .on_callee_prefixes(&["llvm.round."])
 }
 
 /// `(offset, bytes)` of the power-of-two pieces of `size` bytes, largest first, as LLVM splits a
@@ -1607,7 +1610,8 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
 }
 
 fn rule_split_odd_memory() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(split_odd_memory).on_operations(&[GenericOp::Load, GenericOp::Store])
+    RewriteRule::new("R_SPLIT_ODD_MEMORY", split_odd_memory)
+        .on_operations(&[GenericOp::Load, GenericOp::Store])
 }
 
 /// A `select` of structs selects member by member, as SelectionDAG splits it: an extractvalue of
@@ -1665,7 +1669,8 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
 }
 
 fn rule_split_struct_select() -> RewriteRule<GenericExtra> {
-    RewriteRule::new(split_struct_select).on_operations(&[GenericOp::Select])
+    RewriteRule::new("R_SPLIT_STRUCT_SELECT", split_struct_select)
+        .on_operations(&[GenericOp::Select])
 }
 
 /// The TLS model to access `variable` with, as LLVM's TargetMachine::getTLSModel(): code for a
@@ -1958,57 +1963,79 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     let mut rules = vec![rule_lower_constant()];
     if fma {
         rules.push(
-            RewriteRule::new(form_native_fma)
+            RewriteRule::new("R_FORM_FMA", form_native_fma)
                 .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64"])
                 .on_callee_prefixes(&["llvm.fma.", "llvm.fmuladd.v"]),
         );
     }
-    rules.push(RewriteRule::new(fold_fma_negations).on_operations(&[GenericOp::Fma]));
+    rules.push(
+        RewriteRule::new("R_FOLD_FMA_NEGATIONS", fold_fma_negations)
+            .on_operations(&[GenericOp::Fma]),
+    );
     rules.extend([
         rule_expand_round(policy.features.contains(FeatureSSE41)),
-        RewriteRule::new(move |cx, op| lower_libm_call(cx, op, &libm_policy))
-            .on_callee_prefixes(&libm_prefix_refs),
+        RewriteRule::new("lower_libm_call", move |cx, op| {
+            lower_libm_call(cx, op, &libm_policy)
+        })
+        .on_callee_prefixes(&libm_prefix_refs),
         rule_lower_memory_call(),
-        RewriteRule::new(move |cx, op| lower_fmuladd(cx, op, fma))
+        RewriteRule::new("lower_fmuladd", move |cx, op| lower_fmuladd(cx, op, fma))
             .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"])
             .on_callee_prefixes(&["llvm.fmuladd.v"]),
-        RewriteRule::new(lower_minmax).on_callee_prefixes(&[
+        RewriteRule::new("R_LOWER_MINMAX", lower_minmax).on_callee_prefixes(&[
             "llvm.smin.",
             "llvm.smax.",
             "llvm.umin.",
             "llvm.umax.",
         ]),
-        RewriteRule::new(move |cx, op| lower_ctpop(cx, op, popcnt))
+        RewriteRule::new("lower_ctpop", move |cx, op| lower_ctpop(cx, op, popcnt))
             .on_callee_prefixes(&["llvm.ctpop."]),
-        RewriteRule::new(move |cx, op| lower_deposit_extract(cx, op, bmi2))
-            .on_callee_prefixes(&["llvm.pdep.", "llvm.pext."]),
-        RewriteRule::new(expansion_rule(expand_odd_bitreverse))
+        RewriteRule::new("lower_deposit_extract", move |cx, op| {
+            lower_deposit_extract(cx, op, bmi2)
+        })
+        .on_callee_prefixes(&["llvm.pdep.", "llvm.pext."]),
+        RewriteRule::new("R_EXPAND_BITREVERSE", expansion_rule(expand_odd_bitreverse))
             .on_callee_prefixes(&["llvm.bitreverse."]),
-        RewriteRule::new(expansion_rule(expand_integer_intrinsic)).on_callee_prefixes(&[
+        RewriteRule::new(
+            "R_EXPAND_SATURATING",
+            expansion_rule(expand_integer_intrinsic),
+        )
+        .on_callee_prefixes(&[
             "llvm.uadd.sat.",
             "llvm.usub.sat.",
             "llvm.sadd.sat.",
             "llvm.ssub.sat.",
         ]),
-        RewriteRule::new(expansion_rule(expand_abs_difference)).on_callee_prefixes(&["llvm.abs."]),
-        RewriteRule::new(expansion_rule(expand_three_way_compare))
-            .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
-        RewriteRule::new(expansion_rule(expand_byte_funnel_shift))
-            .on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
-        RewriteRule::new(expansion_rule(expand_is_fpclass))
+        RewriteRule::new("R_EXPAND_ABS", expansion_rule(expand_abs_difference))
+            .on_callee_prefixes(&["llvm.abs."]),
+        RewriteRule::new(
+            "R_EXPAND_THREE_WAY_COMPARE",
+            expansion_rule(expand_three_way_compare),
+        )
+        .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
+        RewriteRule::new(
+            "R_EXPAND_BYTE_FUNNEL_SHIFT",
+            expansion_rule(expand_byte_funnel_shift),
+        )
+        .on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
+        RewriteRule::new("R_EXPAND_IS_FPCLASS", expansion_rule(expand_is_fpclass))
             .on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
         rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
-        RewriteRule::new(lower_type_id).on_callee_prefixes(&["llvm.eh.typeid.for"]),
+        RewriteRule::new("R_LOWER_TYPE_ID", lower_type_id)
+            .on_callee_prefixes(&["llvm.eh.typeid.for"]),
         rule_lower_resume(),
         rule_lower_modf(),
         rule_widen_overflow_arithmetic(),
         rule_lower_frem(),
         rule_split_odd_memory(),
         rule_split_struct_select(),
-        RewriteRule::new(retag_thread_local).on_operations(&[GenericOp::Global]),
-        RewriteRule::new(move |cx, op| lower_thread_local(cx, op, &thread_policy, &module_base))
-            .on_operations(&[GenericOp::ThreadLocal]),
+        RewriteRule::new("retag_thread_local", retag_thread_local)
+            .on_operations(&[GenericOp::Global]),
+        RewriteRule::new("lower_thread_local", move |cx, op| {
+            lower_thread_local(cx, op, &thread_policy, &module_base)
+        })
+        .on_operations(&[GenericOp::ThreadLocal]),
         super::shared_vector_rewrites::rule_shared_packed_signed_extracts(),
         super::shared_vector_rewrites::rule_shared_ymm_interleaves(
             policy.features.contains(super::features::FeatureAVX2),

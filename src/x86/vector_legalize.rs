@@ -147,13 +147,14 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let sse41 = policy.features.contains(FeatureSSE41);
     let mut scan_rules = vec![
         crate::isel::shuffle_chains::rule_compose_shuffle_chains(),
-        RewriteRule::new(serialized_scalar_bytes).on_operations(&[GenericOp::Trunc]),
+        RewriteRule::new("R_SERIALIZED_SCALAR_BYTES", serialized_scalar_bytes)
+            .on_operations(&[GenericOp::Trunc]),
         super::integer_multiply::word_product_rule(&policy.features),
     ];
     scan_rules.extend(crate::isel::vector_intrinsics::vector_intrinsic_rules());
     scan_rules.push(crate::isel::permuted_reductions::rule_reduce_without_permutations());
     scan_rules.push(
-        RewriteRule::new(move |cx, op| {
+        RewriteRule::new("rewrite_vector_round", move |cx, op| {
             matches!(cx.value_type(cx.result(op)), LlvmType::Vector { .. })
                 && super::lower_generic::expand_round(cx, op, sse41)
         })
@@ -392,7 +393,8 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
 }
 
 fn rule_narrow_truncated_arithmetic() -> RewriteRule<()> {
-    RewriteRule::new(narrow_truncated_arithmetic).on_operations(&NARROWABLE)
+    RewriteRule::new("R_NARROW_TRUNCATED_ARITHMETIC", narrow_truncated_arithmetic)
+        .on_operations(&NARROWABLE)
 }
 
 /// Truncate qword lanes to dwords by a shuffle of the low dwords, as LLVM's x86 lowering does
@@ -452,7 +454,8 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
 }
 
 fn rule_truncations_as_shuffles() -> RewriteRule<()> {
-    RewriteRule::new(truncation_as_shuffle).on_operations(&[GenericOp::Trunc])
+    RewriteRule::new("R_TRUNCATIONS_AS_SHUFFLES", truncation_as_shuffle)
+        .on_operations(&[GenericOp::Trunc])
 }
 
 /// Load or store a vector of lanes that are no whole bytes, `<4 x i2>`, as the integer of its
@@ -1219,7 +1222,7 @@ fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
 }
 
 fn rule_join_movmsk_pairs() -> RewriteRule<()> {
-    RewriteRule::new(join_movmsk_pair).on_operations(&[GenericOp::Or])
+    RewriteRule::new("R_JOIN_MOVMSK_PAIRS", join_movmsk_pair).on_operations(&[GenericOp::Or])
 }
 
 fn is_mask_vector(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {

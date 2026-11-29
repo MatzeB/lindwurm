@@ -217,7 +217,7 @@ fn unaligned_load_rule(
 ) -> crate::isel::rewrite::RewriteRule<()> {
     let features = policy.features.clone();
     let names: Vec<&str> = UNALIGNED_LOADS.iter().map(|(name, ..)| *name).collect();
-    crate::isel::rewrite::RewriteRule::new(move |cx, call| {
+    crate::isel::rewrite::RewriteRule::new("lddqu as an unaligned load", move |cx, call| {
         let name = cx.callee_name(call).unwrap_or_default();
         let (_, feature, spelling) = UNALIGNED_LOADS
             .iter()

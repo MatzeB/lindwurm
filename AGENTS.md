@@ -79,6 +79,10 @@ nix develop -c cargo clippy --release --all-targets
 - `scripts/bisect_stage.py FILE FUNCTION`: the first pass after which a function's MIR differs.
 - `cg_test --stop-after=PASS --function=NAME` on both sides (`python/cg_test.py` from `python/`).
 - Strength reduction: `LLPARSE_LSR_DEBUG=1 cg_test ...` against `scripts/lsr_debug_python.py ...`.
+- Rewrite rules: `--rewrite-statistics` prints the calls and applications of each rule (by
+  Python's rule names) on both sides, `--rewrite-limit RULE=N` stops a rule after N applications
+  (0 switches it off), `--check-rewrites` checks that a declining rule changed nothing and an
+  accepting one something (`isel/rewrite/debug.rs`).
 - The MIR text after a stage may differ in ways that reach no code (TODO.md lists them); compare the
   assembly first.
 

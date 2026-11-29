@@ -3,6 +3,9 @@
 //! MIR input is parsed and verified, then run from the stage `--run-pass` or `--start-after` names. Options of a
 //! `// RUN:` header in the input are applied first; explicit options override them.
 use llparse::driver::{self, Options, STAGES};
+use llparse::isel::rewrite::debug::{
+    RewriteDebug, print_rewrite_limits, print_rewrite_statistics, rewrite_debugging,
+};
 
 struct Arguments {
     input: String,
@@ -12,6 +15,30 @@ struct Arguments {
     update: bool,
     preamble: bool,
     postamble: bool,
+    /// `--check-rewrites`, `--rewrite-statistics` and `--rewrite-limit RULE=N`
+    /// (`llparse::isel::rewrite::debug`).
+    check_rewrites: bool,
+    rewrite_statistics: bool,
+    rewrite_limits: Vec<(String, usize)>,
+}
+
+/// `RULE=N` of `--rewrite-limit`.
+fn rewrite_limit_argument(text: &str) -> Result<(String, usize), String> {
+    match text.split_once('=') {
+        Some((name, count))
+            if !name.is_empty()
+                && !count.is_empty()
+                && count.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            Ok((
+                name.to_string(),
+                count
+                    .parse()
+                    .map_err(|_| format!("expected RULE=N, got {text:?}"))?,
+            ))
+        }
+        _ => Err(format!("expected RULE=N, got {text:?}")),
+    }
 }
 
 fn parse_arguments(
@@ -22,6 +49,8 @@ fn parse_arguments(
     let mut output = None;
     let mut functions: Vec<String> = Vec::new();
     let (mut check, mut update, mut preamble, mut postamble) = (false, false, false, false);
+    let (mut check_rewrites, mut rewrite_statistics) = (false, false);
+    let mut rewrite_limits = Vec::new();
     let mut selection_args = Vec::new();
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
@@ -46,6 +75,14 @@ fn parse_arguments(
                 );
             }
             "--check" => check = true,
+            "--check-rewrites" => check_rewrites = true,
+            "--rewrite-statistics" => rewrite_statistics = true,
+            "--rewrite-limit" => {
+                let value = inline
+                    .or_else(|| iter.next())
+                    .ok_or("--rewrite-limit requires a value")?;
+                rewrite_limits.push(rewrite_limit_argument(&value)?);
+            }
             "--update" => update = true,
             "--preamble" => preamble = true,
             "--postamble" => postamble = true,
@@ -246,6 +283,9 @@ fn parse_arguments(
         update,
         preamble,
         postamble,
+        check_rewrites,
+        rewrite_statistics,
+        rewrite_limits,
     }))
 }
 
@@ -267,7 +307,32 @@ fn main() {
             std::process::exit(2);
         }
     };
-    match driver::compile_marked(&arguments.input, &text, &arguments.options) {
+    // Watch the rewrite runners as the options ask, and report after a compilation that came
+    // to its end.
+    let watch = (arguments.check_rewrites
+        || arguments.rewrite_statistics
+        || !arguments.rewrite_limits.is_empty())
+    .then(|| {
+        RewriteDebug::new(
+            arguments.check_rewrites,
+            arguments.rewrite_limits.iter().cloned(),
+        )
+    });
+    // On the driver's deep thread, where the compilation then runs in place.
+    let (compiled, watch) = llparse::deep_stack::run(|| {
+        rewrite_debugging(watch, || {
+            driver::compile_marked(&arguments.input, &text, &arguments.options)
+        })
+    });
+    if let (Ok(_), Some(debug)) = (&compiled, &watch) {
+        let mut report = String::new();
+        if arguments.rewrite_statistics {
+            print_rewrite_statistics(debug, &mut report);
+        }
+        print_rewrite_limits(debug, &mut report);
+        eprint!("{report}");
+    }
+    match compiled {
         Ok((actual, marks)) if arguments.check || arguments.update => {
             let mode = driver::BlockMode {
                 update: arguments.update,

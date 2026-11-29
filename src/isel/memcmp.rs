@@ -751,7 +751,9 @@ pub fn memcmp_rules<X: 'static>(policy: MemCmpPolicy) -> Vec<RewriteRule<X>> {
     }
     let policy = Rc::new(policy);
     vec![
-        RewriteRule::new(move |cx, call| rewrite_memcmp(cx, call, &policy))
-            .on_callees(&["memcmp", "bcmp"]),
+        RewriteRule::new("rewrite_memcmp", move |cx, call| {
+            rewrite_memcmp(cx, call, &policy)
+        })
+        .on_callees(&["memcmp", "bcmp"]),
     ]
 }
