@@ -2,6 +2,7 @@
 mod keywords;
 mod lexical;
 mod module;
+mod parser;
 pub mod scanner;
 mod summary;
 pub use module::{

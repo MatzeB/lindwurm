@@ -24,6 +24,15 @@ parse them. Decide whether Python should stay lenient (then Rust needs the same 
   real uses plus uses in `#dbg_value(!DIArgList(...))` records. Python seems to count the debug-record
   references (three indexes accepted); LLVM: `wrong number of indexes, expected 2`.
 
+## LLVM reader (pin 86e74fd4)
+
+Found while porting `llvm_parse/parser.py` to Rust's token reader. Rust copies each until Python
+changes it.
+
+- [ ] `_parse_function_body` ends a body at the end of the text as well as at `}`: a module whose
+  last function lacks its closing brace is read without complaint (LLVM: `expected instruction
+  opcode`).
+
 ## One file for the adjustments of the TableGen dump
 
 `scripts/generate_x86_tables.py` imports Python's patching of the dump

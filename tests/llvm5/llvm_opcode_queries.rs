@@ -233,12 +233,17 @@ fn unknown_instructions_fail_at_their_line_without_entering_either_reader_mode()
         llvm_parse::parse_module,
         llvm_parse::parse_module_unverified,
     ] {
-        for token in ["future.operation", "ADD", "uselistorder_bb"] {
+        // Python's message names the word the scanner read: `future` of `future.operation`.
+        for (token, word) in [
+            ("future.operation", "future"),
+            ("ADD", "ADD"),
+            ("uselistorder_bb", "uselistorder_bb"),
+        ] {
             let source =
                 format!("define void @f() {{\nentry:\n %bad = {token} i32 1, 2\n ret void\n}}\n");
             let error = parse(&source).unwrap_err();
             assert_eq!(error.line, 3);
-            assert!(error.message.contains(token));
+            assert_eq!(error.message, format!("Expected instruction, got '{word}'"));
         }
     }
 }

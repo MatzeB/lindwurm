@@ -295,11 +295,12 @@ fn calling_conventions_roundtrip_all_numeric_identities_and_native_vector_length
 }
 
 #[test]
-fn legacy_bare_metadata_tuples_are_input_spelling_only() {
-    let bare = llvm_parse::parse_module("!0 = {i32 7, {i64 9}}\n").unwrap();
+fn metadata_tuples_need_their_exclamation_mark() {
+    // As LLVM's and Python's readers: a tuple is `!{...}`; the bare `{...}` of old IR is no
+    // metadata.
+    assert!(llvm_parse::parse_module("!0 = {i32 7, {i64 9}}\n").is_err());
     let canonical = llvm_parse::parse_module("!0 = !{i32 7, !{i64 9}}\n").unwrap();
-    let printed = llvm_print::print_module(&bare).unwrap();
-    assert_eq!(printed, llvm_print::print_module(&canonical).unwrap());
+    let printed = llvm_print::print_module(&canonical).unwrap();
     assert!(printed.contains("!0 = !{i32 7, !{i64 9}}"));
     assert_eq!(
         llvm_print::print_module(&llvm_parse::parse_module(&printed).unwrap()).unwrap(),

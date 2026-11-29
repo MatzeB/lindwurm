@@ -65,7 +65,7 @@ fn assignment_lookahead_crosses_lines_and_comments_without_splitting_references(
     let module = llvm_parse::parse_module("@0 = global ptr @1@1 = global i8 0\n").unwrap();
     assert_eq!(module.globals().count(), 2);
     stable(&module);
-    let module = llvm_parse::parse_module("global\n i32\n 0\n").unwrap();
+    let module = llvm_parse::parse_module("@\"\" =\n global\n i32\n 0\n").unwrap();
     assert_eq!(module.globals().count(), 1);
     stable(&module);
 }

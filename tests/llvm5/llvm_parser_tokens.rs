@@ -94,7 +94,7 @@ fn global_initializers_and_references_can_start_on_the_next_line() {
 
 #[test]
 fn wrapped_global_kinds_keep_native_properties_and_anonymous_item_boundaries() {
-    let source = "@\"global constant alias ifunc\" = local_unnamed_addr\n addrspace(1) externally_initialized ; prefix continuation\n global [1 x ptr] [ptr @func], align 8\n@c = internal\n constant i32 7\nglobal i8 1\nconstant [1 x i8] c\"x\"\ndeclare void @func(ptr)\n";
+    let source = "@\"global constant alias ifunc\" = local_unnamed_addr\n addrspace(1) externally_initialized ; prefix continuation\n global [1 x ptr] [ptr @func], align 8\n@c = internal\n constant i32 7\n@\"\" = global i8 1\n@\"\" = constant [1 x i8] c\"x\"\ndeclare void @func(ptr)\n";
     let module = llvm_parse::parse_module(source).unwrap();
     let globals: Vec<_> = module.globals().map(|(_, global)| global).collect();
     assert_eq!(globals.len(), 4);
@@ -121,7 +121,7 @@ fn wrapped_global_kinds_keep_native_properties_and_anonymous_item_boundaries() {
 #[test]
 fn global_storage_keywords_end_at_type_punctuation_without_splitting_identifiers() {
     let source =
-        "@a=global[2 x i32][i32 1,i32 2]\n@b=constant<{i8}><{i8 3}>\nglobal[1 x i8]c\"q\"\n";
+        "@a=global[2 x i32][i32 1,i32 2]\n@b=constant<{i8}><{i8 3}>\n@\"\"=global[1 x i8]c\"q\"\n";
     let module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(module.globals().count(), 3);
     let output = llvm_print::print_module(&module).unwrap();
@@ -141,7 +141,7 @@ fn global_storage_keywords_end_at_type_punctuation_without_splitting_identifiers
 
 #[test]
 fn alias_and_ifunc_kinds_do_not_absorb_following_anonymous_globals() {
-    let source = "@base = global i32 0\n@a = alias i32, ptr @base\nglobal i8 1\n@i = ifunc i32 (), ptr @resolve\nconstant i8 2\ndefine ptr @resolve() { ret ptr @impl }\ndefine i32 @impl() { ret i32 1 }\n";
+    let source = "@base = global i32 0\n@a = alias i32, ptr @base\n@\"\" = global i8 1\n@i = ifunc i32 (), ptr @resolve\n@\"\" = constant i8 2\ndefine ptr @resolve() { ret ptr @impl }\ndefine i32 @impl() { ret i32 1 }\n";
     let module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(module.globals().count(), 3);
     assert_eq!(module.indirect_symbols().count(), 2);
@@ -186,7 +186,7 @@ fn metadata_definitions_can_be_adjacent_without_line_breaks() {
 
 #[test]
 fn compact_function_bodies_keep_nested_values_and_statement_boundaries() {
-    let source = "@g = global i32 0\ndefine i32 @f(i32 %x) prefix { i8, i8 } { i8 1, i8 2 } \"brace\"=\"{}\" { entry: %a = add i32 %x, ptrtoint (ptr @g to i32) %b = add i32 %a, 1 br label %exit exit: ret i32 %b }\ndefine { i32, i32 } @pair() { ret { i32, i32 } { i32 1, i32 2 } }\ndefine ptr @address() { ret ptr getelementptr (i8, ptr @g, i64 1) }\ndefine void @assembly() { \"ret\": call void asm sideeffect \"ret } add\", \"\"() ret void }\n";
+    let source = "@g = global i32 0\ndefine i32 @f(i32 %x) \"brace\"=\"{}\" prefix { i8, i8 } { i8 1, i8 2 } { entry: %a = add i32 %x, ptrtoint (ptr @g to i32) %b = add i32 %a, 1 br label %exit exit: ret i32 %b }\ndefine { i32, i32 } @pair() { ret { i32, i32 } { i32 1, i32 2 } }\ndefine ptr @address() { ret ptr getelementptr (i8, ptr @g, i64 1) }\ndefine void @assembly() { \"ret\": call void asm sideeffect \"ret } add\", \"\"() ret void }\n";
     let module = llvm_parse::parse(source).unwrap();
     let (_, function) = module.functions().next().unwrap();
     assert_eq!(function.blocks().len(), 2);

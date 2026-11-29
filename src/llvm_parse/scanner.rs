@@ -255,6 +255,8 @@ pub struct Scanner<'a> {
     error: bool,
     /// The line the token `scan` returned last started on.
     pub token_line: usize,
+    /// Where in the text that token starts; it ends at [`Scanner::position`].
+    pub token_start: usize,
     /// Every message reported on the input, in order, as `line N: message`.
     pub diagnostics: Vec<String>,
 }
@@ -267,12 +269,23 @@ impl<'a> Scanner<'a> {
             line: 1,
             error: false,
             token_line: 1,
+            token_start: 0,
             diagnostics: Vec::new(),
         }
     }
 
     pub fn had_error(&self) -> bool {
         self.error
+    }
+
+    /// Where the scanner stands: the end of the token `scan` returned last.
+    pub fn position(&self) -> usize {
+        self.position
+    }
+
+    /// The text scanned.
+    pub fn text(&self) -> &'a str {
+        self.text
     }
 
     /// The current character; None at the end.
@@ -787,6 +800,7 @@ impl<'a> Scanner<'a> {
         loop {
             let Some(c) = self.c() else {
                 self.token_line = self.line;
+                self.token_start = self.position;
                 return Token::Eos;
             };
             if is_space(c) {
@@ -804,6 +818,7 @@ impl<'a> Scanner<'a> {
             // Past the whitespace, so this is where the token starts and the line anything
             // wrong with it should be reported against.
             self.token_line = self.line;
+            self.token_start = self.position;
             let result = match c {
                 '@' => self.scan_symbol(),
                 '%' => self.scan_value_name(),

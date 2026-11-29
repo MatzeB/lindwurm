@@ -681,7 +681,7 @@ fn printer_derives_slots_after_names_are_removed_and_instructions_change() {
 
 #[test]
 fn empty_global_definitions_use_the_slot_after_explicit_numeric_gaps() {
-    let source = "@5 = global i8 0\n@\"6\" = global i8 99\n@\"\" = global i8 1\nglobal i8 2\n@10 = alias i8, ptr @5\n@\"\" = alias i8, ptr @6\n@15 = ifunc ptr (), ptr @20\n@\"\" = ifunc ptr (), ptr @20\ndefine ptr @20() {\n  ret ptr null\n}\ndeclare void @25()\ndeclare ptr @\"\"(ptr)\ndefine void @check(ptr %p) {\nentry:\n  store ptr @6, ptr %p\n  store ptr @\"6\", ptr %p\n  store ptr @7, ptr %p\n  store ptr @11, ptr %p\n  store ptr @16, ptr %p\n  store ptr @26, ptr %p\n  ret void\n}\n";
+    let source = "@5 = global i8 0\n@\"6\" = global i8 99\n@\"\" = global i8 1\n@\"\" = global i8 2\n@10 = alias i8, ptr @5\n@\"\" = alias i8, ptr @6\n@15 = ifunc ptr (), ptr @20\n@\"\" = ifunc ptr (), ptr @20\ndefine ptr @20() {\n  ret ptr null\n}\ndeclare void @25()\ndeclare ptr @\"\"(ptr)\ndefine void @check(ptr %p) {\nentry:\n  store ptr @6, ptr %p\n  store ptr @\"6\", ptr %p\n  store ptr @7, ptr %p\n  store ptr @11, ptr %p\n  store ptr @16, ptr %p\n  store ptr @26, ptr %p\n  ret void\n}\n";
     let module = llvm_parse::parse_module(source).unwrap();
     let output = llvm_print::print_module(&module).unwrap();
     assert!(
@@ -1052,7 +1052,7 @@ fn multiline_statements_build_linked_ir_and_keep_source_error_locations() {
     let error =
         llvm_parse::parse_module("\n; comment\n!0 = !DILocation(\n  line: 1\n").unwrap_err();
     assert_eq!(error.line, 3);
-    assert!(error.message.contains("unterminated"));
+    assert!(error.message.contains("end of stream"));
 }
 
 #[test]
@@ -2346,7 +2346,7 @@ fn aliases_and_ifuncs_have_linked_targets() {
 
 #[test]
 fn unnamed_globals_and_numeric_ids_follow_module_order() {
-    let source = "@0 = global i32 10\n@1 = private constant ptr @0\nglobal i32 12\n@4 = global ptr @2\n@defined_later = global i32 5\n";
+    let source = "@0 = global i32 10\n@1 = private constant ptr @0\n@\"\" = global i32 12\n@4 = global ptr @2\n@defined_later = global i32 5\n";
     let module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(
         llvm_print::print_module(&module).unwrap(),
@@ -2890,13 +2890,9 @@ fn value_parser_rejects_unresolved_or_mistyped_operands() {
     assert_eq!(module.verify(), Ok(()));
     assert_eq!(llvm_print::print_module(&module).unwrap(), valid);
 
+    // As Python's reader (TODO_PYTHON.md), the end of the text ends a function body.
     let unterminated = "define void @f() {\nentry:\n  ret void\n";
-    assert!(
-        llvm_parse::parse_module(unterminated)
-            .unwrap_err()
-            .message
-            .contains("unterminated")
-    );
+    assert!(llvm_parse::parse_module(unterminated).is_ok());
     let duplicate = "define void @f() {\nentry:\n  br label %entry\nentry:\n  ret void\n}\n";
     assert!(
         llvm_parse::parse_module(duplicate)

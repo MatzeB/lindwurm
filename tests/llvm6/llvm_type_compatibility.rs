@@ -58,7 +58,10 @@ fn personality_inputs_require_constants_even_when_the_value_has_pointer_type() {
 
 #[test]
 fn mmx_and_amx_bitcasts_use_primitive_widths_without_pointer_conversions() {
-    for (register, vector) in [("x86_mmx", "<2 x i32>"), ("x86_amx", "<256 x i32>")] {
+    // LLVM 23 has no `x86_mmx`, and Python's reader does not take it.
+    assert!(llvm_parse::parse("declare x86_mmx @f()\n").is_err());
+    {
+        let (register, vector) = ("x86_amx", "<256 x i32>");
         let source = format!(
             "define {vector} @f({vector} %x) {{\nentry:\n  %reg = bitcast {vector} %x to {register}\n  %back = bitcast {register} %reg to {vector}\n  ret {vector} %back\n}}\n"
         );

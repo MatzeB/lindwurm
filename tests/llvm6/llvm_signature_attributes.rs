@@ -49,8 +49,6 @@ fn returned_uses_lossless_type_compatibility_and_nominal_identity() {
         ("<4 x i16>", "<2 x i16>", false),
         ("<vscale x 4 x i16>", "<vscale x 2 x float>", true),
         ("<vscale x 4 x i16>", "<4 x i16>", false),
-        ("x86_mmx", "<2 x float>", true),
-        ("<2 x float>", "x86_mmx", true),
         ("x86_amx", "<128 x i64>", true),
         ("x86_amx", "<vscale x 128 x i64>", false),
         ("{ i32 }", "{ i32 }", true),
