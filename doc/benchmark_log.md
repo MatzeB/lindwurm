@@ -46,6 +46,29 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-29 13:55 UTC — the frequency threshold of common tails (fable52_code_size2 4bf7dde6 on b1dfb253)
+
+`--common-tail-frequency` at 0.002, 0.01, 0.02 and 0.05 (the default) with
+`--common-tails=3`, against the same build without tails; SPEC 2006 and
+CPython, where 0.05 costs executed instructions. Static bytes of the
+program's functions / executed instructions of those functions
+(DynamoRIO), laptop, `--march native`, no PGO or LTO. The builds are a
+snapshot that holds the code of `4bf7dde6`.
+
+| Program | 0.002 | 0.01 | 0.02 | 0.05 |
+| --- | ---: | ---: | ---: | ---: |
+| 403.gcc | -0.85% / +0.0046% | -1.36% / +0.0322% | -1.65% / +0.0454% | -1.96% / +0.0744% |
+| 445.gobmk | -0.17% / 0.0000% | -0.32% / +0.0001% | -0.43% / +0.0036% | -0.62% / +0.0205% |
+| 456.hmmer | -0.14% / 0.0000% | -0.17% / 0.0000% | -0.22% / 0.0000% | -0.35% / 0.0000% |
+| 462.libquantum | -0.09% / 0.0000% | -0.09% / 0.0000% | -0.09% / 0.0000% | -0.09% / 0.0000% |
+| cpython | -0.64% / +0.0019% | -1.28% / +0.0045% | -1.65% / +0.0113% | -2.29% / +0.0314% |
+
+The curve has no knee: bytes and executed instructions both grow with the
+threshold, the bytes at least 25 times as fast. gcc still executes 0.03%
+more at 0.01, where CPython is at +0.005% and gobmk at nothing: its cost
+is the code behind large switches, where each of N targets gets 1/N of the
+frequency and stays under any threshold. The default stays 0.05.
+
 ## 2026-11-29 11:46 UTC — switch tables, memory inc/dec, common tails, kept addresses (fable52_code_size2 3a158d5c on b1dfb253)
 
 Base `b1dfb253`. Three changes are on by default: the switch planner cuts
