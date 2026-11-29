@@ -712,19 +712,6 @@ fn conversions(
     converted.len()
 }
 
-fn emit<X>(
-    cx: Cx<'_, '_, X>,
-    anchor: OperationId,
-    op: GenericOp,
-    ty: &LlvmType,
-    inputs: &[ValueId],
-) -> ValueId {
-    let properties = crate::mir::generic::generic_properties(op, Fields::new())
-        .expect("a record without required fields");
-    let block = cx.block_of(anchor);
-    cx.build_value(block, op, ty, inputs, properties)
-}
-
 fn int_constant<X>(cx: Cx<'_, '_, X>, _anchor: OperationId, bits: u32, number: i128) -> ValueId {
     let modulus = 1i128 << bits.min(100);
     let mut number = number;
@@ -817,16 +804,24 @@ fn mask<X>(
     // The lanes are all ones or zeros: truncation and sign extension keep that. Every reader
     // shares the conversion.
     let at = after_definition(cx, state, value);
-    let result = emit(
-        cx,
-        at,
+    let result = cx.build_value(
+        cx.block_of(at),
         if bits > width {
             GenericOp::Sext
         } else {
             GenericOp::Trunc
         },
-        &vector_of(count, bits),
+        vector_of(count, bits),
         &[base],
+        crate::mir::generic::generic_properties(
+            if bits > width {
+                GenericOp::Sext
+            } else {
+                GenericOp::Trunc
+            },
+            Fields::new(),
+        )
+        .expect("a well-formed record"),
     );
     state.converted.insert((value, bits), result);
     result
@@ -838,7 +833,13 @@ fn not<X>(cx: Cx<'_, '_, X>, anchor: OperationId, value: ValueId) -> ValueId {
         panic!("integer lanes")
     };
     let ones = splat(cx, anchor, lanes_of(&ty), bits, -1);
-    emit(cx, anchor, GenericOp::Xor, &ty, &[value, ones])
+    cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Xor,
+        &ty,
+        &[value, ones],
+        crate::mir::generic::BinOp::new(),
+    )
 }
 
 /// `(mask & a) | (~mask & b)`, with simpler forms for zero or all-ones operands.
@@ -865,23 +866,65 @@ fn blend<X>(
     };
     let (a_kind, b_kind) = (kind(cx, a), kind(cx, b));
     if b_kind == Some("zero") {
-        return emit(cx, anchor, GenericOp::And, &ty, &[mask_value, a]);
+        return cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::And,
+            &ty,
+            &[mask_value, a],
+            crate::mir::generic::BinOp::new(),
+        );
     }
     if a_kind == Some("zero") {
         let inverted = not(cx, anchor, mask_value);
-        return emit(cx, anchor, GenericOp::And, &ty, &[inverted, b]);
+        return cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::And,
+            &ty,
+            &[inverted, b],
+            crate::mir::generic::BinOp::new(),
+        );
     }
     if a_kind == Some("ones") {
-        return emit(cx, anchor, GenericOp::Or, &ty, &[mask_value, b]);
+        return cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Or,
+            &ty,
+            &[mask_value, b],
+            crate::mir::generic::BinOp::new(),
+        );
     }
     if b_kind == Some("ones") {
         let inverted = not(cx, anchor, mask_value);
-        return emit(cx, anchor, GenericOp::Or, &ty, &[inverted, a]);
+        return cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Or,
+            &ty,
+            &[inverted, a],
+            crate::mir::generic::BinOp::new(),
+        );
     }
-    let taken = emit(cx, anchor, GenericOp::And, &ty, &[mask_value, a]);
+    let taken = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::And,
+        &ty,
+        &[mask_value, a],
+        crate::mir::generic::BinOp::new(),
+    );
     let inverted = not(cx, anchor, mask_value);
-    let other = emit(cx, anchor, GenericOp::And, &ty, &[inverted, b]);
-    emit(cx, anchor, GenericOp::Or, &ty, &[taken, other])
+    let other = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::And,
+        &ty,
+        &[inverted, b],
+        crate::mir::generic::BinOp::new(),
+    );
+    cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Or,
+        &ty,
+        &[taken, other],
+        crate::mir::generic::BinOp::new(),
+    )
 }
 
 /// The integer mask of group member `value`, from its definition.
@@ -896,7 +939,13 @@ fn make<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
     let name = name_of(cx, owner).expect("a generic operation");
     let inputs = matchers::data_inputs(cx.context, owner);
     if matches!(name, GenericOp::Icmp | GenericOp::Fcmp) {
-        let extended = emit(cx, owner, GenericOp::Sext, &mask_type, &[value]);
+        let extended = cx.build_value(
+            cx.block_of(owner),
+            GenericOp::Sext,
+            &mask_type,
+            &[value],
+            crate::mir::generic::Cast::new(),
+        );
         state.new.insert(value, extended);
         return;
     }
@@ -904,16 +953,35 @@ fn make<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
     let made = match name {
         GenericOp::Trunc => {
             let one = splat(cx, owner, count, width, 1);
-            let low = emit(cx, owner, GenericOp::And, &mask_type, &[inputs[0], one]);
+            let low = cx.build_value(
+                cx.block_of(owner),
+                GenericOp::And,
+                &mask_type,
+                &[inputs[0], one],
+                crate::mir::generic::BinOp::new(),
+            );
             let zero = splat(cx, owner, count, width, 0);
-            emit(cx, owner, GenericOp::Sub, &mask_type, &[zero, low])
+            cx.build_value(
+                cx.block_of(owner),
+                GenericOp::Sub,
+                &mask_type,
+                &[zero, low],
+                crate::mir::generic::BinOp::new(),
+            )
         }
         op if MASK_LOGIC.contains(&op) => {
             let operands: Vec<ValueId> = inputs
                 .iter()
                 .map(|&v| mask(cx, state, owner, v, width))
                 .collect();
-            emit(cx, owner, op, &mask_type, &operands)
+            cx.build_value(
+                cx.block_of(owner),
+                op,
+                &mask_type,
+                &operands,
+                crate::mir::generic::generic_properties(op, Fields::new())
+                    .expect("a well-formed record"),
+            )
         }
         GenericOp::Select => {
             let c = mask(cx, state, owner, inputs[0], width);
@@ -924,29 +992,29 @@ fn make<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
         GenericOp::ShuffleVector => {
             let a = mask(cx, state, owner, inputs[0], width);
             let b = mask(cx, state, owner, inputs[1], width);
-            emit(
-                cx,
-                owner,
+            cx.build_value(
+                cx.block_of(owner),
                 GenericOp::ShuffleVector,
                 &mask_type,
                 &[a, b, inputs[2]],
+                crate::mir::generic::Plain,
             )
         }
         GenericOp::InsertElement => {
-            let element = emit(
-                cx,
-                owner,
+            let element = cx.build_value(
+                cx.block_of(owner),
                 GenericOp::Sext,
-                &LlvmType::Integer(width),
+                LlvmType::Integer(width),
                 &[inputs[1]],
+                crate::mir::generic::Cast::new(),
             );
             let base = mask(cx, state, owner, inputs[0], width);
-            emit(
-                cx,
-                owner,
+            cx.build_value(
+                cx.block_of(owner),
                 GenericOp::InsertElement,
                 &mask_type,
                 &[base, element, inputs[2]],
+                crate::mir::generic::Plain,
             )
         }
         other => panic!("no integer form for mask {other:?}"),
@@ -1036,43 +1104,49 @@ fn sign_bits<X, T: MaskTarget>(
             &Const::Poison(cx.value_type(mask_value)),
         );
         let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
-        let mut chunk = emit(
-            cx,
-            anchor,
+        let mut chunk = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::ShuffleVector,
-            &vector_of(per_chunk, target_width),
+            vector_of(per_chunk, target_width),
             &[mask_value, poison, index_vector],
+            crate::mir::generic::Plain,
         );
         if cx.value_type(chunk) != operand_type {
-            chunk = emit(cx, anchor, GenericOp::Bitcast, &operand_type, &[chunk]);
+            chunk = cx.build_value(
+                cx.block_of(anchor),
+                GenericOp::Bitcast,
+                &operand_type,
+                &[chunk],
+                crate::mir::generic::Cast::new(),
+            );
         }
         let mut part = call(cx, anchor, name, &LlvmType::Integer(32), &[chunk]);
         if count < per_chunk {
             let bound = int_constant(cx, anchor, 32, (1i128 << count) - 1);
-            part = emit(
-                cx,
-                anchor,
+            part = cx.build_value(
+                cx.block_of(anchor),
                 GenericOp::And,
-                &LlvmType::Integer(32),
+                LlvmType::Integer(32),
                 &[part, bound],
+                crate::mir::generic::BinOp::new(),
             );
         }
         if (first / per_chunk) % 2 == 1 {
             let shift = int_constant(cx, anchor, 32, per_chunk as i128);
-            let high = emit(
-                cx,
-                anchor,
+            let high = cx.build_value(
+                cx.block_of(anchor),
                 GenericOp::Shl,
-                &LlvmType::Integer(32),
+                LlvmType::Integer(32),
                 &[part, shift],
+                crate::mir::generic::BinOp::new(),
             );
             let last = parts.len() - 1;
-            parts[last] = emit(
-                cx,
-                anchor,
+            parts[last] = cx.build_value(
+                cx.block_of(anchor),
                 GenericOp::Or,
-                &LlvmType::Integer(32),
+                LlvmType::Integer(32),
                 &[parts[last], high],
+                crate::mir::generic::BinOp::new(),
             );
         } else {
             parts.push(part);
@@ -1083,9 +1157,8 @@ fn sign_bits<X, T: MaskTarget>(
     for (n, part) in parts.into_iter().enumerate() {
         let mut part = part;
         if bits != 32 {
-            part = emit(
-                cx,
-                anchor,
+            part = cx.build_value(
+                cx.block_of(anchor),
                 if bits > 32 {
                     GenericOp::Zext
                 } else {
@@ -1093,15 +1166,36 @@ fn sign_bits<X, T: MaskTarget>(
                 },
                 &result_type,
                 &[part],
+                crate::mir::generic::generic_properties(
+                    if bits > 32 {
+                        GenericOp::Zext
+                    } else {
+                        GenericOp::Trunc
+                    },
+                    Fields::new(),
+                )
+                .expect("a well-formed record"),
             );
         }
         if n > 0 {
             let shift = int_constant(cx, anchor, bits, (2 * per_chunk * n as u64) as i128);
-            part = emit(cx, anchor, GenericOp::Shl, &result_type, &[part, shift]);
+            part = cx.build_value(
+                cx.block_of(anchor),
+                GenericOp::Shl,
+                &result_type,
+                &[part, shift],
+                crate::mir::generic::BinOp::new(),
+            );
         }
         result = Some(match result {
             None => part,
-            Some(r) => emit(cx, anchor, GenericOp::Or, &result_type, &[r, part]),
+            Some(r) => cx.build_value(
+                cx.block_of(anchor),
+                GenericOp::Or,
+                &result_type,
+                &[r, part],
+                crate::mir::generic::BinOp::new(),
+            ),
         });
     }
     result.expect("a mask has lanes")
@@ -1135,18 +1229,17 @@ fn fold_chunks<X>(
             &Const::Poison(cx.value_type(mask_value)),
         );
         let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
-        let chunk = emit(
-            cx,
-            anchor,
+        let chunk = cx.build_value(
+            cx.block_of(anchor),
             GenericOp::ShuffleVector,
             &chunk_type,
             &[mask_value, poison, index_vector],
+            crate::mir::generic::Plain,
         );
         result = Some(match result {
             None => chunk,
-            Some(r) => emit(
-                cx,
-                anchor,
+            Some(r) => cx.build_value(
+                cx.block_of(anchor),
                 if kind == "or" {
                     GenericOp::Or
                 } else {
@@ -1154,17 +1247,26 @@ fn fold_chunks<X>(
                 },
                 &chunk_type,
                 &[r, chunk],
+                crate::mir::generic::generic_properties(
+                    if kind == "or" {
+                        GenericOp::Or
+                    } else {
+                        GenericOp::And
+                    },
+                    Fields::new(),
+                )
+                .expect("a well-formed record"),
             ),
         });
         first += per_chunk;
     }
     // A new mask of the same width, for `sign_bits` to read.
-    let folded = emit(
-        cx,
-        anchor,
+    let folded = cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Freeze,
         &chunk_type,
         &[result.unwrap()],
+        crate::mir::generic::Plain,
     );
     state.width.insert(folded, width);
     state.new.insert(folded, folded);
@@ -1201,13 +1303,31 @@ fn read<X, T: MaskTarget>(
             let integer = vector_of(lanes_of(&ty), bits);
             let (mut a, mut b) = (inputs[1], inputs[2]);
             if ty != integer {
-                a = emit(cx, user, GenericOp::Bitcast, &integer, &[a]);
-                b = emit(cx, user, GenericOp::Bitcast, &integer, &[b]);
+                a = cx.build_value(
+                    cx.block_of(user),
+                    GenericOp::Bitcast,
+                    &integer,
+                    &[a],
+                    crate::mir::generic::Cast::new(),
+                );
+                b = cx.build_value(
+                    cx.block_of(user),
+                    GenericOp::Bitcast,
+                    &integer,
+                    &[b],
+                    crate::mir::generic::Cast::new(),
+                );
             }
             let m = mask(cx, state, user, value, bits);
             let mut replacement = blend(cx, user, m, a, b);
             if ty != integer {
-                replacement = emit(cx, user, GenericOp::Bitcast, &ty, &[replacement]);
+                replacement = cx.build_value(
+                    cx.block_of(user),
+                    GenericOp::Bitcast,
+                    &ty,
+                    &[replacement],
+                    crate::mir::generic::Cast::new(),
+                );
             }
             replacement
         }
@@ -1218,7 +1338,13 @@ fn read<X, T: MaskTarget>(
             let mut replacement = mask(cx, state, user, value, bits);
             if op == GenericOp::Zext {
                 let one = splat(cx, user, lanes_of(&ty), bits, 1);
-                replacement = emit(cx, user, GenericOp::And, &ty, &[replacement, one]);
+                replacement = cx.build_value(
+                    cx.block_of(user),
+                    GenericOp::And,
+                    &ty,
+                    &[replacement, one],
+                    crate::mir::generic::BinOp::new(),
+                );
             }
             replacement
         }
@@ -1238,15 +1364,21 @@ fn read<X, T: MaskTarget>(
             .unwrap();
             if index != 0 {
                 let shift = int_constant(cx, user, bits, index);
-                word = emit(
-                    cx,
-                    user,
+                word = cx.build_value(
+                    cx.block_of(user),
                     GenericOp::Lshr,
-                    &LlvmType::Integer(bits),
+                    LlvmType::Integer(bits),
                     &[word, shift],
+                    crate::mir::generic::BinOp::new(),
                 );
             }
-            emit(cx, user, GenericOp::Trunc, &LlvmType::Integer(1), &[word])
+            cx.build_value(
+                cx.block_of(user),
+                GenericOp::Trunc,
+                LlvmType::Integer(1),
+                &[word],
+                crate::mir::generic::Cast::new(),
+            )
         }
         GenericOp::Bitcast => {
             let LlvmType::Integer(result_bits) = ty else {
@@ -1254,7 +1386,13 @@ fn read<X, T: MaskTarget>(
             };
             let mut replacement = sign_bits(cx, target, state, user, value, result_bits.max(8));
             if cx.value_type(replacement) != ty {
-                replacement = emit(cx, user, GenericOp::Trunc, &ty, &[replacement]);
+                replacement = cx.build_value(
+                    cx.block_of(user),
+                    GenericOp::Trunc,
+                    &ty,
+                    &[replacement],
+                    crate::mir::generic::Cast::new(),
+                );
             }
             replacement
         }
@@ -1303,7 +1441,13 @@ fn read<X, T: MaskTarget>(
                         &word_type,
                         &[word],
                     );
-                    emit(cx, user, GenericOp::Trunc, &boolean, &[count])
+                    cx.build_value(
+                        cx.block_of(user),
+                        GenericOp::Trunc,
+                        &boolean,
+                        &[count],
+                        crate::mir::generic::Cast::new(),
+                    )
                 }
             }
         }
@@ -1360,13 +1504,31 @@ fn constant_selects<X>(cx: Cx<'_, '_, X>) -> bool {
                 let integer = vector_of(lanes_of(&ty), bits);
                 let (mut x, mut y) = (a, b);
                 if ty != integer {
-                    x = emit(cx, operation, GenericOp::Bitcast, &integer, &[x]);
-                    y = emit(cx, operation, GenericOp::Bitcast, &integer, &[y]);
+                    x = cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Bitcast,
+                        &integer,
+                        &[x],
+                        crate::mir::generic::Cast::new(),
+                    );
+                    y = cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Bitcast,
+                        &integer,
+                        &[y],
+                        crate::mir::generic::Cast::new(),
+                    );
                 }
                 let m = integer_constant(cx, operation, &lanes, bits);
                 let mut replacement = blend(cx, operation, m, x, y);
                 if ty != integer {
-                    replacement = emit(cx, operation, GenericOp::Bitcast, &ty, &[replacement]);
+                    replacement = cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Bitcast,
+                        &ty,
+                        &[replacement],
+                        crate::mir::generic::Cast::new(),
+                    );
                 }
                 replacement
             };

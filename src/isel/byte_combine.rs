@@ -225,20 +225,6 @@ fn load_state<X>(cx: &RewriteContext<'_, X>, loads: &[OperationId]) -> Option<Va
     Some(external[0])
 }
 
-/// A new operation in front of `anchor`; unlike the rewrite rules' `emit` its result takes no name.
-fn make<X>(
-    cx: Cx<'_, '_, X>,
-    anchor: OperationId,
-    op: GenericOp,
-    operands: &[ValueId],
-    ty: &LlvmType,
-) -> ValueId {
-    let properties = GenericProps::from_attributes(op.info().props, Default::default())
-        .expect("a record without required fields");
-    let block = cx.block_of(anchor);
-    cx.build_value(block, op, ty, operands, properties)
-}
-
 fn offset_of(offset: &BigInt) -> Option<i128> {
     offset.to_i128()
 }
@@ -312,11 +298,23 @@ fn combine_load<X>(cx: Cx<'_, '_, X>, root: OperationId, max_bytes: u32) -> bool
         unreachable!("a load's value and state")
     };
     if swapped {
-        value = make(cx, root, GenericOp::Bswap, &[value], &ty);
+        value = cx.build_value(
+            cx.block_of(root),
+            GenericOp::Bswap,
+            &ty,
+            &[value],
+            crate::mir::generic::Plain,
+        );
     }
     let result_type = cx.value_type(cx.result(root));
     if result_type != ty {
-        value = make(cx, root, GenericOp::Zext, &[value], &result_type);
+        value = cx.build_value(
+            cx.block_of(root),
+            GenericOp::Zext,
+            &result_type,
+            &[value],
+            crate::mir::generic::Cast::new(),
+        );
     }
     let old = cx.result(root);
     cx.context.replace_uses_with(old, Some(value));
@@ -512,10 +510,22 @@ fn merge_stores<X>(cx: Cx<'_, '_, X>, stores: &[OperationId]) -> bool {
     let anchor = stores[0];
     let ty = LlvmType::Integer(8 * count);
     if cx.value_type(source) != ty {
-        source = make(cx, anchor, GenericOp::Trunc, &[source], &ty);
+        source = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Trunc,
+            &ty,
+            &[source],
+            crate::mir::generic::Cast::new(),
+        );
     }
     if swapped {
-        source = make(cx, anchor, GenericOp::Bswap, &[source], &ty);
+        source = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Bswap,
+            &ty,
+            &[source],
+            crate::mir::generic::Plain,
+        );
     }
     let align = align_of(cx, first);
     let block = cx.block_of(anchor);

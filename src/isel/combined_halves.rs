@@ -343,22 +343,6 @@ fn match_word<X>(
     Some((found, plan))
 }
 
-/// A new operation before `anchor` with only the given fields, or what it simplifies to: it
-/// copies no flags from an operation of its opcode.
-fn emit<X>(
-    cx: Cx<'_, '_, X>,
-    anchor: OperationId,
-    op: GenericOp,
-    ty: &LlvmType,
-    operands: &[ValueId],
-    fields: Fields,
-) -> ValueId {
-    let properties =
-        crate::mir::generic::generic_properties(op, fields).expect("a well-formed record");
-    let block = cx.block_of(anchor);
-    cx.build_value(block, op, ty, operands, properties)
-}
-
 fn build<X>(cx: Cx<'_, '_, X>, found: &Match, plan: &Plan, anchor: OperationId) -> ValueId {
     let ty = LlvmType::Integer(2 * found.bits);
     match plan {
@@ -370,7 +354,14 @@ fn build<X>(cx: Cx<'_, '_, X>, found: &Match, plan: &Plan, anchor: OperationId) 
         Plan::Logic(op, left, right) => {
             let left = build(cx, found, left, anchor);
             let right = build(cx, found, right, anchor);
-            emit(cx, anchor, *op, &ty, &[left, right], Fields::new())
+            cx.build_value(
+                cx.block_of(anchor),
+                *op,
+                &ty,
+                &[left, right],
+                crate::mir::generic::generic_properties(*op, Fields::new())
+                    .expect("a well-formed record"),
+            )
         }
     }
 }
@@ -554,13 +545,12 @@ pub fn combine_half_test<X>(cx: Cx<'_, '_, X>, operation: OperationId, max_bytes
         let word = build(cx, &found, &plan, operation);
         let ty = LlvmType::Integer(2 * found.bits);
         let bound = crate::isel::generic_build::build_iconst(cx.context, cx.function, &ty, value);
-        let test = emit(
-            cx,
-            operation,
+        let test = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Icmp,
-            &LlvmType::Integer(1),
+            LlvmType::Integer(1),
             &[word, bound],
-            Fields::new().pred(predicate),
+            crate::mir::generic::Compare::new(predicate),
         );
         let mut nodes = vec![join];
         nodes.extend(&found.nodes);

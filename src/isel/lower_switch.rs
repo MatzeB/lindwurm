@@ -8,7 +8,7 @@
 //! results up to 64 bits, with 32/64-bit comparison words. A selector narrower than 32 bits whose
 //! cases lie closer together as unsigned values is zero-extended before planning, as
 //! CodeGenPrepare's optimizeSwitchType does.
-use crate::isel::generic_build::{ResultType, build};
+use crate::isel::generic_build::build;
 
 use super::branch_conditions::{set_successor_probabilities, successor_probabilities};
 use super::rewrite::builder::Const;
@@ -21,7 +21,7 @@ use crate::graph::branch_probability::{DENOMINATOR, probabilities_from_masses};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::generic_build::build_iconst;
-use crate::mir::generic::{Cast, GenericProps};
+use crate::mir::generic::Cast;
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{BlockProperties, GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -119,36 +119,6 @@ fn constant<X>(cx: &mut RewriteContext<'_, X>, bits: u32, value: &BigInt) -> Val
     build_iconst(cx.context, cx.function, int_type(bits), value)
 }
 
-fn make<X>(
-    cx: &mut RewriteContext<'_, X>,
-    block: BlockId,
-    op: GenericOp,
-    ty: Option<&LlvmType>,
-    operands: Vec<ValueId>,
-    fields: Fields,
-) -> R<OperationId> {
-    let properties = GenericProps::from_attributes(op.info().props, fields.0)?;
-    let operation = build(cx.context, block, op, &operands, properties);
-    if let Some(ty) = ty.filter(|ty| **ty != LlvmType::Void) {
-        cx.context.add_result(operation, ty.result_type());
-    }
-    Ok(operation)
-}
-
-/// The value of a pure operation at the end of `block`, or what it simplifies to (Python's
-/// `build_value()`).
-fn make_value<X>(
-    cx: &mut RewriteContext<'_, X>,
-    block: BlockId,
-    op: GenericOp,
-    ty: &LlvmType,
-    operands: Vec<ValueId>,
-    fields: Fields,
-) -> R<ValueId> {
-    let properties = GenericProps::from_attributes(op.info().props, fields.0)?;
-    Ok(cx.build_value(block, op, ty, &operands, properties))
-}
-
 fn cast<X>(
     cx: &mut RewriteContext<'_, X>,
     block: BlockId,
@@ -166,7 +136,13 @@ fn cast<X>(
     } else {
         GenericOp::Trunc
     };
-    let created = make_value(cx, block, op, &int_type(bits), vec![value], Fields::new())?;
+    let created = cx.build_value(
+        block,
+        op,
+        int_type(bits),
+        &[value],
+        crate::mir::generic::generic_properties(op, Fields::new()).expect("a well-formed record"),
+    );
     Ok(created)
 }
 
@@ -181,14 +157,13 @@ fn binary<X>(
         return Err("an integer".into());
     };
     let constant = constant(cx, bits, rhs);
-    let created = make_value(
-        cx,
+    let created = cx.build_value(
         block,
         op,
-        &int_type(bits),
-        vec![value, constant],
-        Fields::new(),
-    )?;
+        int_type(bits),
+        &[value, constant],
+        crate::mir::generic::generic_properties(op, Fields::new()).expect("a well-formed record"),
+    );
     Ok(created)
 }
 
@@ -265,14 +240,13 @@ fn compare<X>(
         return Err("an integer".into());
     };
     let constant = constant(cx, bits, rhs);
-    let created = make_value(
-        cx,
+    let created = cx.build_value(
         block,
         GenericOp::Icmp,
-        &int_type(1),
-        vec![value, constant],
-        Fields::new().pred(pred),
-    )?;
+        int_type(1),
+        &[value, constant],
+        crate::mir::generic::Compare::new(pred),
+    );
     Ok(created)
 }
 
@@ -287,14 +261,13 @@ fn bit_test<X>(
     let bits = if size <= 32 { 32 } else { 64 };
     let index = cast(cx, block, index, bits)?;
     let constant = constant(cx, bits, mask);
-    let created = make_value(
-        cx,
+    let created = cx.build_value(
         block,
         GenericOp::BitTest,
-        &int_type(1),
-        vec![constant, index],
-        Fields::new(),
-    )?;
+        int_type(1),
+        &[constant, index],
+        crate::mir::generic::Plain,
+    );
     Ok(created)
 }
 
@@ -337,14 +310,13 @@ fn branch<X>(
 ) -> R<(BlockId, BlockId)> {
     let yes = child(cx, ctx);
     let no = child(cx, ctx);
-    make(
-        cx,
+    build(
+        cx.context,
         block,
         GenericOp::Br,
-        None,
-        vec![condition],
-        Fields::new(),
-    )?;
+        &[condition],
+        crate::mir::generic::Branch::new(),
+    );
     let state = state_of(cx, ctx, block);
     cx.context.add_successor(block, yes, &[state]);
     cx.context.add_successor(block, no, &[state]);
@@ -421,14 +393,13 @@ fn expression<X>(
             )?;
             let constant = constant(cx, 64, data);
             // Packed lookups only reach shifts smaller than the packed word.
-            let value = make_value(
-                cx,
+            let value = cx.build_value(
                 block,
                 GenericOp::Lshr,
-                &int_type(64),
-                vec![constant, count],
-                Fields::new(),
-            )?;
+                int_type(64),
+                &[constant, count],
+                crate::mir::generic::BinOp::new(),
+            );
             let masked = binary(
                 cx,
                 block,
@@ -448,14 +419,13 @@ fn expression<X>(
             let condition = bit_test(cx, block, mask, index, size)?;
             let constant1 = constant(cx, *bits, if_set);
             let constant2 = constant(cx, *bits, if_clear);
-            let selected = make_value(
-                cx,
+            let selected = cx.build_value(
                 block,
                 GenericOp::Select,
-                &int_type(*bits),
-                vec![condition, constant1, constant2],
-                Fields::new(),
-            )?;
+                int_type(*bits),
+                &[condition, constant1, constant2],
+                crate::mir::generic::Select::new(),
+            );
             Ok(selected)
         }
         _ => Err("Switch result tables are not enabled".into()),
@@ -516,14 +486,13 @@ fn jump_table<X>(
         key: block.index(),
         entries: slots,
     });
-    make(
-        cx,
+    build(
+        cx.context,
         block,
         GenericOp::JumpTable,
-        None,
-        vec![index],
-        Fields::new(),
-    )?;
+        &[index],
+        crate::mir::generic::Plain,
+    );
     if ctx.masses.is_some() && masses.len() > 1 {
         let probabilities = probabilities_from_masses(&masses);
         set_successor_probabilities(
@@ -547,19 +516,24 @@ fn materialize<X>(
     match node {
         Strategy::Action(Action::Unreachable) => {
             let state = state_of(cx, ctx, block);
-            make(
-                cx,
+            build(
+                cx.context,
                 block,
                 GenericOp::Unreachable,
-                None,
-                vec![state],
-                Fields::new(),
-            )?;
+                &[state],
+                crate::mir::generic::Plain,
+            );
             return Ok(());
         }
         Strategy::Action(Action::Transfer(action)) => {
             transfer(cx, ctx, block, action);
-            make(cx, block, GenericOp::Br, None, vec![], Fields::new())?;
+            build(
+                cx.context,
+                block,
+                GenericOp::Br,
+                &[],
+                crate::mir::generic::Branch::new(),
+            );
             return Ok(());
         }
         Strategy::If { test, yes, no } => {
@@ -688,7 +662,13 @@ fn materialize<X>(
             let mut arguments = vec![state_of(cx, ctx, block)];
             arguments.extend(values);
             cx.context.add_successor(block, *destination, &arguments);
-            make(cx, block, GenericOp::Br, None, vec![], Fields::new())?;
+            build(
+                cx.context,
+                block,
+                GenericOp::Br,
+                &[],
+                crate::mir::generic::Branch::new(),
+            );
         }
         _ => unreachable!(),
     }
@@ -914,14 +894,14 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
                 extension = GenericOp::Zext;
                 ctx.zero_extended_bits = plan.bits;
             }
-            ctx.selector = make_value(
-                cx,
+            ctx.selector = cx.build_value(
                 block,
                 extension,
-                &int_type(ctx.width),
-                vec![ctx.selector],
-                Fields::new(),
-            )?;
+                int_type(ctx.width),
+                &[ctx.selector],
+                crate::mir::generic::generic_properties(extension, Fields::new())
+                    .expect("a well-formed record"),
+            );
         }
         materialize(cx, &mut ctx, block, &plan.root, vec![(low, high)])?;
         names = ctx.names;
