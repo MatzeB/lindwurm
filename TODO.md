@@ -39,6 +39,10 @@ thread-local, so the rule renames such a `g.global` to `g.thread_local`, which P
 
 ## Not ported yet
 
+- [ ] `split_after` (`isel/rewrite/split_block.rs`) moves the outgoing edges and successor
+  probabilities to the new block but not the block's jump table, which Python's `split_after`
+  moves too (`isel/split_block.py`). No rule splits a block that has one yet, so no output
+  differs.
 - [ ] The property checks of the generic MIR verifier, `isel/generic_verify.py`
   (`check_generic_properties`: per-opcode attributes, atomic accesses, constants by their own opcodes).
 - [ ] Machine-verifier checks of `mir/verify.py`: the frame-lowering properties (`FRAME_LAYOUTED`,
