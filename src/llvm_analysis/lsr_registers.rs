@@ -24,8 +24,15 @@ impl<'a, 'm> Registers<'a, 'm> {
         }
         Ok(Self { analysis, header })
     }
+    /// That `value` is a register of this analysis, of one width throughout. Every register
+    /// operation checks its operands: their parts belong to this analysis and function. Dev
+    /// builds also walk their terms (`has_variant_terms`); Python's `Registers` checks nothing.
     pub fn check(&self, value: &Register) -> Result<(), RecurrenceError> {
-        self.analysis.has_variant_terms(self.header, value)?;
+        if cfg!(debug_assertions) {
+            self.analysis.has_variant_terms(self.header, value)?;
+        } else {
+            self.analysis.check_expression(self.header, value)?;
+        }
         if self.analysis.expressions().type_bits(&value.ty)? != Some(value.start.bits())
             || value.step.bits() != value.start.bits()
         {

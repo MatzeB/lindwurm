@@ -299,6 +299,21 @@ impl<'m> LoopRecurrences<'m> {
         let step_varies = self.linear_varies(header, &expression.step)?;
         Ok(base_varies || start_varies || step_varies)
     }
+    /// The checks of [`Self::has_variant_terms`] without its walk of the terms: the loop, the
+    /// arena of the start and the step, and the function of the base.
+    pub fn check_expression(
+        &self,
+        header: BlockId,
+        expression: &Expression,
+    ) -> Result<(), RecurrenceError> {
+        self.check_header(header)?;
+        self.expressions.check(&expression.start)?;
+        self.expressions.check(&expression.step)?;
+        if let Some(base) = expression.base {
+            self.local(header, base)?;
+        }
+        Ok(())
+    }
     /// True only when the step is zero and no opaque term varies in the loop.
     pub fn is_loop_invariant(
         &self,
