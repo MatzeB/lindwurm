@@ -59,13 +59,3 @@ Found while porting `isel/simplify/`. Rust copies each until Python changes it.
   the docstring speaks of the lanes the outer shuffle selects.
 - [ ] `constant_range.parse_range`: `int(typ[1:])` is outside the `try`, so a malformed width
   raises; Rust returns None.
-
-## Block merging (pin 4bf7dde6)
-
-Found on corpus seed 2054 (`621630d3…`, `X509at_get0_data_by_OBJ`). Rust follows Python.
-
-- [ ] `_share_tails` merges tails that read different `g.arbitrary` values in one register home
-  (here the unused fourth argument of a tail call). `_merge` gives the kept tail a block argument for
-  them, of the arbitrary value's type, which has no register: the verifier reports `No register
-  assigned` after `x86_merge_identical_blocks`, and the file fails. The argument could take the
-  register the operand reads, or `_same_value` could treat two arbitrary values as the same.

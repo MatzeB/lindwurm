@@ -9,7 +9,10 @@
 //! predecessors of the second go to the first and the second is removed. A value from outside
 //! that both read is the same value, or two that share a home (register and subregister, a stack
 //! object's contents, the state); for the latter the kept block gets an argument, which each
-//! predecessor feeds with its own. Merging repeats until nothing changes.
+//! predecessor feeds with its own. Two `arbitrary` instances without a register pair up without
+//! one: either read takes any bits. Merging repeats until nothing changes. Reads of such instances
+//! that end up away from their instance's block, as in a shared tail, get one of their own
+//! (`localize_unallocated_arbitrary`).
 //!
 //! The unwinder's view of the frame and of the callee-saved registers at the top of both blocks
 //! must agree as well (`unwind_entry_states`). The entry, landing pads, blocks a `blockaddress`
@@ -26,13 +29,14 @@
 use crate::hash::{HashMap, HashSet};
 
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::mir::generic::GenericOp;
 use crate::mir::{
     BlockProperties, Context, FunctionProperty, MIFunction, OperationProperties, Type,
 };
 use crate::x86::emit::unwind::{unwind_entry_states, unwind_state_after};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::passes::{remove_block, self_contained, shape};
-use crate::x86::regalloc::support::assigned_register;
+use crate::x86::regalloc::support::{assigned_register, localize_unallocated_arbitrary};
 use crate::x86::registers::{Register, SubRegIndex};
 use crate::x86::tail_duplication::never_reached;
 
@@ -192,6 +196,11 @@ impl Matching<'_> {
         if position_a.is_some() || position_b.is_some() {
             return position_a == position_b;
         }
+        if any_bits(self.cx, a) && any_bits(self.cx, b) {
+            // Either read takes any bits: the kept block's own will do, and no argument stands
+            // for them, which would need a register.
+            return true;
+        }
         if let Some(known) = self.outside.get(a) {
             return known == b;
         }
@@ -201,6 +210,13 @@ impl Matching<'_> {
         self.outside.insert(a, b);
         true
     }
+}
+
+/// Whether `value` is an `arbitrary` that allocation gave no register: uncommitted then, so its
+/// read takes any bits (`mir/arbitrary.py`).
+fn any_bits(cx: &Context, value: ValueId) -> bool {
+    matches!(cx.value(value).owner, ValueProducer::Operation(op) if cx.opcode(op) == GenericOp::Arbitrary.id())
+        && assigned_register(cx, value).is_none()
 }
 
 /// What the last `count` operations of `a` and its edges out read from outside them, each mapped
@@ -710,17 +726,39 @@ pub fn merge_identical_blocks<S: PartialEq + Clone>(
             .collect(),
     };
     let mut removed = merge_whole_blocks(cx, function, &mut known);
-    let Some(tails) = tails.filter(|tails| tails.minimum > 0) else {
-        return removed;
-    };
-    loop {
-        let shared = share_tails(cx, function, &mut known, tails);
-        if shared == 0 {
-            return removed;
+    if let Some(tails) = tails.filter(|tails| tails.minimum > 0) {
+        loop {
+            let shared = share_tails(cx, function, &mut known, tails);
+            if shared == 0 {
+                break;
+            }
+            removed += shared;
+            // The blocks in front of a shared tail may be the same now.
+            removed += merge_whole_blocks(cx, function, &mut known);
         }
-        removed += shared;
-        // The blocks in front of a shared tail may be the same now.
-        removed += merge_whole_blocks(cx, function, &mut known);
+    }
+    if removed > 0 {
+        localize_any_bits(cx, function);
+    }
+    removed
+}
+
+/// A read of an `arbitrary` without a register that a tail took away from its instance's block,
+/// or that a kept block reads for others, gets an instance of its own; one that nothing reads any
+/// more goes.
+fn localize_any_bits(cx: &mut Context, function: &MIFunction) {
+    localize_unallocated_arbitrary(cx, function);
+    for block in function.blocks(cx).to_vec() {
+        for operation in cx.block(block).operations().to_vec() {
+            if cx.opcode(operation) == GenericOp::Arbitrary.id()
+                && cx
+                    .value(cx.operation(operation).results()[0])
+                    .uses()
+                    .is_empty()
+            {
+                cx.invalidate_operation(operation);
+            }
+        }
     }
 }
 
