@@ -527,7 +527,18 @@ impl Planner<'_> {
             );
         }
         let middle = cases.len() / 2;
-        self.split(cases, domain, middle, false)
+        let best = self.split(cases, domain, middle, false);
+        let size = cases[cases.len() - 1].value - cases[0].value + 1;
+        if size <= i128::from(self.policy.word_bits)
+            || cases.len() as f64 >= size as f64 * self.policy.min_table_density
+        {
+            // Dense enough for a table or bit tests: where the search ends, the halves of a
+            // large switch still get those.
+            let mut choices = vec![best];
+            choices.extend(self.indexed_candidates(cases, domain));
+            return first_minimum(choices, self.policy);
+        }
+        best
     }
 
     fn split(&mut self, cases: &[Case], domain: &Domain, middle: usize, search: bool) -> Choice {
@@ -564,6 +575,97 @@ impl Planner<'_> {
             }
         }
         result
+    }
+
+    /// The cases in the fewest parts that are each one cluster or dense enough for a jump table,
+    /// as LLVM's findJumpTables() cuts them before it builds its tree; consecutive parts too
+    /// small for a table come back as one.
+    fn table_parts<'c>(&self, cases: &'c [Case]) -> Vec<&'c [Case]> {
+        let policy = self.policy;
+        let runs = self.runs(cases);
+        let count = runs.len();
+        // The cases in front of each run.
+        let mut before = vec![0usize];
+        for run in &runs {
+            before.push(before[before.len() - 1] + run.len());
+        }
+        let limit = policy
+            .max_table_entries
+            .min(policy.max_table_bytes / policy.jump_table_entry_bytes);
+        let few = policy.min_jump_table_cases / 2;
+        let mut parts = vec![0usize; count + 1];
+        let mut score = vec![0usize; count + 1];
+        let mut last: Vec<usize> = (0..count).collect();
+        for first in (0..count).rev() {
+            parts[first] = parts[first + 1] + 1;
+            score[first] = score[first + 1] + 8;
+            let base = runs[first][0].value;
+            for end in first + 1..count {
+                let size = runs[end][runs[end].len() - 1].value - base + 1;
+                if size > limit {
+                    break;
+                }
+                if ((before[end + 1] - before[first]) as f64)
+                    < size as f64 * policy.min_table_density
+                {
+                    continue;
+                }
+                let clusters = end - first + 1;
+                let mut points = score[end + 1];
+                if clusters <= few {
+                    points += 4;
+                } else if clusters >= policy.min_jump_table_cases {
+                    points += 2;
+                }
+                if parts[end + 1] + 1 < parts[first]
+                    || (parts[end + 1] + 1 == parts[first] && points > score[first])
+                {
+                    parts[first] = parts[end + 1] + 1;
+                    score[first] = points;
+                    last[first] = end;
+                }
+            }
+        }
+        let mut result = Vec::new();
+        let mut loose: Option<usize> = None;
+        let mut first = 0;
+        while first < count {
+            let end = last[first];
+            if end - first + 1 >= policy.min_jump_table_cases {
+                if let Some(start) = loose.take() {
+                    result.push(&cases[before[start]..before[first]]);
+                }
+                result.push(&cases[before[first]..before[end + 1]]);
+            } else if loose.is_none() {
+                loose = Some(first);
+            }
+            first = end + 1;
+        }
+        if let Some(start) = loose {
+            result.push(&cases[before[start]..]);
+        }
+        result
+    }
+
+    /// A balanced tree of comparisons over `parts`, each searched by itself.
+    fn partitioned(&mut self, parts: &[&[Case]], domain: &Domain) -> Choice {
+        if parts.len() == 1 {
+            return self.solve(parts[0], domain, true, false);
+        }
+        let middle = parts.len() / 2;
+        let pivot = parts[middle][0].value;
+        let left = Domain::new(domain.low, pivot - 1, domain.excluded.iter().copied());
+        let right = Domain::new(pivot, domain.high, domain.excluded.iter().copied());
+        let below: Vec<Case> = parts[..middle]
+            .iter()
+            .flat_map(|p| p.iter().cloned())
+            .collect();
+        let all: Vec<Case> = parts.iter().flat_map(|p| p.iter().cloned()).collect();
+        let yes = self.partitioned(&parts[..middle], &left);
+        let no = self.partitioned(&parts[middle..], &right);
+        let yes_mass = self.mass(&below, &left);
+        let total = self.mass(&all, domain);
+        self.branch(Test::LessThan(pivot), yes, no, yes_mass, total)
     }
 
     /// Each cluster tested in turn, the heaviest first, as LLVM lowers a work item of at most
@@ -1302,7 +1404,19 @@ pub fn plan_switch(
             remaining: policy.max_search_states,
             cache: HashMap::default(),
         };
-        planner.solve(&cases, &domain, true, true).node
+        let mut choice = planner.solve(&cases, &domain, true, true);
+        if planner.remaining == 0 && policy.allow_jump_tables {
+            // The search ended early, and the parts it did not get to are trees of
+            // comparisons. Cut the cases into tables first, as LLVM does, and search what is
+            // between them.
+            let parts = planner.table_parts(&cases);
+            if parts.len() > 1 {
+                planner.remaining = policy.max_search_states;
+                let partitioned = planner.partitioned(&parts, &domain);
+                choice = first_minimum(vec![choice, partitioned], policy);
+            }
+        }
+        choice.node
     };
     Ok(SwitchPlan {
         selector,
