@@ -26,8 +26,7 @@ use super::gather::form_gather;
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
-use crate::isel::generic_build::{ResultType, anchored_properties, build_threaded};
-use crate::mir::generic::Fields;
+use crate::isel::generic_build::{ResultType, build, build_values};
 use crate::mir::state::{join_states, state_operand, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -180,70 +179,6 @@ impl Lanes {
         })
     }
 
-    /// The value of a pure operation of the call's neighborhood, or what it simplifies to
-    /// (Python's `build_value()`): in front of `before`, else at the end of `block`.
-    fn value<X>(
-        &self,
-        cx: &mut RewriteContext<'_, X>,
-        block: BlockId,
-        op: GenericOp,
-        ty: &LlvmType,
-        inputs: &[ValueId],
-        before: Option<OperationId>,
-    ) -> ValueId {
-        let (block, properties) = placed(cx, block, op, Fields::new(), before);
-        cx.build_value(block, op, ty, inputs, properties)
-    }
-
-    /// Make an operation of the call's neighborhood: in front of `before`, else at the end of
-    /// `block`.
-    // Python's parameters.
-    #[allow(clippy::too_many_arguments)]
-    fn emit<X>(
-        &self,
-        cx: &mut RewriteContext<'_, X>,
-        block: BlockId,
-        op: GenericOp,
-        ty: Option<&LlvmType>,
-        inputs: &[ValueId],
-        state: Option<ValueId>,
-        align: Option<i64>,
-        before: Option<OperationId>,
-    ) -> OperationId {
-        let fields = match align {
-            Some(align) => Fields::new().align(align),
-            None => Fields::new(),
-        };
-        let (block, properties) = placed(cx, block, op, fields, before);
-        let operation = build_threaded(
-            cx.context,
-            block,
-            op,
-            ty.map(|ty| ty.result_type()),
-            inputs,
-            state,
-            properties,
-        );
-        crate::isel::calls::specialize_call(cx.context, cx.data.as_ref(), operation)
-            .expect("a call");
-        operation
-    }
-
-    fn constant<X>(
-        &self,
-        cx: &mut RewriteContext<'_, X>,
-        _block: BlockId,
-        constant: Const,
-        before: Option<OperationId>,
-    ) -> ValueId {
-        match before {
-            Some(_anchor) => {
-                crate::isel::generic_build::build_constant(cx.context, cx.function, &constant)
-            }
-            None => crate::isel::generic_build::build_constant(cx.context, cx.function, &constant),
-        }
-    }
-
     /// Lane `number` of `value`: a constant's lane is a constant (Queens' stored ones,
     /// pass-through values), else an extraction.
     fn lane<X>(
@@ -252,17 +187,24 @@ impl Lanes {
         block: BlockId,
         value: ValueId,
         number: usize,
-        before: Option<OperationId>,
     ) -> ValueId {
         let vector_type = cx.value_type(value);
         let (element, _) = vector_element(&vector_type);
         let element = element.clone();
         if matchers::matches(cx.context, value, &[GenericOp::Poison, GenericOp::Undef]) {
-            return self.constant(cx, block, Const::Poison(element), before);
+            return crate::isel::generic_build::build_constant(
+                cx.context,
+                cx.function,
+                &Const::Poison(element),
+            );
         }
         if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
             if matchers::is_zeroinitializer(cx.context, value) {
-                return self.constant(cx, block, zero_of(&element), before);
+                return crate::isel::generic_build::build_constant(
+                    cx.context,
+                    cx.function,
+                    &zero_of(&element),
+                );
             }
             if let Some((_, text)) = matchers::vector_constant_lane(cx.context, value, number) {
                 let constant = match (&element, text.as_str()) {
@@ -282,23 +224,25 @@ impl Lanes {
                     _ => None,
                 };
                 if let Some(constant) = constant {
-                    return self.constant(cx, block, constant, before);
+                    return crate::isel::generic_build::build_constant(
+                        cx.context,
+                        cx.function,
+                        &constant,
+                    );
                 }
             }
         }
-        let index = self.constant(
-            cx,
-            block,
-            Const::Int(LlvmType::Integer(32), BigInt::from(number)),
-            before,
+        let index = crate::isel::generic_build::build_constant(
+            cx.context,
+            cx.function,
+            &Const::Int(LlvmType::Integer(32), BigInt::from(number)),
         );
-        self.value(
-            cx,
+        cx.build_value(
             block,
             GenericOp::ExtractElement,
             &element,
             &[value, index],
-            before,
+            crate::mir::generic::Plain,
         )
     }
 
@@ -309,13 +253,12 @@ impl Lanes {
         block: BlockId,
         number: usize,
         state: ValueId,
-        before: Option<OperationId>,
     ) -> (ValueId, Option<ValueId>) {
         let mut offset = number as u64 * self.size;
         let mut address = self.pointer;
         if self.scattered {
             // Every lane's address has the call's alignment.
-            address = self.lane(cx, block, self.pointer, number, before);
+            address = self.lane(cx, block, self.pointer, number);
             offset = 0;
         } else if offset != 0 {
             let ty = cx.value_type(address);
@@ -323,13 +266,18 @@ impl Lanes {
                 panic!("a pointer");
             };
             let bits = cx.layout.index_size_bits(address_space).unwrap_or(64) as u32;
-            let index = self.constant(
-                cx,
-                block,
-                Const::Int(LlvmType::Integer(bits), BigInt::from(offset)),
-                before,
+            let index = crate::isel::generic_build::build_constant(
+                cx.context,
+                cx.function,
+                &Const::Int(LlvmType::Integer(bits), BigInt::from(offset)),
             );
-            address = self.value(cx, block, GenericOp::PtrAdd, &ty, &[address, index], before);
+            address = cx.build_value(
+                block,
+                GenericOp::PtrAdd,
+                &ty,
+                &[address, index],
+                crate::mir::generic::Plain,
+            );
         }
         let align = if offset != 0 {
             gcd(self.align as u64, offset) as i64
@@ -339,43 +287,40 @@ impl Lanes {
         let (element, _) = vector_element(&self.ty);
         let element = element.clone();
         if let Some(stored) = self.stored {
-            let value = self.lane(cx, block, stored, number, before);
-            let store = self.emit(
-                cx,
+            let value = self.lane(cx, block, stored, number);
+            let outgoing = build_values(
+                cx.context,
                 block,
                 GenericOp::Store,
-                None,
-                &[value, address],
-                Some(state),
-                Some(align),
-                before,
-            );
-            return (cx.context.operation(store).results()[0], None);
+                [Type::State],
+                &[value, address, state],
+                crate::mir::generic::Store {
+                    align,
+                    ..crate::mir::generic::Store::new()
+                },
+            )[0];
+            return (outgoing, None);
         }
-        let load = self.emit(
-            cx,
+        let [value, outgoing] = build_values(
+            cx.context,
             block,
             GenericOp::Load,
-            Some(&element),
-            &[address],
-            Some(state),
-            Some(align),
-            before,
-        );
-        let results = cx.context.operation(load).results().to_vec();
-        (results[1], Some(results[0]))
+            [(&element).result_type(), Type::State],
+            &[address, state],
+            crate::mir::generic::Load {
+                align,
+                ..crate::mir::generic::Load::new()
+            },
+        )[..] else {
+            unreachable!("a load's value and state")
+        };
+        (outgoing, Some(value))
     }
 
     /// A load's value of a lane the mask turns off.
-    fn skipped<X>(
-        &self,
-        cx: &mut RewriteContext<'_, X>,
-        block: BlockId,
-        number: usize,
-        before: Option<OperationId>,
-    ) -> ValueId {
+    fn skipped<X>(&self, cx: &mut RewriteContext<'_, X>, block: BlockId, number: usize) -> ValueId {
         let passthru = self.passthru.expect("a pass-through");
-        self.lane(cx, block, passthru, number, before)
+        self.lane(cx, block, passthru, number)
     }
 
     fn vector<X>(
@@ -383,28 +328,29 @@ impl Lanes {
         cx: &mut RewriteContext<'_, X>,
         block: BlockId,
         lanes: &[ValueId],
-        before: Option<OperationId>,
         ty: Option<&LlvmType>,
     ) -> ValueId {
         let ty = ty.unwrap_or(&self.ty).clone();
-        let mut result = self.constant(cx, block, Const::Poison(ty.clone()), before);
+        let mut result = crate::isel::generic_build::build_constant(
+            cx.context,
+            cx.function,
+            &Const::Poison(ty.clone()),
+        );
         for (number, &lane) in lanes.iter().enumerate() {
             if matchers::matches(cx.context, lane, &[GenericOp::Poison]) {
                 continue;
             }
-            let index = self.constant(
-                cx,
-                block,
-                Const::Int(LlvmType::Integer(32), BigInt::from(number)),
-                before,
+            let index = crate::isel::generic_build::build_constant(
+                cx.context,
+                cx.function,
+                &Const::Int(LlvmType::Integer(32), BigInt::from(number)),
             );
-            result = self.value(
-                cx,
+            result = cx.build_value(
                 block,
                 GenericOp::InsertElement,
                 &ty,
                 &[result, lane, index],
-                before,
+                crate::mir::generic::Plain,
             );
         }
         result
@@ -488,7 +434,7 @@ fn compact_load<X>(
     let ty = cx.value_type(shuffled);
     let selected: Vec<ValueId> = mask.iter().map(|lane| values[lane.unwrap()]).collect();
     let block = cx.block_of(call);
-    let vector = lanes.vector(cx, block, &selected, Some(call), Some(&ty));
+    let vector = lanes.vector(cx, block, &selected, Some(&ty));
     cx.context.replace_uses_with(shuffled, Some(vector));
     cx.context.invalidate_operation(shuffle);
     true
@@ -517,61 +463,61 @@ fn expand_constant<X>(
         let mut afters = Vec::new();
         let mut values = Vec::new();
         for number in 0..mask.len() {
-            let (after, value) = lanes.access(cx, block, number, state, Some(call));
+            let (after, value) = lanes.access(cx, block, number, state);
             afters.push(after);
             values.push(value.expect("a loaded value"));
         }
         let joined = join_states(cx.context, block, &afters, Some(state));
-        let vector = lanes.vector(cx, block, &values, Some(call), None);
+        let vector = lanes.vector(cx, block, &values, None);
         finish(cx, call, joined, Some(vector));
         return;
     }
     if mask.iter().all(|&m| m) && !lanes.scattered {
         // The whole vector: legalization splits it as any other.
-        let access = if let Some(stored) = lanes.stored {
-            lanes.emit(
-                cx,
+        let (outgoing, value) = if let Some(stored) = lanes.stored {
+            let outgoing = build_values(
+                cx.context,
                 block,
                 GenericOp::Store,
-                None,
-                &[stored, lanes.pointer],
-                Some(state),
-                Some(lanes.align),
-                Some(call),
-            )
+                [Type::State],
+                &[stored, lanes.pointer, state],
+                crate::mir::generic::Store {
+                    align: lanes.align,
+                    ..crate::mir::generic::Store::new()
+                },
+            )[0];
+            (outgoing, None)
         } else {
-            lanes.emit(
-                cx,
+            let [value, outgoing] = build_values(
+                cx.context,
                 block,
                 GenericOp::Load,
-                Some(&lanes.ty),
-                &[lanes.pointer],
-                Some(state),
-                Some(lanes.align),
-                Some(call),
-            )
+                [(&lanes.ty).result_type(), Type::State],
+                &[lanes.pointer, state],
+                crate::mir::generic::Load {
+                    align: lanes.align,
+                    ..crate::mir::generic::Load::new()
+                },
+            )[..] else {
+                unreachable!("a load's value and state")
+            };
+            (outgoing, Some(value))
         };
-        let results = cx.context.operation(access).results().to_vec();
-        let value = if lanes.stored.is_some() {
-            None
-        } else {
-            Some(results[0])
-        };
-        finish(cx, call, *results.last().unwrap(), value);
+        finish(cx, call, outgoing, value);
         return;
     }
     let mut values: Vec<ValueId> = Vec::new();
     for (number, &active) in mask.iter().enumerate() {
         let value;
         if active {
-            let (after, loaded) = lanes.access(cx, block, number, state, Some(call));
+            let (after, loaded) = lanes.access(cx, block, number, state);
             state = after;
             value = loaded;
         } else {
             value = if lanes.stored.is_some() {
                 None
             } else {
-                Some(lanes.skipped(cx, block, number, Some(call)))
+                Some(lanes.skipped(cx, block, number))
             };
         }
         if let Some(value) = value {
@@ -582,7 +528,7 @@ fn expand_constant<X>(
     let result = if lanes.stored.is_some() || compact {
         None
     } else {
-        Some(lanes.vector(cx, block, &values, Some(call), None))
+        Some(lanes.vector(cx, block, &values, None))
     };
     finish(cx, call, state, result);
 }
@@ -612,21 +558,23 @@ fn expand_variable<X>(
                 .add_argument(join, Type::Llvm(element.mir_text()))
         });
         let access = cx.new_block(&format!("masked.lane{number}"));
-        let bit = lanes.lane(cx, current, lanes.mask, number, None);
-        let frozen = lanes.emit(
-            cx,
+        let bit = lanes.lane(cx, current, lanes.mask, number);
+        let bit = cx.build_value(
             current,
             GenericOp::Freeze,
-            Some(&i1),
+            &i1,
             &[bit],
-            None,
-            None,
-            None,
+            crate::mir::generic::Plain,
         );
-        let bit = cx.result(frozen);
-        let branch = lanes.emit(cx, current, GenericOp::Br, None, &[bit], None, None, None);
+        build(
+            cx.context,
+            current,
+            GenericOp::Br,
+            &[bit],
+            crate::mir::generic::Branch::new(),
+        );
         let skipped: Vec<ValueId> = if lanes.stored.is_none() {
-            vec![lanes.skipped(cx, current, number, Some(branch))]
+            vec![lanes.skipped(cx, current, number)]
         } else {
             Vec::new()
         };
@@ -635,8 +583,14 @@ fn expand_variable<X>(
         onward.extend(skipped);
         cx.context.add_successor(current, join, &onward);
         let access_state = cx.context.block(access).arguments()[0];
-        let (lane_state, loaded) = lanes.access(cx, access, number, access_state, None);
-        lanes.emit(cx, access, GenericOp::Br, None, &[], None, None, None);
+        let (lane_state, loaded) = lanes.access(cx, access, number, access_state);
+        build(
+            cx.context,
+            access,
+            GenericOp::Br,
+            &[],
+            crate::mir::generic::Branch::new(),
+        );
         let mut back = vec![lane_state];
         back.extend(loaded);
         cx.context.add_successor(access, join, &back);
@@ -649,8 +603,7 @@ fn expand_variable<X>(
         current = join;
     }
     let result = if lanes.stored.is_none() {
-        let first = cx.context.block(final_block).operations().first().copied();
-        Some(lanes.vector(cx, final_block, &values, first, None))
+        Some(lanes.vector(cx, final_block, &values, None))
     } else {
         None
     };
@@ -902,25 +855,4 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
         changed = true;
     }
     Ok(changed)
-}
-
-/// The block an operation of the call's neighborhood goes in, and its record: in front of
-/// `before` a piece of that operation's, else at the end of `block`.
-fn placed<X>(
-    cx: &RewriteContext<'_, X>,
-    block: BlockId,
-    op: GenericOp,
-    fields: Fields,
-    before: Option<OperationId>,
-) -> (BlockId, crate::mir::generic::GenericProps) {
-    match before {
-        Some(anchor) => (
-            cx.block_of(anchor),
-            anchored_properties(cx.context, op, anchor, fields).expect("a well-formed record"),
-        ),
-        None => (
-            block,
-            crate::mir::generic::generic_properties(op, fields).expect("a well-formed record"),
-        ),
-    }
 }
