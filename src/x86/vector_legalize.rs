@@ -12,7 +12,7 @@ use crate::isel::calls::build_call_properties;
 use crate::isel::generic_build::{ResultType, build};
 use crate::isel::generic_build::{build_constant, build_iconst, build_poison};
 use crate::isel::generic_rewrite::signed_low_bits;
-use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
+use crate::isel::rewrite::builder::{Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, module_layout};
 use crate::isel::rewrite::{RewriteRule, apply_rewrites, matchers, rewrites_of};
 use crate::isel::vector_components::is_constant_operation;
@@ -110,7 +110,7 @@ fn serialized_scalar_bytes(cx: &mut RewriteContext<'_, ()>, operation: Operation
         &[replacement],
         Cast::new(),
     );
-    replace_pure(cx.context, operation, &Arg::Value(cast));
+    replace_pure(cx.context, operation, cast);
     true
 }
 
@@ -385,7 +385,7 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
         };
         let block = cx.block_of(user);
         let made = cx.build_value(block, name, &ty, &narrowed, BinOp::new());
-        replace_pure(cx.context, user, &Arg::Value(made));
+        replace_pure(cx.context, user, made);
     }
     cx.context.invalidate_operation(operation);
     true
@@ -447,7 +447,7 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
         &[cast, poison, mask],
         Plain,
     );
-    replace_pure(cx.context, operation, &Arg::Value(shuffle));
+    replace_pure(cx.context, operation, shuffle);
     true
 }
 
@@ -846,7 +846,7 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
             && shuffle_reduction_expands(cx, operation, features)
         {
             let replacement = shuffle_reduction(cx, operation);
-            replace_pure(cx.context, operation, &Arg::Value(replacement));
+            replace_pure(cx.context, operation, replacement);
             changed = true;
         }
     }
@@ -857,7 +857,7 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
         {
             let replacement =
                 super::vector_saturation::expand_saturating_arithmetic(cx, operation, &policy);
-            replace_pure(cx.context, operation, &Arg::Value(replacement));
+            replace_pure(cx.context, operation, replacement);
             changed = true;
         }
     }
@@ -881,14 +881,14 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
             ["smin", "smax", "umin", "umax"].contains(&name.split('.').nth(1).unwrap_or(""));
         if is_minmax && vector_result && minmax_expands(cx, operation, features) {
             let replacement = compare_select_minmax(cx, operation);
-            replace_pure(cx.context, operation, &Arg::Value(replacement));
+            replace_pure(cx.context, operation, replacement);
             changed = true;
         } else if name.starts_with("llvm.abs.")
             && vector_result
             && abs_expands(cx, operation, features)
         {
             let replacement = shift_abs(cx, operation);
-            replace_pure(cx.context, operation, &Arg::Value(replacement));
+            replace_pure(cx.context, operation, replacement);
             changed = true;
         }
     }
@@ -963,7 +963,7 @@ fn convert_through_dwords(cx: &mut RewriteContext<'_, ()>) {
                     Cast::new(),
                 )
             };
-            replace_pure(cx.context, operation, &Arg::Value(replacement));
+            replace_pure(cx.context, operation, replacement);
         }
     }
 }
@@ -1214,7 +1214,7 @@ fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
         properties,
     );
     let result = cx.context.add_result(call, (&result_type).result_type());
-    replace_pure(cx.context, operation, &Arg::Value(result));
+    replace_pure(cx.context, operation, result);
     true
 }
 

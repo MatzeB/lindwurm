@@ -13,7 +13,7 @@ use super::features::{FeatureSSE2, FeatureSSE41, Features};
 use super::vector_policy::{element_bits, lane_only};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::build_constant;
-use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
+use crate::isel::rewrite::builder::{Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::isel::vector_intrinsics::{builtin_with, eb, int};
 use crate::mir::generic::{Fields, GenericProps, Predicate};
@@ -386,7 +386,7 @@ fn xor_leaves(cx: &RewriteContext<'_, ()>, value: ValueId) -> Vec<(ValueId, Opti
     vec![(value, None)]
 }
 
-fn byte_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> Arg {
+fn byte_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId {
     let ty = cx.value_type(value);
     let (count, _) = vector(&ty).unwrap();
     let lanes = LlvmType::Vector {
@@ -395,16 +395,16 @@ fn byte_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> Arg {
         element: Box::new(LlvmType::Integer(8)),
     };
     if ty == lanes {
-        return Arg::Value(value);
+        return value;
     }
-    Arg::Value(eb(
+    eb(
         cx,
         anchor,
         GenericOp::Bitcast,
         &lanes,
-        vec![Arg::Value(value)],
+        vec![value],
         Fields::new(),
-    ))
+    )
 }
 
 /// Pure operations among `pending` that nothing reads any more, and so on up their inputs.
@@ -429,11 +429,8 @@ fn remove_unused(cx: Cx<'_, '_>, mut pending: Vec<ValueId>) {
     }
 }
 
-fn arg_type(cx: &RewriteContext<'_, ()>, arg: &Arg) -> LlvmType {
-    match arg {
-        Arg::Value(v) => cx.value_type(*v),
-        Arg::Op(o) => cx.value_type(cx.result(*o)),
-    }
+fn arg_type(cx: &RewriteContext<'_, ()>, arg: &ValueId) -> LlvmType {
+    cx.value_type(*arg)
 }
 
 /// Test whether all lanes are equal, by the `and` of the pairs' byte equality masks bitcast to an
@@ -455,11 +452,11 @@ fn rewrite_as_mask(
         let ty = arg_type(cx, &first);
         let second = match second {
             Some(s) => byte_lanes(cx, anchor, s),
-            None => Arg::Value(build_constant(
+            None => build_constant(
                 cx.context,
                 cx.function,
                 &Const::Text(ty.clone(), "zeroinitializer".into()),
-            )),
+            ),
         };
         let (count, _) = vector(&ty).unwrap();
         let mask_type = LlvmType::Vector {
@@ -484,7 +481,7 @@ fn rewrite_as_mask(
             anchor,
             GenericOp::And,
             &ty,
-            vec![Arg::Value(mask), Arg::Value(other)],
+            vec![mask, other],
             Fields::new(),
         );
     }
@@ -495,7 +492,7 @@ fn rewrite_as_mask(
         anchor,
         GenericOp::Bitcast,
         &bits,
-        vec![Arg::Value(mask)],
+        vec![mask],
         Fields::new(),
     );
     let predicate = if zero { Predicate::Eq } else { Predicate::Ne };
@@ -505,11 +502,11 @@ fn rewrite_as_mask(
         anchor,
         GenericOp::Icmp,
         &LlvmType::Integer(1),
-        vec![Arg::Value(cast), constant],
+        vec![cast, constant],
         Fields::new().pred(predicate),
     );
     let inputs = matchers::data_inputs(cx.context, anchor);
-    replace_pure(cx.context, anchor, &Arg::Value(test));
+    replace_pure(cx.context, anchor, test);
     remove_unused(cx, inputs);
 }
 
@@ -530,7 +527,7 @@ fn integer_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
             anchor,
             GenericOp::Sext,
             &lanes,
-            vec![Arg::Value(value)],
+            vec![value],
             Fields::new(),
         );
         return made;
@@ -549,7 +546,7 @@ fn integer_lanes(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
         anchor,
         GenericOp::Bitcast,
         &lanes,
-        vec![Arg::Value(value)],
+        vec![value],
         Fields::new(),
     )
 }
@@ -573,7 +570,7 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
             anchor,
             GenericOp::Xor,
             &ty,
-            vec![Arg::Value(a), Arg::Value(second)],
+            vec![a, second],
             Fields::new(),
         );
         a = x;
@@ -589,7 +586,7 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
         anchor,
         &format!("llvm.vector.reduce.or.v{count}i{bits}"),
         &LlvmType::Integer(bits),
-        vec![Arg::Value(a)],
+        vec![a],
         true,
     );
     let predicate = if zero { Predicate::Eq } else { Predicate::Ne };
@@ -599,11 +596,11 @@ fn rewrite(cx: Cx<'_, '_>, anchor: OperationId, a: ValueId, b: Option<ValueId>, 
         anchor,
         GenericOp::Icmp,
         &LlvmType::Integer(1),
-        vec![Arg::Value(reduce), constant],
+        vec![reduce, constant],
         Fields::new().pred(predicate),
     );
     let inputs = matchers::data_inputs(cx.context, anchor);
-    replace_pure(cx.context, anchor, &Arg::Value(test));
+    replace_pure(cx.context, anchor, test);
     remove_unused(cx, inputs);
 }
 

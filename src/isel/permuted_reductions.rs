@@ -2,7 +2,7 @@
 //! `isel/permuted_reductions.py`): an integer `llvm.vector.reduce.{add,mul,and,or,xor}` whose
 //! operand is a tree of the reduction's own lane-wise operation over shuffles of one vector,
 //! which between them take each of its lanes exactly once, becomes the reduction of that vector.
-use super::rewrite::builder::{Arg, replace_pure};
+use super::rewrite::builder::replace_pure;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use super::vector_intrinsics::builtin;
 use super::vector_legalize::lane_intrinsic;
@@ -145,7 +145,7 @@ fn remove_unread(cx: Cx<'_, '_>, values: Vec<ValueId>) {
                 continue;
             }
             let arguments = cx.call_arguments(operation);
-            replace_pure(cx.context, operation, &Arg::Value(arguments[0]));
+            replace_pure(cx.context, operation, arguments[0]);
             continue;
         }
         let combines = ["add", "mul", "and", "or", "xor"]
@@ -189,9 +189,9 @@ fn reduce_without_permutation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         operation,
         &format!("llvm.vector.reduce.{kind}.v{count}i{bits}"),
         &LlvmType::Integer(bits),
-        vec![Arg::Value(source)],
+        vec![source],
     );
-    replace_pure(cx.context, operation, &Arg::Value(reduced));
+    replace_pure(cx.context, operation, reduced);
     remove_unread(cx, vec![arguments[0]]);
     true
 }

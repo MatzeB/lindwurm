@@ -17,7 +17,7 @@
 //! bytes within each 128-bit half.
 use super::features::{FeatureSSSE3, Features};
 use crate::ir::{OperandOwner, OperationId, ValueId};
-use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
+use crate::isel::rewrite::builder::{Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::isel::vector_intrinsics::{builtin_with, eb};
 use crate::isel::vector_legalize::constant_lane;
@@ -71,26 +71,26 @@ fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
     }
     let bytes = bytes_type();
     let bytes_source = if cx.value_type(source) == bytes {
-        Arg::Value(source)
+        source
     } else {
-        Arg::Value(eb(
+        eb(
             cx,
             operation,
             GenericOp::Bitcast,
             &bytes,
-            vec![Arg::Value(source)],
+            vec![source],
             Fields::new(),
-        ))
+        )
     };
     let lanes: Vec<String> = selection
         .iter()
         .map(|&byte| format!("i8 {}", if byte >= 0 { byte } else { -128 }))
         .collect();
-    let mask = Arg::Value(crate::isel::generic_build::build_constant(
+    let mask = crate::isel::generic_build::build_constant(
         cx.context,
         cx.function,
         &Const::Text(bytes.clone(), format!("<{}>", lanes.join(", "))),
-    ));
+    );
     let shuffled = builtin_with(
         cx,
         operation,
@@ -104,10 +104,10 @@ fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
         operation,
         GenericOp::Bitcast,
         &ty,
-        vec![Arg::Value(shuffled)],
+        vec![shuffled],
         Fields::new(),
     );
-    replace_pure(cx.context, operation, &Arg::Value(cast));
+    replace_pure(cx.context, operation, cast);
     for &dead in &chain[1..] {
         let unused = cx
             .context

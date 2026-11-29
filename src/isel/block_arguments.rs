@@ -128,13 +128,13 @@ pub fn merge_offset_arguments(cx: Cx<'_, '_>) -> bool {
                 let number = crate::isel::generic_build::build_iconst(
                     cx.context,
                     cx.function,
-                    &LlvmType::Integer(bits),
+                    LlvmType::Integer(bits),
                     distance,
                 );
                 let total = cx.build_value(
                     cx.block_of(anchor),
                     GenericOp::Add,
-                    &LlvmType::Integer(bits),
+                    LlvmType::Integer(bits),
                     &[first, number],
                     crate::mir::generic::BinOp::new(),
                 );

@@ -19,7 +19,7 @@
 //! lane with it. A vector with a vector reader in the load's block stays as it is, as does one
 //! whose lanes are read only in other blocks, where placement puts each extract next to its
 //! reader.
-use super::rewrite::builder::{Arg, replace_pure};
+use super::rewrite::builder::replace_pure;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperandId, OperandOwner, OperationId, ValueId};
 use crate::mir::generic::GenericProps;
@@ -170,7 +170,7 @@ fn load_word(cx: &mut RewriteContext<'_, ()>, extract: OperationId) -> bool {
             &[shifted],
             Cast::new(),
         );
-        replace_pure(cx.context, reader, &Arg::Value(lane));
+        replace_pure(cx.context, reader, lane);
     }
     true
 }

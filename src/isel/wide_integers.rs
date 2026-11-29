@@ -16,7 +16,7 @@
 //! the target must select; without, they compute each carry with unsigned comparisons.
 //!
 //! (Wide integer bitcasts of constant expressions are not handled yet.)
-use super::rewrite::builder::{Arg, Const, replace_pure};
+use super::rewrite::builder::{Const, replace_pure};
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
 use crate::ir::{OperationId, ValueId, ValueProducer};
@@ -76,32 +76,6 @@ fn int_of<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<BigInt> {
     matchers::int_constant(cx.context, value).cloned()
 }
 
-/// Make an operation in front of `anchor` on its inputs, an i64 unless `ty` says otherwise; the
-/// result is a word that inherits nothing of the wide operation's flags or value facts. One with
-/// a zero or all-ones constant operand, which the limbs above a value's width and extensions make
-/// common, is what the builder finds instead (Python's `build_value()`).
-fn emit<X>(
-    cx: &mut RewriteContext<'_, X>,
-    anchor: OperationId,
-    op: GenericOp,
-    inputs: &[ValueId],
-    ty: Option<&LlvmType>,
-    fields: Fields,
-) -> R<ValueId> {
-    let properties = GenericProps::from_attributes(op.info().props, fields.0)?;
-    let block = cx.block_of(anchor);
-    Ok(cx.build_value(block, op, ty.unwrap_or(&I64), inputs, properties))
-}
-
-fn e<X>(
-    cx: &mut RewriteContext<'_, X>,
-    a: OperationId,
-    op: GenericOp,
-    inputs: &[ValueId],
-) -> R<ValueId> {
-    emit(cx, a, op, inputs, None, Fields::new())
-}
-
 fn is_join<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<OperationId> {
     match cx.context.value(value).owner {
         ValueProducer::Operation(op) if cx.context.opcode(op) == GenericOp::JoinIntegers.id() => {
@@ -124,14 +98,13 @@ fn parts<X>(
     let bits = wide_bits(cx, value).ok_or("a wide integer")?;
     let mut words = Vec::new();
     for index in 0..limbs(bits) {
-        words.push(emit(
-            cx,
-            anchor,
+        words.push(cx.build_value(
+            cx.block_of(anchor),
             GenericOp::ExtractInteger,
+            &I64,
             &[value],
-            None,
-            Fields::new().indices(vec![index as i64]),
-        )?);
+            crate::mir::generic::Indices::new(vec![index as i64]),
+        ));
     }
     mask_top(cx, anchor, words, bits)
 }
@@ -147,7 +120,13 @@ fn mask_top<X>(
     let (mut top, used) = ((bits / 64) as usize, bits % 64);
     if used != 0 {
         let mask = constant(cx, anchor, &((BigInt::one() << used) - 1));
-        words[top] = e(cx, anchor, GenericOp::And, &[words[top], mask])?;
+        words[top] = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::And,
+            &I64,
+            &[words[top], mask],
+            crate::mir::generic::BinOp::new(),
+        );
         top += 1;
     }
     for word in &mut words[top..] {
@@ -167,12 +146,30 @@ fn signed_top<X>(
     let (top, used) = (((bits - 1) / 64) as usize, (bits - 1) % 64);
     if used != 63 {
         let count = small(cx, anchor, 63 - i64::from(used));
-        let shifted = e(cx, anchor, GenericOp::Shl, &[words[top], count])?;
-        words[top] = e(cx, anchor, GenericOp::Ashr, &[shifted, count])?;
+        let shifted = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Shl,
+            &I64,
+            &[words[top], count],
+            crate::mir::generic::BinOp::new(),
+        );
+        words[top] = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Ashr,
+            &I64,
+            &[shifted, count],
+            crate::mir::generic::BinOp::new(),
+        );
     }
     if top + 1 < words.len() {
         let sixty_three = small(cx, anchor, 63);
-        let sign = e(cx, anchor, GenericOp::Ashr, &[words[top], sixty_three])?;
+        let sign = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Ashr,
+            &I64,
+            &[words[top], sixty_three],
+            crate::mir::generic::BinOp::new(),
+        );
         for word in &mut words[top + 1..] {
             *word = sign;
         }
@@ -188,14 +185,13 @@ fn join<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, words: Vec<Value
     };
     assert_eq!(words.len(), limbs(bits));
     let words = mask_top(cx, anchor, words, bits)?;
-    emit(
-        cx,
-        anchor,
+    Ok(cx.build_value(
+        cx.block_of(anchor),
         GenericOp::JoinIntegers,
+        &ty,
         &words,
-        Some(&ty),
-        Fields::new(),
-    )
+        crate::mir::generic::Plain,
+    ))
 }
 
 fn cmp<X>(
@@ -205,14 +201,13 @@ fn cmp<X>(
     lhs: ValueId,
     rhs: ValueId,
 ) -> R<ValueId> {
-    emit(
-        cx,
-        anchor,
+    Ok(cx.build_value(
+        cx.block_of(anchor),
         GenericOp::Icmp,
+        &I1,
         &[lhs, rhs],
-        Some(&I1),
-        Fields::new().pred(pred),
-    )
+        crate::mir::generic::Compare::new(pred),
+    ))
 }
 
 fn select<X>(
@@ -222,7 +217,13 @@ fn select<X>(
     yes: ValueId,
     no: ValueId,
 ) -> R<ValueId> {
-    e(cx, a, GenericOp::Select, &[c, yes, no])
+    Ok(cx.build_value(
+        cx.block_of(a),
+        GenericOp::Select,
+        &I64,
+        &[c, yes, no],
+        crate::mir::generic::Select::new(),
+    ))
 }
 
 fn opcode_of<X>(cx: &RewriteContext<'_, X>, op: OperationId) -> GenericOp {
@@ -239,7 +240,16 @@ fn bitwise<X>(
     let (left, right) = (parts(cx, operation, lhs)?, parts(cx, operation, rhs)?);
     let mut words = Vec::new();
     for (a, b) in left.into_iter().zip(right) {
-        words.push(e(cx, operation, name, &[a, b])?);
+        words.push(
+            cx.build_value(
+                cx.block_of(operation),
+                name,
+                &I64,
+                &[a, b],
+                crate::mir::generic::generic_properties(name, Fields::new())
+                    .expect("a well-formed record"),
+            ),
+        );
     }
     join(cx, operation, words)
 }
@@ -270,7 +280,16 @@ fn add_sub<X>(
     }
     let mut sums = Vec::new();
     for index in 0..count {
-        sums.push(e(cx, operation, name, &[left[index], right[index]])?);
+        sums.push(
+            cx.build_value(
+                cx.block_of(operation),
+                name,
+                &I64,
+                &[left[index], right[index]],
+                crate::mir::generic::generic_properties(name, Fields::new())
+                    .expect("a well-formed record"),
+            ),
+        );
     }
     let mut words = vec![sums[0]];
     let mut carry: Option<ValueId> = None;
@@ -295,18 +314,32 @@ fn add_sub<X>(
             } else {
                 cmp(cx, operation, Predicate::Ult, before, carry)?
             };
-            out = emit(
-                cx,
-                operation,
+            out = cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Or,
+                &I1,
                 &[out, through],
-                Some(&I1),
-                Fields::new(),
-            )?;
+                crate::mir::generic::BinOp::new(),
+            );
         }
-        let widened = e(cx, operation, GenericOp::Zext, &[out])?;
+        let widened = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Zext,
+            &I64,
+            &[out],
+            crate::mir::generic::Cast::new(),
+        );
         carry = Some(widened);
-        words.push(e(cx, operation, name, &[sums[index], widened])?);
+        words.push(
+            cx.build_value(
+                cx.block_of(operation),
+                name,
+                &I64,
+                &[sums[index], widened],
+                crate::mir::generic::generic_properties(name, Fields::new())
+                    .expect("a well-formed record"),
+            ),
+        );
     }
     words.extend_from_slice(&left[count..]);
     join(cx, operation, words)
@@ -383,13 +416,49 @@ fn multiply<X>(
     }
     let (l, r) = (parts(cx, operation, lhs)?, parts(cx, operation, rhs)?);
     let (lo, hi, rlo, rhi) = (l[0], l[1], r[0], r[1]);
-    let low = e(cx, operation, GenericOp::Mul, &[lo, rlo])?;
+    let low = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Mul,
+        &I64,
+        &[lo, rlo],
+        crate::mir::generic::BinOp::new(),
+    );
     // Only the low 128 bits matter: the high*high product falls outside.
-    let high = e(cx, operation, GenericOp::UmulHigh, &[lo, rlo])?;
-    let cross1 = e(cx, operation, GenericOp::Mul, &[lo, rhi])?;
-    let cross2 = e(cx, operation, GenericOp::Mul, &[hi, rlo])?;
-    let high = e(cx, operation, GenericOp::Add, &[high, cross1])?;
-    let high = e(cx, operation, GenericOp::Add, &[high, cross2])?;
+    let high = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::UmulHigh,
+        &I64,
+        &[lo, rlo],
+        crate::mir::generic::Plain,
+    );
+    let cross1 = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Mul,
+        &I64,
+        &[lo, rhi],
+        crate::mir::generic::BinOp::new(),
+    );
+    let cross2 = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Mul,
+        &I64,
+        &[hi, rlo],
+        crate::mir::generic::BinOp::new(),
+    );
+    let high = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Add,
+        &I64,
+        &[high, cross1],
+        crate::mir::generic::BinOp::new(),
+    );
+    let high = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Add,
+        &I64,
+        &[high, cross2],
+        crate::mir::generic::BinOp::new(),
+    );
     join(cx, operation, vec![low, high])
 }
 
@@ -405,7 +474,16 @@ fn shift_limbs<X>(
     count: ValueId,
 ) -> R<Vec<ValueId>> {
     if words.len() == 1 {
-        return Ok(vec![e(cx, operation, name, &[words[0], count])?]);
+        return Ok(vec![
+            cx.build_value(
+                cx.block_of(operation),
+                name,
+                &I64,
+                &[words[0], count],
+                crate::mir::generic::generic_properties(name, Fields::new())
+                    .expect("a well-formed record"),
+            ),
+        ]);
     }
     let half = words.len() / 2;
     let bits = 64 * half as i64;
@@ -413,10 +491,28 @@ fn shift_limbs<X>(
     let limit = small(cx, operation, bits);
     let below = cmp(cx, operation, Predicate::Ult, count, limit)?;
     let mask = small(cx, operation, bits - 1);
-    let within = e(cx, operation, GenericOp::And, &[count, mask])?;
-    let inverse = e(cx, operation, GenericOp::Sub, &[zero, within])?;
+    let within = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::And,
+        &I64,
+        &[count, mask],
+        crate::mir::generic::BinOp::new(),
+    );
+    let inverse = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Sub,
+        &I64,
+        &[zero, within],
+        crate::mir::generic::BinOp::new(),
+    );
     let mask2 = small(cx, operation, bits - 1);
-    let inverse = e(cx, operation, GenericOp::And, &[inverse, mask2])?;
+    let inverse = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::And,
+        &I64,
+        &[inverse, mask2],
+        crate::mir::generic::BinOp::new(),
+    );
     let nonzero = cmp(cx, operation, Predicate::Ne, within, zero)?;
     let left = name == GenericOp::Shl;
     let (low, high) = (&words[..half], &words[half..]);
@@ -450,16 +546,23 @@ fn shift_limbs<X>(
     let mut joined = Vec::new();
     for (&word, &cross) in shifted_in.iter().zip(&crossed) {
         let chosen = select(cx, operation, nonzero, cross, zero)?;
-        joined.push(e(cx, operation, GenericOp::Or, &[word, chosen])?);
+        joined.push(cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Or,
+            &I64,
+            &[word, chosen],
+            crate::mir::generic::BinOp::new(),
+        ));
     }
     let fill = if name == GenericOp::Ashr {
         let sixty_three = small(cx, operation, 63);
-        e(
-            cx,
-            operation,
+        cx.build_value(
+            cx.block_of(operation),
             GenericOp::Ashr,
+            &I64,
             &[*high.last().unwrap(), sixty_three],
-        )?
+            crate::mir::generic::BinOp::new(),
+        )
     } else {
         zero
     };
@@ -519,12 +622,13 @@ fn shift_by_constant<X>(
     } else {
         let fill = if name == GenericOp::Ashr {
             let sixty_three = small(cx, operation, 63);
-            e(
-                cx,
-                operation,
+            cx.build_value(
+                cx.block_of(operation),
                 GenericOp::Ashr,
+                &I64,
                 &[*words.last().unwrap(), sixty_three],
-            )?
+                crate::mir::generic::BinOp::new(),
+            )
         } else {
             zero
         };
@@ -543,15 +647,35 @@ fn shift_by_constant<X>(
                 (GenericOp::Lshr, GenericOp::Shl)
             };
             let amount = small(cx, operation, bits);
-            word = e(cx, operation, near, &[word, amount])?;
+            word = cx.build_value(
+                cx.block_of(operation),
+                near,
+                &I64,
+                &[word, amount],
+                crate::mir::generic::generic_properties(near, Fields::new())
+                    .expect("a well-formed record"),
+            );
             if name != GenericOp::Shl && i64::from(demanded) <= 64 * index + 64 - bits {
                 // The neighbor's bits come in above what is read.
                 result.push(word);
                 continue;
             }
             let rest = small(cx, operation, 64 - bits);
-            let carried = e(cx, operation, far, &[neighbor, rest])?;
-            word = e(cx, operation, GenericOp::Or, &[word, carried])?;
+            let carried = cx.build_value(
+                cx.block_of(operation),
+                far,
+                &I64,
+                &[neighbor, rest],
+                crate::mir::generic::generic_properties(far, Fields::new())
+                    .expect("a well-formed record"),
+            );
+            word = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Or,
+                &I64,
+                &[word, carried],
+                crate::mir::generic::BinOp::new(),
+            );
         }
         result.push(word);
     }
@@ -585,7 +709,13 @@ fn shift<X>(
     // Counts outside the type's width make poison, so may do anything.
     let count = parts(cx, operation, amount)?[0];
     let mask = small(cx, operation, 64 * words.len() as i64 - 1);
-    let count = e(cx, operation, GenericOp::And, &[count, mask])?;
+    let count = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::And,
+        &I64,
+        &[count, mask],
+        crate::mir::generic::BinOp::new(),
+    );
     let shifted = shift_limbs(cx, operation, name, &words, count)?;
     join(cx, operation, shifted)
 }
@@ -613,10 +743,22 @@ fn compare<X>(
         // chain, where LLVM's halves make a tree: selection folds loads into it alike).
         let mut difference: Option<ValueId> = None;
         for (&a, &b) in left.iter().zip(&right) {
-            let word = e(cx, operation, GenericOp::Xor, &[a, b])?;
+            let word = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Xor,
+                &I64,
+                &[a, b],
+                crate::mir::generic::BinOp::new(),
+            );
             difference = Some(match difference {
                 None => word,
-                Some(d) => e(cx, operation, GenericOp::Or, &[d, word])?,
+                Some(d) => cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Or,
+                    &I64,
+                    &[d, word],
+                    crate::mir::generic::BinOp::new(),
+                ),
             });
         }
         let zero = small(cx, operation, 0);
@@ -669,22 +811,20 @@ fn compare<X>(
     }
     let mut result = cmp(cx, operation, unsigned, left[0], right[0])?;
     for (decided, equal) in decisions.into_iter().rev() {
-        let tied = emit(
-            cx,
-            operation,
+        let tied = cx.build_value(
+            cx.block_of(operation),
             GenericOp::And,
+            &I1,
             &[equal, result],
-            Some(&I1),
-            Fields::new(),
-        )?;
-        result = emit(
-            cx,
-            operation,
+            crate::mir::generic::BinOp::new(),
+        );
+        result = cx.build_value(
+            cx.block_of(operation),
             GenericOp::Or,
+            &I1,
             &[decided, tied],
-            Some(&I1),
-            Fields::new(),
-        )?;
+            crate::mir::generic::BinOp::new(),
+        );
     }
     Ok(result)
 }
@@ -780,14 +920,13 @@ fn split_memory<X>(
         } else {
             let amount = small(cx, operation, offset as i64);
             let pointer_type = cx.value_type(pointer);
-            emit(
-                cx,
-                operation,
+            cx.build_value(
+                cx.block_of(operation),
                 GenericOp::PtrAdd,
+                &pointer_type,
                 &[pointer, amount],
-                Some(&pointer_type),
-                Fields::new(),
-            )?
+                crate::mir::generic::Plain,
+            )
         };
         let block = cx.block_of(operation);
         let (align, volatile) = (gcd(alignment, offset) as i64, volatile);
@@ -811,17 +950,22 @@ fn split_memory<X>(
             let mut word = words.as_ref().unwrap()[index];
             if shift_bits != 0 {
                 let amount = small(cx, operation, shift_bits);
-                word = e(cx, operation, GenericOp::Lshr, &[word, amount])?;
+                word = cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Lshr,
+                    &I64,
+                    &[word, amount],
+                    crate::mir::generic::BinOp::new(),
+                );
             }
             if piece_type != I64 {
-                word = emit(
-                    cx,
-                    operation,
+                word = cx.build_value(
+                    cx.block_of(operation),
                     GenericOp::Trunc,
+                    &piece_type,
                     &[word],
-                    Some(&piece_type),
-                    Fields::new(),
-                )?;
+                    crate::mir::generic::Cast::new(),
+                );
             }
             let after = build_values(
                 cx.context,
@@ -844,15 +988,33 @@ fn split_memory<X>(
         }
         if let Some(mut word) = part {
             if piece_type != I64 {
-                word = e(cx, operation, GenericOp::Zext, &[word])?;
+                word = cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Zext,
+                    &I64,
+                    &[word],
+                    crate::mir::generic::Cast::new(),
+                );
             }
             if shift_bits != 0 {
                 let amount = small(cx, operation, shift_bits);
-                word = e(cx, operation, GenericOp::Shl, &[word, amount])?;
+                word = cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Shl,
+                    &I64,
+                    &[word, amount],
+                    crate::mir::generic::BinOp::new(),
+                );
             }
             results[index] = Some(match results[index] {
                 None => word,
-                Some(previous) => e(cx, operation, GenericOp::Or, &[previous, word])?,
+                Some(previous) => cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Or,
+                    &I64,
+                    &[previous, word],
+                    crate::mir::generic::BinOp::new(),
+                ),
             });
         }
         offset += piece_size;
@@ -971,21 +1133,29 @@ fn rewrite<X>(
             }
             let mut words = Vec::new();
             for (x, y) in a.into_iter().zip(b) {
-                words.push(emit(
-                    cx,
-                    operation,
-                    GenericOp::Select,
-                    &[c, x, y],
-                    None,
-                    hints.clone(),
-                )?);
+                words.push(
+                    cx.build_value(
+                        cx.block_of(operation),
+                        GenericOp::Select,
+                        &I64,
+                        &[c, x, y],
+                        crate::mir::generic::generic_properties(GenericOp::Select, hints.clone())
+                            .expect("a well-formed record"),
+                    ),
+                );
             }
             join(cx, operation, words)?
         }
         Freeze => {
             let mut words = Vec::new();
             for word in parts(cx, operation, inputs[0])? {
-                words.push(e(cx, operation, Freeze, &[word])?);
+                words.push(cx.build_value(
+                    cx.block_of(operation),
+                    Freeze,
+                    &I64,
+                    &[word],
+                    crate::mir::generic::Plain,
+                ));
             }
             join(cx, operation, words)?
         }
@@ -1002,14 +1172,27 @@ fn rewrite<X>(
                 let word = if matches!(name, Zext | Sext) && cx.value_type(inputs[0]) == I64 {
                     inputs[0]
                 } else {
-                    e(cx, operation, name, &[inputs[0]])?
+                    cx.build_value(
+                        cx.block_of(operation),
+                        name,
+                        &I64,
+                        &[inputs[0]],
+                        crate::mir::generic::generic_properties(name, Fields::new())
+                            .expect("a well-formed record"),
+                    )
                 };
                 vec![word]
             };
             if words.len() < limbs(bits) {
                 let fill = if name == Sext {
                     let sixty_three = small(cx, operation, 63);
-                    e(cx, operation, Ashr, &[*words.last().unwrap(), sixty_three])?
+                    cx.build_value(
+                        cx.block_of(operation),
+                        Ashr,
+                        &I64,
+                        &[*words.last().unwrap(), sixty_three],
+                        crate::mir::generic::BinOp::new(),
+                    )
                 } else {
                     small(cx, operation, 0)
                 };
@@ -1030,7 +1213,14 @@ fn rewrite<X>(
             } else if ty == I64 {
                 words[0]
             } else {
-                emit(cx, operation, name, &[words[0]], Some(&ty), Fields::new())?
+                cx.build_value(
+                    cx.block_of(operation),
+                    name,
+                    &ty,
+                    &[words[0]],
+                    crate::mir::generic::generic_properties(name, Fields::new())
+                        .expect("a well-formed record"),
+                )
             }
         }
         Gep => {
@@ -1059,7 +1249,7 @@ fn rewrite<X>(
             ));
         }
     };
-    replace_pure(cx.context, operation, &Arg::Value(result));
+    replace_pure(cx.context, operation, result);
     Ok(())
 }
 
@@ -1120,7 +1310,7 @@ pub fn lower_wide_integers<X>(
                     cx.context,
                     cx.context.operation(join).operands()[index],
                 );
-                replace_pure(cx.context, operation, &Arg::Value(limb));
+                replace_pure(cx.context, operation, limb);
             }
         }
     }
@@ -1270,38 +1460,35 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
                     cx.function,
                     &Const::Int(LlvmType::Integer(64), BigInt::from(index)),
                 );
-                value = emit(
-                    cx,
-                    operation,
+                value = cx.build_value(
+                    cx.block_of(operation),
                     GenericOp::InsertElement,
+                    &words,
                     &[value, part, position],
-                    Some(&words),
-                    Fields::new(),
-                )?;
+                    crate::mir::generic::Plain,
+                );
             }
             result = if ty != words {
-                emit(
-                    cx,
-                    operation,
+                cx.build_value(
+                    cx.block_of(operation),
                     GenericOp::Bitcast,
+                    &ty,
                     &[value],
-                    Some(&ty),
-                    Fields::new(),
-                )?
+                    crate::mir::generic::Cast::new(),
+                )
             } else {
                 value
             };
         } else {
             let mut vector = source;
             if source_type != words {
-                vector = emit(
-                    cx,
-                    operation,
+                vector = cx.build_value(
+                    cx.block_of(operation),
                     GenericOp::Bitcast,
+                    &words,
                     &[vector],
-                    Some(&words),
-                    Fields::new(),
-                )?;
+                    crate::mir::generic::Cast::new(),
+                );
             }
             let mut pair = Vec::new();
             for index in 0..2 {
@@ -1310,18 +1497,17 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
                     cx.function,
                     &Const::Int(LlvmType::Integer(64), BigInt::from(index)),
                 );
-                pair.push(emit(
-                    cx,
-                    operation,
+                pair.push(cx.build_value(
+                    cx.block_of(operation),
                     GenericOp::ExtractElement,
+                    &I64,
                     &[vector, position],
-                    Some(&I64),
-                    Fields::new(),
-                )?);
+                    crate::mir::generic::Plain,
+                ));
             }
             result = join(cx, operation, pair)?;
         }
-        crate::isel::rewrite::builder::replace_pure(cx.context, operation, &Arg::Value(result));
+        crate::isel::rewrite::builder::replace_pure(cx.context, operation, result);
         changed = true;
     }
     Ok(changed)

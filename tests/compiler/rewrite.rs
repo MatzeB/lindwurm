@@ -1,6 +1,6 @@
 use llparse::driver::{self, Options, Selection};
 use llparse::ir::OperationId;
-use llparse::isel::rewrite::builder::{self, Arg, Const};
+use llparse::isel::rewrite::builder::{self, Const};
 use llparse::isel::rewrite::split_block::split_after;
 use llparse::isel::rewrite::{
     RewriteContext, RewriteRule, apply_rewrites, rewrite_calls, rewrite_operation, rewrites_of,
@@ -116,7 +116,7 @@ fn rules_that_change_opcodes_in_a_cycle_are_an_error_and_erased_operations_are_s
         RewriteRule::new(|cx: &mut Cx<'_>, op| {
             let a = cx.result(op);
             let x = cx.input(a, 0);
-            builder::replace_pure(cx.context, op, &Arg::Value(x));
+            builder::replace_pure(cx.context, op, x);
             true
         })
         .on_operations(&[GenericOp::Add]),

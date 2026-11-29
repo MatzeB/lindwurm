@@ -444,18 +444,12 @@ pub fn rewrite_integer_slices<X>(cx: Cx<'_, '_, X>, operation: OperationId) -> b
         source = matchers::input_value(cx.context, source, 0);
     }
     let replacement = if cx.value_type(source) == ty {
-        super::rewrite::builder::Arg::Value(source)
+        source
     } else {
         let block = cx.block_of(operation);
-        super::rewrite::builder::Arg::Value(cx.build_value(
-            block,
-            GenericOp::Bitcast,
-            &ty,
-            &[source],
-            Cast::new(),
-        ))
+        cx.build_value(block, GenericOp::Bitcast, &ty, &[source], Cast::new())
     };
-    super::rewrite::builder::replace_pure(cx.context, operation, &replacement);
+    super::rewrite::builder::replace_pure(cx.context, operation, replacement);
     true
 }
 

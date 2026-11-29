@@ -11,7 +11,7 @@
 use crate::isel::generic_build::{ResultType, build};
 
 use super::branch_conditions::{set_successor_probabilities, successor_probabilities};
-use super::rewrite::builder::{Arg, Const, as_value};
+use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use super::switch::{
     Action, Index, ResultExpression, Strategy, SwitchFacts, SwitchLoweringPolicy, Test, Transfer,
@@ -110,13 +110,13 @@ fn int_type(bits: u32) -> LlvmType {
 }
 
 /// The constant of `bits` bits holding `value`, signed except that an i1 holds 0 or 1.
-fn constant<X>(cx: &mut RewriteContext<'_, X>, bits: u32, value: &BigInt) -> Arg {
+fn constant<X>(cx: &mut RewriteContext<'_, X>, bits: u32, value: &BigInt) -> ValueId {
     let modulus = BigInt::one() << bits;
     let mut value = ((value % &modulus) + &modulus) % &modulus;
     if bits > 1 && value >= (&modulus >> 1) {
         value -= modulus;
     }
-    Arg::Value(build_iconst(cx.context, cx.function, int_type(bits), value))
+    build_iconst(cx.context, cx.function, int_type(bits), value)
 }
 
 fn make<X>(
@@ -124,13 +124,9 @@ fn make<X>(
     block: BlockId,
     op: GenericOp,
     ty: Option<&LlvmType>,
-    operands: Vec<Arg>,
+    operands: Vec<ValueId>,
     fields: Fields,
 ) -> R<OperationId> {
-    let operands: Vec<ValueId> = operands
-        .iter()
-        .map(|operand| as_value(cx.context, block, operand))
-        .collect();
     let properties = GenericProps::from_attributes(op.info().props, fields.0)?;
     let operation = build(cx.context, block, op, &operands, properties);
     if let Some(ty) = ty.filter(|ty| **ty != LlvmType::Void) {
@@ -146,13 +142,9 @@ fn make_value<X>(
     block: BlockId,
     op: GenericOp,
     ty: &LlvmType,
-    operands: Vec<Arg>,
+    operands: Vec<ValueId>,
     fields: Fields,
 ) -> R<ValueId> {
-    let operands: Vec<ValueId> = operands
-        .iter()
-        .map(|operand| as_value(cx.context, block, operand))
-        .collect();
     let properties = GenericProps::from_attributes(op.info().props, fields.0)?;
     Ok(cx.build_value(block, op, ty, &operands, properties))
 }
@@ -174,14 +166,7 @@ fn cast<X>(
     } else {
         GenericOp::Trunc
     };
-    let created = make_value(
-        cx,
-        block,
-        op,
-        &int_type(bits),
-        vec![Arg::Value(value)],
-        Fields::new(),
-    )?;
+    let created = make_value(cx, block, op, &int_type(bits), vec![value], Fields::new())?;
     Ok(created)
 }
 
@@ -201,7 +186,7 @@ fn binary<X>(
         block,
         op,
         &int_type(bits),
-        vec![Arg::Value(value), constant],
+        vec![value, constant],
         Fields::new(),
     )?;
     Ok(created)
@@ -285,7 +270,7 @@ fn compare<X>(
         block,
         GenericOp::Icmp,
         &int_type(1),
-        vec![Arg::Value(value), constant],
+        vec![value, constant],
         Fields::new().pred(pred),
     )?;
     Ok(created)
@@ -307,7 +292,7 @@ fn bit_test<X>(
         block,
         GenericOp::BitTest,
         &int_type(1),
-        vec![constant, Arg::Value(index)],
+        vec![constant, index],
         Fields::new(),
     )?;
     Ok(created)
@@ -357,7 +342,7 @@ fn branch<X>(
         block,
         GenericOp::Br,
         None,
-        vec![Arg::Value(condition)],
+        vec![condition],
         Fields::new(),
     )?;
     let state = state_of(cx, ctx, block);
@@ -408,7 +393,7 @@ fn expression<X>(
             return Err("floating-point results are not supported".into());
         };
         let constant = constant(cx, *bits, value);
-        return Ok(as_value(cx.context, block, &constant));
+        return Ok(constant);
     }
     let index = cast(cx, block, index, 64)?;
     match expr {
@@ -441,7 +426,7 @@ fn expression<X>(
                 block,
                 GenericOp::Lshr,
                 &int_type(64),
-                vec![constant, Arg::Value(count)],
+                vec![constant, count],
                 Fields::new(),
             )?;
             let masked = binary(
@@ -468,7 +453,7 @@ fn expression<X>(
                 block,
                 GenericOp::Select,
                 &int_type(*bits),
-                vec![Arg::Value(condition), constant1, constant2],
+                vec![condition, constant1, constant2],
                 Fields::new(),
             )?;
             Ok(selected)
@@ -536,7 +521,7 @@ fn jump_table<X>(
         block,
         GenericOp::JumpTable,
         None,
-        vec![Arg::Value(index)],
+        vec![index],
         Fields::new(),
     )?;
     if ctx.masses.is_some() && masses.len() > 1 {
@@ -567,7 +552,7 @@ fn materialize<X>(
                 block,
                 GenericOp::Unreachable,
                 None,
-                vec![Arg::Value(state)],
+                vec![state],
                 Fields::new(),
             )?;
             return Ok(());
@@ -934,7 +919,7 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
                 block,
                 extension,
                 &int_type(ctx.width),
-                vec![Arg::Value(ctx.selector)],
+                vec![ctx.selector],
                 Fields::new(),
             )?;
         }

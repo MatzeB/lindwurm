@@ -12,37 +12,12 @@ use crate::mir::{Context, GenericOp, OperationProperties, Type, add_mi_operand};
 
 pub use crate::isel::generic_build::Const;
 
-/// An operand: a MIR value or the first data result of an operation.
-#[derive(Clone, Debug)]
-pub enum Arg {
-    Value(ValueId),
-    Op(OperationId),
-}
-impl From<ValueId> for Arg {
-    fn from(value: ValueId) -> Self {
-        Self::Value(value)
-    }
-}
-impl From<OperationId> for Arg {
-    fn from(op: OperationId) -> Self {
-        Self::Op(op)
-    }
-}
-
 /// Whether `op` carries a call record.
 pub(crate) fn call_record(op: GenericOp) -> bool {
     matches!(
         op.info().props,
         PropsKind::Call | PropsKind::BuiltinCall | PropsKind::InlineAsmCall
     )
-}
-
-/// The MIR value of an argument.
-pub fn as_value(context: &mut Context, _block: BlockId, arg: &Arg) -> ValueId {
-    match arg {
-        Arg::Value(value) => *value,
-        Arg::Op(op) => matchers::result_value(context, *op),
-    }
 }
 
 /// Hand the name of `old`, which `new` replaces, to `new` unless that has a name of its own
@@ -69,11 +44,7 @@ pub fn inherit_value_name(context: &mut Context, old: ValueId, new: ValueId) {
 /// Replace one data result and bypass any state on the old operation. The replacement takes the
 /// name of the value it replaces unless it has one of its own, so that a dump still tells what
 /// a value was.
-pub fn replace_pure(context: &mut Context, operation: OperationId, replacement: &Arg) {
-    let result = match replacement {
-        Arg::Value(v) => *v,
-        Arg::Op(op) => matchers::result_value(context, *op),
-    };
+pub fn replace_pure(context: &mut Context, operation: OperationId, result: ValueId) {
     let state = optional_input_state(context, operation);
     for old in context.operation(operation).results().to_vec() {
         if context.value(old).ty == Type::State {
@@ -103,12 +74,7 @@ pub fn replace_call(context: &mut Context, original: OperationId, call: Operatio
 }
 
 /// Replace operand `index` of an operation.
-pub fn set_operand(context: &mut Context, operation: OperationId, index: usize, operand: &Arg) {
-    let block = context
-        .operation(operation)
-        .block
-        .expect("a placed operation");
-    let value = as_value(context, block, operand);
+pub fn set_operand(context: &mut Context, operation: OperationId, index: usize, value: ValueId) {
     let slot = context.operation(operation).operands()[index];
     context.set_operand(slot, Some(value));
 }

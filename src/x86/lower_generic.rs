@@ -31,7 +31,7 @@ use crate::isel::generic_rewrite::{
 };
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
 use crate::isel::lower_memops::memory_intrinsic;
-use crate::isel::rewrite::builder::{self, Arg, Const, replace_call, replace_pure};
+use crate::isel::rewrite::builder::{self, Const, replace_call, replace_pure};
 use crate::isel::rewrite::{RewriteContext, Rewrites, apply_rewrites, module_layout, rewrites_of};
 use crate::isel::rewrite::{RewriteRule, matchers};
 use crate::mir::DataValue;
@@ -330,8 +330,8 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
             let block = cx.block_of(operation);
             result = cx.build_value(block, InsertElement, &ty, &[result, lane, position], Plain);
         }
-        let result = Arg::Value(result);
-        replace_pure(cx.context, operation, &result);
+        let result = result;
+        replace_pure(cx.context, operation, result);
         return true;
     }
     if matches!(ty, LlvmType::Vector { .. }) {
@@ -361,8 +361,8 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
                 Indices::new(vec![index as i64]),
             );
         }
-        let result = Arg::Value(result);
-        replace_pure(cx.context, operation, &result);
+        let result = result;
+        replace_pure(cx.context, operation, result);
         return true;
     }
     let Some(expr) = parse_constant_expr(&text) else {
@@ -412,7 +412,7 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         };
         let block = cx.block_of(operation);
         let result = cx.build_value(block, op, &ty, &operands, properties);
-        replace_pure(cx.context, operation, &Arg::Value(result));
+        replace_pure(cx.context, operation, result);
         return true;
     }
     if expr.opcode != "getelementptr" {
@@ -453,7 +453,7 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
             ..crate::mir::generic::Gep::new(source.result_type())
         };
         let gep = cx.build_value(block, Gep, &ty, &operands, properties);
-        replace_pure(cx.context, operation, &Arg::Value(gep));
+        replace_pure(cx.context, operation, gep);
         return true;
     }
     let base = build_constant(cx.context, cx.function, &operands[0]);
@@ -465,7 +465,7 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     );
     let block = cx.block_of(operation);
     let result = cx.build_value(block, PtrAdd, &ty, &[base, offset], Plain);
-    replace_pure(cx.context, operation, &Arg::Value(result));
+    replace_pure(cx.context, operation, result);
     true
 }
 
@@ -495,7 +495,7 @@ fn expand_intrinsic(
     let Some(replacement) = expand(cx, operation).expect("a valid intrinsic") else {
         return false;
     };
-    replace_pure(cx.context, operation, &Arg::Value(replacement));
+    replace_pure(cx.context, operation, replacement);
     true
 }
 
@@ -539,7 +539,7 @@ fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
                 properties,
             );
             let replacement = cx.context.add_result(call, (&ty).result_type());
-            replace_pure(cx.context, operation, &Arg::Value(replacement));
+            replace_pure(cx.context, operation, replacement);
             return true;
         }
         return false;
@@ -611,7 +611,7 @@ fn form_native_fma(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
     }
     let block = cx.block_of(operation);
     let fused = cx.build_value(block, GenericOp::Fma, &*ty, &arguments, FMA::new());
-    replace_pure(cx.context, operation, &Arg::Value(fused));
+    replace_pure(cx.context, operation, fused);
     true
 }
 
@@ -633,7 +633,7 @@ fn lower_fmuladd(
         return false;
     }
     let replacement = expand_fmuladd(cx, operation).unwrap_or_else(|error| panic!("{error}"));
-    replace_pure(cx.context, operation, &Arg::Value(replacement));
+    replace_pure(cx.context, operation, replacement);
     true
 }
 
@@ -846,7 +846,7 @@ fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
     } else {
         return false;
     };
-    replace_pure(cx.context, operation, &Arg::Value(result));
+    replace_pure(cx.context, operation, result);
     true
 }
 
@@ -965,7 +965,8 @@ fn lower_frem(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     let entry = cx.function.entry(cx.context).expect("an entry block");
     let state = crate::mir::state::arbitrary_state(cx.context, entry);
     let call = emit_runtime_call(cx, operation, name, &ty, &operands, Some(state), true);
-    replace_pure(cx.context, operation, &Arg::Op(call));
+    let replacement_value = crate::isel::rewrite::matchers::result_value(cx.context, call);
+    replace_pure(cx.context, operation, replacement_value);
     true
 }
 
@@ -1031,7 +1032,8 @@ fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
         let entry = cx.function.entry(cx.context).expect("an entry block");
         let state = crate::mir::state::arbitrary_state(cx.context, entry);
         let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, Some(state), true);
-        replace_pure(cx.context, operation, &Arg::Op(call));
+        let replacement_value = crate::isel::rewrite::matchers::result_value(cx.context, call);
+        replace_pure(cx.context, operation, replacement_value);
     }
     true
 }
@@ -1416,7 +1418,7 @@ pub fn expand_round<X>(
     {
         call.callee_name = target;
     }
-    builder::set_operand(cx.context, operation, 0, &Arg::Value(total));
+    builder::set_operand(cx.context, operation, 0, total);
     true
 }
 
@@ -1658,7 +1660,7 @@ fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: Ope
         result = Some(insert);
     }
     let result = result.unwrap_or_else(|| build_poison(cx.context, cx.function, &ty));
-    replace_pure(cx.context, operation, &Arg::Value(result));
+    replace_pure(cx.context, operation, result);
     true
 }
 
@@ -1881,7 +1883,7 @@ fn lower_thread_local(
         }
         format => panic!("No thread-local variables for {format:?}"),
     };
-    replace_pure(cx.context, operation, &Arg::Value(expanded));
+    replace_pure(cx.context, operation, expanded);
     true
 }
 
@@ -1929,7 +1931,7 @@ fn lower_type_id(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operation
         .position(|i| *i == info)
         .map_or(ids.len() + 1, |p| p + 1);
     let id = build_iconst(cx.context, cx.function, LlvmType::Integer(32), number);
-    replace_pure(cx.context, operation, &Arg::Value(id));
+    replace_pure(cx.context, operation, id);
     true
 }
 
@@ -2179,7 +2181,7 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
                 BinOp::new(),
             )
         };
-        builder::set_operand(cx.context, alloca, 0, &Arg::Value(size));
+        builder::set_operand(cx.context, alloca, 0, size);
         builder::update_fields(cx.context, alloca, |fields| {
             fields.set(
                 "allocated_type",

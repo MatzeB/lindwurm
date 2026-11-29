@@ -11,7 +11,7 @@
 use super::memory_disambiguate::{
     address_difference, load_unchanged_at, memory_address, store_size, unordered_load,
 };
-use super::rewrite::builder::{Arg, replace_pure};
+use super::rewrite::builder::replace_pure;
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{OperationId, ValueId};
 use crate::mir::generic::GenericProps;
@@ -138,6 +138,7 @@ pub fn rewrite_load_window<X>(cx: &mut RewriteContext<'_, X>, operation: Operati
     for user in users {
         cx.context.set_operand(user, Some(joined));
     }
-    replace_pure(cx.context, operation, &Arg::Op(load));
+    let replacement_value = crate::isel::rewrite::matchers::result_value(cx.context, load);
+    replace_pure(cx.context, operation, replacement_value);
     true
 }

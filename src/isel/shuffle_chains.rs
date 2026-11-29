@@ -4,7 +4,7 @@
 //! blend of a splat of that scalar with a constant vector; a shuffle of constant lanes alone
 //! becomes the constant, one of the scalar alone its splat. Only a chain is composed, a shuffle of
 //! at least one other shuffle.
-use super::rewrite::builder::{Arg, Const, replace_pure};
+use super::rewrite::builder::{Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use super::vector_legalize::{const_text, constant_lane};
 use crate::ir::{OperationId, ValueId};
@@ -213,14 +213,14 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
         scalable: false,
         element: Box::new(LlvmType::Integer(32)),
     };
-    let replacement: Arg;
+    let replacement: ValueId;
     match scalar {
         None => {
-            replacement = Arg::Value(crate::isel::generic_build::build_constant(
+            replacement = crate::isel::generic_build::build_constant(
                 cx.context,
                 cx.function,
                 &constant_value,
-            ));
+            );
         }
         Some(s) => {
             let poison = crate::isel::generic_build::build_poison(cx.context, cx.function, &ty);
@@ -250,7 +250,7 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                 &[inserted, constant1, constant2],
                 Plain,
             );
-            let mut result = Arg::Value(splat);
+            let mut result = splat;
             if any_constant {
                 let mask: Vec<String> = lanes
                     .iter()
@@ -278,7 +278,7 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
                     &[splat, constant1, constant2],
                     Plain,
                 );
-                result = Arg::Value(blend);
+                result = blend;
             }
             replacement = result;
         }
@@ -290,7 +290,7 @@ fn compose(cx: Cx<'_, '_>, shuffle: OperationId) -> bool {
         .iter()
         .filter_map(|&o| cx.context.operand(o).value)
         .collect();
-    replace_pure(cx.context, shuffle, &replacement);
+    replace_pure(cx.context, shuffle, replacement);
     for value in inputs {
         remove_if_dead(cx, value);
     }

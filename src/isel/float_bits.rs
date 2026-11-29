@@ -7,7 +7,6 @@
 //! [`store_value_type`] stores the source of a bitcast instead of its result, and
 //! [`store_float_constant_bits`] a floating-point constant whose bits fit a store immediate as
 //! that integer.
-use super::rewrite::builder::Arg;
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::generic::Cast;
@@ -85,18 +84,16 @@ pub fn select_float_constant_bits<X>(cx: Cx<'_, '_, X>, operation: OperationId) 
     let width = if ty == LlvmType::Float { 32 } else { 64 };
     let integer = LlvmType::Integer(width);
     let arms = [true_bits, false_bits].map(|bits| {
-        Arg::Value(crate::isel::generic_build::build_iconst(
+        crate::isel::generic_build::build_iconst(
             cx.context,
             cx.function,
             &integer,
             signed(bits, width),
-        ))
+        )
     });
     let [true_arm, false_arm] = arms;
     let block = cx.block_of(operation);
     let properties = matchers::generic(cx.context, operation).clone();
-    let true_arm = crate::isel::rewrite::builder::as_value(cx.context, block, &true_arm);
-    let false_arm = crate::isel::rewrite::builder::as_value(cx.context, block, &false_arm);
     let select = cx.build_value(
         block,
         GenericOp::Select,

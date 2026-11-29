@@ -222,7 +222,7 @@ fn peel_constant(
         lhs = cx.build_value(
             cx.block_of(anchor),
             GenericOp::Sext,
-            &LlvmType::Integer(bits),
+            LlvmType::Integer(bits),
             &[lhs],
             crate::mir::generic::Cast::new(),
         );
@@ -911,7 +911,7 @@ fn fold_bound(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         let zero = cx.build_value(
             cx.block_of(operation),
             GenericOp::Icmp,
-            &LlvmType::Integer(1),
+            LlvmType::Integer(1),
             &[value, zero_value],
             crate::mir::generic::Compare::new(Predicate::Eq),
         );
@@ -1039,7 +1039,7 @@ fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         condition = cx.build_value(
             cx.block_of(operation),
             opcode,
-            &LlvmType::Integer(1),
+            LlvmType::Integer(1),
             &parts,
             crate::mir::generic::generic_properties(
                 opcode,
@@ -1143,7 +1143,7 @@ fn relative_index(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, index_bit
     cx.build_value(
         cx.block_of(anchor),
         op,
-        &LlvmType::Integer(index_bits),
+        LlvmType::Integer(index_bits),
         &[value],
         crate::mir::generic::generic_properties(op, Fields::new()).expect("a well-formed record"),
     )
@@ -1481,11 +1481,7 @@ fn rewrite_bswap(cx: Cx<'_, '_>, call: OperationId) -> bool {
     }
     let block = cx.block_of(call);
     let swapped = cx.build_value(block, GenericOp::Bswap, &*result, &arguments, Plain);
-    super::rewrite::builder::replace_pure(
-        cx.context,
-        call,
-        &super::rewrite::builder::Arg::Value(swapped),
-    );
+    super::rewrite::builder::replace_pure(cx.context, call, swapped);
     true
 }
 
@@ -1601,11 +1597,7 @@ pub fn rule_stored_load() -> RewriteRule<GenericExtra> {
         let Some(value) = super::memory_disambiguate::stored_load_value(cx, op) else {
             return false;
         };
-        super::rewrite::builder::replace_pure(
-            cx.context,
-            op,
-            &super::rewrite::builder::Arg::Value(value),
-        );
+        super::rewrite::builder::replace_pure(cx.context, op, value);
         true
     })
     .on_operations(&[GenericOp::Load])
@@ -1972,7 +1964,7 @@ fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let negative = cx.build_value(
         cx.block_of(operation),
         GenericOp::Icmp,
-        &LlvmType::Integer(1),
+        LlvmType::Integer(1),
         &[frozen, zero],
         crate::mir::generic::Compare::new(Predicate::Slt),
     );
@@ -2467,7 +2459,7 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let extended = cx.build_value(
         cx.block_of(operation),
         GenericOp::Zext,
-        &LlvmType::Integer(width),
+        LlvmType::Integer(width),
         &[value],
         crate::mir::generic::Cast::new(),
     );
@@ -2572,7 +2564,7 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let extended = cx.build_value(
         cx.block_of(operation),
         GenericOp::Zext,
-        &LlvmType::Integer(width),
+        LlvmType::Integer(width),
         &[value],
         crate::mir::generic::Cast::new(),
     );
@@ -2671,7 +2663,7 @@ fn narrow_extended_comparison(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let result = cx.build_value(
         cx.block_of(operation),
         GenericOp::Icmp,
-        &LlvmType::Integer(1),
+        LlvmType::Integer(1),
         &operands,
         crate::mir::generic::Compare::new(predicate),
     );
@@ -2823,11 +2815,7 @@ fn complement_subtraction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if cx.context.value(complement).ty == Type::Llvm(ty.mir_text()) {
         cx.context.set_value_type(complement, carrier);
     }
-    super::rewrite::builder::replace_pure(
-        cx.context,
-        operation,
-        &super::rewrite::builder::Arg::Value(complement),
-    );
+    super::rewrite::builder::replace_pure(cx.context, operation, complement);
     true
 }
 
@@ -2869,14 +2857,14 @@ fn sign_extend_in_register(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let narrow = cx.build_value(
         cx.block_of(operation),
         GenericOp::Trunc,
-        &LlvmType::Integer(bits),
+        LlvmType::Integer(bits),
         &[source],
         crate::mir::generic::Cast::new(),
     );
     let result = cx.build_value(
         cx.block_of(operation),
         GenericOp::Sext,
-        &LlvmType::Integer(width),
+        LlvmType::Integer(width),
         &[narrow],
         crate::mir::generic::Cast::new(),
     );
@@ -3111,7 +3099,7 @@ fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let truncated = cx.build_value(
         cx.block_of(add),
         GenericOp::Trunc,
-        &LlvmType::Integer(narrow),
+        LlvmType::Integer(narrow),
         &[value],
         crate::mir::generic::Cast::new(),
     );
@@ -3551,7 +3539,7 @@ fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let compared = cx.build_value(
         cx.block_of(operation),
         GenericOp::Icmp,
-        &LlvmType::Integer(1),
+        LlvmType::Integer(1),
         &[joined, bound],
         crate::mir::generic::Compare::new(predicate),
     );
@@ -3726,7 +3714,7 @@ fn equality_conjunction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         let result = cx.build_value(
             cx.block_of(operation),
             GenericOp::Icmp,
-            &LlvmType::Integer(1),
+            LlvmType::Integer(1),
             &[combined, zero],
             crate::mir::generic::Compare::new(Predicate::Eq),
         );
@@ -4148,7 +4136,7 @@ fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let extended = cx.build_value(
         cx.block_of(operation),
         GenericOp::Zext,
-        &LlvmType::Integer(bits),
+        LlvmType::Integer(bits),
         &[value],
         crate::mir::generic::Cast::new(),
     );

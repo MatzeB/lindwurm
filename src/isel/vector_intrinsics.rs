@@ -1,7 +1,7 @@
 //! Expand vector intrinsics into other vector operations before vector legalization (Python's
 //! `isel/vector_intrinsics.py`): ordered `fadd`/`fmul` reductions, the last active lane, the first
 //! set lane of a mask (`cttz.elts`) and vector arithmetic with overflow.
-use super::rewrite::builder::{Arg, Const, replace_pure};
+use super::rewrite::builder::{Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{build_constant, build_iconst, build_undef};
@@ -35,27 +35,18 @@ pub fn eb(
     anchor: OperationId,
     op: GenericOp,
     ty: &LlvmType,
-    operands: Vec<Arg>,
+    operands: Vec<ValueId>,
     fields: Fields,
 ) -> ValueId {
     let block = cx.block_of(anchor);
-    let operands: Vec<ValueId> = operands
-        .iter()
-        .map(|operand| crate::isel::rewrite::builder::as_value(cx.context, block, operand))
-        .collect();
     let properties =
         crate::mir::generic::generic_properties(op, fields).expect("a well-formed record");
     cx.build_value(block, op, ty, &operands, properties)
 }
 
 /// The integer `value` of `bits` bits, as an operand.
-pub fn int<X>(cx: &mut RewriteContext<'_, X>, bits: u32, value: impl Into<BigInt>) -> Arg {
-    Arg::Value(build_iconst(
-        cx.context,
-        cx.function,
-        LlvmType::Integer(bits),
-        value,
-    ))
+pub fn int<X>(cx: &mut RewriteContext<'_, X>, bits: u32, value: impl Into<BigInt>) -> ValueId {
+    build_iconst(cx.context, cx.function, LlvmType::Integer(bits), value)
 }
 
 fn call_result_type(cx: &RewriteContext<'_, ()>, operation: OperationId) -> LlvmType {
@@ -76,7 +67,7 @@ pub fn builtin(
     anchor: OperationId,
     name: &str,
     ty: &LlvmType,
-    arguments: Vec<Arg>,
+    arguments: Vec<ValueId>,
 ) -> ValueId {
     builtin_with(cx, anchor, name, ty, arguments, false)
 }
@@ -88,16 +79,13 @@ pub fn builtin_with(
     anchor: OperationId,
     name: &str,
     ty: &LlvmType,
-    arguments: Vec<Arg>,
+    arguments: Vec<ValueId>,
     unordered: bool,
 ) -> ValueId {
-    let mut parameters = Vec::new();
-    for argument in &arguments {
-        parameters.push(match argument {
-            Arg::Value(v) => cx.value_type(*v),
-            Arg::Op(o) => cx.value_type(cx.result(*o)),
-        });
-    }
+    let parameters = arguments
+        .iter()
+        .map(|&argument| cx.value_type(argument))
+        .collect();
     let function_type = LlvmType::Function {
         result: Box::new(ty.clone()),
         parameters,
@@ -123,10 +111,6 @@ pub fn builtin_with(
         crate::isel::calls::build_call_properties(GenericOp::BuiltinCall, fields, None)
             .expect("a builtin call");
     let block = cx.block_of(anchor);
-    let arguments: Vec<ValueId> = arguments
-        .iter()
-        .map(|argument| crate::isel::rewrite::builder::as_value(cx.context, block, argument))
-        .collect();
     let call = crate::isel::generic_build::build(
         cx.context,
         block,
@@ -162,19 +146,19 @@ fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> 
             operation,
             GenericOp::ExtractElement,
             &element,
-            vec![Arg::Value(vector), constant],
+            vec![vector, constant],
             Fields::new(),
         );
         let first = match result {
-            None => Arg::Value(start),
-            Some(r) => Arg::Value(r),
+            None => start,
+            Some(r) => r,
         };
         result = Some(eb(
             cx,
             operation,
             step,
             &element,
-            vec![first, Arg::Value(lane)],
+            vec![first, lane],
             Fields::new(),
         ));
     }
@@ -194,19 +178,19 @@ fn count_mask_bits(
         operation,
         GenericOp::Bitcast,
         &LlvmType::Integer(mask_lanes as u32),
-        vec![Arg::Value(mask)],
+        vec![mask],
         Fields::new(),
     );
     let count_bits = (mask_lanes as u32).max(32);
     let count_type = LlvmType::Integer(count_bits);
-    let flag: Arg;
+    let flag: ValueId;
     if mask_lanes < 32 {
         bits = eb(
             cx,
             operation,
             GenericOp::Zext,
             &count_type,
-            vec![Arg::Value(bits)],
+            vec![bits],
             Fields::new(),
         );
         if matchers::int_constant(cx.context, zero_is_poison) != Some(&BigInt::from(1)) {
@@ -216,20 +200,20 @@ fn count_mask_bits(
                 operation,
                 GenericOp::Or,
                 &count_type,
-                vec![Arg::Value(bits), constant],
+                vec![bits, constant],
                 Fields::new(),
             );
         }
         flag = int(cx, 1, 1);
     } else {
-        flag = Arg::Value(zero_is_poison);
+        flag = zero_is_poison;
     }
     let count = builtin(
         cx,
         operation,
         &format!("llvm.cttz.i{count_bits}"),
         &count_type,
-        vec![Arg::Value(bits), flag],
+        vec![bits, flag],
     );
     let LlvmType::Integer(result_bits) = ty else {
         panic!("an integer result")
@@ -242,14 +226,7 @@ fn count_mask_bits(
     } else {
         GenericOp::Trunc
     };
-    eb(
-        cx,
-        operation,
-        extend,
-        ty,
-        vec![Arg::Value(count)],
-        Fields::new(),
-    )
+    eb(cx, operation, extend, ty, vec![count], Fields::new())
 }
 
 fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
@@ -283,11 +260,7 @@ fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
         operation,
         GenericOp::Select,
         &counts_type,
-        vec![
-            Arg::Value(arguments[0]),
-            Arg::Value(counts),
-            Arg::Value(zero),
-        ],
+        vec![arguments[0], counts, zero],
         Fields::new(),
     );
     let maximum = builtin(
@@ -295,7 +268,7 @@ fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
         operation,
         &format!("llvm.vector.reduce.umax.v{n}i{bits}"),
         &ty,
-        vec![Arg::Value(selected)],
+        vec![selected],
     );
     let constant = int(cx, *bits, n);
     Some(eb(
@@ -303,7 +276,7 @@ fn first_set_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
         operation,
         GenericOp::Sub,
         &ty,
-        vec![constant, Arg::Value(maximum)],
+        vec![constant, maximum],
         Fields::new(),
     ))
 }
@@ -323,7 +296,7 @@ fn last_active_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
             && call_result_type(cx, operation) == *element,
         "Invalid {name}"
     );
-    let mut result = Arg::Value(fallback);
+    let mut result = fallback;
     let mut last = None;
     for n in 0..count {
         let constant = int(cx, 64, n);
@@ -332,7 +305,7 @@ fn last_active_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
             operation,
             GenericOp::ExtractElement,
             &element,
-            vec![Arg::Value(vector), constant],
+            vec![vector, constant],
             Fields::new(),
         );
         let constant = int(cx, 64, n);
@@ -341,7 +314,7 @@ fn last_active_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
             operation,
             GenericOp::ExtractElement,
             &i1(),
-            vec![Arg::Value(mask), constant],
+            vec![mask, constant],
             Fields::new(),
         );
         let select = eb(
@@ -349,10 +322,10 @@ fn last_active_lane(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
             operation,
             GenericOp::Select,
             &element,
-            vec![Arg::Value(active), Arg::Value(lane), result],
+            vec![active, lane, result],
             Fields::new(),
         );
-        result = Arg::Value(select);
+        result = select;
         last = Some(select);
     }
     last
@@ -362,8 +335,8 @@ fn compare(
     cx: Cx<'_, '_>,
     anchor: OperationId,
     predicate: Predicate,
-    left: Arg,
-    right: Arg,
+    left: ValueId,
+    right: ValueId,
     ty: &LlvmType,
 ) -> ValueId {
     eb(
@@ -376,21 +349,21 @@ fn compare(
     )
 }
 
-fn zero_vector(cx: Cx<'_, '_>, ty: &LlvmType) -> Arg {
-    Arg::Value(build_constant(
+fn zero_vector(cx: Cx<'_, '_>, ty: &LlvmType) -> ValueId {
+    build_constant(
         cx.context,
         cx.function,
         &Const::Text(ty.clone(), "zeroinitializer".into()),
-    ))
+    )
 }
 
-fn splat_vector(cx: Cx<'_, '_>, ty: &LlvmType, bits: u32, value: u64) -> Arg {
+fn splat_vector(cx: Cx<'_, '_>, ty: &LlvmType, bits: u32, value: u64) -> ValueId {
     let text: Vec<String> = (0..lanes(ty)).map(|_| format!("i{bits} {value}")).collect();
-    Arg::Value(build_constant(
+    build_constant(
         cx.context,
         cx.function,
         &Const::Text(ty.clone(), format!("<{}>", text.join(", "))),
-    ))
+    )
 }
 
 fn wide_product(
@@ -413,28 +386,14 @@ fn wide_product(
     } else {
         GenericOp::Zext
     };
-    let wa = eb(
-        cx,
-        anchor,
-        extend,
-        &wide,
-        vec![Arg::Value(a)],
-        Fields::new(),
-    );
-    let wb = eb(
-        cx,
-        anchor,
-        extend,
-        &wide,
-        vec![Arg::Value(b)],
-        Fields::new(),
-    );
+    let wa = eb(cx, anchor, extend, &wide, vec![a], Fields::new());
+    let wb = eb(cx, anchor, extend, &wide, vec![b], Fields::new());
     let product = eb(
         cx,
         anchor,
         GenericOp::Mul,
         &wide,
-        vec![Arg::Value(wa), Arg::Value(wb)],
+        vec![wa, wb],
         Fields::new(),
     );
     let low = eb(
@@ -442,7 +401,7 @@ fn wide_product(
         anchor,
         GenericOp::Trunc,
         &ty,
-        vec![Arg::Value(product)],
+        vec![product],
         Fields::new(),
     );
     let constant = splat_vector(cx, &wide, 2 * bits, u64::from(bits));
@@ -451,7 +410,7 @@ fn wide_product(
         anchor,
         GenericOp::Lshr,
         &wide,
-        vec![Arg::Value(product), constant],
+        vec![product, constant],
         Fields::new(),
     );
     let high = eb(
@@ -459,15 +418,12 @@ fn wide_product(
         anchor,
         GenericOp::Trunc,
         &ty,
-        vec![Arg::Value(shifted)],
+        vec![shifted],
         Fields::new(),
     );
     if !signed {
         let constant = zero_vector(cx, &ty);
-        return (
-            low,
-            compare(cx, anchor, Predicate::Ne, Arg::Value(high), constant, &ty),
-        );
+        return (low, compare(cx, anchor, Predicate::Ne, high, constant, &ty));
     }
     let constant = splat_vector(cx, &ty, bits, u64::from(bits - 1));
     let sign = eb(
@@ -475,20 +431,10 @@ fn wide_product(
         anchor,
         GenericOp::Ashr,
         &ty,
-        vec![Arg::Value(low), constant],
+        vec![low, constant],
         Fields::new(),
     );
-    (
-        low,
-        compare(
-            cx,
-            anchor,
-            Predicate::Ne,
-            Arg::Value(high),
-            Arg::Value(sign),
-            &ty,
-        ),
-    )
+    (low, compare(cx, anchor, Predicate::Ne, high, sign, &ty))
 }
 
 fn lane_products(
@@ -512,8 +458,8 @@ fn lane_products(
     };
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
     let callee = format!("{stem}.i{bits}");
-    let mut result = Arg::Value(build_undef(cx.context, cx.function, &ty));
-    let mut overflow = Arg::Value(build_undef(cx.context, cx.function, &mask_type));
+    let mut result = build_undef(cx.context, cx.function, &ty);
+    let mut overflow = build_undef(cx.context, cx.function, &mask_type);
     let (mut result_op, mut overflow_op) = (None, None);
     for n in 0..*count {
         let constant = int(cx, 64, n);
@@ -522,7 +468,7 @@ fn lane_products(
             anchor,
             GenericOp::ExtractElement,
             element,
-            vec![Arg::Value(a), constant],
+            vec![a, constant],
             Fields::new(),
         );
         let constant = int(cx, 64, n);
@@ -531,22 +477,16 @@ fn lane_products(
             anchor,
             GenericOp::ExtractElement,
             element,
-            vec![Arg::Value(b), constant],
+            vec![b, constant],
             Fields::new(),
         );
-        let call = builtin(
-            cx,
-            anchor,
-            &callee,
-            &pair,
-            vec![Arg::Value(x), Arg::Value(y)],
-        );
+        let call = builtin(cx, anchor, &callee, &pair, vec![x, y]);
         let lane = eb(
             cx,
             anchor,
             GenericOp::ExtractValue,
             element,
-            vec![Arg::Value(call)],
+            vec![call],
             Fields::new().indices(vec![0]),
         );
         let bit = eb(
@@ -554,7 +494,7 @@ fn lane_products(
             anchor,
             GenericOp::ExtractValue,
             &i1(),
-            vec![Arg::Value(call)],
+            vec![call],
             Fields::new().indices(vec![1]),
         );
         let constant = int(cx, 64, n);
@@ -563,7 +503,7 @@ fn lane_products(
             anchor,
             GenericOp::InsertElement,
             &ty,
-            vec![result, Arg::Value(lane), constant],
+            vec![result, lane, constant],
             Fields::new(),
         );
         let constant = int(cx, 64, n);
@@ -572,11 +512,11 @@ fn lane_products(
             anchor,
             GenericOp::InsertElement,
             &mask_type,
-            vec![overflow, Arg::Value(bit), constant],
+            vec![overflow, bit, constant],
             Fields::new(),
         );
-        result = Arg::Value(r);
-        overflow = Arg::Value(o);
+        result = r;
+        overflow = o;
         result_op = Some(r);
         overflow_op = Some(o);
     }
@@ -658,55 +598,27 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
             operation,
             arithmetic,
             vector_type,
-            vec![Arg::Value(a), Arg::Value(b)],
+            vec![a, b],
             Fields::new(),
         );
         overflow = match kind.as_str() {
-            "uadd" => compare(
-                cx,
-                operation,
-                Predicate::Ult,
-                Arg::Value(result),
-                Arg::Value(a),
-                vector_type,
-            ),
-            "usub" => compare(
-                cx,
-                operation,
-                Predicate::Ult,
-                Arg::Value(a),
-                Arg::Value(b),
-                vector_type,
-            ),
+            "uadd" => compare(cx, operation, Predicate::Ult, result, a, vector_type),
+            "usub" => compare(cx, operation, Predicate::Ult, a, b, vector_type),
             _ => {
-                let below = compare(
-                    cx,
-                    operation,
-                    Predicate::Slt,
-                    Arg::Value(result),
-                    Arg::Value(a),
-                    vector_type,
-                );
+                let below = compare(cx, operation, Predicate::Slt, result, a, vector_type);
                 let predicate = if kind == "sadd" {
                     Predicate::Slt
                 } else {
                     Predicate::Sgt
                 };
                 let constant = zero_vector(cx, vector_type);
-                let sign = compare(
-                    cx,
-                    operation,
-                    predicate,
-                    Arg::Value(b),
-                    constant,
-                    vector_type,
-                );
+                let sign = compare(cx, operation, predicate, b, constant, vector_type);
                 eb(
                     cx,
                     operation,
                     GenericOp::Xor,
                     mask_type,
-                    vec![Arg::Value(below), Arg::Value(sign)],
+                    vec![below, sign],
                     Fields::new(),
                 )
             }
@@ -742,7 +654,7 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
             operation,
             GenericOp::InsertValue,
             &ty,
-            vec![Arg::Value(constant), Arg::Value(result)],
+            vec![constant, result],
             Fields::new().indices(vec![0]),
         );
         let whole = eb(
@@ -750,13 +662,13 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
             operation,
             GenericOp::InsertValue,
             &ty,
-            vec![Arg::Value(pair), Arg::Value(overflow)],
+            vec![pair, overflow],
             Fields::new().indices(vec![1]),
         );
-        replace_pure(cx.context, operation, &Arg::Value(whole));
+        replace_pure(cx.context, operation, whole);
     } else {
         // Nothing reads the struct any more; only its state goes on.
-        replace_pure(cx.context, operation, &Arg::Value(result));
+        replace_pure(cx.context, operation, result);
     }
 }
 
@@ -764,19 +676,19 @@ pub fn vector_intrinsic_rules() -> Vec<RewriteRule<()>> {
     vec![
         RewriteRule::new(|cx, op| {
             let replacement = ordered_reduction(cx, op).expect("a reduction");
-            replace_pure(cx.context, op, &Arg::Value(replacement));
+            replace_pure(cx.context, op, replacement);
             true
         })
         .on_callee_prefixes(&["llvm.vector.reduce.fadd.", "llvm.vector.reduce.fmul."]),
         RewriteRule::new(|cx, op| {
             let replacement = last_active_lane(cx, op).expect("lanes");
-            replace_pure(cx.context, op, &Arg::Value(replacement));
+            replace_pure(cx.context, op, replacement);
             true
         })
         .on_callee_prefixes(&["llvm.experimental.vector.extract.last.active."]),
         RewriteRule::new(|cx, op| {
             let replacement = first_set_lane(cx, op).expect("a count");
-            replace_pure(cx.context, op, &Arg::Value(replacement));
+            replace_pure(cx.context, op, replacement);
             true
         })
         .on_callee_prefixes(&["llvm.experimental.cttz.elts."]),

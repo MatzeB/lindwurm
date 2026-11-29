@@ -3,7 +3,7 @@
 //! products, and `pmulhw`/`pmulhuw` for the high halves of word products.
 use super::features::{FeatureAVX2, Features};
 use crate::ir::{OperationId, ValueId};
-use crate::isel::rewrite::builder::{Arg, replace_pure};
+use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::isel::vector_intrinsics::{builtin_with, eb};
 use crate::mir::generic::Fields;
@@ -115,15 +115,8 @@ fn combine_word_product(cx: Cx<'_, '_>, operation: OperationId, features: &Featu
     } else {
         "llvm.x86.avx2.pmadd.wd"
     };
-    let call = builtin_with(
-        cx,
-        operation,
-        name,
-        &ty,
-        vec![Arg::Value(a.0), Arg::Value(a.1)],
-        true,
-    );
-    replace_pure(cx.context, operation, &Arg::Value(call));
+    let call = builtin_with(cx, operation, name, &ty, vec![a.0, a.1], true);
+    replace_pure(cx.context, operation, call);
     discard_dead_products(cx, products);
     true
 }
@@ -204,15 +197,8 @@ fn combine_word_high_product(cx: Cx<'_, '_>, operation: OperationId, features: &
         (true, _) => "llvm.x86.avx2.pmulh.w",
         (false, _) => "llvm.x86.avx2.pmulhu.w",
     };
-    let call = builtin_with(
-        cx,
-        operation,
-        name,
-        &ty,
-        vec![Arg::Value(a), Arg::Value(b)],
-        true,
-    );
-    replace_pure(cx.context, operation, &Arg::Value(call));
+    let call = builtin_with(cx, operation, name, &ty, vec![a, b], true);
+    replace_pure(cx.context, operation, call);
     // Multiply the words themselves for the low halves of the product: PMULLW to go with PMULHW.
     let product = shift_inputs[0];
     for use_ in cx.context.value(product).uses().to_vec() {
@@ -223,15 +209,8 @@ fn combine_word_high_product(cx: Cx<'_, '_>, operation: OperationId, features: &
             && cx.context.opcode(user) == GenericOp::Trunc.id()
             && cx.value_type(cx.result(user)) == ty
         {
-            let low = eb(
-                cx,
-                user,
-                GenericOp::Mul,
-                &ty,
-                vec![Arg::Value(a), Arg::Value(b)],
-                Fields::new(),
-            );
-            replace_pure(cx.context, user, &Arg::Value(low));
+            let low = eb(cx, user, GenericOp::Mul, &ty, vec![a, b], Fields::new());
+            replace_pure(cx.context, user, low);
         }
     }
     true

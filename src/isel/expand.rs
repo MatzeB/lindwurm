@@ -5,7 +5,7 @@
 //! The caller replaces data uses and erases the original operation. Intrinsic builders require a
 //! builtin call; the registered call dispatcher enforces that. Callee/type checks still select
 //! among the expansion families.
-use super::rewrite::builder::{Arg, Const};
+use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{build_constant, build_iconst};
@@ -33,20 +33,16 @@ fn eb<X>(
     anchor: OperationId,
     op: GenericOp,
     ty: &LlvmType,
-    operands: Vec<Arg>,
+    operands: Vec<ValueId>,
     fields: Fields,
 ) -> R<ValueId> {
     let block = cx.block_of(anchor);
-    let operands: Vec<ValueId> = operands
-        .iter()
-        .map(|operand| crate::isel::rewrite::builder::as_value(cx.context, block, operand))
-        .collect();
     let properties = crate::mir::generic::generic_properties(op, fields)?;
     Ok(cx.build_value(block, op, ty, &operands, properties))
 }
 
-fn int<X>(cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
-    Arg::Value(build_iconst(cx.context, cx.function, ty, value))
+fn int<X>(cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: impl Into<BigInt>) -> ValueId {
+    build_iconst(cx.context, cx.function, ty, value)
 }
 
 fn simple<X>(
@@ -54,25 +50,25 @@ fn simple<X>(
     a: OperationId,
     op: GenericOp,
     ty: &LlvmType,
-    x: impl Into<Arg>,
-    y: impl Into<Arg>,
+    x: ValueId,
+    y: ValueId,
 ) -> R<ValueId> {
-    eb(cx, a, op, ty, vec![x.into(), y.into()], Fields::new())
+    eb(cx, a, op, ty, vec![x, y], Fields::new())
 }
 
 fn compare<X>(
     cx: &mut RewriteContext<'_, X>,
     a: OperationId,
     predicate: Predicate,
-    x: impl Into<Arg>,
-    y: impl Into<Arg>,
+    x: ValueId,
+    y: ValueId,
 ) -> R<ValueId> {
     eb(
         cx,
         a,
         GenericOp::Icmp,
         &i1(),
-        vec![x.into(), y.into()],
+        vec![x, y],
         Fields::new().pred(predicate),
     )
 }
@@ -143,7 +139,7 @@ pub fn expand_odd_bitreverse<X>(
         value,
         GenericOp::Zext,
         &wide,
-        vec![Arg::Value(info.arguments[0])],
+        vec![info.arguments[0]],
         Fields::new(),
     )?;
     let signature = LlvmType::Function {
@@ -177,7 +173,7 @@ pub fn expand_odd_bitreverse<X>(
         value,
         GenericOp::Trunc,
         &info.result,
-        vec![Arg::Value(shifted)],
+        vec![shifted],
         Fields::new(),
     )?))
 }
@@ -197,7 +193,7 @@ fn population_count<X>(
             anchor,
             GenericOp::Zext,
             &wide,
-            vec![Arg::Value(operand)],
+            vec![operand],
             Fields::new(),
         )?;
         let counted = population_count(cx, anchor, widened, width)?;
@@ -206,7 +202,7 @@ fn population_count<X>(
             anchor,
             GenericOp::Trunc,
             &ty,
-            vec![Arg::Value(counted)],
+            vec![counted],
             Fields::new(),
         );
     }
@@ -237,10 +233,10 @@ fn select_of<X>(
     cx: &mut RewriteContext<'_, X>,
     anchor: OperationId,
     predicate: Predicate,
-    lhs: Arg,
-    rhs: Arg,
-    chosen: Arg,
-    other: Arg,
+    lhs: ValueId,
+    rhs: ValueId,
+    chosen: ValueId,
+    other: ValueId,
     ty: &LlvmType,
 ) -> R<ValueId> {
     let condition = compare(cx, anchor, predicate, lhs, rhs)?;
@@ -249,7 +245,7 @@ fn select_of<X>(
         anchor,
         GenericOp::Select,
         ty,
-        vec![Arg::Value(condition), chosen, other],
+        vec![condition, chosen, other],
         Fields::new(),
     )
 }
@@ -280,24 +276,15 @@ fn saturating<X>(
                 cx,
                 anchor,
                 Predicate::Ult,
-                result.into(),
-                lhs.into(),
+                result,
+                lhs,
                 constant,
-                result.into(),
+                result,
                 ty,
             )
         } else {
             let constant = int(cx, ty, 0);
-            select_of(
-                cx,
-                anchor,
-                Predicate::Ult,
-                lhs.into(),
-                rhs.into(),
-                constant,
-                result.into(),
-                ty,
-            )
+            select_of(cx, anchor, Predicate::Ult, lhs, rhs, constant, result, ty)
         };
     }
     // Overflow if the operands' signs agree (for a sum) or differ (for a difference) and the
@@ -319,10 +306,10 @@ fn saturating<X>(
         cx,
         anchor,
         Predicate::Slt,
-        overflow.into(),
+        overflow,
         constant,
-        bound.into(),
-        result.into(),
+        bound,
+        result,
         ty,
     )
 }
@@ -370,7 +357,7 @@ pub fn expand_integer_intrinsic<X>(
             value,
             GenericOp::Freeze,
             &info.result,
-            vec![Arg::Value(argument)],
+            vec![argument],
             Fields::new(),
         )?);
     }
@@ -427,7 +414,7 @@ pub fn expand_minmax<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R
                 value,
                 GenericOp::Freeze,
                 &info.result,
-                vec![Arg::Value(argument)],
+                vec![argument],
                 Fields::new(),
             )?
         } else {
@@ -440,11 +427,7 @@ pub fn expand_minmax<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R
         value,
         GenericOp::Select,
         &info.result,
-        vec![
-            Arg::Value(condition),
-            Arg::Value(operands[0]),
-            Arg::Value(operands[1]),
-        ],
+        vec![condition, operands[0], operands[1]],
         Fields::new(),
     )?))
 }
@@ -490,7 +473,7 @@ pub fn expand_three_way_compare<X>(
                 value,
                 GenericOp::Freeze,
                 &operand_type,
-                vec![Arg::Value(argument)],
+                vec![argument],
                 Fields::new(),
             )?
         } else {
@@ -510,7 +493,7 @@ pub fn expand_three_way_compare<X>(
             value,
             GenericOp::Zext,
             &info.result,
-            vec![Arg::Value(condition)],
+            vec![condition],
             Fields::new(),
         )?);
     }
@@ -552,7 +535,7 @@ pub fn expand_byte_funnel_shift<X>(
         value,
         GenericOp::Zext,
         &wide,
-        vec![Arg::Value(first)],
+        vec![first],
         Fields::new(),
     )?;
     let constant = int(cx, &wide, 8);
@@ -562,11 +545,11 @@ pub fn expand_byte_funnel_shift<X>(
         value,
         GenericOp::Zext,
         &wide,
-        vec![Arg::Value(second)],
+        vec![second],
         Fields::new(),
     )?;
     let both = simple(cx, value, GenericOp::Or, &wide, high, low)?;
-    let amount: Arg = match matchers::int_constant(cx.context, count).cloned() {
+    let amount: ValueId = match matchers::int_constant(cx.context, count).cloned() {
         Some(constant) => int(cx, &wide, constant & BigInt::from(7)),
         None => {
             let widened = eb(
@@ -574,11 +557,11 @@ pub fn expand_byte_funnel_shift<X>(
                 value,
                 GenericOp::Zext,
                 &wide,
-                vec![Arg::Value(count)],
+                vec![count],
                 Fields::new(),
             )?;
             let constant = int(cx, &wide, 7);
-            Arg::Value(simple(cx, value, GenericOp::And, &wide, widened, constant)?)
+            simple(cx, value, GenericOp::And, &wide, widened, constant)?
         }
     };
     let shifted = if info.name == "llvm.fshl.i8" {
@@ -593,7 +576,7 @@ pub fn expand_byte_funnel_shift<X>(
         value,
         GenericOp::Trunc,
         &i8,
-        vec![Arg::Value(shifted)],
+        vec![shifted],
         Fields::new(),
     )?))
 }
@@ -632,7 +615,7 @@ pub fn expand_abs_difference<X>(
         value,
         GenericOp::Freeze,
         &ty,
-        vec![Arg::Value(parts[0])],
+        vec![parts[0]],
         Fields::new(),
     )?;
     let rhs = eb(
@@ -640,7 +623,7 @@ pub fn expand_abs_difference<X>(
         value,
         GenericOp::Freeze,
         &ty,
-        vec![Arg::Value(parts[1])],
+        vec![parts[1]],
         Fields::new(),
     )?;
     let forward = simple(cx, value, GenericOp::Sub, &ty, lhs, rhs)?;
@@ -656,11 +639,7 @@ pub fn expand_abs_difference<X>(
         value,
         GenericOp::Select,
         &ty,
-        vec![
-            Arg::Value(condition),
-            Arg::Value(forward),
-            Arg::Value(reverse),
-        ],
+        vec![condition, forward, reverse],
         Fields::new(),
     )?))
 }
@@ -692,22 +671,8 @@ pub fn expand_fmuladd<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> 
     // The call's fast-math flags hold for both halves, as LLVM's expansion.
     let flags = matchers::call_view(cx.context, value).map_or(0, |v| v.flags.0);
     let fields = || Fields::new().flags(Flags(flags));
-    let product = eb(
-        cx,
-        value,
-        GenericOp::Fmul,
-        &ty,
-        vec![Arg::Value(a), Arg::Value(b)],
-        fields(),
-    )?;
-    eb(
-        cx,
-        value,
-        GenericOp::Fadd,
-        &ty,
-        vec![Arg::Value(product), Arg::Value(c)],
-        fields(),
-    )
+    let product = eb(cx, value, GenericOp::Fmul, &ty, vec![a, b], fields())?;
+    eb(cx, value, GenericOp::Fadd, &ty, vec![product, c], fields())
 }
 
 /// `llvm.pdep` and `llvm.pext` of a scalar integer up to 64 bits in shifts, ANDs and XORs, as
@@ -756,7 +721,7 @@ pub fn expand_deposit_extract<X>(
             value,
             GenericOp::Freeze,
             &ty,
-            vec![Arg::Value(argument)],
+            vec![argument],
             Fields::new(),
         )?);
     }
@@ -950,7 +915,7 @@ pub fn expand_is_fpclass<X>(
         value,
         GenericOp::Bitcast,
         &integer,
-        vec![Arg::Value(info.arguments[0])],
+        vec![info.arguments[0]],
         Fields::new(),
     )?;
     let constant = int(cx, &integer, (1u128 << (bits - 1)) - 1);

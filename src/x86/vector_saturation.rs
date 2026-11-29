@@ -8,7 +8,7 @@ use super::integer_minmax::has_minmax_opcode;
 use super::vector_actions::{X86VectorLegalization, saturating_kind, saturation_opcode};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::build_constant;
-use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
+use crate::isel::rewrite::builder::{Const, replace_pure};
 use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::isel::vector_intrinsics::{builtin, eb};
 use crate::mir::generic::{Fields, GenericProps, Predicate};
@@ -58,7 +58,7 @@ fn lane_constant(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<BigInt> 
     matchers::splat_int(cx.context, value)
 }
 
-fn splat<X>(cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: impl Into<BigInt>) -> Arg {
+fn splat<X>(cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: impl Into<BigInt>) -> ValueId {
     let (count, bits) = vector(ty).unwrap();
     let modulus = BigInt::from(1) << bits;
     let mut value: BigInt = value.into() % &modulus;
@@ -69,11 +69,11 @@ fn splat<X>(cx: &mut RewriteContext<'_, X>, ty: &LlvmType, value: impl Into<BigI
         value -= &modulus;
     }
     let lanes: Vec<String> = (0..count).map(|_| format!("i{bits} {value}")).collect();
-    Arg::Value(build_constant(
+    build_constant(
         cx.context,
         cx.function,
         &Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))),
-    ))
+    )
 }
 
 fn call(
@@ -81,7 +81,7 @@ fn call(
     anchor: OperationId,
     stem: &str,
     ty: &LlvmType,
-    arguments: Vec<Arg>,
+    arguments: Vec<ValueId>,
 ) -> ValueId {
     builtin(cx, anchor, &intrinsic_name(stem, ty), ty, arguments)
 }
@@ -226,14 +226,8 @@ fn form(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization) 
     if !policy.native_saturation(kind, &ty) {
         return false;
     }
-    let replacement = call(
-        cx,
-        operation,
-        &format!("{kind}.sat"),
-        &ty,
-        vec![Arg::Value(a), Arg::Value(b)],
-    );
-    replace_pure(cx.context, operation, &Arg::Value(replacement));
+    let replacement = call(cx, operation, &format!("{kind}.sat"), &ty, vec![a, b]);
+    replace_pure(cx.context, operation, replacement);
     true
 }
 
@@ -281,40 +275,34 @@ fn narrow(cx: Cx<'_, '_>, operation: OperationId, policy: &X86VectorLegalization
     let limit = (BigInt::from(1) << bits) - 1;
     let source = operation_of(cx, y, &[GenericOp::Zext]);
     let constant = lane_constant(cx, y);
-    let bound: Arg = if let Some(source) =
+    let bound: ValueId = if let Some(source) =
         source.filter(|&s| cx.value_type(matchers::data_inputs(cx.context, s)[0]) == ty)
     {
-        Arg::Value(matchers::data_inputs(cx.context, source)[0])
+        matchers::data_inputs(cx.context, source)[0]
     } else if let Some(constant) = constant {
         let (_, wide_bits) = vector(&wide).unwrap();
         let masked: BigInt = constant & ((BigInt::from(1) << wide_bits) - 1);
         splat(cx, &ty, masked.min(limit))
     } else {
         let constant = splat(cx, &wide, limit);
-        let clamped = call(cx, operation, "umin", &wide, vec![Arg::Value(y), constant]);
-        Arg::Value(eb(
+        let clamped = call(cx, operation, "umin", &wide, vec![y, constant]);
+        eb(
             cx,
             operation,
             GenericOp::Trunc,
             &ty,
-            vec![Arg::Value(clamped)],
+            vec![clamped],
             Fields::new(),
-        ))
+        )
     };
     let mut narrowed = None;
     for user in users {
-        let made = call(
-            cx,
-            user,
-            "usub.sat",
-            &ty,
-            vec![Arg::Value(narrow_value), bound.clone()],
-        );
-        replace_pure(cx.context, user, &Arg::Value(made));
+        let made = call(cx, user, "usub.sat", &ty, vec![narrow_value, bound]);
+        replace_pure(cx.context, user, made);
         narrowed = Some(made);
     }
     // Only its state is still read; it passes the state on.
-    replace_pure(cx.context, operation, &Arg::Value(narrowed.unwrap()));
+    replace_pure(cx.context, operation, narrowed.unwrap());
     true
 }
 
@@ -333,18 +321,23 @@ pub fn form_saturating_arithmetic(cx: Cx<'_, '_>, policy: &X86VectorLegalization
     changed
 }
 
-fn frozen_or_constant(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, ty: &LlvmType) -> Arg {
+fn frozen_or_constant(
+    cx: Cx<'_, '_>,
+    anchor: OperationId,
+    value: ValueId,
+    ty: &LlvmType,
+) -> ValueId {
     if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
-        return Arg::Value(value);
+        return value;
     }
-    Arg::Value(eb(
+    eb(
         cx,
         anchor,
         GenericOp::Freeze,
         ty,
-        vec![Arg::Value(value)],
+        vec![value],
         Fields::new(),
-    ))
+    )
 }
 
 /// A saturating sum or difference of vectors without an instruction of its own in other vector
@@ -368,24 +361,17 @@ pub fn expand_saturating_arithmetic(
     let fields = Fields::new;
     if kind == "usub" {
         if policy.native_minmax("umax", &ty) {
-            let maximum = call(cx, operation, "umax", &ty, vec![a, b.clone()]);
+            let maximum = call(cx, operation, "umax", &ty, vec![a, b]);
             return eb(
                 cx,
                 operation,
                 GenericOp::Sub,
                 &ty,
-                vec![Arg::Value(maximum), b],
+                vec![maximum, b],
                 fields(),
             );
         }
-        let difference = eb(
-            cx,
-            operation,
-            GenericOp::Sub,
-            &ty,
-            vec![a.clone(), b.clone()],
-            fields(),
-        );
+        let difference = eb(cx, operation, GenericOp::Sub, &ty, vec![a, b], fields());
         let borrow = eb(
             cx,
             operation,
@@ -400,29 +386,19 @@ pub fn expand_saturating_arithmetic(
             operation,
             GenericOp::Select,
             &ty,
-            vec![Arg::Value(borrow), Arg::Value(difference), constant],
+            vec![borrow, difference, constant],
             fields(),
         );
     }
     if kind == "uadd" {
         if policy.native_minmax("umin", &ty) {
-            let b_value = match &b {
-                Arg::Value(v) => Some(*v),
-                _ => None,
-            };
+            let b_value = Some(b);
             let constant = b_value.and_then(|v| lane_constant(cx, v));
             let inverse = match constant {
                 Some(c) => splat(cx, &ty, !c),
                 None => {
                     let ones = splat(cx, &ty, -1);
-                    Arg::Value(eb(
-                        cx,
-                        operation,
-                        GenericOp::Xor,
-                        &ty,
-                        vec![b.clone(), ones],
-                        fields(),
-                    ))
+                    eb(cx, operation, GenericOp::Xor, &ty, vec![b, ones], fields())
                 }
             };
             let minimum = call(cx, operation, "umin", &ty, vec![a, inverse]);
@@ -431,24 +407,17 @@ pub fn expand_saturating_arithmetic(
                 operation,
                 GenericOp::Add,
                 &ty,
-                vec![Arg::Value(minimum), b],
+                vec![minimum, b],
                 fields(),
             );
         }
-        let total = eb(
-            cx,
-            operation,
-            GenericOp::Add,
-            &ty,
-            vec![a.clone(), b],
-            fields(),
-        );
+        let total = eb(cx, operation, GenericOp::Add, &ty, vec![a, b], fields());
         let carry = eb(
             cx,
             operation,
             GenericOp::Icmp,
             &mask,
-            vec![a, Arg::Value(total)],
+            vec![a, total],
             fields().pred(Predicate::Ugt),
         );
         let constant = splat(cx, &ty, -1);
@@ -457,7 +426,7 @@ pub fn expand_saturating_arithmetic(
             operation,
             GenericOp::Select,
             &ty,
-            vec![Arg::Value(carry), constant, Arg::Value(total)],
+            vec![carry, constant, total],
             fields(),
         );
     }
@@ -467,7 +436,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         if add { GenericOp::Add } else { GenericOp::Sub },
         &ty,
-        vec![a.clone(), b.clone()],
+        vec![a, b],
         fields(),
     );
     let below = eb(
@@ -475,7 +444,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Icmp,
         &mask,
-        vec![Arg::Value(result), a],
+        vec![result, a],
         fields().pred(Predicate::Slt),
     );
     let constant = splat(cx, &ty, 0);
@@ -492,7 +461,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Xor,
         &mask,
-        vec![Arg::Value(below), Arg::Value(side)],
+        vec![below, side],
         fields(),
     );
     let constant = splat(cx, &ty, bits - 1);
@@ -501,7 +470,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Ashr,
         &ty,
-        vec![Arg::Value(result), constant],
+        vec![result, constant],
         fields(),
     );
     let constant = splat(cx, &ty, BigInt::from(1) << (bits - 1));
@@ -510,7 +479,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Xor,
         &ty,
-        vec![Arg::Value(sign), constant],
+        vec![sign, constant],
         fields(),
     );
     eb(
@@ -518,7 +487,7 @@ pub fn expand_saturating_arithmetic(
         operation,
         GenericOp::Select,
         &ty,
-        vec![Arg::Value(overflow), Arg::Value(bound), Arg::Value(result)],
+        vec![overflow, bound, result],
         fields(),
     )
 }

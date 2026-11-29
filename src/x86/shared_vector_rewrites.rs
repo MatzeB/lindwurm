@@ -261,7 +261,7 @@ fn shared_packed_signed_extracts(cx: Cx<'_, '_>, operation: OperationId) -> bool
     let narrow = cx.build_value(
         cx.block_of(anchor),
         GenericOp::Trunc,
-        &LlvmType::Integer(32),
+        LlvmType::Integer(32),
         &[word],
         crate::mir::generic::Cast::new(),
     );

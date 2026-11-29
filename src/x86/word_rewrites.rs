@@ -254,7 +254,7 @@ fn truncated_field(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
     let result = cx.build_value(
         cx.block_of(operation),
         GenericOp::Trunc,
-        &LlvmType::Integer(32),
+        LlvmType::Integer(32),
         &[field],
         crate::mir::generic::Cast::new(),
     );

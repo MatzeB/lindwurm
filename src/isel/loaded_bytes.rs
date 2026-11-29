@@ -13,7 +13,7 @@ use super::memory_disambiguate::{
     address_difference, load_unchanged_at, memory_address, unordered_load,
 };
 use super::rewrite::RewriteContext;
-use super::rewrite::builder::{Arg, replace_pure};
+use super::rewrite::builder::replace_pure;
 use super::rewrite::matchers::{self, IntLane};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
@@ -366,7 +366,8 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
     for user in users {
         cx.context.set_operand(user, Some(joined));
     }
-    replace_pure(cx.context, operation, &Arg::Op(replacement));
+    let replacement_value = crate::isel::rewrite::matchers::result_value(cx.context, replacement);
+    replace_pure(cx.context, operation, replacement_value);
     true
 }
 

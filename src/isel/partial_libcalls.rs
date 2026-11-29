@@ -24,7 +24,7 @@
 //! A call qualifies as LLVM's TargetLibraryInfo would recognize it (`calls::library_function`).
 //! A square root that may set `errno` needs a fast square root of the type in the target too.
 use super::calls::{call_writes_memory, library_function};
-use super::rewrite::builder::{self, Arg, Const};
+use super::rewrite::builder::{self, Const};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::graph::branch_probability::{FPH_ORD_WEIGHT, FPH_UNO_WEIGHT, taken_probabilities};
 use crate::ir::OperationId;
@@ -195,7 +195,7 @@ fn rewrite_sqrt_libcall<X>(
             cx.function,
             &Const::Global(POINTER, intrinsic.clone()),
         );
-        builder::set_operand(cx.context, call, 0, &Arg::Value(target));
+        builder::set_operand(cx.context, call, 0, target);
         builder::specialize_call(cx.context, cx.data.as_ref(), call).expect("an intrinsic call");
         true
     } else if intrinsic.starts_with("llvm.sqrt.") && fast_sqrt(&ty) {

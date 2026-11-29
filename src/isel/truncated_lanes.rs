@@ -13,7 +13,7 @@
 //! the truncated vector. Poison stays where it was: a lane of V that is poison makes its bytes
 //! poison, as it made the shifted and truncated lane, and a `nuw` or `exact` the rewrite drops
 //! only made more of them poison.
-use super::rewrite::builder::{Arg, Const, replace_pure};
+use super::rewrite::builder::{Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::vector_legalize::constant_lane;
@@ -107,7 +107,7 @@ fn extract_truncated_lane(cx: &mut RewriteContext<'_, ()>, extract: OperationId)
         &[bytes, at],
         Plain,
     );
-    replace_pure(cx.context, extract, &Arg::Value(narrow_lane));
+    replace_pure(cx.context, extract, narrow_lane);
     true
 }
 
