@@ -10,7 +10,7 @@
 use crate::graph::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
-use crate::mir::state::join_states;
+use crate::mir::state::{is_arbitrary, join_states};
 use crate::mir::{BlockProperties, Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::{operand_value, owner_of};
 use crate::x86::builder::{Input, MachineBuilder};
@@ -732,7 +732,8 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
     sink_operands(cx, block, merge, &keep);
 
     // State that crosses the split: what stays in the block happens before the branch, so the
-    // moved part continues from all of it.
+    // moved part continues from all of it. A read of the arbitrary state is ordered after nothing
+    // and stays so.
     let mut boundary: Vec<crate::ir::OperandId> = Vec::new();
     for &operation in cx.block(merge).operations() {
         boundary.extend(cx.operation(operation).operands().iter().copied());
@@ -744,7 +745,9 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
         .into_iter()
         .filter(|&o| {
             let value = cx.operand(o).value.expect("a value");
-            is_state(cx, value) && !owner_of(cx, value).is_some_and(|owner| moved.contains(&owner))
+            is_state(cx, value)
+                && !is_arbitrary(cx, value)
+                && !owner_of(cx, value).is_some_and(|owner| moved.contains(&owner))
         })
         .collect();
     let states: Vec<ValueId> = boundary

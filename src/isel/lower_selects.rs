@@ -2,8 +2,9 @@
 //! `isel/lower_selects.py`).
 //!
 //! Target policy selects profitable exclusive arm slices. Splitting follows SSA users and
-//! unconditional suffix effects, forwards the state dependencies crossing the split, and retains
-//! outgoing edges (including loop backedges) on the merge. Run before ABI materialization and
+//! unconditional suffix effects, forwards the state dependencies crossing the split, but not
+//! reads of the arbitrary state, which order nothing, and retains outgoing edges (including loop
+//! backedges) on the merge. Run before ABI materialization and
 //! scalar operation legalization.
 //!
 //! (Blocks with a jump table are not handled: jump tables are not in the Rust MIR yet.)
@@ -13,7 +14,7 @@ use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::generic_build::build;
 use crate::mir::generic::GenericProps;
 use crate::mir::generic::{Branch, Plain};
-use crate::mir::state::join_states;
+use crate::mir::state::{is_arbitrary, join_states};
 use crate::mir::{Context, GenericOp, LlvmType, Type};
 use std::collections::VecDeque;
 
@@ -278,7 +279,9 @@ fn lower<X>(
         cx.context.set_edge_source(edge, merge);
     }
     // Consolidate state crossing the split. All remaining prefix effects stay unconditional,
-    // and every suffix effect depends on the chosen arm's state.
+    // and every suffix effect depends on the chosen arm's state. What reads the arbitrary state
+    // is ordered after nothing and stays so: a division by a constant writes no state, so must
+    // read no real one.
     let mut boundary_uses = Vec::new();
     let mut candidates: Vec<crate::ir::OperandId> = Vec::new();
     for &operation in cx.context.block(merge).operations() {
@@ -295,7 +298,10 @@ fn lower<X>(
             cx.context.value(value).owner,
             ValueProducer::Operation(op) if moved.contains(&op)
         );
-        if cx.context.value(value).ty == Type::State && !from_moved {
+        if cx.context.value(value).ty == Type::State
+            && !is_arbitrary(cx.context, value)
+            && !from_moved
+        {
             boundary_uses.push(operand);
         }
     }
