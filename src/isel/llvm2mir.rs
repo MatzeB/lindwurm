@@ -637,14 +637,19 @@ impl Transfer<'_> {
             self.name_value(result, source)?;
             return Ok(result);
         };
-        let mut properties = OperationProperties::new(GenericProps::LlvmSource(LlvmSource {
-            payload: DataValue::Null,
+        let data = self.llvm.metadata_as_value(id)?.data();
+        // The payload is the metadata (Python keeps the object); only its string is read, by
+        // the constrained floating-point rules, and it is not printed.
+        let payload = match data {
+            crate::llvm_ir::MetadataAsValueData::String(text) => {
+                DataValue::String(String::from_utf8_lossy(text).into_owned())
+            }
+            _ => DataValue::Null,
+        };
+        let properties = OperationProperties::new(GenericProps::LlvmSource(LlvmSource {
+            payload,
             attributes: Default::default(),
         }));
-        let data = self.llvm.metadata_as_value(id)?.data();
-        if let crate::llvm_ir::MetadataAsValueData::String(text) = data {
-            properties.metadata_string = Some(String::from_utf8_lossy(text).into_owned());
-        }
         let operation =
             self.context
                 .add_operation(self.entry, GenericOp::MetadataAsValue.id(), properties);

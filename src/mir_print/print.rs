@@ -272,7 +272,8 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
         GenericProps::IConst(c) => return vec![c.value.to_string()],
         GenericProps::FConst(c) => return vec![c.text.clone()],
         GenericProps::LlvmSource(source) => {
-            if source.payload != DataValue::Null {
+            // The metadata a `g.metadata_as_value` wraps is not printed.
+            if source.payload != DataValue::Null && generic_op != GenericOp::MetadataAsValue {
                 attrs.push(format_data(&source.payload));
             }
             // Symbol attributes in the order of Python's DEFAULT_GLOBAL_ATTRIBUTES, then `tls`.

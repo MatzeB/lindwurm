@@ -523,9 +523,13 @@ binary_rules! {
 /// The string of a `metadata !"..."` argument.
 fn metadata_string(sx: &Sx<'_>, term: &Term) -> Option<String> {
     let operation = producer(sx, term, GenericOp::MetadataAsValue)?;
-    crate::isel::rewrite::matchers::properties(sx.mir, operation)
-        .metadata_string
-        .clone()
+    match crate::isel::rewrite::matchers::generic(sx.mir, operation) {
+        crate::mir::generic::GenericProps::LlvmSource(crate::mir::generic::LlvmSource {
+            payload: crate::mir::DataValue::String(text),
+            ..
+        }) => Some(text.clone()),
+        _ => None,
+    }
 }
 
 /// The environment of a constrained call's metadata arguments.

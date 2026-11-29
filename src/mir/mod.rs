@@ -259,9 +259,6 @@ pub struct OperationProperties {
     /// The properties fields of an x86 machine instruction, in the order of its layout
     /// (`InstructionInfo::properties`); empty for every other operation.
     pub machine: Vec<crate::x86::operands::PropValue>,
-    /// The string a `g.metadata_as_value` of an `MDString` wraps, which is not printed (Python
-    /// keeps the metadata object as the payload).
-    pub metadata_string: Option<String>,
 }
 impl OperationProperties {
     pub fn new(generic: impl Into<GenericProps>) -> Self {
@@ -273,7 +270,6 @@ impl OperationProperties {
             select_probabilities: None,
             select_profiled: false,
             machine: Vec::new(),
-            metadata_string: None,
         }
     }
     /// The properties of a machine instruction: its layout's defaults.
