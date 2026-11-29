@@ -7,7 +7,7 @@ use crate::mir::{GenericProps, LlvmType, Type};
 use crate::x86::builder::MachineBuilder;
 use crate::x86::instructions::{MOV32ri, MOV64ri, MOV64ri32};
 use num_bigint::BigInt;
-use num_traits::{Signed, ToPrimitive};
+use num_traits::ToPrimitive;
 
 impl Selector<'_> {
     /// The logical width of an integer, or the carrier width of a legalized scalar.
@@ -28,11 +28,9 @@ impl Selector<'_> {
             return Err("g.iconst without its value".into());
         };
         let result = self.cx.operation(operation).results()[0];
-        let bits = if constant.value.is_negative() {
-            64
-        } else {
-            self.gpr_bits(result)?
-        };
+        // The bits of its own width: a negative i32 fits a MOV32ri, which is shorter than the
+        // MOV64ri32 of the sign-extended value.
+        let bits = self.gpr_bits(result)?;
         Ok(Selected::Value(self.int_constant(&constant.value, bits)?))
     }
 
