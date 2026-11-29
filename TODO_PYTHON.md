@@ -70,3 +70,17 @@ Found while porting `isel/simplify/`. Rust copies each until Python changes it.
 - [x] `icmp.thread_over_select`/`thread_over_phi` swap an `fcmp` predicate with the integer
   `swapped()` (KeyError on `olt`, `oeq`, ...; seen on corpus files): fixed in b49c01e4. The
   RecursionError of `is_known_nonzero` over PHIs on corpus files: fixed in 2631a4a8.
+
+## Strength reduction expander (pin 86e74fd4)
+
+Found on corpus seed 2054 (`0b1c236d…`, `PyUnicode_FindChar`). Rust copies it until Python changes it.
+
+- [ ] `Expander._reusable_phi` compares `node_of(describe(phi))` with the recurrence to expand,
+  also for the phis the expander made itself. Their description is taken from the instructions it
+  emitted, and the analysis folds them (`zext (zext (trunc x))` is one extension) where the node
+  keeps both, so the expander does not recognise its own phi: it makes a new one for the same
+  recurrence each time, and expands the start again when the key differs (post-increment).
+  `_merge_congruent_phis` does not clean this up either: it compares each phi only with the first
+  one seen per description, and the re-expanded start has other poison sources. In that loop,
+  three pointer phis with the same start and step stay where one would do. Either remember the
+  node each new phi was made for, or make `node_of` canonical in the same way as the analysis.
