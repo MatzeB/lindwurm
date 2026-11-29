@@ -213,8 +213,8 @@ impl Edges {
         Self {
             loops: compute_loopinfo(
                 entry,
-                |b| context.predecessors(b),
-                |b| context.successors(b),
+                |b| context.predecessors_iter(b),
+                |b| context.successors_iter(b),
             ),
         }
     }

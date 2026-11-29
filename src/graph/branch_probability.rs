@@ -451,15 +451,22 @@ fn post_dominators<N: Copy + Eq + Hash>(
 /// Probabilities of every reachable node with several successors, one numerator over
 /// `DENOMINATOR` per successor slot, in postorder. `weighted`, if given, receives the nodes whose
 /// probabilities are their metadata weights rather than the estimate.
-pub fn compute_successor_probabilities<N: Copy + Eq + Hash>(
+pub fn compute_successor_probabilities<N: Copy + Eq + Hash, I, J>(
     entry: N,
-    predecessors: impl Fn(N) -> Vec<N>,
-    successors: impl Fn(N) -> Vec<N>,
+    predecessors: impl Fn(N) -> I,
+    successors: impl Fn(N) -> J,
     facts: &dyn BranchFacts<N>,
     mut weighted: Option<&mut HashSet<N>>,
-) -> Vec<(N, Vec<u64>)> {
+) -> Vec<(N, Vec<u64>)>
+where
+    I: IntoIterator<Item = N>,
+    J: IntoIterator<Item = N>,
+{
     let (_, postorder) = pre_and_postorder([entry], &successors);
-    let succs: HashMap<N, Vec<N>> = postorder.iter().map(|&n| (n, successors(n))).collect();
+    let succs: HashMap<N, Vec<N>> = postorder
+        .iter()
+        .map(|&n| (n, successors(n).into_iter().collect()))
+        .collect();
     let reached: HashSet<N> = postorder.iter().copied().collect();
     let preds: HashMap<N, Vec<N>> = postorder
         .iter()
@@ -471,8 +478,16 @@ pub fn compute_successor_probabilities<N: Copy + Eq + Hash>(
             (n, list)
         })
         .collect();
-    let loops = compute_loopinfo(entry, |n| preds[&n].clone(), |n| succs[&n].clone());
-    let dominators = compute_dominator_tree(entry, |n| preds[&n].clone(), |n| succs[&n].clone());
+    let loops = compute_loopinfo(
+        entry,
+        |n| preds[&n].iter().copied(),
+        |n| succs[&n].iter().copied(),
+    );
+    let dominators = compute_dominator_tree(
+        entry,
+        |n| preds[&n].iter().copied(),
+        |n| succs[&n].iter().copied(),
+    );
     let post = post_dominators(&succs, &postorder);
     let mut estimate = Estimate {
         loops,

@@ -146,7 +146,11 @@ pub fn dominated(
 
 fn block_frequencies(cx: &Context, function: &MIFunction) -> BlockFrequencyInfo<BlockId> {
     let entry = function.entry(cx).expect("an entry block");
-    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let loops = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let probabilities = mir_branch_probabilities(cx, function, &loops);
     compute_block_frequencies(&loops, &probabilities)
 }
@@ -170,7 +174,11 @@ pub fn save_point(
     if users.is_empty() {
         return None;
     }
-    let dominators = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let dominators = compute_dominator_tree(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     if !users.iter().all(|&block| dominators.is_reachable(block)) {
         return None;
     }
@@ -178,7 +186,11 @@ pub fn save_point(
     for &block in &users[1..] {
         save = dominators.nearest_common_dominator(save, block);
     }
-    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let loops = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let mut loop_id = loops.node_to_loop[&save];
     while loops.loops[loop_id.0].parent.is_some() {
         let header = loops.header(loop_id);

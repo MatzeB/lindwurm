@@ -871,7 +871,11 @@ pub fn x86_convert_cmovs(cx: &mut Context, function: &MIFunction, enabled: bool)
     }
     let p = positions();
     let entry = function.entry(cx).expect("an entry block");
-    let info = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let info = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let mut chosen: Vec<Group> = Vec::new();
     let mut candidates: Vec<(LoopId, Vec<Group>)> = Vec::new();
     for id in innermost_loops(&info) {

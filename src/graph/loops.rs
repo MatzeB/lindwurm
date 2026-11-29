@@ -52,11 +52,7 @@ pub(crate) fn components<N: Copy + Eq + Hash>(
 ) -> Vec<Vec<N>> {
     let allowed: HashSet<_> = nodes.iter().copied().collect();
     let (_, post) = pre_and_postorder(nodes.iter().copied(), |n| {
-        succs[&n]
-            .iter()
-            .copied()
-            .filter(|s| allowed.contains(s))
-            .collect()
+        succs[&n].iter().copied().filter(|s| allowed.contains(s))
     });
     let mut mapping = HashMap::default();
     let mut next = 0;
@@ -90,18 +86,28 @@ pub(crate) fn components<N: Copy + Eq + Hash>(
 
 /// Nested cyclic SCCs, including irreducible loops, using the Python header-removal model.
 /// Requires a dedicated entry without predecessors. O(D * (V + E)), iterative.
-pub fn compute_loopinfo<N: Copy + Eq + Hash>(
+pub fn compute_loopinfo<N: Copy + Eq + Hash, I, J>(
     entry: N,
-    predecessors: impl Fn(N) -> Vec<N>,
-    successors: impl Fn(N) -> Vec<N>,
-) -> LoopInfo<N> {
+    predecessors: impl Fn(N) -> I,
+    successors: impl Fn(N) -> J,
+) -> LoopInfo<N>
+where
+    I: IntoIterator<Item = N>,
+    J: IntoIterator<Item = N>,
+{
     assert!(
-        predecessors(entry).is_empty(),
+        predecessors(entry).into_iter().next().is_none(),
         "loop entry must have no predecessors"
     );
     let (nodes, _) = pre_and_postorder([entry], &successors);
-    let preds = nodes.iter().map(|&n| (n, predecessors(n))).collect();
-    let succs: HashMap<_, _> = nodes.iter().map(|&n| (n, successors(n))).collect();
+    let preds = nodes
+        .iter()
+        .map(|&n| (n, predecessors(n).into_iter().collect()))
+        .collect();
+    let succs: HashMap<_, Vec<_>> = nodes
+        .iter()
+        .map(|&n| (n, successors(n).into_iter().collect()))
+        .collect();
     let root = LoopId(0);
     let mut info = LoopInfo {
         root,

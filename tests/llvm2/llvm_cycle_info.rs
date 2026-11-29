@@ -277,7 +277,7 @@ fn generated_cycle_forests_match_an_independent_scc_decomposition() {
             .map(|&b| (b, cfg.successors(b).unwrap().to_vec()))
             .collect();
         let (pre, _) = llparse::graph::dfs::pre_and_postorder(cfg.entry(), |b| {
-            edges[&b].iter().rev().copied().collect()
+            edges[&b].iter().rev().copied()
         });
         let rank: HashMap<_, _> = pre.iter().enumerate().map(|(i, &b)| (b, i)).collect();
         let mut expected = HashSet::default();

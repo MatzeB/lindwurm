@@ -103,7 +103,11 @@ impl<'a> SSALivenessQuery<'a> {
     pub fn new(cx: &'a Context, function: &MIFunction) -> Self {
         let blocks = function.blocks(cx);
         let dom = blocks.first().map(|&entry| {
-            compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b))
+            compute_dominator_tree(
+                entry,
+                |b| cx.predecessors_iter(b),
+                |b| cx.successors_iter(b),
+            )
         });
         let mut ordered: Vec<BlockId> =
             dom.as_ref().map(|d| d.preorder.clone()).unwrap_or_default();

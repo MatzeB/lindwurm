@@ -137,8 +137,8 @@ fn loops_and_frequencies(
     let entry = function.entry(context).expect("an entry block");
     let loops = std::rc::Rc::new(crate::graph::loops::compute_loopinfo(
         entry,
-        |b| context.predecessors(b),
-        |b| context.successors(b),
+        |b| context.predecessors_iter(b),
+        |b| context.successors_iter(b),
     ));
     let probabilities =
         crate::mir::branch_probability::mir_branch_probabilities(context, function, &loops);

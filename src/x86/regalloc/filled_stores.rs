@@ -404,7 +404,7 @@ pub fn remove_filled_stores(
         return 0;
     }
     let entry = function.entry(cx).expect("an entry block");
-    let mut blocks = postorder([entry], |block| cx.successors(block));
+    let mut blocks = postorder([entry], |block| cx.successors_iter(block));
     blocks.reverse();
     let reachable: HashSet<BlockId> = blocks.iter().copied().collect();
     let mut tracked: HashSet<ValueId> = HashSet::default();

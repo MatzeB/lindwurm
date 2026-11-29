@@ -443,7 +443,7 @@ fn solve<T: Clone + PartialEq>(
     step: impl Fn(BlockId, &T) -> T,
     meet: impl Fn(&T, &T) -> T,
 ) -> HashMap<BlockId, T> {
-    let mut order = postorder([entry_block], |b| cx.successors(b));
+    let mut order = postorder([entry_block], |b| cx.successors_iter(b));
     order.reverse();
     let mut at_entry: HashMap<BlockId, T> = HashMap::from_iter([(entry_block, entry)]);
     let mut changed = true;

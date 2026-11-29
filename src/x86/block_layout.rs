@@ -1021,7 +1021,11 @@ fn called_loop_iterations(
             }
         }
     }
-    let tree = compute_dominator_tree(placed[0], |b| cx.predecessors(b), |b| cx.successors(b));
+    let tree = compute_dominator_tree(
+        placed[0],
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let mut eligible = HashSet::default();
     for (&l, inside) in &scopes {
         let header = a.loops.header(l);
@@ -1407,7 +1411,11 @@ pub fn layout_blocks(
     let exit_block = function.exit(cx).expect("an exit block");
     let forward = forwarding_blocks(cx, function);
 
-    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let loops = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let branches = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &branches);
     let a = Analysis {
@@ -1417,7 +1425,7 @@ pub fn layout_blocks(
         forward,
     };
 
-    let mut order = postorder([entry], |b| cx.successors(b));
+    let mut order = postorder([entry], |b| cx.successors_iter(b));
     order.reverse();
     let position: HashMap<BlockId, usize> =
         order.iter().enumerate().map(|(i, &b)| (b, i)).collect();

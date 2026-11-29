@@ -119,7 +119,7 @@ impl Module {
         let (pre, post) = pre_and_postorder(cfg.entry(), |b| {
             // LLVM CycleInfo's traversal uses a stack populated in successor
             // order, so it visits the last successor first.
-            cfg.successors(b).unwrap().iter().rev().copied().collect()
+            cfg.successors(b).unwrap().iter().rev().copied()
         });
         let starts: HashMap<_, _> = pre.iter().enumerate().map(|(i, &b)| (b, i)).collect();
         let ends: HashMap<_, _> = post.iter().enumerate().map(|(i, &b)| (b, i)).collect();

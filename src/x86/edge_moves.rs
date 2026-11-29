@@ -526,7 +526,11 @@ pub fn hoist_edge_moves(
     adjacency: Adjacency,
 ) -> Result<(), String> {
     let entry = function.entry(cx).ok_or("a function without blocks")?;
-    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let loops = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let probabilities = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &probabilities);
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();

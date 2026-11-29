@@ -119,7 +119,7 @@ impl<'a> ControlFlowGraph<'a> {
                     .collect(),
             },
             |node| match node {
-                None => roots.iter().copied().map(Some).collect(),
+                None => roots.iter().copied().map(Some).collect::<Vec<_>>(),
                 Some(block) => predecessors[&block].iter().copied().map(Some).collect(),
             },
         );

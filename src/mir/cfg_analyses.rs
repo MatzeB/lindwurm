@@ -49,8 +49,8 @@ pub fn frequency_notes(context: &Context, function: &MIFunction) -> Notes {
     let entry = function.entry(context).expect("an entry block");
     let loops = compute_loopinfo(
         entry,
-        |b| context.predecessors(b),
-        |b| context.successors(b),
+        |b| context.predecessors_iter(b),
+        |b| context.successors_iter(b),
     );
     let branches = mir_branch_probabilities(context, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &branches);
@@ -178,10 +178,10 @@ pub fn dominator_notes(context: &Context, function: &MIFunction) -> Notes {
     let entry = function.entry(context).expect("an entry block");
     let tree = compute_dominator_tree(
         entry,
-        |b| context.predecessors(b),
-        |b| context.successors(b),
+        |b| context.predecessors_iter(b),
+        |b| context.successors_iter(b),
     );
-    let frontiers = dominance_frontiers(&tree, |b| context.predecessors(b));
+    let frontiers = dominance_frontiers(&tree, |b| context.predecessors_iter(b));
     let order: HashMap<BlockId, usize> = function
         .blocks(context)
         .iter()

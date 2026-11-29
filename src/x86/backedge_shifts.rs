@@ -190,7 +190,11 @@ pub fn hoist_hot_backedge_shifts(cx: &mut Context, function: &MIFunction) {
     let Some(entry) = function.entry(cx) else {
         return;
     };
-    let dominators = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let dominators = compute_dominator_tree(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     for block in blocks {
         hoist_shift(cx, block, &dominators);
     }

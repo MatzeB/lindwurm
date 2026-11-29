@@ -65,7 +65,11 @@ fn save_point(
 }
 
 fn dominator_tree(cx: &Context, entry: BlockId) -> DominatorTree<BlockId> {
-    compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b))
+    compute_dominator_tree(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -547,8 +547,11 @@ fn first_needs(dominators: &DominatorTree<BlockId>, needs: &[SpillPoint]) -> Vec
 /// On ties the later point wins, which leaves the earlier paths alone.
 pub fn emit_deferred_spills(env: &mut Env) {
     let entry = env.function.entry(env.cx).expect("an entry block");
-    let dominators =
-        compute_dominator_tree(entry, |b| env.cx.predecessors(b), |b| env.cx.successors(b));
+    let dominators = compute_dominator_tree(
+        entry,
+        |b| env.cx.predecessors_iter(b),
+        |b| env.cx.successors_iter(b),
+    );
     // Sorted, because `displaced` is a set of values.
     let mut displaced_only: Vec<ValueId> = env
         .ctx
@@ -1261,7 +1264,7 @@ fn restore_at_entry(env: &mut Env, block: BlockId, value: ValueId) {
 
 /// `postorder` reversed from the entry.
 pub fn cfg_rpo(cx: &Context, entry: BlockId) -> Vec<BlockId> {
-    let mut result = postorder([entry], |b| cx.successors(b));
+    let mut result = postorder([entry], |b| cx.successors_iter(b));
     result.reverse();
     result
 }
@@ -1279,7 +1282,11 @@ pub fn hammock_joins(cx: &Context, entry: BlockId) -> HashSet<BlockId> {
     let order = cfg_rpo(cx, entry);
     let positions: HashMap<BlockId, usize> =
         order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
-    let dominators = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let dominators = compute_dominator_tree(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let mut joins: HashSet<BlockId> = HashSet::default();
     for &join in &order {
         let ins = cx.block(join).incoming().len();
@@ -1689,7 +1696,11 @@ fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId]) {
     }
     if changed {
         let entry = env.function.entry(env.cx).expect("an entry block");
-        let loops = compute_loopinfo(entry, |b| env.cx.predecessors(b), |b| env.cx.successors(b));
+        let loops = compute_loopinfo(
+            entry,
+            |b| env.cx.predecessors_iter(b),
+            |b| env.cx.successors_iter(b),
+        );
         let probabilities = mir_branch_probabilities(env.cx, env.function, &loops);
         env.ctx.frequencies = Some(Rc::new(compute_block_frequencies(&loops, &probabilities)));
     }
@@ -1703,8 +1714,8 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
         .ok_or("a function without blocks")?;
     let loop_info = Rc::new(compute_loopinfo(
         entry,
-        |b| env.cx.predecessors(b),
-        |b| env.cx.successors(b),
+        |b| env.cx.predecessors_iter(b),
+        |b| env.cx.successors_iter(b),
     ));
     let probabilities = mir_branch_probabilities(env.cx, env.function, &loop_info);
     let frequencies = Rc::new(compute_block_frequencies(&loop_info, &probabilities));

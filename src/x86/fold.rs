@@ -264,7 +264,11 @@ fn clobbering_loop_blocks(cx: &Context, function: &MIFunction) -> HashSet<BlockI
         return HashSet::default();
     }
     let entry = function.entry(cx).expect("an entry block");
-    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let loops = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let mut affected = HashSet::default();
     for block in clobbering {
         let mut current = loops.node_to_loop.get(&block).copied();

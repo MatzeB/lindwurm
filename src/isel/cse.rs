@@ -95,8 +95,8 @@ pub fn cse_constants(context: &mut Context, function: &MIFunction) {
         let context = &*context;
         compute_dominator_tree(
             entry,
-            |b| context.predecessors(b),
-            |b| context.successors(b),
+            |b| context.predecessors_iter(b),
+            |b| context.successors_iter(b),
         )
     };
     let mut table: HashMap<String, Vec<OperationId>> = HashMap::default();

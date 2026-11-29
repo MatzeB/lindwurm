@@ -527,7 +527,11 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
         return Ok(RegionPlan::default());
     }
     let entry = function.entry(cx).ok_or("a function without blocks")?;
-    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let loops = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let branches = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &branches);
     let (entries, exits) = entries(cx, function, &programs);

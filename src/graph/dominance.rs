@@ -1,4 +1,5 @@
-use super::dfs::pre_and_postorder;
+use super::dfs::depth_first;
+use super::{FnGraph, Graph};
 use crate::hash::HashMap;
 use std::hash::Hash;
 
@@ -81,38 +82,42 @@ fn evaluate(
 }
 
 /// Lengauer–Tarjan with path compression (O(E log V)); no recursive traversals.
-pub fn compute_dominator_tree<N: Copy + Eq + Hash>(
+pub fn compute_dominator_tree<N: Copy + Eq + Hash, I, J>(
     entry: N,
-    predecessors: impl Fn(N) -> Vec<N>,
-    successors: impl Fn(N) -> Vec<N>,
-) -> DominatorTree<N> {
-    let (order, _) = pre_and_postorder([entry], &successors);
+    predecessors: impl Fn(N) -> I,
+    successors: impl Fn(N) -> J,
+) -> DominatorTree<N>
+where
+    I: IntoIterator<Item = N>,
+    J: IntoIterator<Item = N>,
+{
+    dominator_tree(&FnGraph::new(predecessors, successors), entry)
+}
+
+/// [`compute_dominator_tree`] of a [`Graph`].
+pub fn dominator_tree<G: Graph>(graph: &G, entry: G::Node) -> DominatorTree<G::Node> {
+    // Preorder numbers and the DFS tree's parents, by number.
+    let mut number: HashMap<G::Node, usize> = HashMap::default();
+    number.insert(entry, 0);
+    let mut parent = vec![0];
+    let order = depth_first(
+        [entry],
+        |n| graph.successors(n),
+        |above, below| {
+            let above = number[&above];
+            number.insert(below, parent.len());
+            parent.push(above);
+        },
+        |_| {},
+    );
     let count = order.len();
-    let number: HashMap<_, _> = order.iter().enumerate().map(|(i, &n)| (n, i)).collect();
-    // Reconstruct DFS parents in the same traversal order.
-    let mut parent = vec![0; count];
-    let mut visited = vec![false; count];
-    visited[0] = true;
-    let mut stack = vec![(0, successors(entry).into_iter())];
-    while let Some((p, iter)) = stack.last_mut() {
-        if let Some(n) = iter.next() {
-            let i = number[&n];
-            if !visited[i] {
-                visited[i] = true;
-                parent[i] = *p;
-                stack.push((i, successors(n).into_iter()));
-            }
-        } else {
-            stack.pop();
-        }
-    }
     let mut semi: Vec<_> = (0..count).collect();
     let mut label = semi.clone();
     let mut ancestor = vec![None; count];
     let mut idom = vec![0; count];
     let mut buckets = vec![Vec::new(); count];
     for w in (1..count).rev() {
-        for pred in predecessors(order[w]) {
+        for pred in graph.predecessors(order[w]) {
             if let Some(&v) = number.get(&pred) {
                 let candidate = semi[evaluate(v, &mut ancestor, &mut label, &semi)];
                 semi[w] = semi[w].min(candidate);
@@ -131,42 +136,43 @@ pub fn compute_dominator_tree<N: Copy + Eq + Hash>(
             idom[w] = idom[idom[w]];
         }
     }
-    let mut nodes: HashMap<_, _> = order
-        .iter()
-        .map(|&node| {
+    // The tree by preorder number, then its own preorder with each subtree's last number.
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut depth = vec![0; count];
+    for i in 1..count {
+        depth[i] = depth[idom[i]] + 1;
+        children[idom[i]].push(i);
+    }
+    let mut pre = vec![0; count];
+    let mut last = vec![0; count];
+    let mut preorder = vec![entry];
+    let mut stack = vec![(0, 0)];
+    while let Some((n, next)) = stack.last_mut() {
+        if let Some(&child) = children[*n].get(*next) {
+            *next += 1;
+            pre[child] = preorder.len();
+            preorder.push(order[child]);
+            stack.push((child, 0));
+        } else {
+            last[*n] = preorder.len() - 1;
+            stack.pop();
+        }
+    }
+    let nodes = (0..count)
+        .map(|i| {
             (
-                node,
+                order[i],
                 DomTreeNode {
-                    node,
-                    idom: None,
-                    children: Vec::new(),
-                    depth: 0,
-                    pre: 0,
-                    last: 0,
+                    node: order[i],
+                    idom: (i != 0).then(|| order[idom[i]]),
+                    children: children[i].iter().map(|&c| order[c]).collect(),
+                    depth: depth[i],
+                    pre: pre[i],
+                    last: last[i],
                 },
             )
         })
         .collect();
-    for i in 1..count {
-        let p = order[idom[i]];
-        let depth = nodes[&p].depth + 1;
-        let info = nodes.get_mut(&order[i]).unwrap();
-        info.idom = Some(p);
-        info.depth = depth;
-        nodes.get_mut(&p).unwrap().children.push(order[i]);
-    }
-    let mut preorder = vec![entry];
-    let mut stack = vec![(entry, nodes[&entry].children.clone().into_iter())];
-    while let Some((n, iter)) = stack.last_mut() {
-        if let Some(child) = iter.next() {
-            nodes.get_mut(&child).unwrap().pre = preorder.len();
-            preorder.push(child);
-            stack.push((child, nodes[&child].children.clone().into_iter()));
-        } else {
-            nodes.get_mut(n).unwrap().last = preorder.len() - 1;
-            stack.pop();
-        }
-    }
     DominatorTree {
         root: entry,
         nodes,
@@ -179,9 +185,9 @@ pub fn compute_dominator_tree<N: Copy + Eq + Hash>(
 /// `dominance_frontiers`). Cooper, Harvey and Kennedy's walk: from each predecessor of a node up
 /// the tree to the node's immediate dominator. Frontiers are ordered by when the walk finds them,
 /// the nodes in the tree's preorder; unreachable predecessors are ignored.
-pub fn dominance_frontiers<N: Copy + Eq + Hash>(
+pub fn dominance_frontiers<N: Copy + Eq + Hash, I: IntoIterator<Item = N>>(
     tree: &DominatorTree<N>,
-    predecessors: impl Fn(N) -> Vec<N>,
+    predecessors: impl Fn(N) -> I,
 ) -> HashMap<N, Vec<N>> {
     let mut frontiers: HashMap<N, Vec<N>> =
         tree.preorder.iter().map(|&n| (n, Vec::new())).collect();

@@ -394,8 +394,8 @@ pub fn duplicate_return_blocks_with(
     let frequencies = (options.min_frequency > 0.0).then(|| {
         let loops = crate::graph::loops::compute_loopinfo(
             entry,
-            |b| context.predecessors(b),
-            |b| context.successors(b),
+            |b| context.predecessors_iter(b),
+            |b| context.successors_iter(b),
         );
         let probabilities =
             crate::mir::branch_probability::mir_branch_probabilities(context, function, &loops);

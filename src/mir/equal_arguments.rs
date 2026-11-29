@@ -59,7 +59,7 @@ pub fn equal_arguments(
     eligible: &dyn Fn(&Context, ValueId) -> bool,
 ) -> Vec<(ValueId, ValueId)> {
     let entry = function.entry(cx).expect("an entry block");
-    let mut order = postorder([entry], |block| cx.successors(block));
+    let mut order = postorder([entry], |block| cx.successors_iter(block));
     order.reverse();
     let reachable: HashSet<BlockId> = order.iter().copied().collect();
     let mut joined: Vec<(BlockId, Vec<ValueId>)> = Vec::new();

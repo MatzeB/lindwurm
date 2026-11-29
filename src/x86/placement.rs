@@ -1354,9 +1354,17 @@ pub fn place_operations(
         .collect();
     let parked_order = park_uncommitted(cx, function);
     let parked: HashSet<OperationId> = parked_order.iter().copied().collect();
-    let tree = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let tree = compute_dominator_tree(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     hoist(cx, function, &tree, &registers, &parked);
-    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let loops = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     let probabilities = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &probabilities);
     let mut rounds = 0;

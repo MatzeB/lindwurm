@@ -192,7 +192,11 @@ pub fn call_reloads(env: &mut Env) {
             }
         }
     }
-    let dominators = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let dominators = compute_dominator_tree(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
     env.ctx.call_reloads = reloads;
     env.ctx.call_positions = positions;
     env.ctx.reachable = reachable;

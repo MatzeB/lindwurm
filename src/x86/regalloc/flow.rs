@@ -640,7 +640,7 @@ pub fn compute_flow(
     };
     // A backward analysis: visit successors before predecessors on the first sweep.
     let mut worklist: VecDeque<BlockId> =
-        postorder(blocks.iter().copied(), |b| cx.successors(b)).into();
+        postorder(blocks.iter().copied(), |b| cx.successors_iter(b)).into();
     let mut pending: HashSet<BlockId> = blocks.iter().copied().collect();
     while let Some(block) = worklist.pop_front() {
         pending.remove(&block);

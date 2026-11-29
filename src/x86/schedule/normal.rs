@@ -435,8 +435,8 @@ type Dominates<'a> = &'a DominatorTree<BlockId>;
 fn dominance(cx: &Context, function: &MIFunction) -> DominatorTree<BlockId> {
     compute_dominator_tree(
         function.entry(cx).expect("an entry block"),
-        |b| cx.predecessors(b),
-        |b| cx.successors(b),
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
     )
 }
 

@@ -115,7 +115,11 @@ fn repair_dominance(cx: &mut Context, function: &MIFunction) {
     let entry = function.entry(cx).expect("an entry block");
     let tree = {
         let cx: &Context = cx;
-        compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b))
+        compute_dominator_tree(
+            entry,
+            |b| cx.predecessors_iter(b),
+            |b| cx.successors_iter(b),
+        )
     };
     let mut order: Vec<ValueId> = Vec::new();
     let mut uses: HashMap<ValueId, Vec<(BlockId, OperandId)>> = HashMap::default();

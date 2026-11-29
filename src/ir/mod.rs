@@ -984,6 +984,14 @@ impl<T, B> Context<T, B> {
             .map(|&e| self.edge(e).source)
             .collect()
     }
+    /// The destinations of `b`'s outgoing edges, in edge order, without building a list.
+    pub fn successors_iter(&self, b: BlockId) -> impl Iterator<Item = BlockId> + '_ {
+        self.block(b).outs.iter().map(|&e| self.edge(e).dest)
+    }
+    /// The sources of `b`'s incoming edges, in edge order, without building a list.
+    pub fn predecessors_iter(&self, b: BlockId) -> impl Iterator<Item = BlockId> + '_ {
+        self.block(b).ins.iter().map(|&e| self.edge(e).source)
+    }
     pub fn is_critical_edge(&self, e: EdgeId) -> bool {
         self.block(self.edge(e).source).outs.len() > 1
             && self.block(self.edge(e).dest).ins.len() > 1
@@ -1018,5 +1026,16 @@ impl<T, B> Context<T, B> {
         self.set_edge_source(e, b);
         self.insert_successor(source, slot, b, &[]);
         b
+    }
+}
+
+/// The blocks and edges of all regions, each block's edges in their order.
+impl<T, B> crate::graph::Graph for Context<T, B> {
+    type Node = BlockId;
+    fn successors(&self, node: BlockId) -> impl Iterator<Item = BlockId> {
+        self.successors_iter(node)
+    }
+    fn predecessors(&self, node: BlockId) -> impl Iterator<Item = BlockId> {
+        self.predecessors_iter(node)
     }
 }

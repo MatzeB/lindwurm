@@ -197,7 +197,11 @@ fn block_frequencies(
 
 fn loops_of(cx: &Context, function: &MIFunction) -> LoopInfo<BlockId> {
     let entry = function.entry(cx).expect("an entry block");
-    compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b))
+    compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    )
 }
 
 /// The operation `vzeroupper` goes in front of for a site: the start of a block inside the loop,

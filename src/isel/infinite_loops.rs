@@ -144,7 +144,7 @@ pub fn end_infinite_loops(context: &mut Context, function: &MIFunction) {
     loop {
         let ending = ending_blocks(context, function);
         let entry = function.entry(context).expect("an entry block");
-        let stuck: Vec<BlockId> = postorder([entry], |b| context.successors(b))
+        let stuck: Vec<BlockId> = postorder([entry], |b| context.successors_iter(b))
             .into_iter()
             .filter(|b| !ending.contains(b) && Some(*b) != exit)
             .collect();
