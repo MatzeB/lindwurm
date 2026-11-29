@@ -46,7 +46,25 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
-## 2026-11-29 17:52 UTC — cycles of the stores at the frame setup as pushes (claude_2_prologue_pushes 2721dd2b on 0cae3ee7)
+## 2026-11-29 19:29 UTC — strength reduction reuses its own phis (claude_3_lsr_own_phis cb922722 on d5394ad3)
+
+DynamoRIO counts, `-c main=llpc:` at `d5394ad3` against `new=llpc:` at
+`cb922722`, `--exact`, laptop P-cores; no timing taken. The 30-program
+test-suite list of the 2026-11-27 simplify entry, plain zstd/decompress
+and the 26 CPython kernels: Ir and static instruction counts are
+identical in every program; the plain builds have no loop that hits the
+case.
+
+PGO (`--pgo train`), CPython: one function changes statically,
+`PyUnicode_FindChar`, 540 to 536 instructions (two `decq` and two `movq`
+fewer: one counter less in each of its two backward search loops). It
+does not run in the kernels: the executed totals move by -0.012% to
++0.019% (regex_dna, json_loads), through dict and set functions whose code
+is unchanged, CPython's run-to-run variance. zstd's PGO build fails in
+both checkouts, a verifier error (`g.udiv` without a state result after
+select lowering) in `ZSTD_estimateCCtxSize_usingCCtxParams_internal`,
+which is older than this change.
+ at the frame setup as pushes (claude_2_prologue_pushes 2721dd2b on 0cae3ee7)
 
 Cycles, `--no-prologue-spill-pushes` (off) against the default, at
 `b76f93c3`; plain builds, laptop `--march native`, CPU 2, perf 7.2.9, four
