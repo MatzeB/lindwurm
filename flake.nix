@@ -56,6 +56,7 @@
               rustfmt
               clippy
               rust-analyzer
+              uv
             ];
 
             RUST_SRC_PATH = pkgs.rustPlatform.rustLibSrc;
