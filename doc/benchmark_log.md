@@ -46,6 +46,25 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-29 20:22 UTC — the arbitrary state across select splits (claude_3_udiv_state 063b99b0 on 2ebebe2c)
+
+DynamoRIO counts, `--exact`, laptop P-cores; no timing taken. The
+30-program test-suite list, `main=llpc:` at `2ebebe2c` against
+`new=llpc:` at `063b99b0`: Ir and static instruction counts identical in
+every program.
+
+zstd with `--pgo train`, which failed to build since `5dfe699a`, builds
+and passes its checks again; against llc on the same profile:
+
+| workload | llpc | llc | llc / llpc |
+| --- | ---: | ---: | ---: |
+| zstd/decompress | 51.1G | 53.2G | 1.04 |
+| zstd/test | 4.93G | 5.4G | 1.10 |
+| zstd/train | 15.9G | 16.7G | 1.05 |
+| zstd/ref | 46.5G | 49G | 1.05 |
+
+Static instructions 139,111 (llpc) and 123,138 (llc).
+
 ## 2026-11-29 19:29 UTC — strength reduction reuses its own phis (claude_3_lsr_own_phis cb922722 on d5394ad3)
 
 DynamoRIO counts, `-c main=llpc:` at `d5394ad3` against `new=llpc:` at
