@@ -3855,12 +3855,16 @@ def _isel_condition(
     # machine comparison chooses concrete flags even for a poison input.
     # Do not bypass a shared freeze, whose other uses must see the same bits.
     # The comparison may have other users: they need not see the frozen bits.
+    # A byte `and`/`or`/`xor` of booleans (the branch split's conditions)
+    # likewise leaves concrete flags for the branch below.
     if (
         g.matches(llvm_conv, generic_ops.I_Freeze)
         and len(g.data_uses(llvm_conv)) == 1
         and (
             g.matches(g.input_value(llvm_conv, 0), generic_ops.I_ICmp)
             or g.matches(g.input_value(llvm_conv, 0), generic_ops.I_FCmp)
+            or g.matches(g.input_value(llvm_conv, 0), *_BOOLEAN_LOGIC)
+            or logical_parts(g.input_value(llvm_conv, 0)) is not None
             or _private_shifted_bit(g.input_value(llvm_conv, 0)) is not None
         )
     ):
@@ -5595,6 +5599,9 @@ def _byte_boolean(value: Value, depth: int = 8) -> bool:
         if (
             (
                 user.name in _BOOLEAN_LOGIC
+                # A freeze selects to its operand, so its readers are this
+                # value's: the branch split freezes each condition it tests.
+                or user.name is generic_ops.I_Freeze
                 or (
                     user.name is generic_ops.I_Select
                     and logical_parts(user.results[0]) is not None

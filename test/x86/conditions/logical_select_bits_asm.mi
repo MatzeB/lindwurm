@@ -122,11 +122,10 @@ func @nested_low_bit_or {
 // .type	nested_low_bit_or,@function
 // nested_low_bit_or:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	testl	%esi, %esi
 // 	movzbl	(%rdi), %edi
 // 	setne	%al
-// 	orl	%eax, %edi
+// 	orb	%al, %dil
 // 	testb	$1, %dil
 // 	jne	.LBB2_2
 // 	xorl	%eax, %eax
