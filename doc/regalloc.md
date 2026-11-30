@@ -1171,6 +1171,18 @@ entry edges; the eviction weight the sum over the recorded eviction points
 inside the loop. A value a boundary displaced without an eviction point is
 still forgotten throughout.
 
+An eviction point the walk recorded inside such a loop has no register
+left to store from. Its block is entered with the value in memory, so
+every edge into it brings the slot filled, whether from a predecessor
+that has the value there or across an edge whose need placement serves.
+Deferred placement drops such a point and keeps the choices that put the
+store where the remaining needs arise (`_entered_filled()`). Without
+that, only the definition and the block dominating all needs were left.
+In Lua's `luaV_execute` under a profile, that block is the dispatch, so
+the frame base was stored on each of its 1.2 billion rounds for the few
+handlers that call. Because such a split must save a store, it wins only
+when strictly cheaper (test/x86/regalloc_loops/dispatch_entered_filled_asm.mi).
+
 This cleanup does not replay allocation or recover registers that earlier
 decisions reserved unnecessarily. It only changes unused boundary obligations.
 Loop members and original uses are cached once per allocation and reused for

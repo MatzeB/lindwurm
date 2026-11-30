@@ -1,0 +1,208 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// A dispatch loop with more carried values than callee-saved registers.
+// The base and an accumulator are evicted by the calls of the rare
+// handler and of the inner loop, which reads neither, so the inner loop
+// holds them in memory. Its eviction points are entered with the slot
+// filled and stand for nothing: the stores go into rare and in front of
+// the inner loop, not into the switch block every cold dispatch runs.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @f(ptr)
+declare void @g(i64)
+declare void @run(ptr, ptr, ptr, i64)
+}
+g = import generic
+func @run {
+  ^entry(%0:state, %code:llvm<ptr>, %base0:llvm<ptr>, %k:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [63]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [6]
+    %7:llvm<i32> = g.iconst [255]
+    %8:llvm<i64> = g.iconst [8]
+    %9:llvm<i64> = g.iconst [4]
+    %10:llvm<i64> = g.iconst [3]
+    %11:llvm<i64> = g.iconst [5]
+    %12:llvm<i64> = g.iconst [6]
+    %f:llvm<ptr> = g.global [@f]
+    %g:llvm<ptr> = g.global [@g]
+    %13:llvm<i64> = g.iconst [1]
+    g.br
+    > ^dispatch %0, %code, %base0, %1, %1, %1, %1, %1
+  ^dispatch(%14:state, %pc:llvm<ptr>, %base:llvm<ptr>, %acc:llvm<i64>, %acc1:llvm<i64>, %acc2:llvm<i64>, %acc3:llvm<i64>, %acc4:llvm<i64>):
+    %ins:llvm<i32>, %15:state = g.load [align=4] %pc, %14
+    %opcode:llvm<i32> = g.and %ins, %2
+    %a:llvm<i32> = g.lshr %ins, %6
+    %a.idx:llvm<i32> = g.and %a, %7
+    %a.ext:llvm<i64> = g.zext %a.idx
+    %gep.prep.1:llvm<i64> = g.mul [flags=("nsw")] %a.ext, %8
+    %ra:llvm<ptr> = g.ptr_add %base, %gep.prep.1
+    %pc.next:llvm<ptr> = g.ptr_add %pc, %9
+    g.switch [probabilities=(0x000053de, 0x7ff91ec3, 0x000346af, 0x000346af), profiled=true] %opcode, %3, %4, %5
+    > ^done %15
+    > ^hot %15
+    > ^rare %15
+    > ^inner %15
+  ^hot(%16:state):
+    %v:llvm<i64>, %17:state = g.load [align=8] %ra, %16
+    %kv:llvm<i64>, %18:state = g.load [align=8] %k, %16
+    %19:state = g.state_join %17:state, %18:state
+    %s:llvm<i64> = g.add %v, %kv
+    %20:state = g.store [align=8] %s, %ra, %19
+    %acc.hot:llvm<i64> = g.add %acc, %s
+    %acc1.m:llvm<i64> = g.mul %acc1, %s
+    %acc1.hot:llvm<i64> = g.add %acc1.m, %10
+    %acc2.m:llvm<i64> = g.mul %acc2, %s
+    %acc2.hot:llvm<i64> = g.add %acc2.m, %9
+    %acc3.m:llvm<i64> = g.mul %acc3, %s
+    %acc3.hot:llvm<i64> = g.add %acc3.m, %11
+    %acc4.m:llvm<i64> = g.mul %acc4, %s
+    %acc4.hot:llvm<i64> = g.add %acc4.m, %12
+    g.br
+    > ^dispatch %20, %pc.next, %base, %acc.hot, %acc1.hot, %acc2.hot, %acc3.hot, %acc4.hot
+  ^rare(%21:state):
+    %22:state = g.call [function_type=llvm<"void (ptr)">] %f, %ra, %21
+    %base.new:llvm<ptr>, %23:state = g.load [align=8] %base, %22
+    g.br
+    > ^dispatch %23, %pc.next, %base.new, %acc, %acc1, %acc2, %acc3, %acc4
+  ^inner(%24:state):
+    g.br
+    > ^inner.loop %24, %1
+  ^inner.loop(%25:state, %i:llvm<i64>):
+    %26:state = g.call [function_type=llvm<"void (i64)">] %g, %i, %25
+    %i.next:llvm<i64> = g.add %i, %13
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^inner.loop %26, %i.next
+    > ^inner.exit %26
+  ^inner.exit(%27:state):
+    g.br
+    > ^dispatch %27, %pc.next, %base, %acc, %acc1, %acc2, %acc3, %acc4
+  ^done(%28:state):
+    %t1:llvm<i64> = g.add %acc, %acc1
+    %t2:llvm<i64> = g.add %t1, %acc2
+    %t3:llvm<i64> = g.add %t2, %acc3
+    %t4:llvm<i64> = g.add %t3, %acc4
+    %29:state = g.store [align=8] %t4, %k, %28
+    g.return
+    > ^exit %29
+  ^exit(%30:state):
+}
+// ```output
+// .text
+// .globl	run
+// .p2align	4, 0x90
+// .type	run,@function
+// run:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 64
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	xorl	%eax, %eax
+// 	movq	%rdi, %r15
+// 	movq	%rsi, %r14
+// 	xorl	%r13d, %r13d
+// 	xorl	%r12d, %r12d
+// 	xorl	%ebp, %ebp
+// 	movq	%rcx, %rbx
+// 	xorl	%ecx, %ecx
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	(%rdi), %rsi
+// 	addq	(%rdx), %rsi
+// 	movq	%rsi, (%rdi)
+// 	addq	%rsi, %r13
+// 	imulq	%rsi, %r12
+// 	addq	$3, %r12
+// 	imulq	%rsi, %rbp
+// 	addq	$4, %rbp
+// 	imulq	%rsi, %rcx
+// 	addq	$5, %rcx
+// 	imulq	%rsi, %rax
+// 	addq	$6, %rax
+// .LBB0_2:
+// 	movl	(%r15), %esi
+// 	addq	$4, %r15
+// 	movl	%esi, %edi
+// 	shrl	$6, %edi
+// 	movzbl	%dil, %edi
+// 	leaq	(%r14,%rdi,8), %rdi
+// 	andl	$63, %esi
+// 	je	.LBB0_1
+// 	cmpl	$1, %esi
+// 	je	.LBB0_8
+// 	cmpl	$2, %esi
+// 	jne	.LBB0_9
+// 	movq	%rbp, 16(%rsp)
+// 	movq	%rax, (%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	xorl	%ebp, %ebp
+// 	.p2align	4
+// .LBB0_6:
+// 	movq	%rbp, %rdi
+// 	callq	g@PLT
+// 	incq	%rbp
+// 	cmpq	%rbx, %rbp
+// 	jb	.LBB0_6
+// 	movq	32(%rsp), %rdx
+// 	movq	16(%rsp), %rbp
+// 	movq	8(%rsp), %rcx
+// 	movq	(%rsp), %rax
+// 	jmp	.LBB0_2
+// .LBB0_8:
+// 	movq	%rax, (%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	callq	f@PLT
+// 	movq	(%r14), %r14
+// 	movq	32(%rsp), %rdx
+// 	movq	8(%rsp), %rcx
+// 	movq	(%rsp), %rax
+// 	jmp	.LBB0_2
+// .LBB0_9:
+// 	addq	%r12, %r13
+// 	addq	%rbp, %r13
+// 	addq	%rcx, %r13
+// 	addq	%rax, %r13
+// 	movq	%r13, (%rdx)
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end0:
+// .size	run, .Lfunc_end0-run
+// 	.cfi_endproc
+// ```

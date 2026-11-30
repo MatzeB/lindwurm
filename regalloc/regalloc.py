@@ -6249,6 +6249,15 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
     - The definition, which dominates every point.
 
     On ties the later point wins, which leaves the earlier paths alone.
+
+    An eviction point whose block `_keep_unused_loop_values_in_memory()`
+    later took to memory has no register to store from. Where every edge
+    into that block brings the slot filled, from a predecessor that has the
+    value in memory or across an edge need of its own, the point needs no
+    store and drops out (`_entered_filled()`), and the stores below the
+    definition remain choices, then only where strictly cheaper. Otherwise
+    only the definition and the dominating top remain: Lua's dispatch
+    stored its frame base every round that way, for handlers that call.
     """
     dominators = compute_dominator_tree(
         function.entry(), predecessor_blocks, successor_blocks
@@ -6265,13 +6274,22 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
     )
     for value in [*ctx.spill_points, *displaced_only]:
         points = ctx.spill_points.get(value, [])
-        available_points = all(
-            point.value not in ctx.origin
-            or not isinstance(point.value.owner, Block)
-            or value in ctx.entry_states[point.value.owner].register
-            for point in points
-        )
         edges = ctx.displaced_edges.get(value, []) if value in ctx.displaced else []
+        unavailable = [
+            point for point in points if not _point_available(ctx, value, point)
+        ]
+        if unavailable and all(
+            _entered_filled(ctx, value, point.block, edges) for point in unavailable
+        ):
+            # Their blocks are entered with the slot filled: the needs on the
+            # way in stand for them, and the store can still go where those
+            # arise rather than at a block that dominates them all.
+            points = [point for point in points if point not in unavailable]
+            unavailable = []
+            lifted = True
+        else:
+            lifted = False
+        available_points = not unavailable
         definition = _weight(ctx, value_block(value))
         # Candidates as (weight, preference, insertion points); later
         # positions prefer lower numbers.
@@ -6344,9 +6362,58 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
             top = _dominating_top(ctx, dominators, value, needs)
             if top is not None:
                 choices.append((top[1], 2, [(top[0], top[2])]))
+        if lifted:
+            # Stores below the definition and the dominating top only where
+            # strictly cheaper: a split of one block's weight into the needs
+            # it covers would add a store and save none.
+            choices = [
+                (weight * (1 + 1e-9), preference, positions)
+                if preference in (0, 1, 4)
+                else (weight, preference, positions)
+                for weight, preference, positions in choices
+            ]
         _, _, positions = min(choices, key=lambda choice: choice[:2])
         for at, representative in positions:
             ctx.spill(at, representative, ctx.spill_infos[value])
+
+
+def _point_available(ctx: RegAllocContext, value: Value, point: SpillPoint) -> bool:
+    """Whether `point`'s representative still holds `value` in a register:
+    a block argument does only while its block's entry has the value in
+    one, which `_keep_unused_loop_values_in_memory()` may have taken back
+    after the walk recorded the point."""
+    representative = point.value
+    return (
+        representative not in ctx.origin
+        or not isinstance(representative.owner, Block)
+        or value in ctx.entry_states[representative.owner].register
+    )
+
+
+def _entered_filled(
+    ctx: RegAllocContext, value: Value, block: Block, edges: list[SpillPoint]
+) -> bool:
+    """Whether every edge into `block` brings `value` with its slot filled:
+    from a predecessor that has it in memory, or across an edge whose need
+    deferred placement serves (`edges`). Edge blocks made after the walk
+    stand for their one predecessor."""
+    needs = {need.block for need in edges}
+    for edge in block.ins:
+        source = edge.source
+        if source not in ctx.exit_states:
+            predecessors = [incoming.source for incoming in source.ins]
+            if len(predecessors) != 1:
+                return False
+            if source in needs:
+                continue
+            source = predecessors[0]
+        exit_state = ctx.exit_states.get(source)
+        if exit_state is None:
+            return False
+        if value in exit_state.in_memory or source in needs:
+            continue
+        return False
+    return bool(block.ins)
 
 
 def _snapshot(state: RegAllocState | AllocState) -> AllocState:
