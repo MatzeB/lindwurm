@@ -1388,7 +1388,13 @@ def _equality_difference(
     which the caller removes once the comparison is gone and nothing else
     reads it: a load of x then folds into `andn`."""
     for masked, subset in ((a, b), (b, a)):
-        if not g.matches(masked, ops.I_And):
+        # An AND that stays for other users, or a constant x that `andn`
+        # would need in a register, keeps the XOR: one instruction then.
+        if (
+            not g.matches(masked, ops.I_And)
+            or len(masked.uses) != 1
+            or g.matches(subset, ops.I_IConst)
+        ):
             continue
         first, second = g.data_inputs(g.operation(masked))
         mask = second if first is subset else first if second is subset else None

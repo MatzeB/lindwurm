@@ -34,4 +34,16 @@ define i32 @subset_without_bmi(i64 %x, i64 %m, i64 %y, i64 %n, i32 %a, i32 %b) {
   ret i32 %r
 }
 
+; The AND stays for its store and x is a constant: the XOR is one
+; instruction, `andn` would need 3 in a register.
+define i32 @shared_constant_subset(i32 %c, i32 %y, ptr %p, i32 %a, i32 %b) #0 {
+  %low = and i32 %c, 3
+  store i32 %low, ptr %p, align 4
+  %all = icmp eq i32 %low, 3
+  %zero = icmp eq i32 %y, 0
+  %both = and i1 %all, %zero
+  %r = select i1 %both, i32 %a, i32 %b
+  ret i32 %r
+}
+
 attributes #0 = { "target-features"="+bmi" }

@@ -3661,7 +3661,9 @@ The x86 rewrite registry opts into `R_EQUALITY_CONJUNCTION`: an equality
 and an equal-width integer zero test become one zero test of the equality's
 XOR joined with the integer by OR. A subset test `(x & m) == x` gives
 `x & ~m` instead of `(x & m) ^ x`: one `andn` with BMI, whose memory
-form folds a reload of x. Integral pointers use their layout width;
+form folds a reload of x. Where the AND has other users or x is a
+constant, the XOR stays: the AND is computed anyway, and a constant x
+would need a register for `andn`. Integral pointers use their layout width;
 non-integral pointers and mismatched widths retain their comparisons. The
 word operations let selection use their zero flag and fold a memory operand
 without materializing both booleans. The comparisons are in the block of
