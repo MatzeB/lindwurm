@@ -1,0 +1,157 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// A loop that calls on every round, entered with its two bounds in their
+// slots after the call in front of it. Each read of them in the loop has a
+// memory form, and the registers left free at the entry are ones the call
+// clobbers: the loop compares against the slots, rather than taking those
+// registers and copying the bounds around the call and back on every round.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @cmp(ptr, ptr)
+declare void @note(ptr, i64)
+declare i64 @run(ptr, ptr, i64, i64, i32, ptr)
+}
+g = import generic
+func @run {
+  ^entry(%0:state, %as:llvm<ptr>, %bs:llvm<ptr>, %na:llvm<i64>, %nb:llvm<i64>, %flags:llvm<i32>, %out:llvm<ptr>):
+    %note:llvm<ptr> = g.global [@note]
+    %1:state = g.call [function_type=llvm<"void (ptr, i64)">] %note, %out, %na, %0
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [0]
+    %cmp:llvm<ptr> = g.global [@cmp]
+    %6:llvm<i64> = g.iconst [1]
+    g.br
+    > ^scan %1, %2
+  ^scan(%7:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %as, %lsr.shl
+    %a:llvm<ptr>, %8:state = g.load [align=8] %scevgep, %7
+    %scevgep1:llvm<ptr> = g.ptr_add %bs, %lsr.shl
+    %b:llvm<ptr>, %9:state = g.load [align=8] %scevgep1, %7
+    %10:state = g.state_join %8:state, %9:state
+    %bit:llvm<i32> = g.and %flags, %4
+    %quiet:llvm<i1> = g.icmp [pred=$g.eq] %bit, %5
+    g.br [probabilities=(0x7fdf43c6, 0x0020bc3a), profiled=true] %quiet
+    > ^compare %10
+    > ^loud %10
+  ^loud(%11:state):
+    %12:state = g.call [function_type=llvm<"void (ptr, i64)">] %note, %a, %i, %11
+    g.br
+    > ^compare %12
+  ^compare(%13:state):
+    %c:llvm<i32>, %14:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %cmp, %a, %b, %13
+    %same:llvm<i1> = g.icmp [pred=$g.eq] %c, %5
+    g.br [probabilities=(0x7c000000, 0x04000000)] %same
+    > ^next %14
+    > ^compare.done_crit_edge %14
+  ^next(%15:state):
+    %i.next:llvm<i64> = g.add %i, %6
+    %more.a:llvm<i1> = g.icmp [pred=$g.slt] %i.next, %na
+    %more.b:llvm<i1> = g.icmp [pred=$g.slt] %i.next, %nb
+    %more:llvm<i1> = g.and %more.a, %more.b
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^scan %15, %i.next
+    > ^next.done_crit_edge %15
+  ^compare.done_crit_edge(%16:state):
+    g.br
+    > ^done %16, %i
+  ^next.done_crit_edge(%17:state):
+    g.br
+    > ^done %17, %i.next
+  ^done(%18:state, %r:llvm<i64>):
+    %19:state = g.store [align=8] %r, %out, %18
+    g.return
+    > ^exit %19, %r
+  ^exit(%20:state, %21:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	run
+// .p2align	4, 0x90
+// .type	run,@function
+// run:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 64
+// 	movq	%r9, %rdi
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 72
+// 	movq	%rdx, %rsi
+// 	pushq	%r9
+// 	.cfi_def_cfa_offset 80
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 112
+// 	movl	%r8d, 16(%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	movq	%rdx, (%rsp)
+// 	callq	note@PLT
+// 	xorl	%r15d, %r15d
+// 	movq	48(%rsp), %r14
+// 	movq	40(%rsp), %r13
+// 	movl	16(%rsp), %r12d
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	(%r14,%r15,8), %rbx
+// 	movq	(%r13,%r15,8), %rbp
+// 	testb	$4, %r12b
+// 	jne	.LBB0_5
+// .LBB0_2:
+// 	movq	%rbx, %rdi
+// 	movq	%rbp, %rsi
+// 	callq	cmp@PLT
+// 	testl	%eax, %eax
+// 	jne	.LBB0_6
+// 	incq	%r15
+// 	cmpq	(%rsp), %r15
+// 	jge	.LBB0_6
+// 	cmpq	8(%rsp), %r15
+// 	jl	.LBB0_1
+// 	jmp	.LBB0_6
+// .LBB0_5:
+// 	movq	%rbx, %rdi
+// 	movq	%r15, %rsi
+// 	callq	note@PLT
+// 	jmp	.LBB0_2
+// .LBB0_6:
+// 	movq	32(%rsp), %rax
+// 	movq	%r15, (%rax)
+// 	movq	%r15, %rax
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end0:
+// .size	run, .Lfunc_end0-run
+// 	.cfi_endproc
+// ```

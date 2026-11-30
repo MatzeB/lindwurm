@@ -1243,6 +1243,25 @@ instruction-level eviction prefers dormant values and the deferred store
 goes where it is cheapest, on the rare path itself if that runs less often
 than the loop is entered (below, "Keeping unused loop values in memory").
 
+A free register is not always worth taking, though. Where every one left
+is clobbered in the loop before the value's next read, by a call the loop
+makes, each round through that call has to copy the value into a
+surviving register or restore it after. A value whose slot is already
+filled at the entry, and whose every read in the loop has a memory form
+(`folds_reload`; no edge of the loop passes it on), enters in memory
+instead (`_slot_serves_loop()`): the reads take their memory forms and
+cost no instruction more. A read inside a nested loop keeps the value out
+of this rule. The nested loop's entry takes the value into a register of
+its own where it has one to spare, and would reload it there on every
+round of the outer loop, where the register lost it only on the paths
+through the call. spiff's `G_do_miller` entered the loop around
+`strcmp` with a flag word, tested once a round, in such a register. It
+reloaded the flag word every round, copied it out of the way of the call's
+arguments, and shuttled a value it does not read through a callee-saved
+register and back; llc tests the flag in its slot.
+test/x86/regalloc_loops/entry_clobbered_slot_asm.mi compares a loop's
+bounds against their slots.
+
 An argument the budget rejects can still exchange places with such a dormant
 resident (`_exchange_dormant_live_in()`): both are only needed after the
 loop, so the exchange leaves the loop's pressure as it is. It does so when
@@ -1765,6 +1784,10 @@ header does not read a register while one is free, also where the
 header block needs them all itself; `entry-unread-to-memory` is a
 proposal that sends such an argument to memory without trying a dormant
 resident's register first (both "Choosing loop-entry values").
+`entry-takes-clobbered` lets a value living through a loop take a free
+register the loop clobbers before its next read, as before, also where
+its slot is filled and every read in the loop has a memory form (same
+section).
 `unread-out-first` turns out, at the top of a block outside loops whose
 own demand leaves no room for the values living through it unread, enough
 of those values (with a recipe or a stack copy first, then those needed

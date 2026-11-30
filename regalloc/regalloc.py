@@ -157,6 +157,10 @@ DEBUG = False
 #   left beside the values living through it unread turns out enough of
 #   those at its top (_turn_out_unread()), before its instructions evict
 #   values they read.
+# - entry-takes-clobbered: a value living through a loop takes a free
+#   register the loop clobbers before its next read also where its slot is
+#   filled and every read in the loop has a memory form, rather than
+#   entering in memory (_slot_serves_loop()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -180,6 +184,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "entry-unread-to-memory",
         "unread-out-first",
         "keep-addresses",
+        "entry-takes-clobbered",
     }
 )
 
@@ -5162,6 +5167,16 @@ def _place_loop_live_in(
             if unclaimed
             else None
         )
+        if (
+            register is not None
+            and _clobbered(avoid_units, register)
+            and "entry-takes-clobbered" not in ctx.experiments
+            and _slot_serves_loop(ctx, state, value, loop)
+        ):
+            # The loop clobbers the register before the next read on every
+            # round that runs the clobber: each such round restores or
+            # copies the value, where its slot serves the reads as they are.
+            register = None
     # A simple inner loop can restore a hot invariant once at entry by
     # turning out a value needed only after it. Keep complex control flow's
     # conservative residency policy, where local next use cannot price all
@@ -5202,6 +5217,34 @@ def _place_loop_live_in(
         return
     state.register[value] = register
     budgets.consume(banks)
+
+
+def _slot_serves_loop(
+    ctx: RegAllocContext, state: AllocState, value: Value, loop: Loop[Block]
+) -> bool:
+    """Whether `value` has its slot filled at the entry of `loop` and every
+    read of it inside the loop has a memory form (`folds_reload`), with no
+    edge of the loop passing it on: in memory it costs the loop nothing.
+    A read in a loop nested inside does not count as folded: that loop's
+    entry takes the value into a register of its own where it sees fit,
+    which would reload it on every round of this one."""
+    if value not in state.in_memory:
+        return False
+    assert ctx.flow is not None
+    members = ctx.loop_members[loop]
+    for use in value.uses:
+        if isinstance(use, BlockEdgeOperand):
+            if use.owner.source in members:
+                return False
+            continue
+        assert isinstance(use, OpOperand)
+        block = use.owner.block
+        if block in members and (
+            ctx.flow.loops.node2loop[block] is not loop
+            or not ctx.folds_reload(use.owner, use.number)
+        ):
+            return False
+    return True
 
 
 def _loop_entry_register(
