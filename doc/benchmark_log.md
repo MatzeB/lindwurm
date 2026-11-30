@@ -46,6 +46,57 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-30 20:24 UTC — hot entry alignment (a2c16dbd), scaled edge-move weights and copy blocks into their join (claude_2_followups 75288913 on a2c16dbd)
+
+Cycles of llpc with each change against llpc at main 779a783c: entry
+alignment measured as f261d8c5 (a2c16dbd is the same commit on 3b7766e7),
+the layout changes as cd35676b (75288913 rebased). Laptop, CPU 2, `--march
+native`, PGO+ThinLTO unless marked plain, `--offsets 4 --all-offsets -r 3
+--remeasure-perf` (`~/bench_reports_keep/claude2_followups/cyc3/`).
+Programs the catalog leaves untimed: `perf stat -r 5` of the same builds,
+three alternating rounds, median, one code position (`cyc4/`). Executed
+instructions from DynamoRIO counts (`em5-*.json`, `fa-*.json`).
+
+| workload | change | cycles new/main | Ir new/main |
+| --- | --- | ---: | ---: |
+| Shootout/ackermann@12 | alignment | 0.948 | 1.000 |
+| Shootout-C++/ackermann | alignment | 0.949 | 1.001 |
+| McCat/17-bintr | alignment | 0.952 | 1.001 |
+| BenchmarkGame/recursive | alignment | 0.976 | 1.000 |
+| Shootout/fib2 | alignment | 0.997 | 1.000 |
+| Olden/bisort, em3d | alignment | 0.997, 0.999 | 1.000 |
+| Olden/treeadd | alignment | 1.008 | 0.997 |
+| Shootout/sieve, C++ sieve, nsieve-bits | alignment | 0.998 to 1.000 | 1.000 |
+| Misc-C++/Large/sphereflake | layout | 0.998 | 0.985 |
+| Adobe-C++/functionobjects | layout | 0.995 | 0.998 |
+| Misc-C++/stepanov_container | layout | 0.999 | 0.998 |
+| Stanford/Quicksort (one position) | layout | 0.968 | 0.986 |
+| SciMark2-C/scimark2 (one position) | layout | 0.998 | 0.986 |
+| stepanov_abstraction, vector (one position) | layout | 0.996, 1.004 | 0.998, 0.999 |
+| Shootout/hash, C++ hash (one position) | layout | 1.001, 0.999 | 0.997, 1.000 |
+| MallocBench/espresso (one position) | layout | 1.002 | 0.999 |
+| Olden/mst (one position) | layout | 1.000 | 1.000 |
+| plain Olden/mst (one position) | layout | 0.998 | 1.005 |
+| plain MallocBench/espresso (one position) | layout | 0.993 | 0.999 |
+| plain BitBench/uudecode, uuencode (one position) | layout | 0.998, 1.001 | 1.018, 1.000 |
+| plain Stanford/Puzzle (one position) | layout | 1.021 | 1.003 |
+
+- **ackermann:** main runs 1.40G cycles at three offsets and 1.70G at
+  offset 32, where `Ack`'s entry lands 48 bytes into a line; with
+  `prefalign(64)` it runs 1.399G to 1.402G at all four. recursive's range
+  narrows from 1.21G-1.42G to 1.26G-1.28G.
+- **Alignment size:** llvm-test-suite with PGO +0.074% `.text` (516
+  functions raised, 346 programs; sqlite3 +64 bytes); zlib, zstd, bzip2
+  and xz with PGO raise none.
+- **Layout counts**, PGO: the 71 programs the change moves −0.35% Ir; xz
+  −0.10% Ir and −2.0% taken branches, zlib −0.03% and −0.4%, bzip2 and
+  zstd unchanged. Plain: the 58 programs it moves +0.004%.
+- **Plain losses** come from static estimates choosing the wrong join:
+  Puzzle's `Trial` +1.8% taken branches and +8% branch misses, 2.1% more
+  cycles in all three rounds; uudecode +1.8% Ir at equal cycles; mst
+  `HashInsert` +14% taken branches at equal cycles.
+
+
 ## 2026-11-30 17:31 UTC — loop entry leaves clobbered registers to values the slot serves (claude_3_pgo_losses 840e71f1 on bd98ab29)
 
 Executed instructions only, no cycles: DynamoRIO `--exact` counts of llpc
