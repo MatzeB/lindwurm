@@ -46,6 +46,59 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-30 11:50 UTC — eviction points whose block is entered with the slot filled (claude_3_pgo_losses bda5d942 on 97d2a25c)
+
+Executed instructions only, no cycles: DynamoRIO `--exact` counts of llpc
+at bda5d942 against llpc at main's compiler (7b43137b). Laptop, `--march
+native`, `--toolchain llvm23`; PGO means `--pgo train --lto thin`, CPython
+the pinned profile of the 11-18 rounds
+(`~/bench_reports_keep/claude3_pgo_losses/`, `gate.*.json`,
+`spiff.*.json`).
+
+| suite | workloads | Ir branch/main (geomean) | min | max |
+| --- | ---: | ---: | ---: | ---: |
+| lua, sqlite3 PGO | 2 | 0.9899 | 0.9855 | 0.9943 |
+| lua, sqlite3 plain | 2 | 0.9991 | 0.9983 | 1.0000 |
+| CPython PGO | 26 | 0.9864 | 0.9720 | 1.0003 |
+| zlib PGO | 4 | 1.0000 | 1.0000 | 1.0000 |
+| zlib plain | 4 | 0.9993 | 0.9984 | 0.9999 |
+| zstd PGO | 4 | 0.9990 | 0.9983 | 1.0001 |
+| zstd plain | 4 | 0.9989 | 0.9979 | 1.0000 |
+| bzip2 PGO | 3 | 1.0000 | 1.0000 | 1.0000 |
+| bzip2 plain | 3 | 1.0045 | 1.0034 | 1.0057 |
+| xz PGO | 5 | 0.9994 | 0.9990 | 0.9996 |
+| xz plain | 5 | 1.0001 | 0.9993 | 1.0014 |
+| function plain | 39 | 1.0000 | 1.0000 | 1.0000 |
+
+- **Lua PGO:** −1.45%. `luaV_execute` stored its frame base in the
+  dispatch for the handlers that call; the store is in those handlers
+  now (−1.22G).
+- **CPython PGO:** −0.07% to −2.80% on 25 workloads, most of it in
+  `_PyEval_EvalFrameDefault` (−322M on unpack-list and unpack-tuple).
+  json_loads is +0.03%: its own code drops 14.8M and the shared
+  libraries rise 19.5M, while the other workloads move by 1M at most
+  there.
+- **spiff:** −0.22% PGO, −1.26% plain.
+- **Known, bzip2 plain:** +0.34% to +0.57%, all in `BZ2_decompress`. Its
+  switch resumes into its loops, so the static estimate puts evictions of
+  the incoming %rbp that run 95.7M times at 0.06 of the 133K entries. The
+  stores now sit there, and the walk's restore of the slot on a 39M back
+  edge stays alive to feed them: +95.7M stores, +95.7M reloads, against
+  −56M elsewhere in the function. PGO is unchanged. A frequency
+  misestimate; nothing is done about it, per the allocator's direction.
+- **Known, xz plain:** normal +0.14%. In `lzma_mf_bt4_find` the saves of
+  %rbp, %r12 and %r13 leave the prologue (3 pushes and 3 pops at 10.5M)
+  for stores and loads at 7.6M (−17M). But the alignment padding before
+  a 42.6M fallthrough block grows to two executed nops (+42.6M).
+  filters-checks runs the same function 11M lower.
+- **Dropped follow-up:** pricing the restores that only such stores read
+  into the stores' cost (`refill_weight_dropped.patch`,
+  `refill_reload_asm.mi`) changes no PGO count. It leaves bzip2 as it
+  is, because the estimate still prices the needs at 0.07 against the
+  entry's 1.0. In sqlite3 plain it tips a near-tie in
+  `sqlite3PagerAcquire` to a dominating block the estimate prices at
+  0.312, which really runs 5.4M times (+5.37M, +0.04%).
+
 ## 2026-11-30 07:21 UTC — ANDN reload folds, byte booleans through the split freeze, long-latency chains above calls (claude_3_untimed_losses 7b43137b on 89cdb486)
 
 Three commits against main's compiler (58fc8247; main 89cdb486 changed
