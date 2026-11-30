@@ -77,9 +77,14 @@ llpc at 8ea532fb. Laptop, `--march native`, `--toolchain llvm23`; PGO means
   `sqlite3BtreeMoveto` +7.9M (sqlite3 PGO −0.09%), zstd
   `ZSTD_compressBlock_opt2` +0.8M to +2.9M and `ZSTD_insertBt1` +0.4M to
   +2.4M (zstd plain), bzip2 `fallbackSort` +0.5M (low-work PGO +0.005%).
-- **CPython PGO:** not measured here: in this run the builds of both
-  configurations hit bench.py's 1800 s compile limit (`73_ceval.ll` took
-  1699 s at e705922f).
+- **CPython PGO** (the pinned profile of the 11-18 rounds, measured
+  afterwards with a longer compile limit, `ecm4.cpython-pgo2.json`): 26
+  workloads, geomean 1.0000, from 0.9991 (richards, −3.9M in
+  `_PyEval_EvalFrameDefault`) to 1.0013 (json_loads: its own code drops
+  0.9M; the +18.5M are the shared libraries, as in the 11:50 entry).
+  `_PyEval_EvalFrameDefault` rises by 2.0M at most (scimark-montecarlo).
+  The first run's builds had hit bench.py's then 1800 s compile limit
+  under load (`73_ceval.ll` alone: 1326 s at 8ea532fb).
 
 ## 2026-11-30 13:40 UTC — pushed spill colors, layout-only frequency scaling, zero back edges in layout (claude_2_worst_case b6671dad on e705922f)
 
