@@ -1,0 +1,95 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Captured from exit_copies_join.ll: the inner loop's second test leaves
+// for the join a fifth of the time, through an edge block holding a copy;
+// its latch exit almost never runs. Compaction leaves the join after the
+// copy block, which falls into it (`.LBB0_1`), and the latch exit jumps
+// (doc/block_layout.md, "Loop compaction").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @walk(ptr, i64)
+}
+g = import generic
+func @walk profiled {
+  ^entry(%0:state, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [1000]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [7]
+    %7:llvm<i64> = g.iconst [64]
+    g.br
+    > ^outer %0, %1, %1
+  ^outer(%8:state, %i:llvm<i64>, %sum:llvm<i64>):
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %i, %2
+    %p:llvm<ptr> = g.ptr_add %a, %gep.prep.0
+    %v:llvm<i64>, %9:state = g.load [align=8] %p, %8
+    g.br
+    > ^step %9, %v, %1
+  ^step(%10:state, %x:llvm<i64>, %k:llvm<i64>):
+    %x1:llvm<i64> = g.mul %x, %3
+    %c1:llvm<i1> = g.icmp [pred=$g.ugt] %x1, %4
+    g.br [probabilities=(0x7eb851ec, 0x0147ae14), profiled=true] %c1
+    > ^step2 %10
+    > ^join %10, %x1
+  ^step2(%11:state):
+    %x2:llvm<i64> = g.lshr %x1, %5
+    %c2:llvm<i1> = g.icmp [pred=$g.ugt] %x2, %6
+    g.br [probabilities=(0x66666666, 0x1999999a), profiled=true] %c2
+    > ^latch %11
+    > ^step2.join_crit_edge %11
+  ^latch(%12:state):
+    %k.next:llvm<i64> = g.add %k, %5
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %k.next, %7
+    g.br [probabilities=(0x7ffffffe, 0x00000002), profiled=true] %more
+    > ^step %12, %x2, %k.next
+    > ^join %12, %x2
+  ^step2.join_crit_edge(%13:state):
+    g.br
+    > ^join %13, %k
+  ^join(%14:state, %r:llvm<i64>):
+    %i.next:llvm<i64> = g.add %i, %5
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %n
+    %sum.next:llvm<i64> = g.add %sum, %r
+    g.br [probabilities=(0x00000002, 0x7ffffffe), profiled=true] %done
+    > ^exit %14
+    > ^outer %14, %i.next, %sum.next
+  ^exit(%15:state):
+    g.return
+    > ^abi_exit %15, %sum.next
+  ^abi_exit(%16:state, %17:llvm<i64>):
+}
+// ```output
+// walk:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	%r8, %rdx
+// .LBB0_2:
+// 	addq	%rdx, %rcx
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	je	.LBB0_7
+// .LBB0_3:
+// 	movq	(%rdi,%rax,8), %rdx
+// 	xorl	%r8d, %r8d
+// .LBB0_4:
+// 	leaq	(%rdx,%rdx,2), %rdx
+// 	cmpq	$1000, %rdx
+// 	jbe	.LBB0_2
+// 	shrq	$1, %rdx
+// 	cmpq	$7, %rdx
+// 	jbe	.LBB0_1
+// 	incq	%r8
+// 	cmpq	$64, %r8
+// 	jb	.LBB0_4
+// 	jmp	.LBB0_2
+// .LBB0_7:
+// 	movq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

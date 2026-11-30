@@ -19,8 +19,11 @@ A block B qualifies when
 - nothing they write is live at the end of P towards another successor, is
   read by P's branch (its flags), or is fed on another of P's edges;
 - B runs at least a third as often as P's other successors together, going
-  by static block frequencies: the moves cost those paths less than the
-  jump costs B's.
+  by block frequencies: the moves cost those paths less than the jump
+  costs B's. The weights are scaled ones (`scaled_weight()`), not clamped:
+  with a profile a hot loop of `main` runs far above the clamp, where every
+  block would weigh the same and every edge would pass. sphereflake's
+  unrolled square root ran each exit's copy on all five tests.
 
 Operands naming B's block arguments are rewritten to the values P passes on
 the edge, which have the same registers; an argument nothing reads any more
@@ -230,8 +233,8 @@ def _sink_constants(
         others = [other for other in predecessor.outs if other is not edge]
         if not others or any(other.dest is block for other in others):
             continue
-        other_weight = sum(frequencies.bounded_weight(other.dest) for other in others)
-        if frequencies.bounded_weight(block) >= _MIN_SHARE * other_weight:
+        other_weight = sum(frequencies.scaled_weight(other.dest) for other in others)
+        if frequencies.scaled_weight(block) >= _MIN_SHARE * other_weight:
             continue
         position = 0
         for operation in predecessor.operations[:-1]:
@@ -285,8 +288,8 @@ def _hoist(
         others = [other for other in predecessor.outs if other is not edge]
         if not others or any(other.dest is block for other in others):
             continue
-        other_weight = sum(frequencies.bounded_weight(other.dest) for other in others)
-        if frequencies.bounded_weight(block) < _MIN_SHARE * other_weight:
+        other_weight = sum(frequencies.scaled_weight(other.dest) for other in others)
+        if frequencies.scaled_weight(block) < _MIN_SHARE * other_weight:
             continue
 
         # What the other paths still need at the end of the predecessor.

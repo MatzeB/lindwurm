@@ -36,7 +36,7 @@ class BranchProbabilityInfo[NodeT]:
 class BlockFrequencyInfo[NodeT]:
     branches: BranchProbabilityInfo[NodeT]
     frequencies: dict[NodeT, float]
-    # The largest finite frequency, by which `layout_weight()` scales.
+    # The largest finite frequency, by which `scaled_weight()` scales.
     largest: float = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -64,10 +64,11 @@ class BlockFrequencyInfo[NodeT]:
             raise ValueError("maximum frequency must be finite and positive")
         return min(self.frequency(node), maximum)
 
-    def layout_weight(
+    def scaled_weight(
         self, node: NodeT, maximum: float = DEFAULT_MAX_FREQUENCY
     ) -> float:
-        """A finite weight for block layout: `maximum` for a closed cycle's
+        """A finite weight for decisions that compare weights with each
+        other, block layout and edge moves: `maximum` for a closed cycle's
         infinite visits, and the finite frequencies scaled down together
         where the largest exceeds it, so that they keep their ratios. A
         profile's counts make a hot loop of `main` run a billion times per
@@ -81,12 +82,12 @@ class BlockFrequencyInfo[NodeT]:
             return frequency * (maximum / self.largest)
         return frequency
 
-    def layout_edge_weight(
+    def scaled_edge_weight(
         self, node: NodeT, successor_index: int, maximum: float = DEFAULT_MAX_FREQUENCY
     ) -> float:
-        """The share of `layout_weight()` that takes the edge."""
+        """The share of `scaled_weight()` that takes the edge."""
         probability = self.branches.probabilities[node][successor_index]
-        return self.layout_weight(node, maximum) * probability if probability else 0.0
+        return self.scaled_weight(node, maximum) * probability if probability else 0.0
 
 
 def compute_branch_probabilities[NodeT](

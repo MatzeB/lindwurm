@@ -193,12 +193,14 @@ Function costs cap weights at 1,000,000 by default (configurable), and reports
 explicitly indicate when the cap was applied. Large finite frequencies are
 clamped to the cap as well: register allocation, frame and cost decisions
 take `bounded_weight()`, and their constants are tuned to clamped weights.
-Block layout takes `layout_weight()` instead, which, where the largest
-finite frequency exceeds the cap, scales all finite frequencies down by the
-same factor: a profile's counts make a hot loop of `main` run a billion
-times per entry, and clamped, its blocks and edges would all weigh the same
-and its loops could not be rotated. `layout_edge_weight()` is an edge's
-share of its source's layout weight. This permits meaningful finite
+Decisions that only compare weights with each other, block layout and
+edge-move hoisting, take `scaled_weight()` instead, which, where the
+largest finite frequency exceeds the cap, scales all finite frequencies
+down by the same factor: a profile's counts make a hot loop of `main` run a
+billion times per entry, and clamped, its blocks and edges would all weigh
+the same, its loops could not be rotated, and every edge would pass a
+share test. `scaled_edge_weight()` is an edge's share of its source's
+scaled weight. This permits meaningful finite
 before/after differences for nonterminating functions. Unbounded frequency
 results continue to describe the original model.
 
