@@ -1,4 +1,5 @@
 __pycache__
+/.direnv/
 # Actual output of a failing prysk test
 *.t.err
 # The file a failing MIR output check would have written

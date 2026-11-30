@@ -160,6 +160,14 @@
           pkgs = import nixpkgs { inherit system; };
         in
         {
+          default = pkgs.mkShell {
+            packages = [
+              pkgs.bashInteractive
+              pkgs.python3
+              pkgs.uv
+            ];
+          };
+
           # The pinned compilers of bench.py's default on PATH, for running
           # llc, clang or scripts/bench_diff.py by hand; cc is the same clang.
           # CMake, Ninja and tclsh build the llvm-test-suite, so bench.py

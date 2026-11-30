@@ -14,6 +14,10 @@ updating from a remote. Other branches and tags are unaffected.
 
 This is a local guard: it depends on keeping the hook installed and enabled.
 
+`nix develop` provides `uv`, Python for table generation, Bash and the native
+build tools. With direnv configured, run `direnv allow` to load the shell
+when you enter the checkout.
+
 Python 3.12+ is required. Run the checks with:
 
 ```bash
