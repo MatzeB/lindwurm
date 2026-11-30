@@ -199,10 +199,12 @@ and loop compaction keep ordinary conditional regions and loops together.
    Keep all retained members of each loop contiguous. After a complete inner
    loop, prefer a remaining member whose first block is a fall-through successor
    of the loop's last block, unless the block greedy placement put in front of
-   that member falls into it as well: an edge block holding the copies of one
-   exit runs every time it is entered and falls into its join there, while
-   the inner loop's last block reaches the same join through a rare exit and
-   only got there because the join was the loop's exit target. Otherwise
+   that member falls into it more often: an edge block holding the copies of
+   a frequent exit falls into its join, while the inner loop's last block
+   reaches the same join through a rare exit and only got there because the
+   join was the loop's exit target. The other way round, a list walk's latch
+   runs to the end of the list far more often than a rare found-key check
+   falls into the join, and keeps the join. Otherwise
    preserve the scope order. This prevents
    an early exit chain from splitting the rest of a loop into a distant island.
    A block member that cannot fall into the member following it in greedy

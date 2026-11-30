@@ -768,6 +768,27 @@ def _falls_into(
     )
 
 
+def _fall_frequency(
+    previous: Block | None,
+    target: Block,
+    forward: dict[Block, Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> float:
+    """How often `previous` falls into `target` where it is placed in front
+    of it, or -1 where it cannot."""
+    if previous is None:
+        return -1.0
+    return max(
+        (
+            frequencies.edge_frequency(previous, index)
+            for index, edge in enumerate(previous.outs)
+            if forward.get(edge.dest, edge.dest) is target
+            and _can_fall_through(previous, index)
+        ),
+        default=-1.0,
+    )
+
+
 def _fallthrough_member(
     tail: Block,
     pending: dict[Block | Loop[Block], None],
@@ -958,11 +979,18 @@ def _compact_loops(
                 target = forward.get(edge.dest, edge.dest)
                 candidate = heads.get(target)
                 frequency = frequencies.edge_frequency(tail, index)
+                previous = greedy_prev.get(target)
                 if (
                     candidate in pending
                     and _can_fall_through(tail, index)
                     and frequency > best_frequency
-                    and not _falls_into(greedy_prev.get(target), target, tail, forward)
+                    # The block greedy placement put in front of the target
+                    # keeps falling into it where it does so more often.
+                    and (
+                        previous is tail
+                        or _fall_frequency(previous, target, forward, frequencies)
+                        <= frequency
+                    )
                 ):
                     chosen, best_frequency = candidate, frequency
         # A loop around a call of the function itself is entered once per

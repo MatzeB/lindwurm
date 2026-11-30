@@ -1,0 +1,92 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Captured from rare_exit_join.ll: the walk's latch leaves for the join at
+// the end of the list, far more often than the found key's check
+// (`.LBB0_4`) does. The latch keeps falling into the join and the check
+// jumps there (doc/block_layout.md, "Loop compaction").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%node = type { i32, ptr, ptr }
+declare void @abort() noreturn
+declare void @insert(ptr, ptr, i32)
+}
+g = import generic
+func @insert profiled {
+  ^entry(%0:state, %bucket:llvm<ptr>, %fresh:llvm<ptr>, %key:llvm<i32>):
+    %first:llvm<ptr>, %1:state = g.load [align=8] %bucket, %0
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %first, %2
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<ptr> = g.constant [constant="ptr null"]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %abort:llvm<ptr> = g.global [@abort]
+    g.br [probabilities=(0x00000863, 0x7ffff79d), profiled=true] %empty
+    > ^join %1
+    > ^walk.preheader %1
+  ^walk.preheader(%7:state):
+    g.br
+    > ^walk %7, %first
+  ^walk(%8:state, %p:llvm<ptr>):
+    %k:llvm<i32>, %9:state = g.load [align=8] %p, %8
+    %hit:llvm<i1> = g.icmp [pred=$g.eq] %k, %key
+    g.br [probabilities=(0x000aeb45, 0x7ff514bb), profiled=true] %hit
+    > ^found %9
+    > ^step %9
+  ^step(%10:state):
+    %np:llvm<ptr> = g.ptr_add %p, %3
+    %next:llvm<ptr>, %11:state = g.load [align=8] %np, %10
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %next, %4
+    g.br [probabilities=(0x622a829b, 0x1dd57d65), profiled=true] %more
+    > ^walk %11, %next
+    > ^walk.loopexit %11
+  ^found(%12:state):
+    %vp:llvm<ptr> = g.ptr_add %p, %5
+    %v:llvm<ptr>, %13:state = g.load [align=8] %vp, %12
+    %taken:llvm<i1> = g.icmp [pred=$g.ne] %v, %6
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %taken
+    > ^fail %13
+    > ^join %13
+  ^fail(%14:state):
+    %15:state = g.call [function_type=llvm<"void ()">] %abort, %14
+    g.unreachable %15
+  ^walk.loopexit(%16:state):
+    g.br
+    > ^join %16
+  ^join(%17:state):
+    %head:llvm<ptr>, %18:state = g.load [align=8] %bucket, %17
+    %fp:llvm<ptr> = g.ptr_add %fresh, %3
+    %19:state = g.store [align=8] %head, %fp, %18
+    %20:state = g.store [align=8] %key, %fresh, %19
+    %21:state = g.store [align=8] %fresh, %bucket, %20
+    g.return
+    > ^exit %21
+  ^exit(%22:state):
+}
+// ```output
+// insert:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	testq	%rax, %rax
+// 	je	.LBB0_3
+// .LBB0_1:
+// 	cmpl	%edx, (%rax)
+// 	je	.LBB0_4
+// 	movq	16(%rax), %rax
+// 	testq	%rax, %rax
+// 	jne	.LBB0_1
+// .LBB0_3:
+// 	movq	(%rdi), %rax
+// 	movq	%rax, 16(%rsi)
+// 	movl	%edx, (%rsi)
+// 	movq	%rsi, (%rdi)
+// 	retq
+// .LBB0_4:
+// 	cmpq	$0, 8(%rax)
+// 	je	.LBB0_3
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	abort@PLT
+// 	ud2
+// 	.cfi_endproc
+// ```
