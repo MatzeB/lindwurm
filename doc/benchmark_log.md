@@ -46,6 +46,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-30 17:31 UTC — loop entry leaves clobbered registers to values the slot serves (claude_3_pgo_losses 840e71f1 on bd98ab29)
+
+Executed instructions only, no cycles: DynamoRIO `--exact` counts of llpc
+at the change (measured as 2fe3852d, the same code on 8ea532fb) against
+llpc at 8ea532fb. Laptop, `--march native`, `--toolchain llvm23`; PGO means
+`--pgo train --lto thin` (`~/bench_reports_keep/claude3_pgo_losses/`,
+`ecm4.*.json`).
+
+| suite | workloads | Ir branch/main (geomean) | min | max |
+| --- | ---: | ---: | ---: | ---: |
+| lua, sqlite3, spiff PGO | 3 | 0.9968 | 0.9912 | 1.0000 |
+| lua, sqlite3, spiff plain | 3 | 0.9996 | 0.9992 | 1.0000 |
+| zlib PGO | 4 | 1.0000 | 1.0000 | 1.0000 |
+| zlib plain | 4 | 1.0000 | 1.0000 | 1.0000 |
+| zstd PGO | 4 | 0.9984 | 0.9960 | 0.9999 |
+| zstd plain | 4 | 0.9993 | 0.9982 | 0.9999 |
+| bzip2 PGO | 3 | 1.0000 | 1.0000 | 1.0000 |
+| bzip2 plain | 3 | 1.0000 | 1.0000 | 1.0000 |
+| xz PGO | 5 | 0.9997 | 0.9994 | 0.9998 |
+| xz plain | 5 | 1.0000 | 1.0000 | 1.0000 |
+| function plain | 39 | 1.0000 | 1.0000 | 1.0000 |
+
+- **spiff PGO:** −0.88%, all of it `G_do_miller` (−85M): its inner loop
+  calls on every round and compares against the two bounds, which now
+  stay in their slots instead of being restored after each call.
+- **zstd PGO:** decompress −0.40% (`ZSTD_decompressBlock_internal`
+  −206M), ref −0.13%.
+- **Rises**, each in a workload that drops overall:
+  `sqlite3BtreeMoveto` +7.9M (sqlite3 PGO −0.09%), zstd
+  `ZSTD_compressBlock_opt2` +0.8M to +2.9M and `ZSTD_insertBt1` +0.4M to
+  +2.4M (zstd plain), bzip2 `fallbackSort` +0.5M (low-work PGO +0.005%).
+- **CPython PGO:** not measured here: in this run the builds of both
+  configurations hit bench.py's 1800 s compile limit (`73_ceval.ll` took
+  1699 s at e705922f).
+
 ## 2026-11-30 13:40 UTC — pushed spill colors, layout-only frequency scaling, zero back edges in layout (claude_2_worst_case b6671dad on e705922f)
 
 Cycles of llpc at b6671dad (3f3faa85, 9b82ba1b, 0d196dfe, 292689e8,
