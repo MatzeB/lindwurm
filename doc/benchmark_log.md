@@ -46,6 +46,32 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-30 23:16 UTC — subset tests in equality conjunctions as andn (475018e5, 6025758b on 2ba21a36)
+
+Cycles of llpc with the change (measured as 47dafa7e, the same code for
+fourinarow as 6025758b) against llpc at 1d49382e (the tree of 2ba21a36),
+and llc. Laptop, CPU 2, `--march native`, plain, `--offsets 4
+--all-offsets -r 3 --remeasure-perf`
+(`~/bench_reports_keep/claude2_fourinarow/cyc/`). Executed instructions
+from DynamoRIO counts (`gate/count-plain.json`). A build-only comparison
+of the llvm-test-suite's 347 programs, plain and PGO+ThinLTO, and of
+zlib, zstd, bzip2 and xz finds FreeBench/fourinarow the only program
+whose assembly changes (`gate/changed-*.txt`).
+
+| workload | cycles new/main | Ir new/main | cycles new/llc | Ir new/llc |
+| --- | ---: | ---: | ---: | ---: |
+| FreeBench/fourinarow | 1.000 | 0.950 | 1.032 | 0.967 |
+
+- **Instructions:** `value`'s 225 subset tests, 42 of them joined in
+  pairs, lose their `mov`/`and`/`xor` and second reload: 1678M to 1594M
+  (llc 1649M), stack loads 304M to 262M (llc 254M), `.text` 25445 to
+  25009 bytes.
+- **Cycles:** 4.52G at every offset before and after, llc 4.39G.
+  `value` is a serial chain of 450 `cvtsi2ss`, `vfmadd231ss`,
+  `cvttss2si`, `cmov` steps per call, about 20.1 cycles a step (llc
+  19.5); the removed instructions are off that chain.
+
+
 ## 2026-11-30 20:24 UTC — hot entry alignment (a2c16dbd), scaled edge-move weights and copy blocks into their join (claude_2_followups 75288913 on a2c16dbd)
 
 Cycles of llpc with each change against llpc at main 779a783c: entry
