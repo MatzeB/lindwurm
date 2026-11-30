@@ -1,6 +1,7 @@
 # To send back to the Python repository
 
-Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent.
+Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent. An entry
+is removed once Python's fix is ported.
 
 ## Assembly trimming (`--asm=body`)
 
@@ -23,15 +24,6 @@ parse them. Decide whether Python should stay lenient (then Rust needs the same 
 - [ ] `test/llvm_parse/debug_records.ll` line 16: `uselistorder i32 %x, { 2, 0, 1 }` where `%x` has two
   real uses plus uses in `#dbg_value(!DIArgList(...))` records. Python seems to count the debug-record
   references (three indexes accepted); LLVM: `wrong number of indexes, expected 2`.
-
-## LLVM reader (pin 86e74fd4)
-
-Found while porting `llvm_parse/parser.py` to Rust's token reader. Rust copies each until Python
-changes it.
-
-- [x] `_parse_function_body` ends a body at the end of the text as well as at `}`: a module whose
-  last function lacks its closing brace is read without complaint (LLVM: `expected instruction
-  opcode`). Fixed in 3d3f0673.
 
 ## One file for the adjustments of the TableGen dump
 
@@ -67,24 +59,6 @@ Found while porting `isel/simplify/`. Rust copies each until Python changes it.
   the docstring speaks of the lanes the outer shuffle selects.
 - [ ] `constant_range.parse_range`: `int(typ[1:])` is outside the `try`, so a malformed width
   raises; Rust returns None.
-- [x] `icmp.thread_over_select`/`thread_over_phi` swap an `fcmp` predicate with the integer
-  `swapped()` (KeyError on `olt`, `oeq`, ...; seen on corpus files): fixed in b49c01e4. The
-  RecursionError of `is_known_nonzero` over PHIs on corpus files: fixed in 2631a4a8.
-
-## Strength reduction expander (pin 86e74fd4)
-
-Found on corpus seed 2054 (`0b1c236d…`, `PyUnicode_FindChar`). Rust copies it until Python changes it.
-
-- [x] `Expander._reusable_phi` compares `node_of(describe(phi))` with the recurrence to expand,
-  also for the phis the expander made itself. Their description is taken from the instructions it
-  emitted, and the analysis folds them (`zext (zext (trunc x))` is one extension) where the node
-  keeps both, so the expander does not recognise its own phi: it makes a new one for the same
-  recurrence each time, and expands the start again when the key differs (post-increment).
-  `_merge_congruent_phis` does not clean this up either: it compares each phi only with the first
-  one seen per description, and the re-expanded start has other poison sources. In that loop,
-  three pointer phis with the same start and step stay where one would do. Either remember the
-  node each new phi was made for, or make `node_of` canonical in the same way as the analysis.
-  Fixed in 41747bc7: the expander remembers the node of each new phi (`phi_nodes`).
 
 ## Block merging (pin 4bf7dde6)
 
