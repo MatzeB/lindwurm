@@ -83,6 +83,19 @@ def test_bounded_weights_do_not_modify_frequencies() -> None:
             info.bounded_weight("a", maximum)
 
 
+def test_bounded_weights_keep_ratios() -> None:
+    # Above the maximum, finite frequencies are scaled down together rather
+    # than clamped, so that a hot loop's blocks keep their ratios.
+    info = _analyze({"entry": ("a",), "a": ("a", "b"), "b": ()}, "entry")
+    assert info.frequency("a") == pytest.approx(11)
+    assert info.bounded_weight("a", 5) == pytest.approx(5)
+    assert info.bounded_weight("b", 5) == pytest.approx(5 / 11)
+    assert info.bounded_weight("b", 100) == pytest.approx(1)
+    assert info.bounded_edge_weight("a", 0, 5) == pytest.approx(
+        5 * info.branches.probabilities["a"][0]
+    )
+
+
 @pytest.mark.parametrize("weight", [0.0, -1.0, inf, float("nan")])
 def test_invalid_exit_weight(weight: float) -> None:
     graph = {"entry": ()}

@@ -190,10 +190,14 @@ Closed reachable SCCs have infinite expected visits under the branch model.
 They send no flow onward and do not invent an exit. Frequency queries retain
 infinity, while `bounded_weight()` gives heuristic consumers finite weights.
 Function costs cap weights at 1,000,000 by default (configurable), and reports
-explicitly indicate when the cap was applied. Large finite frequencies are
-capped as well. This permits meaningful finite before/after differences for
-nonterminating functions, at the expense of exact frequency ratios after
-saturation. Uncapped frequency results continue to describe the original model.
+explicitly indicate when the cap was applied. Where the largest finite
+frequency exceeds the cap, `bounded_weight()` scales all finite frequencies
+down by the same factor instead of clamping them: a profile's counts make a
+hot loop of `main` run a billion times per entry, and clamped, its blocks
+and edges would all weigh the same. `bounded_edge_weight()` is an edge's
+share of its source's weight. This permits meaningful finite before/after
+differences for nonterminating functions; only infinite visits lose their
+ratios. Unbounded frequency results continue to describe the original model.
 
 Floating-point rounding is expected; tests check conservation with tolerance.
 Extremely small probabilities can underflow and ill-conditioned irreducible

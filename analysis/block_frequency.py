@@ -36,6 +36,15 @@ class BranchProbabilityInfo[NodeT]:
 class BlockFrequencyInfo[NodeT]:
     branches: BranchProbabilityInfo[NodeT]
     frequencies: dict[NodeT, float]
+    # The largest finite frequency, by which `bounded_weight()` scales.
+    largest: float = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        largest = max(
+            (value for value in self.frequencies.values() if isfinite(value)),
+            default=0.0,
+        )
+        object.__setattr__(self, "largest", largest)
 
     def frequency(self, node: NodeT) -> float:
         """Expected visits; unreachable nodes have zero, closed cycles infinity."""
@@ -48,10 +57,27 @@ class BlockFrequencyInfo[NodeT]:
     def bounded_weight(
         self, node: NodeT, maximum: float = DEFAULT_MAX_FREQUENCY
     ) -> float:
-        """A finite heuristic weight, including for nonterminating functions."""
+        """A finite heuristic weight, including for nonterminating functions:
+        `maximum` for a closed cycle's infinite visits, and the finite
+        frequencies scaled down together where the largest exceeds it, so
+        that they keep their ratios. A profile's counts make a hot loop of
+        `main` run a billion times per entry; clamped, all its blocks and
+        edges would weigh the same."""
         if not isfinite(maximum) or maximum <= 0:
             raise ValueError("maximum frequency must be finite and positive")
-        return min(self.frequency(node), maximum)
+        frequency = self.frequency(node)
+        if not isfinite(frequency):
+            return maximum
+        if self.largest > maximum:
+            return frequency * (maximum / self.largest)
+        return frequency
+
+    def bounded_edge_weight(
+        self, node: NodeT, successor_index: int, maximum: float = DEFAULT_MAX_FREQUENCY
+    ) -> float:
+        """The share of `bounded_weight()` that takes the edge."""
+        probability = self.branches.probabilities[node][successor_index]
+        return self.bounded_weight(node, maximum) * probability if probability else 0.0
 
 
 def compute_branch_probabilities[NodeT](

@@ -215,10 +215,7 @@ def _loop_entries(
             continue
         for index, out in enumerate(source.outs):
             if out is edge:
-                total += min(
-                    frequencies.edge_frequency(source, index),
-                    frequencies.bounded_weight(source),
-                )
+                total += frequencies.bounded_edge_weight(source, index)
     return total
 
 
@@ -512,10 +509,7 @@ def _align_loop_blocks(
         if frequency < frequencies.bounded_weight(header) * _COLD:
             continue
         fallthrough = sum(
-            min(
-                frequencies.edge_frequency(previous, index),
-                frequencies.bounded_weight(previous),
-            )
+            frequencies.bounded_edge_weight(previous, index)
             for index, edge in enumerate(previous.outs)
             if edge.dest is block and _can_fall_through(previous, index)
         )
@@ -627,9 +621,7 @@ def _align_small_loops(
 def _edge_weight(
     frequencies: BlockFrequencyInfo[Block], block: Block, index: int
 ) -> float:
-    return min(
-        frequencies.edge_frequency(block, index), frequencies.bounded_weight(block)
-    )
+    return frequencies.bounded_edge_weight(block, index)
 
 
 def _branch_cost(
@@ -1080,10 +1072,7 @@ def layout_blocks(
             # predecessors, but a forwarded edge must not make one either.
             if target is exit_block or target is block or target is entry:
                 continue
-            frequency = min(
-                frequencies.edge_frequency(block, index),
-                frequencies.bounded_weight(block),
-            )
+            frequency = frequencies.bounded_edge_weight(block, index)
             exit_penalty = 0.0
             source_loop = loops.node2loop[block]
             target_loop = loops.node2loop[target]
