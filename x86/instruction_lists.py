@@ -933,6 +933,9 @@ _SECOND_OPERAND_MEMORY_FORMS: list[
     (ins.I_SUB64rr, ins.I_SUB64rm),
     (ins.I_AND32rr, ins.I_AND32rm),
     (ins.I_AND64rr, ins.I_AND64rm),
+    # ANDN complements src1; src2 is the operand that can come from memory.
+    (ins.I_ANDN32rr, ins.I_ANDN32rm),
+    (ins.I_ANDN64rr, ins.I_ANDN64rm),
     (ins.I_OR32rr, ins.I_OR32rm),
     (ins.I_OR64rr, ins.I_OR64rm),
     (ins.I_XOR32rr, ins.I_XOR32rm),
