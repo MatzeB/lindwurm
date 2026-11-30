@@ -46,6 +46,61 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-30 13:40 UTC — pushed spill colors, layout-only frequency scaling, zero back edges in layout (claude_2_worst_case b6671dad on e705922f)
+
+Cycles of llpc at b6671dad (3f3faa85, 9b82ba1b, 0d196dfe, 292689e8,
+b6671dad) against llpc at main e705922f, and llc. Laptop, CPU 2, `--march
+native`, PGO+ThinLTO (`--pgo train --lto thin`), `--offsets 4
+--all-offsets -r 3 --remeasure-perf`; floyd-warshall, at about 40 s a run,
+`-r 1` and no llc (`~/bench_reports_keep/claude2_worst_case/cyc2/`).
+Executed instructions from DynamoRIO counts of the same builds (`gate/`).
+
+| workload | cycles branch/main | Ir branch/main | cycles branch/llc |
+| --- | ---: | ---: | ---: |
+| Shootout/sieve | 0.794 | 1.007 | 0.838 |
+| VersaBench/8b10b | 0.848 | 1.013 | 0.964 |
+| Shootout-C++/ackermann | 0.876 | 0.917 | 1.049 |
+| Shootout/ackermann@12 | 0.874 | 0.917 | 1.045 |
+| floyd-warshall | 0.923 | 0.948 | — |
+| Misc-C++/Large/sphereflake | 0.966 | 0.982 | 1.004 |
+| BenchmarkGame/nsieve-bits | 0.968 | 1.023 | 0.975 |
+| Shootout/heapsort | 0.986 | 1.026 | 1.003 |
+| Shootout-C++/sieve | 0.999 | 1.002 | 1.009 |
+| function nsieve-bits, nsieve-byte | 1.000 | 1.000 | 1.06 |
+| zlib (4 workloads) | 0.990 to 0.995 | 1.000 | — |
+| zstd (4) | 0.993 to 0.999 | 1.000 | — |
+| bzip2 (3) | 0.997 to 1.000 | 1.000 | — |
+
+- **sieve:** a profile's counts put `main`'s loop above the 1,000,000
+  clamp, its blocks all weighed the same, and the loop was not rotated;
+  main swung between 6.7G and 8.9G cycles by offset. Scaled layout
+  weights rotate it: 6.29G to 6.43G at every offset, branch misses −93%.
+- **8b10b:** offset-dependent: 7.1G at offsets 16 and 48, 9.1G to 9.4G at
+  0 and 32; main runs 9.4G to 9.8G, llc 8.5G at all offsets.
+- **ackermann:** the frame setup's separate save slot of %r15 is gone
+  (3f3faa85): 1.40G cycles, llc's, at three offsets. At offset 32 both
+  programs stay at main's 1.70G; an alignment-sensitive spot, open.
+- **floyd-warshall:** the scalar loop behind failing runtime checks, whose
+  back edge the vectorizer weighs zero, branches back with one `jne`
+  instead of `je` out and `jmp` back (−21.9G jumps).
+- **Untimed:** Linpack/linpack-pc and RSBench are untimed in the
+  catalog and have no cycles. Their Ir: linpack +1.10%, all executed
+  alignment padding (+67M nops) before a loop that runs once per entry
+  but that the estimate makes look hot; rsbench −1.29%.
+- **Known Ir increases**, layout trading taken branches for jumps, none
+  slower in cycles where timed: heapsort +2.55%, nsieve-bits +2.34%,
+  Bubblesort +2.16%, 8b10b +1.27%, sieve +0.70% (−1.04G taken branches),
+  bintr +1.54%, analyzer +0.53% (−16M taken branches for +1M jumps).
+- **Allocation:** ackermann −8.33% Ir with PGO, recursive −2.73%; plain
+  llvm-test-suite −0.02% (AMGmk −1.36%). Scaled weights for register
+  allocation too (9b82ba1b alone) moved spills into hot loops (huffbench
+  `compdecomp` +4.5%, SimpleMOC `transport_sweep` +3.3%) and won as much
+  elsewhere (scimark2 −1.7%, 7zip −1.1%, ReedSolomon −1.2%); 292689e8
+  keeps the clamp there.
+- **Dropped:** padding loops by the profile's frequencies rather than the
+  estimate: linpack's nops go, rsbench's gain and bintr +1.5% come back,
+  cycles equal to the branch everywhere measured.
+
 ## 2026-11-30 11:50 UTC — eviction points whose block is entered with the slot filled (claude_3_pgo_losses bda5d942 on 97d2a25c)
 
 Executed instructions only, no cycles: DynamoRIO `--exact` counts of llpc
