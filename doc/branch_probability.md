@@ -84,7 +84,10 @@ heuristics are tried in order and **the first that applies wins**:
    `br`, `switch`, `indirectbr`, `invoke` or `callbr`, normalized; an edge
    into a block estimated unreachable (below) is capped at the raw
    probability 1/2^31, and the rest distributed proportionally over the
-   other edges.
+   other edges. Unlike LLVM, weights that give a loop's back edge zero
+   while another edge has some are passed over for the estimate below: the
+   vectorizer writes them on its scalar loop whatever runs
+   (doc/block_layout.md, "Joins and profile data").
 2. **Estimated block weights** (`calcEstimatedHeuristics`), the newer
    replacement of the separate loop, unreachable, cold and invoke
    heuristics. `estimateBlockWeights()` first assigns weights to blocks:

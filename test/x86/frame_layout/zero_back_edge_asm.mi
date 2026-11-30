@@ -1,0 +1,105 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Captured from zero_back_edge.ll: the scalar loop's latch, whose back edge
+// weighs zero in the profile, keeps the estimate (doc/block_layout.md,
+// "Joins and profile data") and branches back on its conditional branch.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @rows(ptr, ptr, i64, i1)
+declare i32 @llvm.smin.i32(i32, i32)
+}
+g = import generic
+func @rows profiled {
+  ^entry(%0:state, %d:llvm<ptr>, %r:llvm<ptr>, %n:llvm<i64>, %fast:llvm<i1>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [2]
+    %4:state = g.arbitrary_state
+    %5:llvm<i64> = g.iconst [1]
+    g.br
+    > ^row %0, %d, %1
+  ^row(%6:state, %lsr.iv:llvm<ptr>, %i:llvm<i64>):
+    %k:llvm<i32>, %7:state = g.load [align=4] %r, %6
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %i, %2
+    %line:llvm<ptr> = g.ptr_add %d, %gep.prep.0
+    g.br [probabilities=(0x7ff44d23, 0x000bb2dd), profiled=true] %fast
+    > ^wide %7
+    > ^scalar.preheader %7
+  ^wide(%8:state):
+    %9:state = g.store [align=4] %k, %line, %8
+    g.br
+    > ^latch %9
+  ^scalar.preheader(%10:state):
+    g.br
+    > ^scalar %10, %1
+  ^scalar(%11:state, %j:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %j, %3
+    %scevgep3:llvm<ptr> = g.ptr_add %lsr.iv, %lsr.shl1
+    %v:llvm<i32>, %12:state = g.load [align=4] %scevgep3, %11
+    %lsr.shl:llvm<i64> = g.shl %j, %3
+    %scevgep:llvm<ptr> = g.ptr_add %r, %lsr.shl
+    %w:llvm<i32>, %13:state = g.load [align=4] %scevgep, %11
+    %14:state = g.state_join %12:state, %13:state
+    %s:llvm<i32> = g.add [flags=("nsw")] %w, %k
+    %m:llvm<i32>, %15:state = g.builtin_call [callee_name="llvm.smin.i32", function_type=llvm<"i32 (i32, i32)">] %v, %s, %4
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %lsr.shl
+    %16:state = g.store [align=4] %m, %scevgep2, %14
+    %j.next:llvm<i64> = g.add %j, %5
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %j.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^scalar.loopexit %16
+    > ^scalar %16, %j.next
+  ^scalar.loopexit(%17:state):
+    g.br
+    > ^latch %17
+  ^latch(%18:state):
+    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %5
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %n
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %2
+    g.br [probabilities=(0x000bb2dd, 0x7ff44d23), profiled=true] %end
+    > ^exit %18
+    > ^row %18, %scevgep1, %i.next
+  ^exit(%19:state):
+    g.return
+    > ^abi_exit %19
+  ^abi_exit(%20:state):
+}
+// ```output
+// rows:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	xorl	%eax, %eax
+// 	movq	%rdi, %r8
+// 	jmp	.LBB0_3
+// .LBB0_1:
+// 	xorl	%r10d, %r10d
+// 	.p2align	4
+// .LBB0_2:
+// 	movl	%r9d, %r11d
+// 	addl	(%rsi,%r10,4), %r11d
+// 	movl	(%rdi,%r10,4), %ebx
+// 	cmpl	%r11d, %ebx
+// 	cmovll	%ebx, %r11d
+// 	movl	%r11d, (%rdi,%r10,4)
+// 	incq	%r10
+// 	cmpq	%r10, %rdx
+// 	jne	.LBB0_2
+// 	jmp	.LBB0_5
+// 	.p2align	4
+// .LBB0_3:
+// 	movl	(%rsi), %r9d
+// 	testb	$1, %cl
+// 	je	.LBB0_1
+// 	movl	%r9d, (%r8,%rax,4)
+// .LBB0_5:
+// 	incq	%rax
+// 	addq	$4, %rdi
+// 	cmpq	%rdx, %rax
+// 	jne	.LBB0_3
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

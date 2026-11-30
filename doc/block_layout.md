@@ -360,6 +360,21 @@ doc/branch_probability.md, "Where they live"), and only it gets the
 profile odds. LLVM decides by the function alone. Weights that a pass
 copied onto another branch, as loop peeling does, still look measured.
 
+One kind of weight is not taken as measured: a zero on a loop's back edge,
+into the header of a loop around the branch, while another edge has some
+(`_zero_back_edge()` in analysis/branch_probability.py). The loop
+vectorizer gives the scalar loop behind its runtime checks
+`!{!"branch_weights", i32 1, i32 0}` whatever training saw, and where the
+checks fail at run time, as in floyd-warshall, that loop runs every
+iteration. Taken at its word, the branch puts the exit on the conditional
+branch and the back edge on a jump, two branches per iteration, and layout
+has no reason to keep the exit next to the loop. The branch keeps the
+static estimate instead, which favors the back edge, and is not a weighted
+one. Other zero weights keep the profile: LLVM's `calcMetadataWeights()`
+ignores weights only when all are zero, and keeps such a back edge's zero
+too; llc's single `jne` there comes from its placement putting the exit
+next to the loop.
+
 A branch to a triangle is one with two targets of which one is a
 successor of the other.
 
@@ -610,6 +625,9 @@ the cut by cost (step 6) came later.
 - `test/x86/frame_layout/profiled_layout_asm.mi`: diamonds and triangles
   with the same weights in profiled and unprofiled functions, and a
   triangle joining at a loop latch.
+- `test/x86/frame_layout/zero_back_edge_asm.mi`: floyd-warshall's scalar
+  loop behind a runtime check, whose back edge weighs zero, branches back
+  on its conditional branch.
 - `test/x86/frame_layout/unreachable_asm.mi` and the other `*_asm.mi` tests
   show the layout in the emitted assembly; `lifetime_forwarding_asm.mi`
   forwarding past the end of a lifetime.
