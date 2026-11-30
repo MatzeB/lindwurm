@@ -82,12 +82,12 @@ func @cleanup {
 // 	movl	$1, %ecx
 // .LBB0_4:
 // 	movq	16(%rsp), %rdi
-// 	movq	%rax, (%rsp)
-// 	movq	%rcx, 8(%rsp)
+// 	movq	%rax, 16(%rsp)
+// 	movq	%rcx, (%rsp)
 // 	callq	destroy@PLT
-// 	movq	8(%rsp), %rdi
-// 	callq	may_throw@PLT
 // 	movq	(%rsp), %rdi
+// 	callq	may_throw@PLT
+// 	movq	16(%rsp), %rdi
 // 	callq	_Unwind_Resume@PLT
 // 	ud2
 // .LBB0_5:

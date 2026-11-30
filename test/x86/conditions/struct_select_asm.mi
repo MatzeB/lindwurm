@@ -30,20 +30,20 @@ func @better {
 // 	movq	%rdx, %rsi
 // 	pushq	%rdx
 // 	.cfi_def_cfa_offset 24
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 48
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
 // 	callq	best@PLT
-// 	movq	32(%rsp), %rdi
-// 	movq	24(%rsp), %rsi
-// 	movl	%edx, (%rsp)
-// 	movq	%rax, 8(%rsp)
-// 	callq	best@PLT
-// 	movl	(%rsp), %ecx
-// 	cmpl	%edx, %ecx
+// 	movq	16(%rsp), %rdi
 // 	movq	8(%rsp), %rsi
+// 	movl	%edx, 8(%rsp)
+// 	movq	%rax, 16(%rsp)
+// 	callq	best@PLT
+// 	movl	8(%rsp), %ecx
+// 	cmpl	%edx, %ecx
+// 	movq	16(%rsp), %rsi
 // 	cmovlq	%rsi, %rax
 // 	cmovll	%ecx, %edx
-// 	addq	$40, %rsp
+// 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

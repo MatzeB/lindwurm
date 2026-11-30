@@ -565,14 +565,11 @@ def x86_layout_frame(
     offsets, frame_size = _offsets(function, policy, stack_objects, colors, pushes, [])
     if spill_pushes:
         compact = policy.compact_frame
-        # Pushed slots take no part in stack coloring; with a compact frame,
-        # those that share an offset stay stores (_profitable_spill_pushes()).
-        pushed_colors = (
-            colors
-            if compact
-            else _colors(
-                function, stack_objects, saved | set(spill_pushes), stack_coloring
-            )
+        # A pushed slot keeps its color where the push can be the color's
+        # slot (_pushed_colors()); with a compact frame, the others stay
+        # stores (_profitable_spill_pushes()), without one they leave it.
+        pushed_colors = _pushed_colors(
+            function, stack_objects, saved, spill_pushes, stack_coloring, compact
         )
         kept = _profitable_spill_pushes(
             function,
@@ -583,9 +580,9 @@ def x86_layout_frame(
             spill_pushes,
             offsets,
         )
-        if kept and not compact and len(kept) < len(spill_pushes):
-            pushed_colors = _colors(
-                function, stack_objects, saved | set(kept), stack_coloring
+        if kept and len(kept) < len(spill_pushes):
+            pushed_colors = _pushed_colors(
+                function, stack_objects, saved, kept, stack_coloring, compact
             )
         spill_pushes = []
         if kept:
@@ -643,9 +640,10 @@ def _profitable_spill_pushes(
     need a 32-bit displacement at the top of the frame where they have an
     8-bit one at the slot's place by density (`dense`); from RBP, the top
     is always near. With `policy.compact_frame`, not a slot either that
-    shares its offset with other objects (stack coloring, `colors`):
-    pushed, it would leave them a slot of their own, and the frame would
-    grow. Otherwise the push is worth those bytes of stack.
+    shares its offset with other objects (stack coloring, `colors`) where
+    the push cannot hold them all (`_push_holds()`): pushed, it would leave
+    them a slot of their own, and the frame would grow. Otherwise the push
+    is worth those bytes of stack.
 
     The result is a prefix of `candidates`: a store that stays a store
     needs the frame, so the pushes end before it. Shortening the prefix
@@ -653,7 +651,11 @@ def _profitable_spill_pushes(
     pass."""
     for index, slot in enumerate(candidates):
         color = colors.get(slot)
-        if policy.compact_frame and color is not None and len(color.objects) > 1:
+        if (
+            policy.compact_frame
+            and color is not None
+            and not _push_holds(color, candidates)
+        ):
             candidates = candidates[:index]
             break
     if candidates and not policy.has_frame_pointer:
@@ -665,6 +667,47 @@ def _profitable_spill_pushes(
                 candidates = candidates[:index]
                 break
     return candidates
+
+
+def _push_holds(color: StackColor, pushed: Sequence[StackObject]) -> bool:
+    """Whether the push of the one member of `color` among `pushed` can be
+    the slot of all its members: they fit its eight bytes, and no other
+    member is pushed, which would give the color two offsets."""
+    return (
+        color.size_bytes <= PUSH_SIZE
+        and color.alignment <= PUSH_SIZE
+        and sum(member in pushed for member in color.objects) <= 1
+    )
+
+
+def _pushed_colors(
+    function: MIFunction,
+    stack_objects: list[StackObject],
+    saved: set[StackObject],
+    pushed: Sequence[StackObject],
+    stack_coloring: bool,
+    compact: bool,
+) -> dict[StackObject, StackColor]:
+    """The colors of a frame that pushes the stores into `pushed`. A pushed
+    slot can share its color: the push writes the slot where the store
+    did, before anything else uses the frame, so the members' lifetimes,
+    which coloring found disjoint from the store's, stay so (`_offsets()`
+    gives them the pushed slot's offset). A pushed slot whose color the
+    push cannot hold (`_push_holds()`) leaves coloring, unless `compact`,
+    where `_profitable_spill_pushes()` keeps it a store."""
+    excluded = set(saved)
+    while True:
+        colors = _colors(function, stack_objects, excluded, stack_coloring)
+        if compact:
+            return colors
+        leaving = {
+            slot
+            for slot in pushed
+            if slot in colors and not _push_holds(colors[slot], pushed)
+        }
+        if not leaving:
+            return colors
+        excluded |= leaving
 
 
 def _colors(
@@ -735,6 +778,8 @@ def _offsets(
         if stack_object in pushed:
             continue
         color = colors.get(stack_object)
+        if color is not None and any(member in pushed for member in color.objects):
+            continue
         if color is None:
             units.append(stack_object)
         elif color not in placed:
@@ -776,4 +821,10 @@ def _offsets(
         offsets[slot] = frame_size - PUSH_SIZE * (
             index + 1 + int(policy.has_frame_pointer)
         )
+    # The members of a pushed slot's color share the pushed slot.
+    for slot in spill_pushes:
+        color = colors.get(slot)
+        if color is not None:
+            for member in color.objects:
+                offsets[member] = offsets[slot]
     return offsets, frame_size

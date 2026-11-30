@@ -101,80 +101,78 @@ func @inline {
 // 	.cfi_lsda 27, .Lexception0
 // 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
-// 	subq	$16, %rsp
-// 	.cfi_def_cfa_offset 32
 // .Leh0_1:
 // 	callq	may_throw@PLT
 // .Leh0_2:
-// 	cmpl	$7, 16(%rsp)
+// 	cmpl	$7, (%rsp)
 // 	ja	.LBB0_11
 // 	leaq	.LJTI0_0_inline(%rip), %rax
-// 	movq	16(%rsp), %rcx
+// 	movq	(%rsp), %rcx
 // 	movl	%ecx, %edx
 // 	movslq	(%rax,%rdx,4), %rdx
 // 	addq	%rdx, %rax
 // 	jmpq	*%rax
 // .LBB0_3:
 // 	leal	(%rcx,%rcx,2), %eax
-// 	addq	$24, %rsp
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_4:
-// 	.cfi_def_cfa_offset 32
+// 	.cfi_def_cfa_offset 16
 // 	leal	100(%rcx), %eax
-// 	addq	$24, %rsp
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_5:
-// 	.cfi_def_cfa_offset 32
+// 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	xorl	$5, %eax
-// 	addq	$24, %rsp
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_6:
-// 	.cfi_def_cfa_offset 32
+// 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	imull	%ecx, %eax
-// 	addq	$24, %rsp
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_7:
-// 	.cfi_def_cfa_offset 32
+// 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	shll	$4, %eax
-// 	addq	$24, %rsp
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_8:
-// 	.cfi_def_cfa_offset 32
+// 	.cfi_def_cfa_offset 16
 // 	movl	$50, %eax
 // 	subl	%ecx, %eax
-// 	addq	$24, %rsp
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_9:
-// 	.cfi_def_cfa_offset 32
+// 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	orl	$64, %eax
-// 	addq	$24, %rsp
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_10:
-// 	.cfi_def_cfa_offset 32
+// 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	shrl	$1, %eax
-// 	addq	$24, %rsp
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_11:
-// 	.cfi_def_cfa_offset 32
+// 	.cfi_def_cfa_offset 16
 // 	movl	$4294967295, %eax
-// 	addq	$24, %rsp
+// 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .LBB0_12:
-// 	.cfi_def_cfa_offset 32
+// 	.cfi_def_cfa_offset 16
 // 	movq	%rax, (%rsp)
 // 	callq	cleanup@PLT
 // 	movq	(%rsp), %rdi

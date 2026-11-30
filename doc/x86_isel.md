@@ -3404,16 +3404,25 @@ stores.
 
 Frame layout (`_spill_pushes()`, `_profitable_spill_pushes()`) marks the
 slots it pushes (`pushed_store=true` in MIR) and puts them right below the
-pushed callee-saved registers, in store order. The pushed slots take no
-part in stack coloring. A slot that shared its offset with other objects
-is pushed all the same, and they take a slot of their own: a push is worth
+pushed callee-saved registers, in store order. A pushed slot keeps its
+stack color where the push can be the slot of all its members
+(`_push_holds()`): they fit its eight bytes, and no other member is
+pushed. The push writes the slot where the store did, before anything else
+uses the frame, so the members' contents, which coloring found disjoint
+from the store's, stay so, and they take the pushed slot's offset. A
+spilled argument read after a call can then give its slot to the save of
+a callee-saved register on a colder path, where leaving that save its own
+slot would make the hot path subtract and add the frame around the push.
+A slot whose color the push cannot hold leaves coloring and is pushed all
+the same, and the other members take a slot of their own: a push is worth
 a few bytes of stack. Layout leaves a slot a store only where its reloads
 would need a 32-bit displacement at the top of the frame where its place
 by density gives them an 8-bit one, as in a large frame without a frame
 pointer, which costs more bytes of code than the push saves. With
 `--compact-frame` (`compact_frame` in the x86 policy) the frame keeps its
-size instead: a slot that coloring shares stays a store, and nothing is
-pushed if alignment padding would still grow the frame. Since a store that
+size instead: a slot that coloring shares, where the push cannot hold its
+color, stays a store, and nothing is pushed if alignment padding would
+still grow the frame. Since a store that
 stays one needs the frame, the pushed stores are always the first ones of
 the scan: the first slot that stays a store ends them.
 

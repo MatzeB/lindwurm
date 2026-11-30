@@ -40,8 +40,9 @@ and MIR serialization; reconstruction from numeric addresses is unsupported.
 Pushed slots are explicitly excluded; a callee-save spill that remains an
 ordinary memory slot is still eligible if its contents do not interfere.
 A slot whose store the frame setup pushes (doc/x86_isel.md, "Pushing
-stores at the frame setup") leaves coloring as well; with `--compact-frame`
-it is pushed only if coloring left it alone in its color.
+stores at the frame setup") keeps its color only where the push can be the
+slot of all its members; otherwise it leaves coloring, or with
+`--compact-frame` stays a store.
 Incoming/outgoing ABI storage and objects still opaque after access analysis
 keep their existing treatment. Private objects carrying contents SSA are
 eligible; callers using allocation and layout directly without reconstruction
