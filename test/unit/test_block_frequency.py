@@ -83,15 +83,18 @@ def test_bounded_weights_do_not_modify_frequencies() -> None:
             info.bounded_weight("a", maximum)
 
 
-def test_bounded_weights_keep_ratios() -> None:
-    # Above the maximum, finite frequencies are scaled down together rather
-    # than clamped, so that a hot loop's blocks keep their ratios.
+def test_layout_weights_keep_ratios() -> None:
+    # Above the maximum, layout weights scale finite frequencies down together
+    # rather than clamping them, so that a hot loop's blocks keep their
+    # ratios; bounded weights clamp.
     info = _analyze({"entry": ("a",), "a": ("a", "b"), "b": ()}, "entry")
     assert info.frequency("a") == pytest.approx(11)
     assert info.bounded_weight("a", 5) == pytest.approx(5)
-    assert info.bounded_weight("b", 5) == pytest.approx(5 / 11)
-    assert info.bounded_weight("b", 100) == pytest.approx(1)
-    assert info.bounded_edge_weight("a", 0, 5) == pytest.approx(
+    assert info.bounded_weight("b", 5) == pytest.approx(1)
+    assert info.layout_weight("a", 5) == pytest.approx(5)
+    assert info.layout_weight("b", 5) == pytest.approx(5 / 11)
+    assert info.layout_weight("b", 100) == pytest.approx(1)
+    assert info.layout_edge_weight("a", 0, 5) == pytest.approx(
         5 * info.branches.probabilities["a"][0]
     )
 

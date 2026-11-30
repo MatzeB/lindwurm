@@ -215,7 +215,7 @@ def _loop_entries(
             continue
         for index, out in enumerate(source.outs):
             if out is edge:
-                total += frequencies.bounded_edge_weight(source, index)
+                total += frequencies.layout_edge_weight(source, index)
     return total
 
 
@@ -494,22 +494,22 @@ def _align_loop_blocks(
             set_block_alignment(block, 1)
     if alignment == 1:
         return
-    entry_frequency = frequencies.bounded_weight(placed[0])
+    entry_frequency = frequencies.layout_weight(placed[0])
     # The blocks whose padding runs at most once per function entry.
     jumped_to: set[Block] = set()
     for previous, block in pairwise(placed):
         loop = loops.node2loop.get(block)
         if loop is None or loop.depth == 0:
             continue
-        frequency = frequencies.bounded_weight(block)
+        frequency = frequencies.layout_weight(block)
         header = loop.members[0]
         assert isinstance(header, Block)
         if frequency < entry_frequency * _COLD:
             continue
-        if frequency < frequencies.bounded_weight(header) * _COLD:
+        if frequency < frequencies.layout_weight(header) * _COLD:
             continue
         fallthrough = sum(
-            frequencies.bounded_edge_weight(previous, index)
+            frequencies.layout_edge_weight(previous, index)
             for index, edge in enumerate(previous.outs)
             if edge.dest is block and _can_fall_through(previous, index)
         )
@@ -621,7 +621,7 @@ def _align_small_loops(
 def _edge_weight(
     frequencies: BlockFrequencyInfo[Block], block: Block, index: int
 ) -> float:
-    return frequencies.bounded_edge_weight(block, index)
+    return frequencies.layout_edge_weight(block, index)
 
 
 def _branch_cost(
@@ -733,7 +733,7 @@ def _rotate_loop(
         )
         key = [base[part] - cyclic[position][part] + cost[part] for part in range(3)]
         key[1] -= entry
-        key.append(-frequencies.bounded_weight(first))
+        key.append(-frequencies.layout_weight(first))
         if not best or _less(key, best, tolerance):
             best, best_cut = key, cut
         elif cut == preferred % size and not _less(best, key, tolerance):
@@ -882,14 +882,14 @@ def _compact_loops(
         assert isinstance(header, Block)
         headers.add(forward.get(header, header))
     cut = len(placed)
-    entry_frequency = frequencies.bounded_weight(placed[0])
+    entry_frequency = frequencies.layout_weight(placed[0])
     while cut > 1:
         block = placed[cut - 1]
         loop = loops.node2loop[block]
         if (
             loop.parent is None
             or block in headers
-            or frequencies.bounded_weight(block) >= entry_frequency * _COLD
+            or frequencies.layout_weight(block) >= entry_frequency * _COLD
         ):
             break
         cut -= 1
@@ -1072,12 +1072,12 @@ def layout_blocks(
             # predecessors, but a forwarded edge must not make one either.
             if target is exit_block or target is block or target is entry:
                 continue
-            frequency = frequencies.bounded_edge_weight(block, index)
+            frequency = frequencies.layout_edge_weight(block, index)
             exit_penalty = 0.0
             source_loop = loops.node2loop[block]
             target_loop = loops.node2loop[target]
             if source_loop.depth > target_loop.depth:
-                exit_penalty = -(frequencies.bounded_weight(block) - frequency)
+                exit_penalty = -(frequencies.layout_weight(block) - frequency)
             edges.append(_Edge(block, target, index, frequency, exit_penalty))
 
     hottest: dict[Block, _Edge] = {}
@@ -1218,7 +1218,7 @@ def layout_blocks(
             if head not in visited:
                 found += 1
                 heapq.heappush(
-                    worklist, (-frequencies.bounded_weight(head), found, head)
+                    worklist, (-frequencies.layout_weight(head), found, head)
                 )
 
         following = next_block.get(block)
@@ -1232,7 +1232,7 @@ def layout_blocks(
         for successor in successors(block, fallthrough_only=True):
             if successor in visited or successor in prev_block:
                 continue
-            frequency = frequencies.bounded_weight(successor)
+            frequency = frequencies.layout_weight(successor)
             if frequency > best_frequency:
                 best, best_frequency = successor, frequency
         if best is not None:
