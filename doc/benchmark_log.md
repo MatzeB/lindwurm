@@ -46,6 +46,57 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-30 07:21 UTC — ANDN reload folds, byte booleans through the split freeze, long-latency chains above calls (claude_3_untimed_losses 7b43137b on 89cdb486)
+
+Three commits against main's compiler (58fc8247; main 89cdb486 changed
+bench.py only), on the workloads of codex_2's untimed triage where llpc lost
+cycles to llc (`~/bench_reports_keep/codex2_untimed_triage/`), plus those of
+its timed table whose counts the branch changes. Laptop, `--march native`,
+plain builds, `--toolchain llvm23`; cycles on CPU 2, offsets 0/16/32/48, three
+repetitions, means of the offset medians; counts DynamoRIO `--exact`
+(`~/bench_reports_keep/claude3_untimed_losses/`, `fixes.timing.json`,
+`branch_counts.json`).
+
+| workload | Ir main/llc | Ir branch/llc | cycles main/llc | cycles branch/llc | cycles branch/main |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SmallPT | 0.9337 | 0.9410 | 1.0738 | 1.0480 | 0.9760 |
+| miniGMG | 1.0530 | 1.0216 | 1.0648 | 1.0218 | 0.9596 |
+| fourinarow | 1.1242 | 1.0175 | 1.0317 | 1.0318 | 1.0001 |
+| IRSmk | 1.1459 | 1.0450 | 0.8825 | 0.8692 | 0.9849 |
+| Bullet | 1.0321 | 1.0320 | 1.0238 | 1.0247 | 1.0009 |
+| CLAMR | 1.0205 | 1.0205 | 1.0061 | 1.0062 | 1.0000 |
+| Obsequi | 0.9645 | 0.9641 | 1.0120 | 1.0091 | 0.9972 (branch disturbed, 19%) |
+
+- **SmallPT:** −2.4% cycles from the placement rule. `radiance`'s basis
+  (sqrt, div) runs before `cos`/`sin` again; the spills that this costs
+  raise Ir by 0.8%. llc stays 4.8% ahead; the rest of the gap is in `sin`
+  and `cos` themselves (+0.28G when called from llpc code, unexplained)
+  and elsewhere in `radiance`.
+- **miniGMG:** −4.0% cycles. The per-row overlap checks branch on byte
+  ANDs and their flags. The same pattern takes IRSmk −1.5%.
+- **fourinarow:** the ANDN reload folds remove 9.5% of the executed
+  instructions and change no cycle. The folded reloads were free, and
+  `value`'s cmov/convert chains set its time.
+- The 13 other workloads of the table execute the same instructions as
+  with main.
+
+bzip2 plain at offset 0, the same window (`bzip2_bisect.timing.json`),
+against the 11-18 frozen round's 0.906 → 0.926 cycle ratio:
+
+| | 049552da | 0e43382b | 4bf7dde6 | 58fc8247 |
+| --- | ---: | ---: | ---: | ---: |
+| blocks | 15.929G | +0.20% | −0.13% | +0.15% |
+| decode | 12.736G | +0.07% | −0.03% | +0.33% |
+| low-work | 6.937G | −0.14% | +0.76% | +0.75% |
+
+(each relative to 049552da). Remeasured today, 049552da itself is
++0.16%/+0.78%/+0.92% slower than in the frozen round. Most of the llpc
+rise is that drift. What the compiler adds is 0.15–0.75%, most of it in
+low-work between 0e43382b and 4bf7dde6 (the 2026-11-28 code-size batch:
+tail duplication of returns, 32-bit negative constants, merged blocks,
+INC/DEC on memory, shared tails). That is too little to bisect further at
+one offset.
+
 ## 2026-11-30 00:42 UTC — block layout ties: the next test of a ladder first (claude_3_layout_ties 967eaa40 on 9a9164b4)
 
 `--layout-ties=ladders` (now the default) against the old rule
