@@ -43,6 +43,7 @@ from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import (
+    HOT_ENTRY,
     PROFILED,
     get_value_name,
     has_profiled_probabilities,
@@ -735,6 +736,45 @@ def test_function_entry_count_marks_profiled(prof: str | None, profiled: bool) -
     assert module is not None
     function = llvm2mir(module.functions[0])
     assert function.has_property(PROFILED) is profiled
+
+
+_SUMMARY = """
+!llvm.module.flags = !{!1}
+!1 = !{i32 1, !"ProfileSummary", !2}
+!2 = !{!3, !4}
+!3 = !{!"ProfileFormat", !"InstrProf"}
+!4 = !{!"DetailedSummary", !5}
+!5 = !{!6, !7, !8}
+!6 = !{i32 10000, i64 5000, i32 1}
+!7 = !{i32 990000, i64 1000, i32 4}
+!8 = !{i32 999999, i64 2, i32 9}
+"""
+
+
+@pytest.mark.parametrize(
+    ("count", "summary", "hot"),
+    [
+        # The hot count is the minimum of the first entry reaching 99%.
+        (1000, True, True),
+        (5000, True, True),
+        (999, True, False),
+        # Without a summary nothing is hot.
+        (5000, False, False),
+    ],
+)
+def test_function_entry_count_marks_hot_entry(
+    count: int, summary: bool, hot: bool
+) -> None:
+    text = (
+        "define void @f() !prof !0 { ret void }\n"
+        f'!0 = !{{!"function_entry_count", i64 {count}}}\n'
+        + (_SUMMARY if summary else "")
+    )
+    module = parse(StringIO(text))
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    assert function.has_property(PROFILED)
+    assert function.has_property(HOT_ENTRY) is hot
 
 
 @pytest.mark.parametrize(

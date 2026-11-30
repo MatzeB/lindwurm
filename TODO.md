@@ -1292,6 +1292,12 @@ and we align nothing but functions.
   of 8 bytes or less starts less aligned and the next one moves up. Writing
   `.prefalign` ourselves needs clang 23's assembler (GNU as 2.46 and clang
   21 reject it); computing it needs encoded sizes, which we do not have.
+- With a profile, a small function entered very often has its entry
+  aligned to 32 or 64 bytes, so that what each entry runs stays within one
+  64-byte line (`x86/entry_alignment.py`, doc/x86_emit.md). Not done: a hot
+  block after a call in any other function, where the return lands, can
+  straddle a line the same way; llc avoids it in ackermann's `Ack` only by
+  chance. It needs byte sizes at layout or executed padding; no rule yet.
 - `scripts/bench.py --offsets 4 -r 3` averages over the four 16-byte
   positions of a function in a cache line; single-position timings of these
   benchmarks are not to be trusted.

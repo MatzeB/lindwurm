@@ -55,6 +55,7 @@ from llvm_analysis.branch_probability import (
     function_entry_count,
     irr_loop_header_weight,
     llvm_branch_probabilities,
+    profile_hot_count,
     select_probabilities,
 )
 from llvm_ir import instructions as llvm_instructions
@@ -92,12 +93,14 @@ from llvm_ir.instructions import (
 from llvm_ir.instructions import LandingPadClause as LLVMLandingPadClause
 from llvm_ir.intrinsics import function_attributes
 from llvm_ir.metadata import MDTuple, ValueAsMetadata
+from llvm_ir.module import Module
 from llvm_ir.transform import block_labels, is_debug_instruction
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
 from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
 from mir.mifunction import (
+    HOT_ENTRY,
     PROFILED,
     MIFunction,
     get_value_name,
@@ -338,6 +341,14 @@ _DEFAULT_ENVIRONMENT_FP = (
     llvm_instructions.FPToSI,
     llvm_instructions.FPToUI,
 )
+
+
+def _module_hot_count(module: Module) -> int | None:
+    """The hot count of the module's `ProfileSummary` flag, or None."""
+    for named in module.named_metadata:
+        if named.name == "llvm.module.flags":
+            return profile_hot_count(named.operands)
+    return None
 
 
 def _strictfp(function: Function) -> bool:
@@ -1155,8 +1166,12 @@ def llvm2mir(
     function.personality = personality
     # A count of 0 means training never entered the function: its branches
     # carry no profile weights, only the static estimate.
-    if (function_entry_count(llvm_function.metadata) or 0) > 0:
+    entry_count = function_entry_count(llvm_function.metadata) or 0
+    if entry_count > 0:
         function.add_property(PROFILED)
+        hot_count = _module_hot_count(llvm_function.parent)
+        if hot_count is not None and entry_count >= hot_count:
+            function.add_property(HOT_ENTRY)
     if module is not None:
         module.add(function)
     blocks: dict[BasicBlock, Block] = {}

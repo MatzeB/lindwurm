@@ -193,7 +193,7 @@ scalar legalization and guarded-load sinking (`plan_x86_abi` to
 `sink_guarded_loads`),
 `x86_layout_frame` with `x86_prologue_epilogue`, and what runs after the
 frame is lowered (`x86_duplicate_indirect_branches` to
-`x86_use_evex_forms`), whose check is the last before emission.
+`x86_align_hot_entry`), whose check is the last before emission.
 Vector legalization, switch lowering, the late simplification and every
 pass from instruction selection to `hoist_edge_moves` stay verified on
 their own: they are large,
@@ -358,9 +358,13 @@ The surrounding passes and callee-save value model make allocation tractable:
   loop blocks that are mostly entered by a jump, as LLVM does, through
   `MIBlockProperties` in `Block.properties`; the MIR prints it as `align=16`.
 - **False dependencies** (`scheduler/false_dependencies.py`, LLVM's
-  BreakFalseDeps) run last but one: an instruction writing only part of its
+  BreakFalseDeps) run after layout: an instruction writing only part of its
   register, such as `cvtsi2sd`, gets a zeroing `xorps` in front where the
   register was written less than 64 instructions before on some path.
 - **EVEX registers** (`x86/evex.py`): on AVX-512 targets the operands of
   instructions with an EVEX form may take xmm16 to xmm31 in allocation, and
   the instructions given one of those take their EVEX opcodes last.
+- **Hot entries** (`x86/entry_alignment.py`): after that, a small function
+  the profile enters very often (`hot_entry`) gets a preferred alignment of
+  32 or 64 bytes where what its entries run fits that many; emission pads
+  to it (doc/x86_emit.md, "Function alignment").

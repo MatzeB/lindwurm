@@ -132,6 +132,7 @@ from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
     DYNAMIC_STACK,
     FRAME_ADDRESS_TAKEN,
+    HOT_ENTRY,
     PROFILED,
     MIFunction,
     copy_successor_probabilities,
@@ -9019,8 +9020,9 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.function.personality = ir_function.personality
     ctx.function.block_addresses = ir_function.block_addresses
     ctx.function.debug = ir_function.debug
-    if ir_function.has_property(PROFILED):
-        ctx.function.add_property(PROFILED)
+    for profile_property in (PROFILED, HOT_ENTRY):
+        if ir_function.has_property(profile_property):
+            ctx.function.add_property(profile_property)
     ctx.standing = standing_states(graph)
     ctx.divrem_pairs = division_pairs(graph)
     function = _select_function(ctx)

@@ -57,6 +57,12 @@ FRAME_ADDRESS_TAKEN = Property("FRAME_ADDRESS_TAKEN")
 # counts 0, a function training never entered and whose branches the
 # profile left without weights.
 PROFILED = Property("PROFILED")
+# The profile enters the function at least as often as its module's
+# `ProfileSummary` calls hot (`profile_hot_count()`), as LLVM's
+# `ProfileSummaryInfo::isFunctionEntryHot()` decides: a function called
+# from a hot loop, or a recursion. x86 aligns the entry of a small one
+# further (`x86_align_hot_entry()`).
+HOT_ENTRY = Property("HOT_ENTRY")
 
 # How each property spells itself in the function header. The printer walks
 # this in order and the parser matches against it, so the two cannot drift.
@@ -69,6 +75,7 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
     (DYNAMIC_STACK, "dynamic_stack"),
     (FRAME_ADDRESS_TAKEN, "frame_address_taken"),
     (PROFILED, "profiled"),
+    (HOT_ENTRY, "hot_entry"),
 )
 
 

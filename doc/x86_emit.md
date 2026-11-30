@@ -65,6 +65,33 @@ the size rounded up to a power of two. GNU as and clang before 23 do not
 know `.prefalign`, and we do not know encoded sizes, so a small function
 gets more padding here than in llc's object files.
 
+With a profile, a small function entered very often gets more.
+`llvm2mir` marks a function `hot_entry` when its `function_entry_count`
+reaches the hot count of the module's `ProfileSummary` (the smallest count
+among those making up 99% of all counted executions, as LLVM's
+`ProfileSummaryInfo::isHotCount()` decides). Last before emission,
+`x86_align_hot_entry()` (`x86/entry_alignment.py`) counts the instructions
+emission will write from the entry to the end of the last block that runs
+on at least half of the entries: at most 8 raise the preferred alignment to
+32 bytes, at most 16 to 64, at about four bytes each as for small loops
+(doc/block_layout.md, "Loop alignment"). Such code then never crosses a
+64-byte line. On Intel's recent cores each fetch block that straddles one
+costs a cycle: Shootout's `Ack` runs 11 instructions per call, and where
+its entry sat 48 bytes into a line, the block after its recursive call
+straddled the next one and the program ran a fifth slower, 1.70G cycles
+instead of 1.40G; at 52 bytes, the return target on the line start, and at
+a 64-byte boundary it ran in 1.40G, and at 56 bytes, the entry block
+straddling instead, in 1.67G (`doc/benchmark_log.md`). Nothing executes
+the padding in front of a function, so a misjudged size costs only code
+size. A preferred alignment from the front end stays, and a function
+optimized for size gets none.
+
+Not done: the same straddle can split a hot block after a call in any
+function, where the return lands. llc escapes it in `Ack` only because its
+return target happens to fall on a line start. Keeping such a block within
+a line would take byte sizes at layout, or padding executed on the way
+into the call; there is no rule for it yet.
+
 ## Conditional branch direction
 
 Fall-through elimination takes priority: when either successor follows,

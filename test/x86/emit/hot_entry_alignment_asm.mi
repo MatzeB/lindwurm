@@ -1,0 +1,222 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// Captured from hot_entry_alignment.ll: @count and @sum_large are entered at
+// least as often as the module's profile summary calls hot (`hot_entry`).
+// @count's hot path, its entry and both returns, fits a 64-byte line, so its
+// entry is aligned to 64 (x86/entry_alignment.py). @count_rare is not hot;
+// @sum_large's code is too long to fit; both keep 16.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @count(i32)
+declare i32 @count_rare(i32)
+declare i64 @sum_large(ptr)
+!llvm.module.flags = !{!0}
+!0 = !{i32 1, !"ProfileSummary", !1}
+!1 = !{!2, !3, !4, !5, !6, !7, !8, !9, !10, !11}
+!2 = !{!"ProfileFormat", !"InstrProf"}
+!3 = !{!"TotalCount", i64 4000000}
+!4 = !{!"MaxCount", i64 2000000}
+!5 = !{!"MaxInternalCount", i64 2000000}
+!6 = !{!"MaxFunctionCount", i64 2000000}
+!7 = !{!"NumCounts", i64 6}
+!8 = !{!"NumFunctions", i64 3}
+!9 = !{!"IsPartialProfile", i64 0}
+!10 = !{!"PartialProfileRatio", double 0.000000e+00}
+!11 = !{!"DetailedSummary", !12}
+!12 = !{!13, !14, !15}
+!13 = !{i32 10000, i64 2000000, i32 1}
+!14 = !{i32 990000, i64 1000000, i32 3}
+!15 = !{i32 999999, i64 10, i32 6}
+}
+g = import generic
+func @count profiled hot_entry {
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %small:llvm<i1> = g.icmp [pred=$g.slt] %n, %1
+    %count:llvm<ptr> = g.global [@count]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<i32> = g.iconst [-2]
+    %4:llvm<i32> = g.iconst [1]
+    g.br [probabilities=(0x40000000, 0x40000000), profiled=true] %small
+    > ^done %0
+    > ^recurse %0
+  ^recurse(%5:state):
+    %a:llvm<i32> = g.add %n, %2
+    %r1:llvm<i32>, %6:state = g.call [function_type=llvm<"i32 (i32)">] %count, %a, %5
+    %b:llvm<i32> = g.add %n, %3
+    %r2:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (i32)">] %count, %b, %6
+    %s:llvm<i32> = g.add %r1, %r2
+    g.return
+    > ^exit %7, %s
+  ^done(%8:state):
+    g.return
+    > ^exit %8, %4
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	count
+// .p2align	6, 0x90
+// .type	count,@function
+// count:
+// 	.cfi_startproc
+// 	cmpl	$2, %edi
+// 	jl	.LBB0_2
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leal	-1(%rdi), %eax
+// 	movl	%edi, (%rsp)
+// 	movl	%eax, %edi
+// 	callq	count@PLT
+// 	movl	(%rsp), %ecx
+// 	leal	-2(%rcx), %edi
+// 	movl	%eax, (%rsp)
+// 	callq	count@PLT
+// 	addl	(%rsp), %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_2:
+// 	movl	$1, %eax
+// 	retq
+// .Lfunc_end0:
+// .size	count, .Lfunc_end0-count
+// 	.cfi_endproc
+// ```
+func @count_rare profiled {
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %small:llvm<i1> = g.icmp [pred=$g.slt] %n, %1
+    %count_rare:llvm<ptr> = g.global [@count_rare]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<i32> = g.iconst [-2]
+    %4:llvm<i32> = g.iconst [1]
+    g.br [probabilities=(0x40000000, 0x40000000), profiled=true] %small
+    > ^done %0
+    > ^recurse %0
+  ^recurse(%5:state):
+    %a:llvm<i32> = g.add %n, %2
+    %r1:llvm<i32>, %6:state = g.call [function_type=llvm<"i32 (i32)">] %count_rare, %a, %5
+    %b:llvm<i32> = g.add %n, %3
+    %r2:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (i32)">] %count_rare, %b, %6
+    %s:llvm<i32> = g.add %r1, %r2
+    g.return
+    > ^exit %7, %s
+  ^done(%8:state):
+    g.return
+    > ^exit %8, %4
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	count_rare
+// .p2align	4, 0x90
+// .type	count_rare,@function
+// count_rare:
+// 	.cfi_startproc
+// 	cmpl	$2, %edi
+// 	jl	.LBB1_2
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leal	-1(%rdi), %eax
+// 	movl	%edi, (%rsp)
+// 	movl	%eax, %edi
+// 	callq	count_rare@PLT
+// 	movl	(%rsp), %ecx
+// 	leal	-2(%rcx), %edi
+// 	movl	%eax, (%rsp)
+// 	callq	count_rare@PLT
+// 	addl	(%rsp), %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_2:
+// 	movl	$1, %eax
+// 	retq
+// .Lfunc_end1:
+// .size	count_rare, .Lfunc_end1-count_rare
+// 	.cfi_endproc
+// ```
+func @sum_large profiled hot_entry {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v0:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %2
+    %v1:llvm<i64>, %3:state = g.load [align=8] %p1, %0
+    %4:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %4
+    %v2:llvm<i64>, %5:state = g.load [align=8] %p2, %0
+    %6:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %6
+    %v3:llvm<i64>, %7:state = g.load [align=8] %p3, %0
+    %8:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %8
+    %v4:llvm<i64>, %9:state = g.load [align=8] %p4, %0
+    %10:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %10
+    %v5:llvm<i64>, %11:state = g.load [align=8] %p5, %0
+    %12:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %12
+    %v6:llvm<i64>, %13:state = g.load [align=8] %p6, %0
+    %14:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %14
+    %v7:llvm<i64>, %15:state = g.load [align=8] %p7, %0
+    %16:state = g.state_join %1:state, %3:state, %5:state, %7:state, %9:state, %11:state, %13:state, %15:state
+    %m0:llvm<i64> = g.mul %v0, %v1
+    %m1:llvm<i64> = g.mul %v2, %v3
+    %x0:llvm<i64> = g.xor %m0, %m1
+    %m2:llvm<i64> = g.mul %v4, %v5
+    %m3:llvm<i64> = g.mul %v6, %v7
+    %x1:llvm<i64> = g.xor %m2, %m3
+    %x2:llvm<i64> = g.add %x0, %x1
+    %17:state = g.store [align=8] %x2, %p, %16
+    %18:state = g.store [align=8] %x0, %p1, %17
+    %19:state = g.store [align=8] %x1, %p2, %18
+    %y0:llvm<i64> = g.mul %x2, %v0
+    %20:state = g.store [align=8] %y0, %p3, %19
+    %y1:llvm<i64> = g.mul %y0, %v3
+    %21:state = g.store [align=8] %y1, %p4, %20
+    %y2:llvm<i64> = g.xor %y1, %m2
+    %22:state = g.store [align=8] %y2, %p5, %21
+    %y3:llvm<i64> = g.mul %y2, %v5
+    g.return
+    > ^exit %22, %y3
+  ^exit(%23:state, %24:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	sum_large
+// .p2align	4, 0x90
+// .type	sum_large,@function
+// sum_large:
+// 	.cfi_startproc
+// 	movq	48(%rdi), %rax
+// 	imulq	56(%rdi), %rax
+// 	movq	(%rdi), %rcx
+// 	movq	%rcx, %rdx
+// 	imulq	8(%rdi), %rdx
+// 	movq	24(%rdi), %rsi
+// 	movq	%rsi, %r8
+// 	imulq	16(%rdi), %r8
+// 	xorq	%r8, %rdx
+// 	movq	40(%rdi), %r8
+// 	movq	%r8, %r9
+// 	imulq	32(%rdi), %r9
+// 	xorq	%r9, %rax
+// 	leaq	(%rdx,%rax), %r10
+// 	movq	%r10, (%rdi)
+// 	imulq	%rcx, %r10
+// 	movq	%rdx, 8(%rdi)
+// 	movq	%rax, 16(%rdi)
+// 	movq	%r10, 24(%rdi)
+// 	movq	%r10, %rax
+// 	imulq	%rsi, %rax
+// 	movq	%rax, 32(%rdi)
+// 	xorq	%r9, %rax
+// 	movq	%rax, 40(%rdi)
+// 	imulq	%r8, %rax
+// 	retq
+// .Lfunc_end2:
+// .size	sum_large, .Lfunc_end2-sum_large
+// 	.cfi_endproc
+// ```
