@@ -63,6 +63,7 @@ from mir.branch_probability import mir_branch_probabilities
 from mir.equal_arguments import merge_equal_arguments
 from mir.mifunction import MIFunction, get_value_name, is_landing_pad
 from mir.mioperation import (
+    IS_CALL,
     MI_CLOBBERS,
     FixedRegisterResult,
     MIOperationProperties,
@@ -293,6 +294,61 @@ def _sink_below(
     return best
 
 
+def _sink_before_calls(
+    early: Block,
+    late: Block,
+    tree: DominatorTree[Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> Block:
+    """Like `_sink_below()`, but of the blocks that tie for the lowest
+    frequency the latest reached from the highest without entering a block
+    with a call: a long latency chain that sinks below a call starts only
+    when the call returns, where above it it overlaps with the call."""
+    path = [late]
+    while path[-1] is not early:
+        dominator = tree.immediate_dominator(path[-1])
+        assert dominator is not None
+        path.append(dominator)
+    path.reverse()
+    lowest = min(frequencies.frequency(block) for block in path)
+    ties = [i for i, block in enumerate(path) if frequencies.frequency(block) == lowest]
+    best = ties[0]
+    for tie in ties[1:]:
+        # Within a block with a call the scheduler may still put the chain
+        # after it: enter none on the way down to `tie`.
+        if any(_calls(block) for block in path[best + 1 : tie + 1]):
+            break
+        best = tie
+    return path[best]
+
+
+def _calls(block: Block) -> bool:
+    return any(operation.has_trait(IS_CALL) for operation in block.operations)
+
+
+def _long_latency_chain(
+    operation: Operation,
+    long_latency: Callable[[Operation], bool],
+    known: dict[Operation, bool],
+    depth: int = 16,
+) -> bool:
+    """Whether `operation` is long-latency or computes from one, through
+    at most `depth` operations."""
+    result = known.get(operation)
+    if result is not None:
+        return result
+    result = long_latency(operation)
+    if not result and depth > 0:
+        result = any(
+            isinstance(operand.value.owner, Operation)
+            and not isinstance(operand.value.type, StateType)
+            and _long_latency_chain(operand.value.owner, long_latency, known, depth - 1)
+            for operand in operation.operands
+        )
+    known[operation] = result
+    return result
+
+
 # Blocks the speculation checks of one placement may visit together. Beyond
 # this, merges are priced by estimated frequencies alone.
 SPECULATION_SEARCH_BUDGET = 1_000_000
@@ -517,6 +573,7 @@ def _sink(
     clone_properties: CloneProperties,
     split_constants: bool,
     parked: frozenset[Operation] = frozenset(),
+    long_latency: Callable[[Operation], bool] | None = None,
 ) -> None:
     """Move every operation down towards its uses, and out of loops.
 
@@ -528,10 +585,15 @@ def _sink(
     gets a definition for each group of its uses that one definition above
     would not serve on every path (`_constant_sites()`).
 
+    Where blocks tie, an operation that `long_latency` says is slow, or one
+    computing from such an operation, does not sink past a call
+    (`_sink_before_calls()`).
+
     An operation nothing uses is removed; whatever is not pinned has no effect
     but its results.
     """
     visited: set[Operation] = set()
+    chains: dict[Operation, bool] = {}
     site_budget = [SITE_SEARCH_BUDGET]
     for start_block in reversed(tree.preorder):
         for start in reversed(list(start_block.operations)):
@@ -569,7 +631,14 @@ def _sink(
                     result.uses and _is_unspillable(result.type, registers)
                     for result in operation.results
                 )
-                best = _sink_below(early, late, unspillable, tree, frequencies)
+                if (
+                    long_latency is not None
+                    and not unspillable
+                    and _long_latency_chain(operation, long_latency, chains)
+                ):
+                    best = _sink_before_calls(early, late, tree, frequencies)
+                else:
+                    best = _sink_below(early, late, unspillable, tree, frequencies)
                 if split_constants and not unspillable and _is_constant(operation):
                     sites = _constant_sites(operation, tree, frequencies, site_budget)
                     if len(sites) == 1:
@@ -1001,6 +1070,7 @@ def place_operations(
     reconsider: Callable[[Operation], bool] | None = None,
     split_constants: bool = True,
     merge_arguments: bool = False,
+    long_latency: Callable[[Operation], bool] | None = None,
 ) -> None:
     """Put every operation that is free to move into the block that suits it.
 
@@ -1021,7 +1091,9 @@ def place_operations(
     constant too. `merge_arguments` replaces the block arguments that hold
     what another value holds once CSE has run, which is what makes most of
     them equal (mir/equal_arguments.py), and hoists and merges again what
-    read them.
+    read them. `long_latency` says which operations take long enough that
+    neither they nor what computes from them should sink past a call where
+    frequencies tie; without it, every operation sinks to the latest tie.
     """
     if not isfinite(cse_frequency_factor) or cse_frequency_factor < 1.0:
         raise ValueError("cse_frequency_factor must be finite and at least 1.0")
@@ -1083,6 +1155,7 @@ def place_operations(
         clone_properties,
         split_constants,
         parked,
+        long_latency,
     )
     _unpark(parked_order)
     for block, operations in original.items():

@@ -55,8 +55,17 @@ saves execution; it never introduces repeated execution on one path.
    of its uses, where a use by an edge operand counts in the source block of
    the edge. Every block on the tree path from where the operation is now down
    to that one is legal; it goes to the one with the lowest block frequency
-   (`analysis/block_frequency.py`), the lowest one on a tie. An operation
-   nothing uses is removed. A constant gets a copy for each group of its
+   (`analysis/block_frequency.py`), the lowest one on a tie. A long-latency
+   chain is the exception: a target's `long_latency` hook names the slow
+   operations (x86: division and square root), and they and whatever
+   computes from them stop at the latest tie that is reached from the
+   highest without entering a block with a call. Sunk below a call, the
+   chain only starts when the call returns. Above it, out-of-order execution
+   overlaps it with the call, at the price of a value live across the call
+   (`_sink_before_calls()`). SmallPT's `radiance` builds an orthonormal
+   basis, a square root and a division, before `cos` and `sin` and uses it
+   after them, in a block that the `sqrt` libcall expansion split off. An
+   operation nothing uses is removed. A constant gets a copy for each group of its
    uses where one definition above them would run on a path that needs
    none (see [Constants](#constants)).
 

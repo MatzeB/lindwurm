@@ -1,0 +1,137 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// The sqrt libcalls split each function into three blocks of equal frequency.
+// latency_before_call keeps the sqrt and division above cos rather than
+// sinking them to their use after it, where they would start only when cos
+// returns; cheap_sinks's multiplication sinks past cos to its use.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @cos(double)
+declare double @sqrt(double)
+declare double @latency_before_call(double, double)
+declare double @cheap_sinks(double, double)
+}
+g = import generic
+func @latency_before_call {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %t:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %sqrt, %y, %0
+    %cos:llvm<ptr> = g.global [@cos]
+    %c:llvm<double>, %2:state = g.call [function_type=llvm<"double (double)">] %cos, %t, %1
+    %r:llvm<double>, %3:state = g.call [function_type=llvm<"double (double)">] %sqrt, %c, %2
+    %4:llvm<double> = g.fconst [0x1p+0]
+    %5:state = g.arbitrary_state
+    %s:llvm<double>, %6:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %5
+    %d:llvm<double> = g.fdiv %4, %s
+    %m:llvm<double> = g.fmul %d, %r
+    g.return
+    > ^exit %3, %m
+  ^exit(%7:state, %8:llvm<double>):
+}
+// ```output
+// .text
+// .globl	latency_before_call
+// .p2align	4, 0x90
+// .type	latency_before_call,@function
+// latency_before_call:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	sqrtsd	%xmm0, %xmm0
+// 	movsd	.Lconst.latency_before_call.f64.3ff0000000000000(%rip), %xmm2
+// 	divsd	%xmm0, %xmm2
+// 	movups	%xmm2, (%rsp)
+// 	xorps	%xmm0, %xmm0
+// 	ucomisd	%xmm0, %xmm1
+// 	jb	.LBB0_4
+// 	sqrtsd	%xmm1, %xmm1
+// .LBB0_2:
+// 	movaps	%xmm1, %xmm0
+// 	callq	cos@PLT
+// 	xorps	%xmm1, %xmm1
+// 	ucomisd	%xmm1, %xmm0
+// 	jb	.LBB0_5
+// 	sqrtsd	%xmm0, %xmm0
+// 	mulsd	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_4:
+// 	.cfi_def_cfa_offset 32
+// 	movaps	%xmm1, %xmm0
+// 	callq	sqrt@PLT
+// 	movaps	%xmm0, %xmm1
+// 	jmp	.LBB0_2
+// .LBB0_5:
+// 	callq	sqrt@PLT
+// 	mulsd	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end0:
+// .size	latency_before_call, .Lfunc_end0-latency_before_call
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.latency_before_call.f64.3ff0000000000000,@object
+// .Lconst.latency_before_call.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .size	.Lconst.latency_before_call.f64.3ff0000000000000, 8
+// ```
+func @cheap_sinks {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %t:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %sqrt, %y, %0
+    %cos:llvm<ptr> = g.global [@cos]
+    %c:llvm<double>, %2:state = g.call [function_type=llvm<"double (double)">] %cos, %t, %1
+    %r:llvm<double>, %3:state = g.call [function_type=llvm<"double (double)">] %sqrt, %c, %2
+    %d:llvm<double> = g.fmul %x, %x
+    %m:llvm<double> = g.fmul %d, %r
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// .text
+// .globl	cheap_sinks
+// .p2align	4, 0x90
+// .type	cheap_sinks,@function
+// cheap_sinks:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movups	%xmm0, (%rsp)
+// 	xorps	%xmm2, %xmm2
+// 	ucomisd	%xmm2, %xmm1
+// 	jb	.LBB1_4
+// 	sqrtsd	%xmm1, %xmm1
+// .LBB1_2:
+// 	movaps	%xmm1, %xmm0
+// 	callq	cos@PLT
+// 	xorps	%xmm1, %xmm1
+// 	ucomisd	%xmm1, %xmm0
+// 	movups	(%rsp), %xmm1
+// 	mulsd	%xmm1, %xmm1
+// 	jb	.LBB1_5
+// 	sqrtsd	%xmm0, %xmm0
+// 	mulsd	%xmm1, %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_4:
+// 	.cfi_def_cfa_offset 32
+// 	movaps	%xmm1, %xmm0
+// 	callq	sqrt@PLT
+// 	movaps	%xmm0, %xmm1
+// 	jmp	.LBB1_2
+// .LBB1_5:
+// 	movups	%xmm1, (%rsp)
+// 	callq	sqrt@PLT
+// 	mulsd	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end1:
+// .size	cheap_sinks, .Lfunc_end1-cheap_sinks
+// 	.cfi_endproc
+// ```

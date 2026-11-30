@@ -94,6 +94,7 @@ from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
+from x86.latency import instruction_latency
 from x86.loop_alignment import small_loop_size
 from x86.macro_fusion import X86MacroFusion
 from x86.mutate import can_commute, fold_constant_loads, make_jump
@@ -234,6 +235,14 @@ def _is_sign_extension(operation: Operation) -> bool:
 PLACE_FOLDS = ("vector", "scalar-local", "scalar-loop", "compare")
 
 
+# Division and square root: what stays above a call to overlap with it.
+_LONG_LATENCY = 10
+
+
+def _is_long_latency(operation: Operation) -> bool:
+    return instruction_latency(operation) >= _LONG_LATENCY
+
+
 def x86_place_operations(
     function: MIFunction,
     demand_placement: bool = False,
@@ -253,6 +262,7 @@ def x86_place_operations(
         clone_properties=clone_properties,
         reconsider=_is_sign_extension,
         merge_arguments=merge_arguments,
+        long_latency=_is_long_latency,
     )
     fold_constant_loads(
         function,
