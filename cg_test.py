@@ -1319,10 +1319,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--layout-ties",
         choices=[ties.value for ties in LayoutTies],
-        default=LayoutTies.NOT_TAKEN.value,
+        default=LayoutTies.LADDERS.value,
         help="which edge of a branch block layout lets fall through on a "
-        "frequency tie: the one not taken (default), the taken one, or that "
-        "in simple diamonds too (an experiment)",
+        "frequency tie: the one not taken except for the next test of an "
+        "else-if ladder (ladders, the default), always the one not taken (the "
+        "rule before 2026-11-30), the taken one, or that in simple diamonds too",
     )
     parser.add_argument(
         "--no-prologue-spill-pushes",

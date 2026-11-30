@@ -1,12 +1,11 @@
-// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --layout-ties=ladders
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // An else-if ladder of bit tests on one value, each 50:50 to the static
-// estimate (a single-bit mask compared with zero). With
-// --layout-ties=ladders a tie lets the next test of the ladder fall
-// through, a block that tests nothing but the value the branch tests: the
-// path that finds no bit set takes one branch, the last, where the default
-// (not taken) falls into each body and jumps over all of them
-// (scheduler/block_layout.py, LayoutTies; sqlite3VdbeExec's opcodeProperty
-// tests).
+// estimate (a single-bit mask compared with zero). A tie lets the next test
+// of the ladder fall through, a block that tests nothing but the value the
+// branch tests: the path that finds no bit set takes one branch, the last,
+// where the not-taken rule alone (--layout-ties=not-taken) falls into each
+// body and jumps over all of them (scheduler/block_layout.py, LayoutTies;
+// sqlite3VdbeExec's opcodeProperty tests).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

@@ -166,7 +166,9 @@ and loop compaction keep ordinary conditional regions and loops together.
       not-taken target wins, so
       a branch keeps the sense it was selected with unless the frequencies say
       otherwise — instruction selection tends to make the likely path the
-      fall-through.
+      fall-through. One exception: an edge into a block that emits nothing
+      but a test of the value the branch tests goes first, the next step of
+      an else-if ladder (see "Ties between the arms of a branch" below).
 
    Links may close a cycle. The most frequent edge of a loop is usually the
    back edge from the latch to the header, and linking it while the header
@@ -569,11 +571,25 @@ the cut by cost (step 6) came later.
   unless it has profile data (`collectLoopBlockSet()`).
 - **Ties between the arms of a branch.** On equal estimates the not-taken
   edge wins: the false successor of the IR branch, since instruction
-  selection branches to the true one. LLVM keeps the original block order
-  instead, which usually puts the `then` arm first. Breaking ties towards
-  the taken edge instead was tried and lost (`doc/benchmark_log.md`,
-  2026-10-28): the IR's block order, not the edge order, would be the
-  thing to follow.
+  selection branches to the true one. LLVM's `selectBestSuccessor()` keeps
+  the first successor on a tie, the IR branch's true target, so where
+  InstCombine left the sense of a test is what decides. Neither order is
+  right in general. Tests of single bits, which the static estimate gives
+  50:50 (LLVM's zero heuristic skips one-bit masks), make the tie common in
+  else-if ladders on flags, and there the not-taken rule falls into every
+  body: sqlite3VdbeExec's `opcodeProperty` tests took six branches per
+  dispatch where llc takes two. A tie therefore first lets fall through an
+  edge into a block that emits nothing but a test of the value the source's
+  branch tests (`LayoutTies.LADDERS`, the target's `tested_value`, on x86
+  `TEST reg, imm`); otherwise the not-taken edge wins as before. Ties to
+  the taken edge everywhere (`--layout-ties=taken`, and with diamonds
+  `taken-diamonds`, the 2026-10-28 experiment) fix the ladder too but are a
+  coin flip elsewhere: patternCompare's inner loop then lets its rare
+  multi-byte arm fall through and takes three branches per iteration
+  instead of one. `--layout-ties=not-taken` selects the rule without the
+  ladder exception. Layout changes like these are judged by taken branches
+  and cycles; executed instruction counts barely see them
+  (`doc/benchmark_log.md`, 2026-11-30).
 - **Layout-aware tail duplication.** Duplication after layout copies a
   small block only where layout already left a jump to it. Deciding the
   copies while linking, as LLVM's `MachineBlockPlacement` does, could also

@@ -122,7 +122,10 @@ PROFILE_TRIANGLE_ODDS = 102 / 48
 class LayoutTies(Enum):
     """Which edge of a conditional branch wins a frequency tie: the one not
     taken (the IR branch's false target), the taken one (its true target,
-    LLVM's choice) in the order of edges, or that in simple diamonds too."""
+    LLVM's choice) in the order of edges, or that in simple diamonds too;
+    LADDERS, the default, the one not taken except for the next test of an
+    else-if ladder (doc/block_layout.md, "Ties between the arms of a
+    branch")."""
 
     NOT_TAKEN = "not-taken"
     TAKEN = "taken"
@@ -1020,7 +1023,7 @@ def layout_blocks(
     recursive_call: Callable[[Operation], bool] | None = None,
     small_loop_alignment: int = 1,
     loop_size: Callable[[Block], tuple[int, int] | None] | None = None,
-    ties: LayoutTies = LayoutTies.NOT_TAKEN,
+    ties: LayoutTies = LayoutTies.LADDERS,
     tested_value: Callable[[Block], Value | None] | None = None,
 ) -> None:
     """Rewrite forwarding edges and put blocks in emission order in place.
@@ -1034,7 +1037,8 @@ def layout_blocks(
     `recursive_call` tells whether an operation calls the function itself;
     loops around such calls are not rotated. `ties` decides which edge of a
     conditional branch wins a frequency tie (`LayoutTies`); `tested_value`
-    gives the value a block's branch tests, for `LayoutTies.LADDERS`.
+    gives the value a block's branch tests, for `LayoutTies.LADDERS`, which
+    without it is `LayoutTies.NOT_TAKEN`.
     """
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)

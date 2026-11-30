@@ -113,8 +113,9 @@ class X86Policy:
     # the same blocks (scheduler/block_merging.py).
     merge_blocks: bool = True
     # Which edge of a branch block layout lets fall through on a frequency
-    # tie (scheduler/block_layout.py, an experiment).
-    layout_ties: LayoutTies = LayoutTies.NOT_TAKEN
+    # tie (scheduler/block_layout.py): the not-taken one, except for the
+    # next test of an else-if ladder on one value.
+    layout_ties: LayoutTies = LayoutTies.LADDERS
     # Share the instructions that blocks end in, when there are at least
     # this many, the terminator included: the blocks that run at most
     # `common_tail_frequency` times per call of the function jump to the

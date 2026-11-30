@@ -46,6 +46,73 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-11-30 00:42 UTC — block layout ties: the next test of a ladder first (claude_3_layout_ties 967eaa40 on 9a9164b4)
+
+`--layout-ties=ladders` (now the default) against the old rule
+(`not-taken`): on a frequency tie an edge into a block that only tests the
+value the branch tests falls through first. Both builds come from one
+worktree holding the code of 277b9c0c (the branch before its rebase onto
+9a9164b4), plain builds, laptop `--march native`. Counts are DynamoRIO
+(`--exact`); taken branches are taken conditional branches plus jumps,
+calls and returns of the program's functions, from the instruction rows
+(`~/bench_reports_keep/claude3_layout_ties/`, `suite_taken.py`).
+
+sqlite3:
+
+| | old rule | ladders | llc |
+| --- | ---: | ---: | ---: |
+| taken branches | 1,844,654,691 | 1,753,262,413 (-4.95%) | 1,855,992,373 |
+| of which sqlite3VdbeExec | 643,604,324 | 563,316,355 | 514,065,724 |
+| executed instructions | 13,626,366,406 | 13,625,339,590 (+0.008%) | 14,333,977,051 |
+| static bytes | 569,635 | 569,699 | 511,567 |
+
+The opcode preamble's `opcodeProperty` ladder now falls through its tests
+(llc's shape); its all-clear path still ends in a jump to the switch, where
+codex_2's hand layout P1 falls through (-88.2M taken, -11.95M
+instructions). `--layout-ties=taken` (ties to the IR true target
+everywhere, LLVM's choice) gives -101.6M taken in sqlite3VdbeExec but
++179.3M overall: patternCompare's inner loop lets its multi-byte arm fall
+through and takes three branches per iteration instead of one (+280M).
+This is why the 2026-10-28 experiment (exp1) lost; it was judged on
+instruction counts, which do not see the taken branches.
+
+Seven suites, taken branches and executed instructions, ladders against the
+old rule:
+
+| suite | taken | instructions |
+| --- | ---: | ---: |
+| zlib | -100.9M (-0.55%), all `inflate` | 0 |
+| bzip2 | 0 | 0 |
+| xz | 0 | 0 |
+| zstd | -1,185 | 0 |
+| doom | -56,820 | 0 |
+| spec2006-redist | -4.07M (gobmk `influence_callback`) | +0.2M |
+| cpython | +5.2M (+0.03%) | +20.3M (+0.011%) |
+
+In CPython three functions changed, by one static `jmp` each
+(`_PyEval_CheckExceptTypeValid`, `_PyEval_EvalFrameDefault`,
+`_PyUnicode_TranslateCharmap`); the executed changes are in functions
+whose code is unchanged (`_PyObject_GenericGetAttrWithDict` +3.3M taken),
+CPython's variance with the environment.
+
+**Cycles.** sqlite3, measured by claude_2: ladders -0.95% against main,
+with half the spread across code offsets (the dispatch path from the loop
+head to `jmp *` gets shorter). zlib, 2026-11-30 00:25–00:40 UTC, CPU 2,
+perf 7.2.9, 4 offsets of 3 runs, `--remeasure-perf`, the sibling busy at
+most 0.3% of samples:
+
+| workload | old rule | ladders | cycles | near_taken |
+| --- | ---: | ---: | ---: | ---: |
+| zlib/fast | 13.027G | 13.010G | -0.13% | -1.23% |
+| zlib/inflate | 14.215G | 14.176G | -0.27% | -1.95% |
+| zlib/slow | 65.340G | 65.323G | -0.03% | -0.21% |
+| zlib/strategies | 32.032G | 31.940G | -0.29% | -0.11% |
+| total | 124.613G | 124.449G | -0.13% | -0.55% |
+
+zlib's cycle changes are within the spread of the offsets (inflate ±0.65%)
+but all four point the same way, with unchanged instructions and fewer
+taken branches.
+
 ## 2026-11-29 20:22 UTC — the arbitrary state across select splits (claude_3_udiv_state 063b99b0 on 2ebebe2c)
 
 DynamoRIO counts, `--exact`, laptop P-cores; no timing taken. The
