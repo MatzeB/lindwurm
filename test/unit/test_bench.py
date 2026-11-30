@@ -332,6 +332,51 @@ def test_llc_compiles_at_o3(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     ]
 
 
+@pytest.mark.parametrize(("load", "factor"), [(1.0, 2.0), (48.0, 3.0), (160.0, 8.0)])
+def test_local_llpc_compile_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, load: float, factor: float
+) -> None:
+    monkeypatch.setattr(bench.os, "getloadavg", lambda: (load, 0.0, 0.0))
+    monkeypatch.setattr(bench.os, "cpu_count", lambda: 16)
+    monkeypatch.setattr(bench, "compiler_python", lambda _root: Path(sys.executable))
+    deadlines: list[float] = []
+
+    def run(command: list[str], *, cwd: Path, timeout: float) -> CompletedProcess[str]:
+        assert cwd == tmp_path
+        deadlines.append(timeout)
+        return CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(bench, "run", run)
+    config = bench.Config("local", "llpc", tmp_path, remote=False)
+    bench.compile_assembly(config, tmp_path / "unit.ll", tmp_path / "unit.s")
+    assert deadlines == [bench.COMPILE_TIMEOUT * factor]
+
+
+def test_assembly_cache_reuses_pre_timeout_policy_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ll = tmp_path / "unit.ll"
+    ll.write_text("define void @unit() { ret void }\n")
+    benchmark = bench.Benchmark("unit", ll)
+    config = bench.Config("local", "llpc", tmp_path, remote=False)
+    monkeypatch.setattr(bench, "compiler_identity", lambda _config: {"test": "llpc"})
+    # Model a different deadline after the existing entry was written.
+    monkeypatch.setattr(bench, "COMPILE_TIMEOUT", 2700)
+    bench.code_identity.cache_clear()
+    key = bench.assembly_key(config, ll)
+    previous = {
+        **key,
+        "harness": "4bf53ae57b8f0330122ad313e4df33cac4fa931b790dd7c015952f18636dafd8",
+    }
+    state = tmp_path / "state"
+    with bench.ArtifactStore(state).file("s", previous) as (entry, reused):
+        assert not reused
+        entry.write_text("retq\n")
+    assert not bench.distinct_assembly([benchmark], [config], {"unit": [ll]}, state)
+    assert bench.assembly(benchmark, config, ll, state).read_text() == "retq\n"
+    bench.code_identity.cache_clear()
+
+
 def _fake_gcc(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, header: Path
 ) -> list[list[str]]:

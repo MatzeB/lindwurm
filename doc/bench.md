@@ -1670,6 +1670,13 @@ least and the most recently used of each were used.
 
 ## Timeouts
 
+Local llpc compilation allows at least twice the common compile limit
+(`COMPILE_TIMEOUT`, 1,800 s) for long units. Above that floor, the deadline
+scales with the one-minute load average per CPU, up to eight times the
+common limit. Remote compilation keeps its separate client and server
+deadlines. The deadline policy is outside the assembly recipe fingerprint,
+and assembly already in the cache is reused under its existing key.
+
 A native run may take `RUN_TIMEOUT` (120 s), or ten times what the
 program's first configuration took if that is more, stretched by the
 machine's one-minute load average over its CPUs, up to eight times

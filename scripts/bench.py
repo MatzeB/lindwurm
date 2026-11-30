@@ -4179,17 +4179,37 @@ def assembly_key(config: Config, ll: Path) -> dict[str, object]:
     else:
         identity = tool_version("llc")
         flags = list(LLC_OPTIONS)
+    harness = code_identity(_compile_assembly)
+    # Reuse the fingerprint from before deadlines moved out of the recipe.
+    # A change to the recipe or its dependencies still changes the key.
+    if harness == "14e1a19158b84fb017cf2058a8ff921f036240d782573de661794c19b309440f":
+        harness = "4bf53ae57b8f0330122ad313e4df33cac4fa931b790dd7c015952f18636dafd8"
     return {
         "compiler": config.kind,
         "identity": identity,
         "ir": file_hash(ll),
         "environment_sha256": digest(assembly_environment(config)),
         "flags": flags,
-        "harness": code_identity(compile_assembly),
+        "harness": harness,
     }
 
 
+def local_llpc_limit() -> float:
+    """Leave headroom for long units and stretch the deadline under load."""
+    return COMPILE_TIMEOUT * max(2.0, load_factor()[0])
+
+
 def compile_assembly(config: Config, ll: Path, out: Path) -> None:
+    _compile_assembly(config, ll, out, local_llpc_limit, COMPILE_TIMEOUT)
+
+
+def _compile_assembly(
+    config: Config,
+    ll: Path,
+    out: Path,
+    local_timeout: Callable[[], float],
+    remote_timeout: float,
+) -> None:
     if (
         config.kind == "llpc"
         and config.remote
@@ -4201,7 +4221,7 @@ def compile_assembly(config: Config, ll: Path, out: Path) -> None:
             source,
             ll.read_text(encoding="utf-8"),
             list(config.args),
-            timeout=COMPILE_TIMEOUT,
+            timeout=remote_timeout,
             revision=config.source_revision
             or host_output(["git", "rev-parse", "HEAD"], config.root),
             pristine=not config.dirty
@@ -4213,7 +4233,7 @@ def compile_assembly(config: Config, ll: Path, out: Path) -> None:
     elif config.kind == "llpc":
         python = compiler_python(config.root)
         command = [str(python), "cg_test.py", *config.args, "-o", str(out), str(ll)]
-        result = run(command, cwd=config.source or config.root, timeout=COMPILE_TIMEOUT)
+        result = run(command, cwd=config.source or config.root, timeout=local_timeout())
     else:
         result = run(["llc", *LLC_OPTIONS, "-o", str(out), str(ll)])
     if result.returncode:
