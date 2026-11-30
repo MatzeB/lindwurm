@@ -1377,6 +1377,32 @@ def _calls_waited_for(root: Operation, limit: int = 256) -> set[Operation] | Non
     return calls
 
 
+def _equality_difference(
+    block: Block, a: Value, b: Value, typ: IntegerType
+) -> tuple[Value, Value | None]:
+    """A word that is zero exactly where `a == b`: `a ^ b`, or `x & ~m`
+    where the equality is a subset test `(x & m) == x`, which `andn`
+    selects as one instruction, with x's load folded (LLVM's InstCombine
+    makes `(x & m) ^ x` the same `x & ~m`). Without BMI, `~m` is one `not`
+    that tests of the same mask share. Also returns the subset test's AND,
+    which the caller removes once the comparison is gone and nothing else
+    reads it: a load of x then folds into `andn`."""
+    for masked, subset in ((a, b), (b, a)):
+        if not g.matches(masked, ops.I_And):
+            continue
+        first, second = g.data_inputs(g.operation(masked))
+        mask = second if first is subset else first if second is subset else None
+        if mask is None:
+            continue
+        ones = build_iconst(function_of(g.operation(masked)), typ, -1)
+        inverted = build_value(block, ops.I_Xor, typ, (mask, ones), BinOpProperties())
+        difference = build_value(
+            block, ops.I_And, typ, (subset, inverted), BinOpProperties()
+        )
+        return difference, masked
+    return build_value(block, ops.I_Xor, typ, (a, b), BinOpProperties()), None
+
+
 def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """Join a zero test and an equality as a single zero test of XOR/OR.
 
@@ -1424,7 +1450,7 @@ def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> b
             b = build_value(block, ops.I_PtrToInt, typ, (b,), CastProperties())
         elif compared_type != typ:
             continue
-        difference = build_value(block, ops.I_Xor, typ, (a, b), BinOpProperties())
+        difference, masked = _equality_difference(block, a, b, typ)
         if operation.name is ops.I_Select:
             # The second comparison is ignored when the first is false.
             # Freeze only that term before making its evaluation unconditional.
@@ -1449,6 +1475,8 @@ def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> b
         replace_pure(operation, result)
         invalidate_operation(g.operation(first))
         invalidate_operation(g.operation(second))
+        if masked is not None and not masked.uses:
+            invalidate_operation(g.operation(masked))
         return True
     return False
 

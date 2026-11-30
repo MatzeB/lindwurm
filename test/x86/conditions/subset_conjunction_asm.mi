@@ -1,0 +1,90 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: a subset test joined with a zero test is one andn, folding a load
+// of x, with BMI; not and+xor.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @subset_and_zero(i64, i64, i64, i64, i32, i32) #0
+declare i32 @subset_of_load(ptr, i64, i64, i64, i32, i32) #0
+declare i32 @subset_without_bmi(i64, i64, i64, i64, i32, i32)
+attributes #0 = { "target-features"="+bmi" }
+}
+g = import generic
+func @subset_and_zero {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>, %m:llvm<i64>, %y:llvm<i64>, %n:llvm<i64>, %a:llvm<i32>, %b:llvm<i32>):
+    %masked:llvm<i64> = g.and %x, %m
+    %subset:llvm<i1> = g.icmp [pred=$g.eq] %masked, %x
+    %clear:llvm<i64> = g.and %y, %n
+    %1:llvm<i64> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %clear, %1
+    %2:llvm<i1> = g.iconst [0]
+    %both:llvm<i1> = g.select %subset, %zero, %2
+    %r:llvm<i32> = g.select %both, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// subset_and_zero:
+// 	.cfi_startproc
+// 	andnq	%rdi, %rsi, %rsi
+// 	andq	%rcx, %rdx
+// 	orq	%rdx, %rsi
+// 	movl	%r9d, %eax
+// 	cmovel	%r8d, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @subset_of_load {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i64>, %y:llvm<i64>, %n:llvm<i64>, %a:llvm<i32>, %b:llvm<i32>):
+    %x:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %clear:llvm<i64> = g.and %y, %n
+    %2:llvm<i64> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %clear, %2
+    %masked:llvm<i64> = g.and %m, %x
+    %subset:llvm<i1> = g.icmp [pred=$g.eq] %x, %masked
+    %both:llvm<i1> = g.and %zero, %subset
+    %r:llvm<i32> = g.select %both, %a, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// subset_of_load:
+// 	.cfi_startproc
+// 	andnq	(%rdi), %rsi, %rsi
+// 	andq	%rcx, %rdx
+// 	orq	%rdx, %rsi
+// 	movl	%r9d, %eax
+// 	cmovel	%r8d, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @subset_without_bmi {
+  ^entry(%0:state, %x:llvm<i64>, %m:llvm<i64>, %y:llvm<i64>, %n:llvm<i64>, %a:llvm<i32>, %b:llvm<i32>):
+    %masked:llvm<i64> = g.and %x, %m
+    %subset:llvm<i1> = g.icmp [pred=$g.eq] %masked, %x
+    %clear:llvm<i64> = g.and %y, %n
+    %1:llvm<i64> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %clear, %1
+    %2:llvm<i1> = g.iconst [0]
+    %both:llvm<i1> = g.select %subset, %zero, %2
+    %r:llvm<i32> = g.select %both, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// subset_without_bmi:
+// 	.cfi_startproc
+// 	andq	%rcx, %rdx
+// 	notq	%rsi
+// 	andq	%rsi, %rdi
+// 	orq	%rdx, %rdi
+// 	movl	%r9d, %eax
+// 	cmovel	%r8d, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
