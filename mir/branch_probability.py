@@ -11,11 +11,16 @@ does not return) and a landing pad the lowest, and an edge leaving the
 block's loop its weight divided by the trip count of the loop branch
 heuristic. See doc/branch_probability.md.
 
+`estimate_zero_back_edges(loops)` replaces a profile's zero on a loop back
+edge by the estimate, for block layout and emission only.
+
 Probabilities are floats here and never zero: a probability of zero would
 make a loop without another exit look like it runs forever.
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping
 
 from analysis.block_frequency import BranchProbabilityInfo
 from analysis.branch_probability import (
@@ -25,6 +30,7 @@ from analysis.branch_probability import (
     WEIGHT_LOWEST_NON_ZERO,
     WEIGHT_NORETURN,
     WEIGHT_UNWIND,
+    probabilities_from_weights,
 )
 from graph.loops import Loop, LoopInfo
 from ir.ir import Block
@@ -33,6 +39,7 @@ from .mifunction import (
     MIFunction,
     irr_loop_weight,
     is_landing_pad,
+    set_successor_probabilities,
     successor_probabilities,
 )
 
@@ -84,6 +91,54 @@ def successor_weights(
     if numerators is None:
         numerators = tuple(estimated_weights(loops, block, exit_block))
     return tuple(max(numerator, 1) for numerator in numerators)
+
+
+def zero_back_edge(
+    loops: LoopInfo[Block], block: Block, forward: Mapping[Block, Block]
+) -> bool:
+    """Whether the probabilities of `block` give an edge back to the header
+    of a loop around it zero, while another edge has some. `forward` maps a
+    block that only jumps on to its final target, such as the block of a
+    split back edge."""
+    numerators = successor_probabilities(block)
+    outs = block.outs
+    if numerators is None or len(numerators) != len(outs) or not any(numerators):
+        return False
+    headers: set[Block] = set()
+    loop: Loop[Block] | None = loops.node2loop.get(block)
+    while loop is not None and loop.depth > 0:
+        header = loop.members[0]
+        assert isinstance(header, Block)
+        headers.add(header)
+        loop = loop.parent
+    return any(
+        numerator == 0 and forward.get(edge.dest, edge.dest) in headers
+        for numerator, edge in zip(numerators, outs, strict=True)
+    )
+
+
+def estimate_zero_back_edges(
+    loops: LoopInfo[Block], forward: Mapping[Block, Block]
+) -> None:
+    """Give every block for which `zero_back_edge()` holds the estimate
+    instead of its probabilities, which are then no longer profiled. The
+    loop vectorizer gives its loops `!{i32 1, i32 0}` from its own estimate,
+    not from what ran: a vector loop that runs once per entry is right to
+    sink its increments onto the back edge, but the scalar loop behind
+    runtime checks that fail runs every iteration, and laid out by the zero
+    it would branch out and jump back each time. Block layout calls this
+    when nothing moves code any more, so that a wrong zero costs at most a
+    jump out of the loop (doc/block_layout.md, "Joins and profile data")."""
+    exit_block: Block | None = None
+    for block in loops.node2loop:
+        if not zero_back_edge(loops, block, forward):
+            continue
+        if exit_block is None:
+            function = block.parent
+            assert isinstance(function, MIFunction)
+            exit_block = function.exit()
+        weights = estimated_weights(loops, block, exit_block)
+        set_successor_probabilities(block, probabilities_from_weights(weights))
 
 
 def mir_branch_probabilities(loops: LoopInfo[Block]) -> BranchProbabilityInfo[Block]:

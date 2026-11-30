@@ -417,32 +417,6 @@ def _post_dominators[NodeT](
     )
 
 
-def _zero_back_edge[NodeT](
-    node: NodeT,
-    successors: tuple[NodeT, ...],
-    weights: Sequence[int],
-    loop_info: LoopInfo[NodeT],
-) -> bool:
-    """Whether `weights` give a back edge of `node`, into the header of a
-    loop around it, a weight of zero while another edge has some. Such a
-    weight says nothing of the loop: the vectorizer gives its scalar loop
-    `!{i32 1, i32 0}` whatever runs, and where the runtime checks fail, that
-    loop runs every iteration. The branch keeps the estimate instead, which
-    favors the back edge. Other zero weights keep the profile, as in LLVM,
-    whose `calcMetadataWeights()` only ignores weights that are all zero."""
-    if len(weights) != len(successors) or not any(weights):
-        return False
-    loop: Loop[NodeT] | None = loop_info.node2loop.get(node)
-    headers: set[NodeT] = set()
-    while loop is not None and loop.parent is not None:
-        headers.add(loop.members[0])  # ty: ignore[invalid-argument-type]
-        loop = loop.parent
-    return any(
-        weight == 0 and successor in headers
-        for successor, weight in zip(successors, weights, strict=True)
-    )
-
-
 def compute_successor_probabilities[NodeT](
     entry: NodeT,
     predecessors: Callable[[NodeT], Iterable[NodeT]],
@@ -479,10 +453,6 @@ def compute_successor_probabilities[NodeT](
         if count < 2:
             continue
         weights = facts.metadata_weights(node)
-        if weights is not None and _zero_back_edge(
-            node, succs[node], weights, loop_info
-        ):
-            weights = None
         probabilities = (
             estimate.metadata_probabilities(node, weights)
             if weights is not None and len(weights) == count

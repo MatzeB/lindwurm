@@ -360,20 +360,26 @@ doc/branch_probability.md, "Where they live"), and only it gets the
 profile odds. LLVM decides by the function alone. Weights that a pass
 copied onto another branch, as loop peeling does, still look measured.
 
-One kind of weight is not taken as measured: a zero on a loop's back edge,
-into the header of a loop around the branch, while another edge has some
-(`_zero_back_edge()` in analysis/branch_probability.py). The loop
-vectorizer gives the scalar loop behind its runtime checks
-`!{!"branch_weights", i32 1, i32 0}` whatever training saw, and where the
-checks fail at run time, as in floyd-warshall, that loop runs every
-iteration. Taken at its word, the branch puts the exit on the conditional
-branch and the back edge on a jump, two branches per iteration, and layout
-has no reason to keep the exit next to the loop. The branch keeps the
-static estimate instead, which favors the back edge, and is not a weighted
-one. Other zero weights keep the profile: LLVM's `calcMetadataWeights()`
-ignores weights only when all are zero, and keeps such a back edge's zero
-too; llc's single `jne` there comes from its placement putting the exit
-next to the loop.
+One kind of weight layout does not take as measured: a zero on a loop's
+back edge, into the header of a loop around the branch (directly or through
+a block that only jumps on), while another edge has some
+(`estimate_zero_back_edges()` in mir/branch_probability.py, which
+`layout_blocks()` calls first). The loop vectorizer writes
+`!{!"branch_weights", i32 1, i32 0}` on its loops from its own estimate, not
+from what ran. For a vector loop that runs once per entry, as in fannkuch,
+the zero is right, and the passes before layout keep it: edge moves sink
+the loop's increments onto the back edge. For the scalar loop behind
+runtime checks that fail, as in floyd-warshall, it is wrong, and that loop
+runs every iteration. Taken at its word, emission puts the exit on the
+conditional branch and the back edge on a jump, two branches per
+iteration, and layout has no reason to keep the exit next to the loop. So
+layout gives such a branch the static estimate, which favors the back edge,
+and the branch is no longer a weighted one; emission then branches back on
+the conditional branch. A wrong zero costs at most a jump out of a loop
+that runs once, a right one a jump per iteration. Other zero weights keep
+the profile: LLVM's `calcMetadataWeights()` ignores weights only when all
+are zero, and keeps such a back edge's zero too; llc's single `jne` there
+comes from its placement putting the exit next to the loop.
 
 A branch to a triangle is one with two targets of which one is a
 successor of the other.
@@ -627,7 +633,8 @@ the cut by cost (step 6) came later.
   triangle joining at a loop latch.
 - `test/x86/frame_layout/zero_back_edge_asm.mi`: floyd-warshall's scalar
   loop behind a runtime check, whose back edge weighs zero, branches back
-  on its conditional branch.
+  on its conditional branch; `test/unit/test_mir_branch_probability.py`
+  checks that only such zeros take the estimate.
 - `test/x86/frame_layout/unreachable_asm.mi` and the other `*_asm.mi` tests
   show the layout in the emitted assembly; `lifetime_forwarding_asm.mi`
   forwarding past the end of a lifetime.

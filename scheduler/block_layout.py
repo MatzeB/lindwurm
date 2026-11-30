@@ -79,7 +79,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
 from mir.arbitrary import ARBITRARY, is_arbitrary, localize_unallocated_arbitrary
-from mir.branch_probability import mir_branch_probabilities
+from mir.branch_probability import estimate_zero_back_edges, mir_branch_probabilities
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     PROFILED,
@@ -1041,6 +1041,7 @@ def layout_blocks(
     forward = forwarding_blocks(function)
 
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
+    estimate_zero_back_edges(loops, forward)
     probabilities = mir_branch_probabilities(loops)
     frequencies = compute_block_frequencies(loops, probabilities)
 

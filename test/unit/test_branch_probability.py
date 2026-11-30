@@ -192,32 +192,6 @@ def test_metadata_into_unreachable_is_capped() -> None:
     assert _run(graph, facts)["entry"] == (1, 0x40000000, 0x40000000)
 
 
-def test_zero_back_edge_weight_keeps_the_estimate() -> None:
-    # The vectorizer's scalar loop: !{i32 1, i32 0} on its latch, back edge
-    # second. That zero says nothing of how often the loop runs, so the
-    # latch keeps the estimate, which favors the back edge; a zero weight
-    # elsewhere, or no zero, keeps the profile.
-    graph = {"entry": ("loop",), "loop": ("exit", "loop"), "exit": ()}
-    weighted: set[str] = set()
-    predecessors = {"entry": [], "loop": ["entry", "loop"], "exit": ["loop"]}
-    zero = compute_successor_probabilities(
-        "entry",
-        predecessors.__getitem__,
-        graph.__getitem__,
-        _Facts(metadata={"loop": (1, 0)}),
-        weighted=weighted,
-    )
-    assert zero["loop"] == _run(graph, _Facts())["loop"]
-    assert zero["loop"][1] > zero["loop"][0]
-    assert "loop" not in weighted
-    assert _run(graph, _Facts(metadata={"loop": (1, 3)}))["loop"] == (
-        0x20000000,
-        0x60000000,
-    )
-    forward = {"entry": ("a", "b"), "a": (), "b": ()}
-    assert _run(forward, _Facts(metadata={"entry": (1, 0)}))["entry"][1] == 0
-
-
 def test_weight_propagates_to_post_dominated_dominators() -> None:
     # `cold` runs exactly when `middle` does, so the branch at the entry
     # sees the cold weight on that side; `join` with two predecessors does
