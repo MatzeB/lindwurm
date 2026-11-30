@@ -1,22 +1,13 @@
-# Tailwyrm
+# Lindwurm Compiler Backend
 
-Experimental alternative LLVM backend.
+![logo](doc/lindwurm_logo.webp)
 
-This project contains an LLVM IR parser and x86-64 backend,
-lowering `.ll` files through instruction selection, scheduling and register
-allocation to assembly.
+Lindwurm is a compiler backend translating LLVM intermediate representation
+into machine code.  It targets peak performance of the generated code.
 
-## Relationship to LLVM and other compilers
-
-Tailwyrm is expected to be used as a backend for an LLVM 
-
-- Expects optimized LLVM IR inputs.
-- Uses LLVM TableGen definitions for target instructions and registers,
-  target CPU features and assembler syntax, through a custom generator reading
-  TableGen's JSON output.
-- The design is influenced by LLVMs backend and if in doubt copies
-  heuristics and tuning from it.
-- The design is influenced by (libFirm)[https://libfirm.org].
+It is a greenfield project that does not link against LLVM: it parses LLVM IR 
+itself and produces assembly for the target machine.  Development makes heavy 
+use of AI agents but follows high level human design ideas and review.
 
 ## Motivation
 
@@ -25,9 +16,28 @@ representation, register allocation and backend organization. They are easier
 to implement in a backend written from scratch. This also serves as a testbed
 to experiment with agentic development.
 
+## Relationship to LLVM and other compilers
+
+- Reads LLVM IR as input. Assumes pre-optimized inputs.
+- Does not perform target-independent optimizations like inlining,
+  instruction combining or vectorization.
+- Uses LLVM TableGen definitions for target instructions and registers,
+  target CPU features and assembler syntax, through a custom generator reading
+  TableGen's JSON output.
+- The design is influenced by LLVM's backend and often borrows its heuristics
+  and tuning.
+- Machine IR is graph-based and always in SSA form, inspired by
+  [libFirm](https://libfirm.org).
+- IR details like block arguments, syntax and concept names follow
+  [MLIR](https://mlir.llvm.org).
+
 ## Status and Scope
 
-This is experimental, exploratory work.
+- Experimental, exploratory work.
+- Generated x86-64 code is competitive with `llc -O3` on benchmarks.
+- Compile time:
+    - Python implementation: ~30x slower than llc
+    - Rust port: ~3x slower and ~3x the memory of llc
 
 ### Working
 
@@ -37,12 +47,12 @@ This is experimental, exploratory work.
 - Switch lowering
 - Code placement with function-wide CSE
 - Cmov conversion
-- Scheduling (currently focused on register pressure reduction)
+- Scheduling (for register pressure reduction, no latency scheduler)
 - Register allocation
 - Combining/peephole algorithms
 - Stack frame layout with stack coloring
 - Block layout and tail duplication
-- SSE and AVX vectors
+- SSE, AVX, AVX2 and AVX-512 (partial) vector operations
 - Exception handling and unwind tables
 - Thread-local variables
 - ELF and Mach-O assembly output
@@ -52,30 +62,22 @@ This is experimental, exploratory work.
 Currently missing, but welcome:
 
 - Debug information
-- AVX-512
 - Uncommon calling conventions
 - Other metadata (pseudo probes, stack sizes, ...)
 
 ### Out of Scope
 
-- Generic ("middle-end") optimizations; code expects to begin with optimized
-  LLVM IR.
-- Targets other than x86-64 for now, as it is the easiest to test. While the
-  structure is meant to work as a library for arbitrary targets, I'd like to
-  keep the number of targets low while the APIs still change often: every
-  additional backend slows those changes down at this stage.
-
-## Design
-
-- [MIR Design](doc/mir_design.md)
-- [Pass Pipeline](doc/passes_design.md)
+- Generic ("middle-end") optimizations.
+- Many targets: in these early stages I'd like to focus on a small number of
+  popular targets, to keep refactoring cheap while core APIs still change.
 
 ### Language Choice
 
-Tailwyrm is implemented in Python. This allows for fast iteration and compact,
+Lindwurm is implemented in Python. This allows for fast iteration and compact,
 expressive code at the price of poor compilation performance and memory
-consumption. The plan is to establish ideas here and then to use LLM agents to
-translate the project into a more efficient systems programming language later.
+consumption. Ideas are established here first; LLM agents then translate the
+project automatically into Rust for efficient compilation. That port is in
+progress.
 
 ## Development
 
@@ -85,9 +87,9 @@ conventions, and [doc/](doc/) for backend design notes.
 
 ## License
 
-Tailwyrm is under the Apache License v2.0 with LLVM Exceptions; see
+Lindwurm is under the Apache License v2.0 with LLVM Exceptions; see
 [LICENSE.TXT](LICENSE.TXT).
 
-## Authors
+## Contact
 
-Matthias Braun <matze@braunis.de>
+Matthias Braun <matze@braunis.de> · MatzeBraun on [LLVM Discord](https://discord.gg/xS7Z362)
