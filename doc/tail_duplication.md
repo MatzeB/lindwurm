@@ -250,11 +250,82 @@ frequencies, and the small late limit keeps it cheap. Jump-only blocks that
 an edge passes through stay for their other predecessors; layout forwards
 or removes them as before.
 
+## Conditional tails: a design
+
+Not implemented. VersaBench 8b10b's `calc` shows the case: two table
+lookups, each tested; the paths of the first test meet in a join that
+stores one result, masks the second lookup and tests it:
+
+```text
+ours                                  llc
+  test first; jne b                     test first; jne b
+a: ...; jmp join                      a: ...; store; test second; je c
+b: load                               b: load; store; test second; jne d
+join: store; and; test second; je c   d: ...
+d: ...                                c: ...
+```
+
+llc's tail duplication before allocation copies the join into both
+predecessors (`TailDuplicator`, at most four instructions at `-O3` when the
+join ends in a conditional branch), and layout lets each copy fall into
+one of the join's successors. Path `a` loses its jump, and the second test
+gets a branch of its own on each path.
+
+**Where in the pipeline.** Early, with the return copies: after critical
+edge splitting and before placement, in SSA, on generic block arguments.
+Before placement, because placement hoists into the join what both its
+successors compute (the mask above), which grows the join past the size
+limit; on copies, it hoists into each. Before allocation, because the
+copies end the join's arguments, which allocation would otherwise have to
+bring into the same registers on both paths, as for returns. The copy
+reads each predecessor's edge values in place of the join's arguments.
+Unlike a return, a conditional tail has successors: each value the join
+defines and its successors use becomes a block argument of every
+successor, fed by each copy (the SSA repair of "Computed-goto dispatch
+tails" does this for one successor; it generalizes to two). The copies'
+edges into successors that now have several predecessors are critical, so
+splitting runs again for them; layout forwards the edge blocks that stay
+empty.
+
+**Cost model.** A predecessor takes a copy only if it ends in an
+unconditional jump to the join, as for returns: a conditional one would
+need a new block and saves nothing. The join's emitted instructions, its
+terminator excluded, stay within a limit of three, LLVM's at `-O3` less
+the branch. The copy saves the jump, weighted by the predecessor's
+frequency, and costs the join's size once per extra copy; with a profile,
+a cold predecessor (by the same 80% and profile odds as "Joins and profile
+data" in doc/block_layout.md) keeps jumping to the original. Layout must
+then place each copy before one of its successors; a copy that falls into
+neither saves nothing and is not made.
+
+**Correlated branches.** The second effect, the separate branch sites, is
+what llc's layout gains on 8b10b beyond the jump, and it is not something
+the frequencies show: a profile weighs the join's branch as a whole, not
+per incoming path. Make a copy for it only where its branch can differ by
+path: its condition depends on a join argument or on a value defined after
+the paths split. Where it depends only on values from above the split, as
+in 8b10b, the copy is justified by the jump alone, and the branch-site
+split is a side effect whose effect on prediction is not known in advance.
+
+**Risks.** Experiments that duplicated the second test by hand lowered
+cycles and branch misses at some code offsets and slightly raised them at
+another (TODO.md, 8b10b), so predictor aliasing can turn either way, and
+the rule needs address sweeps and LBR evidence (scripts/block_cycles.py)
+before it is on by default. Code grows by the join's size per copy. New
+successor arguments add joins that allocation must reconcile, which can
+cost the copies they were meant to save where many values cross; a limit
+on the values the repair adds bounds that. Flags must not live across the
+copy's start, which the scheduler's flag repair already rejects. Changing
+the join's shape also changes what placement and cmov conversion see, so
+the first version should run behind an option and be measured with
+counts and taken branches on the suites first.
+
 ## Not done
 
-- **Other successor shapes.** Conditional tails and general switch-table
-  dispatches are not copied. The computed-goto SSA repair does not by
-  itself provide table remapping or a profitability policy for them.
+- **Other successor shapes.** Conditional tails (see "Conditional tails: a
+  design") and general switch-table dispatches are not copied. The
+  computed-goto SSA repair does not by itself provide table remapping or a
+  profitability policy for them.
 - **Frequency-based decisions in layout.** LLVM's `MachineBlockPlacement`
   duplicates a block into a hot predecessor when that gives a fall-through
   the frequencies favour, and leaves cold predecessors jumping. Ours copies
