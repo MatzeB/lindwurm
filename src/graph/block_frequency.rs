@@ -24,12 +24,42 @@ pub struct BranchProbabilityInfo<N> {
 
 pub struct BlockFrequencyInfo<N> {
     pub frequencies: HashMap<N, f64>,
+    /// The largest finite frequency, by which `scaled_weight` scales.
+    pub largest: f64,
 }
 
 impl<N: NodeKey> BlockFrequencyInfo<N> {
+    pub fn new(frequencies: HashMap<N, f64>) -> Self {
+        let largest = frequencies
+            .values()
+            .copied()
+            .filter(|value| value.is_finite())
+            .fold(0.0, f64::max);
+        BlockFrequencyInfo {
+            frequencies,
+            largest,
+        }
+    }
+
     /// Expected visits; unreachable nodes have zero, closed cycles infinity.
     pub fn frequency(&self, node: N) -> f64 {
         self.frequencies.get(&node).copied().unwrap_or(0.0)
+    }
+
+    /// A finite weight for decisions that compare weights with each other, block layout and edge
+    /// moves: `maximum` for a closed cycle's infinite visits, and the finite frequencies scaled
+    /// down together where the largest exceeds it, so that they keep their ratios. A profile's
+    /// counts make a hot loop of `main` run a billion times per entry; clamped, all its blocks
+    /// and edges would weigh the same.
+    pub fn scaled_weight(&self, node: N, maximum: f64) -> f64 {
+        let frequency = self.frequency(node);
+        if !frequency.is_finite() {
+            return maximum;
+        }
+        if self.largest > maximum {
+            return frequency * (maximum / self.largest);
+        }
+        frequency
     }
 }
 
@@ -725,7 +755,7 @@ fn frequencies_with_limit<N: NodeKey>(
             }
         }
     }
-    BlockFrequencyInfo { frequencies }
+    BlockFrequencyInfo::new(frequencies)
 }
 
 #[cfg(test)]

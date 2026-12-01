@@ -49,25 +49,12 @@ struct Analysis {
     frequencies: BlockFrequencyInfo<BlockId>,
     /// Blocks that hold nothing but a jump, each mapped to where following such jumps ends up.
     forward: HashMap<BlockId, BlockId>,
-    /// The largest finite frequency, by which `layout_weight` scales.
-    largest: f64,
 }
 
 impl Analysis {
-    /// A finite weight for block layout: the maximum for a closed cycle's infinite visits, and
-    /// the finite frequencies scaled down together where the largest exceeds it, so that they
-    /// keep their ratios. A profile's counts make a hot loop of `main` run a billion times per
-    /// entry; clamped, all its blocks and edges would weigh the same (Python
-    /// `BlockFrequencyInfo.layout_weight`).
-    fn layout_weight(&self, block: BlockId) -> f64 {
-        let frequency = self.frequencies.frequency(block);
-        if !frequency.is_finite() {
-            return DEFAULT_MAX_FREQUENCY;
-        }
-        if self.largest > DEFAULT_MAX_FREQUENCY {
-            return frequency * (DEFAULT_MAX_FREQUENCY / self.largest);
-        }
-        frequency
+    /// `BlockFrequencyInfo::scaled_weight` with the default maximum.
+    fn scaled_weight(&self, block: BlockId) -> f64 {
+        self.frequencies.scaled_weight(block, DEFAULT_MAX_FREQUENCY)
     }
 
     fn edge_frequency(&self, block: BlockId, index: usize) -> f64 {
@@ -79,11 +66,11 @@ impl Analysis {
         }
     }
 
-    /// The share of `layout_weight` that takes the edge (Python `layout_edge_weight`).
+    /// The share of `scaled_weight` that takes the edge (Python `scaled_edge_weight`).
     fn edge_weight(&self, block: BlockId, index: usize) -> f64 {
         let probability = self.branches.probabilities[&block][index];
         if probability != 0.0 {
-            self.layout_weight(block) * probability
+            self.scaled_weight(block) * probability
         } else {
             0.0
         }
@@ -662,7 +649,7 @@ fn align_loop_blocks(
     if alignment == 1 {
         return;
     }
-    let entry_frequency = a.layout_weight(placed[0]);
+    let entry_frequency = a.scaled_weight(placed[0]);
     let mut aligned = Vec::new();
     // The blocks whose padding runs at most once per function entry.
     let mut jumped_to: HashSet<BlockId> = HashSet::default();
@@ -674,12 +661,12 @@ fn align_loop_blocks(
         if a.depth(loop_id) == 0 {
             continue;
         }
-        let frequency = a.layout_weight(block);
+        let frequency = a.scaled_weight(block);
         let header = a.loops.header(loop_id);
         if frequency < entry_frequency * COLD {
             continue;
         }
-        if frequency < a.layout_weight(header) * COLD {
+        if frequency < a.scaled_weight(header) * COLD {
             continue;
         }
         let mut parts = Vec::new();
@@ -967,7 +954,7 @@ fn rotate_loop(
             .map(|part| base[part] - cyclic[position][part] + cost[part])
             .collect();
         key[1] -= entry;
-        key.push(-a.layout_weight(first));
+        key.push(-a.scaled_weight(first));
         if best.is_empty() || less(&key, &best, tolerance) {
             best = key;
             best_cut = cut;
@@ -985,6 +972,42 @@ fn rotate_loop(
 /// and that branch would need a jump behind it. Take a member that the branch's other edge enters
 /// instead, provided its greedy predecessor does not fall into it: moving a block away from a
 /// predecessor that falls into it trades one fall-through for another on estimates alone.
+/// Whether `previous`, the block greedy placement put in front of `target`, is another block than
+/// `tail` and can fall into it.
+fn falls_into(
+    cx: &Context,
+    a: &Analysis,
+    previous: Option<BlockId>,
+    target: BlockId,
+    tail: BlockId,
+) -> bool {
+    previous.is_some_and(|previous| {
+        previous != tail
+            && (0..cx.block(previous).outgoing().len()).any(|index| {
+                a.target(cx, previous, index) == target && can_fall_through(cx, previous, index)
+            })
+    })
+}
+
+/// How often `previous` falls into `target` where it is placed in front of it, or -1 where it
+/// cannot.
+fn fall_frequency(cx: &Context, a: &Analysis, previous: Option<BlockId>, target: BlockId) -> f64 {
+    let Some(previous) = previous else {
+        return -1.0;
+    };
+    (0..cx.block(previous).outgoing().len())
+        .filter(|&index| {
+            a.target(cx, previous, index) == target && can_fall_through(cx, previous, index)
+        })
+        .map(|index| a.edge_frequency(previous, index))
+        .fold(
+            -1.0,
+            |best: f64, frequency| {
+                if frequency > best { frequency } else { best }
+            },
+        )
+}
+
 fn fallthrough_member(
     cx: &Context,
     a: &Analysis,
@@ -1013,12 +1036,7 @@ fn fallthrough_member(
         if !pending.contains(&candidate) || weight <= best_weight {
             continue;
         }
-        if let Some(&previous) = greedy_prev.get(&target)
-            && previous != tail
-            && (0..cx.block(previous).outgoing().len()).any(|index| {
-                a.target(cx, previous, index) == target && can_fall_through(cx, previous, index)
-            })
-        {
+        if falls_into(cx, a, greedy_prev.get(&target).copied(), target, tail) {
             continue;
         }
         best = Some(candidate);
@@ -1125,13 +1143,13 @@ fn compact_loops(
         headers.insert(a.forward.get(&header).copied().unwrap_or(header));
     }
     let mut cut = placed.len();
-    let entry_frequency = a.layout_weight(placed[0]);
+    let entry_frequency = a.scaled_weight(placed[0]);
     while cut > 1 {
         let block = placed[cut - 1];
         let l = a.loop_of(block);
         if a.parent(l).is_none()
             || headers.contains(&block)
-            || a.layout_weight(block) >= entry_frequency * COLD
+            || a.scaled_weight(block) >= entry_frequency * COLD
         {
             break;
         }
@@ -1213,12 +1231,18 @@ fn compact_loops(
                     let tail = *result.last().expect("a member");
                     let mut best_frequency = -1.0;
                     for index in 0..cx.block(tail).outgoing().len() {
-                        let candidate = heads.get(&a.target(cx, tail, index)).copied();
+                        let target = a.target(cx, tail, index);
+                        let candidate = heads.get(&target).copied();
                         let frequency = a.edge_frequency(tail, index);
+                        let previous = greedy_prev.get(&target).copied();
                         if let Some(candidate) = candidate
                             && pending.contains(&candidate)
                             && can_fall_through(cx, tail, index)
                             && frequency > best_frequency
+                            // The block greedy placement put in front of the target keeps
+                            // falling into it where it does so more often.
+                            && (previous == Some(tail)
+                                || fall_frequency(cx, a, previous, target) <= frequency)
                         {
                             chosen = Some(candidate);
                             best_frequency = frequency;
@@ -1486,18 +1510,11 @@ pub fn layout_blocks(
     estimate_zero_back_edges(cx, function, &loops, &forward);
     let branches = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &branches);
-    let largest = frequencies
-        .frequencies
-        .values()
-        .copied()
-        .filter(|value| value.is_finite())
-        .fold(0.0, f64::max);
     let a = Analysis {
         loops,
         branches,
         frequencies,
         forward,
-        largest,
     };
 
     let mut order = postorder([entry], |b| cx.successors_iter(b));
@@ -1540,7 +1557,7 @@ pub fn layout_blocks(
             let frequency = a.edge_weight(block, index);
             let mut exit_penalty = 0.0;
             if a.depth(a.loop_of(block)) > a.depth(a.loop_of(target)) {
-                exit_penalty = -(a.layout_weight(block) - frequency);
+                exit_penalty = -(a.scaled_weight(block) - frequency);
             }
             edges.push(Edge {
                 source: block,
@@ -1744,7 +1761,7 @@ pub fn layout_blocks(
             chain_heads.insert(successor, head);
             if !visited.contains(&head) {
                 found += 1;
-                worklist.push(Item(-a.layout_weight(head), found, head));
+                worklist.push(Item(-a.scaled_weight(head), found, head));
             }
         }
 
@@ -1760,7 +1777,7 @@ pub fn layout_blocks(
             if visited.contains(&successor) || prev_block.contains_key(&successor) {
                 continue;
             }
-            let frequency = a.layout_weight(successor);
+            let frequency = a.scaled_weight(successor);
             if frequency > best_frequency {
                 best = Some(successor);
                 best_frequency = frequency;

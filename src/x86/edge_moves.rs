@@ -14,7 +14,7 @@ use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::operands::PropValue;
 use crate::x86::regalloc::alloc::assigned_register;
-use crate::x86::regalloc::support::bounded_weight;
+use crate::x86::regalloc::support::DEFAULT_MAX_FREQUENCY;
 use crate::x86::registers::RegisterUnits;
 use crate::x86::schedule::adjacency::{adjacent, requested_pairs};
 use crate::x86::schedule::normal::clobbered_register_units;
@@ -273,12 +273,11 @@ fn sink_constants(
         if others.is_empty() || others.iter().any(|&o| cx.edge(o).dest == block) {
             continue;
         }
-        let other_weight = crate::graph::block_frequency::py_sum(
-            others
-                .iter()
-                .map(|&other| bounded_weight(frequencies, cx.edge(other).dest)),
-        );
-        if bounded_weight(frequencies, block) >= MIN_SHARE * other_weight {
+        let other_weight =
+            crate::graph::block_frequency::py_sum(others.iter().map(|&other| {
+                frequencies.scaled_weight(cx.edge(other).dest, DEFAULT_MAX_FREQUENCY)
+            }));
+        if frequencies.scaled_weight(block, DEFAULT_MAX_FREQUENCY) >= MIN_SHARE * other_weight {
             continue;
         }
         let mut position = 0;
@@ -340,12 +339,11 @@ fn hoist(
         if others.is_empty() || others.iter().any(|&o| cx.edge(o).dest == block) {
             continue;
         }
-        let other_weight = crate::graph::block_frequency::py_sum(
-            others
-                .iter()
-                .map(|&other| bounded_weight(frequencies, cx.edge(other).dest)),
-        );
-        if bounded_weight(frequencies, block) < MIN_SHARE * other_weight {
+        let other_weight =
+            crate::graph::block_frequency::py_sum(others.iter().map(|&other| {
+                frequencies.scaled_weight(cx.edge(other).dest, DEFAULT_MAX_FREQUENCY)
+            }));
+        if frequencies.scaled_weight(block, DEFAULT_MAX_FREQUENCY) < MIN_SHARE * other_weight {
             continue;
         }
 
