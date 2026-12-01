@@ -23,6 +23,7 @@ from isel.generic_ops import (
     BuiltinCallProperties,
     CastProperties,
     CompareProperties,
+    IndicesProperties,
     SelectProperties,
 )
 from isel.rewrite_utils import declare_function
@@ -31,6 +32,7 @@ from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
+    StructType,
     VectorType,
     typ_double,
     typ_float,
@@ -100,8 +102,11 @@ def expand_integer_intrinsic(value: Operation) -> Value | None:
     A population count of an odd width counts the zero-extended value at
     the next byte width. Saturating arithmetic wraps and then selects the
     bound where it overflowed: the unsigned forms compare the result with an
-    operand, the signed ones derive overflow from the signs, as LLVM's
-    expandAddSubSat() does. Operands read twice are frozen.
+    operand; the signed ones of 8 to 64 bits take the overflow bit of
+    `{s}{add,sub}.with.overflow` and the bound from the wrapped result's
+    sign, as LLVM's expandAddSubSat() does where SADDO/SSUBO are legal,
+    and those of other widths derive overflow from the signs. Operands
+    read twice are frozen.
     """
     block = value.block
     if not isinstance(g.call_properties(value).function_type.return_type, IntegerType):
@@ -346,6 +351,65 @@ def _select(
     )
 
 
+def _signed_saturating_by_overflow(
+    block: Block, adding: bool, lhs: Value, rhs: Value, typ: IntegerType
+) -> Value:
+    """`sadd.sat`/`ssub.sat` as the overflowing arithmetic and a select on its
+    overflow flag: where it overflowed, the wrapped result's sign is the
+    opposite of the true one, so its sign smeared and flipped by the
+    minimum is the bound, `(s >> (n - 1)) ^ MIN`. x86 makes the arithmetic
+    one instruction whose overflow flag a CMOVO reads, as LLVM's
+    expandAddSubSat() does where SADDO/SSUBO are legal (GSM's GSM_ADD in
+    its filters)."""
+    function = function_of(block)
+    bits = typ.bits
+    kind = "sadd" if adding else "ssub"
+    pair = StructType((typ, IntegerType(1)))
+    signature = FunctionType(pair, (typ, typ), False)
+    callee = declare_function(function, f"llvm.{kind}.with.overflow.i{bits}", signature)
+    call = build_call(
+        block,
+        pair,
+        (build_constant(function, callee), lhs, rhs),
+        build_call_properties(
+            generic_ops.I_Call,
+            {
+                "function_type": signature,
+                "num_arguments": 2,
+                "argument_attributes": ((), ()),
+            },
+        ),
+    )
+    aggregate = call.results[0]
+    result = build_value(
+        block, generic_ops.I_ExtractValue, typ, (aggregate,), IndicesProperties((0,))
+    )
+    overflow = build_value(
+        block,
+        generic_ops.I_ExtractValue,
+        IntegerType(1),
+        (aggregate,),
+        IndicesProperties((1,)),
+    )
+    sign = build_value(
+        block,
+        generic_ops.I_AShr,
+        typ,
+        (result, build_iconst(function, typ, bits - 1)),
+        BinOpProperties(),
+    )
+    bound = build_value(
+        block,
+        generic_ops.I_Xor,
+        typ,
+        (sign, build_iconst(function, typ, -(1 << (bits - 1)))),
+        BinOpProperties(),
+    )
+    return build_value(
+        block, generic_ops.I_Select, typ, (overflow, bound, result), SelectProperties()
+    )
+
+
 def _saturating(
     block: Block, stem: str, lhs: Value, rhs: Value, typ: IntegerType
 ) -> Value:
@@ -354,6 +418,8 @@ def _saturating(
     adding = stem.endswith("add.sat")
     arithmetic = generic_ops.I_Add if adding else generic_ops.I_Sub
     bits = typ.bits
+    if signed and bits in (8, 16, 32, 64):
+        return _signed_saturating_by_overflow(block, adding, lhs, rhs, typ)
     result = build_value(block, arithmetic, typ, (lhs, rhs), BinOpProperties())
     if not signed:
         # The sum wrapped if it is below an operand, the difference if the

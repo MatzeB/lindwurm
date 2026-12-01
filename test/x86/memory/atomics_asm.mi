@@ -36,12 +36,9 @@ func @cas32 {
 // cas32:
 // 	.cfi_startproc
 // 	movl	%esi, %eax
-// 	xorl	%ecx, %ecx
 // 	lock	cmpxchgl	%edx, (%rdi)
-// 	sete	%cl
-// 	testb	$1, %cl
 // 	movl	$4294967295, %ecx
-// 	cmovel	%ecx, %eax
+// 	cmovnel	%ecx, %eax
 // 	retq
 // .Lfunc_end0:
 // .size	cas32, .Lfunc_end0-cas32

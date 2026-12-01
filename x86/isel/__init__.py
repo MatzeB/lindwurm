@@ -438,6 +438,7 @@ from ..gen.instructions import (
     I_XOR64rm,
     I_XOR64rr,
     I_XORPSrr,
+    SETCCrProperties,
 )
 from ..gen.registers import (
     CLS_GR64,
@@ -3890,6 +3891,13 @@ def _isel_condition(
         )
     if g.value_type(llvm_conv) != LLVMIntegerType(1):
         raise ValueError("Expected a scalar i1 condition")
+    if g.matches(llvm_conv, generic_ops.I_ExtractValue):
+        # The overflow bit of `with.overflow` arithmetic is a SETcc of its
+        # flags: read those with its condition, `cmovo` on the `add` rather
+        # than `seto`, `test` and `cmovne`.
+        setcc = _setcc_source(_isel_value_now(ctx, llvm_conv))
+        if setcc is not None and not _flags_pin_into_loop(ctx, llvm_conv, block):
+            return setcc
     if not _zero_or_one(llvm_conv):
         shifted = _private_shifted_bit(llvm_conv)
         if shifted is not None:
@@ -3938,6 +3946,22 @@ def _isel_condition(
     _isel_reg_op(ctx, operation, I_TEST8rr.OP_src1, llvm_conv)
     _isel_reg_op(ctx, operation, I_TEST8rr.OP_src2, llvm_conv)
     return CCODE.NOT_EQUAL, add_reg_res(operation, I_TEST8rr.RES_EFLAGS)
+
+
+def _setcc_source(value: Value | None) -> tuple[CCODE, Value] | None:
+    """The condition and flags of the SETcc that `value`, a selected
+    boolean, zero-extends (`_setcc()`), or None."""
+    if value is None or not isinstance(value.owner, Operation):
+        return None
+    extend = value.owner
+    if extend.name is not I_MOVZX32rr8:
+        return None
+    byte = extend.operands[0].value
+    setcc = byte.owner
+    if not isinstance(setcc, Operation) or setcc.name is not I_SETCCr:
+        return None
+    condition = setcc.props(SETCCrProperties).cond
+    return condition, setcc.operands[0].value
 
 
 def _source_loops(ctx: X86ISel) -> LoopInfo[Block]:

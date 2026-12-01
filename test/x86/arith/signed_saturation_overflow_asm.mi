@@ -1,0 +1,218 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: each saturating operation is the overflowing add or sub (again for
+// its flags where the bound is computed in between) and a cmovo.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @sadd8(i64, i64)
+declare i64 @ssub8(i64, i64)
+declare i64 @sadd16(i64, i64)
+declare i64 @ssub16(i64, i64)
+declare i64 @sadd32(i64, i64)
+declare i64 @ssub32(i64, i64)
+declare i64 @sadd64(i64, i64)
+declare i64 @ssub64(i64, i64)
+declare i8 @llvm.sadd.sat.i8(i8, i8)
+declare i8 @llvm.ssub.sat.i8(i8, i8)
+declare i16 @llvm.sadd.sat.i16(i16, i16)
+declare i16 @llvm.ssub.sat.i16(i16, i16)
+declare i32 @llvm.sadd.sat.i32(i32, i32)
+declare i32 @llvm.ssub.sat.i32(i32, i32)
+declare i64 @llvm.sadd.sat.i64(i64, i64)
+declare i64 @llvm.ssub.sat.i64(i64, i64)
+}
+g = import generic
+func @sadd8 {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %a:llvm<i8> = g.trunc %x
+    %b:llvm<i8> = g.trunc %y
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.sadd.sat.i8", function_type=llvm<"i8 (i8, i8)">] %a, %b, %1
+    %w:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %w
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// sadd8:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	addb	%sil, %al
+// 	movsbl	%al, %ecx
+// 	sarl	$7, %ecx
+// 	xorl	$4294967168, %ecx
+// 	addb	%sil, %dil
+// 	cmovol	%ecx, %eax
+// 	movsbq	%al, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssub8 {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %a:llvm<i8> = g.trunc %x
+    %b:llvm<i8> = g.trunc %y
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.ssub.sat.i8", function_type=llvm<"i8 (i8, i8)">] %a, %b, %1
+    %w:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %w
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// ssub8:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	subb	%sil, %al
+// 	movsbl	%al, %ecx
+// 	sarl	$7, %ecx
+// 	xorl	$4294967168, %ecx
+// 	subb	%sil, %dil
+// 	cmovol	%ecx, %eax
+// 	movsbq	%al, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sadd16 {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %a:llvm<i16> = g.trunc %x
+    %b:llvm<i16> = g.trunc %y
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.sadd.sat.i16", function_type=llvm<"i16 (i16, i16)">] %a, %b, %1
+    %w:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %w
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// sadd16:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	addw	%si, %ax
+// 	movswl	%ax, %ecx
+// 	sarl	$15, %ecx
+// 	xorl	$4294934528, %ecx
+// 	addw	%si, %di
+// 	cmovol	%ecx, %eax
+// 	movswq	%ax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssub16 {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %a:llvm<i16> = g.trunc %x
+    %b:llvm<i16> = g.trunc %y
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.ssub.sat.i16", function_type=llvm<"i16 (i16, i16)">] %a, %b, %1
+    %w:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %w
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// ssub16:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	subw	%si, %ax
+// 	movswl	%ax, %ecx
+// 	sarl	$15, %ecx
+// 	xorl	$4294934528, %ecx
+// 	subw	%si, %di
+// 	cmovol	%ecx, %eax
+// 	movswq	%ax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sadd32 {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %a:llvm<i32> = g.trunc %x
+    %b:llvm<i32> = g.trunc %y
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.sadd.sat.i32", function_type=llvm<"i32 (i32, i32)">] %a, %b, %1
+    %w:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %w
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// sadd32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	addl	%esi, %eax
+// 	movl	%eax, %ecx
+// 	sarl	$31, %ecx
+// 	xorl	$2147483648, %ecx
+// 	addl	%esi, %edi
+// 	cmovol	%ecx, %eax
+// 	movslq	%eax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssub32 {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %a:llvm<i32> = g.trunc %x
+    %b:llvm<i32> = g.trunc %y
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.ssub.sat.i32", function_type=llvm<"i32 (i32, i32)">] %a, %b, %1
+    %w:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %w
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// ssub32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	subl	%esi, %eax
+// 	movl	%eax, %ecx
+// 	sarl	$31, %ecx
+// 	xorl	$2147483648, %ecx
+// 	cmpl	%esi, %edi
+// 	cmovol	%ecx, %eax
+// 	movslq	%eax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sadd64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.sadd.sat.i64", function_type=llvm<"i64 (i64, i64)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// sadd64:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	addq	%rsi, %rax
+// 	movq	%rax, %rcx
+// 	sarq	$63, %rcx
+// 	movabsq	$9223372036854775808, %rdx
+// 	xorq	%rdx, %rcx
+// 	addq	%rsi, %rdi
+// 	cmovoq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssub64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.ssub.sat.i64", function_type=llvm<"i64 (i64, i64)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// ssub64:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	subq	%rsi, %rax
+// 	movq	%rax, %rcx
+// 	sarq	$63, %rcx
+// 	movabsq	$9223372036854775808, %rdx
+// 	xorq	%rdx, %rcx
+// 	cmpq	%rsi, %rdi
+// 	cmovoq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

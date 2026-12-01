@@ -25,6 +25,9 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
 - `{s,u}{add,sub,mul}.with.overflow` is the arithmetic instruction with SETO,
   or SETB for an unsigned sum or difference. The `{iN, i1}` result goes to
   `ISelContext.aggregate_parts` like any struct (`x86/isel/_isel_eh.py`).
+  A select or branch on the overflow bit reads the instruction's flags
+  with that condition instead (`_setcc_source()` in x86/isel/__init__.py):
+  CMOVO, not SETO, TEST and CMOVNE.
 - `trap` feeding `unreachable` through state is left to its `ud2`.
 - `get.rounding` and `set.rounding` go through the x87 control word and
   MXCSR (`x86/isel/_isel_rounding.py`).

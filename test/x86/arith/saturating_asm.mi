@@ -35,14 +35,13 @@ func @sadd16 {
 // ```output
 // sadd16:
 // 	.cfi_startproc
-// 	movswl	%di, %eax
-// 	sarl	$15, %eax
-// 	xorl	$32767, %eax
-// 	leal	(%rdi,%rsi), %ecx
-// 	xorl	%ecx, %edi
-// 	xorl	%ecx, %esi
-// 	testw	%si, %di
-// 	cmovnsl	%ecx, %eax
+// 	movl	%edi, %eax
+// 	addw	%si, %ax
+// 	movswl	%ax, %ecx
+// 	sarl	$15, %ecx
+// 	xorl	$4294934528, %ecx
+// 	addw	%si, %di
+// 	cmovol	%ecx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -57,14 +56,12 @@ func @ssub16 {
 // ssub16:
 // 	.cfi_startproc
 // 	movl	%edi, %eax
-// 	subl	%esi, %eax
-// 	xorl	%edi, %esi
-// 	movswl	%di, %ecx
+// 	subw	%si, %ax
+// 	movswl	%ax, %ecx
 // 	sarl	$15, %ecx
-// 	xorl	$32767, %ecx
-// 	xorl	%eax, %edi
-// 	testw	%si, %di
-// 	cmovsl	%ecx, %eax
+// 	xorl	$4294934528, %ecx
+// 	subw	%si, %di
+// 	cmovol	%ecx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -96,14 +93,13 @@ func @sadd64 {
 // sadd64:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
-// 	sarq	$63, %rax
-// 	movabsq	$9223372036854775807, %rcx
-// 	xorq	%rcx, %rax
-// 	leaq	(%rdi,%rsi), %rcx
-// 	xorq	%rcx, %rdi
-// 	xorq	%rcx, %rsi
-// 	testq	%rsi, %rdi
-// 	cmovnsq	%rcx, %rax
+// 	addq	%rsi, %rax
+// 	movq	%rax, %rcx
+// 	sarq	$63, %rcx
+// 	movabsq	$9223372036854775808, %rdx
+// 	xorq	%rdx, %rcx
+// 	addq	%rsi, %rdi
+// 	cmovoq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
