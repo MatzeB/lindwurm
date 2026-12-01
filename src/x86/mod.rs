@@ -43,6 +43,7 @@ pub mod registers;
 pub mod schedule;
 pub mod select;
 pub mod setcc;
+pub mod setcc_spill;
 pub mod shared_vector_rewrites;
 pub mod stack_coloring;
 pub mod stack_ssa;

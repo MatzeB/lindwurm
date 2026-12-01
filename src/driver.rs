@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 45] = [
+pub const STAGES: [&str; 46] = [
     "isel.debug_records.detach_debug_records",
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
@@ -43,6 +43,7 @@ pub const STAGES: [&str; 45] = [
     "x86.regalloc.x86_allocate_registers",
     "x86.stack_ssa.x86_reconstruct_stack_contents",
     "scheduler.edge_moves.hoist_edge_moves",
+    "x86.setcc_spill.store_spilled_setcc",
     "x86.frame.x86_layout_frame",
     "x86.prologue_epilogue.x86_prologue_epilogue",
     "x86.passes.x86_duplicate_indirect_branches",
@@ -1346,6 +1347,18 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             crate::x86::regalloc::evex::x86_use_evex_forms(context, &functions[function], &policy);
+        }
+        "x86.setcc_spill.store_spilled_setcc" => {
+            let mir::Module {
+                contexts,
+                functions,
+                ..
+            } = module;
+            crate::x86::setcc_spill::store_spilled_setcc(
+                &mut contexts[function],
+                &mut functions[function],
+            )
+            .map_err(DriverError)?;
         }
         "x86.entry_alignment.x86_align_hot_entry" => {
             let mut policy =
