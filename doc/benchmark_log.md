@@ -46,6 +46,37 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-01 13:31 UTC — extracted vector-GEP lanes reuse a gather's scaled offsets (aa3f8432 on b1dc8db4)
+
+Cycles of llpc with the change (measured as de494beb, the same code)
+against llpc at b1dc8db4, and llc. Laptop, CPU 2, `--march native`,
+`--offsets 4 --all-offsets -r 3 --remeasure-perf`; PGO means `--pgo train
+--lto thin` (`~/bench_reports_keep/claude2_gramschmidt/cyc/`). A
+build-only comparison found 8 of the llvm-test-suite's 347 programs plain
+and 5 with PGO whose assembly changes, none of zlib, zstd, bzip2 and xz
+(`gate/changed-*.txt`); the catalog times gramschmidt and Bullet of them.
+Executed instructions from DynamoRIO counts of all changed programs
+(`gate/count-*.json`).
+
+| workload | cycles new/main | cycles new/llc | Ir new/main | Ir new/llc |
+| --- | ---: | ---: | ---: | ---: |
+| Polybench/gramschmidt | 0.996 | 1.010 | 0.913 | — |
+| Polybench/gramschmidt PGO | 0.997 | 1.015 | 0.913 | 0.942 |
+| Bullet | 0.999 | 1.028 | 1.000 | — |
+| TSVC/Expansion-flt (untimed) | — | — | 0.997 | — |
+
+- **gramschmidt:** the vectorized column update stores its four lanes
+  through the pointers it gathered from; each store multiplied its row
+  index by the row's 9600 bytes again, 719M `imul`s, where the gather had
+  the products in a vector already. The stores now extract those.
+- **Memory-bound:** 8.7% fewer instructions buy 0.3% to 0.4% of the
+  cycles. The loop walks a column across 9600-byte rows, and llc's
+  remaining 1% to 1.5% lead lies there, not in instruction count.
+- The other changed programs are untimed in the catalog (clamscan,
+  lencod, nbench, PENNANT, Expansion-flt); none executes more
+  instructions.
+
+
 ## 2026-12-01 09:50 UTC — carried chains: readers that overwrite a link's input go first (4a2d9b1d, efce99a0 on a6e89286)
 
 Cycles of llpc with the change (measured as b88b705d, its code on
