@@ -26,7 +26,7 @@ use crate::x86::regalloc::support::{assigned_register, bounded_weight, frame_set
 use crate::x86::registers::{R_EFLAGS, R_RBP, R_RSP};
 use crate::x86::schedule::pressure::compute_liveness;
 use crate::x86::stack_coloring::{
-    Coloring, LifetimeEvent, color_lifetime_regions, color_stack_objects,
+    Coloring, LifetimeEvent, StackColor, color_lifetime_regions, color_stack_objects,
 };
 use crate::x86::stack_ssa::{StackReference, operation_stack_addresses, stack_addresses};
 
@@ -524,23 +524,19 @@ pub fn x86_layout_frame(
     let (mut offsets, mut frame_size) = layout.offsets(cx, function, policy, &colors, &[])?;
     if !spill_pushes.is_empty() {
         let compact = policy.compact_frame;
-        // Pushed slots take no part in stack coloring; with a compact frame, those that share an
-        // offset stay stores (`profitable_spill_pushes`).
-        let with = |slots: &[usize]| -> HashSet<usize> {
-            saved.iter().copied().chain(slots.iter().copied()).collect()
-        };
-        let mut pushed_colors = if compact {
-            colors.clone()
-        } else {
-            self::colors(
-                cx,
-                function,
-                &references,
-                &stack_objects,
-                &with(&spill_pushes),
-                stack_coloring,
-            )?
-        };
+        // A pushed slot keeps its color where the push can be the color's slot
+        // (`pushed_colors`); with a compact frame, the others stay stores
+        // (`profitable_spill_pushes`), without one they leave it.
+        let mut pushed_colors = self::pushed_colors(
+            cx,
+            function,
+            &references,
+            &stack_objects,
+            &saved,
+            &spill_pushes,
+            stack_coloring,
+            compact,
+        )?;
         let kept = layout.profitable_spill_pushes(
             cx,
             function,
@@ -549,14 +545,16 @@ pub fn x86_layout_frame(
             &spill_pushes,
             &offsets,
         )?;
-        if !kept.is_empty() && !compact && kept.len() < spill_pushes.len() {
-            pushed_colors = self::colors(
+        if !kept.is_empty() && kept.len() < spill_pushes.len() {
+            pushed_colors = self::pushed_colors(
                 cx,
                 function,
                 &references,
                 &stack_objects,
-                &with(&kept),
+                &saved,
+                &kept,
                 stack_coloring,
+                compact,
             )?;
         }
         spill_pushes = Vec::new();
@@ -786,6 +784,67 @@ fn colors(
     Ok(colors)
 }
 
+/// Whether the push of the one member of `color` among `pushed` can be the slot of all its
+/// members: they fit its eight bytes, and no other member is pushed, which would give the color
+/// two offsets.
+fn push_holds(color: &StackColor, pushed: &[usize]) -> bool {
+    color.size_bytes as i64 <= PUSH_SIZE
+        && color.alignment as i64 <= PUSH_SIZE
+        && color
+            .objects
+            .iter()
+            .filter(|member| pushed.contains(member))
+            .count()
+            <= 1
+}
+
+/// The colors of a frame that pushes the stores into `pushed`. A pushed slot can share its color:
+/// the push writes the slot where the store did, before anything else uses the frame, so the
+/// members' lifetimes, which coloring found disjoint from the store's, stay so (`offsets` gives
+/// them the pushed slot's offset). A pushed slot whose color the push cannot hold (`push_holds`)
+/// leaves coloring, unless `compact`, where `profitable_spill_pushes` keeps it a store.
+// Python's parameters.
+#[allow(clippy::too_many_arguments)]
+fn pushed_colors(
+    cx: &Context,
+    function: &MIFunction,
+    references: &[StackReference],
+    stack_objects: &[usize],
+    saved: &HashSet<usize>,
+    pushed: &[usize],
+    stack_coloring: bool,
+    compact: bool,
+) -> Result<Coloring, String> {
+    let mut excluded = saved.clone();
+    loop {
+        let colors = self::colors(
+            cx,
+            function,
+            references,
+            stack_objects,
+            &excluded,
+            stack_coloring,
+        )?;
+        if compact {
+            return Ok(colors);
+        }
+        let leaving: Vec<usize> = pushed
+            .iter()
+            .copied()
+            .filter(|slot| {
+                colors
+                    .of
+                    .get(slot)
+                    .is_some_and(|&color| !push_holds(&colors.colors[color], pushed))
+            })
+            .collect();
+        if leaving.is_empty() {
+            return Ok(colors);
+        }
+        excluded.extend(leaving);
+    }
+}
+
 /// What laying the frame out compares frames of.
 struct Layout<'a> {
     references: &'a [StackReference],
@@ -796,9 +855,9 @@ impl Layout<'_> {
     /// The `candidates` whose push saves bytes: not one whose reloads would need a 32-bit
     /// displacement at the top of the frame where they have an 8-bit one at the slot's place by
     /// density (`dense`); from RBP, the top is always near. With `policy.compact_frame`, not a
-    /// slot either that shares its offset with other objects (stack coloring, `colors`): pushed,
-    /// it would leave them a slot of their own, and the frame would grow. Otherwise the push is
-    /// worth those bytes of stack.
+    /// slot either that shares its offset with other objects (stack coloring, `colors`) where the
+    /// push cannot hold them all (`push_holds`): pushed, it would leave them a slot of their own,
+    /// and the frame would grow. Otherwise the push is worth those bytes of stack.
     ///
     /// The result is a prefix of `candidates`: a store that stays a store needs the frame, so the
     /// pushes end before it. Shortening the prefix moves the pushes it keeps nowhere, so the
@@ -818,7 +877,7 @@ impl Layout<'_> {
                 colors
                     .of
                     .get(slot)
-                    .is_some_and(|&color| colors.colors[color].objects.len() > 1)
+                    .is_some_and(|&color| !push_holds(&colors.colors[color], &candidates))
             })
         {
             candidates.truncate(index);
@@ -891,6 +950,14 @@ impl Layout<'_> {
             if pushed.contains(&slot) {
                 continue;
             }
+            if colors.of.get(&slot).is_some_and(|&color| {
+                colors.colors[color]
+                    .objects
+                    .iter()
+                    .any(|member| pushed.contains(member))
+            }) {
+                continue;
+            }
             match colors.of.get(&slot) {
                 None => units.push(Unit::Object(slot)),
                 Some(&color) => {
@@ -957,6 +1024,15 @@ impl Layout<'_> {
                 slot,
                 frame_size - PUSH_SIZE * (index as i64 + 1 + i64::from(from_top)),
             );
+        }
+        // The members of a pushed slot's color share the pushed slot.
+        for slot in spill_pushes {
+            if let Some(&color) = colors.of.get(slot) {
+                let offset = offsets[slot];
+                for &member in &colors.colors[color].objects {
+                    offsets.insert(member, offset);
+                }
+            }
         }
         Ok((offsets, frame_size))
     }
