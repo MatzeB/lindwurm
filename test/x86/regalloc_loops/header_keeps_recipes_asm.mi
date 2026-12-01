@@ -1,0 +1,84 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=header-keeps-recipes
+// Reduced from Puzzle's Trial under PGO: the loop's header holds the address
+// of @count in rax, but only the code after the loop reads it, past a
+// call, and the loop's join (the latch that both arms reach) turned it
+// out: its next read runs rarely, and the call clobbers rax before it. The
+// back edge then recreated the address on every round (leaq count(%rip),
+// %rax in .LBB0_1). header-keeps-recipes keeps it in rax through the join,
+// as _header_keeps() does for a value that would be restored.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@count = external hidden global [4 x i32]
+declare i32 @trial(i64, ptr)
+}
+g = import generic
+x = import x86
+func @trial scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:x.gr64 = x.LEA64r [@count@RIPREL]
+    %12:state, %13:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %11:x.gr64, %1:x.gr64
+    x.JMP_1
+    > ^loop %12, %2
+  ^done(%14:state):
+    %15:state = x.MOV32mr [(#2,#3,4)] %14:state, %13:x.gr64<sub_32bit>, %11:x.gr64, %1:x.gr64
+    %16:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %17:state, %18:x.rax = x.CALL64pcrel32 [@trial@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %16:x.rdi, %2:x.rsi, %10:state
+    %19:state = x.MOV32mi [(#1,#2,4), 0] %17:state, %11:x.gr64, %1:x.gr64
+    x.RET64
+    > ^exit %19, %16, %3, %4, %5, %6, %7, %8, %9
+  ^next(%20:state):
+    %21:x.eflags = x.CMP32ri [7] %27:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %21:x.eflags
+    > ^done %20
+    > ^next_loop.backedge
+  ^next_loop.backedge:
+    x.JMP_1
+    > ^loop.backedge %20
+  ^loop.backedge(%22:state):
+    %23:x.gr64 = x.LEA64r [4(#0)] %25:x.gr64
+    x.JMP_1
+    > ^loop %22, %23
+  ^loop(%24:state, %25:x.gr64):
+    %26:state, %27:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %24:state, %25:x.gr64
+    %28:x.eflags = x.TEST32rr %27:x.gr64<sub_32bit>, %27:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %28:x.eflags
+    > ^skip %26
+    > ^next %26
+  ^skip(%29:state):
+    x.JMP_1
+    > ^loop.backedge %29
+  ^exit(%30:state, %31:x.rax, %32:x.rsp, %33:x.rbx, %34:x.rbp, %35:x.r12, %36:x.r13, %37:x.r14, %38:x.r15):
+}
+// ```output
+// trial:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leaq	count(%rip), %rax
+// 	movl	(%rax,%rdi,4), %ecx
+// 	movq	%rsi, %rdx
+// 	jmp	.LBB0_2
+// 	.p2align	5
+// .LBB0_1:
+// 	addq	$4, %rdx
+// .LBB0_2:
+// 	movl	(%rdx), %r8d
+// 	testl	%r8d, %r8d
+// 	je	.LBB0_1
+// 	cmpl	$7, %r8d
+// 	jne	.LBB0_1
+// 	movl	%ecx, (%rax,%rdi,4)
+// 	movq	%rdi, (%rsp)
+// 	xorl	%edi, %edi
+// 	callq	trial@PLT
+// 	leaq	count(%rip), %rax
+// 	movq	(%rsp), %rcx
+// 	movl	$0, (%rax,%rcx,4)
+// 	xorl	%eax, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
