@@ -46,6 +46,36 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-01 22:12 UTC — signed saturation through with.overflow, cmovo on its flags (e2a59e55 on 66462273)
+
+Executed instructions only, no cycles: DynamoRIO counts of llpc at the
+change against llpc at 66462273 (the same code as a0658089), of every
+program whose assembly changes. Laptop, `--march native`; PGO means
+`--pgo train --lto thin` (`~/bench_reports_keep/claude2_gsm/gate/`). A
+build-only comparison found 6 of the llvm-test-suite's 347 programs plain
+and 3 with PGO whose assembly changes, none of zlib, zstd, bzip2 and xz.
+Integrated on these counts.
+
+| workload | Ir new/main plain | Ir new/main PGO | Ir new/llc plain | Ir new/llc PGO |
+| --- | ---: | ---: | ---: | ---: |
+| MiBench/telecomm-gsm | 0.946 | 0.974 | 1.071 (1.131) | 1.055 (1.083) |
+| mediabench/gsm/toast | 0.945 | 0.972 | 1.073 (1.136) | 1.058 (1.088) |
+| sphereflake, clamscan, 7zip, miniFE | 1.000 | 1.000 (7zip) | — | — |
+
+The ratios to llc in parentheses are before the change (survey of
+1c0dc52f, `~/bench_reports_keep/claude2_survey/`).
+
+- **Cause:** GSM_ADD and GSM_SUB are `llvm.sadd.sat`/`ssub.sat` of i16 in
+  its filters. We expanded signed saturation from sign tests, eight to
+  nine instructions; llc adds, takes the bound from the wrapped sum's
+  sign and moves it on the overflow flag. The expansion now goes through
+  `{s}{add,sub}.with.overflow`, and selection reads the overflow bit from
+  the add's flags (`cmovo`), recomputing the add after the bound.
+- **What is left against llc:** we copy an operand and add in 16 bits
+  where llc forms the sum with a 32-bit `lea`, one more instruction per
+  saturation.
+
+
 ## 2026-12-01 19:36 UTC — truncated qword products as one vpmulld without VPMULLQ (a0658089 on 1c0dc52f)
 
 Executed instructions only, no cycles: DynamoRIO counts of llpc with the
