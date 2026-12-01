@@ -4638,7 +4638,8 @@ def _header_keeps(
     make, which had stored them.
 
     With header-keeps-recipes a rematerializable value is such a case too,
-    in any loop: the back edges recreate it in the header's register on
+    in any loop, where every edge into the join already brought it in
+    `register`: the back edges recreate it in the header's register on
     every round. Puzzle's `Trial` under PGO recreated three symbol addresses
     on each round of an inner loop that never reads them, for the outer
     loop's rare reads.
@@ -4653,6 +4654,14 @@ def _header_keeps(
         # A constant is recreated where it is needed at no restore's cost.
         return False
     if not recipe and not _loop_calls(ctx, loop):
+        return False
+    if recipe and any(
+        incoming.register.get(value) is not register
+        for incoming in (ctx.exit_states.get(edge.source) for edge in block.ins)
+        if incoming is not None
+    ):
+        # An edge that lost the register would recreate the value on its
+        # way back to the header on every round that takes it.
         return False
     if not recipe and not any(
         value in incoming.in_memory and value not in incoming.register

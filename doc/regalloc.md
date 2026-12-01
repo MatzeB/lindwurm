@@ -1833,7 +1833,11 @@ recreates it where it is read, but where the header holds it, the back
 edge is such a place, and recreates it on every round. Puzzle's `Trial`
 under PGO kept three symbol addresses for its outer loop in the header of
 the inner loop, which never reads them, and the inner loop's join turned
-them out for the outer loop's rare reads past a call.
+them out for the outer loop's rare reads past a call. A recipe is kept
+only where every edge into the join still brings it in that register:
+where one has lost it, to a call in the loop, keeping it would recreate it
+on that edge on every round instead of once where it is read. sqlite3's
+`reparentChildPages` recreated a returned zero after each call in its loop.
 
 `keep-addresses` gives the address of a symbol (a RIP-relative `lea`, or
 its load from the GOT: the target's `long_recreation` hook) a register that
