@@ -84,7 +84,7 @@ fn splat_scalar<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<ValueId
 }
 
 /// The integer every lane of a constant vector holds.
-fn splat_constant<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<i128> {
+pub(crate) fn splat_constant<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<i128> {
     if let Some(constant) = matchers::int_constant(cx.context, value) {
         return i128::try_from(constant).ok();
     }

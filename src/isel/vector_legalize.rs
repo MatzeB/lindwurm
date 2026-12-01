@@ -1907,15 +1907,34 @@ impl Legalizer<'_> {
                 }
             }
         } else if lanes && name == GenericOp::Gep {
-            let lane_inputs: Vec<ValueId> = inputs
-                .iter()
-                .map(|&v| self.get_lane(cx, anchor, v, number))
-                .collect();
             let uniform: Vec<bool> = inputs
                 .iter()
                 .map(|&v| vector_type(cx, v).is_none())
                 .collect();
-            self.gep(cx, anchor, &lane_inputs, &part_type, Some(&uniform))
+            let scaled = if inputs.len() < 2 || uniform[1] {
+                None
+            } else {
+                scaled_lanes(cx, anchor, inputs[1])
+            };
+            let lane_inputs: Vec<ValueId> = inputs
+                .iter()
+                .enumerate()
+                .map(|(position, &v)| {
+                    let v = match scaled {
+                        Some(scaled) if position == 1 => scaled,
+                        _ => v,
+                    };
+                    self.get_lane(cx, anchor, v, number)
+                })
+                .collect();
+            self.gep(
+                cx,
+                anchor,
+                &lane_inputs,
+                &part_type,
+                Some(&uniform),
+                scaled.is_some(),
+            )
         } else if lanes
             && name == GenericOp::BuiltinCall
             && lane_intrinsic(&cx.callee_name(anchor).unwrap_or_default()).is_some()
@@ -2238,6 +2257,7 @@ impl Legalizer<'_> {
         inputs: &[ValueId],
         ty: &LlvmType,
         uniform: Option<&[bool]>,
+        scaled_first: bool,
     ) -> ValueId {
         let LlvmType::Pointer { address_space } = ty else {
             panic!("a pointer")
@@ -2323,7 +2343,7 @@ impl Legalizer<'_> {
                         .expect("a piece record"),
                 );
             }
-            if stride != 1 {
+            if stride != 1 && !(position == 0 && scaled_first) {
                 let factor = integer(cx, anchor, i128::from(stride), bits);
                 index = cx.build_value(
                     cx.block_of(anchor),
@@ -3916,4 +3936,55 @@ impl Legalizer<'_> {
         self.stack_parts.insert(operation, parts.clone());
         parts
     }
+}
+
+/// The first index of vector GEP `anchor` already multiplied by its stride, where a vector form of
+/// the GEP built that product (a gather's byte offsets, `isel/gather.rs`), in the GEP's block: a
+/// lane of it is then the lane's offset as it is, with no scalar multiply. Gram-Schmidt stores the
+/// lanes of the column it gathered: the stores read the gather's offsets instead of multiplying
+/// each index by the row's 9600 bytes again (Python `_scaled_lanes`).
+fn scaled_lanes(cx: Cx<'_, '_>, anchor: OperationId, index: ValueId) -> Option<ValueId> {
+    let record = match matchers::generic(cx.context, anchor) {
+        crate::mir::generic::GenericProps::Gep(r) => r.source_element_type.clone(),
+        _ => panic!("a gep"),
+    };
+    let Type::Llvm(text) = record else {
+        panic!("a source element type")
+    };
+    let source = LlvmType::from_mir_text(&text);
+    let llvm = source.to_llvm().expect("a sized type");
+    let stride = cx.layout.alloc_size(&llvm).expect("a size") as i128;
+    let index_type = cx.value_type(index);
+    let LlvmType::Vector { element, .. } = &index_type else {
+        return None;
+    };
+    let LlvmType::Integer(element_bits) = **element else {
+        return None;
+    };
+    if stride == 1 || cx.layout.index_size_bits(0).ok() != Some(u64::from(element_bits)) {
+        return None;
+    }
+    let block = cx.context.operation(anchor).block;
+    for &use_ in cx.context.value(index).uses() {
+        let crate::ir::OperandOwner::Operation(reader) = cx.context.operand(use_).owner else {
+            continue;
+        };
+        if cx.context.opcode(reader) != GenericOp::Mul.id()
+            || cx.context.operation(reader).block != block
+        {
+            continue;
+        }
+        let result = cx.context.operation(reader).results()[0];
+        if cx.value_type(result) != index_type {
+            continue;
+        }
+        let other: Vec<ValueId> = matchers::data_inputs(cx.context, reader)
+            .into_iter()
+            .filter(|&v| v != index)
+            .collect();
+        if other.len() == 1 && crate::isel::gather::splat_constant(cx, other[0]) == Some(stride) {
+            return Some(result);
+        }
+    }
+    None
 }
