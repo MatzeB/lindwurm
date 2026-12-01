@@ -59,3 +59,12 @@ Found while porting `isel/simplify/`. Rust copies each until Python changes it.
   the docstring speaks of the lanes the outer shuffle selects.
 - [ ] `constant_range.parse_range`: `int(typ[1:])` is outside the `try`, so a malformed width
   raises; Rust returns None.
+
+## Hot entry alignment (pin a2c16dbd)
+
+Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it until Python changes it.
+
+- [ ] `x86/entry_alignment.py` `_emitted_instructions` counts every `MIOperationName` without
+  `NO_CODE`, and `g.arbitrary_state` has none (`mir/arbitrary.py`: `KEEP, UNSCHEDULED`), so a
+  start block's `arbitrary_state` counts as an instruction although emission writes nothing for
+  it. `charsequence_reset` counts 17 instead of 16 and keeps 16-byte alignment where 64 was meant.

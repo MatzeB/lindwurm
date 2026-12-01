@@ -348,13 +348,13 @@ impl<'a> Selector<'a> {
         function.personality = source.personality.clone();
         function.block_addresses = source.block_addresses.clone();
         function.debug = source.debug.clone();
-        if source
-            .properties
-            .contains(&crate::mir::FunctionProperty::Profiled)
-        {
-            function
-                .properties
-                .insert(crate::mir::FunctionProperty::Profiled);
+        for property in [
+            crate::mir::FunctionProperty::Profiled,
+            crate::mir::FunctionProperty::HotEntry,
+        ] {
+            if source.properties.contains(&property) {
+                function.properties.insert(property);
+            }
         }
         function.constant_pool = source.constant_pool.clone();
         let region = function.body;

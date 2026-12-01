@@ -411,6 +411,11 @@ pub enum FunctionProperty {
     /// The function has profile data: its LLVM function carries a `function_entry_count` above
     /// 0, so its branch weights come from a profile rather than from heuristics.
     Profiled,
+    /// The profile enters the function at least as often as its module's `ProfileSummary` calls
+    /// hot (`module_hot_count`), as LLVM's `ProfileSummaryInfo::isFunctionEntryHot()` decides: a
+    /// function called from a hot loop, or a recursion. x86 aligns the entry of a small one
+    /// further (`x86_align_hot_entry`).
+    HotEntry,
 }
 impl FunctionProperty {
     pub fn keyword(self) -> &'static str {
@@ -423,6 +428,7 @@ impl FunctionProperty {
             Self::DynamicStack => "dynamic_stack",
             Self::FrameAddressTaken => "frame_address_taken",
             Self::Profiled => "profiled",
+            Self::HotEntry => "hot_entry",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -435,6 +441,7 @@ impl FunctionProperty {
             Self::DynamicStack,
             Self::FrameAddressTaken,
             Self::Profiled,
+            Self::HotEntry,
         ]
         .into_iter()
         .find(|p| p.keyword() == s)

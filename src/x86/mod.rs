@@ -14,6 +14,7 @@ pub mod combine;
 pub mod debug_info;
 pub mod edge_moves;
 pub mod emit;
+pub mod entry_alignment;
 pub mod extension_analysis;
 pub mod false_dependencies;
 pub mod features;

@@ -13,7 +13,7 @@ use crate::graph::branch_probability::{
 };
 use crate::llvm_ir::{
     Attribute, AttributeKind, BlockId, FunctionId, InstructionId, IntegerConstantFold, IrError,
-    Module, Opcode, Type, ValueId, ValueKind,
+    MetadataId, MetadataNodeData, MetadataValue, Module, Opcode, Type, ValueId, ValueKind,
 };
 use num_traits::ToPrimitive;
 
@@ -167,6 +167,88 @@ pub fn function_entry_count(module: &Module, function: crate::llvm_ir::FunctionI
         };
         let masked = (v.to_bigint() & num_bigint::BigInt::from(u64::MAX)).to_u64()?;
         return (masked != u64::MAX).then_some(masked);
+    }
+    None
+}
+
+/// `ProfileSummaryCutoffHot`: a count is hot when the counts at least as large make up 99% of all
+/// counted executions.
+pub const HOT_CUTOFF: i64 = 990000;
+
+/// The integer of a typed metadata operand, as Python's `ConstantInt.value`.
+fn metadata_int(module: &Module, value: &MetadataValue) -> Option<num_bigint::BigInt> {
+    let MetadataValue::TypedValue { operand, .. } = value else {
+        return None;
+    };
+    let value = module.operand(*operand).ok()?.value?;
+    match module.fold_integer_constant(value).ok()? {
+        IntegerConstantFold::Value(v) => Some(v.to_bigint()),
+        _ => None,
+    }
+}
+
+/// The operands of the tuple node `value` refers to, if it is one.
+fn tuple_operands<'a>(module: &'a Module, value: &MetadataValue) -> Option<&'a [MetadataValue]> {
+    let MetadataValue::Node(id) = value else {
+        return None;
+    };
+    tuple_of(module, *id)
+}
+
+fn tuple_of(module: &Module, id: MetadataId) -> Option<&[MetadataValue]> {
+    match module.metadata_node(id).ok()?.data.as_ref()? {
+        MetadataNodeData::Tuple { operands } => Some(operands),
+        _ => None,
+    }
+}
+
+/// The smallest hot count of the module's `ProfileSummary` flag (in `!llvm.module.flags`), as
+/// LLVM's `ProfileSummaryInfo::isHotCount()` decides it: the minimum count of the first
+/// `DetailedSummary` entry whose cutoff reaches `HOT_CUTOFF`. None without a summary (Python
+/// `profile_hot_count` of `_module_hot_count`).
+pub fn module_hot_count(module: &Module) -> Option<u64> {
+    let flags = module
+        .named_metadata_entries()
+        .find(|(_, named)| named.name == "llvm.module.flags".into())?
+        .1;
+    for &flag in &flags.operands {
+        let Some(operands) = tuple_of(module, flag) else {
+            continue;
+        };
+        if operands.len() != 3 {
+            continue;
+        }
+        if !matches!(&operands[1], MetadataValue::String(key) if key == b"ProfileSummary") {
+            continue;
+        }
+        let summary = tuple_operands(module, &operands[2])?;
+        for field in summary {
+            let Some(field) = tuple_operands(module, field) else {
+                continue;
+            };
+            if field.len() != 2
+                || !matches!(&field[0], MetadataValue::String(name) if name == b"DetailedSummary")
+            {
+                continue;
+            }
+            let entries = tuple_operands(module, &field[1])?;
+            for entry in entries {
+                let Some(entry) = tuple_operands(module, entry) else {
+                    continue;
+                };
+                if entry.len() != 3 {
+                    continue;
+                }
+                if let (Some(cutoff), Some(count)) = (
+                    metadata_int(module, &entry[0]),
+                    metadata_int(module, &entry[1]),
+                ) && cutoff >= num_bigint::BigInt::from(HOT_CUTOFF)
+                {
+                    return (count & num_bigint::BigInt::from(u64::MAX)).to_u64();
+                }
+            }
+        }
+        return None;
     }
     None
 }

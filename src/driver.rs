@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 44] = [
+pub const STAGES: [&str; 45] = [
     "isel.debug_records.detach_debug_records",
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
@@ -54,6 +54,7 @@ pub const STAGES: [&str; 44] = [
     "x86.passes.x86_duplicate_jump_targets",
     "x86.false_dependencies.x86_break_false_dependencies",
     "x86.evex.x86_use_evex_forms",
+    "x86.entry_alignment.x86_align_hot_entry",
     "x86.emit.x86_emit_function",
 ];
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
@@ -1345,6 +1346,18 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             crate::x86::regalloc::evex::x86_use_evex_forms(context, &functions[function], &policy);
+        }
+        "x86.entry_alignment.x86_align_hot_entry" => {
+            let mut policy =
+                crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                    .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            crate::x86::entry_alignment::x86_align_hot_entry(
+                module,
+                function,
+                policy.function_alignment as u64,
+            )
+            .map_err(DriverError)?;
         }
         // The assembly is written by `write_functions` after the passes.
         "x86.emit.x86_emit_function" => {}
