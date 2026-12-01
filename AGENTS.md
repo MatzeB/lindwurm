@@ -51,6 +51,8 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
 
 - `cg_test.py`: LLVM/MIR pass driver and assembly emission (`--run-pass`,
   `--start-*`, `--stop-*`, standalone captures; doc/mir_tests.md)
+- `llpc_backend.py`: Clang external code-generator entry point for textual LLVM
+  IR (`-fcodegen-executable`; doc/external_backend.md)
 - `simplify_test.py`: prints simplified generic MIR; `--combinespec` checks
   the rules against combinespec's examples
 - `scripts/bench.py`: builds, checks and times benchmarks with our backend
