@@ -242,14 +242,16 @@ fn sink_below(
     best
 }
 
-/// Like `sink_below`, but of the blocks that tie for the lowest frequency the latest reached from
-/// the highest without entering a block with a call: a long latency chain that sinks below a
-/// call starts only when the call returns, where above it it overlaps with the call (Python
+/// Like `sink_below`, but of the blocks that tie for the lowest frequency the latest above the last
+/// block with a call before a use: a long latency chain that sinks below a call starts only when
+/// the call returns, where above it it overlaps with the call. Higher, it would be live across the
+/// calls before that one as well. The calls of `late` count if `late_calls` (Python
 /// `_sink_before_calls`).
 fn sink_before_calls(
     cx: &Context,
     early: BlockId,
     late: BlockId,
+    late_calls: bool,
     tree: &DominatorTree<BlockId>,
     frequencies: &BlockFrequencyInfo<BlockId>,
 ) -> BlockId {
@@ -268,16 +270,68 @@ fn sink_before_calls(
     let ties: Vec<usize> = (0..path.len())
         .filter(|&i| frequencies.frequency(path[i]) == lowest)
         .collect();
-    let mut best = ties[0];
-    for &tie in &ties[1..] {
-        // Within a block with a call the scheduler may still put the chain after it: enter none
-        // on the way down to `tie`.
-        if path[best + 1..=tie].iter().any(|&block| calls(cx, block)) {
-            break;
-        }
-        best = tie;
+    // Within a block with a call the scheduler may put the chain after it, so that block must lie
+    // below the chosen one. The chain may follow the calls of the chosen block, which come
+    // before.
+    let mut call_blocks: Vec<usize> = (0..path.len() - 1)
+        .filter(|&i| calls(cx, path[i]))
+        .collect();
+    if late_calls && calls(cx, late) {
+        call_blocks.push(path.len() - 1);
     }
-    path[best]
+    let above = call_blocks
+        .last()
+        .and_then(|&last| ties.iter().copied().rev().find(|&tie| tie < last));
+    path[above.unwrap_or(*ties.last().expect("a tie"))]
+}
+
+/// Whether the calls of `late` may be the last before a use of `operation`. Not for a use by a
+/// chain operation in `late` that `sink_before_calls` already placed, which the chain stays with,
+/// nor for a use behind a call in a block between `late` and it, a call the chain overlaps with
+/// after those of `late` (Python `_late_calls`).
+fn late_calls(
+    cx: &Context,
+    operation: OperationId,
+    late: BlockId,
+    placed: &HashSet<OperationId>,
+    tree: &DominatorTree<BlockId>,
+) -> bool {
+    for &result in cx.operation(operation).results() {
+        for &use_ in cx.value(result).uses() {
+            let mut block = match cx.operand(use_).owner {
+                OperandOwner::Edge(edge) => {
+                    // The edge's value is read after the calls of its source.
+                    let source = cx.edge(edge).source;
+                    if source != late && calls(cx, source) {
+                        continue;
+                    }
+                    source
+                }
+                OperandOwner::Operation(owner) => {
+                    let block = cx.operation(owner).block.expect("a placed reader");
+                    if block == late && placed.contains(&owner) {
+                        continue;
+                    }
+                    block
+                }
+            };
+            if !tree.is_reachable(block) {
+                continue;
+            }
+            let mut behind_call = false;
+            while block != late {
+                block = tree.immediate_dominator(block).expect("a dominator");
+                if block != late && calls(cx, block) {
+                    behind_call = true;
+                    break;
+                }
+            }
+            if !behind_call {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn calls(cx: &Context, block: BlockId) -> bool {
@@ -1243,7 +1297,7 @@ fn place_demands(
 
 /// Move every operation down towards its uses, and out of loops. Where blocks tie, a long-latency
 /// operation (division, square root), or one computing from such an operation, does not sink past
-/// a call (`sink_before_calls`). An operation nothing uses is removed.
+/// the last call before its use (`sink_before_calls`). An operation nothing uses is removed.
 fn sink(
     cx: &mut Context,
     tree: &DominatorTree<BlockId>,
@@ -1255,6 +1309,8 @@ fn sink(
 ) {
     let mut visited: HashSet<OperationId> = HashSet::default();
     let mut chains: HashMap<OperationId, bool> = HashMap::default();
+    // Operations of long-latency chains, once placed.
+    let mut chain_placed: HashSet<OperationId> = HashSet::default();
     let mut site_budget = SITE_SEARCH_BUDGET;
     for &start_block in tree.preorder.iter().rev() {
         let mut operations = cx.block(start_block).operations().to_vec();
@@ -1306,7 +1362,9 @@ fn sink(
                 });
                 let mut best = if !unspillable && long_latency_chain(cx, operation, &mut chains, 16)
                 {
-                    sink_before_calls(cx, early, late, tree, frequencies)
+                    let late_calls = late_calls(cx, operation, late, &chain_placed, tree);
+                    chain_placed.insert(operation);
+                    sink_before_calls(cx, early, late, late_calls, tree, frequencies)
                 } else {
                     sink_below(early, late, unspillable, tree, frequencies)
                 };
