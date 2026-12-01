@@ -1824,6 +1824,17 @@ into it, since the start stays live for the exit and keeps its own
 register, and so the next position, the header's value of that register,
 went to a third register: two moves on every round instead of one.
 
+`header-keeps-recipes` lets a loop join keep a rematerializable value in
+the register the loop header holds it in, as `_header_keeps()` does for a
+value that would be restored, when nothing between the join and the back
+edges takes that register. The join turns out a register whose next reads
+run rarely and which may be clobbered before them; for a recipe that
+recreates it where it is read, but where the header holds it, the back
+edge is such a place, and recreates it on every round. Puzzle's `Trial`
+under PGO kept three symbol addresses for its outer loop in the header of
+the inner loop, which never reads them, and the inner loop's join turned
+them out for the outer loop's rare reads past a call.
+
 `keep-addresses` gives the address of a symbol (a RIP-relative `lea`, or
 its load from the GOT: the target's `long_recreation` hook) a register that
 calls leave. Such an address has a recipe, so by default every call drops

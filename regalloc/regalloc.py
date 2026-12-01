@@ -172,6 +172,11 @@ DEBUG = False
 #   also when it would reuse a register an operand just vacated: defined
 #   there, it occupies the home of the value the edge passes next to it
 #   (_argument_units()).
+# - header-keeps-recipes: a loop join keeps a rematerializable value in the
+#   register the loop header holds it in when nothing between the join and
+#   the back edges takes that register, also for rare reads and in a loop
+#   without calls: turned out at the join, it is recreated on the back edge
+#   every round (_header_keeps()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -198,6 +203,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "entry-takes-clobbered",
         "back-edge-header",
         "argument-homes",
+        "header-keeps-recipes",
     }
 )
 
@@ -4630,19 +4636,25 @@ def _header_keeps(
     edges, which run whenever the join does. Stanford Queens' `Try` reloaded
     two invariants on every round for a recursive call that few rounds
     make, which had stored them.
+
+    With header-keeps-recipes a rematerializable value is such a case too,
+    in any loop: the back edges recreate it in the header's register on
+    every round. Puzzle's `Trial` under PGO recreated three symbol addresses
+    on each round of an inner loop that never reads them, for the outer
+    loop's rare reads.
     """
     header = loop.members[0]
     assert isinstance(header, Block)
     boundary = ctx.entry_states.get(header)
-    if (
-        not _loop_calls(ctx, loop)
-        or boundary is None
-        or boundary.register.get(value) is not register
-        or _is_rematerializable(value)
-    ):
+    if boundary is None or boundary.register.get(value) is not register:
+        return False
+    recipe = _is_rematerializable(value)
+    if recipe and "header-keeps-recipes" not in ctx.experiments:
         # A constant is recreated where it is needed at no restore's cost.
         return False
-    if not any(
+    if not recipe and not _loop_calls(ctx, loop):
+        return False
+    if not recipe and not any(
         value in incoming.in_memory and value not in incoming.register
         for incoming in (ctx.exit_states.get(edge.source) for edge in block.ins)
         if incoming is not None
