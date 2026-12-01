@@ -320,6 +320,11 @@ The surrounding passes and callee-save value model make allocation tractable:
 - **Edge moves** (`scheduler/edge_moves.py`) that register allocation left in
   a split edge block move in front of the predecessor's branch where that is
   free to do, so that block layout can forward the emptied block.
+- **SETCC spill stores** (`x86/setcc_spill.py`) store a spilled boolean
+  with `setcc` into its slot and read the slot byte-wide (doc/x86_isel.md).
+  They come after the allocator's value flow check, which knows the
+  boolean as the `setcc` register result, and before frame layout, which
+  then places one-byte slots.
 - **Frame layout** assigns rsp-relative offsets to the stack objects that
   spilling created, decides which callee-saved registers the prologue pushes
   (their slots go at the top of the frame), and the `sub rsp` for the rest.

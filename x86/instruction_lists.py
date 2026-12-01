@@ -50,6 +50,7 @@ from .gen.instructions import (
     I_MOVUPDrm,
     I_MOVUPSmr,
     I_MOVUPSrm,
+    I_SETCCm,
     I_VMOVAPDmr,
     I_VMOVAPDrm,
     I_VMOVAPDYmr,
@@ -1093,6 +1094,7 @@ MOVE_LOADS: frozenset[MIOperationName] = frozenset(
 # Other writes may keep some old contents (masked and conditional writes)
 # or read them (read-modify-write).
 FULL_STORES: frozenset[MIOperationName] = MOVE_STORES | {
+    I_SETCCm,
     I_MOV8mi,
     I_MOV16mi,
     I_MOV32mi,

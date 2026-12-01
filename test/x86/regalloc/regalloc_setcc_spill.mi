@@ -1,0 +1,99 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --stop-after=x86.setcc_spill.store_spilled_setcc --check-regalloc
+// Eight booleans live across the call, more than the callee-saved registers,
+// so the allocator spills two: each SETCC then writes its slot (SETCCm), and
+// the slots shrink to a byte. AND8 reads %p1 from its slot, and %p0, read
+// twice, comes back with movzbl, byte-wide like the store.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @both scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %f0:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
+    %p0:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f0:x.eflags
+    %f1:x.eflags = x.CMP64rr %2:x.gr64, %3:x.gr64
+    %p1:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f1:x.eflags
+    %f2:x.eflags = x.CMP64rr %3:x.gr64, %1:x.gr64
+    %p2:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f2:x.eflags
+    %f3:x.eflags = x.CMP64rr %2:x.gr64, %1:x.gr64
+    %p3:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f3:x.eflags
+    %f4:x.eflags = x.CMP64rr %3:x.gr64, %2:x.gr64
+    %p4:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f4:x.eflags
+    %f5:x.eflags = x.CMP64rr %1:x.gr64, %3:x.gr64
+    %p5:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f5:x.eflags
+    %f6:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
+    %p6:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f6:x.eflags
+    %f7:x.eflags = x.CMP64rr %2:x.gr64, %3:x.gr64
+    %p7:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f7:x.eflags
+    %14:state, %15:x.rax = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+    %a1:x.gr64<sub_8bit>, %c1:x.eflags = x.AND8rr %p7:x.gr64<sub_8bit>, %p6:x.gr64<sub_8bit>
+    %a2:x.gr64<sub_8bit>, %c2:x.eflags = x.AND8rr %a1:x.gr64<sub_8bit>, %p5:x.gr64<sub_8bit>
+    %a3:x.gr64<sub_8bit>, %c3:x.eflags = x.AND8rr %a2:x.gr64<sub_8bit>, %p4:x.gr64<sub_8bit>
+    %a4:x.gr64<sub_8bit>, %c4:x.eflags = x.AND8rr %a3:x.gr64<sub_8bit>, %p3:x.gr64<sub_8bit>
+    %a5:x.gr64<sub_8bit>, %c5:x.eflags = x.AND8rr %a4:x.gr64<sub_8bit>, %p2:x.gr64<sub_8bit>
+    %a6:x.gr64<sub_8bit>, %c6:x.eflags = x.AND8rr %a5:x.gr64<sub_8bit>, %p1:x.gr64<sub_8bit>
+    %a7:x.gr64<sub_8bit>, %c7:x.eflags = x.AND8rr %a6:x.gr64<sub_8bit>, %p0:x.gr64<sub_8bit>
+    %a8:x.gr64<sub_8bit>, %c8:x.eflags = x.AND8rr %p0:x.gr64<sub_8bit>, %a7:x.gr64<sub_8bit>
+    x.RET64
+    > ^exit %14, %a8, %4, %5, %6, %7, %8, %9, %10
+  ^exit(%e0:state, %e1:x.rax, %e2:x.rsp, %e3:x.rbx, %e4:x.rbp, %e5:x.r12, %e6:x.r13, %e7:x.r14, %e8:x.r15):
+}
+// ```output
+// func @both scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %f0:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
+//     %12:state, %13:contents(stack) = x.MOV64mr [stack] %11:state, %5:x.gr64
+//     %14:state, %15:contents(stack.0) = x.SETCCm [stack.0, $x.below] %11:state, %f0:x.eflags
+//     %f1:x.eflags = x.CMP64rr %2:x.gr64, %3:x.gr64
+//     %16:state, %17:contents(stack.1) = x.MOV64mr [stack.1] %11:state, %9:x.gr64
+//     %18:state, %19:contents(stack.2) = x.SETCCm [stack.2, $x.below] %11:state, %f1:x.eflags
+//     %f2:x.eflags = x.CMP64rr %3:x.gr64, %1:x.gr64
+//     %20:state, %21:contents(stack.3) = x.MOV64mr [stack.3] %11:state, %10:x.gr64
+//     %p2:x.gr64<sub_8bit>[x.r15] = x.SETCCr [$x.below] %f2:x.eflags
+//     %f3:x.eflags = x.CMP64rr %2:x.gr64, %1:x.gr64
+//     %22:state, %23:contents(stack.4) = x.MOV64mr [stack.4] %11:state, %7:x.gr64
+//     %p3:x.gr64<sub_8bit>[x.r12] = x.SETCCr [$x.below] %f3:x.eflags
+//     %f4:x.eflags = x.CMP64rr %3:x.gr64, %2:x.gr64
+//     %24:state, %25:contents(stack.5) = x.MOV64mr [stack.5] %11:state, %8:x.gr64
+//     %p4:x.gr64<sub_8bit>[x.r13] = x.SETCCr [$x.equal] %f4:x.eflags
+//     %f5:x.eflags = x.CMP64rr %1:x.gr64, %3:x.gr64
+//     %26:state, %27:contents(stack.6) = x.MOV64mr [stack.6] %11:state, %6:x.gr64
+//     %p5:x.gr64<sub_8bit>[x.rbp] = x.SETCCr [$x.equal] %f5:x.eflags
+//     %f6:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
+//     %p6:x.gr64<sub_8bit>[x.rbx] = x.SETCCr [$x.equal] %f6:x.eflags
+//     %f7:x.eflags = x.CMP64rr %2:x.gr64, %3:x.gr64
+//     %p7:x.gr64<sub_8bit>[x.r14] = x.SETCCr [$x.equal] %f7:x.eflags
+//     %28:state, %29:x.rax = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+//     %30:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %p7:x.gr64<sub_32bit>
+//     %a1:x.gr64<sub_8bit>[x.rax], %c1:x.eflags = x.AND8rr %30:x.gr64<sub_8bit>, %p6:x.gr64<sub_8bit>
+//     %a2:x.gr64<sub_8bit>[x.rax], %c2:x.eflags = x.AND8rr %a1:x.gr64<sub_8bit>, %p5:x.gr64<sub_8bit>
+//     %a3:x.gr64<sub_8bit>[x.rax], %c3:x.eflags = x.AND8rr %a2:x.gr64<sub_8bit>, %p4:x.gr64<sub_8bit>
+//     %a4:x.gr64<sub_8bit>[x.rax], %c4:x.eflags = x.AND8rr %a3:x.gr64<sub_8bit>, %p3:x.gr64<sub_8bit>
+//     %a5:x.gr64<sub_8bit>[x.rax], %c5:x.eflags = x.AND8rr %a4:x.gr64<sub_8bit>, %p2:x.gr64<sub_8bit>
+//     %31:state, %a6:x.gr64<sub_8bit>[x.rax], %c6:x.eflags = x.AND8rm [stack.2] %11:state, %a5:x.gr64<sub_8bit>, %19:contents(stack.2)
+//     %32:state, %33:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rm8 [stack.0] %11:state, %15:contents(stack.0)
+//     %a7:x.gr64<sub_8bit>[x.rax], %c7:x.eflags = x.AND8rr %a6:x.gr64<sub_8bit>, %33:x.gr64<sub_8bit>
+//     %a8:x.gr64<sub_8bit>[x.rax], %c8:x.eflags = x.AND8rr %a7:x.gr64<sub_8bit>, %33:x.gr64<sub_8bit>
+//     %34:state, %35:x.gr64[x.rbx] = x.MOV64rm [stack] %11:state, %13:contents(stack)
+//     %36:state, %37:x.gr64[x.rbp] = x.MOV64rm [stack.6] %11:state, %27:contents(stack.6)
+//     %38:state, %39:x.gr64[x.r12] = x.MOV64rm [stack.4] %11:state, %23:contents(stack.4)
+//     %40:state, %41:x.gr64[x.r13] = x.MOV64rm [stack.5] %11:state, %25:contents(stack.5)
+//     %42:state, %43:x.gr64[x.r14] = x.MOV64rm [stack.1] %11:state, %17:contents(stack.1)
+//     %44:state, %45:x.gr64[x.r15] = x.MOV64rm [stack.3] %11:state, %21:contents(stack.3)
+//     x.RET64
+//     > ^exit %28, %a8, %4, %35, %37, %39, %41, %43, %45
+//   ^exit(%e0:state, %e1:x.rax, %e2:x.rsp, %e3:x.rbx, %e4:x.rbp, %e5:x.r12, %e6:x.r13, %e7:x.r14, %e8:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=ssa
+//     stack.0: size=1, align=1, does_not_escape=true, model=ssa
+//     stack.1: size=8, align=8, does_not_escape=true, model=ssa
+//     stack.2: size=1, align=1, does_not_escape=true, model=ssa
+//     stack.3: size=8, align=8, does_not_escape=true, model=ssa
+//     stack.4: size=8, align=8, does_not_escape=true, model=ssa
+//     stack.5: size=8, align=8, does_not_escape=true, model=ssa
+//     stack.6: size=8, align=8, does_not_escape=true, model=ssa
+//   }
+// }
+// ```

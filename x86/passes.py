@@ -108,6 +108,7 @@ from x86.reassociation import X86_REASSOCIATION
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 from x86.register_pressure import x86_pressure_banks
 from x86.setcc import widen_setcc
+from x86.setcc_spill import store_spilled_setcc
 from x86.stack_ssa import x86_reconstruct_stack_contents
 from x86.strength_reduction import x86_strength_reduce
 from x86.unwind import unwind_entry_states, unwind_state_after
@@ -614,6 +615,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         ),
         _mir_stage(x86_reconstruct_stack_contents),
         _mir_stage(hoist_edge_moves, keywords=_edge_move_keywords),
+        _mir_stage(store_spilled_setcc),
         *merged(
             _mir_stage(
                 x86_layout_frame,

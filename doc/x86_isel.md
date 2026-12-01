@@ -261,6 +261,16 @@ made the loop's critical path longer than llc's.
   type, and
   values sharing a slot with one (doc/regalloc.md) keep `movq` and
   8 bytes.
+- **A spilled boolean is stored by its SETCC.** After allocation and its
+  edge moves, `store_spilled_setcc()` (`x86/setcc_spill.py`) replaces a
+  `setcc` whose one reader is the only store to a slot by `setcc` into the
+  slot, where nothing accesses the slot between the two; the slot shrinks
+  to one byte. Every read of it has to be byte-wide: a byte store does not
+  forward to a wider load, which would wait for the store to complete. A
+  memory form reading the low byte qualifies, and a 32-bit reload whose
+  readers all read only the low byte becomes `movzbl`. miniGMG's `smooth`
+  combines 30 such booleans per row, two at a time, after a call; llc
+  stores them the same way.
 
 ## Known register extensions
 
