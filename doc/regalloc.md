@@ -1799,6 +1799,18 @@ decoders the other way; ranking those values first at each eviction
 instead of turning them out kept less of the gain and lost elsewhere
 (doc/benchmark_log.md, 2026-11-18).
 
+`back-edge-header` lets a definition whose value leaves on an edge towards
+a loop header, directly or through a join in front of it, vote only by
+its uses in its own block besides the header's register for it
+(`_desire()`). The flow lookahead follows the value through the edge into
+the header argument's uses, which the header weighed when it chose that
+register; counted again, they outvote the header's register in a block
+that runs a small share of the rounds. CPython's handler that sends into a
+generator computed the new frame and the next instruction pointer into
+each other's header registers that way, from the register hints of calls
+that read the frame in other handlers, and exchanged them in front of the
+dispatch on every round.
+
 `keep-addresses` gives the address of a symbol (a RIP-relative `lea`, or
 its load from the GOT: the target's `long_recreation` hook) a register that
 calls leave. Such an address has a recipe, so by default every call drops

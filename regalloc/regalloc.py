@@ -161,6 +161,11 @@ DEBUG = False
 #   register the loop clobbers before its next read also where its slot is
 #   filled and every read in the loop has a memory form, rather than
 #   entering in memory (_slot_serves_loop()).
+# - back-edge-header: a definition whose value leaves on an edge towards a
+#   loop header whose register for it is known (directly, or through a
+#   join in front of the header) votes only by the uses in its own block
+#   besides that register: the uses past the edge are the header
+#   argument's, which the header weighed already (_desire()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -185,6 +190,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "unread-out-first",
         "keep-addresses",
         "entry-takes-clobbered",
+        "back-edge-header",
     }
 )
 
@@ -801,12 +807,8 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
         return constraint.register, math.inf
     if isinstance(constraint, RegisterClassResult):
         ahead = state.next_uses.lookahead(result)
-        votes = {
-            hint.register: hint.weight
-            for hint in ahead.hints
-            if hint.register in constraint.register_class
-        }
-        distances = {hint.register: hint.distance for hint in ahead.hints}
+        edge_votes: dict[Register, float] = {}
+        through_header = False
         for use in result.uses:
             if not isinstance(use, BlockEdgeOperand):
                 continue
@@ -822,8 +824,11 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
                 target_register is not None
                 and target_register in constraint.register_class
             ):
-                votes[target_register] = votes.get(target_register, 0.0) + _weight(
-                    state.ctx, edge.source
+                edge_votes[target_register] = edge_votes.get(
+                    target_register, 0.0
+                ) + _weight(state.ctx, edge.source)
+                through_header |= boundary is not None and _is_back_edge(
+                    state.ctx, edge
                 )
             elif (
                 boundary is None
@@ -842,9 +847,27 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
                     if hint.register in constraint.register_class and not _clobbered(
                         target_ahead.may_clobber, hint.register
                     ):
-                        votes[hint.register] = votes.get(hint.register, 0.0) + min(
-                            _edge_weight(state.ctx, edge), hint.weight
-                        )
+                        edge_votes[hint.register] = edge_votes.get(
+                            hint.register, 0.0
+                        ) + min(_edge_weight(state.ctx, edge), hint.weight)
+                        through_header = True
+        hints = ahead.hints
+        if through_header and "back-edge-header" in state.ctx.experiments:
+            # The uses past the block are the header argument's, through the
+            # back edge: the header has weighed them when it chose its
+            # register, and counted again here they outvote it for a
+            # definition that only flows there.
+            cursor = state.next_uses
+            to_end = cursor.block.end - cursor.position
+            hints = tuple(hint for hint in hints if hint.distance < to_end)
+        votes = {
+            hint.register: hint.weight
+            for hint in hints
+            if hint.register in constraint.register_class
+        }
+        distances = {hint.register: hint.distance for hint in hints}
+        for register, weight in edge_votes.items():
+            votes[register] = votes.get(register, 0.0) + weight
         register = min(
             votes,
             key=lambda register: (
@@ -5675,6 +5698,17 @@ def _join_claims(ctx: RegAllocContext, block: Block) -> dict[Value, RegisterUnit
                     units |= home.register_units
         claims[argument] = units
     return claims
+
+
+def _is_back_edge(ctx: RegAllocContext, edge: BlockEdge) -> bool:
+    """Whether `edge` enters a loop header from inside its loop."""
+    assert ctx.flow is not None
+    loop = ctx.flow.loops.node2loop[edge.dest]
+    return (
+        loop.depth > 0
+        and loop.members[0] is edge.dest
+        and edge.source in ctx.loop_members[loop]
+    )
 
 
 def _header_registers(
