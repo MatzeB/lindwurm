@@ -46,6 +46,35 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-01 19:36 UTC — truncated qword products as one vpmulld without VPMULLQ (a0658089 on 1c0dc52f)
+
+Executed instructions only, no cycles: DynamoRIO counts of llpc with the
+change (measured as 47f80902, the same code) against llpc at 1c0dc52f, of
+every program whose assembly changes. Laptop, `--march native`; PGO means
+`--pgo train --lto thin` (`~/bench_reports_keep/claude2_pmul/gate/`). A
+build-only comparison found 17 of the llvm-test-suite's 347 programs plain
+and 18 with PGO whose assembly changes, all Polybench but beamformer (PGO),
+and none of zlib, zstd, bzip2 and xz. Integrated on these counts: the change
+only removes instructions.
+
+| workload | Ir new/main plain | Ir new/main PGO | Ir new/llc plain (before) |
+| --- | ---: | ---: | ---: |
+| Polybench/bicg | 0.897 | 0.897 | 1.010 (1.126) |
+| Polybench/gemver | 0.908 | 0.908 | 1.017 (1.120) |
+| Polybench/gesummv | 0.925 | 0.925 | — |
+| Polybench/mvt | 0.929 | 0.929 | 1.013 (1.090) |
+| Polybench/2mm, covariance | 0.991, 0.993 | 0.991, 0.993 | — |
+| VersaBench/beamformer | — | 0.991 | — |
+| other changed, 11 plain | 0.998 to 0.999 | 0.998 to 0.999 | — |
+
+- **Cause:** Polybench's array setup `(double)(i * j % n) / n` multiplies a
+  qword induction vector by a splat and keeps the low dword. Without
+  AVX-512DQ the qword product took three `vpmuludq`, two shifts and two
+  adds before the truncation; the truncated factors now multiply with one
+  `vpmulld`, as in llc's code.
+- **Code size:** -3.1% plain, -4.7% PGO over the changed programs.
+
+
 ## 2026-12-01 13:31 UTC — extracted vector-GEP lanes reuse a gather's scaled offsets (aa3f8432 on b1dc8db4)
 
 Cycles of llpc with the change (measured as de494beb, the same code)
