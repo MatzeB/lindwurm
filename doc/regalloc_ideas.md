@@ -1234,6 +1234,290 @@ might have survived; and an argument read late in a long header block
 counts as read although the block may turn it out before. Both need to
 know when a block runs short, which the peak does not say.
 
+## Clobbered registers: pricing the borrowed surviving one, parked
+
+**Evidence.** Lua's interpreter under PGO (`luaV_execute`). An opcode
+handler defines a value it reads after a call. When the value is placed,
+the only free registers are ones the call clobbers, so `_take_register()`
+turns out a value from a surviving register, any value read later than
+the one being placed ("Choosing locations" in doc/regalloc.md). The value
+it turned out was one the dispatch reads every round, and the dispatch
+stored it on every round.
+
+**Mechanism** (measured as `crossing-prices-clobbered`). The lookahead
+gets a `crossing_weight`: the weight of the hottest first read behind a
+clobber, on the paths that cross one, the maximum over paths and, like
+`affinity_clobbers`, followed through phis. Keeping the value in a
+clobbered register costs a store before the clobber and a restore after
+it at that weight. The eviction takes only an occupant whose own store
+and restores (`_spill_restore_cost()`) cost less. Otherwise the value
+takes the clobbered register and is stored around the clobber. Doomed
+occupants stay free to take.
+
+**Copies at joins.** Unrestricted, the rule lost where the placed value
+feeds a block argument ahead. Its register is then the value's home at
+that join, and a register its clobbers take costs copies on the join's
+edges on every round, which the crossing weight does not count. In zlib's
+`inflate`, `hold` moved from RBX to RAX at a join entered 158M times, and
+copied on its edges. In CPython's `_PyEval_EvalFrameDefault`
+register-to-register moves under unpack-list rose from 488M to 969M. Both
+had no extra stack traffic. The second version leaves such a value to the
+uncosted rule (`Summary.transfers`), and that removed the CPython loss.
+
+**Ledger** (executed instructions, DynamoRIO, the rule against the
+allocator without it; per suite the geomean of the workloads).
+Unrestricted, against 2fe3852d: Lua PGO −1.86%, CPython PGO −0.80%
+(unpack-list and unpack-tuple +4.6% and +4.9%), zlib plain +1.12%, zstd
+plain +1.02% (`ZSTD_decompressSequences` +1.38G), the plain
+llvm-test-suite programs −0.85%, the rest within 0.4%.
+Restricted, against 2ba21a36:
+
+| suite | PGO | plain |
+| --- | --- | --- |
+| Lua | −1.71% | −1.75% |
+| CPython (26) | −1.07%, all lower | |
+| sqlite3 | +0.27% | +0.52% |
+| spiff | +0.43% | 0.00% |
+| zlib (4) | +0.01% | +2.19% (inflate +3.41%) |
+| zstd (4) | −0.01% | −0.02% |
+| bzip2 (3) | −0.09% | −0.05% |
+| xz (5) | +0.01% | +0.18% |
+| function (39) | | −0.09% (fannkuch −1.18%) |
+
+The rises of single functions: zlib's `inflate` +0.50G to +1.57G per
+plain workload, Lua's `match` +169M (plain), `sqlite3VdbeExec` +125M
+(plain), xz's `lzma_lzma_optimum_normal` +86M (plain), spiff's
+`G_do_miller` +41M (PGO).
+
+**What zlib's plain `inflate` pays.** Under the restricted rule, its
+LEN state, entered 104M times, stores `bits`, `have` and `next` to the
+stack in front of the refill loop, three stores on 71M passes, which the
+loop's exit to `inf_leave` reads back. In the refill loop the values move
+through more copies, and an `xchg` appears. The function executes 410M
+more stack stores, 252M more stack loads, 232M more register copies and
+96M `xchg` in the inflate workload. The refill loop has one register fewer than without the rule:
+RBX, which main uses there.
+
+The cause is not verified. The likely one is that the comparison is
+local: a refused eviction leaves the caller's value in its callee-saved
+register at the colder placement. The hotter demand behind it then turns
+out loop values instead, although the caller's value had to go at some
+point and its store at the entry is paid once. Under PGO the same
+function is even (+0.01% to +0.03%), so the static estimates of the plain
+build add to it.
+
+**Left.** Two follow-ups:
+
+- Price the borrowed register with what keeping it in place costs later.
+  An occupant that a hotter placement in the same region will turn out
+  anyway is free to take now.
+- Count the copies at joins into the crossing weight, so that values
+  feeding block arguments need not be excluded.
+
+The fixture is a function that keeps five loads summed and one more
+loaded value across calls to `g` and `h`. Under the rule both stay in
+RCX and RAX and are stored around the calls, rather than taking RBX and
+R15 from their caller's values.
+
+**Patch** (against 2ba21a36; the experiment is not in the code):
+
+```diff
+diff --git a/regalloc/flow.py b/regalloc/flow.py
+index 70a38173..b6ea8264 100644
+--- a/regalloc/flow.py
++++ b/regalloc/flow.py
+@@ -77,6 +77,10 @@ class Summary:
+     next_use: int = _NEVER
+     transfer: int = _NEVER
+     use_weight: float = 0.0
++    # The weight of the hottest first use behind a clobber, on the paths
++    # that cross one: what keeping the value in a register the clobber
++    # takes costs in restores. It follows affinity_clobbers through phis.
++    crossing_weight: float = 0.0
+     may_clobber: RegisterUnits = 0
+     # Soft coalescing preference across phi edges, not this lifetime's hazards.
+     affinity_clobbers: RegisterUnits = 0
+@@ -87,6 +91,11 @@ class Summary:
+     def distance(self) -> int:
+         return self.next_use // 4
+ 
++    @property
++    def transfers(self) -> bool:
++        """Whether the value feeds a block argument on some path ahead."""
++        return self.transfer < _NEVER
++
+     @property
+     def desired_register(self) -> Register | None:
+         hint = min(
+@@ -107,6 +116,7 @@ def _shift(summary: Summary, distance: int) -> Summary:
+         min(summary.next_use + distance, _NEVER),
+         min(summary.transfer + distance, _NEVER),
+         summary.use_weight,
++        summary.crossing_weight,
+         summary.may_clobber,
+         summary.affinity_clobbers,
+         summary.local_before_use,
+@@ -128,6 +138,9 @@ def _merge(first: Summary, second: Summary) -> Summary:
+         # rare opcode right away is hot (SQLite's sqlite3VdbeExec). A sum
+         # would count a use twice where the paths join before it.
+         use_weight=max(first.use_weight, second.use_weight),
++        # By the hottest path for the same reason: a path without a clobber
++        # costs nothing.
++        crossing_weight=max(first.crossing_weight, second.crossing_weight),
+         may_clobber=first.may_clobber | second.may_clobber,
+         affinity_clobbers=first.affinity_clobbers | second.affinity_clobbers,
+         # A union across successors is not an unavoidable clobber.
+@@ -337,6 +350,7 @@ class FlowInfo:
+             if event.kind is _Kind.CLOBBER:
+                 summary = replace(
+                     summary,
++                    crossing_weight=max(summary.crossing_weight, summary.use_weight),
+                     may_clobber=summary.may_clobber | event.units,
+                     affinity_clobbers=summary.affinity_clobbers | event.units,
+                     local_before_use=summary.local_before_use | event.units,
+diff --git a/regalloc/regalloc.py b/regalloc/regalloc.py
+index b5631a5d..9272eef4 100644
+--- a/regalloc/regalloc.py
++++ b/regalloc/regalloc.py
+@@ -161,6 +161,11 @@ DEBUG = False
+ #   register the loop clobbers before its next read also where its slot is
+ #   filled and every read in the loop has a memory form, rather than
+ #   entering in memory (_slot_serves_loop()).
++# - crossing-prices-clobbered: a value placed where only registers that
++#   its clobbers take are free evicts a value out of a surviving one only
++#   where that eviction costs less than the stores and restores the
++#   clobbers cost it on the hottest path through one, rather than whenever
++#   the evicted value is read later than the placed one (_take_register()).
+ # Successors from which a block counts as a dispatch.
+ DISPATCH_SUCCESSORS = 8
+ 
+@@ -185,6 +190,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
+         "unread-out-first",
+         "keep-addresses",
+         "entry-takes-clobbered",
++        "crossing-prices-clobbered",
+     }
+ )
+ 
+@@ -1614,6 +1620,7 @@ def _evict_register(
+     avoid_units: RegisterUnits = 0,
+     farther_than: int = -1,
+     loop: Loop[Block] | None = None,
++    cheaper_than: float | None = None,
+ ) -> Register | None:
+     """Free a register in `register_class` by spilling whoever holds it.
+ 
+@@ -1627,7 +1634,9 @@ def _evict_register(
+     preheader.
+     `farther_than` narrows that to values used further away than the one asking,
+     for callers that would rather not evict at all than evict something needed
+-    sooner than what they are placing.
++    sooner than what they are placing. `cheaper_than` narrows them to values
++    whose spill and restores (_spill_restore_cost()) cost less, for callers
++    that have a cheaper way to place their value.
+     """
+     victim: Value | None = None
+     victim_register: Register | None = None
+@@ -1644,6 +1653,12 @@ def _evict_register(
+         doomed = _doomed(state, occupant)
+         if not doomed and distance <= farther_than:
+             continue
++        if (
++            cheaper_than is not None
++            and not doomed
++            and _spill_restore_cost(state, occupant) >= cheaper_than
++        ):
++            continue
+         dormant = (
+             loop is not None
+             and loop.depth > 0
+@@ -1734,11 +1749,14 @@ def _take_register(
+     avoid_units: RegisterUnits = 0,
+     distance: int = 0,
+     loop: Loop[Block] | None = None,
++    crossing: float | None = None,
+ ) -> Register:
+     """A register from `register_class`, spilling someone out of one if needed.
+ 
+     `distance` is how far off the next use of whatever is being placed is, which
+-    decides who is worth turning out for it.
++    decides who is worth turning out for it. `crossing` is the placed value's
++    crossing weight (regalloc/flow.py), under crossing-prices-clobbered: what
++    a free register that `avoid_units` clobbers costs it.
+     """
+     available = _available_from_class(
+         state.assigned_units,
+@@ -1754,6 +1772,12 @@ def _take_register(
+         # value that is needed later out of one it may keep is the cheaper
+         # trade: it pays for itself once and leaves this value in a register
+         # throughout.
++        cheaper_than = None
++        if available is not None and crossing is not None:
++            # Unless the eviction costs more: a store before the clobber and
++            # a restore after it on the paths that cross one, on the scale of
++            # _spill_restore_cost().
++            cheaper_than = 2.0 * (2.0 * crossing)
+         register = _evict_register(
+             state,
+             register_class,
+@@ -1762,6 +1786,7 @@ def _take_register(
+             avoid_units,
+             farther_than=distance,
+             loop=loop,
++            cheaper_than=cheaper_than,
+         )
+         if register is not None:
+             return register
+@@ -1778,6 +1803,23 @@ def _take_register(
+     return register
+ 
+ 
++def _crossing(state: RegAllocState, value: Value) -> float | None:
++    """What taking a register its clobbers take costs `value`, by the
++    weight of its hottest read behind one, under crossing-prices-clobbered;
++    None otherwise, which leaves _take_register() to evict uncosted.
++
++    Not for a value that feeds a block argument ahead: its register is a
++    home at that join, and one its clobbers take there costs copies on the
++    edges every round, which the crossing weight does not count (zlib's
++    `inflate`, CPython's `_PyEval_EvalFrameDefault`)."""
++    if "crossing-prices-clobbered" not in state.ctx.experiments:
++        return None
++    ahead = state.next_uses.lookahead(value)
++    if ahead.transfers:
++        return None
++    return ahead.crossing_weight
++
++
+ def _try_preserve(
+     state: RegAllocState,
+     original: Value,
+@@ -2437,6 +2479,7 @@ def _pin_fixed_and_tied(
+                     pinned,
+                     tied_avoid_units,
+                     _next_use_distance(next_uses, tied_result),
++                    crossing=_crossing(state, tied_result),
+                 )
+ 
+             if current_register is None:
+@@ -2489,6 +2532,7 @@ def _place_arbitrary_tie(
+             pinned,
+             avoid_units,
+             _next_use_distance(state.next_uses, result),
++            crossing=_crossing(state, result),
+         )
+     _assign_register(state, result, register)
+     pinned.add(result)
+@@ -2911,6 +2955,7 @@ def _assign_results(
+                     loop=next(
+                         iter(state.ctx.loop_rematerialization.get(result, {})), None
+                     ),
++                    crossing=_crossing(state, result),
+                 )
+             _assign_register(state, result, register)
+             pinned.add(result)
+```
+
 ## Mandel: invariant residency and scalar spill carriers
 
 These are proposals for default-off experiments. The Mandel follow-up changes
