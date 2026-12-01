@@ -1373,12 +1373,19 @@ impl Selector<'_> {
         let mut value = value;
         // A private freeze of a comparison needs no boolean materialization: the machine
         // comparison chooses concrete flags even for a poison input. The comparison may have other
-        // users: they need not see the frozen bits.
+        // users: they need not see the frozen bits. A byte `and`/`or`/`xor` of booleans (the branch
+        // split's conditions) likewise leaves concrete flags for the branch below.
         if matchers::matches(self.cx, value, &[GenericOp::Freeze])
             && self.cx.value(value).uses().len() == 1
         {
             let inner = matchers::input_value(self.cx, value, 0);
             if matchers::matches(self.cx, inner, &[GenericOp::Icmp, GenericOp::Fcmp])
+                || matchers::matches(
+                    self.cx,
+                    inner,
+                    &[GenericOp::And, GenericOp::Or, GenericOp::Xor],
+                )
+                || crate::isel::branch_conditions::logical_parts(self.cx, inner).is_some()
                 || self.private_shifted_bit(inner).is_some()
             {
                 value = inner;
@@ -1542,7 +1549,12 @@ impl Selector<'_> {
             {
                 continue;
             }
-            let boolean_logic = matches!(op, Some(GenericOp::And | GenericOp::Or | GenericOp::Xor));
+            // A freeze selects to its operand, so its readers are this value's: the branch split
+            // freezes each condition it tests.
+            let boolean_logic = matches!(
+                op,
+                Some(GenericOp::And | GenericOp::Or | GenericOp::Xor | GenericOp::Freeze)
+            );
             let logical_select = op == Some(GenericOp::Select)
                 && result.is_some_and(|r| {
                     crate::isel::branch_conditions::logical_parts(self.cx, r).is_some()
