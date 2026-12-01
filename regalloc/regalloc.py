@@ -827,8 +827,10 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
                 edge_votes[target_register] = edge_votes.get(
                     target_register, 0.0
                 ) + _weight(state.ctx, edge.source)
-                through_header |= boundary is not None and _is_back_edge(
-                    state.ctx, edge
+                through_header |= (
+                    boundary is not None
+                    and edge.source is state.block
+                    and _is_back_edge(state.ctx, edge)
                 )
             elif (
                 boundary is None
@@ -850,13 +852,14 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
                         edge_votes[hint.register] = edge_votes.get(
                             hint.register, 0.0
                         ) + min(_edge_weight(state.ctx, edge), hint.weight)
-                        through_header = True
+                        through_header |= edge.source is state.block
         hints = ahead.hints
         if through_header and "back-edge-header" in state.ctx.experiments:
             # The uses past the block are the header argument's, through the
-            # back edge: the header has weighed them when it chose its
-            # register, and counted again here they outvote it for a
-            # definition that only flows there.
+            # back edge that leaves this block: the header has weighed them
+            # when it chose its register, and counted again here they outvote
+            # it for a definition that only flows there. Where the edge leaves
+            # a later block, the uses up to it are the definition's own.
             cursor = state.next_uses
             to_end = cursor.block.end - cursor.position
             hints = tuple(hint for hint in hints if hint.distance < to_end)
