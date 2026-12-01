@@ -707,7 +707,7 @@ pub mod branch_probability {
         WEIGHT_NORETURN, WEIGHT_UNWIND,
     };
     use crate::graph::loops::{LoopId, LoopInfo};
-    use crate::hash::HashMap;
+    use crate::hash::{HashMap, HashSet};
     use crate::ir::BlockId;
 
     const TRIP_COUNT: u64 = LBH_TAKEN_WEIGHT / LBH_NONTAKEN_WEIGHT;
@@ -781,6 +781,64 @@ pub mod branch_probability {
             .into_iter()
             .map(|n| n.max(1))
             .collect()
+    }
+
+    /// Whether the probabilities of `block` give an edge back to the header of a loop around it
+    /// zero, while another edge has some. `forward` maps a block that only jumps on to its final
+    /// target, such as the block of a split back edge (Python `zero_back_edge`).
+    pub fn zero_back_edge(
+        context: &Context,
+        loops: &LoopInfo<BlockId>,
+        block: BlockId,
+        forward: &HashMap<BlockId, BlockId>,
+    ) -> bool {
+        let Some(numerators) = super::successor_probabilities(context, block) else {
+            return false;
+        };
+        let outs = context.block(block).outgoing();
+        if numerators.len() != outs.len() || numerators.iter().all(|&n| n == 0) {
+            return false;
+        }
+        let mut headers: HashSet<BlockId> = HashSet::default();
+        let mut current = loops.node_to_loop.get(&block).copied();
+        while let Some(id) = current
+            && loops.loops[id.0].depth > 0
+        {
+            headers.insert(loops.header(id));
+            current = loops.loops[id.0].parent;
+        }
+        numerators.iter().zip(outs).any(|(&numerator, &edge)| {
+            let dest = context.edge(edge).dest;
+            numerator == 0 && headers.contains(forward.get(&dest).unwrap_or(&dest))
+        })
+    }
+
+    /// Give every block for which `zero_back_edge` holds the estimate instead of its
+    /// probabilities, which are then no longer profiled. The loop vectorizer gives its loops
+    /// `!{i32 1, i32 0}` from its own estimate, not from what ran: a vector loop that runs once
+    /// per entry is right to sink its increments onto the back edge, but the scalar loop behind
+    /// runtime checks that fail runs every iteration, and laid out by the zero it would branch out
+    /// and jump back each time. Block layout calls this when nothing moves code any more, so that
+    /// a wrong zero costs at most a jump out of the loop (Python `estimate_zero_back_edges`).
+    pub fn estimate_zero_back_edges(
+        context: &mut Context,
+        function: &MIFunction,
+        loops: &LoopInfo<BlockId>,
+        forward: &HashMap<BlockId, BlockId>,
+    ) {
+        for &block in &loops.order {
+            if !zero_back_edge(context, loops, block, forward) {
+                continue;
+            }
+            let exit = function.exit(context).expect("an exit block");
+            let weights = estimated_weights(context, loops, block, exit);
+            let probabilities =
+                crate::graph::branch_probability::probabilities_from_weights(&weights)
+                    .into_iter()
+                    .map(|p| u32::try_from(p).expect("a 31-bit numerator"))
+                    .collect();
+            super::set_successor_probabilities(context, block, Some(probabilities), false);
+        }
     }
 
     /// The probabilities of the successor slots of every block in `loops`, which must describe
