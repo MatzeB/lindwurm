@@ -931,6 +931,9 @@ _SECOND_OPERAND_MEMORY_FORMS: list[
     (ins.I_ADD64rr, ins.I_ADD64rm),
     (ins.I_SUB32rr, ins.I_SUB32rm),
     (ins.I_SUB64rr, ins.I_SUB64rm),
+    # Byte booleans are combined with AND8 (test/x86/conditions/
+    # byte_booleans.mi); a spilled one is read from the low byte of its slot.
+    (ins.I_AND8rr, ins.I_AND8rm),
     (ins.I_AND32rr, ins.I_AND32rm),
     (ins.I_AND64rr, ins.I_AND64rm),
     # ANDN complements src1; src2 is the operand that can come from memory.
