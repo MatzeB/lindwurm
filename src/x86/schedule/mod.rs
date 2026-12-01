@@ -3,6 +3,7 @@
 //! scheduler (doc/scheduling.md).
 
 pub(crate) mod adjacency;
+mod flag_producers;
 mod flags;
 pub mod normal;
 pub(crate) mod pressure;
@@ -122,6 +123,9 @@ pub fn x86_schedule(
             Some(&can_commute),
             fusion.enabled().then_some(&rebase as _),
         )?;
+    }
+    flag_producers::hoist_flag_producers(context, function, &unspillable, adjacency);
+    if pressure {
         check_unspillable_register_lifetimes(context, function, &unspillable, true)?;
     }
     Ok(())
