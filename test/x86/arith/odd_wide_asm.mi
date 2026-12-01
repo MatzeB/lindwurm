@@ -180,9 +180,9 @@ func @ashr127 {
 // 	movq	%rdx, %rcx
 // 	sarq	%cl, %rsi
 // 	cmpq	$64, %rdx
-// 	cmovbq	%rsi, %rdi
 // 	cmovaeq	%rsi, %rax
 // 	movq	%rdi, %rdx
+// 	cmovbq	%rsi, %rdx
 // 	movabsq	$9223372036854775807, %rcx
 // 	andq	%rcx, %rdx
 // 	retq

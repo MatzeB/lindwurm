@@ -167,8 +167,12 @@ for the table index with `shr`. Where the walk put the `shl` first, the
 and the accumulator moved to another register at every step and back on
 the edge. So the rule follows the tied operands from the edge value back
 to the argument, at most 64 links, and puts the other readers of each
-link's input before the link, with the same checks
-(`_add_tied_chain_order()`, `test/x86/schedule/carried_tied_chain_asm.mi`).
+link's input that overwrite it as well before the link, with the same
+checks (`_add_tied_chain_order()`,
+`test/x86/schedule/carried_tied_chain_asm.mi`). Readers that do not, an
+`lea` of the value, are left to the walk: putting those first as well
+reshuffled Salsa20's sixteen state words and copied seven of them on its
+back edge.
 
 It hurts where the reader's operands are a large shared DAG. SHA-1's loop
 is one block of 80 unrolled rounds, and LLVM's reassociation adds the old

@@ -992,15 +992,21 @@ def _add_tied_chain_order(
     the `shr` of the table index, and comes after the link, the input lives
     on past it, the allocator copies it for the link, and the chain moves to
     another register; the back edge then needs a copy. So like the readers
-    of `argument` itself, the other readers of each value on the chain go
-    before the link that overwrites it. The walk follows tied operands from
-    the edge value back to `argument`, at most 64 links."""
+    of `argument` itself, the other readers of each value on the chain that
+    overwrite it as well go before the link that overwrites it. The walk
+    follows tied operands from the edge value back to `argument`, at most
+    64 links."""
     link = definition
     for _ in range(64):
         value = _tied_input(link)
         if value is None or value is argument:
             return
         for reader in _readers(value, index):
+            # Only a reader that overwrites the value too competes with the
+            # link for its register; others, an `lea` of it, say, are left
+            # to the walk.
+            if _tied_input(reader) is not value:
+                continue
             if (
                 reader is not link
                 and _reads_first(reader, link, before)

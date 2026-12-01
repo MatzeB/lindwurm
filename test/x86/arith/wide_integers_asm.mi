@@ -116,9 +116,9 @@ func @wide_shl {
 // 	movq	%rdx, %rcx
 // 	shlq	%cl, %rdi
 // 	cmpq	$64, %rdx
-// 	cmovbq	%rdi, %rax
 // 	movq	%rdi, %rdx
 // 	cmovbq	%rsi, %rdx
+// 	cmovbq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -148,11 +148,10 @@ func @wide_lshr {
 // 	orq	%r8, %rax
 // 	movq	%rdx, %rcx
 // 	shrq	%cl, %rsi
-// 	xorl	%ecx, %ecx
 // 	cmpq	$64, %rdx
-// 	cmovbq	%rsi, %rcx
 // 	cmovaeq	%rsi, %rax
-// 	movq	%rcx, %rdx
+// 	movl	$0, %edx
+// 	cmovbq	%rsi, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -185,9 +184,9 @@ func @wide_ashr {
 // 	movq	%rdx, %rcx
 // 	sarq	%cl, %rsi
 // 	cmpq	$64, %rdx
-// 	cmovbq	%rsi, %rdi
 // 	cmovaeq	%rsi, %rax
 // 	movq	%rdi, %rdx
+// 	cmovbq	%rsi, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
