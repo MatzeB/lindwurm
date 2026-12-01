@@ -267,11 +267,11 @@ func @bit_eq_imm_64 {
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rcx
-// 	xorq	$994, %rcx
+// 	shrq	$63, %rcx
 // 	movq	%rax, %rsi
-// 	shrq	$63, %rsi
-// 	cmpq	%rsi, %rdx
-// 	cmovneq	%rcx, %rax
+// 	xorq	$994, %rsi
+// 	cmpq	%rcx, %rdx
+// 	cmovneq	%rsi, %rax
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -46,6 +46,7 @@ from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperationProperties,
+    RegisterClassOperand,
     add_mi_operand,
     clobbered_register_units,
     operand_constraints,
@@ -959,6 +960,62 @@ class _ReachedReaders:
         )
 
 
+def _tied_input(operation: Operation) -> Value | None:
+    """The value `operation`'s result overwrites in place: the operand its
+    first tied result is tied to, or None."""
+    for operand, constraint in zip(
+        operation.operands, operand_constraints(operation), strict=False
+    ):
+        if (
+            isinstance(constraint, RegisterClassOperand)
+            and constraint.tied_to is not None
+        ):
+            return operand.value
+    return None
+
+
+def _add_tied_chain_order(
+    block: Block,
+    definition: Operation,
+    argument: Value,
+    before: dict[Operation, list[Operation]],
+    index: dict[Operation, int],
+    reached_readers: _ReachedReaders | None,
+) -> None:
+    """Read each value on the tied chain of a carried value before the link
+    that overwrites it.
+
+    The next value of `argument` comes out of a chain of two-address
+    operations, each overwriting the result of the one before: CRC's
+    `crc = (crc << 8) ^ table[(crc >> 24) ^ byte]` unrolled is such a chain
+    of `shl`s and `xor`s. Where another operation reads a link's input too,
+    the `shr` of the table index, and comes after the link, the input lives
+    on past it, the allocator copies it for the link, and the chain moves to
+    another register; the back edge then needs a copy. So like the readers
+    of `argument` itself, the other readers of each value on the chain go
+    before the link that overwrites it. The walk follows tied operands from
+    the edge value back to `argument`, at most 64 links."""
+    link = definition
+    for _ in range(64):
+        value = _tied_input(link)
+        if value is None or value is argument:
+            return
+        for reader in _readers(value, index):
+            if (
+                reader is not link
+                and _reads_first(reader, link, before)
+                and not (
+                    reached_readers is not None
+                    and reached_readers.skip(value, reader, link)
+                )
+            ):
+                before[link].insert(0, reader)
+        owner = value.owner
+        if not isinstance(owner, Operation) or owner.block is not block:
+            return
+        link = owner
+
+
 def _add_loop_carried_order(
     block: Block,
     before: dict[Operation, list[Operation]],
@@ -1001,6 +1058,9 @@ def _add_loop_carried_order(
                     and reached_readers.skip(argument, reader, definition)
                 ):
                     before[definition].insert(0, reader)
+            _add_tied_chain_order(
+                block, definition, argument, before, index, reached_readers
+            )
 
     # A loop update can reach its header through intermediate joins instead
     # of a direct backedge. Follow only edge transfers, not computations: they

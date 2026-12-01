@@ -1,0 +1,118 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: every step reads the accumulator with shr before shl overwrites it;
+// the accumulator keeps one register and the back edge has no copy.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @crc(ptr, i64, ptr, i64)
+}
+g = import generic
+func @crc {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %table:llvm<ptr>, %init:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %scevgep:llvm<ptr> = g.ptr_add %p, %2
+    %3:llvm<i64> = g.iconst [-3]
+    %4:llvm<i64> = g.iconst [24]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<i64> = g.iconst [-2]
+    %7:llvm<i64> = g.iconst [-1]
+    %8:llvm<i64> = g.iconst [4]
+    g.br
+    > ^loop %0, %1, %init
+  ^loop(%9:state, %i:llvm<i64>, %crc:llvm<i64>):
+    %scevgep6:llvm<ptr> = g.ptr_add %scevgep, %i
+    %scevgep7:llvm<ptr> = g.ptr_add %scevgep6, %3
+    %b0:llvm<i8>, %10:state = g.load %scevgep7, %9
+    %hi0:llvm<i64> = g.lshr %crc, %4
+    %h80:llvm<i8> = g.trunc %hi0
+    %x0:llvm<i8> = g.xor %h80, %b0
+    %idx0:llvm<i64> = g.zext %x0
+    %gep.prep.1:llvm<i64> = g.mul %idx0, %5
+    %tp0:llvm<ptr> = g.ptr_add %table, %gep.prep.1
+    %t0:llvm<i64>, %11:state = g.load %tp0, %9
+    %scevgep4:llvm<ptr> = g.ptr_add %scevgep, %i
+    %scevgep5:llvm<ptr> = g.ptr_add %scevgep4, %6
+    %b1:llvm<i8>, %12:state = g.load %scevgep5, %9
+    %sh0:llvm<i64> = g.shl %crc, %5
+    %c0:llvm<i64> = g.xor %sh0, %t0
+    %hi1:llvm<i64> = g.lshr %c0, %4
+    %h81:llvm<i8> = g.trunc %hi1
+    %x1:llvm<i8> = g.xor %h81, %b1
+    %idx1:llvm<i64> = g.zext %x1
+    %gep.prep.4:llvm<i64> = g.mul %idx1, %5
+    %tp1:llvm<ptr> = g.ptr_add %table, %gep.prep.4
+    %t1:llvm<i64>, %13:state = g.load %tp1, %9
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep, %i
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %7
+    %b2:llvm<i8>, %14:state = g.load %scevgep3, %9
+    %sh1:llvm<i64> = g.shl %c0, %5
+    %c1:llvm<i64> = g.xor %sh1, %t1
+    %hi2:llvm<i64> = g.lshr %c1, %4
+    %h82:llvm<i8> = g.trunc %hi2
+    %x2:llvm<i8> = g.xor %h82, %b2
+    %idx2:llvm<i64> = g.zext %x2
+    %gep.prep.7:llvm<i64> = g.mul %idx2, %5
+    %tp2:llvm<ptr> = g.ptr_add %table, %gep.prep.7
+    %t2:llvm<i64>, %15:state = g.load %tp2, %9
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %i
+    %b3:llvm<i8>, %16:state = g.load %scevgep1, %9
+    %sh2:llvm<i64> = g.shl %c1, %5
+    %c2:llvm<i64> = g.xor %sh2, %t2
+    %hi3:llvm<i64> = g.lshr %c2, %4
+    %h83:llvm<i8> = g.trunc %hi3
+    %x3:llvm<i8> = g.xor %h83, %b3
+    %idx3:llvm<i64> = g.zext %x3
+    %gep.prep.10:llvm<i64> = g.mul %idx3, %5
+    %tp3:llvm<ptr> = g.ptr_add %table, %gep.prep.10
+    %t3:llvm<i64>, %17:state = g.load %tp3, %9
+    %18:state = g.state_join %10:state, %11:state, %12:state, %13:state, %14:state, %15:state, %16:state, %17:state
+    %i.next:llvm<i64> = g.add %i, %8
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    %sh3:llvm<i64> = g.shl %c2, %5
+    %c3:llvm<i64> = g.xor %sh3, %t3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %18
+    > ^loop %18, %i.next, %c3
+  ^exit(%19:state):
+    g.return
+    > ^abi_exit %19, %c3
+  ^abi_exit(%20:state, %21:llvm<i64>):
+}
+// ```output
+// crc:
+// 	.cfi_startproc
+// 	movq	%rcx, %rax
+// 	xorl	%ecx, %ecx
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	%rax, %r8
+// 	shrl	$24, %r8d
+// 	shlq	$8, %rax
+// 	xorb	(%rdi,%rcx), %r8b
+// 	movzbl	%r8b, %r8d
+// 	xorq	(%rdx,%r8,8), %rax
+// 	movq	%rax, %r8
+// 	shrl	$24, %r8d
+// 	shlq	$8, %rax
+// 	xorb	1(%rdi,%rcx), %r8b
+// 	movzbl	%r8b, %r8d
+// 	xorq	(%rdx,%r8,8), %rax
+// 	movq	%rax, %r8
+// 	shrl	$24, %r8d
+// 	shlq	$8, %rax
+// 	xorb	2(%rdi,%rcx), %r8b
+// 	movzbl	%r8b, %r8d
+// 	xorq	(%rdx,%r8,8), %rax
+// 	movq	%rax, %r8
+// 	shrl	$24, %r8d
+// 	shlq	$8, %rax
+// 	xorb	3(%rdi,%rcx), %r8b
+// 	movzbl	%r8b, %r8d
+// 	xorq	(%rdx,%r8,8), %rax
+// 	addq	$4, %rcx
+// 	cmpq	%rcx, %rsi
+// 	jne	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -218,8 +218,8 @@ func @rotl2_sse {
 // rotl2_sse:
 // 	.cfi_startproc
 // 	movaps	%xmm0, %xmm1
-// 	psllq	$13, %xmm1
-// 	psrlq	$51, %xmm0
+// 	psrlq	$51, %xmm1
+// 	psllq	$13, %xmm0
 // 	por	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc

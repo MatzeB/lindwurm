@@ -39,8 +39,8 @@ func @sadd16 {
 // 	sarl	$15, %eax
 // 	xorl	$32767, %eax
 // 	leal	(%rdi,%rsi), %ecx
-// 	xorl	%ecx, %edi
 // 	xorl	%ecx, %esi
+// 	xorl	%ecx, %edi
 // 	testw	%si, %di
 // 	cmovnsl	%ecx, %eax
 // 	retq
@@ -60,9 +60,9 @@ func @ssub16 {
 // 	subl	%esi, %eax
 // 	xorl	%edi, %esi
 // 	movswl	%di, %ecx
+// 	xorl	%eax, %edi
 // 	sarl	$15, %ecx
 // 	xorl	$32767, %ecx
-// 	xorl	%eax, %edi
 // 	testw	%si, %di
 // 	cmovsl	%ecx, %eax
 // 	retq
@@ -100,8 +100,8 @@ func @sadd64 {
 // 	movabsq	$9223372036854775807, %rcx
 // 	xorq	%rcx, %rax
 // 	leaq	(%rdi,%rsi), %rcx
-// 	xorq	%rcx, %rdi
 // 	xorq	%rcx, %rsi
+// 	xorq	%rcx, %rdi
 // 	testq	%rsi, %rdi
 // 	cmovnsq	%rcx, %rax
 // 	retq

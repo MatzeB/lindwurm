@@ -157,6 +157,19 @@ nothing but the walk's priority. Usually that helps: in a sum
 accumulator keeps its register along the chain, which the operand order
 alone would not do.
 
+The same holds along the chain that computes the next value. Where it is
+a chain of two-address operations, each overwriting the result of the one
+before, every link's input dies at the link only if the link reads it
+last. CRC's `crc = (crc << 8) ^ table[(crc >> 24) ^ byte]`, unrolled, is
+such a chain of `shl` and `xor`, and each step also reads the accumulator
+for the table index with `shr`. Where the walk put the `shl` first, the
+`shr` read the accumulator last and overwrote it, the `shl` took a copy,
+and the accumulator moved to another register at every step and back on
+the edge. So the rule follows the tied operands from the edge value back
+to the argument, at most 64 links, and puts the other readers of each
+link's input before the link, with the same checks
+(`_add_tied_chain_order()`, `test/x86/schedule/carried_tied_chain_asm.mi`).
+
 It hurts where the reader's operands are a large shared DAG. SHA-1's loop
 is one block of 80 unrolled rounds, and LLVM's reassociation adds the old
 hash word into the last round's sum, `((K + h0) + W[79]) + ...`. That

@@ -181,8 +181,8 @@ func @high_bits_matter {
 // high_bits_matter:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
-// 	shll	$28, %eax
-// 	shrq	$4, %rdi
+// 	shrq	$4, %rax
+// 	shll	$28, %edi
 // 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
