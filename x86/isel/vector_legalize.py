@@ -1531,7 +1531,7 @@ def legalize_x86_vectors(
     expanded = expand_vector_operations(function, vectors) or expanded
     _convert_through_dwords(function)
     _step_casts(function, vectors)
-    _run_rules(ctx, R_NARROW_TRUNCATED_ARITHMETIC)
+    _run_rules(ctx, narrow_truncated_arithmetic_rule(features))
     _run_rules(ctx, R_TRUNCATIONS_AS_SHUFFLES)
     changed = lower_vector_masks(
         function,
@@ -1777,7 +1777,36 @@ def _truncated_constant(value: Value, typ: VectorType) -> ConstantVector | None:
     return ConstantVector(typ, lanes)
 
 
-def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> bool:
+def _wide_product_narrows(
+    operation: Operation, typ: VectorType, features: X86Feature
+) -> bool:
+    """Whether `operation`, a multiply of qword lanes truncated to `typ`,
+    narrows whatever its operands: without AVX-512DQ's VPMULLQ a qword
+    product takes three PMULUDQ, two shifts and two adds, and the dword or
+    word one a single PMULLD or PMULLW, so truncating both operands first
+    is cheaper even where neither is a constant. Polybench's array setup
+    `(double)(i * j % n) / n` multiplies a qword induction vector by a
+    splat and keeps the low dword (mvt, bicg, gemver), as LLVM's
+    `combineTruncatedArithmetic()` narrows it."""
+    source = g.value_type(operation.results[0])
+    element = typ.element_type
+    return (
+        operation.name is ops.I_Mul
+        and X86Feature.FeatureDQI not in features
+        and isinstance(source, VectorType)
+        and isinstance(source.element_type, IntegerType)
+        and source.element_type.bits == 64
+        and isinstance(element, IntegerType)
+        and (
+            element.bits == 16
+            or (element.bits == 32 and X86Feature.FeatureSSE41 in features)
+        )
+    )
+
+
+def _narrow_truncated_arithmetic(
+    _ctx: RewriteContext, operation: Operation, features: X86Feature
+) -> bool:
     """Truncate before arithmetic with a constant, or a square, whose result is only
     truncated: `trunc (add <8 x i64> %x, C)` to `<8 x i32>` becomes `add
     (trunc %x), (trunc C)`, as LLVM's DAG combiner narrows a binary
@@ -1805,7 +1834,12 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
     inputs = [o.value for o in operation.operands[:2]]
     constants = [_truncated_constant(v, typ) for v in inputs]
     square = operation.name is ops.I_Mul and inputs[0] is inputs[1]
-    if constants[0] is None and constants[1] is None and not square:
+    if (
+        constants[0] is None
+        and constants[1] is None
+        and not square
+        and not _wide_product_narrows(operation, typ, features)
+    ):
         return False
     name = operation.name
     assert isinstance(name, MIOperationName)
@@ -1846,9 +1880,14 @@ def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> 
     return True
 
 
-R_NARROW_TRUNCATED_ARITHMETIC = RewriteRule(
-    _narrow_truncated_arithmetic, operations=_NARROWABLE
-)
+def narrow_truncated_arithmetic_rule(
+    features: X86Feature,
+) -> RewriteRule[RewriteContext]:
+    """`_narrow_truncated_arithmetic()` for `features`."""
+    return RewriteRule(
+        partial(_narrow_truncated_arithmetic, features=features),
+        operations=_NARROWABLE,
+    )
 
 
 def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:

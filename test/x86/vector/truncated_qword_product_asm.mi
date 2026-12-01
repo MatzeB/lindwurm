@@ -1,0 +1,39 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: the low dword of a qword product is one vpmulld of the truncated
+// factors, not the three-vpmuludq qword product (no AVX-512DQ).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i32> @low_product(<4 x i64>, i64) #0
+attributes #0 = { "target-cpu"="raptorlake" "target-features"="+avx2,+avx,+sse4.1" }
+}
+g = import generic
+func @low_product {
+  attributes "target-cpu"="raptorlake" "target-features"="+avx2,+avx,+sse4.1"
+  ^entry(%0:state, %iv:llvm<<4 x i64>>, %j:llvm<i64>):
+    %1:llvm<<4 x i64>> = g.poison
+    %2:llvm<i64> = g.iconst [0]
+    %ins:llvm<<4 x i64>> = g.insert_element %1, %j, %2
+    %3:llvm<<4 x i64>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %splat:llvm<<4 x i64>> = g.shuffle_vector %ins, %3, %4
+    %p:llvm<<4 x i64>> = g.mul [flags=("nuw", "nsw")] %iv, %splat
+    %t:llvm<<4 x i32>> = g.trunc [flags=("nuw", "nsw")] %p
+    g.return
+    > ^exit %0, %t
+  ^exit(%5:state, %6:llvm<<4 x i32>>):
+}
+// ```output
+// low_product:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vshufps	$136, %xmm1, %xmm0, %xmm1
+// 	vmovq	%rdi, %xmm0
+// 	vpbroadcastq	%xmm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm2
+// 	vshufps	$136, %xmm2, %xmm0, %xmm2
+// 	vpmulld	%xmm2, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
