@@ -545,6 +545,13 @@ fn first_needs(dominators: &DominatorTree<BlockId>, needs: &[SpillPoint]) -> Vec
 /// - The definition, which dominates every point.
 ///
 /// On ties the later point wins, which leaves the earlier paths alone.
+///
+/// An eviction point whose block `keep_unused_loop_values_in_memory` later took to memory has no
+/// register to store from. Where every edge into that block brings the slot filled, from a
+/// predecessor that has the value in memory or across an edge need of its own, the point needs no
+/// store and drops out (`entered_filled`), and the stores below the definition remain choices,
+/// then only where strictly cheaper. Otherwise only the definition and the dominating top remain:
+/// Lua's dispatch stored its frame base every round that way, for handlers that call.
 pub fn emit_deferred_spills(env: &mut Env) {
     let entry = env.function.entry(env.cx).expect("an entry block");
     let dominators = compute_dominator_tree(
@@ -563,20 +570,29 @@ pub fn emit_deferred_spills(env: &mut Env) {
     let values: Vec<ValueId> = env.ctx.spill_points.keys().chain(displaced_only).collect();
     for value in values {
         let (cx, ctx) = (&*env.cx, &env.ctx);
-        let points: Vec<SpillPoint> = ctx.spill_points.get(&value).cloned().unwrap_or_default();
-        let available_points = points.iter().all(|point| {
-            !ctx.origin.contains_key(&point.value)
-                || !matches!(cx.value(point.value).owner, ValueProducer::Block(_))
-                || match cx.value(point.value).owner {
-                    ValueProducer::Block(b) => ctx.entry_states[&b].register.contains_key(&value),
-                    _ => true,
-                }
-        });
+        let mut points: Vec<SpillPoint> = ctx.spill_points.get(&value).cloned().unwrap_or_default();
         let edges: Vec<SpillPoint> = if ctx.displaced.contains(&value) {
             ctx.displaced_edges.get(&value).cloned().unwrap_or_default()
         } else {
             Vec::new()
         };
+        let mut unavailable: Vec<SpillPoint> = points
+            .iter()
+            .filter(|point| !point_available(cx, ctx, value, point))
+            .cloned()
+            .collect();
+        let lifted = !unavailable.is_empty()
+            && unavailable
+                .iter()
+                .all(|point| entered_filled(cx, ctx, value, point.block, &edges));
+        if lifted {
+            // Their blocks are entered with the slot filled: the needs on the way in stand for
+            // them, and the store can still go where those arise rather than at a block that
+            // dominates them all.
+            points.retain(|point| !unavailable.contains(point));
+            unavailable.clear();
+        }
+        let available_points = unavailable.is_empty();
         let definition = weight(ctx, value_block(cx, value));
         // Candidates as (weight, preference, insertion points); later positions prefer lower
         // numbers.
@@ -652,6 +668,16 @@ pub fn emit_deferred_spills(env: &mut Env) {
         {
             choices.push((top.1, 2, vec![(top.0, top.2)]));
         }
+        if lifted {
+            // Stores below the definition and the dominating top only where strictly cheaper: a
+            // split of one block's weight into the needs it covers would add a store and save
+            // none.
+            for choice in &mut choices {
+                if matches!(choice.1, 0 | 1 | 4) {
+                    choice.0 *= 1.0 + 1e-9;
+                }
+            }
+        }
         // The first of the minimal (weight, preference).
         let mut best = 0;
         for (index, choice) in choices.iter().enumerate().skip(1) {
@@ -667,6 +693,63 @@ pub fn emit_deferred_spills(env: &mut Env) {
             hooks::spill(env.cx, env.function, at, representative, slot);
         }
     }
+}
+
+/// Whether `point`'s representative still holds `value` in a register: a block argument does only
+/// while its block's entry has the value in one, which `keep_unused_loop_values_in_memory` may
+/// have taken back after the walk recorded the point.
+fn point_available(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    value: ValueId,
+    point: &SpillPoint,
+) -> bool {
+    let representative = point.value;
+    match cx.value(representative).owner {
+        ValueProducer::Block(block) if ctx.origin.contains_key(&representative) => {
+            ctx.entry_states[&block].register.contains_key(&value)
+        }
+        _ => true,
+    }
+}
+
+/// Whether every edge into `block` brings `value` with its slot filled: from a predecessor that
+/// has it in memory, or across an edge whose need deferred placement serves (`edges`). Edge blocks
+/// made after the walk stand for their one predecessor.
+fn entered_filled(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    value: ValueId,
+    block: BlockId,
+    edges: &[SpillPoint],
+) -> bool {
+    let needs: HashSet<BlockId> = edges.iter().map(|need| need.block).collect();
+    for &edge in cx.block(block).incoming() {
+        let mut source = cx.edge(edge).source;
+        if !ctx.exit_states.contains_key(&source) {
+            let predecessors: Vec<BlockId> = cx
+                .block(source)
+                .incoming()
+                .iter()
+                .map(|&incoming| cx.edge(incoming).source)
+                .collect();
+            if predecessors.len() != 1 {
+                return false;
+            }
+            if needs.contains(&source) {
+                continue;
+            }
+            source = predecessors[0];
+        }
+        let Some(exit_state) = ctx.exit_states.get(&source) else {
+            return false;
+        };
+        if exit_state.in_memory.contains(&value) || needs.contains(&source) {
+            continue;
+        }
+        return false;
+    }
+    !cx.block(block).incoming().is_empty()
 }
 
 /// Retain both logical identities and their current SSA definitions.

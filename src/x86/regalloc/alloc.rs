@@ -93,7 +93,7 @@ pub struct RegAllocState {
 /// may be a copy that takes it over, and a store placed behind that would read the wrong value.
 /// `after` is None when the eviction sat at the top of the block. `value` is the actual SSA
 /// representative whose register is still valid at that position.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SpillPoint {
     pub block: BlockId,
     pub after: Option<OperationId>,
