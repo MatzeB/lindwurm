@@ -46,6 +46,49 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-01 04:24 UTC — flag producers ahead of their reader's chain (94a905c0 on 859c509b)
+
+Cycles of llpc with the change (measured as ad5302b2, its code on
+8fbf4996) against llpc at 8fbf4996. Laptop, CPU 2, `--march native`,
+`--offsets 4 --all-offsets --remeasure-perf`; PGO means `--pgo train --lto
+thin` (`~/bench_reports_keep/claude2_flag_early/cyc/`). A build-only
+comparison picked the programs whose assembly changes: 67 of the
+llvm-test-suite's 347 plain, 55 with PGO, all of zlib, zstd and xz, none of
+bzip2 (`gate/changed-*.txt`). Stage 1 timed those with `-r 1`; the catalog
+times 11 of the plain and 10 of the PGO programs. Stage 2 repeated the two
+that moved more than 0.5% with `-r 3`. Executed instructions from
+DynamoRIO counts of all changed programs (`gate/count-*.json`).
+
+| workload | cycles new/main | Ir new/main |
+| --- | ---: | ---: |
+| FreeBench/fourinarow | 0.963 | 1.001 |
+| FreeBench/fourinarow PGO | 0.966 | 1.000 |
+| PAQ8p/paq8p | 1.004 | 1.000 |
+| PAQ8p/paq8p PGO | 1.001 | 1.000 |
+| timed LTS plain (11), total | 0.996 | — |
+| timed LTS PGO (10), total | 1.001 | — |
+| zlib (4), total | 1.000 | 1.000 |
+| zstd (4), total | 1.000 | 1.000 |
+| xz (5), total | 1.001 | 1.001 |
+| changed LTS plain (67), Ir total | — | 1.000 |
+| changed LTS PGO (55), Ir total | — | 1.000 |
+
+- **fourinarow:** 4522M to 4354M cycles at every offset (llc 4385M in the
+  2026-11-30 23:16 entry's window): each step's `andn` comes right after the
+  previous `cmov`, ahead of the step's conversions. Hand-edited controls had
+  shown it first: splitting the folded reloads changed nothing, moving the
+  `andn` gave the whole gain.
+- **PAQ8p:** plain +0.38% lies within the spread over offsets (main
+  43.2G-44.0G, new 43.5G-43.9G).
+- **xz:** decode +0.36% Ir: the new order changes register allocation in
+  `lzma_decode`, with moves and spills gained in some blocks and lost in
+  others; its hot loops compile alike. Stage 1 cycles per workload, one run
+  per offset: decode -0.12%, containers +0.36%, fast +0.28%,
+  filters-checks +0.09%, normal +0.04%.
+- **Largest Ir changes** among the counted programs: rsbench +0.23% plain,
+  -0.77% PGO; aha +0.20% plain, +0.24% PGO.
+
+
 ## 2026-11-30 23:16 UTC — subset tests in equality conjunctions as andn (475018e5, 6025758b on 2ba21a36)
 
 Cycles of llpc with the change (measured as 47dafa7e, the same code for
