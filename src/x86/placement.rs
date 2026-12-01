@@ -242,6 +242,86 @@ fn sink_below(
     best
 }
 
+/// Like `sink_below`, but of the blocks that tie for the lowest frequency the latest reached from
+/// the highest without entering a block with a call: a long latency chain that sinks below a
+/// call starts only when the call returns, where above it it overlaps with the call (Python
+/// `_sink_before_calls`).
+fn sink_before_calls(
+    cx: &Context,
+    early: BlockId,
+    late: BlockId,
+    tree: &DominatorTree<BlockId>,
+    frequencies: &BlockFrequencyInfo<BlockId>,
+) -> BlockId {
+    let mut path = vec![late];
+    while *path.last().unwrap() != early {
+        let dominator = tree
+            .immediate_dominator(*path.last().unwrap())
+            .expect("a dominator");
+        path.push(dominator);
+    }
+    path.reverse();
+    let lowest = path
+        .iter()
+        .map(|&block| frequencies.frequency(block))
+        .fold(f64::INFINITY, f64::min);
+    let ties: Vec<usize> = (0..path.len())
+        .filter(|&i| frequencies.frequency(path[i]) == lowest)
+        .collect();
+    let mut best = ties[0];
+    for &tie in &ties[1..] {
+        // Within a block with a call the scheduler may still put the chain after it: enter none
+        // on the way down to `tie`.
+        if path[best + 1..=tie].iter().any(|&block| calls(cx, block)) {
+            break;
+        }
+        best = tie;
+    }
+    path[best]
+}
+
+fn calls(cx: &Context, block: BlockId) -> bool {
+    cx.block(block).operations().iter().any(|&operation| {
+        opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
+    })
+}
+
+/// Division and square root: what stays above a call to overlap with it.
+const LONG_LATENCY: i32 = 10;
+
+fn is_long_latency(cx: &Context, operation: OperationId) -> bool {
+    crate::x86::cmov_conversion::instruction_latency(cx, operation) >= LONG_LATENCY
+}
+
+/// Whether `operation` is long-latency or computes from one, through at most `depth` operations
+/// (Python `_long_latency_chain`).
+fn long_latency_chain(
+    cx: &Context,
+    operation: OperationId,
+    known: &mut HashMap<OperationId, bool>,
+    depth: u32,
+) -> bool {
+    if let Some(&result) = known.get(&operation) {
+        return result;
+    }
+    let mut result = is_long_latency(cx, operation);
+    if !result && depth > 0 {
+        result = cx.operation(operation).operands().iter().any(|&operand| {
+            let Some(value) = cx.operand(operand).value else {
+                return false;
+            };
+            match cx.value(value).owner {
+                ValueProducer::Operation(owner) if cx.value(value).ty != Type::State => {
+                    long_latency_chain(cx, owner, known, depth - 1)
+                }
+                _ => false,
+            }
+        });
+    }
+    known.insert(operation, result);
+    result
+}
+
 /// Blocks the speculation checks of one placement may visit together.
 const SPECULATION_SEARCH_BUDGET: i64 = 1_000_000;
 
@@ -1161,8 +1241,9 @@ fn place_demands(
     Some(copies)
 }
 
-/// Move every operation down towards its uses, and out of loops. An operation nothing uses is
-/// removed.
+/// Move every operation down towards its uses, and out of loops. Where blocks tie, a long-latency
+/// operation (division, square root), or one computing from such an operation, does not sink past
+/// a call (`sink_before_calls`). An operation nothing uses is removed.
 fn sink(
     cx: &mut Context,
     tree: &DominatorTree<BlockId>,
@@ -1173,6 +1254,7 @@ fn sink(
     parked: &HashSet<OperationId>,
 ) {
     let mut visited: HashSet<OperationId> = HashSet::default();
+    let mut chains: HashMap<OperationId, bool> = HashMap::default();
     let mut site_budget = SITE_SEARCH_BUDGET;
     for &start_block in tree.preorder.iter().rev() {
         let mut operations = cx.block(start_block).operations().to_vec();
@@ -1222,7 +1304,12 @@ fn sink(
                 let unspillable = cx.operation(operation).results().iter().any(|&r| {
                     !cx.value(r).uses().is_empty() && is_unspillable(&cx.value(r).ty, registers)
                 });
-                let mut best = sink_below(early, late, unspillable, tree, frequencies);
+                let mut best = if !unspillable && long_latency_chain(cx, operation, &mut chains, 16)
+                {
+                    sink_before_calls(cx, early, late, tree, frequencies)
+                } else {
+                    sink_below(early, late, unspillable, tree, frequencies)
+                };
                 if !unspillable && is_constant(cx, operation) {
                     let sites = constant_sites(cx, operation, tree, frequencies, &mut site_budget);
                     if sites.len() == 1 {
