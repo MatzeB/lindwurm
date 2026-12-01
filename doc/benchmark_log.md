@@ -46,6 +46,44 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-01 09:50 UTC — carried chains: readers that overwrite a link's input go first (4a2d9b1d, efce99a0 on a6e89286)
+
+Cycles of llpc with the change (measured as b88b705d, its code on
+94a905c0) against llpc at 94a905c0. Laptop, CPU 2, `--march native`,
+`--offsets 4 --all-offsets --remeasure-perf`; PGO means `--pgo train --lto
+thin` (`~/bench_reports_keep/claude2_tied_chain/cyc/`). A build-only
+comparison picked the programs whose assembly changes: 49 of the
+llvm-test-suite's 347 plain, 42 with PGO, all of zlib, zstd, bzip2 and xz
+(`gate/changed-*.txt`). Stage 1 timed those with `-r 1`, the catalog
+timing 15 of the plain and 11 of the PGO programs; stage 2 repeated
+netbench-crc, salsa20 and those beyond 0.5% with `-r 3`. Executed
+instructions from DynamoRIO counts of all changed programs
+(`gate/count-*.json`).
+
+| workload | cycles new/main | Ir new/main |
+| --- | ---: | ---: |
+| Trimaran/netbench-crc | 0.994 | 0.964 |
+| Trimaran/netbench-crc PGO | 0.992 | 0.964 |
+| Misc/salsa20 PGO | 1.001 | 1.008 |
+| Fhourstones-3.1 PGO | 0.999 | 1.000 |
+| timed LTS plain (15), total | 1.001 | — |
+| timed LTS PGO (11), total | 1.000 | — |
+| zlib, zstd, bzip2, xz, totals | 1.000 to 1.001 | 1.000 |
+| changed LTS plain (49), Ir total | — | 1.000 |
+| changed LTS PGO (42), Ir total | — | 1.001 |
+
+- **netbench-crc:** each of the four unrolled steps now reads the
+  accumulator with `shr` before `shl` overwrites it, so it stays in one
+  register and the back edge loses its copy, as in llc's loop. The copy was
+  cheap: 3.6% of the executed instructions, 0.6% to 0.85% of the cycles.
+- **salsa20 PGO:** one more register move per round of its hot loop, no
+  cycles. The rule's first version also put readers that leave the value
+  intact first (an `lea`); it rotated seven of Salsa20's state words on the
+  back edge, +2.8% Ir plain, and is not what went in.
+- **Fhourstones-3.1 PGO:** +0.82% in stage 1 was offset noise; -0.15% with
+  `-r 3`, the ranges over offsets overlapping.
+
+
 ## 2026-12-01 04:24 UTC — flag producers ahead of their reader's chain (94a905c0 on 859c509b)
 
 Cycles of llpc with the change (measured as ad5302b2, its code on
