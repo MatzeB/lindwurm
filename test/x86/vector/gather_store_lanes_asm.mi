@@ -1,0 +1,72 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: the stores extract the gather's byte offsets (index * 9600) and
+// multiply nothing.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @column(ptr, <4 x i64>, <4 x double>) #0
+declare <4 x double> @llvm.masked.gather.v4f64.v4p0(<4 x ptr>, <4 x i1>, <4 x double>)
+attributes #0 = { "target-cpu"="raptorlake" "target-features"="+avx2,+avx" }
+}
+g = import generic
+func @column {
+  attributes "target-cpu"="raptorlake" "target-features"="+avx2,+avx"
+  ^entry(%0:state, %base:llvm<ptr>, %rows:llvm<<4 x i64>>, %scale:llvm<<4 x double>>):
+    %ptrs:llvm<<4 x ptr>> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<[9600 x i8]>] %base, %rows
+    %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %2:llvm<<4 x double>> = g.poison
+    %v:llvm<<4 x double>>, %3:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.masked.gather.v4f64.v4p0", function_type=llvm<"<4 x double> (<4 x ptr>, <4 x i1>, <4 x double>)">, tail_kind=$g.tail_call.tail] %ptrs, %1, %2, %0
+    %r:llvm<<4 x double>> = g.fmul %v, %scale
+    %4:llvm<i64> = g.iconst [0]
+    %r0:llvm<double> = g.extract_element %r, %4
+    %p0:llvm<ptr> = g.extract_element %ptrs, %4
+    %5:state = g.store [align=8] %r0, %p0, %3
+    %6:llvm<i64> = g.iconst [1]
+    %r1:llvm<double> = g.extract_element %r, %6
+    %p1:llvm<ptr> = g.extract_element %ptrs, %6
+    %7:state = g.store [align=8] %r1, %p1, %5
+    %8:llvm<i64> = g.iconst [2]
+    %r2:llvm<double> = g.extract_element %r, %8
+    %p2:llvm<ptr> = g.extract_element %ptrs, %8
+    %9:state = g.store [align=8] %r2, %p2, %7
+    %10:llvm<i64> = g.iconst [3]
+    %r3:llvm<double> = g.extract_element %r, %10
+    %p3:llvm<ptr> = g.extract_element %ptrs, %10
+    %11:state = g.store [align=8] %r3, %p3, %9
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// column:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.column.v256.0000000000002580000000000000258000000000000025800000000000002580(%rip), %ymm2
+// 	vpmuludq	%ymm2, %ymm0, %ymm3
+// 	vpsrlq	$32, %ymm0, %ymm0
+// 	vpmuludq	%ymm2, %ymm0, %ymm0
+// 	vpsllq	$32, %ymm0, %ymm0
+// 	vpaddq	%ymm0, %ymm3, %ymm3
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vpcmpeqd	%ymm2, %ymm2, %ymm2
+// 	vgatherqpd	%ymm2, (%rdi,%ymm3), %ymm0
+// 	vmulpd	%ymm1, %ymm0, %ymm0
+// 	vmovq	%xmm3, %rax
+// 	vmovsd	%xmm0, (%rdi,%rax)
+// 	vpextrq	$1, %xmm3, %rax
+// 	vmovhps	%xmm0, (%rdi,%rax)
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vextracti128	$1, %ymm3, %xmm1
+// 	vmovq	%xmm1, %rax
+// 	vmovsd	%xmm0, (%rdi,%rax)
+// 	vpextrq	$1, %xmm1, %rax
+// 	vmovhps	%xmm0, (%rdi,%rax)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.column.v256.0000000000002580000000000000258000000000000025800000000000002580:
+// 	.quad	9600
+// 	.quad	9600
+// 	.quad	9600
+// 	.quad	9600
+// ```

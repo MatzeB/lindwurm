@@ -582,7 +582,9 @@ remains arbitrary.
 
 The pass currently handles scalar arithmetic, same-lane-count casts,
 comparisons/selects, constant-index lane operations, vector GEPs (directly to
-scalar byte offsets), integer reductions, little-endian vector-to-integer bit
+scalar byte offsets; where a gather of the same pointers already multiplied
+the vector index by its stride in that block, the lanes come from that
+product instead of multiplying each lane again), integer reductions, little-endian vector-to-integer bit
 packing, and lanes at a variable index, through a stack slot. Masked
 memory and gathers are expanded before it. It rejects scalable vectors,
 vector ABI splitting, volatile/atomic splitting, packed-bit memory and

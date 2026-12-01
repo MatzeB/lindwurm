@@ -45,6 +45,7 @@ from ir.mutate import (
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
+from isel.gather import splat_constant
 from isel.generic_build import (
     build_constant,
     build_iconst,
@@ -800,12 +801,27 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
             )
         )
     elif lanes and name is ops.I_GetElementPtr:
+        uniform = [not isinstance(g.value_type(v), VectorType) for v in inputs]
+        scaled = (
+            None
+            if len(inputs) < 2 or uniform[1]
+            else _scaled_lanes(ctx, anchor, inputs[1])
+        )
         result = _gep(
             ctx,
             anchor,
-            [_get_lane(ctx, anchor, v, number) for v in inputs],
+            [
+                _get_lane(
+                    ctx,
+                    anchor,
+                    scaled if position == 1 and scaled is not None else v,
+                    number,
+                )
+                for position, v in enumerate(inputs)
+            ],
             part_type,
-            [not isinstance(g.value_type(v), VectorType) for v in inputs],
+            uniform,
+            scaled_first=scaled is not None,
         )
     elif (
         lanes
@@ -1728,12 +1744,49 @@ def _scalar_call(
     return piece
 
 
+def _scaled_lanes(ctx: Context, anchor: Operation, index: Value) -> Value | None:
+    """The first index of vector GEP `anchor` already multiplied by its
+    stride, where a vector form of the GEP built that product (a gather's
+    byte offsets, isel/gather.py), in the GEP's block: a lane of it is
+    then the lane's offset as it is, with no scalar multiply. Gram-Schmidt
+    stores the lanes of the column it gathered: the stores read the
+    gather's offsets instead of multiplying each index by the row's 9600
+    bytes again."""
+    source = anchor.props(GetElementPtrProperties).source_element_type
+    assert isinstance(source, Type)
+    stride = ctx.layout.alloc_size(source)
+    index_type = g.value_type(index)
+    if (
+        stride == 1
+        or not isinstance(index_type, VectorType)
+        or not isinstance(index_type.element_type, IntegerType)
+        or index_type.element_type.bits != ctx.layout.index_size_bits(0)
+    ):
+        return None
+    for use in index.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        reader = use.owner
+        if (
+            reader.name is not ops.I_Mul
+            or reader.block is not anchor.block
+            or g.value_type(reader.results[0]) != index_type
+        ):
+            continue
+        other = [v for v in g.data_inputs(reader) if v is not index]
+        if len(other) == 1 and splat_constant(other[0]) == stride:
+            return reader.results[0]
+    return None
+
+
 def _gep(
     ctx: Context,
     anchor: Operation,
     inputs: list[Value],
     typ: Type,
     uniform: list[bool] | None = None,
+    *,
+    scaled_first: bool = False,
 ) -> Value:
     """One lane of a vector GEP from the lanes of its operands. The scalar
     operands, the same in every lane (`uniform`), are added first: their
@@ -1788,7 +1841,7 @@ def _gep(
             index = build_value(
                 anchor.block, name, index_type, [index], CastProperties()
             )
-        if stride != 1:
+        if stride != 1 and not (position == 0 and scaled_first):
             index = build_value(
                 anchor.block,
                 ops.I_Mul,

@@ -103,7 +103,7 @@ def _splat_scalar(value: Value) -> Value | None:
     return g.input_value(source, 1)
 
 
-def _splat_constant(value: Value) -> int | None:
+def splat_constant(value: Value) -> int | None:
     """The integer every lane of a constant vector holds."""
     constant = g.int_constant(value)
     if constant is not None:
@@ -121,7 +121,7 @@ def _splat_constant(value: Value) -> int | None:
 def _add_index(
     address: _Address, index: Value, stride: int, bits: int, *, vector: bool
 ) -> None:
-    constant = _splat_constant(index)
+    constant = splat_constant(index)
     if constant is not None:
         typ = g.value_type(index)
         element = typ.element_type if isinstance(typ, VectorType) else typ
@@ -163,7 +163,7 @@ def _add_gep(
         if position == 0:
             stride = layout.alloc_size(current)
         elif isinstance(current, StructType):
-            field = _splat_constant(index)
+            field = splat_constant(index)
             assert field is not None
             address.constant += layout.struct_layout(current).field_offsets[field]
             current = current.element_types[field]
