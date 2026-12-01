@@ -3706,13 +3706,7 @@ fn equality_conjunction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         } else if compared_type != ty {
             continue;
         }
-        let mut difference = cx.build_value(
-            cx.block_of(operation),
-            GenericOp::Xor,
-            &ty,
-            &[a, b],
-            crate::mir::generic::BinOp::new(),
-        );
+        let (mut difference, masked) = equality_difference(cx, operation, a, b, &ty);
         if is_select {
             // The second comparison is ignored when the first is false. Freeze only that term
             // before making its evaluation unconditional.
@@ -3752,9 +3746,74 @@ fn equality_conjunction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         replace(cx, operation, result);
         cx.context.invalidate_operation(first_op);
         cx.context.invalidate_operation(second_op);
+        if let Some(masked) = masked
+            && cx.context.value(masked).uses().is_empty()
+        {
+            let and = matchers::defining_op(cx.context, masked).expect("an and");
+            cx.context.invalidate_operation(and);
+        }
         return true;
     }
     false
+}
+
+/// A word that is zero exactly where `a == b`: `a ^ b`, or `x & ~m` where the equality is a
+/// subset test `(x & m) == x`, which `andn` selects as one instruction, with x's load folded
+/// (LLVM's InstCombine makes `(x & m) ^ x` the same `x & ~m`). Without BMI, `~m` is one `not` that
+/// tests of the same mask share. Also returns the subset test's AND, which the caller removes once
+/// the comparison is gone and nothing else reads it: a load of x then folds into `andn` (Python
+/// `_equality_difference`).
+fn equality_difference(
+    cx: Cx<'_, '_>,
+    operation: OperationId,
+    a: ValueId,
+    b: ValueId,
+    ty: &LlvmType,
+) -> (ValueId, Option<ValueId>) {
+    for (masked, subset) in [(a, b), (b, a)] {
+        // An AND that stays for other users, or a constant x that `andn` would need in a
+        // register, keeps the XOR: one instruction then.
+        if !matchers::matches(cx.context, masked, &[GenericOp::And])
+            || cx.context.value(masked).uses().len() != 1
+            || matchers::matches(cx.context, subset, &[GenericOp::Iconst])
+        {
+            continue;
+        }
+        let and = matchers::defining_op(cx.context, masked).expect("an and");
+        let inputs = matchers::data_inputs(cx.context, and);
+        let (first, second) = (inputs[0], inputs[1]);
+        let mask = if first == subset {
+            second
+        } else if second == subset {
+            first
+        } else {
+            continue;
+        };
+        let ones = build_iconst(cx.context, cx.function, ty, -1);
+        let inverted = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Xor,
+            ty,
+            &[mask, ones],
+            crate::mir::generic::BinOp::new(),
+        );
+        let difference = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::And,
+            ty,
+            &[subset, inverted],
+            crate::mir::generic::BinOp::new(),
+        );
+        return (difference, Some(masked));
+    }
+    let difference = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Xor,
+        ty,
+        &[a, b],
+        crate::mir::generic::BinOp::new(),
+    );
+    (difference, None)
 }
 
 /// Python's `R_EQUALITY_CONJUNCTION`. Target-dependent: XOR/OR is profitable when a zero-test
