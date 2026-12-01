@@ -1,6 +1,7 @@
 //! Per-function x86 choices (Python's `x86/policy.py`), the part the ported passes use: the
 //! subtarget features and the size attributes, from the function's LLVM attributes.
 use super::features::{Features, subtarget_features};
+use crate::x86::block_layout::LayoutTies;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectFormat {
@@ -72,6 +73,10 @@ pub struct X86Policy {
     /// Keep one copy of blocks that emit the same instructions and lead to the same blocks
     /// (`scheduler/block_merging.py`; `--no-merge-blocks` turns it off).
     pub merge_blocks: bool,
+    /// Which edge of a branch block layout lets fall through on a frequency tie
+    /// (`scheduler/block_layout.py`): the not-taken one, except for the next test of an else-if
+    /// ladder on one value.
+    pub layout_ties: LayoutTies,
     /// Share the instructions that blocks end in, when there are at least this many, the
     /// terminator included: the blocks that run at most `common_tail_frequency` times per call of
     /// the function jump to the one copy. 0 shares nothing.
@@ -124,6 +129,8 @@ pub struct PolicyOverrides {
     pub cmov_conversion: Option<bool>,
     /// `--no-merge-blocks`.
     pub merge_blocks: Option<bool>,
+    /// `--layout-ties`.
+    pub layout_ties: Option<LayoutTies>,
     /// `--common-tails`, `--common-tail-frequency`.
     pub common_tails: Option<usize>,
     pub common_tail_frequency: Option<f64>,
@@ -224,6 +231,9 @@ impl PolicyOverrides {
         }
         if let Some(on) = self.merge_blocks {
             policy.merge_blocks = on;
+        }
+        if let Some(ties) = self.layout_ties {
+            policy.layout_ties = ties;
         }
         if let Some(count) = self.common_tails {
             policy.common_tails = count;
@@ -383,6 +393,7 @@ impl X86Policy {
             early_tail_duplication_frame_frequency: 0.0,
             tail_duplication: 2,
             merge_blocks: true,
+            layout_ties: LayoutTies::Ladders,
             common_tails: 3,
             common_tail_frequency: 0.05,
             prologue_spill_pushes: true,

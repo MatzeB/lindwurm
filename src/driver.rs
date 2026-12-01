@@ -317,6 +317,15 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
             "--strip-debug-info" => selection.strip_debug_info = true,
             "--dwarf-dump" => selection.dwarf_dump = true,
+            "--layout-ties" => {
+                let text = value(&mut iter)?;
+                let ties = crate::x86::block_layout::LayoutTies::named(&text).ok_or_else(|| {
+                    DriverError(format!(
+                        "{name}: '{text}' is not one of not-taken, taken, taken-diamonds, ladders"
+                    ))
+                })?;
+                selection.policy.layout_ties = Some(ties);
+            }
             "--common-tails" => {
                 let text = value(&mut iter)?;
                 let count = text

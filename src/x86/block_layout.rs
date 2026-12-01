@@ -18,10 +18,11 @@ use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::generic::{ControlFlow as GenericFlow, GenericOp, GenericTrait};
 use crate::mir::{Context, FunctionProperty, MIFunction};
-use crate::x86::access::{operand_value, value_of_operand};
+use crate::x86::access::{operand_value, owner_of, value_of_operand};
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::{
-    CALL64pcrel32, CALL64pcrel32_INVOKE, ControlFlow, OperandSpec, traits,
+    CALL64pcrel32, CALL64pcrel32_INVOKE, ControlFlow, JCC_1, OperandSpec, TEST8ri, TEST16ri,
+    TEST32ri, TEST64ri32, traits,
 };
 use crate::x86::operands::{AddressTarget, PropValue};
 use crate::x86::policy::X86Policy;
@@ -116,6 +117,34 @@ impl Analysis {
 enum Mem {
     Block(BlockId),
     Loop(LoopId),
+}
+
+/// Which edge of a conditional branch wins a frequency tie: the one not taken (the IR branch's
+/// false target), the taken one (its true target, LLVM's choice) in the order of edges, or that in
+/// simple diamonds too; `Ladders`, the default, the one not taken except for the next test of an
+/// else-if ladder (Python `LayoutTies`, doc/block_layout.md, "Ties between the arms of a
+/// branch").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutTies {
+    NotTaken,
+    Taken,
+    TakenDiamonds,
+    /// Not taken, but an edge into a block whose branch tests the same value as the source's (an
+    /// else-if ladder of tests on one value) first.
+    Ladders,
+}
+
+impl LayoutTies {
+    /// The value of `--layout-ties` that names `self`.
+    pub fn named(name: &str) -> Option<LayoutTies> {
+        Some(match name {
+            "not-taken" => LayoutTies::NotTaken,
+            "taken" => LayoutTies::Taken,
+            "taken-diamonds" => LayoutTies::TakenDiamonds,
+            "ladders" => LayoutTies::Ladders,
+            _ => return None,
+        })
+    }
 }
 
 struct Edge {
@@ -487,6 +516,7 @@ fn diamond_constraints(
     incoming: &HashMap<BlockId, Vec<usize>>,
     a: &Analysis,
     odds: &JoinOdds,
+    ties: LayoutTies,
 ) -> (HashSet<Pair>, HashSet<Pair>) {
     let mut outgoing: HashMap<BlockId, Vec<usize>> = HashMap::default();
     let mut sources: Vec<BlockId> = Vec::new();
@@ -533,7 +563,12 @@ fn diamond_constraints(
         {
             continue;
         }
-        let (likely, other) = if first.frequency > second.frequency {
+        let taken_likely = if ties == LayoutTies::TakenDiamonds {
+            first.frequency >= second.frequency
+        } else {
+            first.frequency > second.frequency
+        };
+        let (likely, other) = if taken_likely {
             (first, second)
         } else {
             (second, first)
@@ -1354,6 +1389,31 @@ fn remove_blocks(cx: &mut Context, blocks: &[BlockId]) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `block` emits nothing but its branch and what decides it.
+fn only_tests(cx: &Context, block: BlockId) -> bool {
+    let emitted = cx
+        .block(block)
+        .operations()
+        .iter()
+        .filter(|&&op| !shape_of(cx, op).is_some_and(|shape| shape.no_code))
+        .count();
+    emitted == 2
+}
+
+/// The register whose bits `block`'s conditional branch tests with a mask (`TEST reg, imm`), for
+/// the test chains of `LayoutTies::Ladders`; None otherwise (Python `x86_tested_value`).
+fn tested_value(cx: &Context, block: BlockId) -> Option<ValueId> {
+    let terminator = cx.block(block).terminator()?;
+    if opcode_of(cx, terminator) != Some(JCC_1) {
+        return None;
+    }
+    let producer = owner_of(cx, operand_value(cx, terminator, 0))?;
+    match opcode_of(cx, producer) {
+        Some(TEST8ri | TEST16ri | TEST32ri | TEST64ri32) => Some(operand_value(cx, producer, 0)),
+        _ => None,
+    }
+}
+
 /// Whether `operation` is a direct call of the function `name`.
 fn calls_itself(cx: &Context, name: &str, operation: OperationId) -> bool {
     match opcode_of(cx, operation) {
@@ -1504,7 +1564,8 @@ pub fn layout_blocks(
         incoming.entry(edge.target).or_default().push(i);
     }
     let odds = join_odds(cx, function, &blocks, &a, &|block| successors(block, false));
-    let (preferred, rejected) = diamond_constraints(cx, &edges, &incoming, &a, &odds);
+    let (preferred, rejected) =
+        diamond_constraints(cx, &edges, &incoming, &a, &odds, policy.layout_ties);
     let mut active: Vec<usize> = Vec::new();
     for (i, edge) in edges.iter().enumerate() {
         let pair = (edge.source, edge.target);
@@ -1518,11 +1579,40 @@ pub fn layout_blocks(
 
     // Most frequent first. On a tie, the edge from the earlier block, and of a conditional
     // branch the later edge, which is the one not taken: a branch keeps the sense it was
-    // selected with unless frequencies say otherwise.
+    // selected with unless frequencies say otherwise. With `LayoutTies::Taken` the earlier edge,
+    // the IR branch's true target, as LLVM's selectBestSuccessor() keeps the first successor.
+    // With `LayoutTies::Ladders` an edge to a block that only tests the value the source's branch
+    // tests, the next step of an else-if ladder, first.
+    let ties = policy.layout_ties;
+    let sense: i64 = if matches!(ties, LayoutTies::Taken | LayoutTies::TakenDiamonds) {
+        1
+    } else {
+        -1
+    };
+    let mut chained: HashSet<(BlockId, usize)> = HashSet::default();
+    if ties == LayoutTies::Ladders {
+        let tested: HashMap<BlockId, Option<ValueId>> = blocks
+            .iter()
+            .map(|&block| (block, tested_value(cx, block)))
+            .collect();
+        for &i in &active {
+            let edge = &edges[i];
+            if let Some(Some(value)) = tested.get(&edge.source)
+                && tested.get(&edge.target) == Some(&Some(*value))
+                && only_tests(cx, edge.target)
+            {
+                chained.insert((edge.source, edge.index));
+            }
+        }
+    }
     let by_frequency = |x: &Edge, y: &Edge| {
         cmp_f64(-x.frequency, -y.frequency)
             .then(position[&x.source].cmp(&position[&y.source]))
-            .then((-(x.index as i64)).cmp(&(-(y.index as i64))))
+            .then(
+                (!chained.contains(&(x.source, x.index)))
+                    .cmp(&!chained.contains(&(y.source, y.index))),
+            )
+            .then((sense * x.index as i64).cmp(&(sense * y.index as i64)))
     };
     active.sort_by(|&x, &y| by_frequency(&edges[x], &edges[y]));
 
