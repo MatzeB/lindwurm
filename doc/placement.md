@@ -58,16 +58,23 @@ saves execution; it never introduces repeated execution on one path.
    (`analysis/block_frequency.py`), the lowest one on a tie. A long-latency
    chain is the exception: a target's `long_latency` hook names the slow
    operations (x86: division and square root), and they and whatever
-   computes from them stop at the latest tie that is reached from the
-   highest without entering a block with a call. Sunk below a call, the
-   chain only starts when the call returns. Above it, out-of-order execution
-   overlaps it with the call, at the price of a value live across the call
-   (`_sink_before_calls()`). SmallPT's `radiance` builds an orthonormal
-   basis, a square root and a division, before `cos` and `sin` and uses it
-   after them, in a block that the `sqrt` libcall expansion split off. An
-   operation nothing uses is removed. A constant gets a copy for each group of its
-   uses where one definition above them would run on a path that needs
-   none (see [Constants](#constants)).
+   computes from them stop at the latest tie above the last block with a
+   call before their use. Sunk below a call, the chain only starts when the
+   call returns. Above it, out-of-order execution overlaps it with the call,
+   at the price of a value live across the call; higher still, it would be
+   live across the earlier calls as well, while one call suffices to hide
+   it. The chosen block may hold earlier calls, which the chain may follow
+   there. The calls of the use block count unless the use is a chain
+   operation already placed there, and a call in a block between the use
+   block and a use further down covers that use
+   (`_sink_before_calls()`, `_late_calls()`). SmallPT's `radiance` builds an
+   orthonormal basis, a square root and a division, from the hit normal and
+   uses it after `cos` and `sin`, in a block that the `sqrt` libcall
+   expansion split off; the chain runs after the two `erand48` calls of the
+   block before, and before `cos`. An operation nothing uses is removed. A
+   constant gets a copy for each group of its uses where one definition
+   above them would run on a path that needs none (see
+   [Constants](#constants)).
 
 4. **Optional demand placement**, within the users-first sink traversal. For
    eligible computations, use the convex hull of demand blocks on the CFG with

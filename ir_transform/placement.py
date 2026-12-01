@@ -297,13 +297,16 @@ def _sink_below(
 def _sink_before_calls(
     early: Block,
     late: Block,
+    late_calls: bool,
     tree: DominatorTree[Block],
     frequencies: BlockFrequencyInfo[Block],
 ) -> Block:
     """Like `_sink_below()`, but of the blocks that tie for the lowest
-    frequency the latest reached from the highest without entering a block
-    with a call: a long latency chain that sinks below a call starts only
-    when the call returns, where above it it overlaps with the call."""
+    frequency the latest above the last block with a call before a use: a
+    long latency chain that sinks below a call starts only when the call
+    returns, where above it it overlaps with the call. Higher, it would be
+    live across the calls before that one as well. The calls of `late`
+    count if `late_calls`."""
     path = [late]
     while path[-1] is not early:
         dominator = tree.immediate_dominator(path[-1])
@@ -312,14 +315,50 @@ def _sink_before_calls(
     path.reverse()
     lowest = min(frequencies.frequency(block) for block in path)
     ties = [i for i, block in enumerate(path) if frequencies.frequency(block) == lowest]
-    best = ties[0]
-    for tie in ties[1:]:
-        # Within a block with a call the scheduler may still put the chain
-        # after it: enter none on the way down to `tie`.
-        if any(_calls(block) for block in path[best + 1 : tie + 1]):
-            break
-        best = tie
-    return path[best]
+    # Within a block with a call the scheduler may put the chain after it,
+    # so that block must lie below the chosen one. The chain may follow the
+    # calls of the chosen block, which come before.
+    calls = [i for i, block in enumerate(path[:-1]) if _calls(block)]
+    if late_calls and _calls(late):
+        calls.append(len(path) - 1)
+    above = [tie for tie in ties if calls and tie < calls[-1]]
+    return path[above[-1] if above else ties[-1]]
+
+
+def _late_calls(
+    operation: Operation,
+    late: Block,
+    placed: set[Operation],
+    tree: DominatorTree[Block],
+) -> bool:
+    """Whether the calls of `late` may be the last before a use of
+    `operation`. Not for a use by a chain operation in `late` that
+    `_sink_before_calls()` already placed, which the chain stays with, nor
+    for a use behind a call in a block between `late` and it, a call the
+    chain overlaps with after those of `late`."""
+    for result in operation.results:
+        for use in result.uses:
+            if isinstance(use, BlockEdgeOperand):
+                # The edge's value is read after the calls of its source.
+                block = use.owner.source
+                if block is not late and _calls(block):
+                    continue
+            else:
+                assert isinstance(use, OpOperand)
+                block = use.owner.block
+                if block is late and use.owner in placed:
+                    continue
+            if not tree.is_reachable(block):
+                continue
+            while block is not late:
+                dominator = tree.immediate_dominator(block)
+                assert dominator is not None
+                block = dominator
+                if block is not late and _calls(block):
+                    break
+            else:
+                return True
+    return False
 
 
 def _calls(block: Block) -> bool:
@@ -586,14 +625,16 @@ def _sink(
     would not serve on every path (`_constant_sites()`).
 
     Where blocks tie, an operation that `long_latency` says is slow, or one
-    computing from such an operation, does not sink past a call
-    (`_sink_before_calls()`).
+    computing from such an operation, does not sink past the last call
+    before its use (`_sink_before_calls()`).
 
     An operation nothing uses is removed; whatever is not pinned has no effect
     but its results.
     """
     visited: set[Operation] = set()
     chains: dict[Operation, bool] = {}
+    # Operations of long-latency chains, once placed.
+    chain_placed: set[Operation] = set()
     site_budget = [SITE_SEARCH_BUDGET]
     for start_block in reversed(tree.preorder):
         for start in reversed(list(start_block.operations)):
@@ -636,7 +677,11 @@ def _sink(
                     and not unspillable
                     and _long_latency_chain(operation, long_latency, chains)
                 ):
-                    best = _sink_before_calls(early, late, tree, frequencies)
+                    late_calls = _late_calls(operation, late, chain_placed, tree)
+                    best = _sink_before_calls(
+                        early, late, late_calls, tree, frequencies
+                    )
+                    chain_placed.add(operation)
                 else:
                     best = _sink_below(early, late, unspillable, tree, frequencies)
                 if split_constants and not unspillable and _is_constant(operation):

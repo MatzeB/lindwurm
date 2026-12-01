@@ -1,8 +1,10 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
-// The sqrt libcalls split each function into three blocks of equal frequency.
+// The sqrt libcalls split each function into blocks of equal frequency.
 // latency_before_call keeps the sqrt and division above cos rather than
 // sinking them to their use after it, where they would start only when cos
 // returns; cheap_sinks's multiplication sinks past cos to its use.
+// latency_between_calls puts them after next, in its block, and before cos,
+// the last call before their use: above next they would live across both.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -10,6 +12,8 @@ declare double @cos(double)
 declare double @sqrt(double)
 declare double @latency_before_call(double, double)
 declare double @cheap_sinks(double, double)
+declare double @next(double)
+declare double @latency_between_calls(double, double)
 }
 g = import generic
 func @latency_before_call {
@@ -134,4 +138,84 @@ func @cheap_sinks {
 // .Lfunc_end1:
 // .size	cheap_sinks, .Lfunc_end1-cheap_sinks
 // 	.cfi_endproc
+// ```
+func @latency_between_calls {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %t:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %sqrt, %y, %0
+    %next:llvm<ptr> = g.global [@next]
+    %n:llvm<double>, %2:state = g.call [function_type=llvm<"double (double)">] %next, %t, %1
+    %u:llvm<double>, %3:state = g.call [function_type=llvm<"double (double)">] %sqrt, %n, %2
+    %cos:llvm<ptr> = g.global [@cos]
+    %c:llvm<double>, %4:state = g.call [function_type=llvm<"double (double)">] %cos, %u, %3
+    %r:llvm<double>, %5:state = g.call [function_type=llvm<"double (double)">] %sqrt, %c, %4
+    %6:llvm<double> = g.fconst [0x1p+0]
+    %7:state = g.arbitrary_state
+    %s:llvm<double>, %8:state = g.builtin_call [callee_name="llvm.sqrt.f64", function_type=llvm<"double (double)">] %x, %7
+    %d:llvm<double> = g.fdiv %6, %s
+    %m:llvm<double> = g.fmul %d, %r
+    g.return
+    > ^exit %5, %m
+  ^exit(%9:state, %10:llvm<double>):
+}
+// ```output
+// .text
+// .globl	latency_between_calls
+// .p2align	4, 0x90
+// .type	latency_between_calls,@function
+// latency_between_calls:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movups	%xmm0, (%rsp)
+// 	xorps	%xmm2, %xmm2
+// 	ucomisd	%xmm2, %xmm1
+// 	jb	.LBB2_6
+// 	sqrtsd	%xmm1, %xmm1
+// .LBB2_2:
+// 	movaps	%xmm1, %xmm0
+// 	callq	next@PLT
+// 	movups	(%rsp), %xmm1
+// 	sqrtsd	%xmm1, %xmm1
+// 	movsd	.Lconst.latency_between_calls.f64.3ff0000000000000(%rip), %xmm2
+// 	divsd	%xmm1, %xmm2
+// 	movups	%xmm2, (%rsp)
+// 	xorps	%xmm1, %xmm1
+// 	ucomisd	%xmm1, %xmm0
+// 	jb	.LBB2_7
+// 	sqrtsd	%xmm0, %xmm0
+// .LBB2_4:
+// 	callq	cos@PLT
+// 	xorps	%xmm1, %xmm1
+// 	ucomisd	%xmm1, %xmm0
+// 	jb	.LBB2_8
+// 	sqrtsd	%xmm0, %xmm0
+// 	mulsd	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_6:
+// 	.cfi_def_cfa_offset 32
+// 	movaps	%xmm1, %xmm0
+// 	callq	sqrt@PLT
+// 	movaps	%xmm0, %xmm1
+// 	jmp	.LBB2_2
+// .LBB2_7:
+// 	callq	sqrt@PLT
+// 	jmp	.LBB2_4
+// .LBB2_8:
+// 	callq	sqrt@PLT
+// 	mulsd	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end2:
+// .size	latency_between_calls, .Lfunc_end2-latency_between_calls
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.latency_between_calls.f64.3ff0000000000000,@object
+// .Lconst.latency_between_calls.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .size	.Lconst.latency_between_calls.f64.3ff0000000000000, 8
 // ```
