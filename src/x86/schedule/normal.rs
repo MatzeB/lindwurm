@@ -1145,6 +1145,78 @@ fn readers(cx: &Context, value: ValueId, index: &HashMap<OperationId, usize>) ->
 /// With `reached_readers`, some readers that the new value depends on already are left alone:
 /// they come first anyway, and put first in the list the walk would compute them, and all they
 /// read, before the operands that need the most registers.
+/// The value `operation`'s result overwrites in place: the operand its first tied result is tied
+/// to, or None (Python `_tied_input`).
+fn tied_input(cx: &Context, operation: OperationId) -> Option<ValueId> {
+    let constraints = crate::x86::regalloc::support::operand_constraints(cx, operation);
+    for (number, (&operand, constraint)) in cx
+        .operation(operation)
+        .operands()
+        .iter()
+        .zip(&constraints)
+        .enumerate()
+    {
+        if matches!(constraint, Some(Type::Class(_)))
+            && super::pressure::operand_tied_result(cx, operation, number).is_some()
+        {
+            return Some(value_of_operand(cx, operand));
+        }
+    }
+    None
+}
+
+/// Read each value on the tied chain of a carried value before the link that overwrites it.
+///
+/// The next value of `argument` comes out of a chain of two-address operations, each overwriting
+/// the result of the one before: CRC's `crc = (crc << 8) ^ table[(crc >> 24) ^ byte]` unrolled is
+/// such a chain of `shl`s and `xor`s. Where another operation reads a link's input too, the `shr`
+/// of the table index, and comes after the link, the input lives on past it, the allocator copies
+/// it for the link, and the chain moves to another register; the back edge then needs a copy. So
+/// like the readers of `argument` itself, the other readers of each value on the chain that
+/// overwrite it as well go before the link that overwrites it. The walk follows tied operands
+/// from the edge value back to `argument`, at most 64 links (Python `_add_tied_chain_order`).
+fn add_tied_chain_order(
+    cx: &Context,
+    block: BlockId,
+    definition: OperationId,
+    argument: ValueId,
+    before: &mut HashMap<OperationId, Vec<OperationId>>,
+    index: &HashMap<OperationId, usize>,
+    reached_readers: &mut Option<ReachedReaders<'_>>,
+) {
+    let mut link = definition;
+    for _ in 0..64 {
+        let Some(value) = tied_input(cx, link) else {
+            return;
+        };
+        if value == argument {
+            return;
+        }
+        for reader in readers(cx, value, index) {
+            // Only a reader that overwrites the value too competes with the link for its
+            // register; others, an `lea` of it, say, are left to the walk.
+            if tied_input(cx, reader) != Some(value) {
+                continue;
+            }
+            if reader != link
+                && reads_first(cx, reader, link, before)
+                && !reached_readers
+                    .as_mut()
+                    .is_some_and(|r| r.skip(cx, value, reader, link, before))
+            {
+                before
+                    .get_mut(&link)
+                    .expect("an operation")
+                    .insert(0, reader);
+            }
+        }
+        match owner_of(cx, value) {
+            Some(owner) if cx.operation(owner).block == Some(block) => link = owner,
+            _ => return,
+        }
+    }
+}
+
 fn add_loop_carried_order(
     cx: &Context,
     block: BlockId,
@@ -1182,6 +1254,15 @@ fn add_loop_carried_order(
                         .insert(0, reader);
                 }
             }
+            add_tied_chain_order(
+                cx,
+                block,
+                definition,
+                argument,
+                before,
+                index,
+                &mut reached_readers,
+            );
         }
     }
 
