@@ -48,6 +48,7 @@ from passes.run import (
 from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.block_merging import CommonTails, merge_identical_blocks
 from scheduler.edge_moves import hoist_edge_moves
+from scheduler.flag_producers import hoist_flag_producers
 from scheduler.pressure import PressureScheduleStatistics, schedule_pressure
 from scheduler.schedule import (
     check_unspillable_register_lifetimes,
@@ -319,11 +320,13 @@ def x86_schedule(
             rebase_read=fusion.rebase_read if fusion.enabled else None,
             statistics=statistics,
         )
+    else:
+        assert scheduler == "current"
+    hoist_flag_producers(function, UNSPILLABLE_REGISTERS, adjacency)
+    if scheduler == "pressure":
         check_unspillable_register_lifetimes(
             function, UNSPILLABLE_REGISTERS, across_edges=True
         )
-    else:
-        assert scheduler == "current"
 
 
 def x86_calls_itself(function: MIFunction, operation: Operation) -> bool:

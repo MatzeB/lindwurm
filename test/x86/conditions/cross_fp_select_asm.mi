@@ -41,9 +41,9 @@ func @cross_sse2_64_32 {
 // 	.cfi_startproc
 // 	movq	%rdi, %xmm0
 // 	movq	%rsi, %xmm1
+// 	ucomisd	%xmm1, %xmm0
 // 	movd	%edx, %xmm2
 // 	movd	%ecx, %xmm3
-// 	ucomisd	%xmm1, %xmm0
 // 	movd	%xmm3, %eax
 // 	movd	%xmm2, %ecx
 // 	cmovnel	%ecx, %eax
@@ -95,9 +95,9 @@ func @cross_sse2_32_64 {
 // 	.cfi_startproc
 // 	movd	%edi, %xmm0
 // 	movd	%esi, %xmm1
+// 	ucomiss	%xmm1, %xmm0
 // 	movq	%rdx, %xmm2
 // 	movq	%rcx, %xmm3
-// 	ucomiss	%xmm1, %xmm0
 // 	movq	%xmm3, %rax
 // 	movq	%xmm2, %rcx
 // 	cmovneq	%rcx, %rax
@@ -151,8 +151,8 @@ func @cross_sse41_64_32 {
 // 	.cfi_startproc
 // 	movq	%rdi, %xmm0
 // 	movq	%rsi, %xmm1
-// 	movd	%ecx, %xmm2
 // 	ucomisd	%xmm1, %xmm0
+// 	movd	%ecx, %xmm2
 // 	movaps	%xmm0, %xmm3
 // 	cmpsd	$1, %xmm1, %xmm3
 // 	movaps	%xmm0, %xmm4
@@ -205,8 +205,8 @@ func @cross_sse41_32_64 {
 // 	.cfi_startproc
 // 	movd	%edi, %xmm0
 // 	movd	%esi, %xmm1
-// 	movq	%rcx, %xmm2
 // 	ucomiss	%xmm1, %xmm0
+// 	movq	%rcx, %xmm2
 // 	movaps	%xmm0, %xmm3
 // 	cmpss	$1, %xmm1, %xmm3
 // 	movaps	%xmm0, %xmm4

@@ -193,9 +193,9 @@ func @pairs_to_mask {
 // 	vpextrd	$2, %xmm0, %ecx
 // 	cmovnel	%ecx, %eax
 // 	vpinsrd	$2, %eax, %xmm2, %xmm2
-// 	vpextrd	$3, %xmm1, %eax
 // 	shrl	$1, %edi
 // 	testb	$1, %dil
+// 	vpextrd	$3, %xmm1, %eax
 // 	vpextrd	$3, %xmm0, %ecx
 // 	cmovnel	%ecx, %eax
 // 	vpinsrd	$3, %eax, %xmm2, %xmm0

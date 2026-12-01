@@ -1,0 +1,73 @@
+// Input of test/unit/test_flag_producers.py: scheduled MIR whose ANDNs sit
+// right in front of their CMOVs, after each step's conversions; in
+// @used, an ADD reads the register results of the second and third.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @chain(i32, i64, i64, i64, i64, float) #0
+declare i32 @used(i32, i64, i64, i64, i64, float) #0
+attributes #0 = { "target-features"="+bmi,+fma,+avx" }
+}
+g = import generic
+x = import x86
+func @chain scheduled {
+  attributes "target-features"="+bmi,+fma,+avx"
+  constant_pool {
+    @const.chain.f32.447a0000 = private unnamed_addr constant float 1.000000e+03, align 4
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.xmm0, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+    %14:state = g.arbitrary_state
+    %17:state, %18:x.vr128 = x.VMOVSSrm [@const.chain.f32.447a0000@RIPREL] %14:state
+    %19:x.vr128 = g.arbitrary [x.vr128]
+    %20:x.vr128 = x.VCVTSI2SSrr %19:x.vr128, %1:x.gr64<sub_32bit>
+    %21:x.vr128 = x.VFMADD213SSr %6:x.vr128, %18:x.vr128, %20:x.vr128
+    %22:x.gr64<sub_32bit> = x.VCVTTSS2SIrr %21:x.vr128
+    %15:x.gr64, %16:x.eflags = x.ANDN64rr %2:x.gr64, %3:x.gr64
+    %23:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %16:x.eflags, %1:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
+    %26:x.vr128 = g.arbitrary [x.vr128]
+    %27:x.vr128 = x.VCVTSI2SSrr %26:x.vr128, %23:x.gr64<sub_32bit>
+    %28:x.vr128 = x.VFMADD213SSr %6:x.vr128, %18:x.vr128, %27:x.vr128
+    %29:x.gr64<sub_32bit> = x.VCVTTSS2SIrr %28:x.vr128
+    %24:x.gr64, %25:x.eflags = x.ANDN64rr %2:x.gr64, %4:x.gr64
+    %30:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %25:x.eflags, %23:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
+    %33:x.vr128 = g.arbitrary [x.vr128]
+    %34:x.vr128 = x.VCVTSI2SSrr %33:x.vr128, %30:x.gr64<sub_32bit>
+    %35:x.vr128 = x.VFMADD213SSr %6:x.vr128, %18:x.vr128, %34:x.vr128
+    %36:x.gr64<sub_32bit> = x.VCVTTSS2SIrr %35:x.vr128
+    %31:x.gr64, %32:x.eflags = x.ANDN64rr %2:x.gr64, %5:x.gr64
+    %37:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %32:x.eflags, %30:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %0, %37, %7, %8, %9, %10, %11, %12, %13
+  ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+}
+func @used scheduled {
+  attributes "target-features"="+bmi,+fma,+avx"
+  constant_pool {
+    @const.used.f32.447a0000 = private unnamed_addr constant float 1.000000e+03, align 4
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.xmm0, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+    %14:state = g.arbitrary_state
+    %17:state, %18:x.vr128 = x.VMOVSSrm [@const.used.f32.447a0000@RIPREL] %14:state
+    %19:x.vr128 = g.arbitrary [x.vr128]
+    %20:x.vr128 = x.VCVTSI2SSrr %19:x.vr128, %1:x.gr64<sub_32bit>
+    %21:x.vr128 = x.VFMADD213SSr %6:x.vr128, %18:x.vr128, %20:x.vr128
+    %22:x.gr64<sub_32bit> = x.VCVTTSS2SIrr %21:x.vr128
+    %15:x.gr64, %16:x.eflags = x.ANDN64rr %2:x.gr64, %3:x.gr64
+    %23:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %16:x.eflags, %1:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
+    %26:x.vr128 = g.arbitrary [x.vr128]
+    %27:x.vr128 = x.VCVTSI2SSrr %26:x.vr128, %23:x.gr64<sub_32bit>
+    %28:x.vr128 = x.VFMADD213SSr %6:x.vr128, %18:x.vr128, %27:x.vr128
+    %29:x.gr64<sub_32bit> = x.VCVTTSS2SIrr %28:x.vr128
+    %24:x.gr64, %25:x.eflags = x.ANDN64rr %2:x.gr64, %4:x.gr64
+    %30:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %25:x.eflags, %23:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
+    %33:x.vr128 = g.arbitrary [x.vr128]
+    %34:x.vr128 = x.VCVTSI2SSrr %33:x.vr128, %30:x.gr64<sub_32bit>
+    %35:x.vr128 = x.VFMADD213SSr %6:x.vr128, %18:x.vr128, %34:x.vr128
+    %36:x.gr64<sub_32bit> = x.VCVTTSS2SIrr %35:x.vr128
+    %31:x.gr64, %32:x.eflags = x.ANDN64rr %2:x.gr64, %5:x.gr64
+    %37:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %32:x.eflags, %30:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
+    %50:x.gr64, %51:x.eflags = x.ADD64rr %24:x.gr64, %31:x.gr64
+    x.RET64
+    > ^exit %0, %37, %7, %8, %9, %10, %11, %12, %13
+  ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+}

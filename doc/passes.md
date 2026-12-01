@@ -303,7 +303,9 @@ The surrounding passes and callee-save value model make allocation tractable:
   Sethi-Ullman based normal scheduler, reads the old value of a loop-carried
   block argument before computing the next one, and repairs flag lifetimes;
   the pressure scheduler (`scheduler/pressure.py`) then reorders that result
-  by tracked liveness per register bank.
+  by tracked liveness per register bank. Last, a flag producer whose other
+  results are unused moves ahead of the work its reader also waits for
+  (`scheduler/flag_producers.py`).
 - **Reassociation** (`ir_transform/reassociate.py`, LLVM's MachineCombiner
   reassociation) swaps an operand of a sum with one of the sum feeding it,
   `(a + b) + c` to `(a + c) + b`, where `b` is ready later and the chain to

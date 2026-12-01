@@ -204,6 +204,38 @@ every use in the latch (`doc/placement.md`). The rule here covers a next
 value the latch reads itself, for example in the exit test, or a latch whose
 back edge is not critical.
 
+## Flag producers ahead of a chain
+
+Step 3 puts the definition of the flags right in front of their reader, and
+the pressure scheduler, which keeps live ranges short, leaves it there or
+moves it there. Where the reader's other operands come out of a chain of
+long-latency operations that the producer does not depend on, the producer
+then issues behind the chain: a `cmov` at the end of `cvtsi2ss`,
+`vfmadd231ss`, `cvttss2si` waits for an `andn` and its reload that an
+out-of-order core, its scheduler full of the chain's waiting operations,
+starts only when the conversions have been issued. The reload's latency
+lands on the chain's critical path.
+
+`hoist_flag_producers()` runs last, on the schedule both have made. A
+producer of an unspillable register (EFLAGS) whose register results are
+unused moves up past the operations its first reader in the block depends
+on, to right after the last operation that touches the flags, reads or
+writes memory, or computes one of its inputs. The operations right in front
+of it that only feed it, whose flags nothing reads, travel with it: an
+`andn` feeding the `or` that sets the flags. With no register result in use
+the move lengthens no allocatable value's life, and the inputs it reads die
+earlier or as before. It leaves alone a producer that reads the flags (a
+link of a carry chain), one that touches memory, and one that forms a pair
+with its reader that the target asks to keep adjacent (a macro-fused compare
+and branch). The flags then live across operations that leave them alone,
+which the later passes see as live flags as they would anywhere else.
+
+FreeBench fourinarow's `value` is 225 such steps per iteration; the
+`andn` of each step now comes right after the previous `cmov`, where llc
+places it (doc/benchmark_log.md has the measurement). LLVM's machine
+scheduler gets there through its latency-driven bottom-up order, which we
+do not have ("What is left", latency).
+
 ## Effect
 
 In `test/inputs/queens.ll` the innermost loop no longer needs a callee-saved

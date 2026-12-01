@@ -73,39 +73,39 @@ func @last_f64 {
 // ```output
 // last_f64:
 // 	.cfi_startproc
+// 	testb	$1, %sil
 // 	movq	%rdx, %xmm0
 // 	movq	%xmm0, %rax
-// 	testb	$1, %sil
 // 	movq	(%rdi), %rcx
 // 	cmovneq	%rcx, %rax
+// 	testb	$2, %sil
 // 	movq	%rax, %xmm0
 // 	movq	%xmm0, %rax
-// 	testb	$2, %sil
 // 	movq	8(%rdi), %rcx
 // 	cmovneq	%rcx, %rax
+// 	testb	$4, %sil
 // 	movq	%rax, %xmm0
 // 	movq	%xmm0, %rax
-// 	testb	$4, %sil
 // 	movq	16(%rdi), %rcx
 // 	cmovneq	%rcx, %rax
+// 	testb	$8, %sil
 // 	movq	%rax, %xmm0
 // 	movq	%xmm0, %rax
-// 	testb	$8, %sil
 // 	movq	24(%rdi), %rcx
 // 	cmovneq	%rcx, %rax
+// 	testb	$16, %sil
 // 	movq	%rax, %xmm0
 // 	movq	%xmm0, %rax
-// 	testb	$16, %sil
 // 	movq	32(%rdi), %rcx
 // 	cmovneq	%rcx, %rax
+// 	testb	$32, %sil
 // 	movq	%rax, %xmm0
 // 	movq	%xmm0, %rax
-// 	testb	$32, %sil
 // 	movq	40(%rdi), %rcx
 // 	cmovneq	%rcx, %rax
+// 	testb	$64, %sil
 // 	movq	%rax, %xmm0
 // 	movq	%xmm0, %rax
-// 	testb	$64, %sil
 // 	movq	48(%rdi), %rcx
 // 	cmovneq	%rcx, %rax
 // 	testb	$128, %sil
