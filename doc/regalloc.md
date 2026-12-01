@@ -1811,6 +1811,19 @@ each other's header registers that way, from the register hints of calls
 that read the frame in other handlers, and exchanged them in front of the
 dispatch on every round.
 
+`argument-homes` keeps a definition that feeds a block argument out of the
+registers of the block's other arguments also where that block is a join
+in front of a loop header, by the registers the header holds their values
+in (`_argument_units()`, `_join_argument_units()`), and also when the
+definition would reuse the register an operand of it just vacated. Without
+it a result takes a dying operand's register first, and that register can
+be the home of the value the same edge passes next to it, which is then
+defined elsewhere and moved back. netbench-url's skip loop loads the skip
+distance into the register where the position it read died, adds the start
+into it, since the start stays live for the exit and keeps its own
+register, and so the next position, the header's value of that register,
+went to a third register: two moves on every round instead of one.
+
 `keep-addresses` gives the address of a symbol (a RIP-relative `lea`, or
 its load from the GOT: the target's `long_recreation` hook) a register that
 calls leave. Such an address has a recipe, so by default every call drops

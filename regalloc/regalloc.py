@@ -166,6 +166,12 @@ DEBUG = False
 #   join in front of the header) votes only by the uses in its own block
 #   besides that register: the uses past the edge are the header
 #   argument's, which the header weighed already (_desire()).
+# - argument-homes: a definition that feeds a block argument keeps clear of
+#   the registers of the block's other arguments also where the block is a
+#   join in front of a loop header, by the header's registers for them, and
+#   also when it would reuse a register an operand just vacated: defined
+#   there, it occupies the home of the value the edge passes next to it
+#   (_argument_units()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -191,6 +197,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "keep-addresses",
         "entry-takes-clobbered",
         "back-edge-header",
+        "argument-homes",
     }
 )
 
@@ -1148,7 +1155,10 @@ def _loop_local_clobbers(
 def _argument_units(state: RegAllocState, result: Value) -> RegisterUnits:
     """The registers of the other arguments of blocks `result` feeds through
     an edge whose entry state is known already: a loop header's, from its
-    back edge."""
+    back edge. With argument-homes also those of a join whose entry state
+    is not known yet, by the registers the loop header behind it holds
+    their values in (_allocated_header_preferences())."""
+    joins = "argument-homes" in state.ctx.experiments and state.ctx.flow is not None
     units: RegisterUnits = 0
     for use in result.uses:
         if not isinstance(use, BlockEdgeOperand):
@@ -1156,6 +1166,8 @@ def _argument_units(state: RegAllocState, result: Value) -> RegisterUnits:
         dest = use.owner.dest
         boundary = state.ctx.entry_states.get(dest)
         if boundary is None:
+            if joins and len(dest.ins) > 1:
+                units |= _join_argument_units(state.ctx, dest, use.number)
             continue
         for number, argument in enumerate(dest.arguments):
             if number == use.number:
@@ -1163,6 +1175,24 @@ def _argument_units(state: RegAllocState, result: Value) -> RegisterUnits:
             register = boundary.register.get(argument)
             if register is not None:
                 units |= register.register_units
+    return units
+
+
+def _join_argument_units(ctx: RegAllocContext, join: Block, skip: int) -> RegisterUnits:
+    """The registers the loop header behind `join` holds the values of its
+    arguments in, but for argument `skip`: the preferred register of each
+    (its own once chosen, otherwise the header's heaviest)."""
+    units: RegisterUnits = 0
+    for number, argument in enumerate(join.arguments):
+        if number == skip or not isinstance(argument.type, RegisterClassResult):
+            continue
+        register = ctx.join_preferences.get(argument)
+        if register is None:
+            hints = _allocated_header_preferences(ctx, argument)
+            if hints:
+                register = max(hints, key=lambda hint: hint.weight).register
+        if register is not None:
+            units |= register.register_units
     return units
 
 
@@ -2905,11 +2935,20 @@ def _assign_results(
             avoid_units = _fallback_clobbers(
                 state, result, result_type.register_class, avoid_units
             )
+            # With argument-homes, an operand's register that is another
+            # argument's home is no reuse: the edge would have to move this
+            # value out before the other one can go in.
+            beside_units = (
+                _argument_units(state, result)
+                if vacated and "argument-homes" in state.ctx.experiments
+                else 0
+            )
             reuse = next(
                 (
                     vacated_register
                     for vacated_value, vacated_register in vacated
                     if vacated_register in result_type.register_class
+                    and not _clobbered(beside_units, vacated_register)
                     and _available(state.assigned_units, vacated_register)
                     and not _clobbered(
                         _loop_local_clobbers(state, avoid_units)
