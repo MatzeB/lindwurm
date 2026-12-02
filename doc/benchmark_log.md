@@ -218,8 +218,55 @@ in `~/bench_reports_keep/claude3_window_flip/`):
 
 The CPython rises come with fewer instructions and nearly unchanged branch
 misses (unpack-tuple +0.06M of 3.3M); netbench-url's 9% fewer instructions
-leave its cycles unchanged. The
-CPython cause is open.
+leave its cycles unchanged.
+
+Over four code offsets (`--offsets 4 --all-offsets`, three runs each, CPU
+2, 2026-12-02 09:42-09:48 UTC) the CPython ratios hold, their ranges apart:
+unpack-tuple 1.07, richards 1.03, json_loads 1.03, go 1.02; zstd
+decompress 1.00. They are placement, not executed work: in
+`_PyEval_EvalFrameDefault` only register moves change (dispatch-tail swaps
+gone, the function 183 bytes smaller), and `perf stat` counters (10:24 and
+10:27 UTC) put the cycles where the shifted code lands:
+
+| workload | cycles | slots not delivered | DSB uops | memory-ordering clears | indirect mispredicts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| unpack-tuple | +137M | +798M | −33M | 0 | 0 |
+| json_loads | +110M | +870M | −183M | +10K | +20K |
+| richards | +35M | +29M | +43M | +60K | +110K |
+| go | +23M | −0.6M | +21M | +40K | +220K |
+
+- unpack-tuple: `UNPACK_SEQUENCE`'s copy loop (280M rounds, 32 bytes, the
+  same code) now crosses a 64-byte line. Its training profile gives it 2.9
+  rounds per fall-through entry, and it has 10 instructions and a side
+  block, so neither loop alignment rule takes it.
+- json_loads: hot code moves out of the decoded uop cache (MITE +51M uops,
+  DSB-to-MITE penalty +43M cycles), branch misses +1.3M.
+- richards, go: the memory-disambiguation and indirect-branch predictors,
+  both indexed by instruction addresses.
+
+Offsets shift whole programs and keep a function's inner layout, so they
+cannot average these out. Reports: `~/bench_reports_keep/claude3_window_flip/`
+(`cpython_cause.md`, `offsets.*`, `perf3/`, `perf4/`).
+
+zstd decompress PGO counted +0.35% (`ZSTD_decompressBlock_internal`, `mov;
+sub` becoming `mov; neg; lea`): argument-homes gives the negation a
+register of its own, and the late fold of a negation into a subtraction
+took only the ADD form. With the LEA form (`late_combine`, ad6838d8) and
+rebased onto 073a10da, counts against main 073a10da on what changed (the
+fold alone changes none of the llvm-test-suite's 148 programs, PGO or
+plain; the programs main's last two commits changed; the externals whole), PGO unless named, new/main:
+
+| suite | geo mean | range |
+| --- | ---: | --- |
+| zstd (4) | 0.9993 | 0.9987-0.9999 |
+| xz (5) | 0.9965 | 0.9932-0.9983 |
+| bzip2 (3) | 0.9994 | 0.9992-0.9996 |
+| zlib (4) | 0.9998 | 0.9996-0.9999 |
+| LLVM suite (9) | 0.9995 | 0.9958-1.0000 |
+| LLVM suite, plain (6) | 1.0000 | 0.9998-1.0000 |
+
+(`~/bench_reports_keep/claude3_flip_rebase2/`).
+
 
 ## 2026-12-02 00:30 UTC — stack displacement sizes against llc, sqlite3 and gobmk (f3720e54)
 
