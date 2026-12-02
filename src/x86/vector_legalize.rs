@@ -1,6 +1,6 @@
 //! `legalize_x86_vectors` (Python's `x86/isel/vector_legalize.py`), as far as it is ported:
 //! vector masks as integer lanes.
-use super::features::{FeatureSSE41, Features};
+use super::features::{FeatureDQI, FeatureSSE41, Features};
 use super::integer_minmax::{expands_abs, expands_minmax, packed_minmax};
 use super::policy::X86Policy;
 use super::vector_actions::X86VectorLegalization;
@@ -188,7 +188,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     convert_through_dwords(&mut cx);
     step_casts(&mut cx, &policy.features);
     changed |= apply_rewrites(
-        &rewrites_of(vec![rule_narrow_truncated_arithmetic()]),
+        &rewrites_of(vec![narrow_truncated_arithmetic_rule(&policy.features)]),
         &mut cx,
         false,
     )?;
@@ -310,10 +310,45 @@ fn truncated_constant(
     Some(Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))))
 }
 
+/// Whether `operation`, a multiply of qword lanes truncated to `ty`, narrows whatever its
+/// operands: without AVX-512DQ's VPMULLQ a qword product takes three PMULUDQ, two shifts and two
+/// adds, and the dword or word one a single PMULLD or PMULLW, so truncating both operands first is
+/// cheaper even where neither is a constant, as LLVM's `combineTruncatedArithmetic()` narrows it
+/// (Python `_wide_product_narrows`).
+fn wide_product_narrows(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    ty: &LlvmType,
+    features: &Features,
+) -> bool {
+    let source = cx.value_type(cx.result(operation));
+    let (
+        LlvmType::Vector {
+            element: source, ..
+        },
+        LlvmType::Vector { element, .. },
+    ) = (&source, ty)
+    else {
+        return false;
+    };
+    cx.context.opcode(operation) == GenericOp::Mul.id()
+        && !features.contains(FeatureDQI)
+        && matches!(**source, LlvmType::Integer(64))
+        && match **element {
+            LlvmType::Integer(16) => true,
+            LlvmType::Integer(32) => features.contains(FeatureSSE41),
+            _ => false,
+        }
+}
+
 /// Truncate before arithmetic with a constant, or a square, whose result is only truncated:
 /// `trunc (add <8 x i64> %x, C)` to `<8 x i32>` becomes `add (trunc %x), (trunc C)`, as LLVM's
 /// DAG combiner narrows a binary operation under a truncation when one operand is a constant.
-fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+fn narrow_truncated_arithmetic(
+    cx: &mut RewriteContext<'_, ()>,
+    operation: OperationId,
+    features: &Features,
+) -> bool {
     let Some(&result) = cx.context.operation(operation).results().first() else {
         return false;
     };
@@ -348,7 +383,11 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
         .map(|&v| truncated_constant(cx, v, &ty))
         .collect();
     let square = cx.context.opcode(operation) == GenericOp::Mul.id() && inputs[0] == inputs[1];
-    if constants[0].is_none() && constants[1].is_none() && !square {
+    if constants[0].is_none()
+        && constants[1].is_none()
+        && !square
+        && !wide_product_narrows(cx, operation, &ty, features)
+    {
         return false;
     }
     let name = GenericOp::from_id(cx.context.opcode(operation)).expect("arithmetic");
@@ -393,9 +432,13 @@ fn narrow_truncated_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: Opera
     true
 }
 
-fn rule_narrow_truncated_arithmetic() -> RewriteRule<()> {
-    RewriteRule::new("R_NARROW_TRUNCATED_ARITHMETIC", narrow_truncated_arithmetic)
-        .on_operations(&NARROWABLE)
+/// `narrow_truncated_arithmetic` for `features` (Python `narrow_truncated_arithmetic_rule`).
+fn narrow_truncated_arithmetic_rule(features: &Features) -> RewriteRule<()> {
+    let features = features.clone();
+    RewriteRule::new("R_NARROW_TRUNCATED_ARITHMETIC", move |cx, op| {
+        narrow_truncated_arithmetic(cx, op, &features)
+    })
+    .on_operations(&NARROWABLE)
 }
 
 /// Truncate qword lanes to dwords by a shuffle of the low dwords, as LLVM's x86 lowering does
