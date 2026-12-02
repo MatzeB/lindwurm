@@ -46,6 +46,37 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-02 00:30 UTC — stack displacement sizes against llc, sqlite3 and gobmk (f3720e54)
+
+Executed rsp- and rbp-relative accesses by displacement size, from
+DynamoRIO's per-instruction counts of llpc and llc, laptop, `--march
+native`; PGO is `--pgo train --lto thin` (`~/bench_reports_keep/
+claude2_frame/`). gobmk sums all ref inputs; the plain run lost llpc's
+`ref.nngs` to a timeout under load, so its plain totals undercount llpc.
+No code change: this rechecks the frame-layout lead (TODO.md, "Frame
+layout orders objects by density").
+
+| executed accesses | llpc disp32 | llc disp32 | llpc disp8 | llc disp8 |
+| --- | ---: | ---: | ---: | ---: |
+| sqlite3 plain | 356.5M | 313.1M | 917.4M | 967.6M |
+| sqlite3 PGO | 347.9M | 462.2M | 858.0M | 587.1M |
+| gobmk plain | 24.3G | 20.1G | 118.3G | 104.5G |
+| gobmk PGO | 35.7G | 42.0G | 124.4G | 79.6G |
+
+- `sqlite3VdbeExec` is level with llc plain (255.5M against 249.5M disp32
+  executions; the 2026-11-29 measurement had 609M against 333M); with PGO
+  it is inlined into `sqlite3_step`.
+- Plain sqlite3's excess is `sqlite3VdbeRecordCompare` (66.1M against
+  20.5M): five 8-byte slots the static estimate weighs at one access per
+  call run about 10M times each, as often as the hottest, and sit at
+  168-200 behind two 48-byte objects.
+- gobmk plain: `order_moves` 3.17G against none. Its 4-byte locals fill
+  the 8-bit window, hotter than what follows by profile too; beyond it
+  are the callee-saved registers saved with `mov` and spills touched once
+  per call (375M each). PGO `komaster_trymove` +1.68G: a 392-byte frame
+  against 248, incoming arguments and once-per-call spills beyond reach.
+
+
 ## 2026-12-01 22:12 UTC — signed saturation through with.overflow, cmovo on its flags (e2a59e55 on 66462273)
 
 Executed instructions only, no cycles: DynamoRIO counts of llpc at the

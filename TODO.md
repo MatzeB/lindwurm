@@ -2124,6 +2124,16 @@ investigation in doc/benchmark_log.md.
 
 ## Smaller items
 
+- A signed saturation (`llvm.sadd.sat`/`ssub.sat`, isel/expand.py) keeps
+  its value in the overflowing 16- or 32-bit `add`/`sub`, which ties its
+  first operand: where that operand lives on, allocation copies it first
+  (`movl %edi, %eax; addw %si, %ax`), where llc forms the value with a
+  32-bit `lea` and adds again only for the flags. A three-address `lea`
+  for a tied `add` whose flags are dead and whose operand needed a copy
+  (LLVM's convertToThreeAddress) would save that copy, one instruction per
+  saturation in gsm's filters; after allocation, late combine would have
+  to build it from the sub-registers' full registers and keep what
+  x86/extension_analysis.py knows of the upper bits.
 - The terms of `llvm_analysis/recurrence.py` are frozen dataclasses, so
   their hash and equality walk the whole term, along every path through
   shared subterms. Invariance and ranges are remembered by identity
@@ -2228,6 +2238,17 @@ are copied with `movl` and spilled to 4-byte slots. Left:
   `find_connection_moves` above its spill slots, and the slots moved
   beyond 8-bit reach. A fix needs frequencies that rank stack accesses
   correctly, or a layout that keeps the 8-bit range for the small slots.
+  Rechecked on f3720e54 against executed accesses per offset (benchmark
+  log, 2026-12-02): with a profile, sqlite3 and gobmk execute fewer
+  disp32 stack accesses than llc, and density puts the right slots in
+  reach. What is left is not order: in plain sqlite3
+  `sqlite3VdbeRecordCompare` the static estimate weighs five slots at one
+  access per call that run as often as its hottest; in gobmk
+  (`order_moves`, `komaster_trymove`) the 8-bit window is full of hotter
+  slots and what lies beyond is callee-saved registers saved with `mov`
+  (their stores run less often than frame setup, `_pushes()`), spills
+  touched once per call and incoming arguments, all of it a question of
+  frame size against llc's.
 
 ## Base registers and REX prefixes
 
