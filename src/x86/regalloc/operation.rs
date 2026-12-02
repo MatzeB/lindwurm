@@ -331,7 +331,8 @@ pub fn pin_fixed_and_tied(
             };
             // The tied result inherits this operand's register, so a result living across a call
             // constrains where the operand may sit too.
-            let tied_avoid_units = avoid_units(env.cx, &env.ctx, state, tied_result);
+            let tied_avoid_units = avoid_units(env.cx, &env.ctx, state, tied_result)
+                .union(&tied_chain_avoid_units(env.cx, state, tied_result));
             let local_avoid_units = loop_local_clobbers(&env.ctx, state, tied_avoid_units);
             let (mut desired, desired_weight) = desire(env.cx, &env.ctx, state, tied_result);
             if let Some(register) = desired
@@ -1100,7 +1101,8 @@ pub fn assign_results(
 
                 // A value that stays live across a call has to survive in a callee-saved
                 // register, so ignore a desired register the callee would trash.
-                let mut avoid = avoid_units(env.cx, &env.ctx, state, result);
+                let mut avoid = avoid_units(env.cx, &env.ctx, state, result)
+                    .union(&tied_chain_avoid_units(env.cx, state, result));
                 let desired = desired_register(env.cx, &env.ctx, state, result);
                 let can_use_desired = desired
                     .is_some_and(|d| !clobbered(&loop_local_clobbers(&env.ctx, state, avoid), d));

@@ -587,6 +587,11 @@ impl FlowCursor {
         }
     }
 
+    /// The positions of the operations of the cursor's block.
+    pub fn block_positions(&self) -> &HashMap<OperationId, i64> {
+        &self.flow.blocks[&self.block].positions
+    }
+
     /// The positions left in the cursor's block.
     pub fn remaining(&self) -> i64 {
         self.flow.blocks[&self.block].end - self.position

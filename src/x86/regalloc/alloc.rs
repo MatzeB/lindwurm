@@ -1061,6 +1061,70 @@ pub fn avoid_units(
     }
 }
 
+/// How many ties `tied_chain_avoid_units` follows.
+const TIED_CHAIN_DEPTH: usize = 4;
+
+/// What the results `value` hands its register to must avoid (Python
+/// `_tied_chain_avoid_units`).
+///
+/// A value read once, by a tied operand of an operation of this block, passes its register to that
+/// operation's result, and that one perhaps on to the next: the chain shares one register only if
+/// none of its values is clobbered there. bigfib's quotient from MULX is shifted, then the next
+/// digits are added to it twice; the last sum lives past the next MULX, which reads RDX. RDX,
+/// vacated by the MULX's factor, looked free to the quotient, the chain followed it into RDX, and
+/// the sum had to leave it again: two copies a limb where llc makes one. The chain is followed for
+/// a few ties within the block, each the value's last use.
+pub fn tied_chain_avoid_units(
+    cx: &Context,
+    state: &RegAllocState,
+    value: ValueId,
+) -> RegisterUnits {
+    let mut units = RegisterUnits::EMPTY;
+    let mut current = value;
+    let positions = state.next_uses.block_positions();
+    for _ in 0..TIED_CHAIN_DEPTH {
+        let mut last: Option<(OperationId, usize)> = None;
+        for &use_ in cx.value(current).uses() {
+            let operand = cx.operand(use_);
+            let OperandOwner::Operation(owner) = operand.owner else {
+                last = None;
+                break;
+            };
+            if cx.operation(owner).block != Some(state.block) {
+                last = None;
+                break;
+            }
+            if last.is_none_or(|(last_owner, _)| positions[&owner] > positions[&last_owner]) {
+                last = Some((owner, operand.number));
+            }
+        }
+        let Some((operation, number)) = last else {
+            break;
+        };
+        if !matches!(
+            operand_constraint_of(cx, operation, number),
+            Some(Type::Class(_))
+        ) {
+            break;
+        }
+        let Some(tied_to) = tied_result_of(cx, operation, number) else {
+            break;
+        };
+        if cx.value(current).uses().iter().any(|&use_| {
+            let operand = cx.operand(use_);
+            operand.owner == OperandOwner::Operation(operation) && operand.number != number
+        }) {
+            break;
+        }
+        current = cx.operation(operation).results()[tied_to];
+        if !matches!(cx.value(current).ty, Type::Class(_)) {
+            break;
+        }
+        units.insert(&state.next_uses.lookahead(current).affinity_clobbers);
+    }
+    units
+}
+
 /// Keep cross-phi survival from evicting a loop invariant unnecessarily.
 ///
 /// If no preferred survivor is free, use a free register safe for this SSA lifetime. A different
