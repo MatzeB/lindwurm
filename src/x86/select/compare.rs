@@ -1410,6 +1410,16 @@ impl Selector<'_> {
         if matchers::value_type(self.cx, value) != LlvmType::Integer(1) {
             return Err("Expected a scalar i1 condition".into());
         }
+        if matchers::matches(self.cx, value, &[GenericOp::ExtractValue]) {
+            // The overflow bit of `with.overflow` arithmetic is a SETcc of its flags: read those
+            // with its condition, `cmovo` on the `add` rather than `seto`, `test` and `cmovne`.
+            let selected = self.select_value_now(value)?;
+            if let Some(setcc) = setcc_source(self.cx, selected)
+                && !self.flags_pin_into_loop(value, block)
+            {
+                return Ok(setcc);
+            }
+        }
         if !self.zero_or_one(value, 0) {
             if let Some((source, bit, bits)) = self.private_shifted_bit(value) {
                 // `trunc i1 (x >> n)` is bit n of x: a `test` of its mask where an immediate
@@ -1706,4 +1716,27 @@ impl Selector<'_> {
 pub enum BitIndex {
     Constant(u32),
     Value(ValueId),
+}
+
+/// The condition and flags of the SETcc that `value`, a selected boolean, zero-extends
+/// (`setcc`), or none (Python `_setcc_source`).
+fn setcc_source(cx: &crate::mir::Context, value: Option<ValueId>) -> Option<(CondCode, ValueId)> {
+    use crate::x86::extension_analysis::{opcode_of, property};
+    let crate::ir::ValueProducer::Operation(extend) = cx.value(value?).owner else {
+        return None;
+    };
+    if opcode_of(cx, extend) != Some(MOVZX32rr8) {
+        return None;
+    }
+    let byte = crate::x86::access::operand_value(cx, extend, 0);
+    let crate::ir::ValueProducer::Operation(setcc) = cx.value(byte).owner else {
+        return None;
+    };
+    if opcode_of(cx, setcc) != Some(SETCCr) {
+        return None;
+    }
+    let Some(crate::x86::operands::PropValue::Cond(condition)) = property(cx, setcc, "cond") else {
+        return None;
+    };
+    Some((*condition, crate::x86::access::operand_value(cx, setcc, 0)))
 }

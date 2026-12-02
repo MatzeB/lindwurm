@@ -234,6 +234,93 @@ fn select_of<X>(
     ))
 }
 
+/// `sadd.sat`/`ssub.sat` as the overflowing arithmetic and a select on its overflow flag: where it
+/// overflowed, the wrapped result's sign is the opposite of the true one, so its sign smeared and
+/// flipped by the minimum is the bound, `(s >> (n - 1)) ^ MIN`. x86 makes the arithmetic one
+/// instruction whose overflow flag a CMOVO reads, as LLVM's expandAddSubSat() does where
+/// SADDO/SSUBO are legal (Python `_signed_saturating_by_overflow`).
+fn signed_saturating_by_overflow<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    adding: bool,
+    lhs: ValueId,
+    rhs: ValueId,
+    ty: &LlvmType,
+    bits: u32,
+) -> R<ValueId> {
+    let kind = if adding { "sadd" } else { "ssub" };
+    let pair = LlvmType::Struct {
+        fields: vec![ty.clone(), i1()],
+        packed: false,
+    };
+    let signature = LlvmType::Function {
+        result: Box::new(pair.clone()),
+        parameters: vec![ty.clone(), ty.clone()],
+        variadic: false,
+    };
+    let callee_name = format!("llvm.{kind}.with.overflow.i{bits}");
+    cx.declare_function(&callee_name, &signature);
+    let pointer = LlvmType::Pointer { address_space: 0 };
+    let callee = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Global(pointer, callee_name),
+    );
+    let properties = crate::isel::calls::build_call_properties(
+        GenericOp::Call,
+        Fields::new()
+            .function_type(&signature)
+            .num_arguments(2)
+            .argument_attributes(vec![vec![], vec![]]),
+        None,
+    )?;
+    let block = cx.block_of(anchor);
+    let call = cx.build_call(block, &pair, &[callee, lhs, rhs], properties)?;
+    let aggregate = cx.result(call);
+    let result = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::ExtractValue,
+        ty,
+        &[aggregate],
+        crate::mir::generic::Indices::new(vec![0]),
+    );
+    let overflow = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::ExtractValue,
+        i1(),
+        &[aggregate],
+        crate::mir::generic::Indices::new(vec![1]),
+    );
+    let constant = build_iconst(cx.context, cx.function, ty, bits - 1);
+    let sign = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Ashr,
+        ty,
+        &[result, constant],
+        crate::mir::generic::BinOp::new(),
+    );
+    let constant = build_iconst(
+        cx.context,
+        cx.function,
+        ty,
+        -(BigInt::from(1) << (bits - 1)),
+    );
+    let bound = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Xor,
+        ty,
+        &[sign, constant],
+        crate::mir::generic::BinOp::new(),
+    );
+    Ok(cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Select,
+        ty,
+        &[overflow, bound, result],
+        crate::mir::generic::Select::new(),
+    ))
+}
+
 fn saturating<X>(
     cx: &mut RewriteContext<'_, X>,
     anchor: OperationId,
@@ -250,6 +337,9 @@ fn saturating<X>(
     } else {
         GenericOp::Sub
     };
+    if signed && matches!(bits, 8 | 16 | 32 | 64) {
+        return signed_saturating_by_overflow(cx, anchor, adding, lhs, rhs, ty, bits);
+    }
     let result = cx.build_value(
         cx.block_of(anchor),
         arithmetic,
@@ -349,8 +439,10 @@ fn saturating<X>(
 /// Baseline expansions for saturating addition and subtraction and for population count, of
 /// integers up to 64 bits. A population count of an odd width counts the zero-extended value at
 /// the next byte width. Saturating arithmetic wraps and then selects the bound where it
-/// overflowed: the unsigned forms compare the result with an operand, the signed ones derive
-/// overflow from the signs, as LLVM's expandAddSubSat() does. Operands read twice are frozen.
+/// overflowed: the unsigned forms compare the result with an operand; the signed ones of 8 to 64
+/// bits take the overflow bit of `{s}{add,sub}.with.overflow` and the bound from the wrapped
+/// result's sign, as LLVM's expandAddSubSat() does where SADDO/SSUBO are legal, and those of
+/// other widths derive overflow from the signs. Operands read twice are frozen.
 pub fn expand_integer_intrinsic<X>(
     cx: &mut RewriteContext<'_, X>,
     value: OperationId,
