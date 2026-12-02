@@ -637,6 +637,10 @@ const HEADER_WALK_BLOCKS: usize = 32;
 /// The header then wants the value in `register` on every round. Turning it out at the join for a
 /// rare read does not spare a restore: it moves the restore from the edges that bring the value
 /// here in memory to the back edges, which run whenever the join does.
+///
+/// With header-keeps-recipes a rematerializable value is such a case too, in any loop, where every
+/// edge into the join already brought it in `register`: the back edges recreate it in the
+/// header's register on every round.
 fn header_keeps(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -650,21 +654,38 @@ fn header_keeps(
     let Some(boundary) = ctx.entry_states.get(&header) else {
         return false;
     };
-    // A constant is recreated where it is needed at no restore's cost.
-    if !loop_calls(cx, ctx, loop_id)
-        || boundary.register.get(&value) != Some(&register)
-        || is_rematerializable(cx, value)
+    if boundary.register.get(&value) != Some(&register) {
+        return false;
+    }
+    let recipe = is_rematerializable(cx, value);
+    if recipe && !experiment(ctx, "header-keeps-recipes") {
+        // A constant is recreated where it is needed at no restore's cost.
+        return false;
+    }
+    if !recipe && !loop_calls(cx, ctx, loop_id) {
+        return false;
+    }
+    if recipe
+        && cx.block(block).incoming().iter().any(|&edge| {
+            ctx.exit_states
+                .get(&cx.edge(edge).source)
+                .is_some_and(|incoming| incoming.register.get(&value) != Some(&register))
+        })
     {
+        // An edge that lost the register would recreate the value on its way back to the header
+        // on every round that takes it.
         return false;
     }
     // Nothing to restore: keeping the register spares no edge anything.
-    if !cx.block(block).incoming().iter().any(|&edge| {
-        ctx.exit_states
-            .get(&cx.edge(edge).source)
-            .is_some_and(|incoming| {
-                incoming.in_memory.contains(&value) && !incoming.register.contains_key(&value)
-            })
-    }) {
+    if !recipe
+        && !cx.block(block).incoming().iter().any(|&edge| {
+            ctx.exit_states
+                .get(&cx.edge(edge).source)
+                .is_some_and(|incoming| {
+                    incoming.in_memory.contains(&value) && !incoming.register.contains_key(&value)
+                })
+        })
+    {
         return false;
     }
     let members = &ctx.loop_members[&loop_id];
