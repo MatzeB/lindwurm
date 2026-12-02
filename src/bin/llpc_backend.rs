@@ -1,0 +1,140 @@
+//! Clang's external code generator for optimized textual LLVM modules (Python's
+//! `llpc_backend.py`): `clang -fcodegen-executable=/path/to/llpc_backend` runs it as
+//!
+//!     llpc_backend -mcmodel=M -mrelocation-model=R -mtls-dialect=gnu|gnu2
+//!         -femulated-tls|-fno-emulated-tls [-S] input.ll -o output
+//!
+//! and assembles the assembly it writes when it wants an object. The module carries the triple,
+//! data layout and function attributes; the options only say what the IR does not. Anything
+//! else is refused with exit status 1 before compiling, as Python's `argparse` does.
+
+use llparse::driver::{self, Options};
+
+const PROG: &str = "llpc_backend";
+
+fn fail(message: &str) -> ! {
+    eprintln!("{PROG}: error: {message}");
+    std::process::exit(1);
+}
+
+/// The value of `-name=value` or `-name value`, one of `choices`.
+fn choice(
+    name: &str,
+    inline: Option<&str>,
+    rest: &mut impl Iterator<Item = String>,
+    choices: &[&str],
+) -> String {
+    let value = match inline {
+        Some(value) => value.to_string(),
+        None => rest
+            .next()
+            .unwrap_or_else(|| fail(&format!("argument {name}: expected one argument"))),
+    };
+    if !choices.contains(&value.as_str()) {
+        let listed: Vec<String> = choices.iter().map(|c| format!("'{c}'")).collect();
+        fail(&format!(
+            "argument {name}: invalid choice: '{value}' (choose from {})",
+            listed.join(", ")
+        ));
+    }
+    value
+}
+
+struct Arguments {
+    tls_descriptors: bool,
+    input: String,
+    output: String,
+}
+
+fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
+    let mut args = args.into_iter();
+    let (mut tls_dialect, mut emulated_tls) = ("gnu".to_string(), None::<bool>);
+    let (mut input, mut output) = (None, None);
+    let mut unrecognized = Vec::new();
+    while let Some(arg) = args.next() {
+        let (name, inline) = match arg.split_once('=') {
+            Some((name, value)) if name.starts_with('-') => (name.to_string(), Some(value)),
+            _ => (arg.clone(), None),
+        };
+        match name.as_str() {
+            "-mcmodel" => {
+                choice("-mcmodel", inline, &mut args, &["small"]);
+            }
+            // Position independence comes from the IR's "PIC Level" and "PIE Level".
+            "-mrelocation-model" => {
+                choice("-mrelocation-model", inline, &mut args, &["static", "pic"]);
+            }
+            "-mtls-dialect" => {
+                tls_dialect = choice("-mtls-dialect", inline, &mut args, &["gnu", "gnu2"]);
+            }
+            "-femulated-tls" | "-fno-emulated-tls" if inline.is_none() => {
+                let emulated = name == "-femulated-tls";
+                if emulated_tls.is_some_and(|seen| seen != emulated) {
+                    fail(&format!(
+                        "argument {name}: not allowed with argument {}",
+                        if emulated {
+                            "-fno-emulated-tls"
+                        } else {
+                            "-femulated-tls"
+                        }
+                    ));
+                }
+                emulated_tls = Some(emulated);
+            }
+            // Assembly is all it writes, whether Clang wants assembly or an object.
+            "-S" if inline.is_none() => {}
+            "-o" => {
+                output = Some(match inline {
+                    Some(value) => value.to_string(),
+                    None => args
+                        .next()
+                        .unwrap_or_else(|| fail("argument -o: expected one argument")),
+                })
+            }
+            _ if arg.starts_with('-') && arg != "-" => unrecognized.push(arg),
+            _ if input.is_none() => input = Some(arg),
+            _ => unrecognized.push(arg),
+        }
+    }
+    let missing: Vec<&str> = [("llvm_ir", input.is_none()), ("-o", output.is_none())]
+        .into_iter()
+        .filter_map(|(name, absent)| absent.then_some(name))
+        .collect();
+    if !missing.is_empty() {
+        fail(&format!(
+            "the following arguments are required: {}",
+            missing.join(", ")
+        ));
+    }
+    if !unrecognized.is_empty() {
+        fail(&format!(
+            "unrecognized arguments: {}",
+            unrecognized.join(" ")
+        ));
+    }
+    if emulated_tls == Some(true) {
+        fail("-femulated-tls is unsupported");
+    }
+    Arguments {
+        tls_descriptors: tls_dialect == "gnu2",
+        input: input.expect("checked above"),
+        output: output.expect("checked above"),
+    }
+}
+
+fn main() {
+    let arguments = parse(std::env::args().skip(1));
+    let text = std::fs::read_to_string(&arguments.input)
+        .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.input)));
+    let mut options = Options::default();
+    // `cg_test --enable-tlsdesc` for `-mtls-dialect=gnu2`.
+    options.selection.policy.tls_descriptors = arguments.tls_descriptors;
+    match driver::compile(&arguments.input, &text, &options) {
+        Ok(assembly) => std::fs::write(&arguments.output, assembly)
+            .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.output))),
+        Err(error) => {
+            eprintln!("{PROG}: {error}");
+            std::process::exit(1);
+        }
+    }
+}

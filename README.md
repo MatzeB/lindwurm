@@ -90,7 +90,7 @@ trailing pseudo-exit block for function results.
 | `x86` | `x86/`, `regalloc/`, `scheduler/`, `asm2mir/` | x86 selection, the passes after it ([doc](doc/x86_passes.md)), register allocation, scheduling, emission |
 | `debuginfo` | `debuginfo/` | DWARF for units, types, subprograms and globals; the ELF reader, dump and verifier of `--dwarf-dump` |
 | `driver`, `bin/cg_test` | `cg_test.py` | the pass pipeline and its options |
-| `codegen_plugin/` (a package of its own) | `clang/examples/LLParseCodeGen` in LLVM | the backend as a code generation plug-in for Clang and LLD (below) |
+| `bin/llpc_backend` | `llpc_backend.py` | the backend as Clang's external code generator (below) |
 
 The text format is llparse's `.mi` format. LLVM types inside `llvm<...>` and
 carrier source parameters retain their source spelling. Integer and float
@@ -98,24 +98,22 @@ payloads also retain their exact spelling, including wide integers. Attribute
 printing preserves explicitly written defaults. Frame declarations describe
 symbolic target-neutral slots.
 
-## Code generation plug-in
+## Clang external code generator
 
-`codegen_plugin/` builds the backend as a shared library for LLVM's code generation plug-in
-interface (`llvm/include/llvm/Plugins/CodeGenPlugin.h`, a Clang and LLD with
-`-fcodegen-plugin`). It is opt-in, a package of its own beside the crate:
+`llpc_backend` is the backend as the external code generator of a Clang and LLD with
+`-fcodegen-executable` (Python's `llpc_backend.py`, `doc/external_backend.md` there):
 
 ```sh
-cd codegen_plugin && nix develop -c cargo build --release
-# target/release/libllparse_codegen_plugin.dylib (.so on Linux)
-clang --target=x86_64-unknown-linux-gnu -fcodegen-plugin=$PWD/target/release/libllparse_codegen_plugin.dylib -c in.ll -o out.o
-clang --target=x86_64-unknown-linux-gnu -flto=thin -fuse-ld=lld -fcodegen-plugin=... a.o b.o -o out
+nix develop -c cargo build --release --bin llpc_backend
+clang --target=x86_64-unknown-linux-gnu -fcodegen-executable=$PWD/target/release/llpc_backend -c in.ll -o out.o
+clang --target=x86_64-unknown-linux-gnu -flto=thin -fuse-ld=lld -fcodegen-executable=... a.o b.o -o out
 ```
 
-Clang hands it the module as LLVM IR text and assembles the assembly it returns with LLVM MC.
-It compiles as `cg_test --object-format=elf` does, with `--enable-tlsdesc` when Clang uses TLS
-descriptors. Emulated TLS, code models other than small and relocation models other than
-static and PIC are refused, with the reason on standard error. Installed in the plug-ins
-directory of Clang's resource directory, it is `-fcodegen-plugin=plugins/<library>`.
+Clang runs it on the optimized module's IR text with `-mcmodel`, `-mrelocation-model`,
+`-mtls-dialect`, `-f[no-]emulated-tls` and `-S` for assembly output, and assembles the assembly
+it writes when it wants an object. It compiles as `cg_test` does, with `--enable-tlsdesc` for
+`-mtls-dialect=gnu2`. Code models other than small, relocation models other than static and
+PIC, emulated TLS and any other option are refused with exit status 1.
 
 ## Checks
 

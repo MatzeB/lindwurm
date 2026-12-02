@@ -4,6 +4,7 @@ mod debuginfo;
 mod driver;
 mod graph;
 mod ir;
+mod llpc_backend;
 mod llvm2mir_golden;
 mod memory_disambiguate;
 mod mir;
