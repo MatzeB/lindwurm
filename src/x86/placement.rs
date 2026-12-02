@@ -840,6 +840,60 @@ impl PlacementCse<'_> {
         self.blocks[&start]
     }
 
+    /// Whether merging into `merged_block` makes a loop-carried value overlap the block argument
+    /// it replaces: the pair computes the next value of an argument it reads, `i + 1` passed back
+    /// for `i`, and the argument is still read below `merged_block`. Separately, each computation
+    /// sat after those reads on its own path, so the argument ended where its successor began and
+    /// both could share a register; the merged one starts while the argument lives on, and the
+    /// edge passing it back needs a copy on every iteration (Python `_carries_past_reads`).
+    fn carries_past_reads(
+        &mut self,
+        cx: &Context,
+        existing: OperationId,
+        new: OperationId,
+        merged_block: BlockId,
+    ) -> bool {
+        let pair = [existing, new];
+        let mut carried: HashSet<ValueId> = HashSet::default();
+        for operation in pair {
+            for &result in cx.operation(operation).results() {
+                for &use_ in cx.value(result).uses() {
+                    if let OperandOwner::Edge(edge) = cx.operand(use_).owner {
+                        carried.insert(
+                            cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number],
+                        );
+                    }
+                }
+            }
+        }
+        for &operand in cx.operation(existing).operands() {
+            let Some(argument) = cx.operand(operand).value else {
+                continue;
+            };
+            if !carried.contains(&argument) {
+                continue;
+            }
+            for &use_ in cx.value(argument).uses() {
+                let block = match cx.operand(use_).owner {
+                    OperandOwner::Edge(edge) => Some(cx.edge(edge).source),
+                    OperandOwner::Operation(owner) => {
+                        if pair.contains(&owner) {
+                            continue;
+                        }
+                        self.predict(cx, owner)
+                    }
+                };
+                if let Some(block) = block
+                    && block != merged_block
+                    && self.tree.dominates(merged_block, block)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     fn invalidate(&mut self, cx: &Context, mut operations: Vec<OperationId>) {
         while let Some(operation) = operations.pop() {
             if self.blocks.remove(&operation).is_none() {
@@ -928,6 +982,13 @@ impl CsePolicy for PlacementCse<'_> {
             if speculative {
                 return None;
             }
+        }
+        if let (Some(merged_block), Some(first), Some(second)) = (merged_block, first, second)
+            && !self.tree.dominates(first, merged_block)
+            && !self.tree.dominates(second, merged_block)
+            && self.carries_past_reads(cx, existing, new, merged_block)
+        {
+            return None;
         }
         // Save definitions before the policy removes either operation's inputs.
         let mut definitions = defining_operations(cx, existing);
