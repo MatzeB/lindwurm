@@ -233,6 +233,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "unread-out-first",
                     "keep-addresses",
                     "entry-takes-clobbered",
+                    "back-edge-header",
                 ]
                 .contains(&name.as_str())
                 {

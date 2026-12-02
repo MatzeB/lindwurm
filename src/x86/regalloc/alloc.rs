@@ -672,17 +672,8 @@ pub fn desire(
         Type::Register(fixed) => (Some(fixed.register), f64::INFINITY),
         Type::Class(constraint) => {
             let ahead = state.next_uses.lookahead(result);
-            // Votes and distances in the order the hints come.
-            let mut votes: OrderedMap<Register, f64> = OrderedMap::new();
-            for hint in ahead.hints.iter() {
-                if constraint.class.contains(hint.register) {
-                    votes.insert(hint.register, hint.weight);
-                }
-            }
-            let mut distances: HashMap<Register, i64> = HashMap::default();
-            for hint in ahead.hints.iter() {
-                distances.insert(hint.register, hint.distance);
-            }
+            let mut edge_votes: OrderedMap<Register, f64> = OrderedMap::new();
+            let mut through_header = false;
             for &use_ in cx.value(result).uses() {
                 let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
                     continue;
@@ -697,8 +688,11 @@ pub fn desire(
                     && constraint.class.contains(target_register)
                 {
                     let weight = weight(ctx, cx.edge(edge).source);
-                    let vote = votes.get(&target_register).copied().unwrap_or(0.0) + weight;
-                    votes.insert(target_register, vote);
+                    let vote = edge_votes.get(&target_register).copied().unwrap_or(0.0) + weight;
+                    edge_votes.insert(target_register, vote);
+                    through_header |= ctx.entry_states.contains_key(&dest)
+                        && cx.edge(edge).source == state.block
+                        && is_back_edge(cx, ctx, edge);
                 } else if !ctx.entry_states.contains_key(&dest)
                     && target_register.is_none()
                     && cx.block(dest).incoming().len() > 1
@@ -714,12 +708,38 @@ pub fn desire(
                         if constraint.class.contains(hint.register)
                             && !clobbered(&target_ahead.may_clobber, hint.register)
                         {
-                            let vote = votes.get(&hint.register).copied().unwrap_or(0.0)
+                            let vote = edge_votes.get(&hint.register).copied().unwrap_or(0.0)
                                 + super::operation::edge_weight(cx, ctx, edge).min(hint.weight);
-                            votes.insert(hint.register, vote);
+                            edge_votes.insert(hint.register, vote);
+                            through_header |= cx.edge(edge).source == state.block;
                         }
                     }
                 }
+            }
+            let mut hints: Vec<_> = ahead.hints.iter().collect();
+            if through_header && ctx.experiments.iter().any(|e| e == "back-edge-header") {
+                // The uses past the block are the header argument's, through the back edge that
+                // leaves this block: the header has weighed them when it chose its register, and
+                // counted again here they outvote it for a definition that only flows there.
+                // Where the edge leaves a later block, the uses up to it are the definition's
+                // own.
+                let to_end = state.next_uses.remaining();
+                hints.retain(|hint| hint.distance < to_end);
+            }
+            // Votes and distances in the order the hints come.
+            let mut votes: OrderedMap<Register, f64> = OrderedMap::new();
+            for hint in &hints {
+                if constraint.class.contains(hint.register) {
+                    votes.insert(hint.register, hint.weight);
+                }
+            }
+            let mut distances: HashMap<Register, i64> = HashMap::default();
+            for hint in &hints {
+                distances.insert(hint.register, hint.distance);
+            }
+            for (&register, &weight) in edge_votes.iter() {
+                let vote = votes.get(&register).copied().unwrap_or(0.0) + weight;
+                votes.insert(register, vote);
             }
             // The register with the most votes, then the nearest, then by name: the first of
             // equal keys.
@@ -755,6 +775,16 @@ pub fn desire(
         }
         _ => (None, 0.0),
     }
+}
+
+/// Whether `edge` enters a loop header from inside its loop (Python `_is_back_edge`).
+fn is_back_edge(cx: &Context, ctx: &RegAllocContext, edge: crate::ir::EdgeId) -> bool {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let dest = cx.edge(edge).dest;
+    let loop_id = flow.loops.node_to_loop[&dest];
+    flow.loops.loops[loop_id.0].depth > 0
+        && flow.loops.header(loop_id) == dest
+        && ctx.loop_members[&loop_id].contains(&cx.edge(edge).source)
 }
 
 /// Pass known edge destinations backwards through dying tied operands.
