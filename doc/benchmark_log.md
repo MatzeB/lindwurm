@@ -46,6 +46,38 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-02 04:15 UTC — placement CSE keeps a loop-carried increment below its argument's reads (on f3720e54)
+
+Executed instructions only, no cycles: DynamoRIO counts of llpc with the
+change against llpc at f3720e54, of every program whose assembly changes.
+Laptop, `--march native`; PGO means `--pgo train --lto thin`
+(`~/bench_reports_keep/claude2_cse_carried/gate/`). A build-only
+comparison found 31 of the llvm-test-suite's 347 programs with PGO and 36
+plain whose assembly changes, and all workloads of zstd, bzip2 and xz;
+zlib does not change.
+
+| workload | Ir new/main PGO | Ir new/main plain | Ir new/llc PGO (before) |
+| --- | ---: | ---: | ---: |
+| lemon | 0.922 | 0.919 | 0.985 (1.069) |
+| Linpack/linpack-pc | 0.993 | 0.985 | 0.956 (0.963) |
+| 7zip-benchmark | 0.998 | 1.000 | 0.943 (0.945) |
+| miniFE | 1.000 | 1.003 | 0.962 (0.962) |
+| TSVC LinearDependence-dbl | 1.000 | 0.999 | 0.993 (0.993) |
+
+- LTS totals over the changed programs: PGO Ir −0.081%, taken branches
+  +0.003%, bytes −0.007%; plain Ir −0.082%, taken +0.019%, bytes −0.007%.
+  The largest PGO loss is LinearDependence-dbl +0.019%.
+- External suites, PGO / plain: xz −0.127% / −0.125% (normal −0.22%),
+  zstd and bzip2 within ±0.0002%.
+- The one plain loss, miniFE +0.26% in `Hex8::diffusionMatrix_symm`, is
+  allocation around the vectorized inner loop: the outer loop's next row
+  and the inner loops' start are both `i + 1`; kept apart they are one
+  `leaq` and one `incq` where the merge had one `leaq` and a copy, and the
+  allocator adds register shuffles around the vector path.
+- Ratios to llc are against the 2026-12-02 survey of f3720e54
+  (`~/bench_reports_keep/claude2_survey2/`).
+
+
 ## 2026-12-02 00:30 UTC — stack displacement sizes against llc, sqlite3 and gobmk (f3720e54)
 
 Executed rsp- and rbp-relative accesses by displacement size, from
