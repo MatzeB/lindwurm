@@ -1,11 +1,11 @@
-// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=argument-homes
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc
 // The skip loop of netbench-url's find_destination: the latch is a join in
 // front of the header, which holds %start in r13 and %i in r8. The skip
 // value is loaded into r8, where %i died; %s2 = %skip + %start cannot have
 // r13, which %start keeps for the exit, and reused r8, the register the
 // header holds %i in, so %i2 went to another register and the back edge
-// moved both. argument-homes keeps %s2 out of the other argument's home:
-// %i2 is defined in r8, and the back edge moves only %s2 into r13.
+// moved both (argument_homes_off_asm.mi). %s2 now keeps out of the other
+// argument's home: %i2 is defined in r8, and the back edge moves only %s2 into r13.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

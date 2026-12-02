@@ -161,22 +161,23 @@ DEBUG = False
 #   register the loop clobbers before its next read also where its slot is
 #   filled and every read in the loop has a memory form, rather than
 #   entering in memory (_slot_serves_loop()).
-# - back-edge-header: a definition whose value leaves on an edge towards a
-#   loop header whose register for it is known (directly, or through a
-#   join in front of the header) votes only by the uses in its own block
-#   besides that register: the uses past the edge are the header
-#   argument's, which the header weighed already (_desire()).
-# - argument-homes: a definition that feeds a block argument keeps clear of
-#   the registers of the block's other arguments also where the block is a
-#   join in front of a loop header, by the header's registers for them, and
-#   also when it would reuse a register an operand just vacated: defined
-#   there, it occupies the home of the value the edge passes next to it
+# - no-back-edge-header: a definition whose value leaves this block on a
+#   back edge towards a loop header whose register for it is known
+#   (directly, or through a join in front of the header) votes also by the
+#   uses past the edge, the header argument's, which the header weighed
+#   already, rather than only by those in its own block besides that
+#   register (_desire()).
+# - no-argument-homes: a definition that feeds a block argument keeps clear
+#   of the registers of the block's other arguments only where the block's
+#   entry state is known, not also where it is a join in front of a loop
+#   header, and reuses a register an operand just vacated even where that
+#   is the home of the value the edge passes next to it
 #   (_argument_units()).
-# - header-keeps-recipes: a loop join keeps a rematerializable value in the
-#   register the loop header holds it in when nothing between the join and
-#   the back edges takes that register, also for rare reads and in a loop
-#   without calls: turned out at the join, it is recreated on the back edge
-#   every round (_header_keeps()).
+# - no-header-keeps-recipes: a loop join turns out a rematerializable value
+#   the loop header holds in a register like any other value with rare
+#   next reads, rather than keeping it there when every edge into the join
+#   brings it in that register; the back edge then recreates it every
+#   round (_header_keeps()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -201,9 +202,9 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "unread-out-first",
         "keep-addresses",
         "entry-takes-clobbered",
-        "back-edge-header",
-        "argument-homes",
-        "header-keeps-recipes",
+        "no-back-edge-header",
+        "no-argument-homes",
+        "no-header-keeps-recipes",
     }
 )
 
@@ -867,7 +868,7 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
                         ) + min(_edge_weight(state.ctx, edge), hint.weight)
                         through_header |= edge.source is state.block
         hints = ahead.hints
-        if through_header and "back-edge-header" in state.ctx.experiments:
+        if through_header and "no-back-edge-header" not in state.ctx.experiments:
             # The uses past the block are the header argument's, through the
             # back edge that leaves this block: the header has weighed them
             # when it chose its register, and counted again here they outvote
@@ -1161,10 +1162,12 @@ def _loop_local_clobbers(
 def _argument_units(state: RegAllocState, result: Value) -> RegisterUnits:
     """The registers of the other arguments of blocks `result` feeds through
     an edge whose entry state is known already: a loop header's, from its
-    back edge. With argument-homes also those of a join whose entry state
-    is not known yet, by the registers the loop header behind it holds
-    their values in (_allocated_header_preferences())."""
-    joins = "argument-homes" in state.ctx.experiments and state.ctx.flow is not None
+    back edge. Unless no-argument-homes, also those of a join whose entry
+    state is not known yet, by the registers the loop header behind it
+    holds their values in (_allocated_header_preferences())."""
+    joins = (
+        "no-argument-homes" not in state.ctx.experiments and state.ctx.flow is not None
+    )
     units: RegisterUnits = 0
     for use in result.uses:
         if not isinstance(use, BlockEdgeOperand):
@@ -2941,12 +2944,12 @@ def _assign_results(
             avoid_units = _fallback_clobbers(
                 state, result, result_type.register_class, avoid_units
             )
-            # With argument-homes, an operand's register that is another
+            # Unless no-argument-homes, an operand's register that is another
             # argument's home is no reuse: the edge would have to move this
             # value out before the other one can go in.
             beside_units = (
                 _argument_units(state, result)
-                if vacated and "argument-homes" in state.ctx.experiments
+                if vacated and "no-argument-homes" not in state.ctx.experiments
                 else 0
             )
             reuse = next(
@@ -4625,10 +4628,11 @@ def _header_keeps(
     register: Register,
 ) -> bool:
     """Whether the header of `loop`, the innermost loop of join `block`,
-    already holds live-through `value` in `register`, some edge into the join
-    brings it in memory only, and nothing between the join and the back
-    edges to the header takes that register, in a loop that calls. A
-    rematerializable value is never such a case.
+    already holds live-through `value` in `register` and nothing between the
+    join and the back edges to the header takes that register: for a value
+    with a home in memory, in a loop that calls, where some edge into the
+    join brings it in memory only; for a rematerializable value, in any
+    loop, where every edge into the join brings it in `register`.
 
     The header then wants the value in `register` on every round. Turning it
     out at the join for a rare read does not spare a restore: it moves the
@@ -4637,12 +4641,11 @@ def _header_keeps(
     two invariants on every round for a recursive call that few rounds
     make, which had stored them.
 
-    With header-keeps-recipes a rematerializable value is such a case too,
-    in any loop, where every edge into the join already brought it in
-    `register`: the back edges recreate it in the header's register on
-    every round. Puzzle's `Trial` under PGO recreated three symbol addresses
-    on each round of an inner loop that never reads them, for the outer
-    loop's rare reads.
+    A rematerializable value turned out there is recreated in the header's
+    register by the back edges on every round (no-header-keeps-recipes
+    leaves it to that). Puzzle's `Trial` under PGO recreated three symbol
+    addresses on each round of an inner loop that never reads them, for the
+    outer loop's rare reads.
     """
     header = loop.members[0]
     assert isinstance(header, Block)
@@ -4650,8 +4653,8 @@ def _header_keeps(
     if boundary is None or boundary.register.get(value) is not register:
         return False
     recipe = _is_rematerializable(value)
-    if recipe and "header-keeps-recipes" not in ctx.experiments:
-        # A constant is recreated where it is needed at no restore's cost.
+    if recipe and "no-header-keeps-recipes" in ctx.experiments:
+        # Recreated where it is needed, at no restore's cost.
         return False
     if not recipe and not _loop_calls(ctx, loop):
         return False

@@ -1,0 +1,152 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=no-argument-homes
+// The skip loop of netbench-url's find_destination: the latch is a join in
+// front of the header, which holds %start in r13 and %i in r8. The skip
+// value is loaded into r8, where %i died; %s2 = %skip + %start cannot have
+// r13, which %start keeps for the exit, and reused r8, the register the
+// header holds %i in, so %i2 went to another register and the back edge
+// moved both, as here with no-argument-homes. argument_homes_asm.mi has
+// the default, where the back edge moves only %s2.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @match(ptr, i32)
+declare i32 @find(ptr, ptr, i32, i32)
+}
+g = import generic
+x = import x86
+func @find scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+    %12:state = g.frame_setup %0:state
+    %13:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %13, %3
+  ^body(%14:state):
+    %15:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %37:x.gr64, %31:x.gr64
+    %16:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %15:x.gr64, %3:x.gr64
+    %17:x.eflags = x.CMP32rr %16:x.gr64<sub_32bit>, %4:x.gr64<sub_32bit>
+    x.JCC_1 [$x.greater, probabilities=(0x04000000, 0x7c000000)] %17:x.eflags
+    > ^body_exit.0
+    > ^body_latch
+  ^body_latch:
+    x.JMP_1
+    > ^latch %14, %15, %16
+  ^body_exit.0:
+    x.RET64
+    > ^exit %14, %31, %5, %6, %7, %8, %9, %10, %11
+  ^latch(%18:state, %19:x.gr64, %20:x.gr64):
+    x.JMP_1
+    > ^loop %18, %19, %20
+  ^check(%21:state):
+    %22:state, %23:x.rax = x.CALL64pcrel32 [@match@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %21:state, %1:x.rdi, %31:x.rsi, %12:state
+    %24:x.eflags = x.TEST32rr %23:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %24:x.eflags
+    > ^check_exit.0
+    > ^miss %22
+  ^check_exit.0:
+    x.RET64
+    > ^exit %22, %31, %5, %6, %7, %8, %9, %10, %11
+  ^miss(%25:state):
+    %26:x.gr64<sub_32bit> = x.LEA64_32r [1(#0,#1)] %31:x.gr64, %3:x.gr64
+    %27:x.eflags = x.CMP32rr %26:x.gr64<sub_32bit>, %4:x.gr64<sub_32bit>
+    x.JCC_1 [$x.greater, probabilities=(0x04000000, 0x7c000000)] %27:x.eflags
+    > ^miss_exit.0
+    > ^miss_latch
+  ^miss_latch:
+    %28:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %31:x.gr64
+    x.JMP_1
+    > ^latch %25, %28, %26
+  ^miss_exit.0:
+    %29:x.gr64<sub_32bit> = x.MOV32ri [4294967295]
+    x.RET64
+    > ^exit %25, %29, %5, %6, %7, %8, %9, %10, %11
+  ^loop(%30:state, %31:x.gr64, %32:x.gr64):
+    %33:x.gr64 = x.MOVSX64rr32 %32:x.gr64<sub_32bit>
+    %34:state, %35:x.gr64<sub_32bit> = x.MOVZX32rm8 [-1(#1,#2)] %30:state, %1:x.gr64, %33:x.gr64
+    %36:state, %37:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %30:state, %2:x.gr64, %35:x.gr64
+    %38:state = g.state_join %34:state, %36:state
+    %39:x.eflags = x.TEST32rr %37:x.gr64<sub_32bit>, %37:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %39:x.eflags
+    > ^check %38
+    > ^body %38
+  ^exit(%40:state, %41:x.rax, %42:x.rsp, %43:x.rbx, %44:x.rbp, %45:x.r12, %46:x.r13, %47:x.r14, %48:x.r15):
+}
+// ```output
+// find:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	xorl	%r13d, %r13d
+// 	movl	%edx, %r8d
+// 	movq	%rdi, %r15
+// 	movq	%rsi, %r14
+// 	movl	%edx, %r12d
+// 	movl	%ecx, %ebp
+// 	jmp	.LBB0_4
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	%r15, %rdi
+// 	movq	%r13, %rsi
+// 	callq	match@PLT
+// 	testl	%eax, %eax
+// 	je	.LBB0_6
+// 	leal	1(%r13,%r12), %r8d
+// 	incl	%r13d
+// 	cmpl	%ebp, %r8d
+// 	jle	.LBB0_4
+// 	jmp	.LBB0_7
+// 	.p2align	4
+// .LBB0_3:
+// 	movl	%r8d, %r13d
+// 	movl	%eax, %r8d
+// .LBB0_4:
+// 	movslq	%r8d, %r8
+// 	movzbl	-1(%r15,%r8), %r8d
+// 	movl	(%r14,%r8,4), %r8d
+// 	testl	%r8d, %r8d
+// 	je	.LBB0_1
+// 	addl	%r13d, %r8d
+// 	leal	(%r8,%r12), %eax
+// 	cmpl	%ebp, %eax
+// 	jle	.LBB0_3
+// .LBB0_6:
+// 	movq	%r13, %rax
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_7:
+// 	.cfi_def_cfa_offset 48
+// 	movl	$4294967295, %eax
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

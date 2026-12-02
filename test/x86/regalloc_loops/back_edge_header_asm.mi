@@ -1,11 +1,11 @@
-// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=back-edge-header
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc
 // The loop of luaL_findtable: %name enters the header in r15 and the latch
 // defines the next one as %e + 1. Following %next through the back edge, the
 // lookahead finds the header's uses of %name, and the hints of those beyond
 // the back edge outvoted the header's r15: %next took another register and
-// the back edge copied it into r15. back-edge-header drops the hints beyond
-// the back edge once the edge names the header's register, so %next is
-// defined in r15 (leaq 1(%r12), %r15) and the back edge copies nothing.
+// the back edge copied it into r15 (back_edge_header_off_asm.mi). The hints
+// beyond the back edge are dropped once the edge names the header's
+// register, so %next is defined in r15 (leaq 1(%r12), %r15) and the back edge copies nothing.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

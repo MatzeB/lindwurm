@@ -1799,45 +1799,48 @@ decoders the other way; ranking those values first at each eviction
 instead of turning them out kept less of the gain and lost elsewhere
 (doc/benchmark_log.md, 2026-11-18).
 
-`back-edge-header` lets a definition whose value leaves on an edge towards
-a loop header, directly or through a join in front of it, vote only by
-its uses in its own block besides the header's register for it
-(`_desire()`). The flow lookahead follows the value through the edge into
-the header argument's uses, which the header weighed when it chose that
-register; counted again, they outvote the header's register in a block
+A definition whose value leaves its block on a back edge towards a loop
+header, directly or through a join in front of it, votes only by its uses
+in its own block besides the header's register for it (`_desire()`);
+`no-back-edge-header` lets it vote also by the uses past the edge. The
+flow lookahead follows the value through the edge into the header
+argument's uses, which the header weighed when it chose that register;
+counted again, they outvote the header's register in a block
 that runs a small share of the rounds. CPython's handler that sends into a
 generator computed the new frame and the next instruction pointer into
 each other's header registers that way, from the register hints of calls
 that read the frame in other handlers, and exchanged them in front of the
 dispatch on every round.
 
-`argument-homes` keeps a definition that feeds a block argument out of the
-registers of the block's other arguments also where that block is a join
-in front of a loop header, by the registers the header holds their values
-in (`_argument_units()`, `_join_argument_units()`), and also when the
-definition would reuse the register an operand of it just vacated. Without
-it a result takes a dying operand's register first, and that register can
-be the home of the value the same edge passes next to it, which is then
-defined elsewhere and moved back. netbench-url's skip loop loads the skip
-distance into the register where the position it read died, adds the start
-into it, since the start stays live for the exit and keeps its own
-register, and so the next position, the header's value of that register,
-went to a third register: two moves on every round instead of one.
+A definition that feeds a block argument keeps out of the registers of the
+block's other arguments also where that block is a join in front of a loop
+header, by the registers the header holds their values in
+(`_argument_units()`, `_join_argument_units()`), and also when it would
+reuse the register an operand of it just vacated; `no-argument-homes`
+restores neither. Without them a result takes a dying operand's register
+first, and that register can be the home of the value the same edge passes
+next to it, which is then defined elsewhere and moved back. netbench-url's
+skip loop loads the skip distance into the register where the position it
+read died, adds the start into it, since the start stays live for the exit
+and keeps its own register, and so the next position, the header's value of
+that register, went to a third register: two moves on every round instead
+of one.
 
-`header-keeps-recipes` lets a loop join keep a rematerializable value in
-the register the loop header holds it in, as `_header_keeps()` does for a
-value that would be restored, when nothing between the join and the back
-edges takes that register. The join turns out a register whose next reads
-run rarely and which may be clobbered before them; for a recipe that
-recreates it where it is read, but where the header holds it, the back
-edge is such a place, and recreates it on every round. Puzzle's `Trial`
-under PGO kept three symbol addresses for its outer loop in the header of
-the inner loop, which never reads them, and the inner loop's join turned
-them out for the outer loop's rare reads past a call. A recipe is kept
-only where every edge into the join still brings it in that register:
-where one has lost it, to a call in the loop, keeping it would recreate it
-on that edge on every round instead of once where it is read. sqlite3's
-`reparentChildPages` recreated a returned zero after each call in its loop.
+A loop join keeps a rematerializable value in the register the loop header
+holds it in, as `_header_keeps()` does for a value that would be restored,
+when nothing between the join and the back edges takes that register; `no-
+header-keeps-recipes` turns it out like other values. The join turns out a
+register whose next reads run rarely and which may be clobbered before
+them; for a recipe that recreates it where it is read, but where the header
+holds it, the back edge is such a place, and recreates it on every round.
+Puzzle's `Trial` under PGO kept three symbol addresses for its outer loop
+in the header of the inner loop, which never reads them, and the inner
+loop's join turned them out for the outer loop's rare reads past a call. A
+recipe is kept only where every edge into the join still brings it in that
+register: where one has lost it, to a call in the loop, keeping it would
+recreate it on that edge on every round instead of once where it is read.
+sqlite3's `reparentChildPages` recreated a returned zero after each call in
+its loop.
 
 `keep-addresses` gives the address of a symbol (a RIP-relative `lea`, or
 its load from the GOT: the target's `long_recreation` hook) a register that
