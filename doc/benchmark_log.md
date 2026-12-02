@@ -46,6 +46,45 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-02 06:46 UTC — loads from immutable globals at any offset read unordered (on 1efb2aec)
+
+Executed instructions only, no cycles: DynamoRIO counts of llpc with the
+change against llpc at 1efb2aec, of every program whose assembly changes.
+Laptop, `--march native`; PGO means `--pgo train --lto thin`
+(`~/bench_reports_keep/claude2_const_loads/gate/`; `v1/` holds the first
+round, before loads read by ordered effects stayed in the chain). A
+build-only comparison found 36 of the llvm-test-suite's 347 programs with
+PGO and 36 plain whose assembly changes; zlib, zstd, bzip2 and xz were
+counted whole.
+
+| workload | Ir new/main PGO | Ir new/main plain | Ir new/llc PGO (before) | Ir new/llc plain (before) |
+| --- | ---: | ---: | ---: | ---: |
+| almabench | 0.854 | 0.920 | 0.955 (1.119) | 1.012 (1.101) |
+| security-rijndael | 0.962 | 1.000 | 1.061 (1.103) | |
+| sqlite3 | 1.000 | 1.000 | 0.977 (0.977) | 0.948 (0.948) |
+| PAQ8p | 1.003 | 1.000 | 1.003 (1.000) | |
+| smallpt | 1.005 | 1.000 | 1.100 (1.094) | |
+| RSBench | 1.006 | 1.002 | 1.011 (1.006) | 1.006 (1.004) |
+| telecomm-adpcm | 1.000 | 1.020 | | 0.943 (0.924) |
+
+- LTS totals over the changed programs: PGO Ir −0.124%, taken branches
+  0.000%, bytes −0.018%; plain Ir −0.092%, bytes −0.002%. zstd −0.157%
+  PGO / −0.123% plain; zlib +0.041% / +0.036% (bytes +0.24% / +0.16%);
+  bzip2 and xz unchanged.
+- The gains are almabench's coefficients folded after `sin`, `cos` and
+  `fmod` instead of spilled across them, and rijndael's `decrypt`, 31
+  fewer register moves per call with table loads free of its stores.
+- The losses are allocation: PAQ8p's `ContextMap::mix1` reloads a spilled
+  pointer once per call where its table loads now sit later; adpcm's
+  decoder rebuilds `stepsizeTable`'s address in the loop once the load
+  sits after the store; smallpt's `radiance` spills other values.
+- First round: Misc/evalloop +12.5%, its computed goto after a call
+  loading the target into a register before `jmpq *%rax`; fixed.
+- Ratios to llc are against the 2026-12-02 survey of f3720e54
+  (`~/bench_reports_keep/claude2_survey2/`), whose llpc counts equal
+  1efb2aec's for these programs (PAQ8p's PGO differ by 7 instructions).
+
+
 ## 2026-12-02 04:15 UTC — placement CSE keeps a loop-carried increment below its argument's reads (on f3720e54)
 
 Executed instructions only, no cycles: DynamoRIO counts of llpc with the
