@@ -1,0 +1,64 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// From u64_to_double.ll: five instructions, both constants folded.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @u64_to_double(i64)
+declare double @u64_to_double_avx(i64) #0
+attributes #0 = { "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @u64_to_double {
+  ^entry(%0:state, %x:llvm<i64>):
+    %r:llvm<double> = g.uitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// u64_to_double:
+// 	.cfi_startproc
+// 	movq	%rdi, %xmm0
+// 	punpckldq	.Lconst.u64_to_double.v128.00000000000000004530000043300000(%rip), %xmm0
+// 	subpd	.Lconst.u64_to_double.v128.45300000000000004330000000000000(%rip), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	shufpd	$1, %xmm0, %xmm1
+// 	addsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.u64_to_double.v128.00000000000000004530000043300000:
+// 	.quad	4985484788626358272
+// 	.zero	8
+// .section	.rodata
+// .Lconst.u64_to_double.v128.45300000000000004330000000000000:
+// 	.quad	4841369599423283200
+// 	.quad	4985484787499139072
+// ```
+func @u64_to_double_avx {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %x:llvm<i64>):
+    %r:llvm<double> = g.uitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// u64_to_double_avx:
+// 	.cfi_startproc
+// 	vmovq	%rdi, %xmm0
+// 	vpunpckldq	.Lconst.u64_to_double_avx.v128.00000000000000004530000043300000(%rip), %xmm0, %xmm0
+// 	vsubpd	.Lconst.u64_to_double_avx.v128.45300000000000004330000000000000(%rip), %xmm0, %xmm0
+// 	vshufpd	$1, %xmm0, %xmm0, %xmm1
+// 	vaddsd	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.u64_to_double_avx.v128.00000000000000004530000043300000:
+// 	.quad	4985484788626358272
+// 	.zero	8
+// .section	.rodata
+// .Lconst.u64_to_double_avx.v128.45300000000000004330000000000000:
+// 	.quad	4841369599423283200
+// 	.quad	4985484787499139072
+// ```

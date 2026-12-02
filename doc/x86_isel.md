@@ -64,11 +64,18 @@ defined input. The same shortcut applies when known extension facts prove the
 sign bit zero, including a zero-extended i32 converted to floating point from
 i64. The fact must cover the sign bit of the LLVM input, not merely the
 unspecified upper bits of a physical register. Unrestricted unsigned i32
-still widens to signed i64; unrestricted unsigned i64 keeps the rounded-half
-conversion sequence.
+still widens to signed i64. Unrestricted unsigned i64 to float keeps the
+rounded-half sequence (convert `(x >> 1) | (x & 1)`, double it, select by
+the sign); to double it takes LLVM's five instructions instead of that
+sequence's thirteen: `movq` the value into a vector, `punpckldq` its halves
+into the mantissas of 2**52 and 2**84 (the exponent words come from the
+constant pool), `subpd` those two biases, exactly, and add the two lanes
+(`shufpd`, `addsd`), the only rounding (`_isel_u64_to_double()`).
 
 `test/x86/arith/fp_conversion_nneg.mi` covers both FP precisions,
-unrestricted unsigned inputs, zero-extension, and a masked source.
+unrestricted unsigned inputs, zero-extension, and a masked source;
+`cg.u64_to_double.t` checks the double sequence at run time against the
+signed-conversion reference, and `u64_to_double_asm.mi` its code.
 
 ## Round trips through an integer
 

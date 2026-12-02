@@ -4807,10 +4807,41 @@ def _cmov_value(
     return add_reg_res(operation, op.RES_dst)
 
 
+def _isel_u64_to_double(ctx: X86ISel, block: Block, source: Value) -> Value:
+    """u64 to double as LLVM's x86 lowering does without AVX-512: put the
+    low and high 32-bit halves into the mantissas of 2**52 and 2**84
+    (`punpckldq` with their exponent words), subtract those exactly, and
+    add the two parts with a single rounding. Five instructions where the
+    halving sequence of `_isel_u64_to_fp()` takes thirteen (miniAMR's
+    `allocate`)."""
+    vector = _register_move(ctx, block, I_MOV64toPQIrr, source)
+    exponents = _isel_vectors.constant_bits(ctx, 0x45300000 << 32 | 0x43300000, 128)
+    unpack = new_mi_operation(x86_instructions.I_PUNPCKLDQrr, block)
+    add_reg_op(unpack, x86_instructions.I_PUNPCKLDQrr.OP_src1, vector)
+    add_reg_op(unpack, x86_instructions.I_PUNPCKLDQrr.OP_src2, exponents)
+    parts = add_reg_res(unpack, x86_instructions.I_PUNPCKLDQrr.RES_dst)
+    biases = _isel_vectors.constant_bits(
+        ctx, 0x4530000000000000 << 64 | 0x4330000000000000, 128
+    )
+    subtract = new_mi_operation(x86_instructions.I_SUBPDrr, block)
+    add_reg_op(subtract, x86_instructions.I_SUBPDrr.OP_src1, parts)
+    add_reg_op(subtract, x86_instructions.I_SUBPDrr.OP_src2, biases)
+    values = add_reg_res(subtract, x86_instructions.I_SUBPDrr.RES_dst)
+    upper = _isel_vectors._binary(
+        ctx, block, x86_instructions.I_SHUFPDrri, values, values, 1
+    )
+    add = new_mi_operation(I_ADDSDrr, block)
+    add_reg_op(add, I_ADDSDrr.OP_src1, upper)
+    add_reg_op(add, I_ADDSDrr.OP_src2, values)
+    return add_reg_res(add, I_ADDSDrr.RES_dst)
+
+
 def _isel_u64_to_fp(ctx: X86ISel, instruction: Operation) -> Value:
     block = isel_parent(ctx, instruction)
     source = instruction.operands[0].value
     width = _float_bits(g.value_type(instruction.results[0]))
+    if width == 64:
+        return _isel_u64_to_double(ctx, block, source)
     # For the upper half of u64, convert ((x >> 1) | (x & 1)) and double.
     # The sticky low bit preserves round-to-nearest-even, including values
     # just above a halfway point. Merely shifting loses that information.

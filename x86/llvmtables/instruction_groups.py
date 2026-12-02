@@ -73,6 +73,7 @@ _PACKED_MEMORY_FORMS: dict[str, str] = {
     "PCMPGTQrr": "PCMPGTQrm",
     "ANDNPSrr": "ANDNPSrm",
     "PSHUFBrr": "PSHUFBrm",
+    "PUNPCKLDQrr": "PUNPCKLDQrm",
 }
 
 # Approximate latencies, with longest/most specific prefixes first.

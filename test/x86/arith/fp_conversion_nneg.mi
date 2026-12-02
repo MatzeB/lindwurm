@@ -130,6 +130,7 @@ func @unsigned_i64_float {
 //     > ^exit %0, %22, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%23:state, %24:x.xmm0, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
+// g = import generic
 // ```
 func @unsigned_i64_double {
   ^entry(%0:state, %x:i64[x.rdi]):
@@ -140,21 +141,22 @@ func @unsigned_i64_double {
 }
 // ```output
 // func @unsigned_i64_double {
+//   constant_pool {
+//     @const.unsigned_i64_double.v128.00000000000000004530000043300000 = private unnamed_addr constant <2 x i64> <i64 4985484788626358272, i64 0>, align 16
+//     @const.unsigned_i64_double.v128.45300000000000004330000000000000 = private unnamed_addr constant <2 x i64> <i64 4841369599423283200, i64 4985484787499139072>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
-//     %10:x.vr128 = x.CVTSI642SDrr %1:x.gr64
-//     %11:x.gr64 = x.MOVPQIto64rr %10:x.vr128
-//     %12:x.gr64, %13:x.eflags = x.SHR64ri [1] %1:x.gr64
-//     %14:x.gr64, %15:x.eflags = x.AND64ri32 [1] %1:x.gr64
-//     %16:x.gr64, %17:x.eflags = x.OR64rr %12:x.gr64, %14:x.gr64
-//     %18:x.vr128 = x.CVTSI642SDrr %16:x.gr64
-//     %19:x.vr128 = x.ADDSDrr %18:x.vr128, %18:x.vr128
-//     %20:x.gr64 = x.MOVPQIto64rr %19:x.vr128
-//     %21:x.gr64 = x.CMOV64rr [$x.sign] %9:x.eflags, %11:x.gr64, %20:x.gr64
-//     %22:x.vr128 = x.MOV64toPQIrr %21:x.gr64
+//     %9:x.vr128 = x.MOV64toPQIrr %1:x.gr64
+//     %10:state = g.arbitrary_state
+//     %11:state, %12:x.vr128 = x.MOVUPSrm [@const.unsigned_i64_double.v128.00000000000000004530000043300000@RIPREL] %10:state
+//     %13:x.vr128 = x.PUNPCKLDQrr %9:x.vr128, %12:x.vr128
+//     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.unsigned_i64_double.v128.45300000000000004330000000000000@RIPREL] %10:state
+//     %16:x.vr128 = x.SUBPDrr %13:x.vr128, %15:x.vr128
+//     %17:x.vr128 = x.SHUFPDrri [1] %16:x.vr128, %16:x.vr128
+//     %18:x.vr128 = x.ADDSDrr %17:x.vr128, %16:x.vr128
 //     x.RET64
-//     > ^exit %0, %22, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%23:state, %24:x.xmm0, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+//     > ^exit %0, %18, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%19:state, %20:x.xmm0, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```
 func @extended_i32 {
