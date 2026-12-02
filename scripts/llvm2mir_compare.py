@@ -88,7 +88,13 @@ def check_binary() -> None:
     if not BIN.exists():
         sys.exit(f"{BIN} is missing: run `cargo build --bin cg_test`")
     built = BIN.stat().st_mtime
-    sources = [ROOT / "build.rs", ROOT / "Cargo.toml", *(ROOT / "src").rglob("*.rs")]
+    # The other binaries' sources are not cg_test's: cargo does not relink it for them.
+    other_bins = {p for p in (ROOT / "src/bin").glob("*.rs") if p.stem != BIN.name}
+    sources = [
+        ROOT / "build.rs",
+        ROOT / "Cargo.toml",
+        *(p for p in (ROOT / "src").rglob("*.rs") if p not in other_bins),
+    ]
     newer = [p for p in sources if p.exists() and p.stat().st_mtime > built]
     if newer:
         sys.exit(
