@@ -3443,7 +3443,16 @@ Additional percentage cases worth reduced tests:
 - **Stanford Perm and Lua `luaL_addlstring`: frame placement can lose too.**
   llpc puts a frame before Perm's base-case branch and before Lua's empty-
   string test; llc tests first. Medium-to-large save-region/allocation work,
-  gated by the opposite fib/tak and Lua return-path wins below.
+  gated by the opposite fib/tak and Lua return-path wins below. In Perm's
+  `Permute` (rechecked 2026-12-02 on f6d7ed96) the frame follows from
+  placement's CMP/SUB merge: the IR tests `n == 1` in the entry and
+  computes `n - 1` only on the recursive path; the static estimate makes
+  the base case unlikely, so the merged `sub` goes into the entry, `n - 1`
+  lives in a callee-saved register from there, and shrink-wrapping cannot
+  sink the frame past the test that half the calls leave by. With a
+  profile both decisions see the real share and llpc executes fewer
+  instructions than llc; a fix without one would have to price the
+  register and frame a merge pulls above a frame-free exit.
 - **Stanford Treesort:** llpc has `mov field,tmp; cmp tmp,key; jg ...;
   cmp tmp,key; jge ...`; llc folds the load and reuses comparison flags.
   It also preserves insertion state across malloc more economically.
