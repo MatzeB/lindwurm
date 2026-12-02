@@ -1133,8 +1133,11 @@ pub fn intersection(a: &RegisterUnits, b: &RegisterUnits) -> RegisterUnits {
 }
 
 /// The registers of the other arguments of blocks `result` feeds through an edge whose entry
-/// state is known already: a loop header's, from its back edge.
+/// state is known already: a loop header's, from its back edge. With argument-homes also those of
+/// a join whose entry state is not known yet, by the registers the loop header behind it holds
+/// their values in (`allocated_header_preferences`).
 pub fn argument_units(cx: &Context, ctx: &RegAllocContext, result: ValueId) -> RegisterUnits {
+    let joins = ctx.experiments.iter().any(|e| e == "argument-homes") && ctx.flow.is_some();
     let mut units = RegisterUnits::EMPTY;
     for &use_ in cx.value(result).uses() {
         let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
@@ -1142,6 +1145,9 @@ pub fn argument_units(cx: &Context, ctx: &RegAllocContext, result: ValueId) -> R
         };
         let dest = cx.edge(edge).dest;
         let Some(boundary) = ctx.entry_states.get(&dest) else {
+            if joins && cx.block(dest).incoming().len() > 1 {
+                units.insert(&join_argument_units(cx, ctx, dest, cx.operand(use_).number));
+            }
             continue;
         };
         for (number, &argument) in cx.block(dest).arguments().iter().enumerate() {
@@ -1151,6 +1157,38 @@ pub fn argument_units(cx: &Context, ctx: &RegAllocContext, result: ValueId) -> R
             if let Some(register) = boundary.register.get(&argument) {
                 units.insert(&register.units());
             }
+        }
+    }
+    units
+}
+
+/// The registers the loop header behind `join` holds the values of its arguments in, but for
+/// argument `skip`: the preferred register of each (its own once chosen, otherwise the header's
+/// heaviest) (Python `_join_argument_units`).
+fn join_argument_units(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    join: BlockId,
+    skip: usize,
+) -> RegisterUnits {
+    let mut units = RegisterUnits::EMPTY;
+    for (number, &argument) in cx.block(join).arguments().iter().enumerate() {
+        if number == skip || !matches!(cx.value(argument).ty, Type::Class(_)) {
+            continue;
+        }
+        let mut register = ctx.join_preferences.get(&argument).copied();
+        if register.is_none() {
+            let hints = super::entry::allocated_header_preferences(cx, ctx, argument);
+            let mut best: Option<&super::flow::Hint> = None;
+            for hint in &hints {
+                if best.is_none_or(|b| hint.weight > b.weight) {
+                    best = Some(hint);
+                }
+            }
+            register = best.map(|hint| hint.register);
+        }
+        if let Some(register) = register {
+            units.insert(&register.units());
         }
     }
     units

@@ -1108,9 +1108,20 @@ pub fn assign_results(
                     claim_desired(env, state, operation, result, desired.unwrap(), pinned);
                 }
                 avoid = fallback_clobbers(&env.ctx, state, result, result_type.class, avoid);
+                // With argument-homes, an operand's register that is another argument's home is
+                // no reuse: the edge would have to move this value out before the other one can
+                // go in.
+                let beside = if !vacated.is_empty()
+                    && env.ctx.experiments.iter().any(|e| e == "argument-homes")
+                {
+                    super::alloc::argument_units(env.cx, &env.ctx, result)
+                } else {
+                    RegisterUnits::EMPTY
+                };
                 let mut reuse: Option<Register> = None;
                 for &(vacated_value, vacated_register) in vacated {
                     if result_type.class.contains(vacated_register)
+                        && !clobbered(&beside, vacated_register)
                         && available(&state.assigned_units, vacated_register)
                         && !clobbered(
                             &if carried_back(env.cx, &env.ctx, state, result, vacated_value) {
