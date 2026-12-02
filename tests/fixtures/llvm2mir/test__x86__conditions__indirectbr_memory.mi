@@ -49,8 +49,8 @@ func @frozen_dispatch {
     %3:llvm<i32> = g.iconst [13]
     %4:llvm<i32> = g.iconst [31]
     g.indirect_br [probabilities=(0x40000000, 0x40000000)] %target
-    > ^one %2
-    > ^two %2
+    > ^one %0
+    > ^two %0
   ^one(%5:state) block_address="one":
     g.return
     > ^exit %5, %3

@@ -187,26 +187,25 @@ func @fill {
     %gep.prep.2:llvm<i64> = g.mul %low2, %5
     %e2:llvm<ptr> = g.ptr_add %extremes, %gep.prep.2
     %ev2:llvm<i64>, %12:state = g.load %e2, %10
-    %13:state = g.state_join %11:state, %12:state
     g.br
-    > ^pick %13, %ev, %ev2
-  ^pick(%14:state, %x:llvm<i64>, %y:llvm<i64>):
+    > ^pick %10, %ev, %ev2
+  ^pick(%13:state, %x:llvm<i64>, %y:llvm<i64>):
     %lsr.cast1:llvm<i64> = g.ptrtoint %lsr.iv
     %scevgep2:llvm<ptr> = g.ptr_add %first, %lsr.cast1
-    %15:state = g.store %x, %scevgep2, %14
+    %14:state = g.store %x, %scevgep2, %13
     %lsr.cast:llvm<i64> = g.ptrtoint %lsr.iv
     %scevgep1:llvm<ptr> = g.ptr_add %second, %lsr.cast
-    %16:state = g.store %y, %scevgep1, %15
+    %15:state = g.store %y, %scevgep1, %14
     %next:llvm<i64> = g.add %i, %6
     %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
     %scevgep:llvm<ptr> = g.ptr_add %lsr.iv, %5
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
-    > ^exit %16
-    > ^loop %16, %scevgep, %next, %s3
-  ^exit(%17:state):
+    > ^exit %15
+    > ^loop %15, %scevgep, %next, %s3
+  ^exit(%16:state):
     g.return
-    > ^abi_exit %17, %s3
-  ^abi_exit(%18:state, %19:llvm<i64>):
+    > ^abi_exit %16, %s3
+  ^abi_exit(%17:state, %18:llvm<i64>):
 }
 func @main {
   ^entry(%0:state):

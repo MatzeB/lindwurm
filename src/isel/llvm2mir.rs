@@ -347,13 +347,7 @@ fn constant_global_load(
     let Ok(global) = llvm.global(global_id) else {
         return false;
     };
-    let properties = global.properties();
-    if !global.constant
-        || !properties.linkage.is_local()
-        || global.initializer.is_none()
-        || properties.externally_initialized
-        || properties.thread_local.is_some()
-    {
+    if !immutable_global(global) {
         return false;
     }
     let Some(result) = data.result else {
@@ -382,6 +376,90 @@ fn constant_global_load(
         && offset + i128::from(size) <= i128::from(available)
         && base >= required
         && offset % i128::from(required) == 0
+}
+
+/// A global whose bytes nothing in the program writes (Python `_immutable_global`).
+fn immutable_global(global: &crate::llvm_ir::Global) -> bool {
+    let properties = global.properties();
+    global.constant
+        && properties.linkage.is_local()
+        && global.initializer.is_some()
+        && !properties.externally_initialized
+        && properties.thread_local.is_none()
+}
+
+/// An ordinary load through a pointer based on an immutable global, whatever its offset, such as
+/// `@kp[i][j]` of almabench's tables. The pointer may address only that global's bytes, as LLVM's
+/// `pointsToConstantMemory()` reasons from the underlying object, so stores and calls never
+/// change what it reads. Unlike `constant_global_load`, the offset may be out of bounds on a path
+/// that does not execute the load, so it must not be speculated.
+///
+/// A load read by an ordered effect, one that is not a pure call such as `llvm.fmuladd`, stays in
+/// the chain: selection folds a load into an effect it precedes, such as the jump through a
+/// computed goto's table (`jmpq *table(,%rax,8)`), only along the chain (Python
+/// `_constant_global_based_load`).
+fn constant_global_based_load(llvm: &LlvmModule, instruction: InstructionId) -> bool {
+    use super::state::{is_parallel_load, opcode_needs_state};
+    if !is_parallel_load(llvm, instruction).unwrap_or(false) {
+        return false;
+    }
+    let Ok(data) = llvm.instruction(instruction) else {
+        return false;
+    };
+    if let Some(result) = data.result
+        && let Ok(value) = llvm.value(result)
+    {
+        for &use_ in value.uses() {
+            let Ok(operand) = llvm.operand(use_) else {
+                continue;
+            };
+            let crate::llvm_ir::OperandOwner::Instruction(user) = operand.owner else {
+                continue;
+            };
+            let Ok(user_data) = llvm.instruction(user) else {
+                continue;
+            };
+            if user_data.opcode.is_terminator()
+                || (opcode_needs_state(user_data.opcode) && !calls::state_free_call(llvm, user))
+            {
+                return false;
+            }
+        }
+    }
+    let Some(mut pointer) = llvm.operand(data.operands()[0]).ok().and_then(|o| o.value) else {
+        return false;
+    };
+    for _ in 0..8 {
+        let Ok(value) = llvm.value(pointer) else {
+            return false;
+        };
+        let base = match value.kind {
+            ValueKind::Global(global) => {
+                return llvm.global(global).is_ok_and(immutable_global);
+            }
+            ValueKind::Instruction(id) => {
+                let Ok(data) = llvm.instruction(id) else {
+                    return false;
+                };
+                if !matches!(data.opcode, Opcode::GetElementPtr | Opcode::PtrAdd) {
+                    return false;
+                }
+                data.operands()[0]
+            }
+            ValueKind::Constant => match &value.constant {
+                Some(constant @ crate::llvm_ir::Constant::GetElementPtr { .. }) => {
+                    constant.operands()[0]
+                }
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let Some(next) = llvm.operand(base).ok().and_then(|o| o.value) else {
+            return false;
+        };
+        pointer = next;
+    }
+    false
 }
 
 /// A call of `llvm.assume` or a debug intrinsic: no code. Lifetime boundaries are not: they
@@ -813,6 +891,9 @@ pub fn llvm2mir(
                 || (options.no_code_intrinsic_state && no_code_intrinsic(llvm, instruction))
                 || crate::isel::debug_records::is_debug_call(llvm, instruction)
                 || threadlocal_address(llvm, instruction).unwrap_or(false)
+        },
+        unordered: &|instruction| {
+            options.constant_load_state && constant_global_based_load(llvm, instruction)
         },
         parallel_read: &|instruction| {
             options.parallel_read_calls && calls::parallel_read_call(llvm, printer, instruction)

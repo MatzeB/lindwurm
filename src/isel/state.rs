@@ -4,6 +4,10 @@
 //! outputs. Pure data operations do not close the group. References are LLVM instructions
 //! (their output state), LLVM blocks (their incoming state), or joins of references. This
 //! side table does not mutate the LLVM module.
+//!
+//! A load that `unordered` accepts reads bytes nothing writes: it takes the block's incoming
+//! state, and no join waits for its output, so the effects of its block do not order it, while
+//! the state keeps it in its block.
 use super::Error;
 use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{BlockId, InstructionId, IrError, Module, Opcode, Type};
@@ -102,6 +106,7 @@ fn is_pure(opcode: Opcode) -> bool {
 pub struct PlanPolicy<'a> {
     pub parallel_loads: bool,
     pub independent: &'a dyn Fn(InstructionId) -> bool,
+    pub unordered: &'a dyn Fn(InstructionId) -> bool,
     pub transparent: &'a dyn Fn(InstructionId) -> bool,
     pub parallel_read: &'a dyn Fn(InstructionId) -> bool,
     pub extra_ordered: &'a dyn Fn(InstructionId) -> bool,
@@ -143,6 +148,10 @@ pub fn compute_state_plan(
                 plan.transparent.insert(instruction);
             } else if (policy.independent)(instruction) {
                 plan.independent.insert(instruction);
+            } else if is_parallel_load(module, instruction)? && (policy.unordered)(instruction) {
+                // It reads at the block's incoming state, and nothing waits for its output: no
+                // effect of the block orders it.
+                plan.inputs.insert(instruction, StateRef::Block(block));
             } else if policy.parallel_loads
                 && (is_parallel_load(module, instruction)? || (policy.parallel_read)(instruction))
             {

@@ -90,11 +90,11 @@ func @check {
 func @main {
   ^entry(%0:state):
     %1:llvm<i32> = g.iconst [0]
+    %zext_trunc:llvm<ptr> = g.global [@zext_trunc]
     %high.0:llvm<ptr> = g.global [@high]
     %2:llvm<i32> = g.iconst [8]
     %3:llvm<i32> = g.iconst [3]
     %4:llvm<i64> = g.iconst [4]
-    %zext_trunc:llvm<ptr> = g.global [@zext_trunc]
     %5:llvm<i32> = g.iconst [255]
     %check:llvm<ptr> = g.global [@check]
     %name.zext_trunc:llvm<ptr> = g.global [@name.zext_trunc]
@@ -172,7 +172,7 @@ func @main {
     %high:llvm<i32>, %15:state = g.load %high.address, %14
     %byte:llvm<i32> = g.and %i, %5
     %x:llvm<i32> = g.or %high, %byte
-    %r0:llvm<i32>, %16:state = g.call [function_type=llvm<"i32 (i32)">] %zext_trunc, %x, %15
+    %r0:llvm<i32>, %16:state = g.call [function_type=llvm<"i32 (i32)">] %zext_trunc, %x, %14
     %lo:llvm<i32> = g.and %x, %6
     %y.true:llvm<i32> = g.lshr %i, %7
     %y:llvm<i32> = g.mul %y.true, %8
