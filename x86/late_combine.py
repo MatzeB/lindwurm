@@ -14,7 +14,8 @@ Whole-register GPR copies whose source and destination agree are removed,
 and 32-bit ones (`movl %eax, %eax`, which clears the upper half) where the
 upper half is known to be zero already (x86/extension_analysis.py) or no reader
 looks at it.
-An addition of a negation that nothing else reads becomes a subtraction.
+An addition of a negation that nothing else reads becomes a subtraction,
+as does a LEA that sums one, made in a copy, with another register.
 Branch terminators and their ordered successor probabilities stay intact.
 A shared base/index LEA folds into nearby local memory users when its source
 registers keep their bits through the last address read.
@@ -427,7 +428,79 @@ def _subtraction(
     invalidate_operation(operation)
 
 
-def _fold_negation(operation: Operation, extensions: KnownExtensions) -> bool:
+def _copied_negation(
+    value: Value, operation: Operation, extensions: KnownExtensions
+) -> tuple[Operation, Operation, Value] | None:
+    """The NEG64r of `value` in `mov %x, %r; neg %r` that only `operation`
+    reads, the copy, and `%x`, where `%x` keeps its register up to
+    `operation`, which writes another one. The copy may be `movl` where the
+    upper half of `%x` is zero (`extensions`)."""
+    negation = _negation(value, I_NEG64r, operation.block)
+    if negation is None:
+        return None
+    copy = negation.operands[0].value.owner
+    if (
+        not isinstance(copy, Operation)
+        or copy.name not in (I_MOV64rr, I_MOV32rr)
+        or copy.block is not operation.block
+        or len(copy.results[0].uses) != 1
+    ):
+        return None
+    source = copy.operands[0].value
+    if copy.name is I_MOV32rr and not extensions.is_extended(
+        source, 32, ExtensionKind.ZERO, 64
+    ):
+        return None
+    if assigned_register(source) is assigned_register(
+        operation.results[0]
+    ) or not _keeps_register(source, copy, operation):
+        return None
+    return negation, copy, source
+
+
+def _subtract_copied(
+    operation: Operation,
+    minuend: Value,
+    found: tuple[Operation, Operation, Value],
+) -> None:
+    """Replace `operation`, which adds the negation of `found` to `minuend`,
+    with `mov %minuend, %d; sub %x, %d` in its register `%d`."""
+    negation, copy, source = found
+    register = assigned_register(operation.results[0])
+    if assigned_register(minuend) is not register:
+        move = Operation(I_MOV64rr, INVALID_BLOCK, I_MOV64rr.properties_type())
+        add_reg_op(move, I_MOV64rr.OP_src, minuend)
+        minuend = add_reg_res(move, I_MOV64rr.RES_dst)
+        assert isinstance(minuend.type, RegisterClassResult)
+        minuend.type._register = register
+        insert_before(operation, move)
+    _subtraction(operation, I_SUB64rr, minuend, source)
+    invalidate_operation(negation)
+    invalidate_operation(copy)
+
+
+def _negated_lea(operation: Operation) -> tuple[Value, Value] | None:
+    """The two summands of `lea (%b, %i), %d`, a 64-bit sum of two registers
+    with no displacement, or None."""
+    if operation.name is not I_LEA64r or len(operation.operands) != 2:
+        return None
+    address = operation.props(LEA64rProperties).src
+    assert isinstance(address, AddressProperties)
+    if (
+        address.address is not None
+        or address.segment is not None
+        or address.scale != 0
+        or {address.base, address.index} != {0, 1}
+    ):
+        return None
+    return operation.operands[0].value, operation.operands[1].value
+
+
+def _fold_negation(
+    operation: Operation,
+    extensions: KnownExtensions,
+    flags_liveness: RegisterLivenessQuery,
+) -> bool:
     """An addition of a negation that nothing else reads, where neither
     reads flags, is a subtraction, as GEPs that step back by an amount
     select (zstd's bit-stream reloads, `ptr -= bitsConsumed >> 3`):
@@ -438,10 +511,26 @@ def _fold_negation(operation: Operation, extensions: KnownExtensions) -> bool:
     - `mov %x, %r; neg %r; add %b, %r` is `mov %b, %r; sub %x, %r` at the
       ADD, where nothing in between writes the register of `%x`. The copy
       may be `movl` where the upper half of `%x` is zero (`extensions`).
+    - `mov %x, %r; neg %r; lea (%b, %r), %d` likewise is `mov %b, %d;
+      sub %x, %d`, or `sub %x, %d` alone where `%b` is in `%d`, when the
+      flags are dead after the LEA: the allocator gave the negation a
+      register of its own, which it may where the sum is a join's argument
+      it homes elsewhere.
 
     No assignment changes. Selection keeps the LEA, which ties no register:
     a SUB selected there instead made the allocator copy and spill around
     it."""
+    summands = _negated_lea(operation)
+    if summands is not None:
+        first, second = summands
+        found = _copied_negation(first, operation, extensions)
+        if found is None:
+            first, second = second, first
+            found = _copied_negation(first, operation, extensions)
+        if found is None or flags_liveness.live_after(operation):
+            return False
+        _subtract_copied(operation, second, found)
+        return True
     forms = _NEGATED_ADDS.get(operation.name)
     if forms is None or operation.results[1].uses:
         return False
@@ -454,36 +543,12 @@ def _fold_negation(operation: Operation, extensions: KnownExtensions) -> bool:
         _subtraction(operation, subtract, operation.operands[0].value, source)
         invalidate_operation(negation)
         return True
-    negation = _negation(operation.operands[0].value, negation_name, block)
-    if negation is None or operation.name is not I_ADD64rr:
+    if operation.name is not I_ADD64rr:
         return False
-    copy = negation.operands[0].value.owner
-    if (
-        not isinstance(copy, Operation)
-        or copy.name not in (I_MOV64rr, I_MOV32rr)
-        or copy.block is not block
-        or len(copy.results[0].uses) != 1
-    ):
+    found = _copied_negation(operation.operands[0].value, operation, extensions)
+    if found is None:
         return False
-    source = copy.operands[0].value
-    if copy.name is I_MOV32rr and not extensions.is_extended(
-        source, 32, ExtensionKind.ZERO, 64
-    ):
-        return False
-    register = assigned_register(operation.results[0])
-    if assigned_register(source) is register or not _keeps_register(
-        source, copy, operation
-    ):
-        return False
-    move = Operation(I_MOV64rr, INVALID_BLOCK, I_MOV64rr.properties_type())
-    add_reg_op(move, I_MOV64rr.OP_src, operation.operands[1].value)
-    minuend = add_reg_res(move, I_MOV64rr.RES_dst)
-    assert isinstance(minuend.type, RegisterClassResult)
-    minuend.type._register = register
-    insert_before(operation, move)
-    _subtraction(operation, subtract, minuend, source)
-    invalidate_operation(negation)
-    invalidate_operation(copy)
+    _subtract_copied(operation, operation.operands[1].value, found)
     return True
 
 
@@ -1158,4 +1223,4 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                 operation = _memory_incdec(operation)
             if match is not None:
                 operation = _replace(operation, match)
-            _fold_negation(operation, extensions)
+            _fold_negation(operation, extensions, flags_liveness)
