@@ -1,7 +1,7 @@
 {
   description = "A split LLVM IR benchmark suite for bench.py integration tests";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "https://releases.nixos.org/nixos/26.05/nixos-26.05.12250.f3a73bcf5d1c/nixexprs.tar.xz";
 
   outputs =
     { nixpkgs, ... }:

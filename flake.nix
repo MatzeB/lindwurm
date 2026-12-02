@@ -1,12 +1,15 @@
 {
   description = "llparse: LLVM TableGen tables, pinned benchmark toolchains and DynamoRIO";
 
-  # LLVM 23 is only on the unstable branch so far; flake.lock pins the
+  # Both inputs are channel release tarballs (releases.nixos.org, where
+  # channels.nixos.org redirects) at the revisions flake.lock pinned before,
+  # so nothing is fetched from GitHub and the store paths stay put. LLVM 23
+  # is only on the unstable branch so far; flake.lock pins the
   # revision. DynamoRIO and its client stay on the nixpkgs 26.05 revision
   # they were first built with, so their store paths and the client's bytes,
   # which benchmark cache keys hash, do not move with the tables.
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-  inputs.nixpkgs-dynamorio.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "https://releases.nixos.org/nixos/unstable/nixos-26.11pre1078696.4975466d3247/nixexprs.tar.xz";
+  inputs.nixpkgs-dynamorio.url = "https://releases.nixos.org/nixos/26.05/nixos-26.05.12250.f3a73bcf5d1c/nixexprs.tar.xz";
 
   outputs =
     { self, nixpkgs, nixpkgs-dynamorio, ... }:
