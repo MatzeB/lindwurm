@@ -46,6 +46,28 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-02 12:30 UTC — u64 to double through the 2**52/2**84 bias pair (on 073a10da)
+
+Executed instructions only, no cycles: DynamoRIO counts of llpc with the
+change against llpc at 073a10da, of every program whose assembly changes
+(16 of the llvm-test-suite's 347 with PGO, 17 plain; zlib, zstd, bzip2 and
+xz do not change). Laptop, `--march native`; PGO means `--pgo train --lto
+thin` (`~/bench_reports_keep/claude2_u64_double/gate/`).
+
+| workload | Ir new/main PGO | Ir new/main plain |
+| --- | ---: | ---: |
+| BenchmarkGame/puzzle | 0.940 | 0.930 |
+| DOE-ProxyApps-C/miniAMR | 0.972 | 0.974 |
+
+- Totals over the changed programs: PGO Ir −0.023%, bytes −0.167%; plain
+  Ir −0.025%, bytes −0.161%. The rest move by less than 0.02%.
+- RSBench reads +0.63% with PGO and −0.54% plain: it seeds its inputs from
+  `time(NULL)`, so its configurations do not execute the same work.
+- miniAMR's `allocate` sums its allocation sizes as doubles; with PGO the
+  program was 1.069 of llc's instructions and is now 1.038
+  (`~/bench_reports_keep/claude2_fasta/c-pgo.json`, llc on the same day).
+
+
 ## 2026-12-02 06:46 UTC — loads from immutable globals at any offset read unordered (on 1efb2aec)
 
 Executed instructions only, no cycles: DynamoRIO counts of llpc with the
