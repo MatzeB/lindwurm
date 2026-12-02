@@ -46,6 +46,25 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-02 12:35 UTC — edge moves at 1:1 under a profile: slower, not taken (claude_2_edge_share 9be2ea7e on 073a10da)
+
+`hoist_edge_moves()` moves an edge block's moves in front of the branch
+when the edge runs at least a third as often as the other paths. The
+variant asked 1:1 where the branch probabilities come from a profile, so
+that fasta's lookup sets its index constants on the exit edges as llc
+does. PGO only (`~/bench_reports_keep/claude2_edge_share/`).
+
+- Counts over the 89 changed LTS programs: Ir −0.023%, taken branches
+  +0.389%, bytes +0.046%; fasta −3.67%, the Adobe/stepanov programs −0.6%.
+  External suites: Ir −0.13% to +0.005%, taken +0.17% to +0.97%.
+- Cycles, one run at four offsets on CPU 2, 26 timed programs and the
+  external suites: fasta +2.5%, anagram +2.3%, sqlite3 +1.5%, fourinarow
+  +1.4%, methcall −0.6%; LTS geomean +0.26%; xz +0.26%, zlib +0.47%, zstd
+  +0.46%, bzip2 −0.03%. The taken jumps cost more than the constant moves
+  they save, as the 1/3 share assumes: fasta's instruction gap to llc is
+  the price of fewer taken branches.
+
+
 ## 2026-12-02 12:30 UTC — u64 to double through the 2**52/2**84 bias pair (on 073a10da)
 
 Executed instructions only, no cycles: DynamoRIO counts of llpc with the
