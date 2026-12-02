@@ -158,6 +158,69 @@ zlib does not change.
   (`~/bench_reports_keep/claude2_survey2/`).
 
 
+## 2026-12-02 01:35 UTC — loop register rules by default: back-edge-header, argument-homes, header-keeps-recipes (b3b343a0 on b1dc8db4)
+
+Executed instructions (DynamoRIO `--exact`) and static bytes, one step at a
+time, each against the step before it; laptop, `--march native`; PGO means
+`--pgo train --lto thin`, for CPython the pinned profile with ThinLTO.
+Reports in `~/bench_reports_keep/claude3_back_edge/` (`combo.txt`,
+`c.*.json`: off against back-edge-header), `claude3_neturl/` (`g.*.json`:
+argument-homes on back-edge-header) and `claude3_puzzle/` (`g.*.json`:
+header-keeps-recipes on both, at f7b8fb7e; its sqlite3 rise is gone at
+4e1bfa86, checked by compiling the function). Ir geo means new/old, with
+the largest single rise:
+
+| step | mode | CPython (26) | externals | LLVM suite |
+| --- | --- | ---: | ---: | ---: |
+| back-edge-header | PGO | 0.9986 (logging +0.12%¹) | 1.0000 | 1.0000 (147) |
+| back-edge-header | plain | 0.9958 (max 0.9999) | 1.0000 | 1.0000 (148) |
+| argument-homes | PGO | 0.9983 (max 1.0000) | zlib 0.9999 | 0.9766 (4)² |
+| argument-homes | plain | 0.9993 (regex_effbot +0.094%³) | zlib 0.9999 | 0.9766 (4)² |
+| header-keeps-recipes | PGO | 0.9988 (json_loads +0.058%⁴) | zlib 1.0000 | 0.9140 (4)⁵ |
+| header-keeps-recipes | plain | 1.0001 (unpickle +0.12%¹) | zlib 1.0000 | 1.0000 (4) |
+
+Static bytes: every suite's geo mean at or below 1.0000 for each step
+(largest single rise +0.02%).
+
+1. Identical code in the function that changes count
+   (`ucs1lib_fastsearch`, `find_first_nonascii`): data placement.
+2. Puzzle, hash2, Lua, sqlite3 and netbench-url; netbench-url −9.03% in
+   both modes, the skip loop's second register move gone.
+3. `sre_ucs1_match` +5.9M: the guess of an unseeded join's homes from the
+   header's preferences is wrong there and costs one edge copy; open.
+4. `scanstring_unicode` +12.2M: the jump table address is computed once
+   per call at the entry rather than at the dispatch.
+5. Puzzle −30.2% (521M → 364M, its plain count): the inner loop no longer
+   recreates three symbol addresses on every round.
+
+Cycles (`perf stat -r 3` user cycles, CPU 2, three alternating rounds,
+median, flip/main, 2026-12-02 03:10-03:18 UTC; script and per-round files
+in `~/bench_reports_keep/claude3_window_flip/`):
+
+| workload | mode | cycles | rounds | Ir |
+| --- | --- | ---: | --- | ---: |
+| Puzzle | PGO | 0.7968 | 0.790 0.797 0.811 | 0.7024 |
+| sqlite3 | plain | 0.9813 | 0.981 0.981 0.982 | 1.0000 |
+| zlib inflate | PGO | 0.9948 | 0.993 0.995 0.995 | 0.9997 |
+| hash2 | PGO | 0.9979 | 0.997 0.998 0.998 | 1.0000 |
+| sqlite3 | PGO | 0.9990 | 1.000 0.999 0.998 | 1.0000 |
+| netbench-url | PGO | 1.0000 | 1.000 1.000 1.000 | 0.9097 |
+| netbench-url | plain | 0.9999 | 1.000 1.000 1.000 | 0.9097 |
+| Lua | PGO | 1.0007 | 1.002 1.002 1.000 | 1.0000 |
+| zstd decompress | PGO | 1.0028 | 1.004 1.003 1.003 | 1.0035 |
+| CPython generators | PGO | 0.9905 | 0.983 1.017 0.992 | 0.9863 |
+| CPython scimark-sor | PGO | 1.0081 | 1.009 1.005 1.008 | 0.9982 |
+| CPython regex_effbot | PGO | 1.0099 | 1.011 1.009 1.009 | 0.9996 |
+| CPython go | PGO | 1.0170 | 1.014 1.018 1.019 | 0.9952 |
+| CPython json_loads | PGO | 1.0250 | 1.028 1.024 1.025 | 1.0008 |
+| CPython richards | PGO | 1.0263 | 1.026 1.029 1.025 | 0.9970 |
+| CPython unpack-tuple | PGO | 1.0672 | 1.075 1.066 1.071 | 0.9964 |
+
+The CPython rises come with fewer instructions and nearly unchanged branch
+misses (unpack-tuple +0.06M of 3.3M); netbench-url's 9% fewer instructions
+leave its cycles unchanged. The
+CPython cause is open.
+
 ## 2026-12-02 00:30 UTC — stack displacement sizes against llc, sqlite3 and gobmk (f3720e54)
 
 Executed rsp- and rbp-relative accesses by displacement size, from
