@@ -534,6 +534,44 @@ class _PlacementCSE:
             # an uncached operation ends this branch of invalidation.
             operations.extend(_defining_operations(operation))
 
+    def _carries_past_reads(
+        self, existing: Operation, new: Operation, merged_block: Block
+    ) -> bool:
+        """Whether merging into `merged_block` makes a loop-carried value
+        overlap the block argument it replaces: the pair computes the next
+        value of an argument it reads, `i + 1` passed back for `i`, and the
+        argument is still read below `merged_block`. Separately, each
+        computation sat after those reads on its own path, so the argument
+        ended where its successor began and both could share a register; the
+        merged one starts while the argument lives on, and the edge passing
+        it back needs a copy on every iteration."""
+        pair = (existing, new)
+        carried: set[Value] = set()
+        for operation in pair:
+            for result in operation.results:
+                for use in result.uses:
+                    if isinstance(use, BlockEdgeOperand):
+                        carried.add(use.owner.dest.arguments[use.number])
+        for operand in existing.operands:
+            argument = operand.value
+            if argument not in carried:
+                continue
+            for use in argument.uses:
+                if isinstance(use, BlockEdgeOperand):
+                    block: Block | None = use.owner.source
+                else:
+                    assert isinstance(use, OpOperand)
+                    if use.owner in pair:
+                        continue
+                    block = self._predict(use.owner)
+                if (
+                    block is not None
+                    and block is not merged_block
+                    and self.tree.dominates(merged_block, block)
+                ):
+                    return True
+        return False
+
     def merge(self, existing: Operation, new: Operation) -> Operation | None:
         if self.constants and _is_constant(existing) and _is_constant(new):
             self.survivor_moved = False
@@ -590,6 +628,16 @@ class _PlacementCSE:
             and _speculates(
                 merged_block, (first, second), self.tree, self.search_budget
             )
+        ):
+            return None
+        if (
+            self.factor == 1.0
+            and merged_block is not None
+            and first is not None
+            and second is not None
+            and not self.tree.dominates(first, merged_block)
+            and not self.tree.dominates(second, merged_block)
+            and self._carries_past_reads(existing, new, merged_block)
         ):
             return None
         # Save definitions before the policy removes either operation's inputs.

@@ -1,0 +1,95 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// From carried_increment_cse.ll: the scan loop increments with incq in each
+// back-edge block, below the reads of i, and copies nothing.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@size = global i32 0
+declare i1 @union_scan(ptr, ptr, i32)
+}
+g = import generic
+func @union_scan {
+  ^entry(%0:state, %set:llvm<ptr>, %into:llvm<ptr>, %size0:llvm<i32>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [1]
+    %3:llvm<i8> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i8> = g.iconst [1]
+    %size.0:llvm<ptr> = g.global [@size]
+    %6:llvm<i1> = g.iconst [0]
+    g.br
+    > ^outer %0, %size0, %1, %2
+  ^outer(%7:state, %size:llvm<i32>, %start:llvm<i64>, %first:llvm<i1>):
+    %bound:llvm<i64> = g.sext %size
+    g.br
+    > ^scan %7, %start
+  ^scan(%8:state, %i:llvm<i64>):
+    %set.addr:llvm<ptr> = g.ptr_add %set, %i
+    %set.byte:llvm<i8>, %9:state = g.load [align=1] %set.addr, %8
+    %set.zero:llvm<i1> = g.icmp [pred=$g.eq] %set.byte, %3
+    g.br [probabilities=(0x7c28f5c3, 0x03d70a3d), profiled=true] %set.zero
+    > ^latch %9
+    > ^test %9
+  ^test(%10:state):
+    %into.addr:llvm<ptr> = g.ptr_add %into, %i
+    %into.byte:llvm<i8>, %11:state = g.load [align=1] %into.addr, %10
+    %into.zero:llvm<i1> = g.icmp [pred=$g.eq] %into.byte, %3
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %into.zero
+    > ^marked %11
+    > ^latch %11
+  ^latch(%12:state):
+    %next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.slt] %next, %bound
+    g.br [probabilities=(0x7fdf43c6, 0x0020bc3a), profiled=true] %more
+    > ^scan %12, %next
+    > ^scan.loopexit %12
+  ^marked(%13:state):
+    %14:state = g.store [align=1] %5, %into.addr, %13
+    %loaded:llvm<i32>, %15:state = g.load [align=4] %size.0, %14
+    %next2:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %4
+    %reloaded.wide:llvm<i64> = g.sext %loaded
+    %more2:llvm<i1> = g.icmp [pred=$g.slt] %next2, %reloaded.wide
+    g.br [probabilities=(0x7fdf43c6, 0x0020bc3a), profiled=true] %more2
+    > ^outer %15, %loaded, %next2, %6
+    > ^done %15, %6
+  ^scan.loopexit(%16:state):
+    g.br
+    > ^done %16, %first
+  ^done(%17:state, %progress:llvm<i1>):
+    g.return
+    > ^exit %17, %progress
+  ^exit(%18:state, %19:llvm<i1>):
+}
+// ```output
+// union_scan:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movl	$1, %ecx
+// .LBB0_1:
+// 	movslq	%edx, %rdx
+// 	.p2align	4
+// .LBB0_2:
+// 	cmpb	$0, (%rdi,%rax)
+// 	jne	.LBB0_4
+// .LBB0_3:
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jl	.LBB0_2
+// 	jmp	.LBB0_7
+// .LBB0_4:
+// 	cmpb	$0, (%rsi,%rax)
+// 	jne	.LBB0_3
+// 	movb	$1, (%rsi,%rax)
+// 	incq	%rax
+// 	movq	size@GOTPCREL(%rip), %rcx
+// 	movslq	(%rcx), %rdx
+// 	xorl	%ecx, %ecx
+// 	cmpq	%rdx, %rax
+// 	jl	.LBB0_1
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB0_7:
+// 	movq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

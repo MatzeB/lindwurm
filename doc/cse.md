@@ -118,6 +118,21 @@ that region. A budget shared by the whole placement bounds it; once spent,
 the estimate decides alone. A merge of two sides of one branch, or of a
 computation with one that always follows it, does not speculate.
 
+Neither check sees what a merge does to the registers of a loop. In
+lemon's `SetUnion`, inlined into `lemon_main`, an inner scan loop passes
+`i + 1` back for `i` from its latch, and the outer loop, entered again
+after a marked byte, restarts it at `i + 1` computed on that path. Both
+paths need the increment, so the merged one sits in the inner header at
+no extra execution, but above the exit test and the reads of `i` on the
+marking path. Separately, each increment came after the last read of `i`
+on its path and could take `i`'s register (`incq`); merged, `i + 1` lives
+beside `i`, and the back edge copies it every iteration. Without an
+allowance, a merge is therefore rejected when the pair computes the value
+an edge passes back for a block argument the pair reads, the merged block
+lies above both separate blocks, and the argument is read below the
+merged block (`_carries_past_reads()`). LLVM's CSE keeps such pairs apart
+by its dominance rule.
+
 The preview follows users first, through movable computation chains, until it
 reaches pinned operations or edge uses. Looking at users' hoisted locations
 would overestimate the separate costs and accept precisely the cold-path
@@ -219,6 +234,9 @@ selection and a combine pass used to do.
   and loop preheader costs.
 - `test/x86/loops/placement_speculation.mi`: assertion paths one after the
   other keep their own divisions; two sides of one branch share one.
+- `test/x86/loops/carried_increment_cse_asm.mi` (from
+  `carried_increment_cse.ll`): the two increments of a scan loop and its
+  outer restart stay apart, each an `incq` with no copy.
 - Target policies have tests of their own, listed in their documents.
 - `test/unit/test_generic_cse.py`: constant representations, dominance, globals
   and excluded operations. Switch planner tests cover repeated phi constants.
