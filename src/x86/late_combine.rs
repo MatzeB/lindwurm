@@ -5,7 +5,7 @@
 //! ADD/SUB, or INC/DEC when policy permits, a scaled index alone becomes SHL, and a plain 64-bit
 //! base with no displacement becomes MOV. `movl $0` becomes MOV32r0. Zero moves can move before
 //! a local flags definition. Identity copies are removed, an addition of a negation becomes a
-//! subtraction, shared LEAs fold into memory users, repeated vector zeroes are reused, widened
+//! subtraction, as does a LEA that sums one, made in a copy, with another register, shared LEAs fold into memory users, repeated vector zeroes are reused, widened
 //! SETCCs get a pre-zeroed register, and an adjustment of RSP by one slot becomes a push or pop.
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type, add_mi_operand};
@@ -562,12 +562,30 @@ fn subtraction(
 }
 
 /// An addition of a negation that nothing else reads, where neither reads flags, is a
-/// subtraction.
+/// subtraction. `mov %x, %r; neg %r; add %b, %r` is `mov %b, %r; sub %x, %r`, and `mov %x, %r;
+/// neg %r; lea (%b, %r), %d` likewise `mov %b, %d; sub %x, %d`, or `sub %x, %d` alone where `%b`
+/// is in `%d`, when the flags are dead after the LEA.
 fn fold_negation(
     cx: &mut Context,
     operation: OperationId,
     extensions: &mut KnownExtensions,
+    flags: &mut RegisterLivenessQuery,
 ) -> bool {
+    if let Some((mut first, mut second)) = negated_lea(cx, operation) {
+        let mut found = copied_negation(cx, first, operation, extensions);
+        if found.is_none() {
+            (first, second) = (second, first);
+            found = copied_negation(cx, first, operation, extensions);
+        }
+        let Some(found) = found else {
+            return false;
+        };
+        if !flags.live_after(cx, operation).is_empty() {
+            return false;
+        }
+        subtract_copied(cx, operation, second, found);
+        return true;
+    }
     let (negation_opcode, subtract) = match opcode_of(cx, operation) {
         Some(ADD64rr) => (NEG64r, SUB64rr),
         Some(ADD32rr) => (NEG32r, SUB32rr),
@@ -592,45 +610,96 @@ fn fold_negation(
         cx.invalidate_operation(neg);
         return true;
     }
-    let Some(neg) = negation(cx, operand_value(cx, operation, 0), negation_opcode, block) else {
-        return false;
-    };
     if opcode_of(cx, operation) != Some(ADD64rr) {
         return false;
     }
-    let Some(copy) = owner_of(cx, operand_value(cx, neg, 0)) else {
+    let Some(found) = copied_negation(cx, operand_value(cx, operation, 0), operation, extensions)
+    else {
         return false;
     };
+    let minuend = operand_value(cx, operation, 1);
+    subtract_copied(cx, operation, minuend, found);
+    true
+}
+
+/// The NEG64r of `value` in `mov %x, %r; neg %r` that only `operation` reads, the copy, and `%x`,
+/// where `%x` keeps its register up to `operation`, which writes another one. The copy may be
+/// `movl` where the upper half of `%x` is zero (`extensions`) (Python `_copied_negation`).
+fn copied_negation(
+    cx: &Context,
+    value: ValueId,
+    operation: OperationId,
+    extensions: &mut KnownExtensions,
+) -> Option<(OperationId, OperationId, ValueId)> {
+    let block = block_of(cx, operation);
+    let neg = negation(cx, value, NEG64r, block)?;
+    let copy = owner_of(cx, operand_value(cx, neg, 0))?;
     let copy_opcode = opcode_of(cx, copy);
     if (copy_opcode != Some(MOV64rr) && copy_opcode != Some(MOV32rr))
         || cx.operation(copy).block != Some(block)
         || cx.value(cx.operation(copy).results()[0]).uses().len() != 1
     {
-        return false;
+        return None;
     }
     let source = operand_value(cx, copy, 0);
     if copy_opcode == Some(MOV32rr)
         && !extensions.is_extended(cx, source, 32, ExtensionKind::Zero, 64)
     {
-        return false;
+        return None;
     }
+    if assigned_register(cx, source) == assigned_register(cx, cx.operation(operation).results()[0])
+        || !keeps_register(cx, source, copy, operation)
+    {
+        return None;
+    }
+    Some((neg, copy, source))
+}
+
+/// Replace `operation`, which adds the negation of `found` to `minuend`, with `mov %minuend, %d;
+/// sub %x, %d` in its register `%d` (Python `_subtract_copied`).
+fn subtract_copied(
+    cx: &mut Context,
+    operation: OperationId,
+    mut minuend: ValueId,
+    (neg, copy, source): (OperationId, OperationId, ValueId),
+) {
     let register = assigned_register(cx, cx.operation(operation).results()[0]);
-    if assigned_register(cx, source) == register || !keeps_register(cx, source, copy, operation) {
-        return false;
+    if assigned_register(cx, minuend) != register {
+        let block = block_of(cx, operation);
+        let move_ = built(
+            MachineBuilder::new(MOV64rr, block)
+                .before(operation)
+                .reg("src", minuend)
+                .build(cx),
+        );
+        minuend = move_.result("dst");
+        assign(cx, minuend, register);
     }
-    let base = operand_value(cx, operation, 1);
-    let move_ = built(
-        MachineBuilder::new(MOV64rr, block)
-            .before(operation)
-            .reg("src", base)
-            .build(cx),
-    );
-    let minuend = move_.result("dst");
-    assign(cx, minuend, register);
-    subtraction(cx, operation, subtract, minuend, source);
+    subtraction(cx, operation, SUB64rr, minuend, source);
     cx.invalidate_operation(neg);
     cx.invalidate_operation(copy);
-    true
+}
+
+/// The two summands of `lea (%b, %i), %d`, a 64-bit sum of two registers with no displacement,
+/// or none (Python `_negated_lea`).
+fn negated_lea(cx: &Context, operation: OperationId) -> Option<(ValueId, ValueId)> {
+    if opcode_of(cx, operation) != Some(LEA64r) || cx.operation(operation).operands().len() != 2 {
+        return None;
+    }
+    let address = memory_property(cx, operation, "src").expect("an address");
+    let mut registers = [address.base, address.index];
+    registers.sort();
+    if address.address.is_some()
+        || address.segment.is_some()
+        || address.scale != 0
+        || registers != [0, 1]
+    {
+        return None;
+    }
+    Some((
+        operand_value(cx, operation, 0),
+        operand_value(cx, operation, 1),
+    ))
 }
 
 /// `movl $0, %r`, which MOV32r0 (`xorl %r, %r`) does in fewer bytes.
@@ -1329,7 +1398,7 @@ pub fn x86_late_combine(
             if let Some(matched) = matched {
                 operation = replace(cx, operation, matched);
             }
-            fold_negation(cx, operation, &mut extensions);
+            fold_negation(cx, operation, &mut extensions, &mut flags_liveness);
         }
     }
     Ok(())
