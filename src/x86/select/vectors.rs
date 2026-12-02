@@ -67,6 +67,7 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (PSUBUSBrr, PSUBUSBrm),
     (PSUBUSWrr, PSUBUSWrm),
     (PSUBWrr, PSUBWrm),
+    (PUNPCKLDQrr, PUNPCKLDQrm),
     (SUBPDrr, SUBPDrm),
     (SUBPSrr, SUBPSrm),
     (VPMULLQZ128rr, VPMULLQZ128rm),

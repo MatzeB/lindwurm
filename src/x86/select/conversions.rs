@@ -21,6 +21,35 @@ impl Selector<'_> {
         }
     }
 
+    /// u64 to double as LLVM's x86 lowering does without AVX-512: put the low and high 32-bit
+    /// halves into the mantissas of 2**52 and 2**84 (`punpckldq` with their exponent words),
+    /// subtract those exactly, and add the two parts with a single rounding. Five instructions
+    /// where the halving sequence of `u64_to_fp` takes thirteen (Python `_isel_u64_to_double`).
+    fn u64_to_double(&mut self, block: crate::ir::BlockId, source: ValueId) -> Result<ValueId> {
+        let vector = self.register_move(block, MOV64toPQIrr, source)?;
+        let exponents = self.constant_bits(0x45300000 << 32 | 0x43300000, 0, 128)?;
+        let unpack = self.build(
+            MachineBuilder::new(PUNPCKLDQrr, block)
+                .reg("src1", Input::Now(vector))
+                .reg("src2", Input::Now(exponents)),
+        )?;
+        let parts = unpack.result("dst");
+        let biases = self.constant_bits(0x4530000000000000 << 64 | 0x4330000000000000, 0, 128)?;
+        let subtract = self.build(
+            MachineBuilder::new(SUBPDrr, block)
+                .reg("src1", Input::Now(parts))
+                .reg("src2", Input::Now(biases)),
+        )?;
+        let values = subtract.result("dst");
+        let upper = self.vector_binary_imm(block, SHUFPDrri, values, values, 1)?;
+        let add = self.build(
+            MachineBuilder::new(ADDSDrr, block)
+                .reg("src1", Input::Now(upper))
+                .reg("src2", Input::Now(values)),
+        )?;
+        Ok(add.result("dst"))
+    }
+
     /// `u64` to floating point: for the upper half, convert `((x >> 1) | (x & 1))` and double. The
     /// sticky low bit preserves round-to-nearest-even.
     fn u64_to_fp(
@@ -30,6 +59,9 @@ impl Selector<'_> {
         width: u32,
     ) -> Result<ValueId> {
         let block = self.parent(instruction);
+        if width == 64 {
+            return self.u64_to_double(block, source);
+        }
         let input = self.input_of(source);
         let shifted = self.build(
             MachineBuilder::new(SHR64ri, block)
