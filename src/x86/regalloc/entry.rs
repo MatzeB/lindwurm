@@ -630,17 +630,17 @@ fn loop_calls(cx: &Context, ctx: &RegAllocContext, loop_id: LoopId) -> bool {
 const HEADER_WALK_BLOCKS: usize = 32;
 
 /// Whether the header of `loop_id`, the innermost loop of join `block`, already holds
-/// live-through `value` in `register`, some edge into the join brings it in memory only, and
-/// nothing between the join and the back edges to the header takes that register, in a loop that
-/// calls. A rematerializable value is never such a case.
+/// live-through `value` in `register` and nothing between the join and the back edges to the
+/// header takes that register: for a value with a home in memory, in a loop that calls, where some
+/// edge into the join brings it in memory only; for a rematerializable value, in any loop, where
+/// every edge into the join brings it in `register`.
 ///
 /// The header then wants the value in `register` on every round. Turning it out at the join for a
 /// rare read does not spare a restore: it moves the restore from the edges that bring the value
 /// here in memory to the back edges, which run whenever the join does.
 ///
-/// With header-keeps-recipes a rematerializable value is such a case too, in any loop, where every
-/// edge into the join already brought it in `register`: the back edges recreate it in the
-/// header's register on every round.
+/// A rematerializable value turned out there is recreated in the header's register by the back
+/// edges on every round (no-header-keeps-recipes leaves it to that).
 fn header_keeps(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -658,8 +658,8 @@ fn header_keeps(
         return false;
     }
     let recipe = is_rematerializable(cx, value);
-    if recipe && !experiment(ctx, "header-keeps-recipes") {
-        // A constant is recreated where it is needed at no restore's cost.
+    if recipe && experiment(ctx, "no-header-keeps-recipes") {
+        // Recreated where it is needed, at no restore's cost.
         return false;
     }
     if !recipe && !loop_calls(cx, ctx, loop_id) {

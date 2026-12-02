@@ -717,7 +717,7 @@ pub fn desire(
                 }
             }
             let mut hints: Vec<_> = ahead.hints.iter().collect();
-            if through_header && ctx.experiments.iter().any(|e| e == "back-edge-header") {
+            if through_header && !ctx.experiments.iter().any(|e| e == "no-back-edge-header") {
                 // The uses past the block are the header argument's, through the back edge that
                 // leaves this block: the header has weighed them when it chose its register, and
                 // counted again here they outvote it for a definition that only flows there.
@@ -1133,11 +1133,11 @@ pub fn intersection(a: &RegisterUnits, b: &RegisterUnits) -> RegisterUnits {
 }
 
 /// The registers of the other arguments of blocks `result` feeds through an edge whose entry
-/// state is known already: a loop header's, from its back edge. With argument-homes also those of
-/// a join whose entry state is not known yet, by the registers the loop header behind it holds
-/// their values in (`allocated_header_preferences`).
+/// state is known already: a loop header's, from its back edge. Unless no-argument-homes, also
+/// those of a join whose entry state is not known yet, by the registers the loop header behind it
+/// holds their values in (`allocated_header_preferences`).
 pub fn argument_units(cx: &Context, ctx: &RegAllocContext, result: ValueId) -> RegisterUnits {
-    let joins = ctx.experiments.iter().any(|e| e == "argument-homes") && ctx.flow.is_some();
+    let joins = !ctx.experiments.iter().any(|e| e == "no-argument-homes") && ctx.flow.is_some();
     let mut units = RegisterUnits::EMPTY;
     for &use_ in cx.value(result).uses() {
         let OperandOwner::Edge(edge) = cx.operand(use_).owner else {

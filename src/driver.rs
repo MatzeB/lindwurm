@@ -233,9 +233,9 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "unread-out-first",
                     "keep-addresses",
                     "entry-takes-clobbered",
-                    "back-edge-header",
-                    "argument-homes",
-                    "header-keeps-recipes",
+                    "no-back-edge-header",
+                    "no-argument-homes",
+                    "no-header-keeps-recipes",
                 ]
                 .contains(&name.as_str())
                 {
