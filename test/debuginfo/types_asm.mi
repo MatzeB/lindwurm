@@ -305,24 +305,22 @@ func @sum {
 // 	cmpl	$41, %eax
 // 	jae	.LBB0_8
 // 	movl	%eax, %edx
-// 	addq	%rcx, %rdx
+// 	leaq	(%rcx,%rdx), %r10
 // 	addl	$8, %eax
 // 	movl	%eax, -32(%rbp)
-// 	movq	%r9, %r10
-// 	movq	%rdx, %r9
-// 	movq	%r10, %rdx
+// 	movq	%r9, %rdx
+// 	movq	%r10, %r9
 // 	jmp	.LBB0_9
 // 	.p2align	4
 // .LBB0_6:
 // 	cmpl	$41, %eax
 // 	jae	.LBB0_3
 // 	movl	%eax, %r9d
-// 	addq	%rcx, %r9
+// 	leaq	(%rcx,%r9), %r10
 // 	addl	$8, %eax
 // 	movl	%eax, -32(%rbp)
-// 	movq	%rdx, %r10
-// 	movq	%r9, %rdx
-// 	movq	%r10, %r9
+// 	movq	%rdx, %r9
+// 	movq	%r10, %rdx
 // 	jmp	.LBB0_4
 // 	.p2align	4
 // .LBB0_8:

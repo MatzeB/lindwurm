@@ -130,12 +130,11 @@ func @boyer_moore scheduled {
 // 	jmp	.LBB0_4
 // 	.p2align	4
 // .LBB0_2:
-// 	addl	%r12d, %r10d
-// 	leal	(%r10,%rbp), %ecx
-// 	cmpl	%ebx, %ecx
+// 	leal	(%r10,%r12), %ecx
+// 	leal	(%rcx,%rbp), %r10d
+// 	cmpl	%ebx, %r10d
 // 	jg	.LBB0_5
-// 	movl	%r10d, %r12d
-// 	movl	%ecx, %r10d
+// 	movl	%ecx, %r12d
 // .LBB0_4:
 // 	movslq	%r10d, %r10
 // 	movzbl	-1(%r15,%r10), %r10d

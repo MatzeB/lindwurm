@@ -287,16 +287,15 @@ func @groups {
 // 	movzbl	%dl, %edx
 // 	movl	%r11d, %r8d
 // 	jmpq	*%rcx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB1_4:
 // .LBA6_groups_right:
 // 	testb	$1, %dl
 // 	leaq	.LBA6_groups_out(%rip), %rcx
 // 	leaq	.LBA6_groups_far(%rip), %r9
 // 	cmovneq	%r9, %rcx
-// 	leal	7(%r8), %r9d
-// 	movl	%r9d, %r10d
-// 	movl	%r9d, %r11d
+// 	leal	7(%r8), %r10d
+// 	movl	%r10d, %r11d
 // 	jmpq	*%rcx
 // 	.p2align	4
 // .LBB1_5:

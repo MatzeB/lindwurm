@@ -167,21 +167,20 @@ func @dying_input_home scheduled {
 //     x.RET64
 //     > ^exit %17, %13, %4, %5, %6, %7, %8, %9, %10
 //   ^latch(%19:state):
-//     %20:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %14:x.gr64, %13:x.gr64
+//     %20:x.gr64[x.rcx] = x.LEA64r [(#0,#1)] %14:x.gr64, %13:x.gr64
 //     %21:x.eflags = x.CMP64rr %20:x.gr64, %16:x.gr64
 //     x.JCC_1 [$x.equal] %21:x.eflags
 //     > ^latch_exit.0
 //     > ^latch_loop
 //   ^latch_loop:
-//     %22:x.gr64[x.rcx] = x.MOV64rr %14:x.gr64
+//     %22:x.gr64[x.rax] = x.MOV64rr %14:x.gr64
 //     %23:x.gr64[x.rdi] = x.MOV64rr %20:x.gr64
-//     %24:x.gr64[x.rax] = x.MOV64rr %22:x.gr64
 //     x.JMP_1
-//     > ^loop %19, %24, %23, %15, %16
+//     > ^loop %19, %22, %23, %15, %16
 //   ^latch_exit.0:
-//     %25:x.gr64[x.rax] = x.MOV64rr %14:x.gr64
+//     %24:x.gr64[x.rax] = x.MOV64rr %14:x.gr64
 //     x.RET64
-//     > ^exit %19, %25, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//     > ^exit %19, %24, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%25:state, %26:x.rax, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```
