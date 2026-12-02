@@ -46,6 +46,36 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-02 16:49 UTC — a definition avoids what its tied chain must avoid (on c044105d)
+
+Executed instructions only, no cycles: DynamoRIO counts of llpc with the
+change against llpc at c044105d, of every program whose assembly changes
+(121 of the llvm-test-suite's 347 with PGO, 133 plain, all workloads of
+zlib, zstd, bzip2 and xz). Laptop, `--march native`; PGO means `--pgo train
+--lto thin` (`~/bench_reports_keep/claude2_mulx_home/gate/`).
+
+| set | Ir PGO | Ir plain | bytes PGO | bytes plain |
+| --- | ---: | ---: | ---: | ---: |
+| LTS, changed programs | −0.077% | −0.013% | −0.033% | −0.029% |
+| zstd | −0.555% | −0.001% | −0.166% | −0.002% |
+| xz | −0.039% | −0.092% | −0.009% | −0.046% |
+| zlib | +0.000% | −0.000% | +0.021% | −0.048% |
+| bzip2 | +0.000% | +0.003% | +0.075% | −0.043% |
+
+- Best: bigfib −6.2% (PGO and plain), smallpt −2.8% PGO, CLAMR −0.63%
+  plain, life −0.55% plain, lua −0.15% PGO. Worst real: cfrac +0.79%
+  plain (−0.81% PGO), tsp +0.17%, hexxagon +0.11% PGO.
+- MallocBench/gs reads +18.6% with PGO and is no measure of the change:
+  it reads past its buffers (valgrind: the same 13324 invalid reads in
+  `scan_token` for both builds, no uninitialised use), so its path follows
+  the memory layout; under valgrind both builds make 108,550 allocations
+  with equal output, and natively the changed build's count varies from
+  run to run. The PGO total without it is −0.079%.
+- bigfib's `Fibonacci::get_number`: the limb loop's register copies go
+  from 10 to 7 (llc 4); the first limb of each unrolled round still takes
+  the carried quotient in RDX.
+
+
 ## 2026-12-02 12:35 UTC — edge moves at 1:1 under a profile: slower, not taken (claude_2_edge_share 9be2ea7e on 073a10da)
 
 `hoist_edge_moves()` moves an edge block's moves in front of the branch
