@@ -1,10 +1,10 @@
 {
   description = "Development environment for the Rust port of llparse";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
-  # LLVM 23 (the TableGen of the x86 tables) is only on unstable so far; flake.lock pins the
-  # revision, which is the one the Python repository's tables come from.
-  inputs.nixpkgs-llvm.url = "github:NixOS/nixpkgs/4975466d324710c576dc11ad614684e6bd8cad8e";
+  inputs.nixpkgs.url = "https://channels.nixos.org/nixos-26.05/nixexprs.tar.xz";
+  # LLVM 23 (the TableGen of the x86 tables) is only on unstable so far: the release of
+  # nixos-unstable at nixpkgs 4975466d, the revision the Python repository's tables come from.
+  inputs.nixpkgs-llvm.url = "https://releases.nixos.org/nixos/unstable/nixos-26.11pre1078696.4975466d3247/nixexprs.tar.xz";
 
   outputs = { nixpkgs, nixpkgs-llvm, ... }:
     let
