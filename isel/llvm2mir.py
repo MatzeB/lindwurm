@@ -71,12 +71,14 @@ from llvm_ir.constants import (
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
+    GetElementPtrConstantExpr,
     PoisonValue,
+    PtrAddConstantExpr,
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.function import Function
-from llvm_ir.globals import GlobalValue
+from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
     Alloca,
     CallBase,
@@ -234,13 +236,7 @@ def _constant_global_load(instruction: Instruction, layout: DataLayout) -> bool:
     if address is None:
         return False
     global_value, offset = address
-    if (
-        not global_value.constant
-        or not global_value.has_local_linkage()
-        or global_value.initializer is None
-        or global_value.externally_initialized
-        or global_value.thread_local_mode is not None
-    ):
+    if not _immutable_global(global_value):
         return False
     try:
         size = layout.store_size(instruction.type)
@@ -257,6 +253,63 @@ def _constant_global_load(instruction: Instruction, layout: DataLayout) -> bool:
         and base_align >= required_align
         and offset % required_align == 0
     )
+
+
+def _immutable_global(global_value: GlobalVariable) -> bool:
+    """A global whose bytes nothing in the program writes."""
+    return (
+        global_value.constant
+        and global_value.has_local_linkage()
+        and global_value.initializer is not None
+        and not global_value.externally_initialized
+        and global_value.thread_local_mode is None
+    )
+
+
+def _constant_global_based_load(instruction: Instruction) -> bool:
+    """An ordinary load through a pointer based on an immutable global,
+    whatever its offset, such as `@kp[i][j]` of almabench's tables. The
+    pointer may address only that global's bytes, as LLVM's
+    `pointsToConstantMemory()` reasons from the underlying object, so
+    stores and calls never change what it reads. Unlike
+    `_constant_global_load()`, the offset may be out of bounds on a path
+    that does not execute the load, so it must not be speculated.
+
+    A load read by an ordered effect, one that is not a pure call such as
+    `llvm.fmuladd`, stays in the chain: selection folds a load into an
+    effect it precedes, such as the jump through a computed
+    goto's table (`jmpq *table(,%rax,8)`), only along the chain."""
+    if not is_parallel_load(instruction):
+        return False
+    assert isinstance(instruction, Load)
+    if any(
+        isinstance(use.user, Instruction)
+        and (
+            use.user.is_terminator
+            or (
+                llvm_instruction_needs_state(use.user)
+                and not _state_free_call(use.user)
+            )
+        )
+        for use in instruction.uses
+    ):
+        return False
+    pointer = instruction.operands[Load.OP_ptr]
+    for _ in range(8):
+        if isinstance(pointer, GlobalVariable):
+            return _immutable_global(pointer)
+        if not isinstance(
+            pointer,
+            (
+                llvm_instructions.GetElementPtr,
+                llvm_instructions.PtrAdd,
+                GetElementPtrConstantExpr,
+                PtrAddConstantExpr,
+            ),
+        ):
+            return False
+        pointer = pointer.operands[0]
+    return False
 
 
 def _attribute_names(
@@ -1130,6 +1183,9 @@ def llvm2mir(
             (constant_load_state and _constant_global_load(instruction, layout))
             or (pure_call_state and _state_free_call(instruction))
             or (safe_div_state and _safe_division(instruction))
+        ),
+        unordered=lambda instruction: (
+            constant_load_state and _constant_global_based_load(instruction)
         ),
         transparent=lambda instruction: (
             (

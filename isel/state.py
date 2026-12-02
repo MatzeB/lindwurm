@@ -11,6 +11,10 @@ adjustments with a separate register-state model. `previous` retains textual
 ordered predecessors for conservative instruction-pattern matching; it must
 not be used to wire state inputs. See doc/state_dag.md.
 
+A load that `unordered` accepts reads bytes nothing writes: it takes the
+block's incoming state, and no join waits for its output, so the effects
+of its block do not order it, while the state keeps it in its block.
+
 `contract_load_state` computes the external inputs for a compound effect,
 retaining sibling loads and rejecting newly introduced state/data cycles.
 """
@@ -222,6 +226,7 @@ def compute_state_plan(
     parallel_loads: bool = True,
     serial_blocks: Iterable[BasicBlock] = (),
     independent: Callable[[Instruction], bool] | None = None,
+    unordered: Callable[[Instruction], bool] | None = None,
     transparent: Callable[[Instruction], bool] | None = None,
     parallel_read: Callable[[Instruction], bool] | None = None,
     extra_ordered: Callable[[Instruction], bool] | None = None,
@@ -245,6 +250,15 @@ def compute_state_plan(
                 plan.transparent.add(instruction)
             elif independent is not None and independent(instruction):
                 plan.independent.add(instruction)
+            elif (
+                unordered is not None
+                and block not in serial
+                and is_parallel_load(instruction)
+                and unordered(instruction)
+            ):
+                # It reads at the block's incoming state, and nothing waits
+                # for its output: no effect of the block orders it.
+                plan.inputs[instruction] = block
             elif (
                 parallel_loads
                 and block not in serial

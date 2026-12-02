@@ -819,6 +819,20 @@ See [x86_stack_coloring.md](x86_stack_coloring.md).
 adds, and pointer bitcasts rooted at a local constant global. The load must
 fit inside the global's allocated size and meet its alignment under the
 module data layout; otherwise it stays on the ordinary load state group.
+With a variable offset (almabench's `@kp[planet][j]`), or one that does not
+fit, the load may be out of bounds on a path that skips it, so it must not
+run elsewhere; but the pointer, based on the global, addresses only that
+global's bytes (LLVM's `pointsToConstantMemory()` reasons the same way from
+the underlying object), and nothing writes them. The same switch makes such
+a load read its block's incoming state, and no join waits for its output
+(`unordered` in `compute_state_plan()`): the state keeps it in its block,
+while the block's stores and calls no longer order it. The coefficients
+almabench loads before `sin` and `cos` then fold into the arithmetic after
+the calls instead of being spilled across them. A load that an ordered
+effect other than a pure call reads stays in the chain, since selection
+folds a load into such an effect only along it: Misc/evalloop's computed
+goto after a call would otherwise load its target into a register before
+`jmpq *%rax` instead of jumping through the table operand.
 `--parallel-read-calls` lets direct, bundle-free calls marked
 `speculatable`, `willreturn`, `nounwind`, `nosync`, and `memory(read)` (or
 `readonly`) share the incoming state with ordinary loads. Their state results

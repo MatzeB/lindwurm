@@ -145,6 +145,37 @@ def test_serial_controls_and_large_groups() -> None:
     assert all(plan.inputs[load] is block for load in block.instructions[:-1])
 
 
+def test_unordered_loads_read_the_block_state_and_join_nothing() -> None:
+    function = _llvm(
+        """
+@table = internal constant [4 x i64] [i64 1, i64 2, i64 3, i64 4]
+declare void @g()
+define i64 @f(i64 %i, ptr %p) {
+  %addr = getelementptr [4 x i64], ptr @table, i64 0, i64 %i
+  %c = load i64, ptr %addr
+  call void @g()
+  %d = load i64, ptr %p
+  %s = add i64 %c, %d
+  ret i64 %s
+}
+"""
+    )
+    block = function.basic_blocks[0]
+    _, c, call, d, _, ret = block.instructions
+    plan = compute_state_plan(function, unordered=lambda instruction: instruction is c)
+    assert plan.inputs[c] is block
+    # The call waits for nothing but the block's state; the other load
+    # still orders before the return.
+    assert plan.inputs[call] is block
+    assert plan.inputs[d] is call
+    assert plan.ends[block] is d
+    assert plan.inputs[ret] is d
+    serial = compute_state_plan(
+        function, serial_blocks=[block], unordered=lambda instruction: instruction is c
+    )
+    assert serial.inputs[call] is c
+
+
 def test_contraction_flattens_joins_and_preserves_external_inputs() -> None:
     function = _llvm("""
         define void @f(ptr %p, ptr %q) {
