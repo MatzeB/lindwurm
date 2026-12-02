@@ -1101,6 +1101,55 @@ def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
     return ahead.may_clobber if rematerializable else ahead.affinity_clobbers
 
 
+# How many ties `_tied_chain_avoid_units()` follows.
+_TIED_CHAIN_DEPTH = 4
+
+
+def _tied_chain_avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
+    """What the results `value` hands its register to must avoid.
+
+    A value read once, by a tied operand of an operation of this block,
+    passes its register to that operation's result, and that one perhaps on
+    to the next: the chain shares one register only if none of its values
+    is clobbered there. bigfib's quotient from MULX is shifted, then the
+    next digits are added to it twice; the last sum lives past the next
+    MULX, which reads RDX. RDX, vacated by the MULX's factor, looked free to
+    the quotient, the chain followed it into RDX, and the sum had to leave
+    it again: two copies a limb where llc makes one. The chain is followed
+    for a few ties within the block, each the value's last use."""
+    units = 0
+    current = value
+    block = state.block
+    positions = state.next_uses.block.positions
+    for _ in range(_TIED_CHAIN_DEPTH):
+        last: OpOperand | None = None
+        for use in current.uses:
+            if not isinstance(use, OpOperand) or use.owner.block is not block:
+                last = None
+                break
+            if last is None or positions[use.owner] > positions[last.owner]:
+                last = use
+        if last is None:
+            break
+        operation = last.owner
+        constraint = operand_constraints(operation)[last.number]
+        if (
+            not isinstance(constraint, RegisterClassOperand)
+            or constraint.tied_to is None
+        ):
+            break
+        if any(
+            use is not last and isinstance(use, OpOperand) and use.owner is operation
+            for use in current.uses
+        ):
+            break
+        current = operation.results[constraint.tied_to]
+        if not isinstance(current.type, RegisterClassResult):
+            break
+        units |= state.next_uses.lookahead(current).affinity_clobbers
+    return units
+
+
 def _fallback_clobbers(
     state: RegAllocState,
     value: Value,
@@ -2314,7 +2363,9 @@ def _pin_fixed_and_tied(
             assert isinstance(tied_constraint, RegisterClassResult)
             # The tied result inherits this operand's register, so a result
             # living across a call constrains where the operand may sit too.
-            tied_avoid_units = _avoid_units(state, tied_result)
+            tied_avoid_units = _avoid_units(
+                state, tied_result
+            ) | _tied_chain_avoid_units(state, tied_result)
             local_avoid_units = _loop_local_clobbers(state, tied_avoid_units)
             desired_register, desired_weight = _desire(state, tied_result)
             if desired_register is not None and _clobbered(
@@ -2933,7 +2984,9 @@ def _assign_results(
             # A value that stays live across a call has to survive in a
             # callee-saved register, so ignore a desired register the callee
             # would trash.
-            avoid_units = _avoid_units(state, result)
+            avoid_units = _avoid_units(state, result) | _tied_chain_avoid_units(
+                state, result
+            )
             desired_register = _desired_register(state, result)
             can_use_desired = desired_register is not None and not _clobbered(
                 _loop_local_clobbers(state, avoid_units), desired_register

@@ -705,6 +705,20 @@ reloaded there. Before, only untied results claimed it, and a tied reload
 took whatever register was free, to be copied into the header register on
 the back edge.
 
+A value whose last use in its block is a tied operand hands its register
+on, and the result perhaps on again: the chain keeps one register only if
+none of its values must leave it. A definition, and a tied result choosing
+whether to copy, therefore also avoid what the results along that chain
+avoid (`_tied_chain_avoid_units()`, up to four ties). bigfib's limb
+quotient comes out of MULX, is shifted and has the next two digits added;
+the last sum lives past the next MULX, which reads RDX. RDX, vacated by the
+MULX's own factor, looked free to the quotient, the chain followed it there,
+and the sum had to leave it again for the next MULX and come back: two
+copies a limb where llc makes one. Folding the same avoid sets into the
+value-flow summaries instead made their fixpoint slow beyond use (a
+compile of FreeBench fourinarow went from 10 seconds to minutes), so the
+chain is followed where a register is chosen.
+
 x86 lists the legal trades in `x86/instruction_lists.py`: integer `add`,
 `and`, `or`, `xor`, `test` and `imul` of every width, scalar `addss`/`sd`
 and `mulss`/`sd` (whose upper lanes only scalar values use, so nothing reads

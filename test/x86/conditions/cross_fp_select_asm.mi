@@ -149,25 +149,24 @@ func @cross_sse41_64_32 {
 // ```output
 // cross_sse41_64_32:
 // 	.cfi_startproc
-// 	movq	%rdi, %xmm0
-// 	movq	%rsi, %xmm1
-// 	ucomisd	%xmm1, %xmm0
+// 	movq	%rdi, %xmm1
+// 	movq	%rsi, %xmm0
+// 	ucomisd	%xmm0, %xmm1
 // 	movd	%ecx, %xmm2
-// 	movaps	%xmm0, %xmm3
-// 	cmpsd	$1, %xmm1, %xmm3
-// 	movaps	%xmm0, %xmm4
-// 	cmpsd	$5, %xmm1, %xmm4
-// 	movd	%edx, %xmm1
+// 	movaps	%xmm1, %xmm3
+// 	cmpsd	$1, %xmm0, %xmm3
+// 	cmpsd	$5, %xmm0, %xmm1
+// 	movd	%edx, %xmm4
 // 	movaps	%xmm3, %xmm0
 // 	movaps	%xmm2, %xmm3
-// 	blendvps	%xmm0, %xmm1, %xmm3
+// 	blendvps	%xmm0, %xmm4, %xmm3
 // 	movss	%xmm3, (%r8)
-// 	movaps	%xmm4, %xmm0
-// 	movaps	%xmm2, %xmm3
-// 	blendvps	%xmm0, %xmm1, %xmm3
-// 	movss	%xmm3, 4(%r8)
+// 	movaps	%xmm1, %xmm0
+// 	movaps	%xmm2, %xmm1
+// 	blendvps	%xmm0, %xmm4, %xmm1
+// 	movss	%xmm1, 4(%r8)
 // 	movd	%xmm2, %eax
-// 	movd	%xmm1, %ecx
+// 	movd	%xmm4, %ecx
 // 	cmovnel	%ecx, %eax
 // 	movd	%eax, %xmm0
 // 	movss	%xmm0, 8(%r8)
@@ -203,25 +202,24 @@ func @cross_sse41_32_64 {
 // ```output
 // cross_sse41_32_64:
 // 	.cfi_startproc
-// 	movd	%edi, %xmm0
-// 	movd	%esi, %xmm1
-// 	ucomiss	%xmm1, %xmm0
+// 	movd	%edi, %xmm1
+// 	movd	%esi, %xmm0
+// 	ucomiss	%xmm0, %xmm1
 // 	movq	%rcx, %xmm2
-// 	movaps	%xmm0, %xmm3
-// 	cmpss	$1, %xmm1, %xmm3
-// 	movaps	%xmm0, %xmm4
-// 	cmpss	$5, %xmm1, %xmm4
+// 	movaps	%xmm1, %xmm3
+// 	cmpss	$1, %xmm0, %xmm3
+// 	cmpss	$5, %xmm0, %xmm1
 // 	pshufd	$0, %xmm3, %xmm0
-// 	movq	%rdx, %xmm1
-// 	movaps	%xmm2, %xmm3
-// 	blendvpd	%xmm0, %xmm1, %xmm3
-// 	movsd	%xmm3, (%r8)
-// 	pshufd	$0, %xmm4, %xmm0
-// 	movaps	%xmm2, %xmm3
-// 	blendvpd	%xmm0, %xmm1, %xmm3
-// 	movsd	%xmm3, 8(%r8)
+// 	movq	%rdx, %xmm3
+// 	movaps	%xmm2, %xmm4
+// 	blendvpd	%xmm0, %xmm3, %xmm4
+// 	movsd	%xmm4, (%r8)
+// 	pshufd	$0, %xmm1, %xmm0
+// 	movaps	%xmm2, %xmm1
+// 	blendvpd	%xmm0, %xmm3, %xmm1
+// 	movsd	%xmm1, 8(%r8)
 // 	movq	%xmm2, %rax
-// 	movq	%xmm1, %rcx
+// 	movq	%xmm3, %rcx
 // 	cmovneq	%rcx, %rax
 // 	movq	%rax, %xmm0
 // 	movsd	%xmm0, 16(%r8)

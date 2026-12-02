@@ -163,21 +163,21 @@ func @slt_6xi16 {
 }
 // ```output
 // slt_6xi16:
-// 	movsd	(%rsi), %xmm0
-// 	movss	8(%rsi), %xmm1
+// 	movsd	(%rsi), %xmm1
+// 	movss	8(%rsi), %xmm0
 // 	movups	.Lconst.slt_6xi16.v128.0f0e0d0c808080800706050403020100(%rip), %xmm2
-// 	pshufb	%xmm2, %xmm0
+// 	pshufb	%xmm2, %xmm1
 // 	movups	.Lconst.slt_6xi16.v128.80808080030201008080808080808080(%rip), %xmm3
-// 	pshufb	%xmm3, %xmm1
+// 	pshufb	%xmm3, %xmm0
 // 	orps	%xmm0, %xmm1
-// 	movsd	(%rdi), %xmm0
-// 	pshufb	%xmm2, %xmm0
-// 	movss	8(%rdi), %xmm2
-// 	pshufb	%xmm3, %xmm2
-// 	orps	%xmm0, %xmm2
+// 	movsd	(%rdi), %xmm4
+// 	pshufb	%xmm2, %xmm4
+// 	movss	8(%rdi), %xmm0
+// 	pshufb	%xmm3, %xmm0
+// 	orps	%xmm0, %xmm4
 // 	movaps	%xmm1, %xmm0
-// 	pcmpgtw	%xmm2, %xmm0
-// 	pblendvb	%xmm0, %xmm2, %xmm1
+// 	pcmpgtw	%xmm4, %xmm0
+// 	pblendvb	%xmm0, %xmm4, %xmm1
 // 	movsd	%xmm1, (%rdx)
 // 	psrldq	$8, %xmm1
 // 	movss	%xmm1, 8(%rdx)
@@ -206,34 +206,32 @@ func @ugt_7xi16 {
 }
 // ```output
 // ugt_7xi16:
-// 	movsd	(%rdi), %xmm0
-// 	movups	.Lconst.ugt_7xi16.v128.0f0e0d0c808080800706050403020100(%rip), %xmm1
-// 	pshufb	%xmm1, %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	movups	.Lconst.ugt_7xi16.v128.0f0e0d0c808080800706050403020100(%rip), %xmm0
+// 	pshufb	%xmm0, %xmm1
 // 	movss	8(%rdi), %xmm2
 // 	movups	.Lconst.ugt_7xi16.v128.80808080030201008080808080808080(%rip), %xmm3
 // 	pshufb	%xmm3, %xmm2
-// 	orps	%xmm2, %xmm0
-// 	movaps	%xmm0, %xmm2
-// 	pinsrw	$6, 12(%rdi), %xmm2
-// 	movsd	(%rsi), %xmm0
-// 	pshufb	%xmm1, %xmm0
-// 	movss	8(%rsi), %xmm1
-// 	pshufb	%xmm3, %xmm1
-// 	orps	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	pinsrw	$6, 12(%rsi), %xmm1
+// 	orps	%xmm2, %xmm1
+// 	pinsrw	$6, 12(%rdi), %xmm1
+// 	movsd	(%rsi), %xmm2
+// 	pshufb	%xmm0, %xmm2
+// 	movss	8(%rsi), %xmm0
+// 	pshufb	%xmm3, %xmm0
+// 	orps	%xmm0, %xmm2
+// 	pinsrw	$6, 12(%rsi), %xmm2
 // 	movups	.Lconst.ugt_7xi16.v128.80008000800080008000800080008000(%rip), %xmm0
-// 	movaps	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm3
 // 	xorps	%xmm0, %xmm3
-// 	xorps	%xmm1, %xmm0
+// 	xorps	%xmm2, %xmm0
 // 	pcmpgtw	%xmm0, %xmm3
 // 	movaps	%xmm3, %xmm0
-// 	pblendvb	%xmm0, %xmm2, %xmm1
-// 	movsd	%xmm1, (%rdx)
-// 	movaps	%xmm1, %xmm0
+// 	pblendvb	%xmm0, %xmm1, %xmm2
+// 	movsd	%xmm2, (%rdx)
+// 	movaps	%xmm2, %xmm0
 // 	psrldq	$8, %xmm0
 // 	movss	%xmm0, 8(%rdx)
-// 	pextrw	$6, %xmm1, 12(%rdx)
+// 	pextrw	$6, %xmm2, 12(%rdx)
 // 	retq
 // .section	.rodata
 // .Lconst.ugt_7xi16.v128.80008000800080008000800080008000:

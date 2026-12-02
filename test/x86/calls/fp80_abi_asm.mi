@@ -119,10 +119,9 @@ func @calls80 {
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	fstpt	(%rsp)
-// 	xorl	%ecx, %ecx
+// 	xorl	%ebx, %ebx
 // 	testb	$1, %al
-// 	setne	%cl
-// 	movl	%ecx, %ebx
+// 	setne	%bl
 // 	negl	%ebx
 // 	callq	identity80@PLT
 // 	fstpt	16(%rsp)

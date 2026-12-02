@@ -5,8 +5,9 @@
 // Nine are read by 32-bit `xor`s, the last of them by a 32-bit `lea`, whose
 // base and index are whole registers of which it keeps 32 bits: those that
 // spill do so with `MOV32mr` to 4-byte slots, and the `lea` reloads its
-// value with `MOV32rm`. The other three are added as i64 values, and the
-// one that spills keeps `MOV64mr` and 8 bytes. @loop_phi has i32 phis,
+// value with `MOV32rm`. The other three are added as i64 values and stay
+// in registers (a tied add chain no longer starts in a register its last
+// sum loses), so only the callee-saved registers take 8-byte slots. @loop_phi has i32 phis,
 // which selection gives whole registers: the loop's arguments become
 // `x.gr64<sub_32bit>`, as does the count `%1` that reaches one of them,
 // which is copied with `MOV32rr`. @join reads the low halves of ten i64
@@ -90,10 +91,10 @@ func @truncated scheduled {
 //     %37:state, %38:x.gr64[x.rbp] = x.MOV64rm [72(#1)] %34:state, %11:x.gr64
 //     %39:state, %40:x.gr64[x.rdi] = x.MOV64rm [80(#1)] %37:state, %11:x.gr64
 //     %41:state, %42:x.gr64[x.r8] = x.MOV64rm [88(#1)] %39:state, %11:x.gr64
-//     %43:x.gr64[x.rdi], %44:x.eflags = x.ADD64rr %40:x.gr64, %38:x.gr64
-//     %45:state = x.MOV64mr [stack.6] %9:state, %38:x.gr64
-//     %46:x.gr64[x.rbp] = x.MOV64rr %43:x.gr64
-//     %47:x.gr64[x.rbp], %48:x.eflags = x.ADD64rr %46:x.gr64, %42:x.gr64
+//     %43:state = x.MOV32mr [stack.6] %9:state, %26:x.gr64<sub_32bit>
+//     %44:x.gr64[x.r13] = x.MOV64rr %38:x.gr64
+//     %45:x.gr64[x.r13], %46:x.eflags = x.ADD64rr %44:x.gr64, %40:x.gr64
+//     %47:x.gr64[x.r13], %48:x.eflags = x.ADD64rr %45:x.gr64, %42:x.gr64
 //     %49:state = x.MOV32mr [stack.7] %9:state, %35:x.gr64<sub_32bit>
 //     %50:state = x.MOV32mr [stack.8] %9:state, %33:x.gr64<sub_32bit>
 //     %51:state = x.MOV32mr [stack.9] %9:state, %31:x.gr64<sub_32bit>
@@ -104,25 +105,24 @@ func @truncated scheduled {
 //     %59:x.gr64<sub_32bit>[x.rax], %60:x.eflags = x.XOR32rr %57:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
 //     %61:x.gr64<sub_32bit>[x.rax], %62:x.eflags = x.XOR32rr %59:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
 //     %63:x.gr64<sub_32bit>[x.rax], %64:x.eflags = x.XOR32rr %61:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
-//     %65:x.gr64<sub_32bit>[x.rax], %66:x.eflags = x.XOR32rr %63:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
-//     %67:state, %68:x.gr64<sub_32bit>[x.rax], %69:x.eflags = x.XOR32rm [stack.5] %9:state, %65:x.gr64<sub_32bit>
-//     %70:state, %71:x.gr64<sub_32bit>[x.rax], %72:x.eflags = x.XOR32rm [stack.9] %9:state, %68:x.gr64<sub_32bit>
-//     %73:state, %74:x.gr64<sub_32bit>[x.rax], %75:x.eflags = x.XOR32rm [stack.8] %9:state, %71:x.gr64<sub_32bit>
-//     %76:state, %77:x.gr64<sub_32bit>[x.rax], %78:x.eflags = x.ADD32rm [stack.7] %9:state, %74:x.gr64<sub_32bit>
-//     %79:x.gr64<sub_32bit>[x.rax], %80:x.eflags = x.XOR32rr %77:x.gr64<sub_32bit>, %47:x.gr64<sub_32bit>
-//     %81:state, %82:x.gr64[x.rcx] = x.MOV64rm [stack.6] %9:state
-//     %83:x.gr64[x.rcx] = x.LEA64r [1(#0)] %82:x.gr64
-//     %84:state, %85:x.gr64[x.rdx] = x.MOV64rm [@g@GOTPCREL] %8:state
-//     %86:state = x.MOV64mr [(#2)] %55:state, %83:x.gr64, %85:x.gr64
-//     %87:state, %88:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
-//     %89:state, %90:x.gr64[x.rbp] = x.MOV64rm [stack.4] %9:state
-//     %91:state, %92:x.gr64[x.r12] = x.MOV64rm [stack.2] %9:state
-//     %93:state, %94:x.gr64[x.r13] = x.MOV64rm [stack.3] %9:state
-//     %95:state, %96:x.gr64[x.r14] = x.MOV64rm [stack.0] %9:state
-//     %97:state, %98:x.gr64[x.r15] = x.MOV64rm [stack.1] %9:state
+//     %65:state, %66:x.gr64<sub_32bit>[x.rax], %67:x.eflags = x.XOR32rm [stack.6] %9:state, %63:x.gr64<sub_32bit>
+//     %68:state, %69:x.gr64<sub_32bit>[x.rax], %70:x.eflags = x.XOR32rm [stack.5] %9:state, %66:x.gr64<sub_32bit>
+//     %71:state, %72:x.gr64<sub_32bit>[x.rax], %73:x.eflags = x.XOR32rm [stack.9] %9:state, %69:x.gr64<sub_32bit>
+//     %74:state, %75:x.gr64<sub_32bit>[x.rax], %76:x.eflags = x.XOR32rm [stack.8] %9:state, %72:x.gr64<sub_32bit>
+//     %77:state, %78:x.gr64<sub_32bit>[x.rax], %79:x.eflags = x.ADD32rm [stack.7] %9:state, %75:x.gr64<sub_32bit>
+//     %80:x.gr64<sub_32bit>[x.rax], %81:x.eflags = x.XOR32rr %78:x.gr64<sub_32bit>, %47:x.gr64<sub_32bit>
+//     %82:x.gr64[x.rbp] = x.LEA64r [1(#0)] %38:x.gr64
+//     %83:state, %84:x.gr64[x.rcx] = x.MOV64rm [@g@GOTPCREL] %8:state
+//     %85:state = x.MOV64mr [(#2)] %55:state, %82:x.gr64, %84:x.gr64
+//     %86:state, %87:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
+//     %88:state, %89:x.gr64[x.rbp] = x.MOV64rm [stack.4] %9:state
+//     %90:state, %91:x.gr64[x.r12] = x.MOV64rm [stack.2] %9:state
+//     %92:state, %93:x.gr64[x.r13] = x.MOV64rm [stack.3] %9:state
+//     %94:state, %95:x.gr64[x.r14] = x.MOV64rm [stack.0] %9:state
+//     %96:state, %97:x.gr64[x.r15] = x.MOV64rm [stack.1] %9:state
 //     x.RET64
-//     > ^exit %86, %79, %1, %88, %90, %92, %94, %96, %98
-//   ^exit(%99:state, %100:x.rax, %101:x.rsp, %102:x.rbx, %103:x.rbp, %104:x.r12, %105:x.r13, %106:x.r14, %107:x.r15):
+//     > ^exit %85, %80, %1, %87, %89, %91, %93, %95, %97
+//   ^exit(%98:state, %99:x.rax, %100:x.rsp, %101:x.rbx, %102:x.rbp, %103:x.r12, %104:x.r13, %105:x.r14, %106:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct
@@ -131,7 +131,7 @@ func @truncated scheduled {
 //     stack.3: size=8, align=8, does_not_escape=true, model=direct
 //     stack.4: size=8, align=8, does_not_escape=true, model=direct
 //     stack.5: size=4, align=4, does_not_escape=true, model=direct
-//     stack.6: size=8, align=8, does_not_escape=true, model=direct
+//     stack.6: size=4, align=4, does_not_escape=true, model=direct
 //     stack.7: size=4, align=4, does_not_escape=true, model=direct
 //     stack.8: size=4, align=4, does_not_escape=true, model=direct
 //     stack.9: size=4, align=4, does_not_escape=true, model=direct

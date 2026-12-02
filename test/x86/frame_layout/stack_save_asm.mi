@@ -162,8 +162,7 @@ func @nested {
 // 	pushq	%rbx
 // 	.cfi_offset %rbx, -40
 // 	pushq	%rax
-// 	leaq	15(,%rdi,4), %rdi
-// 	movq	%rdi, %rbx
+// 	leaq	15(,%rdi,4), %rbx
 // 	andq	$-16, %rbx
 // 	movq	%rsp, %r14
 // 	movq	%r14, %rax

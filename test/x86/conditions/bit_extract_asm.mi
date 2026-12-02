@@ -222,21 +222,20 @@ func @bit_shared_condition_32 {
 // ```output
 // bit_shared_condition_32:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rbx
 // 	.cfi_def_cfa_offset 16
-// 	movl	%edi, %eax
-// 	xorl	$994, %eax
+// 	.cfi_offset %rbx, -16
+// 	movl	%edi, %ebx
+// 	xorl	$994, %ebx
 // 	btl	%esi, %edi
 // 	sbbl	$0, %edx
-// 	movl	%eax, %ecx
-// 	cmovel	%edi, %ecx
+// 	cmovel	%edi, %ebx
 // 	sete	%al
 // 	movzbl	%al, %eax
 // 	movq	%rax, branch_observer(%rip)
-// 	movl	%ecx, (%rsp)
 // 	callq	flag_clobber@PLT
-// 	movl	(%rsp), %eax
-// 	popq	%rcx
+// 	movl	%ebx, %eax
+// 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

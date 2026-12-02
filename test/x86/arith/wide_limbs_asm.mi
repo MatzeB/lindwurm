@@ -184,9 +184,8 @@ func @shl256 {
 // 	movq	%rax, %rcx
 // 	shlq	%cl, %rsi
 // 	orq	%r9, %rsi
-// 	movq	%rax, %rcx
-// 	negq	%rcx
-// 	movq	%rcx, %r8
+// 	movq	%rax, %r8
+// 	negq	%r8
 // 	andq	$127, %r8
 // 	movq	%r8, %r9
 // 	andq	$63, %r9
