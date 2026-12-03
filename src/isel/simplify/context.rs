@@ -137,11 +137,33 @@ pub struct SimplifyState {
     pub dominators: RefCell<Option<Rc<DominatorTree<BlockId>>>>,
     constants: RefCell<HashMap<OperationId, Option<C>>>,
     types: RefCell<HashMap<ValueId, Option<LlvmType>>>,
-    /// The initializers of globals read for load folding, read once (`load.rs`).
-    pub initializers: RefCell<HashMap<crate::llvm_ir::GlobalId, Option<C>>>,
+    /// The initializers of globals read for load folding, read once (`load.rs`): for the module,
+    /// where the state shares them ([`Self::sharing`]).
+    pub initializers: Initializers,
+}
+
+/// The initializers of a module's globals as constants, read once. Printing one names the values
+/// of the whole module, and a large module has many functions that load from many of its globals;
+/// the initializers do not change once the module's functions are MIR
+/// (`mir::Module::initializers`), and neither do the names and constants they print with.
+pub type Initializers = std::rc::Rc<RefCell<InitializerCache>>;
+
+#[derive(Default, Debug)]
+pub struct InitializerCache {
+    pub constants: HashMap<crate::llvm_ir::GlobalId, Option<C>>,
+    /// The printer's naming of the module, made for the first initializer read.
+    pub printing: Option<crate::llvm_print::PrintState>,
 }
 
 impl SimplifyState {
+    /// A state that reads the initializers into `initializers`, if given, and into its own map
+    /// otherwise.
+    pub fn sharing(initializers: Option<&Initializers>) -> Self {
+        Self {
+            initializers: initializers.cloned().unwrap_or_default(),
+            ..Self::default()
+        }
+    }
     /// Forget the constants and types read, once operations may have changed.
     pub fn forget(&self) {
         self.constants.borrow_mut().clear();

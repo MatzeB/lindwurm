@@ -2124,11 +2124,53 @@ pub struct ValuePrinter<'a> {
     context: ValuePrintContext<'a>,
 }
 
+/// What a [`ValuePrinter`] works out about its module (the names of its values, its metadata
+/// slots and, once needed, its constants), kept without the module ([`ValuePrinter::into_state`]).
+pub struct PrintState {
+    names: HashMap<ValueId, ValueName>,
+    metadata: metadata_slots::MetadataSlots,
+    constants: std::cell::OnceCell<constant_plan::ConstantPlan>,
+}
+
+impl std::fmt::Debug for PrintState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PrintState")
+    }
+}
+
 impl<'a> ValuePrinter<'a> {
     pub fn new(module: &'a Module) -> Result<Self, IrError> {
         Ok(Self {
             context: ValuePrintContext::new(module, true)?,
         })
+    }
+
+    /// What the printer worked out, for [`Self::resume`].
+    pub fn into_state(self) -> PrintState {
+        let ValuePrintContext {
+            names,
+            metadata,
+            constants,
+            ..
+        } = self.context;
+        PrintState {
+            names,
+            metadata,
+            constants,
+        }
+    }
+
+    /// A printer of `module` from what one worked out before. Values the module gained since
+    /// have no names and constants made since no place: the caller prints only what was there.
+    pub fn resume(module: &'a Module, state: PrintState) -> Self {
+        Self {
+            context: ValuePrintContext {
+                module,
+                names: state.names,
+                metadata: state.metadata,
+                constants: state.constants,
+            },
+        }
     }
 
     /// The type as the module prints it, for example `i32` or `void (i1, ptr)`.

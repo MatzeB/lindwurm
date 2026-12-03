@@ -347,20 +347,27 @@ fn reinterpret(layout: &DataLayout, initializer: &C, ty: &LlvmType, offset: &Big
 /// The initializer of a global as a constant, read once; None if it has none or it cannot be
 /// read.
 fn initializer(sx: &Sx<'_>, global: GlobalId) -> Option<C> {
-    if let Some(known) = sx.state.initializers.borrow().get(&global) {
+    if let Some(known) = sx.state.initializers.borrow().constants.get(&global) {
         return known.clone();
     }
     let read = || -> Option<C> {
         let data = sx.data?;
         let operand = data.global(global).ok()?.initializer?;
         let value = data.operand(operand).ok()?.value?;
-        let printer = crate::llvm_print::ValuePrinter::new(data).ok()?;
-        Const::parse_typed(&printer.typed(value).ok()?)
+        let mut cache = sx.state.initializers.borrow_mut();
+        let printer = match cache.printing.take() {
+            Some(state) => crate::llvm_print::ValuePrinter::resume(data, state),
+            None => crate::llvm_print::ValuePrinter::new(data).ok()?,
+        };
+        let text = printer.typed(value);
+        cache.printing = Some(printer.into_state());
+        Const::parse_typed(&text.ok()?)
     };
     let constant = read();
     sx.state
         .initializers
         .borrow_mut()
+        .constants
         .insert(global, constant.clone());
     constant
 }

@@ -517,7 +517,7 @@ pub fn simplify_generic_mir<X>(
     crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
     let pass = Pass {
         env,
-        state: SimplifyState::default(),
+        state: SimplifyState::sharing(cx.initializers.as_ref()),
         legalization,
         filters,
     };
@@ -643,7 +643,7 @@ pub fn simplify_transferred<X>(cx: &mut RewriteContext<'_, X>) -> Result<bool, S
     let filters = Filters::default();
     let pass = Pass {
         env: SimplifyEnv::new(cx.function, cx.data.as_ref(), false),
-        state: SimplifyState::default(),
+        state: SimplifyState::sharing(cx.initializers.as_ref()),
         legalization: None,
         filters: &filters,
     };

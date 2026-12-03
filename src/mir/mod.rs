@@ -597,6 +597,10 @@ pub struct Module {
     /// refer to, and more. What prints is the part the functions refer to.
     pub data: Option<crate::llvm_ir::Module>,
     pub functions: Vec<MIFunction>,
+    /// The initializers of the globals of `data` as constants, read once for all functions:
+    /// only declarations and function properties change in `data` while its functions are MIR.
+    /// Made anew with `data` ([`Self::set_data`]).
+    pub initializers: crate::isel::simplify::context::Initializers,
 }
 
 impl Module {
@@ -627,7 +631,13 @@ impl Module {
             data_blocks: Vec::new(),
             data: None,
             functions: Vec::new(),
+            initializers: Default::default(),
         }
+    }
+    /// Make `data` the module's data, with no initializers read from it yet.
+    pub fn set_data(&mut self, data: crate::llvm_ir::Module) {
+        self.data = Some(data);
+        self.initializers = Default::default();
     }
 }
 impl Module {

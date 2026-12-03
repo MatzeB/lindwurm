@@ -1,6 +1,8 @@
 //! LLVM IR text output generated from module-owned values and operand links.
 mod module;
-pub use module::{DataPrinter, ValuePrinter, print_data, print_module, print_module_unverified};
+pub use module::{
+    DataPrinter, PrintState, ValuePrinter, print_data, print_module, print_module_unverified,
+};
 
 mod literals;
 mod names;

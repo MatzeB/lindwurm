@@ -546,7 +546,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
             }
         }
     }
-    module.data = Some(llvm);
+    module.set_data(llvm);
     // The transfer ends with simplifying what it built (Python's `llvm2mir(simplify=True)`).
     timing::time(STAGES[2], || simplify_transferred(&mut module))?;
     // The data block of a transfer that stops here holds everything the functions reach.
@@ -933,6 +933,7 @@ fn run_stage(
                 functions,
                 data,
                 target,
+                initializers,
                 ..
             } = module;
             let context = &mut contexts[function];
@@ -944,6 +945,7 @@ fn run_stage(
                 crate::x86::legalize::x86_scalar_legalization(),
             )
             .with_layout(layout);
+            cx.initializers = Some(initializers.clone());
             crate::isel::generic_simplify::simplify_legalized_mir(&mut cx, true)
                 .map_err(DriverError)?;
             let entries = std::mem::take(&mut cx.new_pool_entries);
@@ -1475,7 +1477,7 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
                 })?);
             }
         }
-        module.data = Some(data);
+        module.set_data(data);
     }
     // The first data block holds what all functions need, the later ones as they are before
     // their passes ran (Python writes it when the first function is done); a function that
