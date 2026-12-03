@@ -57,11 +57,11 @@ impl<N: NodeKey> DominatorTree<N> {
     pub fn strictly_dominates(&self, a: N, b: N) -> bool {
         a != b && self.dominates(a, b)
     }
-    pub fn nearest_common_dominator(&self, mut a: N, mut b: N) -> N {
-        while a != b {
-            if self.depth(a) < self.depth(b) {
-                std::mem::swap(&mut a, &mut b);
-            }
+    /// The deepest node that dominates both: the first dominator of `a` that dominates `b`,
+    /// found walking up from `a` alone. A fold over many nodes that passes its running result as
+    /// `a` walks each level once.
+    pub fn nearest_common_dominator(&self, mut a: N, b: N) -> N {
+        while !self.dominates(a, b) {
             a = self.immediate_dominator(a).unwrap();
         }
         a
