@@ -366,22 +366,91 @@ for non-native RMWs and bitwise RMWs whose old value is read;
 `atomic_bits()` rejects types outside native integer/pointer widths.
 CMPXCHG16B and atomic FP/vector accesses remain unsupported. `_isel_call()`
 rejects operand bundles except on discarded intrinsics. The intrinsic
-selectors have no lowering for `llvm.prefetch`, `llvm.returnaddress`,
-`llvm.frameaddress` or `llvm.ptrmask`; setjmp/longjmp remains excluded.
-x86 target intrinsics are selected one at a time, any other fails with "X86
-ISel does not handle builtin"; the SSE4.2 CRC32 ones are done (doc/x86_isel.md,
-"Arithmetic"). Not yet: `llvm.x86.sse42.crc32.64.8`, which LLVM upgrades to
-`.32.8` and a `zext` on reading (no IR upgrades here); and x86 intrinsics are
-not `speculatable`, so llvm2mir keeps them in the state chain, where CSE and
-placement cannot merge or hoist a loop-invariant one. A target list of the
-ones that cannot trap (CRC32, BZHI, BEXTR, PSHUFB, ...) could take them out.
-PCLMULQDQ, AVX-512 `pternlog` and AES-NI with VAES of 128 and 256 bits are
-done too, and `lddqu` is a load. Not yet, for DCPerf candidates at znver4:
-`pternlog.d.512` (xxhash's AVX-512 XXH3), `pclmulqdq.512` and the `.512`
-AES rounds, all waiting for ZMM values; snappy's flag-output inline asm
-(inline assembly is frozen). A 128-bit round key broadcast to a YMM
-register from memory is `vmovups` and `vinserti128` where llc folds it into
-`vbroadcasti128 (mem)` (aes_asm.mi, `encrypt2_vaes`).
+selectors have no lowering for `llvm.returnaddress`, `llvm.frameaddress`
+or `llvm.ptrmask`; setjmp/longjmp remains excluded.
+The [x86 target-intrinsic inventory](doc/x86_intrinsics.md) lists the LLVM 23
+signatures, operand properties and current lowering coverage. Use its
+family tables to track later work. The first three items address reported
+inputs.
+
+1. **Timestamp reads.** Start with `llvm.x86.rdtsc` and `llvm.x86.rdtscp`.
+   Select ordered operations, join EDX:EAX, and expose the auxiliary ECX
+   result. Reuse fixed-register plumbing for RDPMC, RDPID and RDPRU where
+   applicable. Preserve compiler ordering without adding hardware fences.
+2. **Packed byte multiply-add.** Start with `llvm.x86.ssse3.pmadd.ub.sw.128`
+   and `llvm.x86.avx2.pmadd.ub.sw`. PMADDUBSW multiplies unsigned bytes by
+   signed bytes and saturates the adjacent sums to signed i16. Add
+   register and second-source memory forms without commuting the inputs.
+   Cover the 512-bit sibling after legal ZMM support. Handle PMADDWD/PMULH
+   follow-ups, VNNI dot products and IFMA multiply-adds in their own
+   width-specific batches. Use LLVM's constant-lane folds as individual follow-ups.
+3. **Packed string comparisons.** Start with `llvm.x86.sse42.pcmpestri128`
+   and its mask and flag siblings, then share the plumbing with PCMPISTRI/M.
+   Model length inputs, implicit destinations, flags and the immarg.
+   Share compatible index-or-mask and flag projections. Use explicit and
+   implicit lengths, polarity, and a legal memory source in the fixtures.
+4. **Carry and borrow.** Lower `addcarry.{32,64}` and
+   `subborrow.{32,64}` via existing ADC/SBB building blocks. Preserve
+   the aggregate field order and connect adjacent flag users where safe.
+5. **Random and seed values.** Add `rdrand.*` and `rdseed.*` together,
+   with a real state chain, width-specific results and CF materialization.
+6. **Scalar bit manipulation and CRC.** Add BMI memory forms and constant
+   folds for BEXTR/BZHI. Audit their feature checks. TBM BEXTRI uses a
+   different immediate encoding. Keep the current CRC forms and LLVM's
+   old-name upgrade outside the implementation.
+7. **Flags and compare results.** Reuse existing PTEST/VPTEST, VTEST and
+   KTEST concepts for their result-producing calls. Keep scalar
+   COMI/UCOMI exception semantics and SETcc result extension explicit.
+   Handle direct EFLAGS reads/writes as ordered machine-state operations.
+8. **Contiguous memory.** Start with AVX/AVX2 maskload, maskstore and
+   MASKMOV. Preserve access width, implicit pointer operands where
+   required, and fault suppression. Put MOVDIRI/MOVDIR64B and the
+   read-shared move/conversion families in separate memory-effect batches.
+9. **Indexed and packed memory.** Extend existing generic gather support
+   for the `avx2.gather.*` calls. Add AVX-512 gather and scatter by mask
+   representation and index/data width. Compress/expand need their own
+   active-lane memory footprint and merge/zero handling.
+10. **Target atomics.** Group `atomic.bt*` and `atomic.*.cc` by locked
+    update and flag projection. Handle CMPCCXADD and AADD/AAND/AOR/AXOR
+    with their own tied operands and memory semantics.
+11. **Shuffles and masks.** Add PSHUFB and blend folds and complete their
+    memory forms. Implement permutes by lane scope and index semantics.
+    Treat mask tests, mask-producing shuffles and VP2INTERSECT's two
+    mask results as separate selection batches. Complete VPTERNLOG
+    constant folds and the missing wide IDs. LLVM upgrades the legacy
+    `avx512.broadcastm{b,w}.*` names to generic splats.
+12. **Packed shifts and lane arithmetic.** Cover `psll/psrl/psra` groups
+    by scalar, immediate and per-lane count. LLVM's overshift behavior
+    differs from an unchecked generic shift. Finish each pack, SAD and
+    related arithmetic family with signedness and saturation checks.
+13. **Cryptography.** Complete 512-bit AES and PCLMUL after legal ZMM
+    support. Audit round-key broadcast folding separately. SHA, GFNI,
+    SM3 and SM4 can proceed one family at a time. Key Locker needs fixed
+    registers, flag or status results, and separate memory handling.
+14. **Floating-point compare and min/max.** Group CMP and FPCLASS by
+    predicate and result-mask type. For SSE/AVX/EVEX min/max preserve
+    operand order, signed zero, and NaN rules.
+15. **Conversions and rounding.** Start with scalar SSE conversions.
+    Extend by width, saturation, rounding and SAE controls, then by
+    AVX-512/AVX10 half, bfloat and FP8 carrier types.
+16. **Floating-point arithmetic and approximations.** Work by family:
+    scalar lane-preserving forms, masked vector arithmetic, fused and
+    alternating operations, then reciprocal/rsqrt approximations.
+    Share existing generic FMA when its rounding and exception contract
+    is sufficient.
+17. **Cache, wait and vector state.** Separate the fence/cache-flush
+    batch, WAITPKG and monitor batch, and explicit vector-state batch
+    (`vzero*`). Preserve the state each touches, including MXCSR for
+    `ldmxcsr/stmxcsr`.
+18. **AMX.** Implement tile types, tile configuration, shape-dependent
+    operations and tile memory before accepting tile dot-product calls.
+19. **Legacy MMX, XOP and SSE4a.** MMX needs register state shared with x87
+    and explicit EMMS. XOP and SSE4a can be separate later target groups.
+20. **Other system and platform families.** Treat XSAVE/XRSTOR, segment
+    and protection-key operations, CET, user interrupts, RTM/TSX and
+    platform-specific SEH as separate designs with explicit state or
+    control flow. Keep unsupported target modes diagnosed.
+
 Regressions: `test/x86/memory/atomics_isel.mi`, `atomics_asm.mi`,
 `test/x86/arith/wide_atomic.mi` and `odd_wide_atomic.mi` cover native forms
 and rejected wide accesses. The missing intrinsic/bundle cases need minimized
