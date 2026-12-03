@@ -44,6 +44,7 @@ mod floating;
 mod fma;
 mod fold;
 mod fp80;
+mod frame_intrinsics;
 mod funnel;
 mod gather;
 mod inline_asm;

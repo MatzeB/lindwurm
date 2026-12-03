@@ -472,25 +472,11 @@ impl Selector<'_> {
         if name == "llvm.get.rounding" {
             return self.select_rounding(call, &name);
         }
-        if matches!(name.as_str(), "llvm.frameaddress" | "llvm.frameaddress.p0") {
-            let level = matchers::call_arguments(self.cx, call)
-                .first()
-                .and_then(|&l| matchers::int_constant(self.cx, l))
-                .cloned();
-            if level != Some(0.into()) {
-                return Err(
-                    "llvm.frameaddress is supported for the current frame (level 0) only".into(),
-                );
-            }
-            self.function
-                .properties
-                .insert(crate::mir::FunctionProperty::FrameAddressTaken);
-            let entry = self.callee_saved("rbp").expect("rbp is kept").entry;
-            let block = self.parent(call);
-            let value = self.register_move(block, MOV64rr, entry)?;
-            self.map_value(result, value);
-            let state = self.builtin_state(call)?;
-            return Ok((state, Some(value)));
+        if super::frame_intrinsics::FRAME_INTRINSICS.contains(&name.as_str()) {
+            let (state, address) = self.select_frame_intrinsic(call, &name)?;
+            self.map_state(call, state);
+            self.map_value(result, address);
+            return Ok((state, Some(address)));
         }
         let parts: Vec<&str> = name.split('.').collect();
         let base = parts.get(1).copied().unwrap_or("");
