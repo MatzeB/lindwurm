@@ -1,0 +1,187 @@
+// RUN: --start-before=x86.combine.x86_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @carry(i32, i32)
+declare { i32, i8, i32 } @flags_pair(i32, i32)
+declare i32 @flag_across_asm(i32)
+declare i32 @bool_byte(i32)
+declare i32 @bool_wide(i32)
+declare i32 @bool_tied(i32)
+@ip_address = dso_local global [2 x i32] [i32 123, i32 456], align 4
+declare i32 @ip_int()
+declare ptr @ip_symbol()
+declare i32 @ip_reg(ptr)
+}
+x = import x86
+func @carry {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state, %11:x.gr64<sub_8bit> = x.INLINEASM ["cmpl $2, $1", ("f1:8:2", "o1:32", "o2:32"), 0x800000000000] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+}
+// ```output
+// carry:
+// 	.cfi_startproc
+// 	#APP
+// 	cmpl %esi, %edi
+// 	#NO_APP
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @flags_pair {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state, %11:x.gr64<sub_32bit>, %12:x.gr64<sub_8bit>, %13:x.gr64<sub_32bit> = x.INLINEASM ["addl $4, $0", ("r1:32", "f2:8:2", "f3:32:0", "o1:32", "o2:32"), ties=(1: 1), 0x800000000000] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %10, %11, %12, %13, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%14:state, %15:x.rax, %16:x.rdx, %17:x.rcx, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+}
+// ```output
+// flags_pair:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	#APP
+// 	addl %esi, %eax
+// 	#NO_APP
+// 	setb	%dl
+// 	seto	%cl
+// 	movzbl	%cl, %ecx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @flag_across_asm {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.gr64<sub_32bit> = x.INLINEASM ["testl $1, $1", ("f1:32:4", "o1:32"), 0x800000000000] %0:state, %1:x.gr64<sub_32bit>
+    %11:state, %12:x.gr64<sub_32bit> = x.INLINEASM ["testl $1, $1", ("f1:32:8", "o1:32"), 0x800000000000] %9:state, %1:x.gr64<sub_32bit>
+    %13:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %12:x.gr64, %12:x.gr64
+    %14:x.gr64<sub_32bit>, %15:x.eflags = x.OR32rr %13:x.gr64<sub_32bit>, %10:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %11, %14, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+}
+// ```output
+// flag_across_asm:
+// 	.cfi_startproc
+// 	#APP
+// 	testl %edi, %edi
+// 	#NO_APP
+// 	sete	%al
+// 	movzbl	%al, %eax
+// 	#APP
+// 	testl %edi, %edi
+// 	#NO_APP
+// 	sets	%dil
+// 	movzbl	%dil, %edi
+// 	addl	%edi, %edi
+// 	orl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bool_byte {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.gr64<sub_32bit>, %10:x.eflags = x.AND32ri [1] %1:x.gr64<sub_32bit>
+    %11:state, %12:x.gr64<sub_32bit> = x.INLINEASM ["movzbl $1, $0", ("r1:32", "o1:8"), 0x0] %0:state, %9:x.gr64<sub_8bit>
+    x.RET64
+    > ^exit %11, %12, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}
+// ```output
+// bool_byte:
+// 	.cfi_startproc
+// 	andl	$1, %edi
+// 	#APP
+// 	movzbl %dil, %eax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bool_wide {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.gr64<sub_32bit>, %10:x.eflags = x.AND32ri [1] %1:x.gr64<sub_32bit>
+    %11:state, %12:x.gr64<sub_32bit> = x.INLINEASM ["movl ${1:k}, $0", ("r1:32", "o1:8"), 0x0] %0:state, %9:x.rax<sub_32bit>
+    x.RET64
+    > ^exit %11, %12, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}
+// ```output
+// bool_wide:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	andl	$1, %eax
+// 	#APP
+// 	movl %eax, %eax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bool_tied {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.gr64<sub_32bit>, %10:x.eflags = x.AND32ri [1] %1:x.gr64<sub_32bit>
+    %11:state, %12:x.gr64<sub_8bit> = x.INLINEASM ["xorb $$1, $0", ("r1:8", "o1:8"), ties=(1: 1), 0x800000000000] %0:state, %9:x.gr64<sub_8bit>
+    %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32ri [1] %12:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %11, %13, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+}
+// ```output
+// bool_tied:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	andl	$1, %eax
+// 	#APP
+// 	xorb $1, %al
+// 	#NO_APP
+// 	andl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ip_int {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state, %9:x.gr64<sub_32bit> = x.INLINEASM ["movl $1, $0", ("r1:32", "i42:32"), 0x0] %0:state
+    x.RET64
+    > ^exit %8, %9, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+}
+// ```output
+// ip_int:
+// 	.cfi_startproc
+// 	#APP
+// 	movl $42, %eax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ip_symbol {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state, %9:x.gr64 = x.INLINEASM ["leaq ${1:c}(%rip), $0", ("r1:64", "s4:64:ip_address"), 0x0] %0:state
+    x.RET64
+    > ^exit %8, %9, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+}
+// ```output
+// ip_symbol:
+// 	.cfi_startproc
+// 	#APP
+// 	leaq ip_address+4(%rip), %rax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ip_reg {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.gr64<sub_32bit> = x.INLINEASM ["movl ${1:a}, $0", ("r1:32", "a1:64"), 0x0] %0:state, %1:x.gr64
+    x.RET64
+    > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+// ```output
+// ip_reg:
+// 	.cfi_startproc
+// 	#APP
+// 	movl (%rdi), %eax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```

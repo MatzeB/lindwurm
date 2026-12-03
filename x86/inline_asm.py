@@ -9,7 +9,11 @@ say what each `$N` of the text stands for (`AsmOperands`):
 - a register operand, for an input `r`, `{cx}` or one tied to an output;
 - memory, whose address a register operand holds: `*m`, the operand of
   `fnstcw $0`, prints as `(%rax)`;
-- an immediate, for a constant input of `i` or `n`, which prints as `$42`.
+- an immediate, for a constant input of `i` or `n`, which prints as `$42`
+  or a symbol expression;
+- an effective address, for `p` with the `:a` modifier;
+- a flag output, which occupies an operand number and is captured after
+  the template into a register result.
 
 The clobbered registers are a clobber mask, as for a call. The text is the
 LLVM template, AT&T syntax only; `format_inline_asm()` expands it.
@@ -19,9 +23,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
+from ir.ir import OperationName
 from mir.mioperation import (
     MI_CLOBBERS,
     MIOperandSpec,
@@ -32,9 +37,12 @@ from mir.mioperation import (
     remapped_operand_index,
 )
 from mir.registers import Register, RegisterClass, RegisterUnits
+from mir.symbol import SymbolName
+from mir_parse.scan import quote_string
 
 from .gen import registers
 from .gen.registers import CLS_GR64, R_DF, R_EFLAGS, R_FPSW, X86SubReg
+from .operands import CCODE
 
 
 class AsmOperandKind(Enum):
@@ -42,6 +50,9 @@ class AsmOperandKind(Enum):
     OPERAND = "o"
     MEMORY = "m"
     IMMEDIATE = "i"
+    FLAG_OUTPUT = "f"
+    ADDRESS = "a"
+    SYMBOL = "s"
 
 
 @dataclass(slots=True, frozen=True)
@@ -57,8 +68,16 @@ class AsmOperand:
     # operand is in a fixed register or the entry is no operand.
     register_class: RegisterClass | None = field(default=None, compare=False)
 
+    condition: CCODE | None = None
+    symbol: SymbolName | None = None
+
     def text(self) -> str:
-        return f"{self.kind.value}{self.index}:{self.bits}"
+        text = f"{self.kind.value}{self.index}:{self.bits}"
+        if self.condition is not None:
+            return f"{text}:{self.condition.value}"
+        if self.symbol is not None:
+            return f"{text}:{self.symbol}"
+        return text
 
 
 @dataclass(slots=True)
@@ -71,7 +90,11 @@ class AsmOperands:
 
     def operand_indices(self) -> Iterable[int]:
         for entry in self.entries:
-            if entry.kind in (AsmOperandKind.OPERAND, AsmOperandKind.MEMORY):
+            if entry.kind in (
+                AsmOperandKind.OPERAND,
+                AsmOperandKind.MEMORY,
+                AsmOperandKind.ADDRESS,
+            ):
                 yield entry.index
         for operand, _result in self.ties:
             yield operand
@@ -83,13 +106,9 @@ class AsmOperands:
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
         self.entries = tuple(
-            AsmOperand(
-                entry.kind,
-                remapped_operand_index(mapping, entry.index),
-                entry.bits,
-                entry.register_class,
-            )
-            if entry.kind in (AsmOperandKind.OPERAND, AsmOperandKind.MEMORY)
+            replace(entry, index=remapped_operand_index(mapping, entry.index))
+            if entry.kind
+            in (AsmOperandKind.OPERAND, AsmOperandKind.MEMORY, AsmOperandKind.ADDRESS)
             else entry
             for entry in self.entries
         )
@@ -109,6 +128,11 @@ class InlineAsmProperties(MIOperationProperties):
     template: str = ""
     asm: AsmOperands = field(default_factory=AsmOperands, hash=False)
     clobbers: RegisterUnits = 0
+
+    def symbol_references(self, _name: OperationName) -> Iterable[SymbolName]:
+        for entry in self.asm.entries:
+            if entry.symbol is not None:
+                yield entry.symbol
 
 
 I_INLINEASM = mioperation_name(
@@ -140,6 +164,7 @@ class Constraint:
     # `{ax}`, or a letter naming one register such as `a`.
     register: Register | None = None
     codes: str = ""
+    condition: CCODE | None = None
 
 
 @dataclass(slots=True)
@@ -156,6 +181,39 @@ _LETTER_REGISTERS = {
     "S": "rsi",
     "D": "rdi",
 }
+# The suffix spellings accepted by LLVM's X86 parseConstraintCode().
+_FLAG_CONDITIONS = {
+    "a": CCODE.ABOVE,
+    "ae": CCODE.ABOVE_EQUAL,
+    "b": CCODE.BELOW,
+    "be": CCODE.BELOW_EQUAL,
+    "c": CCODE.BELOW,
+    "e": CCODE.EQUAL,
+    "z": CCODE.EQUAL,
+    "g": CCODE.GREATER,
+    "ge": CCODE.GREATER_EQUAL,
+    "l": CCODE.LESS,
+    "le": CCODE.LESS_EQUAL,
+    "na": CCODE.BELOW_EQUAL,
+    "nae": CCODE.BELOW,
+    "nb": CCODE.ABOVE_EQUAL,
+    "nbe": CCODE.ABOVE,
+    "nc": CCODE.ABOVE_EQUAL,
+    "ne": CCODE.NOT_EQUAL,
+    "nz": CCODE.NOT_EQUAL,
+    "ng": CCODE.LESS_EQUAL,
+    "nge": CCODE.LESS,
+    "nl": CCODE.GREATER_EQUAL,
+    "nle": CCODE.GREATER,
+    "no": CCODE.NOT_OVERFLOW,
+    "np": CCODE.NOT_PARITY,
+    "ns": CCODE.NOT_SIGN,
+    "o": CCODE.OVERFLOW,
+    "p": CCODE.PARITY,
+    "s": CCODE.SIGN,
+}
+
+
 # Constraint letters this backend satisfies: a general-purpose register,
 # memory, an immediate, an SSE register.
 _REGISTER_CODES = frozenset("rqQRlg")
@@ -222,12 +280,27 @@ def parse_constraints(text: str) -> Constraints:
             rest = rest[1:]
         if "|" in rest or rest.startswith(("^", "!")):
             raise InlineAsmError(f"inline asm constraint {entry}")
-        if rest.startswith("{") and rest.endswith("}"):
+        if rest.startswith("{@cc") and rest.endswith("}"):
+            condition = _FLAG_CONDITIONS.get(rest[4:-1])
+            if (
+                condition is None
+                or not constraint.output
+                or constraint.indirect
+                or constraint.early_clobber
+            ):
+                raise InlineAsmError(f"inline asm flag output constraint {entry}")
+            constraint.condition = condition
+            result.clobbers |= R_EFLAGS.register_units
+        elif rest.startswith("{") and rest.endswith("}"):
             constraint.register = register_named(rest[1:-1])
         elif rest.isdigit():
             constraint.tied = int(rest)
         elif len(rest) == 1 and rest in _LETTER_REGISTERS:
             constraint.register = register_named(_LETTER_REGISTERS[rest])
+        elif rest in ("p", "ip", "pi"):
+            if constraint.output or constraint.indirect:
+                raise InlineAsmError(f"inline asm address constraint {entry}")
+            constraint.codes = rest
         elif rest and all(
             code in _REGISTER_CODES | _MEMORY_CODES | _IMMEDIATE_CODES | _VECTOR_CODES
             for code in rest
@@ -335,7 +408,7 @@ def format_inline_asm(
 def asm_operands_text(properties: InlineAsmProperties) -> str:
     """How MIR writes the template's operands: `("m1:16", "r1:32")`, then
     the ties of operands to results, `ties=(2: 1)`."""
-    entries = ", ".join(f'"{entry.text()}"' for entry in properties.asm.entries)
+    entries = ", ".join(quote_string(entry.text()) for entry in properties.asm.entries)
     text = f"({entries})"
     if properties.asm.ties:
         ties = ", ".join(
@@ -348,12 +421,29 @@ def asm_operands_text(properties: InlineAsmProperties) -> str:
 def parse_asm_operand(text: str) -> AsmOperand:
     """An entry of `asm_operands_text()` back; the class of a register
     operand is left for the caller to take from its constraint."""
-    match = re.fullmatch(r"([romi])(-?\d+):(\d+)", text)
+    match = re.fullmatch(r"([romifas])(-?\d+):(\d+)(?::(.*))?", text, re.DOTALL)
     if match is None:
         raise ValueError(f"malformed inline asm operand '{text}'")
+    kind = AsmOperandKind(match[1])
+    detail = match[4]
+    condition = None
+    symbol = None
+    if kind is AsmOperandKind.FLAG_OUTPUT and detail is not None:
+        condition = CCODE(int(detail))
+        if not 0 <= condition.value < 16:
+            raise ValueError(f"invalid inline asm hardware condition {detail}")
+    elif kind is AsmOperandKind.SYMBOL and detail:
+        symbol = SymbolName(detail)
+    elif detail is not None or kind in (
+        AsmOperandKind.FLAG_OUTPUT,
+        AsmOperandKind.SYMBOL,
+    ):
+        raise ValueError(f"malformed inline asm operand '{text}'")
     return AsmOperand(
-        AsmOperandKind(match[1]),
+        kind,
         int(match[2]),
         int(match[3]),
-        CLS_GR64 if match[1] == "m" else None,
+        CLS_GR64 if kind in (AsmOperandKind.MEMORY, AsmOperandKind.ADDRESS) else None,
+        condition,
+        symbol,
     )

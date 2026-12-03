@@ -800,9 +800,8 @@ ratios are comparable. Its README records the pins, licenses and workloads.
   hold for x86-64-v2 and newer targets, not for plain x86-64.
 - **Inline assembly.** `snappy.cc` is compiled with
   `-U__GCC_ASM_FLAG_OUTPUTS__`, which turns its flag-output tag decoder
-  (`=@ccz`) into snappy's plain C fallback for every configuration; the
-  backend has no flag outputs. Its `testl`/`cmovzq` and empty `asm`
-  statements stay.
+  (`=@ccz`) into snappy's plain C fallback for every configuration.
+  Its `testl`/`cmovzq` and empty `asm` statements stay.
 - **Independent checks.** The references are regenerated with
   `nix develop -c scripts/regen-references`: clang and GCC for x86-64-v2
   and clang for the host CPU must agree, every compressed result must

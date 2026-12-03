@@ -946,7 +946,7 @@ def _emit_operation(
 
 def _inline_asm_register(operation: MIOperation, entry: AsmOperand) -> Register:
     """The whole register an operand or result of `INLINEASM` is in."""
-    if entry.kind is AsmOperandKind.RESULT:
+    if entry.kind in (AsmOperandKind.RESULT, AsmOperandKind.FLAG_OUTPUT):
         result_type = operation.results[entry.index].type
         assert isinstance(result_type, (FixedRegisterResult, RegisterClassResult))
         return result_type.register
@@ -961,7 +961,7 @@ def _inline_asm_register(operation: MIOperation, entry: AsmOperand) -> Register:
 
 
 def _inline_asm_operand(
-    operation: MIOperation, number: int, modifier: str | None
+    ctx: _EmitContext, operation: MIOperation, number: int, modifier: str | None
 ) -> str:
     """`$number` of an `INLINEASM` template, with its modifier."""
     properties = operation.props(InlineAsmProperties)
@@ -969,8 +969,22 @@ def _inline_asm_operand(
     if number >= len(entries):
         raise InlineAsmError(f"inline asm template refers to operand {number}")
     entry = entries[number]
-    if entry.kind is AsmOperandKind.IMMEDIATE:
+    if entry.kind is AsmOperandKind.FLAG_OUTPUT:
+        raise InlineAsmError(f"inline asm template refers to flag output {number}")
+    if entry.kind is AsmOperandKind.SYMBOL:
+        assert entry.symbol is not None
+        text = _symbol_name(ctx, entry.symbol)
+        if entry.index:
+            text += f"{entry.index:+d}"
         if modifier in ("c", "P"):
+            return text
+        if modifier == "a":
+            return f"{text}(%rip)"
+        if modifier is not None:
+            raise InlineAsmError(f"inline asm modifier {modifier} of a symbol")
+        return f"${text}"
+    if entry.kind is AsmOperandKind.IMMEDIATE:
+        if modifier in ("a", "c", "P"):
             return f"{entry.index:d}"
         if modifier == "n":
             return f"{-entry.index:d}"
@@ -978,6 +992,10 @@ def _inline_asm_operand(
             raise InlineAsmError(f"inline asm modifier {modifier} of an immediate")
         return f"${entry.index:d}"
     register = _inline_asm_register(operation, entry)
+    if entry.kind is AsmOperandKind.ADDRESS:
+        if modifier != "a":
+            raise InlineAsmError("inline asm address operand requires modifier a")
+        return f"({_att_register(register)})"
     if entry.kind is AsmOperandKind.MEMORY:
         if modifier is not None:
             raise InlineAsmError(f"inline asm modifier {modifier} of memory")
@@ -1001,11 +1019,26 @@ def _emit_inline_asm(ctx: _EmitContext, operation: MIOperation) -> None:
     out.write("\t#APP\n")
     for line in format_inline_asm(
         properties.template,
-        partial(_inline_asm_operand, operation),
+        partial(_inline_asm_operand, ctx, operation),
         ctx.function_number * 1000 + ctx.inline_asm_count,
     ):
         out.write(f"\t{line}\n")
     out.write("\t#NO_APP\n")
+    # Keep every read adjacent to the opaque flags producer. Both SETcc and
+    # MOVZX leave the flags intact for any other outputs from this template.
+    for entry in properties.asm.entries:
+        if entry.kind is not AsmOperandKind.FLAG_OUTPUT:
+            continue
+        assert entry.condition is not None
+        register = _inline_asm_register(operation, entry)
+        low = get_recursive_sub_register(register, X86SubReg.sub_8bit)
+        assert low is not None
+        byte = _att_register(low)
+        out.write(f"\tset{CCODE_ASMNAME[entry.condition]}\t{byte}\n")
+        if entry.bits > 8:
+            wide = get_recursive_sub_register(register, X86SubReg.sub_32bit)
+            assert wide is not None
+            out.write(f"\tmovzbl\t{byte}, {_att_register(wide)}\n")
 
 
 def _call_site_label(ctx: _EmitContext) -> str:

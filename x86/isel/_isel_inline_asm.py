@@ -17,10 +17,13 @@ has it.
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value
+from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
-from isel.generic_ops import InlineAsmCallProperties
+from isel.generic_ext_ops import I_PtrAdd
+from isel.generic_ops import I_PtrToInt, InlineAsmCallProperties
 from isel.isel import isel_map_state, isel_map_value, isel_parent
+from llvm_ir.constants import BlockAddress, ConstantPointerNull
+from llvm_ir.globals import GlobalValue
 from llvm_ir.types import (
     IntegerType,
     PointerType,
@@ -28,7 +31,9 @@ from llvm_ir.types import (
     Type,
     typ_double,
     typ_float,
+    typ_i1,
 )
+from mir.block_address import constant_block_address_symbol
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -36,10 +41,12 @@ from mir.mioperation import (
     RegisterClassOperand,
     RegisterClassResult,
     ResultConstraintType,
+    add_mi_operand,
     new_mi_operation,
     operand_constraints,
 )
 from mir.registers import Register, RegisterClass, get_recursive_sub_register
+from mir.symbol import SymbolName
 
 from .. import isel
 from ..gen.registers import CLS_GR64, CLS_VR128, X86SubReg
@@ -57,7 +64,7 @@ from ..inline_asm import (
     allows_vector,
     parse_constraints,
 )
-from ..operands import add_state_res
+from ..operands import add_state_res, adjust_register_operand
 from .isel_context import X86ISel
 
 _SUB_REGISTERS = {
@@ -68,6 +75,8 @@ _SUB_REGISTERS = {
 
 
 def _bits(typ: Type) -> int:
+    if typ == typ_i1:
+        return 8
     if isinstance(typ, IntegerType) and typ.bits in (8, 16, 32, 64):
         return typ.bits
     if isinstance(typ, PointerType):
@@ -156,6 +165,42 @@ def _output_types(call: Operation, count: int) -> list[Type]:
     return list(typ.contained_types)
 
 
+def _register_input(
+    ctx: X86ISel,
+    operation: Operation,
+    constraint: OperandConstraintType,
+    argument: Value,
+    typ: Type,
+) -> OpOperand:
+    if typ == typ_i1:
+        value = isel._isel_zero_extended_to(ctx, operation.block, argument, 1, 64)
+        adjust_register_operand(constraint)
+        return add_mi_operand(operation, constraint, value)
+    return isel._isel_reg_op_direct(ctx, operation, constraint, argument)
+
+
+def _symbolic_immediate(value: Value, bits: int) -> AsmOperand | None:
+    """An LLVM 'i' operand may be an address with a constant addend."""
+    if bits == 64 and value.owner.name is I_PtrToInt:
+        (value,) = g.data_inputs(g.operation(value))
+    offset = 0
+    while value.owner.name is I_PtrAdd:
+        base, addend = g.data_inputs(g.operation(value))
+        amount = g.int_constant(addend)
+        if amount is None:
+            return None
+        offset += amount
+        value = base
+    constant = g.payload(value)
+    if isinstance(constant, GlobalValue):
+        symbol = SymbolName(constant.name)
+    elif isinstance(constant, BlockAddress):
+        symbol = constant_block_address_symbol(constant)
+    else:
+        return None
+    return AsmOperand(AsmOperandKind.SYMBOL, offset, bits, symbol=symbol)
+
+
 def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | None]:
     """The state after the assembly, and its result where it has one
     output; several are the parts of the call's struct."""
@@ -190,9 +235,22 @@ def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | Non
     for constraint in constraints.operands:
         if constraint.output and not constraint.indirect:
             typ = next(output_types)
-            result = operation.add_result(_result_constraint(constraint, typ))
+            if constraint.condition is None:
+                result = operation.add_result(_result_constraint(constraint, typ))
+                kind = AsmOperandKind.RESULT
+            else:
+                if not isinstance(typ, IntegerType):
+                    raise InlineAsmError("inline asm flag output requires an integer")
+                result_type = RegisterClassResult(CLS_GR64)
+                result_type.subregister_index = _SUB_REGISTERS.get(_bits(typ))
+                result = operation.add_result(result_type)
+                kind = AsmOperandKind.FLAG_OUTPUT
             results.append(result)
-            entries.append(AsmOperand(AsmOperandKind.RESULT, result.number, _bits(typ)))
+            entries.append(
+                AsmOperand(
+                    kind, result.number, _bits(typ), condition=constraint.condition
+                )
+            )
             continue
         position, argument = next(arguments)
         typ = g.value_type(argument)
@@ -212,9 +270,30 @@ def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | Non
                 _tied_input(ctx, operation, constraint, entries, ties, argument, typ)
             )
             continue
-        value = g.int_constant(argument)
-        if value is not None and allows_immediate(constraint):
-            entries.append(AsmOperand(AsmOperandKind.IMMEDIATE, value, _bits(typ)))
+        if allows_immediate(constraint):
+            value = g.int_constant(argument)
+            if value is not None:
+                entries.append(AsmOperand(AsmOperandKind.IMMEDIATE, value, _bits(typ)))
+                continue
+            if "i" in constraint.codes:
+                if isinstance(g.payload(argument), ConstantPointerNull):
+                    entries.append(AsmOperand(AsmOperandKind.IMMEDIATE, 0, _bits(typ)))
+                    continue
+                symbol = _symbolic_immediate(argument, _bits(typ))
+                if symbol is not None:
+                    entries.append(symbol)
+                    continue
+        if "p" in constraint.codes:
+            if not isinstance(typ, PointerType) and typ != IntegerType(64):
+                raise InlineAsmError(
+                    "inline asm address operand requires a pointer-sized value"
+                )
+            operand = isel._isel_reg_op_direct(
+                ctx, operation, RegisterClassOperand(CLS_GR64), argument
+            )
+            entries.append(
+                AsmOperand(AsmOperandKind.ADDRESS, operand.number, 64, CLS_GR64)
+            )
             continue
         if constraint.register is None and not (
             allows_register(constraint) or allows_vector(constraint)
@@ -222,7 +301,7 @@ def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | Non
             # A memory operand of a value, which would need a slot to hold it.
             raise InlineAsmError(f"inline asm constraint '{constraint.codes}'")
         operand_constraint: OperandConstraintType = _operand_constraint(constraint, typ)
-        operand = isel._isel_reg_op_direct(ctx, operation, operand_constraint, argument)
+        operand = _register_input(ctx, operation, operand_constraint, argument, typ)
         entries.append(
             AsmOperand(
                 AsmOperandKind.OPERAND,
@@ -276,19 +355,19 @@ def _tied_input(
         # The same memory, which holds the input's value, as LLVM has it.
         return output
     if output.kind is not AsmOperandKind.RESULT:
-        raise InlineAsmError("inline asm input tied to an immediate")
+        raise InlineAsmError("inline asm input tied to a non-register output")
     result = operation.results[output.index]
     result_type = result.type
     if isinstance(result_type, FixedRegisterResult):
         fixed = FixedRegisterOperand(
             result_type.register, result_type.subregister_index
         )
-        operand = isel._isel_reg_op_direct(ctx, operation, fixed, argument)
+        operand = _register_input(ctx, operation, fixed, argument, typ)
         return AsmOperand(AsmOperandKind.OPERAND, operand.number, _bits(typ))
     assert isinstance(result_type, RegisterClassResult)
     register_operand = RegisterClassOperand(result_type.register_class)
     register_operand.subregister_index = result_type.subregister_index
-    operand = isel._isel_reg_op_direct(ctx, operation, register_operand, argument)
+    operand = _register_input(ctx, operation, register_operand, argument, typ)
     constraints = operand_constraints(operation)
     tied = constraints[operand.number]
     assert isinstance(tied, RegisterClassOperand)

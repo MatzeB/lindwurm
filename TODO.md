@@ -201,10 +201,6 @@ Nobody works on these unless the user lifts the exclusion.
   selected. What already landed (`llvm.get.rounding`/`set.rounding`, the
   attribute check) stays, but nothing builds on it.
 
-- Inline assembly: frozen for now. The first version landed (doc/x86_isel.md,
-  "Inline assembly"); the unsupported forms listed in item 8 (memory operands of a value, x87 and flag outputs, alignstack,
-  Intel syntax, unwinding asm, asm goto) are paused. Do not extend it, and do
-  not spend time on minisat, until the user resumes it.
 - `setjmp`/`longjmp`, including `__builtin_setjmp`/`__builtin_longjmp`
   and `llvm.eh.sjlj.*`: no further work for now. Programs that need them
   (the four `__builtin_longjmp` cases from the inventory) stay unsupported
@@ -216,7 +212,7 @@ Code and regression coverage checked at `38520c6e`. These are remaining
 limitations, not a list of features to reimplement. Program inventories and
 measurements live in `doc/benchmark_log.md`; `scripts/benchmarks.toml` names
 the whole-program inputs. This audit does not rerun that inventory. Item
-numbers are stable references, including the frozen item 8.
+numbers are stable references.
 
 **1. Whole-program coverage.** `scripts/backend_inventory.py` checks function
 bodies independently; it does not establish module emission, linkage or runtime
@@ -447,10 +443,10 @@ and rejected wide accesses. The missing intrinsic/bundle cases need minimized
 backend fixtures. Alias-aware load folding is tracked under performance item
 8; it must also preserve acyclic state/data dependencies.
 
-**8. Inline assembly — frozen.**
+**8. Inline assembly.**
 `x86/isel/_isel_inline_asm.py:select_inline_asm()` and `x86/inline_asm.py`
 lack early-clobber outputs in a named register (`=&{eax}`; class registers
-are supported), direct value-memory operands, x87/flag outputs,
+are supported), direct value-memory operands, x87 outputs,
 `alignstack`, Intel syntax, unwinding asm and `callbr`/asm goto. Indirect
 memory operands also materialize an address register instead of using a
 folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
@@ -458,7 +454,7 @@ folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
 `test/x86/regalloc/cg.early_clobber.t`, `early_clobber_alloc.mi` and
 `early_clobber_asm.mi` the early-clobber outputs; dedicated
 rejection fixtures for the remaining constraints are absent. See doc/x86_isel.md,
-"Inline assembly", and leave this item paused as required by Excluded.
+"Inline assembly".
 
 ## Vector legalization: what is left
 
@@ -4049,8 +4045,7 @@ Prioritize reductions by effort:
    indirect output storage, tied inputs, element types, clobbers and memory
    effects; do not remove the barrier just because its template is empty.
    Reduce a barrier from the saved IR before changing constraint selection.
-   See also "8. Inline assembly — frozen" above for the related output
-   constraints; this remains future work, not an instruction to unfreeze it.
+   See also "8. Inline assembly" above for the related output constraints.
 
 The passing image drivers and LCALS subset A checks are useful correctness
 coverage, but their normal Google Benchmark commands calibrate the amount of

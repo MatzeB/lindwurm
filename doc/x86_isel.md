@@ -521,7 +521,19 @@ the call's arguments in order:
 | `0`-`9` | the output's register, tied; an output in memory shares its memory |
 | `=&r` and the like, `+&r` | an early-clobber result, in a register of its own apart from every input but its tied one (doc/mir_verify.md); in a named register (`=&{eax}`) rejected |
 | `i`, `n`, `e` and the like, with a constant | an immediate, `$42` |
+| `i` with a symbol | a relocatable immediate, with a constant addend when present |
+| `p`, `ip` | an effective address with `${N:a}`. `ip` first tries the immediate form |
+| `={@ccc}` and other `={@cc…}` outputs | an integer 0 or 1 from the requested x86 condition |
 | `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
+
+An `i1` register input uses a byte register. LLVM can leave bits above
+the low bit unspecified. We choose zero for those bits, so wider
+template modifiers also read 0 or 1. For a flag output, the template sets
+EFLAGS and the emitter appends SETcc inside the same machine operation.
+Outputs wider than a byte use MOVZX, so several outputs can read the same
+flags. Each flag output occupies its LLVM operand number and has no
+printable template operand. Keeping flag capture inside INLINEASM
+prevents the scheduler from inserting an intervening flag clobber.
 
 The properties map each `$N` to a result, an operand or an immediate, with
 the value's width; MIR prints them `x.INLINEASM ["fnstcw $0", ("m1:16"),
