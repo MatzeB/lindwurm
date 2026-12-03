@@ -222,20 +222,46 @@ pub fn remove_dead_code_with(
     !dead_args.is_empty() || !dead_ops.is_empty()
 }
 pub fn remove_unused_block_arguments(c: &mut Context, f: &MIFunction) -> bool {
-    let mut changed = false;
-    loop {
-        let candidate = f
-            .blocks(c)
-            .iter()
-            .copied()
-            .filter(|&b| Some(b) != f.entry(c) && Some(b) != f.exit(c))
-            .flat_map(|b| c.block(b).arguments().iter().copied())
-            .find(|&v| c.value(v).ty != Type::State && c.value(v).uses().is_empty());
-        let Some(v) = candidate else {
-            break;
+    // Removing an argument takes away only the uses its incoming edges made, so what is removed
+    // in the end, and what stays in which order, does not depend on the order of removal. An
+    // argument becomes unused only when one it feeds is removed: those are looked at again,
+    // instead of every argument after each removal.
+    let (entry, exit) = (f.entry(c), f.exit(c));
+    let removable = |c: &Context, v: ValueId| {
+        let ValueProducer::Block(b) = c.value(v).owner else {
+            return false;
         };
+        c.block(b).parent == f.body
+            && Some(b) != entry
+            && Some(b) != exit
+            && c.block(b).arguments().get(c.value(v).number) == Some(&v)
+            && c.value(v).ty != Type::State
+            && c.value(v).uses().is_empty()
+    };
+    let mut pending: Vec<ValueId> = f
+        .blocks(c)
+        .iter()
+        .flat_map(|&b| c.block(b).arguments().iter().copied())
+        .collect();
+    pending.reverse();
+    let mut changed = false;
+    while let Some(v) = pending.pop() {
+        if !removable(c, v) {
+            continue;
+        }
+        let ValueProducer::Block(b) = c.value(v).owner else {
+            unreachable!()
+        };
+        let number = c.value(v).number;
+        let fed: Vec<ValueId> = c
+            .block(b)
+            .incoming()
+            .iter()
+            .filter_map(|&e| c.operand(c.edge(e).operands()[number]).value)
+            .collect();
         c.remove_block_argument(v);
         changed = true;
+        pending.extend(fed);
     }
     changed
 }
