@@ -1,0 +1,161 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @llvm.x86.rdtsc()
+declare { i64, i32 } @llvm.x86.rdtscp()
+declare i64 @llvm.x86.rdpmc(i32)
+declare i64 @llvm.x86.rdpru(i32)
+declare i32 @llvm.x86.rdpid()
+declare i64 @ordered_tsc(ptr, i32)
+declare i64 @timestamp_aux(ptr)
+declare i64 @pmc(i32)
+declare i64 @pru(i32) "target-features"="+rdpru"
+declare i32 @pid() "target-features"="+rdpid"
+declare void @discard_tsc()
+declare { i64, i32 } @rdtscp_pair()
+declare i32 @rdtscp_aux_only()
+}
+g = import generic
+func @ordered_tsc {
+  ^entry(%0:state, %p:llvm<ptr>, %value:llvm<i32>):
+    %first:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.rdtsc", function_type=llvm<"i64 ()">] %0
+    %2:state = g.store [align=4] %value, %p, %1
+    %second:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.x86.rdtsc", function_type=llvm<"i64 ()">] %2
+    %delta:llvm<i64> = g.sub %second, %first
+    g.return
+    > ^exit %3, %delta
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// ordered_tsc:
+// 	.cfi_startproc
+// 	rdtsc
+// 	movl	%esi, (%rdi)
+// 	shlq	$32, %rdx
+// 	movq	%rax, %rcx
+// 	orq	%rdx, %rcx
+// 	rdtsc
+// 	shlq	$32, %rdx
+// 	orq	%rdx, %rax
+// 	subq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @timestamp_aux {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %pair:llvm<{ i64, i32 }>, %1:state = g.builtin_call [callee_name="llvm.x86.rdtscp", function_type=llvm<"{ i64, i32 } ()">] %0
+    %aux:llvm<i32> = g.extract_value [indices=(1)] %pair
+    %2:state = g.store [align=4] %aux, %p, %1
+    %timestamp:llvm<i64> = g.extract_value [indices=(0)] %pair
+    g.return
+    > ^exit %2, %timestamp
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// timestamp_aux:
+// 	.cfi_startproc
+// 	rdtscp
+// 	movl	%ecx, (%rdi)
+// 	shlq	$32, %rdx
+// 	orq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pmc {
+  ^entry(%0:state, %counter:llvm<i32>):
+    %result:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.rdpmc", function_type=llvm<"i64 (i32)">] %counter, %0
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// pmc:
+// 	.cfi_startproc
+// 	movl	%edi, %ecx
+// 	rdpmc
+// 	shlq	$32, %rdx
+// 	orq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pru {
+  attributes "target-features"="+rdpru"
+  ^entry(%0:state, %counter:llvm<i32>):
+    %result:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.rdpru", function_type=llvm<"i64 (i32)">] %counter, %0
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// pru:
+// 	.cfi_startproc
+// 	movl	%edi, %ecx
+// 	rdpru
+// 	shlq	$32, %rdx
+// 	orq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pid {
+  attributes "target-features"="+rdpid"
+  ^entry(%0:state):
+    %result:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.rdpid", function_type=llvm<"i32 ()">] %0
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// pid:
+// 	.cfi_startproc
+// 	rdpid	%rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @discard_tsc {
+  ^entry(%0:state):
+    %1:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.x86.rdtsc", function_type=llvm<"i64 ()">] %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// discard_tsc:
+// 	.cfi_startproc
+// 	rdtsc
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rdtscp_pair {
+  ^entry(%0:state):
+    %pair:llvm<{ i64, i32 }>, %1:state = g.builtin_call [callee_name="llvm.x86.rdtscp", function_type=llvm<"{ i64, i32 } ()">] %0
+    g.return
+    > ^exit %1, %pair
+  ^exit(%2:state, %3:llvm<{ i64, i32 }>):
+}
+// ```output
+// rdtscp_pair:
+// 	.cfi_startproc
+// 	rdtscp
+// 	shlq	$32, %rdx
+// 	orq	%rdx, %rax
+// 	movq	%rcx, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rdtscp_aux_only {
+  ^entry(%0:state):
+    %pair:llvm<{ i64, i32 }>, %1:state = g.builtin_call [callee_name="llvm.x86.rdtscp", function_type=llvm<"{ i64, i32 } ()">] %0
+    %aux:llvm<i32> = g.extract_value [indices=(1)] %pair
+    g.return
+    > ^exit %1, %aux
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// rdtscp_aux_only:
+// 	.cfi_startproc
+// 	rdtscp
+// 	movq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
