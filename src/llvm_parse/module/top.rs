@@ -42,6 +42,7 @@ pub(super) fn parse_module_tokens(
     graph.set_python_constant_pooling(options.python_constant_pooling);
     graph.defer_type_names();
     graph.defer_instruction_metadata_contracts(true);
+    graph.defer_metadata_scopes(true);
     // LLVM IR spends about 60 bytes on an instruction, and values and operands come at about
     // twice that rate.
     graph.reserve(input.len() / 64, input.len() / 32);

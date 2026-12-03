@@ -31,7 +31,10 @@ impl Module {
     }
 
     pub(super) fn check_metadata_class_users(&self, node: MetadataId) -> Result<(), IrError> {
-        if self.metadata_class(node)? == Some(MetadataClass::ArgumentList)
+        // A fresh reader checks every argument list at once (`check_argument_list_users`): a
+        // module-wide scan of uses per inline argument list is quadratic.
+        if !self.defer_metadata_scopes
+            && self.metadata_class(node)? == Some(MetadataClass::ArgumentList)
             && (self.metadata_node(node)?.number.is_some()
                 || self
                     .metadata_uses(node)?
@@ -39,6 +42,48 @@ impl Module {
                     .any(|use_| !matches!(use_.owner, MetadataUseOwner::MetadataAsValue(_))))
         {
             return Err(IrError::InvalidMetadata);
+        }
+        Ok(())
+    }
+
+    /// `check_metadata_class_users` for every argument list of the module at once: none is
+    /// numbered, and none is used but by a wrapper (not by a node, named metadata or an
+    /// attachment).
+    pub(crate) fn check_argument_list_users(&self) -> Result<(), IrError> {
+        let argument_list = |node: MetadataId| -> Result<bool, IrError> {
+            Ok(self.metadata_class(node)? == Some(MetadataClass::ArgumentList))
+        };
+        let mut roots: Vec<MetadataId> = Vec::new();
+        for (node, metadata) in self.metadata_nodes() {
+            if metadata.number.is_some() && argument_list(node)? {
+                return Err(IrError::InvalidMetadata);
+            }
+            if let Some(data) = &metadata.data {
+                roots.extend(data.values().filter_map(|value| match value {
+                    MetadataValue::Node(child) => Some(*child),
+                    _ => None,
+                }));
+            }
+        }
+        for (_, root) in self.named_metadata_entries() {
+            roots.extend(root.operands.iter().copied());
+        }
+        for (_, global) in self.globals() {
+            roots.extend(global.metadata.iter().map(|a| a.node));
+        }
+        for (_, symbol) in self.indirect_symbols() {
+            roots.extend(symbol.metadata.iter().map(|a| a.node));
+        }
+        for (_, function) in self.functions() {
+            roots.extend(function.metadata.iter().map(|a| a.node));
+        }
+        for instruction in self.instructions.iter().flatten() {
+            roots.extend(instruction.metadata.iter().map(|a| a.node));
+        }
+        for node in roots {
+            if argument_list(node)? {
+                return Err(IrError::InvalidMetadata);
+            }
         }
         Ok(())
     }

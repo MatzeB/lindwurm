@@ -54,6 +54,7 @@ mod metadata_cloning;
 mod metadata_contracts;
 mod metadata_edits;
 mod metadata_payload_edits;
+mod metadata_scopes;
 mod metadata_uses;
 mod module_flags;
 mod movement;
@@ -2378,6 +2379,9 @@ pub struct Module {
     type_indices: HashMap<TypeName, usize>,
     defer_type_binding: bool,
     defer_instruction_metadata_contracts: bool,
+    /// Fresh-reader construction: the function-local values in metadata are checked once, at
+    /// the end (`check_metadata_scopes`), not as each operand or wrapper is added.
+    defer_metadata_scopes: bool,
     functions: Vec<Option<Function>>,
     globals: Vec<Option<Global>>,
     indirect_symbols: Vec<Option<IndirectSymbol>>,
@@ -2432,6 +2436,7 @@ impl Module {
             type_indices: HashMap::default(),
             defer_type_binding: false,
             defer_instruction_metadata_contracts: false,
+            defer_metadata_scopes: false,
             functions: Vec::new(),
             globals: Vec::new(),
             indirect_symbols: Vec::new(),
@@ -3434,7 +3439,9 @@ impl Module {
         match &data {
             MetadataAsValueData::Node(node) => {
                 self.metadata_node(*node)?;
-                self.check_metadata_attachment_scope(*node, scope)?;
+                if !self.defer_metadata_scopes {
+                    self.check_metadata_attachment_scope(*node, scope)?;
+                }
             }
             MetadataAsValueData::Value { .. } => return Err(IrError::InvalidMetadata),
             _ => {}
@@ -7680,17 +7687,20 @@ impl Module {
         target: MetadataId,
         function: FunctionId,
     ) -> Result<bool, IrError> {
+        // One seen set for all roots: a node a root reached without finding `target` does not
+        // reach it from another root either.
+        let seen = &mut HashSet::default();
         for wrapper in self.metadata_values.iter().flatten() {
             if let MetadataAsValueData::Node(node) = wrapper.data
                 && wrapper.scope != Some(function)
-                && self.metadata_reaches(node, target, &mut HashSet::default())?
+                && self.metadata_reaches(node, target, seen)?
             {
                 return Ok(false);
             }
         }
         for named in self.named_metadata.iter().flatten() {
             for &node in &named.operands {
-                if self.metadata_reaches(node, target, &mut HashSet::default())? {
+                if self.metadata_reaches(node, target, seen)? {
                     return Ok(false);
                 }
             }
@@ -7699,21 +7709,21 @@ impl Module {
         // named-metadata/attachment consumer. They cannot contain local values.
         for item in &self.items {
             if let ModuleItem::Metadata(node) = *item
-                && self.metadata_reaches(node, target, &mut HashSet::default())?
+                && self.metadata_reaches(node, target, seen)?
             {
                 return Ok(false);
             }
         }
         for global in self.globals.iter().flatten() {
             for attachment in &global.metadata {
-                if self.metadata_reaches(attachment.node, target, &mut HashSet::default())? {
+                if self.metadata_reaches(attachment.node, target, seen)? {
                     return Ok(false);
                 }
             }
         }
         for symbol in self.indirect_symbols.iter().flatten() {
             for attachment in symbol.metadata() {
-                if self.metadata_reaches(attachment.node, target, &mut HashSet::default())? {
+                if self.metadata_reaches(attachment.node, target, seen)? {
                     return Ok(false);
                 }
             }
@@ -7721,7 +7731,7 @@ impl Module {
         for instruction in self.instructions.iter().flatten() {
             for attachment in &instruction.metadata {
                 if self.block(instruction.parent)?.parent != function
-                    && self.metadata_reaches(attachment.node, target, &mut HashSet::default())?
+                    && self.metadata_reaches(attachment.node, target, seen)?
                 {
                     return Ok(false);
                 }
@@ -7729,9 +7739,7 @@ impl Module {
         }
         for (id, owner) in self.functions() {
             for attachment in owner.metadata() {
-                if id != function
-                    && self.metadata_reaches(attachment.node, target, &mut HashSet::default())?
-                {
+                if id != function && self.metadata_reaches(attachment.node, target, seen)? {
                     return Ok(false);
                 }
             }
@@ -7936,7 +7944,11 @@ impl Module {
                 if *slot != id || &candidate.ty != ty {
                     return Err(IrError::TypeMismatch);
                 }
-                if let Some(function) = self.value_function(value)?
+                // Verification and fresh readers check every node at once
+                // (`check_metadata_scopes`), not a graph walk per local value.
+                if check_consumers
+                    && !self.defer_metadata_scopes
+                    && let Some(function) = self.value_function(value)?
                     && !self.metadata_local_scope(owner, function)?
                 {
                     return Err(IrError::CrossFunction);
@@ -9306,6 +9318,13 @@ impl Module {
                 _ => {}
             }
         }
+        // The module items defining each metadata node, counted once rather than per node.
+        let mut definitions: HashMap<MetadataId, usize> = HashMap::default();
+        for item in &self.items {
+            if let ModuleItem::Metadata(node) = *item {
+                *definitions.entry(node).or_default() += 1;
+            }
+        }
         for node in &self.metadata_nodes {
             let data = node.data.as_ref().ok_or(IrError::InvalidMetadata)?;
             data.validate_debug(node.distinct)?;
@@ -9314,13 +9333,7 @@ impl Module {
                     .metadata_numbers
                     .get(&number)
                     .ok_or(IrError::InvalidMetadata)?;
-                if self
-                    .items
-                    .iter()
-                    .filter(|item| **item == ModuleItem::Metadata(*id))
-                    .count()
-                    != 1
-                {
+                if definitions.get(id) != Some(&1) {
                     return Err(IrError::InvalidMetadata);
                 }
             }
@@ -9359,6 +9372,7 @@ impl Module {
             }
         }
         self.verify_metadata_classes()?;
+        self.check_metadata_scopes()?;
         self.check_module_flags()?;
         for global in self.globals.iter().flatten() {
             let ty = self

@@ -2213,6 +2213,11 @@ fn finish_module(
             .normalize_intrinsic_attributes()
             .map_err(|err| error(1, format!("{err:?}")))?;
     }
+    graph.defer_metadata_scopes(false);
+    graph
+        .check_metadata_scopes()
+        .and_then(|()| graph.check_argument_list_users())
+        .map_err(|err| error(1, format!("{err:?}")))?;
     if verify {
         graph
             .bind_type_names()

@@ -16,6 +16,10 @@ impl Module {
     pub(crate) fn defer_instruction_metadata_contracts(&mut self, defer: bool) {
         self.defer_instruction_metadata_contracts = defer;
     }
+    /// Fresh-reader construction only: the reader runs `check_metadata_scopes` when done.
+    pub(crate) fn defer_metadata_scopes(&mut self, defer: bool) {
+        self.defer_metadata_scopes = defer;
+    }
     pub(super) fn check_instruction_metadata_contracts(
         &self,
         instruction: &Instruction,
