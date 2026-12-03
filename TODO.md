@@ -360,10 +360,9 @@ ones locked bit tests and those whose result is only compared the LOCK
 forms' flags. `half`/`bfloat` RMWs are computed in `float` through integer
 conversions of the bits (isel/half_bits.py); with F16C, `vcvtph2ps` and
 `vcvtps2ph` would convert a `half` in two instructions, once `half` values
-can live in XMM registers. `float_minmax()` of isel/expand.py computes
-the AND or OR of equal operands' bits in general registers (`movd` there
-and back) where ANDPS/ORPS would do, and freezes a cast of the loop's
-loaded value that cannot be undef, which keeps a cast round trip.
+can live in XMM registers. `float_minmax()` of isel/expand.py freezes a
+cast of the loop's loaded value that cannot be undef, which keeps a cast
+round trip.
 `atomic_bits()` rejects types outside native integer/pointer widths.
 i128 atomics without CX16 or 16-byte alignment raise where LLVM calls
 libatomic's `__atomic_*_16`; a `cmpxchg` of i128 read whole raises, as

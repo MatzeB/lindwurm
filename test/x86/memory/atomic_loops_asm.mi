@@ -361,28 +361,26 @@ func @fminimum_float {
 // ```output
 // fminimum_float:
 // 	.cfi_startproc
-// 	movd	%xmm0, %ecx
 // 	movl	(%rdi), %eax
 // .LBB15_1:
 // 	movd	%eax, %xmm1
-// 	movd	%xmm1, %edx
-// 	orl	%ecx, %edx
-// 	movd	%edx, %xmm2
+// 	movaps	%xmm1, %xmm2
+// 	cmpss	$0, %xmm0, %xmm2
 // 	movaps	%xmm1, %xmm3
-// 	cmpss	$0, %xmm0, %xmm3
-// 	andps	%xmm3, %xmm2
+// 	orps	%xmm0, %xmm3
+// 	andps	%xmm2, %xmm3
 // 	movaps	%xmm1, %xmm4
 // 	minss	%xmm0, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm2
-// 	movaps	%xmm1, %xmm3
-// 	cmpss	$3, %xmm0, %xmm3
+// 	andnps	%xmm4, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm2
+// 	cmpss	$3, %xmm0, %xmm2
 // 	addss	%xmm0, %xmm1
-// 	andps	%xmm3, %xmm1
-// 	andnps	%xmm2, %xmm3
-// 	orps	%xmm3, %xmm1
-// 	movd	%xmm1, %edx
-// 	lock	cmpxchgl	%edx, (%rdi)
+// 	andps	%xmm2, %xmm1
+// 	andnps	%xmm3, %xmm2
+// 	orps	%xmm2, %xmm1
+// 	movd	%xmm1, %ecx
+// 	lock	cmpxchgl	%ecx, (%rdi)
 // 	jne	.LBB15_1
 // 	movd	%eax, %xmm0
 // 	retq
@@ -414,23 +412,21 @@ func @fmaximumnum_double {
 // 	movaps	%xmm1, %xmm3
 // 	andps	%xmm4, %xmm3
 // 	orps	%xmm2, %xmm3
-// 	movq	%xmm4, %rcx
-// 	movq	%xmm3, %rdx
-// 	andq	%rdx, %rcx
-// 	movq	%rcx, %xmm5
+// 	movaps	%xmm4, %xmm5
+// 	cmpsd	$0, %xmm3, %xmm5
 // 	movaps	%xmm4, %xmm6
-// 	cmpsd	$0, %xmm3, %xmm6
-// 	andps	%xmm6, %xmm5
+// 	andps	%xmm3, %xmm6
+// 	andps	%xmm5, %xmm6
 // 	movaps	%xmm4, %xmm7
 // 	maxsd	%xmm3, %xmm7
-// 	andnps	%xmm7, %xmm6
-// 	orps	%xmm6, %xmm5
-// 	movaps	%xmm4, %xmm6
-// 	cmpsd	$3, %xmm3, %xmm6
+// 	andnps	%xmm7, %xmm5
+// 	orps	%xmm5, %xmm6
+// 	movaps	%xmm4, %xmm5
+// 	cmpsd	$3, %xmm3, %xmm5
 // 	addsd	%xmm3, %xmm4
-// 	andps	%xmm6, %xmm4
-// 	andnps	%xmm5, %xmm6
-// 	orps	%xmm6, %xmm4
+// 	andps	%xmm5, %xmm4
+// 	andnps	%xmm6, %xmm5
+// 	orps	%xmm5, %xmm4
 // 	movq	%xmm4, %rcx
 // 	lock	cmpxchgq	%rcx, (%rdi)
 // 	jne	.LBB16_1

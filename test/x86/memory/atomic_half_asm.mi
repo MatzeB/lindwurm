@@ -136,40 +136,38 @@ func @fmaximum_bfloat {
 // 	.cfi_startproc
 // 	shll	$16, %esi
 // 	movd	%esi, %xmm0
-// 	movd	%xmm0, %ecx
 // 	movzwl	(%rdi), %eax
 // .LBB2_1:
-// 	movl	%eax, %edx
-// 	shll	$16, %edx
-// 	movd	%edx, %xmm1
-// 	movd	%xmm1, %edx
-// 	andl	%ecx, %edx
-// 	movd	%edx, %xmm2
+// 	movl	%eax, %ecx
+// 	shll	$16, %ecx
+// 	movd	%ecx, %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	cmpss	$0, %xmm0, %xmm2
 // 	movaps	%xmm1, %xmm3
-// 	cmpss	$0, %xmm0, %xmm3
-// 	andps	%xmm3, %xmm2
+// 	andps	%xmm0, %xmm3
+// 	andps	%xmm2, %xmm3
 // 	movaps	%xmm1, %xmm4
 // 	maxss	%xmm0, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm2
-// 	movaps	%xmm1, %xmm3
-// 	cmpss	$3, %xmm0, %xmm3
+// 	andnps	%xmm4, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm2
+// 	cmpss	$3, %xmm0, %xmm2
 // 	addss	%xmm0, %xmm1
-// 	andps	%xmm3, %xmm1
-// 	andnps	%xmm2, %xmm3
-// 	orps	%xmm3, %xmm1
-// 	movd	%xmm1, %edx
+// 	andps	%xmm2, %xmm1
+// 	andnps	%xmm3, %xmm2
+// 	orps	%xmm2, %xmm1
+// 	movd	%xmm1, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$16, %edx
 // 	movl	%edx, %esi
+// 	andl	$1, %esi
+// 	leal	32767(%rcx,%rsi), %esi
 // 	shrl	$16, %esi
-// 	movl	%esi, %r8d
-// 	andl	$1, %r8d
-// 	leal	32767(%rdx,%r8), %r8d
-// 	shrl	$16, %r8d
-// 	orl	$64, %esi
-// 	andl	$2147483647, %edx
-// 	cmpl	$2139095040, %edx
-// 	cmoval	%esi, %r8d
-// 	lock	cmpxchgw	%r8w, (%rdi)
+// 	orl	$64, %edx
+// 	andl	$2147483647, %ecx
+// 	cmpl	$2139095040, %ecx
+// 	cmoval	%edx, %esi
+// 	lock	cmpxchgw	%si, (%rdi)
 // 	jne	.LBB2_1
 // 	retq
 // 	.cfi_endproc
@@ -260,40 +258,38 @@ func @fmaximum_unread_bfloat {
 // 	.cfi_startproc
 // 	shll	$16, %esi
 // 	movd	%esi, %xmm0
-// 	movd	%xmm0, %ecx
 // 	movzwl	(%rdi), %eax
 // .LBB4_1:
-// 	movl	%eax, %edx
-// 	shll	$16, %edx
-// 	movd	%edx, %xmm1
-// 	movd	%xmm1, %edx
-// 	andl	%ecx, %edx
-// 	movd	%edx, %xmm2
+// 	movl	%eax, %ecx
+// 	shll	$16, %ecx
+// 	movd	%ecx, %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	cmpss	$0, %xmm0, %xmm2
 // 	movaps	%xmm1, %xmm3
-// 	cmpss	$0, %xmm0, %xmm3
-// 	andps	%xmm3, %xmm2
+// 	andps	%xmm0, %xmm3
+// 	andps	%xmm2, %xmm3
 // 	movaps	%xmm1, %xmm4
 // 	maxss	%xmm0, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm2
-// 	movaps	%xmm1, %xmm3
-// 	cmpss	$3, %xmm0, %xmm3
+// 	andnps	%xmm4, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm2
+// 	cmpss	$3, %xmm0, %xmm2
 // 	addss	%xmm0, %xmm1
-// 	andps	%xmm3, %xmm1
-// 	andnps	%xmm2, %xmm3
-// 	orps	%xmm3, %xmm1
-// 	movd	%xmm1, %edx
+// 	andps	%xmm2, %xmm1
+// 	andnps	%xmm3, %xmm2
+// 	orps	%xmm2, %xmm1
+// 	movd	%xmm1, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$16, %edx
 // 	movl	%edx, %esi
+// 	andl	$1, %esi
+// 	leal	32767(%rcx,%rsi), %esi
 // 	shrl	$16, %esi
-// 	movl	%esi, %r8d
-// 	andl	$1, %r8d
-// 	leal	32767(%rdx,%r8), %r8d
-// 	shrl	$16, %r8d
-// 	orl	$64, %esi
-// 	andl	$2147483647, %edx
-// 	cmpl	$2139095040, %edx
-// 	cmoval	%esi, %r8d
-// 	lock	cmpxchgw	%r8w, (%rdi)
+// 	orl	$64, %edx
+// 	andl	$2147483647, %ecx
+// 	cmpl	$2139095040, %ecx
+// 	cmoval	%edx, %esi
+// 	lock	cmpxchgw	%si, (%rdi)
 // 	jne	.LBB4_1
 // 	retq
 // 	.cfi_endproc

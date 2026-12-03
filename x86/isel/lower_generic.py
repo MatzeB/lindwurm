@@ -137,11 +137,12 @@ from mir.arbitrary import arbitrary_state, is_arbitrary
 from mir.definition_order import sort_into_definition_order
 from mir.exceptions import exception_type_ids
 from mir.mifunction import MIFunction, landing_pads
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import input_state, optional_input_state, type_state
 from x86.gen.features import X86Feature
 from x86.generic_ops import (
     I_FloatAbs,
+    I_FloatAnd,
     I_FloatNeg,
     I_FloatOr,
     I_FloatSign,
@@ -1059,6 +1060,47 @@ def _lower_fp80_bitcast(_ctx: RewriteContext, operation: Operation) -> bool:
 
 R_LOWER_FP80_BITCAST = RewriteRule(_lower_fp80_bitcast, operations=(ops.I_BitCast,))
 
+_FLOAT_LOGIC: dict[OperationName, MIOperationName] = {
+    ops.I_And: I_FloatAnd,
+    ops.I_Or: I_FloatOr,
+}
+
+
+def _float_logic(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`bitcast(and/or(bitcast a, bitcast b))` of `float` or `double`, the
+    `and` or `or` read only there, as ANDPS or ORPS of `a` and `b` in their
+    XMM registers rather than through general ones, as the signed zeros of
+    `float_minmax()` have it."""
+    typ = g.value_type(operation.results[0])
+    (source,) = g.data_inputs(operation)
+    if (
+        typ not in (typ_float, typ_double)
+        or not g.matches(source, ops.I_And, ops.I_Or)
+        or len(source.uses) != 1
+    ):
+        return False
+    logic = g.operation(source)
+    operands = []
+    for value in g.data_inputs(logic):
+        if not g.matches(value, ops.I_BitCast):
+            return False
+        (original,) = g.data_inputs(g.operation(value))
+        if g.value_type(original) is not typ:
+            return False
+        operands.append(original)
+    result = build_value(
+        operation.block,
+        _FLOAT_LOGIC[logic.name],
+        typ,
+        operands,
+        MIOperationProperties(),
+    )
+    replace_pure(operation, result)
+    return True
+
+
+R_FLOAT_LOGIC = RewriteRule(_float_logic, operations=(ops.I_BitCast,))
+
 
 def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
     """A load or store of an integer of 17 to 63 bits other than 32, which
@@ -1443,6 +1485,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_WIDEN_OVERFLOW_ARITHMETIC,
         R_LOWER_FREM,
         R_LOWER_FP80_BITCAST,
+        R_FLOAT_LOGIC,
         R_SPLIT_ODD_MEMORY,
         R_SPLIT_STRUCT_SELECT,
     )

@@ -3,8 +3,9 @@
 These retain scalar floating-point types until selection. FloatNeg/FloatAbs
 carry their bit mask as operand 1, as does FloatSign, which keeps only the
 sign bit; FloatOr joins the bits of its two operands, which a copysign puts
-together. FPToUI64 carries its 2**63 threshold in operand 1. All are pure;
-their constants pass through ordinary legalization. FP80LowBits and
+together, and FloatAnd keeps the bits both have. FPToUI64 carries its 2**63
+threshold in operand 1. All are pure; their constants pass through ordinary
+legalization. FP80LowBits and
 FP80HighBits expose the low 64 bits and zero-extended high 16 bits of the
 XMM carrier. FP80FromBits builds that carrier from two integer limbs.
 
@@ -73,6 +74,7 @@ I_FloatNeg = _name("I_X86FloatNeg", "float_neg")
 I_FloatAbs = _name("I_X86FloatAbs", "float_abs")
 I_FloatSign = _name("I_X86FloatSign", "float_sign")
 I_FloatOr = _name("I_X86FloatOr", "float_or")
+I_FloatAnd = _name("I_X86FloatAnd", "float_and")
 I_FPToUI64 = _name("I_X86FPToUI64", "fptoui64")
 I_FP80LowBits = _name("I_X86FP80LowBits", "fp80_low_bits")
 I_FP80HighBits = _name("I_X86FP80HighBits", "fp80_high_bits")

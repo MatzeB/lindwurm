@@ -126,23 +126,21 @@ func @maximum_f32 {
 // ```output
 // maximum_f32:
 // 	.cfi_startproc
-// 	movd	%xmm0, %eax
-// 	movd	%xmm1, %ecx
-// 	andl	%ecx, %eax
-// 	movd	%eax, %xmm2
+// 	movaps	%xmm0, %xmm2
+// 	cmpss	$0, %xmm1, %xmm2
 // 	movaps	%xmm0, %xmm3
-// 	cmpss	$0, %xmm1, %xmm3
-// 	andps	%xmm3, %xmm2
+// 	andps	%xmm1, %xmm3
+// 	andps	%xmm2, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	maxss	%xmm1, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm2
-// 	movaps	%xmm0, %xmm3
-// 	addss	%xmm1, %xmm3
+// 	andnps	%xmm4, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movaps	%xmm0, %xmm2
+// 	addss	%xmm1, %xmm2
 // 	cmpss	$3, %xmm1, %xmm0
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm2, %xmm0
-// 	orps	%xmm3, %xmm0
+// 	andps	%xmm0, %xmm2
+// 	andnps	%xmm3, %xmm0
+// 	orps	%xmm2, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -157,23 +155,21 @@ func @maximum_f64 {
 // ```output
 // maximum_f64:
 // 	.cfi_startproc
-// 	movq	%xmm0, %rax
-// 	movq	%xmm1, %rcx
-// 	andq	%rcx, %rax
-// 	movq	%rax, %xmm2
+// 	movaps	%xmm0, %xmm2
+// 	cmpsd	$0, %xmm1, %xmm2
 // 	movaps	%xmm0, %xmm3
-// 	cmpsd	$0, %xmm1, %xmm3
-// 	andps	%xmm3, %xmm2
+// 	andps	%xmm1, %xmm3
+// 	andps	%xmm2, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	maxsd	%xmm1, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm2
-// 	movaps	%xmm0, %xmm3
-// 	addsd	%xmm1, %xmm3
+// 	andnps	%xmm4, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movaps	%xmm0, %xmm2
+// 	addsd	%xmm1, %xmm2
 // 	cmpsd	$3, %xmm1, %xmm0
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm2, %xmm0
-// 	orps	%xmm3, %xmm0
+// 	andps	%xmm0, %xmm2
+// 	andnps	%xmm3, %xmm0
+// 	orps	%xmm2, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -188,23 +184,21 @@ func @minimum_f32 {
 // ```output
 // minimum_f32:
 // 	.cfi_startproc
-// 	movd	%xmm0, %eax
-// 	movd	%xmm1, %ecx
-// 	orl	%ecx, %eax
-// 	movd	%eax, %xmm2
+// 	movaps	%xmm0, %xmm2
+// 	cmpss	$0, %xmm1, %xmm2
 // 	movaps	%xmm0, %xmm3
-// 	cmpss	$0, %xmm1, %xmm3
-// 	andps	%xmm3, %xmm2
+// 	orps	%xmm1, %xmm3
+// 	andps	%xmm2, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	minss	%xmm1, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm2
-// 	movaps	%xmm0, %xmm3
-// 	addss	%xmm1, %xmm3
+// 	andnps	%xmm4, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movaps	%xmm0, %xmm2
+// 	addss	%xmm1, %xmm2
 // 	cmpss	$3, %xmm1, %xmm0
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm2, %xmm0
-// 	orps	%xmm3, %xmm0
+// 	andps	%xmm0, %xmm2
+// 	andnps	%xmm3, %xmm0
+// 	orps	%xmm2, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -219,23 +213,21 @@ func @minimum_f64 {
 // ```output
 // minimum_f64:
 // 	.cfi_startproc
-// 	movq	%xmm0, %rax
-// 	movq	%xmm1, %rcx
-// 	orq	%rcx, %rax
-// 	movq	%rax, %xmm2
+// 	movaps	%xmm0, %xmm2
+// 	cmpsd	$0, %xmm1, %xmm2
 // 	movaps	%xmm0, %xmm3
-// 	cmpsd	$0, %xmm1, %xmm3
-// 	andps	%xmm3, %xmm2
+// 	orps	%xmm1, %xmm3
+// 	andps	%xmm2, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	minsd	%xmm1, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm2
-// 	movaps	%xmm0, %xmm3
-// 	addsd	%xmm1, %xmm3
+// 	andnps	%xmm4, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movaps	%xmm0, %xmm2
+// 	addsd	%xmm1, %xmm2
 // 	cmpsd	$3, %xmm1, %xmm0
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm2, %xmm0
-// 	orps	%xmm3, %xmm0
+// 	andps	%xmm0, %xmm2
+// 	andnps	%xmm3, %xmm0
+// 	orps	%xmm2, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -263,23 +255,21 @@ func @maximumnum_f32 {
 // 	andnps	%xmm1, %xmm3
 // 	andps	%xmm0, %xmm2
 // 	orps	%xmm3, %xmm2
-// 	movd	%xmm0, %eax
-// 	movd	%xmm2, %ecx
-// 	andl	%ecx, %eax
-// 	movd	%eax, %xmm1
+// 	movaps	%xmm0, %xmm1
+// 	cmpss	$0, %xmm2, %xmm1
 // 	movaps	%xmm0, %xmm3
-// 	cmpss	$0, %xmm2, %xmm3
-// 	andps	%xmm3, %xmm1
+// 	andps	%xmm2, %xmm3
+// 	andps	%xmm1, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	maxss	%xmm2, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm1
-// 	movaps	%xmm0, %xmm3
-// 	addss	%xmm2, %xmm3
+// 	andnps	%xmm4, %xmm1
+// 	orps	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	addss	%xmm2, %xmm1
 // 	cmpss	$3, %xmm2, %xmm0
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm1, %xmm0
-// 	orps	%xmm3, %xmm0
+// 	andps	%xmm0, %xmm1
+// 	andnps	%xmm3, %xmm0
+// 	orps	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -307,23 +297,21 @@ func @maximumnum_f64 {
 // 	andnps	%xmm1, %xmm3
 // 	andps	%xmm0, %xmm2
 // 	orps	%xmm3, %xmm2
-// 	movq	%xmm0, %rax
-// 	movq	%xmm2, %rcx
-// 	andq	%rcx, %rax
-// 	movq	%rax, %xmm1
+// 	movaps	%xmm0, %xmm1
+// 	cmpsd	$0, %xmm2, %xmm1
 // 	movaps	%xmm0, %xmm3
-// 	cmpsd	$0, %xmm2, %xmm3
-// 	andps	%xmm3, %xmm1
+// 	andps	%xmm2, %xmm3
+// 	andps	%xmm1, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	maxsd	%xmm2, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm1
-// 	movaps	%xmm0, %xmm3
-// 	addsd	%xmm2, %xmm3
+// 	andnps	%xmm4, %xmm1
+// 	orps	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	addsd	%xmm2, %xmm1
 // 	cmpsd	$3, %xmm2, %xmm0
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm1, %xmm0
-// 	orps	%xmm3, %xmm0
+// 	andps	%xmm0, %xmm1
+// 	andnps	%xmm3, %xmm0
+// 	orps	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -351,23 +339,21 @@ func @minimumnum_f32 {
 // 	andnps	%xmm1, %xmm3
 // 	andps	%xmm0, %xmm2
 // 	orps	%xmm3, %xmm2
-// 	movd	%xmm0, %eax
-// 	movd	%xmm2, %ecx
-// 	orl	%ecx, %eax
-// 	movd	%eax, %xmm1
+// 	movaps	%xmm0, %xmm1
+// 	cmpss	$0, %xmm2, %xmm1
 // 	movaps	%xmm0, %xmm3
-// 	cmpss	$0, %xmm2, %xmm3
-// 	andps	%xmm3, %xmm1
+// 	orps	%xmm2, %xmm3
+// 	andps	%xmm1, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	minss	%xmm2, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm1
-// 	movaps	%xmm0, %xmm3
-// 	addss	%xmm2, %xmm3
+// 	andnps	%xmm4, %xmm1
+// 	orps	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	addss	%xmm2, %xmm1
 // 	cmpss	$3, %xmm2, %xmm0
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm1, %xmm0
-// 	orps	%xmm3, %xmm0
+// 	andps	%xmm0, %xmm1
+// 	andnps	%xmm3, %xmm0
+// 	orps	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -395,23 +381,21 @@ func @minimumnum_f64 {
 // 	andnps	%xmm1, %xmm3
 // 	andps	%xmm0, %xmm2
 // 	orps	%xmm3, %xmm2
-// 	movq	%xmm0, %rax
-// 	movq	%xmm2, %rcx
-// 	orq	%rcx, %rax
-// 	movq	%rax, %xmm1
+// 	movaps	%xmm0, %xmm1
+// 	cmpsd	$0, %xmm2, %xmm1
 // 	movaps	%xmm0, %xmm3
-// 	cmpsd	$0, %xmm2, %xmm3
-// 	andps	%xmm3, %xmm1
+// 	orps	%xmm2, %xmm3
+// 	andps	%xmm1, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	minsd	%xmm2, %xmm4
-// 	andnps	%xmm4, %xmm3
-// 	orps	%xmm3, %xmm1
-// 	movaps	%xmm0, %xmm3
-// 	addsd	%xmm2, %xmm3
+// 	andnps	%xmm4, %xmm1
+// 	orps	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	addsd	%xmm2, %xmm1
 // 	cmpsd	$3, %xmm2, %xmm0
-// 	andps	%xmm0, %xmm3
-// 	andnps	%xmm1, %xmm0
-// 	orps	%xmm3, %xmm0
+// 	andps	%xmm0, %xmm1
+// 	andnps	%xmm3, %xmm0
+// 	orps	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```

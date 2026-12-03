@@ -1142,9 +1142,12 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_lower_minmax` | `llvm.smin.`, `llvm.smax.`, `llvm.umin.`, `llvm.umax.` | vectors shed call state; scalar widths 1-64; no bundles |
 | `_lower_ctpop` | `llvm.ctpop.` | POPCNT keeps native scalar counts; no bundles |
 | `_expand_intrinsic` | `llvm.bitreverse.`, the `.sat.` adds and subtracts, `llvm.abs.`, `llvm.scmp./ucmp.`, exact `llvm.fshl/fshr.i8`, exact `llvm.is.fpclass.f32/f64`, exact `llvm.{max,min}{num,imum,imumnum}.f32/f64`, each with its expander | the expander's own matching, no bundles |
-| `expand_atomic_rmw` | `I_AtomicRMW` | not one `native_atomic_rmw()` selects; integer of a LOCK CMPXCHG width, or float/double (isel/atomic_expand.py) |
+| `rewrite_atomic_bit_test`, `rewrite_atomic_flag_test`, `rewrite_atomic_sign_xor` (x86/isel/atomic_rewrites.py) | `I_AtomicRMW` | a single-bit `or`/`and`/`xor` read only for that bit; a result read only by conditions of the LOCK form's flags; a sign-bit `xor`, in that order before the expansion |
+| `atomic_pair_rules()` (x86/isel/atomic_pairs.py) | `I_AtomicCmpXchg`, `I_Load`, `I_Store` | i128 compare-exchange and atomic load and store; CX16 and 16-byte alignment, else they raise |
+| `expand_atomic_rmw` | `I_AtomicRMW` | not one `native_atomic_rmw()` selects; integer of a LOCK CMPXCHG width (128 with CX16), or half/bfloat/float/double (isel/atomic_expand.py) |
 | `_lower_i128_runtime` | `I_SDiv`, `I_UDiv`, `I_SRem`, `I_URem`, `I_SIToFP`, `I_UIToFP`, `I_FPToSI`, `I_FPToUI` | i128 result/source and supported float/double conversion |
 | `_lower_float_helpers` | `I_FNeg`, `I_FPToUI`; exact `llvm.fabs.f32/f64`, `llvm.copysign.f32/f64` | scalar float/double; conversion to unsigned i64; no call bundles |
+| `_float_logic` | `I_BitCast` | float/double of an `and` or `or`, read only there, of two bitcasts from that type: `x86.float_and`/`float_or`, ANDPS/ORPS in XMM registers (the signed zeros of `float_minmax()`) |
 | `_lower_resume` | `I_Resume` | explicit exception/state replacement |
 | `_lower_type_id` | `llvm.eh.typeid.for` prefix | landing-pad type table and constant type info |
 | `_lower_modf` | exact `llvm.modf.f32`, `llvm.modf.f64` | fractional/integral pair, frame slot and state chain |
@@ -1921,7 +1924,8 @@ for one variable, which it does, where llc calls again.
   folded right operand, `xorps`/`andps` with a sign mask for `fneg`/`fabs`
   (which keeps NaN payloads and signed zero), for `copysign` an `andps`
   clearing the magnitude's sign, one keeping the other operand's sign alone,
-  and an `orps` of the two, `sqrtss`/`sqrtsd`, and
+  and an `orps` of the two, `andps`/`orps` for an `and`/`or` of two values'
+  bits cast back (`_float_logic()`), `sqrtss`/`sqrtsd`, and
   `g.fma` for native `llvm.fmuladd` and `llvm.fma` forms when the
   function has FMA. A rule on `g.fma` moves eligible operand negations
   through products and lane splats and folds them into its sign flags.

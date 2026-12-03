@@ -455,6 +455,7 @@ from ..gen.registers import (
 from ..generic_ops import (
     I_CmpXchgPair,
     I_FloatAbs,
+    I_FloatAnd,
     I_FloatNeg,
     I_FloatOr,
     I_FloatSign,
@@ -4736,6 +4737,7 @@ def _isel_fp_sign(ctx: X86ISel, instruction: Operation) -> Value:
     value, mask = g.data_inputs(instruction)
     opcodes: dict[OperationName, MIOperationName] = {
         I_FloatAbs: I_ANDPSrr,
+        I_FloatAnd: I_ANDPSrr,
         I_FloatSign: I_ANDPSrr,
         I_FloatNeg: I_XORPSrr,
         I_FloatOr: I_ORPSrr,
@@ -8881,6 +8883,7 @@ type StateRule = Callable[[X86ISel, Operation], Value | Forward | None]
 VALUE_RULES: dict[OperationName, ValueRule] = {
     ARBITRARY: _isel_undef_value,
     I_FloatAbs: _isel_fp_sign,
+    I_FloatAnd: _isel_fp_sign,
     I_FloatNeg: _isel_fp_sign,
     I_FloatOr: _isel_fp_sign,
     I_FloatSign: _isel_fp_sign,
