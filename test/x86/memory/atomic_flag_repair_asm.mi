@@ -1,0 +1,2044 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: the flags of a locked instruction, which cannot be repeated, read
+// after a call or after a join are kept in a byte by a SETcc right after
+// it, and a CMP or TEST of that byte sets them again where they are read:
+// no `cannot restore` error. Each pair of a condition and its negation has
+// its SETcc and comparison (_capture_flags() of x86/flags.py); where the
+// SETcc of a select or store already reads the flags its byte is used
+// (_flag_of_setcc()), and readers before the call keep the original
+// flags. LOCK DEC, ADD, SUB, AND, OR, XOR, BTS, BTR and BTC, the
+// llvm.x86.atomic.*.cc and bt* intrinsics. Compiled from
+// atomic_flag_repair.ll (cg.atomics.t runs its checker).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@seen = external global i32
+declare void @clobber()
+declare i32 @sub_eq_call(ptr, i32, i1)
+declare i32 @sub_eq_join(ptr, i32, i1)
+declare i32 @sub_eq_twice(ptr, i32, i1)
+declare i32 @add_slt_call(ptr, i64, i1)
+declare i32 @add_slt_join(ptr, i64, i1)
+declare i32 @add_slt_byte(ptr, i64, i1)
+declare i32 @sub_ult_call(ptr, i32, i1)
+declare i32 @sub_ult_join(ptr, i32, i1)
+declare i32 @sub_ugt_call(ptr, i16, i1)
+declare i32 @sub_ugt_join(ptr, i16, i1)
+declare i32 @sub_ugt_twice(ptr, i16, i1)
+declare i32 @sub_slt_call(ptr, i32, i1)
+declare i32 @sub_slt_join(ptr, i32, i1)
+declare i32 @sub_slt_byte(ptr, i32, i1)
+declare i32 @sub_sgt_call(ptr, i8, i1)
+declare i32 @sub_sgt_join(ptr, i8, i1)
+declare i32 @or_bit_call(ptr, i32, i1)
+declare i32 @or_bit_join(ptr, i32, i1)
+declare i32 @or_bit_twice(ptr, i32, i1)
+declare i32 @add_cc_o_call(ptr, i32, i1)
+declare i32 @add_cc_o_join(ptr, i32, i1)
+declare i32 @add_cc_o_byte(ptr, i32, i1)
+declare i32 @sub_cc_p_call(ptr, i64, i1)
+declare i32 @sub_cc_p_join(ptr, i64, i1)
+declare i32 @and_cc_e_call(ptr, i16, i1)
+declare i32 @and_cc_e_join(ptr, i16, i1)
+declare i32 @and_cc_e_twice(ptr, i16, i1)
+declare i32 @or_cc_ns_call(ptr, i8, i1)
+declare i32 @or_cc_ns_join(ptr, i8, i1)
+declare i32 @or_cc_ns_byte(ptr, i8, i1)
+declare i32 @xor_cc_le_call(ptr, i32, i1)
+declare i32 @xor_cc_le_join(ptr, i32, i1)
+declare i32 @bts_rm_call(ptr, i64, i1)
+declare i32 @bts_rm_join(ptr, i64, i1)
+declare i32 @bts_rm_twice(ptr, i64, i1)
+declare i32 @btr_rm_call(ptr, i32, i1)
+declare i32 @btr_rm_join(ptr, i32, i1)
+declare i32 @btr_rm_byte(ptr, i32, i1)
+declare i32 @btc_imm_call(ptr, i16, i1)
+declare i32 @btc_imm_join(ptr, i16, i1)
+declare i8 @llvm.x86.atomic.add.cc.i32(ptr, i32, i32)
+declare i8 @llvm.x86.atomic.and.cc.i16(ptr, i16, i32)
+declare i16 @llvm.x86.atomic.btc.i16(ptr, i8)
+declare i8 @llvm.x86.atomic.btr.rm.i32(ptr, i32)
+declare i8 @llvm.x86.atomic.bts.rm.i64(ptr, i64)
+declare i8 @llvm.x86.atomic.or.cc.i8(ptr, i8, i32)
+declare i8 @llvm.x86.atomic.sub.cc.i64(ptr, i64, i32)
+declare i8 @llvm.x86.atomic.xor.cc.i32(ptr, i32, i32)
+}
+g = import generic
+func @sub_eq_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [1]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %old, %1
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// sub_eq_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	decl	(%rdi)
+// 	setne	%bl
+// 	callq	clobber@PLT
+// 	testb	%bl, %bl
+// 	je	.LBB0_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_eq_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [1]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %old, %1
+    %3:llvm<i32> = g.iconst [10]
+    %4:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %clobber, %5
+    g.br
+    > ^join %6
+  ^join(%7:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %7
+    > ^no %7
+  ^yes(%8:state):
+    g.return
+    > ^exit %8, %3
+  ^no(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// sub_eq_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	decl	(%rdi)
+// 	setne	%bl
+// 	testb	$1, %dl
+// 	je	.LBB1_2
+// 	callq	clobber@PLT
+// .LBB1_2:
+// 	testb	%bl, %bl
+// 	je	.LBB1_4
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_eq_twice {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [1]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %old, %1
+    %3:llvm<i32> = g.iconst [3]
+    %4:llvm<i32> = g.iconst [4]
+    %s:llvm<i32> = g.select %z, %3, %4
+    %seen:llvm<ptr> = g.global [@seen]
+    %5:state = g.store %s, %seen, %2
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %6:state = g.call [function_type=llvm<"void ()">] %clobber, %5
+    %7:llvm<i32> = g.iconst [10]
+    %8:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %6
+    > ^no %6
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %7
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %8
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// sub_eq_twice:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	xorl	%ebx, %ebx
+// 	lock	decl	(%rdi)
+// 	sete	%bl
+// 	cmpb	$1, %bl
+// 	movl	$3, %eax
+// 	adcl	$0, %eax
+// 	movq	seen@GOTPCREL(%rip), %rcx
+// 	movl	%eax, (%rcx)
+// 	callq	clobber@PLT
+// 	cmpl	$1, %ebx
+// 	je	.LBB2_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_slt_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>, %c:llvm<i1>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %2:state = g.call [function_type=llvm<"void ()">] %clobber, %1
+    %new:llvm<i64> = g.add %old, %v
+    %3:llvm<i64> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.slt] %new, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^yes %2
+    > ^no %2
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// add_slt_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	addq	%rsi, (%rdi)
+// 	sets	%bl
+// 	callq	clobber@PLT
+// 	cmpb	$-127, %bl
+// 	js	.LBB3_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB3_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_slt_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>, %c:llvm<i1>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %new:llvm<i64> = g.add %old, %v
+    %2:llvm<i64> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    %3:llvm<i32> = g.iconst [10]
+    %4:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %1
+    > ^join %1
+  ^side(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %clobber, %5
+    g.br
+    > ^join %6
+  ^join(%7:state):
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^yes %7
+    > ^no %7
+  ^yes(%8:state):
+    g.return
+    > ^exit %8, %3
+  ^no(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// add_slt_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	addq	%rsi, (%rdi)
+// 	sets	%bl
+// 	testb	$1, %dl
+// 	je	.LBB4_2
+// 	callq	clobber@PLT
+// .LBB4_2:
+// 	cmpb	$-127, %bl
+// 	js	.LBB4_4
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB4_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_slt_byte {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>, %c:llvm<i1>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i64> = g.add %old, %v
+    %2:llvm<i64> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    %seen:llvm<ptr> = g.global [@seen]
+    %3:state = g.store %z, %seen, %1
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %4:state = g.call [function_type=llvm<"void ()">] %clobber, %3
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^yes %4
+    > ^no %4
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// add_slt_byte:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	addq	%rsi, (%rdi)
+// 	sets	%bl
+// 	movq	seen@GOTPCREL(%rip), %rax
+// 	sets	(%rax)
+// 	callq	clobber@PLT
+// 	cmpb	$-127, %bl
+// 	js	.LBB5_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB5_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_ult_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %2:state = g.call [function_type=llvm<"void ()">] %clobber, %1
+    %z:llvm<i1> = g.icmp [pred=$g.ult] %old, %v
+    %3:llvm<i32> = g.iconst [10]
+    %4:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %2
+    > ^no %2
+  ^yes(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// sub_ult_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subl	%esi, (%rdi)
+// 	setae	%bl
+// 	callq	clobber@PLT
+// 	cmpb	$1, %bl
+// 	jb	.LBB6_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB6_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_ult_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %z:llvm<i1> = g.icmp [pred=$g.ult] %old, %v
+    %2:llvm<i32> = g.iconst [10]
+    %3:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %1
+    > ^join %1
+  ^side(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %clobber, %4
+    g.br
+    > ^join %5
+  ^join(%6:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %6
+    > ^no %6
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %2
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %3
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// sub_ult_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subl	%esi, (%rdi)
+// 	setae	%bl
+// 	testb	$1, %dl
+// 	je	.LBB7_2
+// 	callq	clobber@PLT
+// .LBB7_2:
+// 	cmpb	$1, %bl
+// 	jb	.LBB7_4
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB7_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_ugt_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>, %c:llvm<i1>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %2:state = g.call [function_type=llvm<"void ()">] %clobber, %1
+    %z:llvm<i1> = g.icmp [pred=$g.ugt] %old, %v
+    %3:llvm<i32> = g.iconst [10]
+    %4:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %2
+    > ^no %2
+  ^yes(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// sub_ugt_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subw	%si, (%rdi)
+// 	seta	%bl
+// 	callq	clobber@PLT
+// 	testb	%bl, %bl
+// 	ja	.LBB8_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB8_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_ugt_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>, %c:llvm<i1>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %z:llvm<i1> = g.icmp [pred=$g.ugt] %old, %v
+    %2:llvm<i32> = g.iconst [10]
+    %3:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %1
+    > ^join %1
+  ^side(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %clobber, %4
+    g.br
+    > ^join %5
+  ^join(%6:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %6
+    > ^no %6
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %2
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %3
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// sub_ugt_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subw	%si, (%rdi)
+// 	seta	%bl
+// 	testb	$1, %dl
+// 	je	.LBB9_2
+// 	callq	clobber@PLT
+// .LBB9_2:
+// 	testb	%bl, %bl
+// 	ja	.LBB9_4
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB9_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_ugt_twice {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>, %c:llvm<i1>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %z:llvm<i1> = g.icmp [pred=$g.ugt] %old, %v
+    %2:llvm<i32> = g.iconst [3]
+    %3:llvm<i32> = g.iconst [4]
+    %s:llvm<i32> = g.select %z, %2, %3
+    %seen:llvm<ptr> = g.global [@seen]
+    %4:state = g.store %s, %seen, %1
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %5:state = g.call [function_type=llvm<"void ()">] %clobber, %4
+    %6:llvm<i32> = g.iconst [10]
+    %7:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %5
+    > ^no %5
+  ^yes(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^no(%9:state):
+    g.return
+    > ^exit %9, %7
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// sub_ugt_twice:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subw	%si, (%rdi)
+// 	seta	%bl
+// 	movzbl	%bl, %eax
+// 	cmpb	$1, %al
+// 	movl	$3, %eax
+// 	adcl	$0, %eax
+// 	movq	seen@GOTPCREL(%rip), %rcx
+// 	movl	%eax, (%rcx)
+// 	callq	clobber@PLT
+// 	testb	%bl, %bl
+// 	ja	.LBB10_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB10_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_slt_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.monotonic] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %2:state = g.call [function_type=llvm<"void ()">] %clobber, %1
+    %z:llvm<i1> = g.icmp [pred=$g.slt] %old, %v
+    %3:llvm<i32> = g.iconst [10]
+    %4:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %2
+    > ^no %2
+  ^yes(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// sub_slt_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subl	%esi, (%rdi)
+// 	setge	%bl
+// 	callq	clobber@PLT
+// 	cmpb	$1, %bl
+// 	jl	.LBB11_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB11_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_slt_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.monotonic] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %z:llvm<i1> = g.icmp [pred=$g.slt] %old, %v
+    %2:llvm<i32> = g.iconst [10]
+    %3:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %1
+    > ^join %1
+  ^side(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %clobber, %4
+    g.br
+    > ^join %5
+  ^join(%6:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %6
+    > ^no %6
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %2
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %3
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// sub_slt_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subl	%esi, (%rdi)
+// 	setge	%bl
+// 	testb	$1, %dl
+// 	je	.LBB12_2
+// 	callq	clobber@PLT
+// .LBB12_2:
+// 	cmpb	$1, %bl
+// 	jl	.LBB12_4
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB12_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_slt_byte {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.monotonic] %p, %v, %0
+    %z:llvm<i1> = g.icmp [pred=$g.slt] %old, %v
+    %seen:llvm<ptr> = g.global [@seen]
+    %2:state = g.store %z, %seen, %1
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// sub_slt_byte:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subl	%esi, (%rdi)
+// 	setge	%bl
+// 	movq	seen@GOTPCREL(%rip), %rax
+// 	setl	(%rax)
+// 	callq	clobber@PLT
+// 	cmpb	$1, %bl
+// 	jl	.LBB13_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB13_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_sgt_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>, %c:llvm<i1>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %2:state = g.call [function_type=llvm<"void ()">] %clobber, %1
+    %z:llvm<i1> = g.icmp [pred=$g.sgt] %old, %v
+    %3:llvm<i32> = g.iconst [10]
+    %4:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %2
+    > ^no %2
+  ^yes(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// sub_sgt_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subb	%sil, (%rdi)
+// 	setg	%bl
+// 	callq	clobber@PLT
+// 	testb	%bl, %bl
+// 	jg	.LBB14_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB14_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_sgt_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>, %c:llvm<i1>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %z:llvm<i1> = g.icmp [pred=$g.sgt] %old, %v
+    %2:llvm<i32> = g.iconst [10]
+    %3:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %1
+    > ^join %1
+  ^side(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %clobber, %4
+    g.br
+    > ^join %5
+  ^join(%6:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %6
+    > ^no %6
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %2
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %3
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// sub_sgt_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subb	%sil, (%rdi)
+// 	setg	%bl
+// 	testb	$1, %dl
+// 	je	.LBB15_2
+// 	callq	clobber@PLT
+// .LBB15_2:
+// 	testb	%bl, %bl
+// 	jg	.LBB15_4
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB15_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_bit_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [32]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %bit:llvm<i32> = g.and %old, %1
+    %4:llvm<i32> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// or_bit_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	btsl	$5, (%rdi)
+// 	setae	%bl
+// 	callq	clobber@PLT
+// 	cmpb	$1, %bl
+// 	jb	.LBB16_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB16_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_bit_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [32]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %bit:llvm<i32> = g.and %old, %1
+    %3:llvm<i32> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// or_bit_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	btsl	$5, (%rdi)
+// 	setae	%bl
+// 	testb	$1, %dl
+// 	je	.LBB17_2
+// 	callq	clobber@PLT
+// .LBB17_2:
+// 	cmpb	$1, %bl
+// 	jb	.LBB17_4
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB17_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_bit_twice {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [32]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %bit:llvm<i32> = g.and %old, %1
+    %3:llvm<i32> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [4]
+    %s:llvm<i32> = g.select %z, %4, %5
+    %seen:llvm<ptr> = g.global [@seen]
+    %6:state = g.store %s, %seen, %2
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    %8:llvm<i32> = g.iconst [10]
+    %9:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %z
+    > ^yes %7
+    > ^no %7
+  ^yes(%10:state):
+    g.return
+    > ^exit %10, %8
+  ^no(%11:state):
+    g.return
+    > ^exit %11, %9
+  ^exit(%12:state, %13:llvm<i32>):
+}
+// ```output
+// or_bit_twice:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	xorl	%ebx, %ebx
+// 	lock	btsl	$5, (%rdi)
+// 	setb	%bl
+// 	cmpb	$1, %bl
+// 	movl	$3, %eax
+// 	adcl	$0, %eax
+// 	movq	seen@GOTPCREL(%rip), %rcx
+// 	movl	%eax, (%rcx)
+// 	callq	clobber@PLT
+// 	btl	$0, %ebx
+// 	jb	.LBB18_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB18_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_cc_o_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [0]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.add.cc.i32", function_type=llvm<"i8 (ptr, i32, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %4:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %4
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// add_cc_o_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	addl	%esi, (%rdi)
+// 	seto	%bl
+// 	callq	clobber@PLT
+// 	cmpb	$-127, %bl
+// 	jno	.LBB19_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB19_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_cc_o_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [0]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.add.cc.i32", function_type=llvm<"i8 (ptr, i32, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// add_cc_o_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	addl	%esi, (%rdi)
+// 	seto	%bl
+// 	testb	$1, %dl
+// 	je	.LBB20_2
+// 	callq	clobber@PLT
+// .LBB20_2:
+// 	cmpb	$-127, %bl
+// 	jno	.LBB20_4
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB20_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_cc_o_byte {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [0]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.add.cc.i32", function_type=llvm<"i8 (ptr, i32, i32)">] %p, %v, %1, %0
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %seen:llvm<ptr> = g.global [@seen]
+    %4:state = g.store %z, %seen, %2
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %5:state = g.call [function_type=llvm<"void ()">] %clobber, %4
+    %6:llvm<i32> = g.iconst [10]
+    %7:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %5
+    > ^no %5
+  ^yes(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^no(%9:state):
+    g.return
+    > ^exit %9, %7
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// add_cc_o_byte:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	addl	%esi, (%rdi)
+// 	seto	%bl
+// 	movq	seen@GOTPCREL(%rip), %rax
+// 	seto	(%rax)
+// 	callq	clobber@PLT
+// 	cmpb	$-127, %bl
+// 	jno	.LBB21_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB21_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_cc_p_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [10]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.sub.cc.i64", function_type=llvm<"i8 (ptr, i64, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %4:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %4
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %1
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// sub_cc_p_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subq	%rsi, (%rdi)
+// 	setnp	%bl
+// 	callq	clobber@PLT
+// 	testb	%bl, %bl
+// 	jnp	.LBB22_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB22_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_cc_p_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [10]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.sub.cc.i64", function_type=llvm<"i8 (ptr, i64, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %4:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %clobber, %5
+    g.br
+    > ^join %6
+  ^join(%7:state):
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %7
+    > ^no %7
+  ^yes(%8:state):
+    g.return
+    > ^exit %8, %1
+  ^no(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// sub_cc_p_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	subq	%rsi, (%rdi)
+// 	setnp	%bl
+// 	testb	$1, %dl
+// 	je	.LBB23_2
+// 	callq	clobber@PLT
+// .LBB23_2:
+// 	testb	%bl, %bl
+// 	jnp	.LBB23_4
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB23_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_cc_e_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [4]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.and.cc.i16", function_type=llvm<"i8 (ptr, i16, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %4:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %4
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// and_cc_e_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	andw	%si, (%rdi)
+// 	setne	%bl
+// 	callq	clobber@PLT
+// 	testb	%bl, %bl
+// 	jne	.LBB24_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB24_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_cc_e_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [4]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.and.cc.i16", function_type=llvm<"i8 (ptr, i16, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// and_cc_e_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	andw	%si, (%rdi)
+// 	setne	%bl
+// 	testb	$1, %dl
+// 	je	.LBB25_2
+// 	callq	clobber@PLT
+// .LBB25_2:
+// 	testb	%bl, %bl
+// 	jne	.LBB25_4
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB25_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_cc_e_twice {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [4]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.and.cc.i16", function_type=llvm<"i8 (ptr, i16, i32)">] %p, %v, %1, %0
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %4:llvm<i32> = g.iconst [3]
+    %s:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %z, %4, %1
+    %seen:llvm<ptr> = g.global [@seen]
+    %5:state = g.store %s, %seen, %2
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %6:state = g.call [function_type=llvm<"void ()">] %clobber, %5
+    %7:llvm<i32> = g.iconst [10]
+    %8:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %6
+    > ^no %6
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %7
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %8
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// and_cc_e_twice:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	xorl	%ebx, %ebx
+// 	lock	andw	%si, (%rdi)
+// 	sete	%bl
+// 	cmpb	$1, %bl
+// 	movl	$3, %eax
+// 	adcl	$0, %eax
+// 	movq	seen@GOTPCREL(%rip), %rcx
+// 	movl	%eax, (%rcx)
+// 	callq	clobber@PLT
+// 	cmpl	$1, %ebx
+// 	jne	.LBB26_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB26_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_cc_ns_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [9]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.or.cc.i8", function_type=llvm<"i8 (ptr, i8, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %4:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %4
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// or_cc_ns_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	orb	%sil, (%rdi)
+// 	sets	%bl
+// 	callq	clobber@PLT
+// 	cmpb	$-127, %bl
+// 	js	.LBB27_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB27_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_cc_ns_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [9]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.or.cc.i8", function_type=llvm<"i8 (ptr, i8, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// or_cc_ns_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	orb	%sil, (%rdi)
+// 	sets	%bl
+// 	testb	$1, %dl
+// 	je	.LBB28_2
+// 	callq	clobber@PLT
+// .LBB28_2:
+// 	cmpb	$-127, %bl
+// 	js	.LBB28_4
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB28_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_cc_ns_byte {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [9]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.or.cc.i8", function_type=llvm<"i8 (ptr, i8, i32)">] %p, %v, %1, %0
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %seen:llvm<ptr> = g.global [@seen]
+    %4:state = g.store %z, %seen, %2
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %5:state = g.call [function_type=llvm<"void ()">] %clobber, %4
+    %6:llvm<i32> = g.iconst [10]
+    %7:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %5
+    > ^no %5
+  ^yes(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^no(%9:state):
+    g.return
+    > ^exit %9, %7
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// or_cc_ns_byte:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	orb	%sil, (%rdi)
+// 	sets	%bl
+// 	movq	seen@GOTPCREL(%rip), %rax
+// 	setns	(%rax)
+// 	callq	clobber@PLT
+// 	cmpb	$-127, %bl
+// 	js	.LBB29_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB29_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_cc_le_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [14]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.xor.cc.i32", function_type=llvm<"i8 (ptr, i32, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %4:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %4
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// xor_cc_le_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	xorl	%esi, (%rdi)
+// 	setg	%bl
+// 	callq	clobber@PLT
+// 	testb	%bl, %bl
+// 	jg	.LBB30_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB30_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_cc_le_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [14]
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.xor.cc.i32", function_type=llvm<"i8 (ptr, i32, i32)">] %p, %v, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// xor_cc_le_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	xorl	%esi, (%rdi)
+// 	setg	%bl
+// 	testb	$1, %dl
+// 	je	.LBB31_2
+// 	callq	clobber@PLT
+// .LBB31_2:
+// 	testb	%bl, %bl
+// 	jg	.LBB31_4
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB31_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bts_rm_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [63]
+    %n:llvm<i64> = g.and %v, %1
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.bts.rm.i64", function_type=llvm<"i8 (ptr, i64)">] %p, %n, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %4:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %4
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// bts_rm_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	andl	$63, %esi
+// 	lock	btsq	%rsi, (%rdi)
+// 	setae	%bl
+// 	callq	clobber@PLT
+// 	cmpb	$1, %bl
+// 	jae	.LBB32_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB32_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bts_rm_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [63]
+    %n:llvm<i64> = g.and %v, %1
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.bts.rm.i64", function_type=llvm<"i8 (ptr, i64)">] %p, %n, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// bts_rm_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	andl	$63, %esi
+// 	lock	btsq	%rsi, (%rdi)
+// 	setae	%bl
+// 	testb	$1, %dl
+// 	je	.LBB33_2
+// 	callq	clobber@PLT
+// .LBB33_2:
+// 	cmpb	$1, %bl
+// 	jae	.LBB33_4
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB33_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bts_rm_twice {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [63]
+    %n:llvm<i64> = g.and %v, %1
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.bts.rm.i64", function_type=llvm<"i8 (ptr, i64)">] %p, %n, %0
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %cc, %3
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [4]
+    %s:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %z, %4, %5
+    %seen:llvm<ptr> = g.global [@seen]
+    %6:state = g.store %s, %seen, %2
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    %8:llvm<i32> = g.iconst [10]
+    %9:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %7
+    > ^no %7
+  ^yes(%10:state):
+    g.return
+    > ^exit %10, %8
+  ^no(%11:state):
+    g.return
+    > ^exit %11, %9
+  ^exit(%12:state, %13:llvm<i32>):
+}
+// ```output
+// bts_rm_twice:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	andl	$63, %esi
+// 	xorl	%ebx, %ebx
+// 	lock	btsq	%rsi, (%rdi)
+// 	setb	%bl
+// 	cmpb	$1, %bl
+// 	movl	$3, %eax
+// 	adcl	$0, %eax
+// 	movq	seen@GOTPCREL(%rip), %rcx
+// 	movl	%eax, (%rcx)
+// 	callq	clobber@PLT
+// 	btl	$0, %ebx
+// 	jae	.LBB34_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB34_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @btr_rm_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [31]
+    %n:llvm<i32> = g.and %v, %1
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.btr.rm.i32", function_type=llvm<"i8 (ptr, i32)">] %p, %n, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %4:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %cc, %4
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// btr_rm_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	andl	$31, %esi
+// 	lock	btrl	%esi, (%rdi)
+// 	setae	%bl
+// 	callq	clobber@PLT
+// 	cmpb	$1, %bl
+// 	jae	.LBB35_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB35_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @btr_rm_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [31]
+    %n:llvm<i32> = g.and %v, %1
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.btr.rm.i32", function_type=llvm<"i8 (ptr, i32)">] %p, %n, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %cc, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// btr_rm_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	andl	$31, %esi
+// 	lock	btrl	%esi, (%rdi)
+// 	setae	%bl
+// 	testb	$1, %dl
+// 	je	.LBB36_2
+// 	callq	clobber@PLT
+// .LBB36_2:
+// 	cmpb	$1, %bl
+// 	jae	.LBB36_4
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB36_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @btr_rm_byte {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [31]
+    %n:llvm<i32> = g.and %v, %1
+    %cc:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.btr.rm.i32", function_type=llvm<"i8 (ptr, i32)">] %p, %n, %0
+    %3:llvm<i8> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %cc, %3
+    %seen:llvm<ptr> = g.global [@seen]
+    %4:state = g.store %z, %seen, %2
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %5:state = g.call [function_type=llvm<"void ()">] %clobber, %4
+    %6:llvm<i32> = g.iconst [10]
+    %7:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^yes %5
+    > ^no %5
+  ^yes(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^no(%9:state):
+    g.return
+    > ^exit %9, %7
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// btr_rm_byte:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	andl	$31, %esi
+// 	lock	btrl	%esi, (%rdi)
+// 	setae	%bl
+// 	movq	seen@GOTPCREL(%rip), %rax
+// 	setae	(%rax)
+// 	callq	clobber@PLT
+// 	cmpb	$1, %bl
+// 	jae	.LBB37_2
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB37_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @btc_imm_call {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>, %c:llvm<i1>):
+    %1:llvm<i8> = g.iconst [9]
+    %bit:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.btc.i16", function_type=llvm<"i16 (ptr, i8)">] %p, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:state = g.call [function_type=llvm<"void ()">] %clobber, %2
+    %4:llvm<i16> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %3
+    > ^no %3
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// btc_imm_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	xorl	%ebx, %ebx
+// 	lock	btcw	$9, (%rdi)
+// 	setb	%bl
+// 	callq	clobber@PLT
+// 	shll	$9, %ebx
+// 	testw	%bx, %bx
+// 	je	.LBB38_2
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB38_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @btc_imm_join {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>, %c:llvm<i1>):
+    %1:llvm<i8> = g.iconst [9]
+    %bit:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.btc.i16", function_type=llvm<"i16 (ptr, i8)">] %p, %1, %0
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %3:llvm<i16> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^side %2
+    > ^join %2
+  ^side(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    g.br [probabilities=(0x50000000, 0x30000000)] %z
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// btc_imm_join:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	lock	btcw	$9, (%rdi)
+// 	setb	%bl
+// 	testb	$1, %dl
+// 	je	.LBB39_2
+// 	callq	clobber@PLT
+// .LBB39_2:
+// 	movzbl	%bl, %ebx
+// 	shll	$9, %ebx
+// 	testw	%bx, %bx
+// 	je	.LBB39_4
+// 	movl	$10, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB39_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

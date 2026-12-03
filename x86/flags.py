@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import copy
 from typing import cast
 
-from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, TERMINATOR, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel.isel import make_operand_constraint
 from mir.mifunction import MIFunction
@@ -25,6 +25,7 @@ from mir.mioperation import (
 from mir.registers import assigned_register
 from mir.traits import UNSCHEDULED
 
+from .combine import operand_value
 from .gen import instructions as ins
 from .gen.instructions import CARRY_FLAG_USERS, INTEGER_COMPARISONS
 from .gen.registers import R_EFLAGS, R_RAX
@@ -68,13 +69,17 @@ _REPEATABLE_COMPARISONS = frozenset(COMPARISON_OF_SUBTRACTION.values()) | {
 }
 
 
-def _surviving_comparison(operation: Operation, entry: Block) -> Value | None:
+def _surviving_comparison(
+    operation: Operation, entry: Block, captured: Value | None = None
+) -> Value | None:
     """Find identical flags along a bounded, unique-predecessor path.
 
     The same SSA inputs and operand views must feed both comparisons. Do not
     infer equality from assigned registers, traverse joins or repeat memory
     accesses. Every intervening EFLAGS write, including edge arguments and
-    inline-assembly clobbers, ends the search.
+    inline-assembly clobbers, ends the search. With `captured`, the flags a
+    SETcc kept that `operation` sets again (`_restored_flags()`), those
+    flags are found where their producer is reached first.
     """
     block = operation.block
     end = block.operations.index(operation)
@@ -83,6 +88,8 @@ def _surviving_comparison(operation: Operation, entry: Block) -> Value | None:
     while block not in seen and budget:
         seen.add(block)
         for previous in reversed(block.operations[max(0, end - budget) : end]):
+            if captured is not None and captured.owner is previous:
+                return captured
             if (
                 previous.name is operation.name
                 and getattr(previous.properties, "src2", None)
@@ -118,12 +125,21 @@ def reuse_surviving_comparisons(function: MIFunction) -> None:
 
     Run after allocation and SETCC fixup, before building cached liveness:
     removing a definition extends the surviving flags' cross-block lifetime.
+
+    A comparison that sets the flags a SETcc kept in a byte again, for the
+    condition the SETcc tested (`_capture_flags()`, `_flag_of_setcc()`),
+    goes where the SETcc's own flags survive to it: once their readers
+    before a call have been allocated, the comparison the scheduler left for
+    them right after the SETcc.
     """
     for block in function.blocks:
         for operation in reversed(block.operations.copy()):
             if operation.name not in _REPEATABLE_COMPARISONS:
                 continue
             flags = _surviving_comparison(operation, function.entry())
+            captured = None if flags is not None else _restored_flags(operation)
+            if captured is not None:
+                flags = _surviving_comparison(operation, function.entry(), captured)
             if flags is not None:
                 replace_uses_with(operation.results[0], flags)
                 invalidate_operation(operation)
@@ -195,6 +211,11 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     An instruction updating memory, `add $1, (p)`, becomes load, register
     operation and store in its place, as libfirm's `ia32_turn_back_dest_am()`
     does: the register operation's flags can be moved, copied or recomputed.
+
+    Any other producer, one that cannot be repeated such as a locked
+    instruction, keeps the condition its readers test in a byte with a
+    SETcc right after it; a comparison of that byte sets the flags again
+    (`_capture_flags()`).
     """
     operation = flags.owner
     assert isinstance(operation, Operation)
@@ -202,7 +223,7 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     if isinstance(opcode, MIOperationName) and opcode in UNFOLD_READ_MODIFY_WRITE:
         return _unfold_read_modify_write(operation, flags)
     if not isinstance(opcode, MIOperationName) or opcode not in UNFOLD_COMPARISON:
-        return None
+        return _capture_flags(operation, flags)
     if len(operation.results) != 2 or flags is not operation.results[1]:
         return None
     load_opcode, compare_opcode, memory_left = UNFOLD_COMPARISON[opcode]
@@ -627,73 +648,196 @@ def _comparison_of_exchange(
     return comparison
 
 
-# How to set the flag a SETcc read again from its zero-extended byte `v`,
-# by its condition: the instruction, its immediate (None for `test v, v`),
-# and the conditions that read only that flag.
-_ZERO_READERS = frozenset((CCODE.EQUAL, CCODE.NOT_EQUAL))
-_SIGN_READERS = frozenset((CCODE.SIGN, CCODE.NOT_SIGN))
-_FLAG_OF_SETCC = {
-    # CF = v, CF = !v.
-    CCODE.BELOW: (ins.I_BT32ri8, 0, _CARRY_CONDITIONS),
-    CCODE.ABOVE_EQUAL: (ins.I_CMP32ri, 1, _CARRY_CONDITIONS),
+# How to set the flags a condition reads again from the byte `v` of its
+# SETcc, 0 or 1, so that the condition holds exactly where `v` is 1: the
+# instruction and its immediate (None for `test v, v`). A condition shares
+# its flags with its negation alone, which the same instruction serves.
+# The 32-bit forms read `v` zero-extended, as a SETcc's result often is.
+_BYTE_RESTORES: dict[CCODE, tuple[MIOperationName, int | None]] = {
     # ZF = v, ZF = !v.
-    CCODE.EQUAL: (ins.I_CMP32ri, 1, _ZERO_READERS),
-    CCODE.NOT_EQUAL: (ins.I_TEST32rr, None, _ZERO_READERS),
-    # SF = v: 1 + (2^31 - 1) overflows to the sign, 0 + (2^31 - 1) does not;
-    # SF = !v.
-    CCODE.SIGN: (ins.I_CMP32ri, -((1 << 31) - 1), _SIGN_READERS),
-    CCODE.NOT_SIGN: (ins.I_CMP32ri, 1, _SIGN_READERS),
+    CCODE.EQUAL: (ins.I_CMP8ri, 1),
+    CCODE.NOT_EQUAL: (ins.I_TEST8rr, None),
+    # CF = !v.
+    CCODE.ABOVE_EQUAL: (ins.I_CMP8ri, 1),
+    # SF = v: 1 + 127 is negative, 0 + 127 is not; SF = !v: 0 - 1 is.
+    CCODE.SIGN: (ins.I_CMP8ri, -127),
+    CCODE.NOT_SIGN: (ins.I_CMP8ri, 1),
+    # OF = v: 1 + 127 overflows, 0 + 127 does not.
+    CCODE.OVERFLOW: (ins.I_CMP8ri, -127),
+    # CF = 0, ZF = !v.
+    CCODE.ABOVE: (ins.I_TEST8rr, None),
+    # SF = OF = 0, ZF = !v.
+    CCODE.GREATER: (ins.I_TEST8rr, None),
+    # 1 - 1 is zero, 0 - 1 negative without overflow: SF != OF = !v.
+    CCODE.GREATER_EQUAL: (ins.I_CMP8ri, 1),
+    # One set bit is odd parity: PF = !v.
+    CCODE.NOT_PARITY: (ins.I_TEST8rr, None),
+}
+_WORD_RESTORES: dict[CCODE, tuple[MIOperationName, int | None]] = {
+    # CF = v, CF = !v.
+    CCODE.BELOW: (ins.I_BT32ri8, 0),
+    CCODE.ABOVE_EQUAL: (ins.I_CMP32ri, 1),
+    CCODE.EQUAL: (ins.I_CMP32ri, 1),
+    CCODE.NOT_EQUAL: (ins.I_TEST32rr, None),
+    # SF = v: 1 + (2^31 - 1) is negative, 0 + (2^31 - 1) is not.
+    CCODE.SIGN: (ins.I_CMP32ri, -((1 << 31) - 1)),
+    CCODE.NOT_SIGN: (ins.I_CMP32ri, 1),
+}
+# The SETcc that keeps each pair of a condition and its negation, by the
+# pair's even member, where the flags are captured in a byte.
+_CAPTURES: dict[int, CCODE] = {
+    condition.value & ~CCODE.NEGATED.value: condition
+    for condition in (
+        CCODE.NOT_EQUAL,
+        CCODE.ABOVE_EQUAL,
+        CCODE.SIGN,
+        CCODE.OVERFLOW,
+        CCODE.ABOVE,
+        CCODE.GREATER,
+        CCODE.GREATER_EQUAL,
+        CCODE.NOT_PARITY,
+    )
 }
 
 
-def _flag_of_setcc(operation: Operation, before: Operation) -> Operation | None:
-    """For a locked instruction, which cannot be repeated, whose flags are
-    read for one flag alone, by one condition or its negation, and one of
-    whose readers is a SETcc whose byte `v` is zero-extended: an instruction
-    that sets that flag from `v` again (`_FLAG_OF_SETCC`), `bt $0, v` for
-    the CF of SETB, `test v, v` for the ZF of SETNE and so on."""
-    if not operation.has_trait(MAY_STORE):
-        return None
-    flags = operation.results[-1]
-    setcc: Value | None = None
-    found: tuple[MIOperationName, int | None, frozenset[CCODE]] | None = None
-    conditions: list[CCODE] = []
+def _condition_pair(flags: Value) -> int | None:
+    """The condition pair all readers of `flags` test, by its even member:
+    one condition or its negation, the carry of ADC and SBB being BELOW.
+    None where they read other flags too, or read them otherwise."""
+    pairs: set[int] = set()
     for use in flags.uses:
         if not isinstance(use, OpOperand):
             return None
         user = use.owner
         if user.name in CARRY_FLAG_USERS:
-            conditions.append(CCODE.BELOW)
+            pairs.add(CCODE.BELOW.value)
             continue
         cond = getattr(user.properties, "cond", None)
-        if not isinstance(cond, CCODE):
+        if not isinstance(cond, CCODE) or cond.value >= CCODE.FLOAT.value:
             return None
-        conditions.append(cond)
-        if setcc is None and user.name is ins.I_SETCCr and cond in _FLAG_OF_SETCC:
-            for byte_use in user.results[0].uses:
-                if (
-                    isinstance(byte_use, OpOperand)
-                    and byte_use.owner.name is ins.I_MOVZX32rr8
-                ):
-                    setcc, found = byte_use.owner.results[0], _FLAG_OF_SETCC[cond]
-                    break
-    if setcc is None or found is None:
+        pairs.add(cond.value & ~CCODE.NEGATED.value)
+    if len(pairs) != 1:
         return None
-    op, immediate, readers = found
-    if any(cond not in readers for cond in conditions):
-        return None
+    return pairs.pop()
+
+
+def _restore(
+    op: MIOperationName, immediate: int | None, value: Value
+) -> tuple[Operation, Value]:
+    """`op` of `value`, its flags, detached: `cmp $immediate, value`, or
+    `test value, value` or `bt $immediate, value`."""
     properties = (
         op.properties_type(src2=immediate)
         if immediate is not None
         else op.properties_type()
     )
     test = Operation(name=op, block=INVALID_BLOCK, properties=properties)
-    add_reg_op(test, op.OP_src1, setcc)
+    add_reg_op(test, op.OP_src1, value)
     if immediate is None:
-        add_reg_op(test, op.OP_src2, setcc)
-    add_reg_res(test, op.RES_EFLAGS)
-    insert_before(before, test)
-    return test
+        add_reg_op(test, op.OP_src2, value)
+    return test, add_reg_res(test, op.RES_EFLAGS)
+
+
+def _flag_of_setcc(operation: Operation, before: Operation) -> Operation | None:
+    """For a locked instruction, which cannot be repeated, whose flags are
+    read for one condition or its negation alone, one of whose readers is a
+    SETcc of a byte `v`: an instruction that sets those flags from `v`
+    again (`_BYTE_RESTORES`), or from `v` zero-extended
+    (`_WORD_RESTORES`): `bt $0, v` for the CF of SETB, `test v, v` for the
+    ZF of SETNE and so on."""
+    if not operation.has_trait(MAY_STORE):
+        return None
+    flags = operation.results[-1]
+    if _condition_pair(flags) is None:
+        return None
+    for use in flags.uses:
+        if not isinstance(use, OpOperand) or use.owner.name is not ins.I_SETCCr:
+            continue
+        user = use.owner
+        cond = user.props(ins.SETCCrProperties).cond
+        byte = user.results[0]
+        if cond in _WORD_RESTORES:
+            for byte_use in byte.uses:
+                if (
+                    isinstance(byte_use, OpOperand)
+                    and byte_use.owner.name is ins.I_MOVZX32rr8
+                ):
+                    test, _ = _restore(*_WORD_RESTORES[cond], byte_use.owner.results[0])
+                    insert_before(before, test)
+                    return test
+        if cond in _BYTE_RESTORES:
+            test, _ = _restore(*_BYTE_RESTORES[cond], byte)
+            insert_before(before, test)
+            return test
+    return None
+
+
+def _capture_flags(operation: Operation, flags: Value) -> Value | None:
+    """Keep the flags of `operation`, which stores or has other side effects
+    and so cannot be repeated, in a byte:
+    a SETcc right after it of the one condition pair its readers test, and
+    a comparison of that byte which sets those flags again
+    (`_BYTE_RESTORES`) and which all readers read instead. That
+    comparison can be repeated wherever the flags are clobbered or read in
+    another block:
+
+        lock decl (%rdi)          lock decl (%rdi)
+                                  setne %al
+        call f              ->    call f
+        je .done                  testb %al, %al
+                                  je .done
+    """
+    if (
+        operation.has_trait(TERMINATOR)
+        or not (operation.has_trait(MAY_STORE) or operation.has_trait(HAS_SIDEEFFECTS))
+        or flags is not operation.results[-1]
+    ):
+        return None
+    pair = _condition_pair(flags)
+    if pair is None:
+        return None
+    capture = _CAPTURES[pair]
+    setcc = Operation(
+        name=ins.I_SETCCr,
+        block=INVALID_BLOCK,
+        properties=ins.I_SETCCr.properties_type(cond=capture),
+    )
+    byte = add_reg_res(setcc, ins.I_SETCCr.RES_dst)
+    test, restored = _restore(*_BYTE_RESTORES[capture], byte)
+    replace_uses_with(flags, restored)
+    add_reg_op(setcc, ins.I_SETCCr.OP_EFLAGS, flags)
+    operations = operation.block.operations
+    following = operations[operations.index(operation) + 1]
+    insert_before(following, setcc)
+    insert_before(following, test)
+    return restored
+
+
+def _restored_flags(operation: Operation) -> Value | None:
+    """The flags a SETcc read where `operation` sets them again from its
+    byte, or from that byte zero-extended (`_BYTE_RESTORES`,
+    `_WORD_RESTORES`), and all readers of `operation` test the SETcc's
+    condition or its negation; else None."""
+    source = operation.operands[0].value
+    if any(operand.value is not source for operand in operation.operands[1:]):
+        return None
+    setcc = source.owner
+    restores = _BYTE_RESTORES
+    if isinstance(setcc, Operation) and setcc.name is ins.I_MOVZX32rr8:
+        setcc = operand_value(setcc, ins.I_MOVZX32rr8.OP_src).owner
+        restores = _WORD_RESTORES
+    if not isinstance(setcc, Operation) or setcc.name is not ins.I_SETCCr:
+        return None
+    cond = setcc.props(ins.SETCCrProperties).cond
+    if restores.get(cond) != (
+        operation.name,
+        getattr(operation.properties, "src2", None),
+    ):
+        return None
+    flags = operand_value(setcc, ins.I_SETCCr.OP_EFLAGS)
+    if _condition_pair(operation.results[0]) != cond.value & ~CCODE.NEGATED.value:
+        return None
+    return flags
 
 
 def _test_result(operation: Operation, before: Operation) -> Operation | None:

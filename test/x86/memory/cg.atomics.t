@@ -30,6 +30,13 @@ LOCK forms.
   $ cc -w flags_check.s flags.s -o flags_check
   $ ./flags_check
 
+Flags of locked instructions read after a call or a join, kept in a byte.
+
+  $ cg_test.py --check-regalloc ${TESTDIR}/atomic_flag_repair.ll -o repair.s
+  $ cg_test.py ${TESTDIR}/atomic_flag_repair_check.ll -o repair_check.s
+  $ cc -w repair_check.s repair.s -o repair_check
+  $ ./repair_check
+
 Read-modify-writes of half and bfloat, computed in float on the bits.
 
   $ cg_test.py --check-regalloc ${TESTDIR}/atomic_half.ll -o half.s

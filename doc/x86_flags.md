@@ -39,21 +39,51 @@ SETcc of the success would take.
 ## Flags of a locked test
 
 LOCK BTS, BTR and BTC leave the old bit in CF, and the LOCK forms of
-`add` and the others tested for their result set one condition; their
-readers read only that flag, and one of them is usually the SETcc of its
-value. A locked instruction cannot be repeated. Where a clobber separates
-another reader from it, `recompute_flags()` sets the flag again from that
-SETcc's zero-extended byte `v` (`_flag_of_setcc()`), each time with the
-readers limited to that flag's two conditions:
+`add` and the others tested for their result set the flags of one
+condition; their readers test that condition or its negation alone. A
+locked instruction cannot be repeated, nor can its flags be recomputed
+from a result, as it has none. Where a clobber (a call, another
+comparison) separates a reader from it, or the reader is in another block,
+the flags are set again from a byte `v`, 0 or 1, that a SETcc of the
+condition holds, by an instruction after which the condition holds again
+exactly where `v` is 1:
 
-| SETcc | Instruction | Flag |
-|---|---|---|
-| `setb` | `bt $0, v` | CF = v |
-| `setae` | `cmp $1, v` | CF = !v |
-| `sete` | `cmp $1, v` | ZF = v |
-| `setne` | `test v, v` | ZF = !v |
-| `sets` | `cmp $-(2^31 - 1), v` | SF = v: `1 + 2^31 - 1` overflows into the sign, `0 + 2^31 - 1` does not |
-| `setns` | `cmp $1, v` | SF = !v |
+| SETcc | From `v` | From `v` zero-extended | Flags |
+|---|---|---|---|
+| `setb` | | `bt $0, v` | CF = v |
+| `setae` | `cmp $1, v` | `cmp $1, v` | CF = !v |
+| `sete` | `cmp $1, v` | `cmp $1, v` | ZF = v |
+| `setne` | `test v, v` | `test v, v` | ZF = !v |
+| `sets` | `cmp $-127, v` | `cmp $-(2^31 - 1), v` | SF = v: `1 + 127` is negative, `0 + 127` is not |
+| `setns` | `cmp $1, v` | `cmp $1, v` | SF = !v |
+| `seto` | `cmp $-127, v` | | OF = v, as for `sets` |
+| `seta` | `test v, v` | | CF = 0, ZF = !v |
+| `setg` | `test v, v` | | SF = OF = 0, ZF = !v |
+| `setge` | `cmp $1, v` | | `0 - 1` is negative without overflow: SF != OF = !v |
+| `setnp` | `test v, v` | | one set bit has odd parity: PF = !v |
+
+Where a SETcc of a select or of a stored condition reads the flags before
+the clobber, `recompute_flags()` uses its byte (`_flag_of_setcc()`).
+Otherwise the scheduler's preparation hook keeps the flags in a byte
+(`_capture_flags()`): a SETcc of the condition pair's row above right
+after the locked instruction, and the comparison of its byte, which all
+readers then read and which the scheduler moves or repeats like any
+comparison. llc does the same, though it tests every byte with `test` and
+rewrites the readers' conditions to `ne` or `e`:
+
+```
+lock  decl (%rdi)
+setne %bl
+callq f@PLT
+testb %bl, %bl
+je    .LBB0_2
+```
+
+Readers before the clobber keep the comparison right after the SETcc
+until allocation; `reuse_surviving_comparisons()` then drops it where the
+SETcc's own flags survive to them, as they do there. Readers that test
+conditions of two pairs, such as `e` and `s`, are not kept in one byte;
+selection does not give them a locked instruction's flags.
 
 ## Flags live into an exit block
 

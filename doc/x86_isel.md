@@ -574,7 +574,10 @@ Where the old bit is read both as a value and as a condition, the SETB
 of the value and the condition share CF, and a shift between them
 clobbers it. The bit test cannot be repeated; `recompute_flags()` gives
 `bt $0` of the SETB's zero-extended byte, CF again, and the same for the
-ZF and SF of the other locked tests (doc/x86_flags.md).
+ZF and SF of the other locked tests. Where no SETcc reads the flags, as
+for a branch after a call or a join, the scheduler adds one right after
+the locked instruction and tests its byte there (`_capture_flags()`,
+doc/x86_flags.md).
 
 ## Inline assembly
 

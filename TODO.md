@@ -362,7 +362,12 @@ conversions of the bits (isel/half_bits.py); with F16C, `vcvtph2ps` and
 `vcvtps2ph` would convert a `half` in two instructions, once `half` values
 can live in XMM registers. `float_minmax()` of isel/expand.py freezes a
 cast of the loop's loaded value that cannot be undef, which keeps a cast
-round trip.
+round trip. The flags of a locked instruction that a clobber separates
+from their readers come again from a byte a SETcc keeps
+(`_capture_flags()` of x86/flags.py). Readers of two condition pairs
+would still raise; selection gives them `lock xadd` and a comparison.
+Where llc rewrites the readers to test the byte with `test`, `cmp $1` or
+`cmp $-127` comes here for some conditions, a byte longer.
 `atomic_bits()` rejects types outside native integer/pointer widths.
 i128 atomics without CX16 or 16-byte alignment raise where LLVM calls
 libatomic's `__atomic_*_16`; a `cmpxchg` of i128 read whole raises, as

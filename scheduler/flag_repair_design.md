@@ -60,8 +60,11 @@ cheaper computation before normalization or cloning. `x86.flags.recompute_flags`
 uses CMP for register/immediate SUB, TEST of an existing arithmetic result
 when the flag consumers permit it, CMP of the expected and old values for
 `lock cmpxchg`, which cannot be repeated, and for the other locked
-instructions read for one flag a BT, CMP or TEST of a SETcc's byte that
-sets that flag again. In particular, TEST of ADD's result is valid
+instructions read for one condition a BT, CMP or TEST of a SETcc's byte that
+sets its flags again. Where no SETcc reads them, the x86 preparation hook
+makes such an instruction's flags repeatable by adding one right after it,
+and the comparison of its byte, which all readers then read
+(doc/x86_flags.md, "Flags of a locked test"). In particular, TEST of ADD's result is valid
 for ZF/SF users, but cannot reproduce carry or overflow. Both hooks apply to
 local clobbers and cross-block consumers, and inserted inputs are checked using
 the shared dominator-tree API.

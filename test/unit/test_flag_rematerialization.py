@@ -12,7 +12,7 @@ from typing import cast
 
 import pytest
 
-from ir.ir import INVALID_BLOCK, Block, Operation, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from llvm_ir.types import FunctionType, typ_void
 from mir.arbitrary import arbitrary_state
 from mir.mifunction import SCHEDULED, MIFunction
@@ -638,3 +638,40 @@ def test_remote_narrow_memory_update_keeps_effects_in_predecessor(
         function.blocks[1].operations[1].operands[0].value
         is function.blocks[1].operations[0].results[1]
     )
+
+
+def test_locked_flags_are_kept_in_a_byte() -> None:
+    # Folly's SharedMutex: a branch on the flags of a LOCK DEC after a call
+    # raised "cannot restore LOCK_DEC32m". A locked instruction cannot be
+    # repeated; a SETcc right after it keeps its condition pair in a byte.
+    function = _parse(
+        """
+        %sa:state, %f:x.eflags = x.LOCK_SUB32mr [(#2)] %s:state, %q:g, %p:x.gr64
+        %early:g = x.CMOV32rr [$x.less] %f:x.eflags, %zero:g, %q:g
+        %clobber:g, %unused:x.eflags = x.ADD32ri [1] %early:g
+        %late:g = x.CMOV32rr [$x.greater_equal] %f:x.eflags, %clobber:g, %q:g
+    """,
+        "sa",
+        "late",
+    )
+    _schedule(function)
+    operations = function.entry().operations
+    names = [operation.name.name for operation in operations]
+    assert names.count("LOCK_SUB32mr") == 1
+    lock = names.index("LOCK_SUB32mr")
+    assert names[lock + 1] == "SETCCr"
+    setcc = operations[lock + 1]
+    assert setcc.props(ins.SETCCrProperties).cond is CCODE.GREATER_EQUAL
+    restores = [op for op in operations if op.name is ins.I_CMP8ri]
+    assert [op.operands[0].value for op in restores] == [setcc.results[0]] * 2
+    # The first comparison serves the early reader, the copy the late one.
+    early, late = (
+        [
+            use.owner.name
+            for use in restore.results[0].uses
+            if isinstance(use, OpOperand)
+        ]
+        for restore in restores
+    )
+    assert early == late == [ins.I_CMOV32rr]
+    assert names.index("ADD32ri") < operations.index(restores[1])
