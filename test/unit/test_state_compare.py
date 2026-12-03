@@ -37,10 +37,10 @@ def test_failed_pipeline_does_not_publish_partial_measurements() -> None:
     module = parse(
         StringIO(
             "define void @f(ptr %p) {\n"
-            "%c = atomicrmw nand ptr %p, i64 1 seq_cst\nret void\n}"
+            "%c = atomicrmw fadd ptr %p, half 1.0 seq_cst\nret void\n}"
         )
     )
     assert module is not None
     metrics, error = measure(module.functions[0], "pressure", True)
     assert not metrics
-    assert "NotImplementedError" in error
+    assert "ValueError" in error
