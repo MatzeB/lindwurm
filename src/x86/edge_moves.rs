@@ -40,6 +40,14 @@ fn and(a: RegisterUnits, b: RegisterUnits) -> RegisterUnits {
     result
 }
 
+fn xor(a: RegisterUnits, b: RegisterUnits) -> RegisterUnits {
+    let mut result = a;
+    for (x, y) in result.0.iter_mut().zip(&b.0) {
+        *x ^= y;
+    }
+    result
+}
+
 fn units(cx: &Context, value: ValueId) -> RegisterUnits {
     assigned_register(cx, value).map_or(RegisterUnits::EMPTY, |r| r.units())
 }
@@ -100,6 +108,7 @@ fn register_transfer(cx: &Context, block: BlockId) -> Transfer {
     }
 }
 
+/// Compute initial register liveness, including closed loops.
 fn live_in_units(
     cx: &Context,
     blocks: &[BlockId],
@@ -107,8 +116,22 @@ fn live_in_units(
 ) -> HashMap<BlockId, RegisterUnits> {
     let mut live_in: HashMap<BlockId, RegisterUnits> =
         blocks.iter().map(|&b| (b, RegisterUnits::EMPTY)).collect();
-    let mut pending: VecDeque<BlockId> = blocks.iter().rev().copied().collect();
-    let mut queued: HashSet<BlockId> = blocks.iter().copied().collect();
+    solve_live_in(
+        cx,
+        transfers,
+        &mut live_in,
+        blocks.iter().rev().copied().collect(),
+    );
+    live_in
+}
+
+fn solve_live_in(
+    cx: &Context,
+    transfers: &HashMap<BlockId, Transfer>,
+    live_in: &mut HashMap<BlockId, RegisterUnits>,
+    mut pending: VecDeque<BlockId>,
+) {
+    let mut queued: HashSet<BlockId> = pending.iter().copied().collect();
     while let Some(block) = pending.pop_front() {
         queued.remove(&block);
         let mut live = RegisterUnits::EMPTY;
@@ -129,7 +152,55 @@ fn live_in_units(
             }
         }
     }
-    live_in
+}
+
+/// Clear and recompute the bits that can depend on a changed transfer.
+fn refresh_live_in(
+    cx: &Context,
+    changed: &[BlockId],
+    transfers: &mut HashMap<BlockId, Transfer>,
+    live_in: &mut HashMap<BlockId, RegisterUnits>,
+) {
+    let mut dirty: HashMap<BlockId, RegisterUnits> = HashMap::default();
+    // The blocks of `dirty` in the order they were first made dirty.
+    let mut dirty_order: Vec<BlockId> = Vec::new();
+    let mut pending: VecDeque<(BlockId, RegisterUnits)> = VecDeque::new();
+    for &block in changed {
+        let old = transfers[&block];
+        let new = register_transfer(cx, block);
+        transfers.insert(block, new);
+        let mut units = xor(old.generated, new.generated);
+        units.insert(&xor(old.preserved, new.preserved));
+        if !units.is_empty() {
+            pending.push_back((block, units));
+        }
+    }
+    while let Some((block, units)) = pending.pop_front() {
+        let previous = dirty.get(&block).copied().unwrap_or(RegisterUnits::EMPTY);
+        let units = units.without(&previous);
+        if units.is_empty() {
+            continue;
+        }
+        if !dirty.contains_key(&block) {
+            dirty_order.push(block);
+        }
+        let mut now = previous;
+        now.insert(&units);
+        dirty.insert(block, now);
+        let live = live_in[&block].without(&units);
+        live_in.insert(block, live);
+        for &edge in cx.block(block).incoming() {
+            let predecessor = cx.edge(edge).source;
+            let transfer = transfers[&predecessor];
+            let affected = and(units, transfer.preserved).without(&transfer.generated);
+            if !affected.is_empty() {
+                pending.push_back((predecessor, affected));
+            }
+        }
+    }
+    // A cycle can otherwise keep a bit live after its final use is removed. Unaffected bits still
+    // have their original least fixed point.
+    solve_live_in(cx, transfers, live_in, dirty_order.into_iter().collect());
 }
 
 /// Whether everything in `block` but its jump reads and writes registers only.
@@ -537,14 +608,9 @@ pub fn hoist_edge_moves(
         .iter()
         .map(|&b| (b, register_transfer(cx, b)))
         .collect();
-    loop {
-        let live_in = live_in_units(cx, &blocks, &transfers);
-        let Some(changed) = hoist(cx, &blocks, &frequencies, &live_in, adjacency) else {
-            break;
-        };
-        for block in changed {
-            transfers.insert(block, register_transfer(cx, block));
-        }
+    let mut live_in = live_in_units(cx, &blocks, &transfers);
+    while let Some(changed) = hoist(cx, &blocks, &frequencies, &live_in, adjacency) {
+        refresh_live_in(cx, &changed, &mut transfers, &mut live_in);
     }
     // A hoisted `arbitrary` that the edge it stays on reads needs one there.
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
