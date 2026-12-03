@@ -169,6 +169,7 @@ func @scan {
 // 	movzbl	(%r9,%r10), %r10d
 // 	jmp	.LBB0_13
 // 	.p2align	4
+// 	.p2align	6,,36
 // .LBB0_10:
 // 	shll	$6, %r10d
 // 	andl	$63, %r11d

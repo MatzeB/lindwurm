@@ -78,6 +78,7 @@ func @carried_lane {
 // 	vmovsd	(%rdi), %xmm0
 // 	xorl	%eax, %eax
 // 	.p2align	4
+// 	.p2align	6,,45
 // .LBB0_1:
 // 	vmovups	8(%rdi,%rax,8), %ymm1
 // 	vpermpd	$144, %ymm1, %ymm2

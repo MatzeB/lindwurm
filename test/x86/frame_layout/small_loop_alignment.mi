@@ -49,7 +49,7 @@ func @scan scheduled registers_assigned frame_layouted frame_lowered {
 //     %17:x.gr64[x.rax] = x.MOV64rr %3:x.gr64
 //     x.JMP_1
 //     > ^loop %0, %15, %17, %4, %2
-//   ^loop(%18:state, %19:x.gr64[x.rdi], %20:x.gr64[x.rax], %21:x.gr64[x.rcx], %22:x.gr64[x.rsi]) align=32:
+//   ^loop(%18:state, %19:x.gr64[x.rdi], %20:x.gr64[x.rax], %21:x.gr64[x.rcx], %22:x.gr64[x.rsi]) align=32 line_run=2:
 //     %23:state, %24:x.eflags = x.CMP8mi [(#1), 0] %18:state, %19:x.gr64
 //     x.JCC_1 [$x.equal, probabilities=(0x7c000000, 0x04000000)] %24:x.eflags
 //     > ^next %23
@@ -106,7 +106,7 @@ func @mix scheduled registers_assigned frame_layouted frame_lowered {
 //     %12:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [17]
 //     x.JMP_1
 //     > ^loop %0, %10, %12, %1, %2
-//   ^loop(%13:state, %14:x.gr64[x.rax], %15:x.gr64<sub_32bit>[x.rcx], %16:x.gr64[x.rdi], %17:x.gr64[x.rsi]) align=16:
+//   ^loop(%13:state, %14:x.gr64[x.rax], %15:x.gr64<sub_32bit>[x.rcx], %16:x.gr64[x.rdi], %17:x.gr64[x.rsi]) align=16 line_run=1:
 //     %18:state, %19:x.gr64<sub_32bit>[x.rcx], %20:x.eflags = x.XOR32rm [(#2,#3,4)] %13:state, %15:x.gr64<sub_32bit>, %16:x.gr64, %14:x.gr64
 //     %21:x.gr64<sub_32bit>[x.rcx], %22:x.eflags = x.IMUL32rri [16777619] %19:x.gr64<sub_32bit>
 //     %23:x.gr64<sub_32bit>[x.rdx] = x.MOV32rr %21:x.gr64<sub_32bit>

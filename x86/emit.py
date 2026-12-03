@@ -5,6 +5,7 @@ See :doc:`../doc/x86_emit.md` for object-format selection and differences.
 
 from __future__ import annotations
 
+import io
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ from mir.mifunction import (
     MIFunction,
     block_address,
     block_alignment,
+    block_line_run,
     successor_probabilities,
 )
 from mir.mioperation import (
@@ -104,6 +106,7 @@ from .inline_asm import (
     format_inline_asm,
     operand_sub_register,
 )
+from .instruction_length import estimated_length
 from .lsda import (
     CallSite,
     LSDAPlan,
@@ -1094,6 +1097,64 @@ def _emit_cfi(ctx: _EmitContext, directives: Iterable[CFIDirective]) -> None:
         ctx.out.write(f"\t{directive.assembly()}\n")
 
 
+# The fetch line a line run is kept within (`MIBlockProperties.line_run`),
+# and the most lines a run may take to be kept within them.
+_FETCH_LINE = 64
+_LINE_RUN_LINES = 2
+
+
+def _cycle_text(text: str, label: str | None) -> str:
+    """`text` up to its last branch to `label`, the first block's, which
+    closes the cycle: what follows, such as the jump out of the loop, does
+    not run on each round."""
+    if label is None:
+        return text
+    lines = text.splitlines(keepends=True)
+    for index in range(len(lines) - 1, -1, -1):
+        fields = lines[index].split()
+        if len(fields) == 2 and fields[0].startswith("j") and fields[1] == label:
+            return "".join(lines[: index + 1])
+    return text
+
+
+def _emit_line_run(
+    ctx: _EmitContext, layout: list[Block], start: int, count: int
+) -> None:
+    """Emit `count` blocks from `layout[start]`, a loop that block layout
+    marked, behind a `.p2align` whose maximum skip pads exactly where the
+    loop's estimated bytes, up to its last branch back to the first block,
+    would otherwise take one more fetch line than they need: the assembler
+    knows where the loop begins, layout does not.
+
+    A run of S bytes starting at offset o of a line takes one more line than
+    ceil(S / line) when o is more than line - ((S - 1) % line + 1), that is,
+    when padding to the next line takes at most (S - 1) % line bytes.
+    """
+    out = ctx.out
+    buffer = io.StringIO()
+    ctx.out = buffer
+    try:
+        for index in range(start, start + count):
+            next_block = layout[index + 1] if index + 1 < len(layout) else None
+            _emit_block(ctx, layout[index], next_block)
+    finally:
+        ctx.out = out
+    text = buffer.getvalue()
+    alignment = block_alignment(layout[start])
+    # The first block's own alignment directive comes first, unless it has none.
+    head, body = "", text
+    if alignment != 1:
+        head, _, body = text.partition("\n")
+        head += "\n"
+    size = estimated_length(_cycle_text(body, ctx.block_labels.get(layout[start])))
+    if size is not None and alignment < size <= _FETCH_LINE * _LINE_RUN_LINES:
+        skip = (size - 1) % _FETCH_LINE
+        if skip:
+            head += f"\t.p2align\t{_FETCH_LINE.bit_length() - 1},,{skip}\n"
+    out.write(head)
+    out.write(body)
+
+
 def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> None:
     alignment = block_alignment(block)
     if alignment != 1:
@@ -1310,9 +1371,16 @@ def x86_emit_function(
         fp80_plan=region_plan,
         fp80_bridges=bridges,
     )
-    for index, block in enumerate(layout):
+    index = 0
+    while index < len(layout):
+        run = block_line_run(layout[index])
+        if run:
+            _emit_line_run(ctx, layout, index, min(run, len(layout) - index))
+            index += run
+            continue
         next_block = layout[index + 1] if index + 1 < len(layout) else None
-        _emit_block(ctx, block, next_block)
+        _emit_block(ctx, layout[index], next_block)
+        index += 1
 
     # Undo saved CFI rows in the reverse of their emission order. Edge pops
     # change neither RSP nor saved registers; the row is that of their source.

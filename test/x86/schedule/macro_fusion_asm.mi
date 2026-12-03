@@ -54,6 +54,7 @@ func @list_sum {
 // 	jne	.LBB0_2
 // 	jmp	.LBB0_4
 // 	.p2align	4
+// 	.p2align	6,,23
 // .LBB0_1:
 // 	movq	(%rdi), %rdi
 // 	testq	%rdi, %rdi
@@ -111,6 +112,7 @@ func @byte_flags {
 // 	xorl	%ecx, %ecx
 // 	jmp	.LBB1_2
 // 	.p2align	4
+// 	.p2align	6,,29
 // .LBB1_1:
 // 	incq	%rcx
 // 	movl	%r8d, %edx

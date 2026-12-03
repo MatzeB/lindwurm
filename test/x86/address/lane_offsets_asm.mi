@@ -59,6 +59,7 @@ func @column {
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
 // 	.p2align	4
+// 	.p2align	6,,46
 // .LBB0_1:
 // 	imulq	$16000, %rcx, %rdx
 // 	movsd	32000(%rdi,%rdx), %xmm0
@@ -119,6 +120,7 @@ func @apart {
 // 	movl	$3, %ecx
 // 	xorl	%r8d, %r8d
 // 	.p2align	4
+// 	.p2align	6,,20
 // .LBB1_1:
 // 	imulq	$16000, %rdx, %r9
 // 	movsd	(%rdi,%r9), %xmm0

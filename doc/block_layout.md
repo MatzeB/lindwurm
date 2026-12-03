@@ -572,6 +572,51 @@ boundaries` pads in the assembler so that no jump crosses or ends at a
 cores. It is off by default, and in the fib2 experiment it did not help.
 `X86PadShortFunction` pads short functions for the original Atom.
 
+### Line runs
+
+The rules above decide by instruction counts and rounds, without bytes, and
+an alignment pads whether or not the loop would cross a line. So a hot loop
+of 33 to 64 bytes at 16-byte alignment crosses or not by where the code
+before it ends, and that changes from build to build: CPython's
+`scanstring_unicode` scans in a loop of 58 bytes that one build placed 32
+bytes into a line and the next at its start, and the unpack-tuple copy loop
+of 32 bytes, entered by falling through and running seven rounds, crossed
+after an unrelated change made the code before it smaller. On recent Intel
+cores the crossing costs a fetch line a round (the frontend counters said
+as much; `doc/benchmark_log.md`, 2026-12-02).
+
+Layout cannot know where a loop begins, but the assembler can.
+`_mark_line_runs()` records on the first placed block of each hot innermost
+loop the number of blocks in its row up to the last one that branches back
+to the first, where the cycle ends (`MIBlockProperties.line_run`,
+`line_run=N` in MIR); a side path placed behind it, which jumps back in,
+does not count. The loop is marked where
+
+- its header runs at least a fifth as often as the entry;
+- its blocks start a row, and those that run at least a fifth as often as
+  the header are all in it;
+- nothing in the row calls;
+- it runs at least five rounds for each fall-through into the row
+  (`_LINE_RUN_ROUNDS`), as the padding runs on each: the bound of LLVM's
+  loop alignment (a fall-through of at most a fifth of the header), and
+  at two rounds the executed nops of loops entered often outweighed a
+  line a round.
+
+Emission writes the row to a buffer, estimates the bytes S up to its last
+branch back to the first block from that text (`x86/instruction_length.py`;
+the jump out of the loop behind that branch does not run each round), and
+puts `.p2align 6,,K` with
+K = (S - 1) % 64 behind the block's own alignment: the assembler pads to the
+next 64-byte line only where that takes at most K bytes, which is exactly
+where the row would otherwise take one more line than ceil(S / 64). Rows
+that fit their alignment (S at most the alignment), rows of more than two
+lines and rows holding an alignment of their own get nothing. The estimate
+is the sum of simple per-instruction lengths, exact on almost all
+instructions and one byte long on two-byte VEX prefixes; an error costs
+only padding that was not needed or a crossing left in place, so it needs
+no bounds. The padding is at most S - 1 bytes, executed as a few long
+`nop`s each time control falls into the row.
+
 ## History
 
 The first version was plain Pettis–Hansen chaining in one run over all edges,
@@ -630,7 +675,8 @@ the cut by cost (step 6) came later.
 - `test/unit/test_block_layout.py`: rotation, forwarding, rings of empty
   blocks, nested triangles, diamonds, strongly cold arms, loops with many
   exits, preferred loop exits, fixed conditional branches, loop alignment
-  and its MIR syntax (`align=16` after the block arguments), and 100 random
+  and its MIR syntax (`align=16` and `line_run=N` after the block
+  arguments), and 100 random
   CFGs checked for every block being placed exactly once.
 - `test/x86/frame_layout/loop_rotation.mi` runs layout alone on loops that
   skip an arm, reduced from nsieve-bits, ks and sieve, and
@@ -642,6 +688,9 @@ the cut by cost (step 6) came later.
   loop behind a runtime check, whose back edge weighs zero, branches back
   on its conditional branch; `test/unit/test_mir_branch_probability.py`
   checks that only such zeros take the estimate.
+- `test/x86/emit/line_run_asm.mi`: the line run directive, and loops that
+  fit their alignment, call, or run too few rounds per fall-through;
+  `test/unit/test_instruction_length.py` the length estimate.
 - `test/x86/frame_layout/unreachable_asm.mi` and the other `*_asm.mi` tests
   show the layout in the emitted assembly; `lifetime_forwarding_asm.mi`
   forwarding past the end of a lifetime.

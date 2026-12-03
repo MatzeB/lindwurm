@@ -325,6 +325,7 @@ func @mac_row {
 // 	movq	%rcx, %rdx
 // 	xorl	%ecx, %ecx
 // 	.p2align	4
+// 	.p2align	6,,35
 // .LBB12_2:
 // 	mulxq	(%rsi,%rcx,8), %r10, %r9
 // 	addq	(%rdi,%rcx,8), %r10

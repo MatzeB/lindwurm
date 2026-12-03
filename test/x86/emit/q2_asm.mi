@@ -241,6 +241,7 @@ func @main {
 // 	movl	%r8d, %r11d
 // 	xorl	%r10d, %r10d
 // 	.p2align	4
+// 	.p2align	6,,43
 // .LBB0_10:
 // 	cmpq	%r10, %r9
 // 	je	.LBB0_13

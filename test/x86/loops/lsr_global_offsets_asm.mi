@@ -80,6 +80,7 @@ func @gather {
 // 	decq	%rsi
 // 	leaq	data(%rip), %rax
 // 	.p2align	4
+// 	.p2align	6,,56
 // .LBB0_1:
 // 	movl	$1023, %ecx
 // 	subl	4(%rdi,%rsi,4), %ecx
@@ -221,6 +222,7 @@ func @countdown {
 // 	movq	$-1022, %rax
 // 	leaq	data(%rip), %rcx
 // 	.p2align	4
+// 	.p2align	6,,2
 // .LBB2_1:
 // 	movsd	24568(%rcx,%rax,8), %xmm0
 // 	movaps	%xmm0, %xmm1
@@ -292,6 +294,7 @@ func @rows {
 // .LBB3_1:
 // 	movq	$-522240, %rdx
 // 	.p2align	4
+// 	.p2align	6,,35
 // .LBB3_2:
 // 	movsd	-4096(%rax,%rdx), %xmm0
 // 	addsd	522240(%rax,%rdx), %xmm0

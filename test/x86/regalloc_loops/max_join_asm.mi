@@ -83,6 +83,7 @@ func @max_join scheduled {
 // 	jne	.LBB0_2
 // 	jmp	.LBB0_4
 // 	.p2align	4
+// 	.p2align	6,,32
 // .LBB0_1:
 // 	movl	%ecx, (%r8)
 // 	incq	%rax
@@ -194,6 +195,7 @@ func @max_join_live scheduled {
 // 	movl	$12, %r10d
 // 	jmp	.LBB1_3
 // 	.p2align	4
+// 	.p2align	6,,38
 // .LBB1_2:
 // 	movl	%r11d, (%r8)
 // 	movl	%ecx, (%r9)

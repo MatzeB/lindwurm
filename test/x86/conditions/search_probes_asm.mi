@@ -58,6 +58,7 @@ func @lower_bound {
 // 	jg	.LBB0_2
 // 	jmp	.LBB0_4
 // 	.p2align	4
+// 	.p2align	6,,36
 // .LBB0_1:
 // 	movq	%rcx, %rsi
 // 	testq	%rcx, %rcx
@@ -128,6 +129,7 @@ func @tree_find {
 // 	testq	%rdi, %rdi
 // 	je	.LBB1_4
 // 	.p2align	4
+// 	.p2align	6,,25
 // .LBB1_1:
 // 	xorl	%edi, %edi
 // 	cmpl	%edx, 32(%rax)

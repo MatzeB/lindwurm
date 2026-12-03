@@ -33,7 +33,10 @@ With `loop_alignment` above 1, blocks of hot loops that are mostly entered by
 a jump get that alignment in their `MIBlockProperties`, provided fall-through
 traffic is at most one visit per function entry; emission pads in front of them.
 The first block of an innermost loop of a few instructions takes
-`small_loop_alignment` instead where that is larger.
+`small_loop_alignment` instead where that is larger. With `line_runs`, the
+first block of each hot innermost loop records how many blocks of the loop
+follow in a row (`line_run`), for emission to keep them within as few fetch
+lines as their bytes need.
 
 The pass requires `SCHEDULED` and `REGISTERS_ASSIGNED`. It is a no-op when
 `BLOCKS_LAYOUTED` is already set; callers changing the CFG or block order must
@@ -78,6 +81,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
+from llvm_ir.identity import IdentityKey, identity_key
 from mir.arbitrary import ARBITRARY, is_arbitrary, localize_unallocated_arbitrary
 from mir.branch_probability import estimate_zero_back_edges, mir_branch_probabilities
 from mir.mifunction import (
@@ -91,6 +95,7 @@ from mir.mifunction import (
     has_profiled_probabilities,
     is_landing_pad,
     set_block_alignment,
+    set_block_line_run,
 )
 from mir.mioperation import (
     IS_CALL,
@@ -477,6 +482,7 @@ def _align_loop_blocks(
     alignment: int,
     small_loop_alignment: int = 1,
     loop_size: Callable[[Block], tuple[int, int] | None] | None = None,
+    line_runs: bool = False,
 ) -> None:
     """Align the blocks in loops that are mostly entered by a jump.
 
@@ -487,13 +493,18 @@ def _align_loop_blocks(
     fall-through or more is aligned all the same. An innermost loop of at
     most `_SMALL_LOOP_INSTRUCTIONS`, its blocks in a row, whose first block
     is aligned with padding that runs at most once per entry, takes
-    `small_loop_alignment` there where that is more.
+    `small_loop_alignment` there where that is more. With `line_runs`,
+    hot innermost loops are marked for emission to keep within their lines
+    (`_mark_line_runs()`).
     """
     for block in placed:
         if block_alignment(block) != 1:
             set_block_alignment(block, 1)
+        set_block_line_run(block, 0)
     if alignment == 1:
         return
+    if line_runs:
+        _mark_line_runs(placed, loops, frequencies)
     entry_frequency = frequencies.scaled_weight(placed[0])
     # The blocks whose padding runs at most once per function entry.
     jumped_to: set[Block] = set()
@@ -529,6 +540,90 @@ def _align_loop_blocks(
             _align_fitting_loops(
                 placed, loops, alignment, small_loop_alignment, loop_size
             )
+
+
+# An innermost loop is kept within its lines (`_mark_line_runs()`) when it
+# runs at least this many rounds for each time control falls into it, which
+# executes the padding: a few long nops, against a cycle a round.
+_LINE_RUN_ROUNDS = 5
+
+
+def _mark_line_runs(
+    placed: list[Block],
+    loops: LoopInfo[Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> None:
+    """Mark the first block of each hot innermost loop whose blocks, as far
+    as they are hot, come in a row and do not call, with the number of
+    blocks in that row up to the last that branches back to the first
+    (`line_run`), for emission to keep them within as few fetch lines as
+    their bytes need.
+
+    Whether a loop crosses a line depends on the bytes before it, which
+    layout does not know: emission estimates the row's bytes and has the
+    assembler pad only where it would cross one more line, which an
+    unconditional alignment cannot express. The padding runs whenever
+    control falls into the row, so the loop must run `_LINE_RUN_ROUNDS`
+    rounds per fall-through.
+    """
+    entry_frequency = frequencies.scaled_weight(placed[0])
+    position = {block: index for index, block in enumerate(placed)}
+    seen: set[IdentityKey[Loop[Block]]] = set()
+    for block in placed:
+        loop = loops.node2loop.get(block)
+        if loop is None or loop.depth == 0 or identity_key(loop) in seen:
+            continue
+        seen.add(identity_key(loop))
+        if any(isinstance(member, Loop) for member in loop.members):
+            continue
+        header = loop.members[0]
+        assert isinstance(header, Block)
+        header_frequency = frequencies.scaled_weight(header)
+        if header_frequency < entry_frequency * _COLD:
+            continue
+        members = [
+            member
+            for member in loop.members
+            if isinstance(member, Block) and member in position
+        ]
+        start = min(position[member] for member in members)
+        member_set = set(members)
+        end = start
+        while end < len(placed) and placed[end] in member_set:
+            end += 1
+        run = placed[start:end]
+        if any(
+            member not in run
+            and frequencies.scaled_weight(member) >= header_frequency * _COLD
+            for member in members
+        ):
+            continue
+        if any(
+            operation.has_trait(IS_CALL)
+            for member in run
+            for operation in member.operations
+        ):
+            continue
+        first = run[0]
+        fallthrough = 0.0
+        if start > 0:
+            previous = placed[start - 1]
+            fallthrough = sum(
+                frequencies.scaled_edge_weight(previous, index)
+                for index, edge in enumerate(previous.outs)
+                if edge.dest is first and _can_fall_through(previous, index)
+            )
+        if fallthrough * _LINE_RUN_ROUNDS > header_frequency:
+            continue
+        # The cycle ends with the last block branching back to the first;
+        # blocks behind it, such as a side path jumping back in, take no
+        # part in where the cycle's bytes lie.
+        last = max(
+            index
+            for index, member in enumerate(run)
+            if any(edge.dest is first for edge in member.outs)
+        )
+        set_block_line_run(first, last + 1)
 
 
 def _align_fitting_loops(
@@ -1054,6 +1149,7 @@ def layout_blocks(
     loop_size: Callable[[Block], tuple[int, int] | None] | None = None,
     ties: LayoutTies = LayoutTies.LADDERS,
     tested_value: Callable[[Block], Value | None] | None = None,
+    line_runs: bool = False,
 ) -> None:
     """Rewrite forwarding edges and put blocks in emission order in place.
 
@@ -1067,7 +1163,9 @@ def layout_blocks(
     loops around such calls are not rotated. `ties` decides which edge of a
     conditional branch wins a frequency tie (`LayoutTies`); `tested_value`
     gives the value a block's branch tests, for `LayoutTies.LADDERS`, which
-    without it is `LayoutTies.NOT_TAKEN`.
+    without it is `LayoutTies.NOT_TAKEN`. `line_runs` marks hot innermost
+    loops for emission to keep within as few fetch lines as their bytes need
+    (`MIBlockProperties.line_run`); it needs `loop_alignment` above 1.
     """
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
@@ -1302,7 +1400,13 @@ def layout_blocks(
     _remove_blocks([block for block in function.blocks if block not in retained])
     function.blocks[:] = [*placed, exit_block]
     _align_loop_blocks(
-        placed, loops, frequencies, loop_alignment, small_loop_alignment, loop_size
+        placed,
+        loops,
+        frequencies,
+        loop_alignment,
+        small_loop_alignment,
+        loop_size,
+        line_runs,
     )
     function.add_property(BLOCKS_LAYOUTED)
 

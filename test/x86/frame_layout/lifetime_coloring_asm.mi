@@ -199,6 +199,7 @@ func @regions {
 // 	xorl	%ecx, %ecx
 // 	jmp	.LBB4_3
 // 	.p2align	4
+// 	.p2align	6,,30
 // .LBB4_1:
 // 	movq	$13, (%rsp)
 // 	movq	(%rsp), %rdx

@@ -234,6 +234,7 @@ func @different_carried_argument {
 // 	xorl	%ecx, %ecx
 // 	jmp	.LBB6_2
 // 	.p2align	4
+// 	.p2align	6,,25
 // .LBB6_1:
 // 	leaq	7(%rax), %rcx
 // 	movq	%rdx, %rax

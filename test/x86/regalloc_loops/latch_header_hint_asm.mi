@@ -79,6 +79,7 @@ func @run scheduled {
 // 	movl	$1, %ecx
 // 	jmp	.LBB0_3
 // 	.p2align	4
+// 	.p2align	6,,17
 // .LBB0_1:
 // 	addq	$3, %rax
 // 	xorq	$5, %rcx

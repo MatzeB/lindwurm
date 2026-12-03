@@ -33,6 +33,7 @@ from mir.mifunction import (
     MIFunction,
     block_address,
     block_alignment,
+    block_line_run,
     get_stack_object_name,
     get_value_name,
     has_no_edge_hoist,
@@ -219,7 +220,8 @@ def format_landing_pad_actions(actions: LandingPadActions) -> str:
 
 
 def print_block_attributes(out: PrintContext, block: Block) -> None:
-    """`align=16` after the block arguments, when layout aligned the block, and
+    """`align=16` after the block arguments, when layout aligned the block,
+    `line_run=N` where it starts a loop emission keeps within its lines, and
     `landing_pad` for an unwind target, `no_edge_hoist` for deliberately
     conditional computation that edge-move hoisting must preserve, and
     `block_address="label"` where an indirect branch lands for that label,
@@ -227,6 +229,9 @@ def print_block_attributes(out: PrintContext, block: Block) -> None:
     alignment = block_alignment(block)
     if alignment != 1:
         out.write(f" align={alignment}")
+    line_run = block_line_run(block)
+    if line_run:
+        out.write(f" line_run={line_run}")
     if is_landing_pad(block):
         out.write(" landing_pad")
         actions = landing_pad_actions(block)

@@ -98,6 +98,7 @@ func @xxh64_rounds {
 // 	movq	%rax, %rsi
 // 	movq	%rbx, %rax
 // 	.p2align	4
+// 	.p2align	6,,42
 // .LBB0_1:
 // 	movq	%r10, %rbx
 // 	imulq	(%rax), %rbx
@@ -228,6 +229,7 @@ func @best_row {
 // 	xorl	%r15d, %r15d
 // 	xorl	%r12d, %r12d
 // 	.p2align	4
+// 	.p2align	6,,47
 // .LBB1_3:
 // 	movabsq	$14029467366897019727, %rdi
 // 	imulq	(%r13,%r15,8), %rdi

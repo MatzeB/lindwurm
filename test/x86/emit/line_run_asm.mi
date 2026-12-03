@@ -1,0 +1,236 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// line_run.ll to emission: @hash's loop gets `.p2align 6,,K` behind its
+// alignment; @scan fits its 32-byte alignment, @calls calls, @inner runs
+// too few rounds per fall-through (doc/block_layout.md, "Line runs").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @hash(ptr, i64)
+declare i64 @scan(ptr, i64, i64, i64)
+declare void @visit(i64)
+declare void @calls(i64)
+declare i64 @inner(ptr, i64)
+}
+g = import generic
+func @hash {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [17]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [16777619]
+    %6:llvm<i32> = g.iconst [13]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [668265261]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%10:state, %i:llvm<i64>, %h:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i32>, %11:state = g.load [align=4] %scevgep, %10
+    %i.next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %h1:llvm<i32> = g.xor %h, %v
+    %h2:llvm<i32> = g.mul %h1, %5
+    %s:llvm<i32> = g.lshr %h2, %6
+    %h3:llvm<i32> = g.xor %h2, %s
+    %r:llvm<i32> = g.shl %h3, %7
+    %h4:llvm<i32> = g.add %h3, %r
+    %t:llvm<i32> = g.lshr %h4, %8
+    %h5:llvm<i32> = g.xor %h4, %t
+    %h6:llvm<i32> = g.mul %h5, %9
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %11, %i.next, %h6
+    > ^exit %11
+  ^exit(%12:state):
+    g.return
+    > ^abi_exit %12, %h6
+  ^abi_exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// hash:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movl	$17, %ecx
+// 	.p2align	4
+// 	.p2align	6,,43
+// .LBB0_1:
+// 	xorl	(%rdi,%rax,4), %ecx
+// 	imull	$16777619, %ecx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$5, %edx
+// 	addl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	imull	$668265261, %ecx, %ecx
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB0_1
+// 	movl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scan {
+  ^entry(%0:state, %p:llvm<ptr>, %stride:llvm<i64>, %i:llvm<i64>, %n:llvm<i64>):
+    %lsr.mul:llvm<i64> = g.mul %i, %stride
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.mul
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %scevgep, %i
+  ^loop(%3:state, %lsr.iv:llvm<ptr>, %row:llvm<i64>):
+    %c:llvm<i8>, %4:state = g.load [align=1] %lsr.iv, %3
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %c, %1
+    g.br [probabilities=(0x7c000000, 0x04000000)] %zero
+    > ^next %4
+    > ^loop.exit_crit_edge %4
+  ^next(%5:state):
+    %row.next:llvm<i64> = g.add %row, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ule] %row.next, %n
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %stride
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %5, %scevgep1, %row.next
+    > ^next.exit_crit_edge %5
+  ^loop.exit_crit_edge(%6:state):
+    g.br
+    > ^exit %6, %row
+  ^next.exit_crit_edge(%7:state):
+    g.br
+    > ^exit %7, %row.next
+  ^exit(%8:state, %r:llvm<i64>):
+    g.return
+    > ^abi_exit %8, %r
+  ^abi_exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// scan:
+// 	.cfi_startproc
+// 	movq	%rdx, %rax
+// 	imulq	%rsi, %rax
+// 	addq	%rax, %rdi
+// 	movq	%rdx, %rax
+// 	.p2align	5
+// .LBB1_1:
+// 	cmpb	$0, (%rdi)
+// 	jne	.LBB1_3
+// 	incq	%rax
+// 	addq	%rsi, %rdi
+// 	cmpq	%rcx, %rax
+// 	jbe	.LBB1_1
+// .LBB1_3:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @calls {
+  ^entry(%0:state, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %visit:llvm<ptr> = g.global [@visit]
+    %2:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1
+  ^loop(%3:state, %i:llvm<i64>):
+    %4:state = g.call [function_type=llvm<"void (i64)">] %visit, %i, %3
+    %i.next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %4, %i.next
+    > ^exit %4
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5
+  ^abi_exit(%6:state):
+}
+// ```output
+// calls:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	xorl	%r15d, %r15d
+// 	movq	%rdi, %r14
+// 	.p2align	4
+// .LBB2_1:
+// 	movq	%r15, %rdi
+// 	callq	visit@PLT
+// 	incq	%r15
+// 	cmpq	%r14, %r15
+// 	jb	.LBB2_1
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @inner {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [32]
+    g.br
+    > ^outer %0, %p, %1, %1
+  ^outer(%6:state, %lsr.iv:llvm<ptr>, %j:llvm<i64>, %acc:llvm<i64>):
+    g.br
+    > ^loop %6, %1, %acc
+  ^loop(%7:state, %k:llvm<i64>, %a:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %k, %2
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %lsr.shl
+    %v:llvm<i64>, %8:state = g.load [align=8] %scevgep1, %7
+    %k.next:llvm<i64> = g.add %k, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %k.next, %4
+    %w:llvm<i64> = g.mul %v, %v
+    %x:llvm<i64> = g.xor %w, %a
+    %sum:llvm<i64> = g.add %x, %v
+    g.br [probabilities=(0x2aaaaaab, 0x55555555), profiled=true] %more
+    > ^loop %8, %k.next, %sum
+    > ^outer.latch %8
+  ^outer.latch(%9:state):
+    %j.next:llvm<i64> = g.add %j, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %j.next, %n
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv, %5
+    g.br [probabilities=(0x7ebb907a, 0x01446f86), profiled=true] %again
+    > ^outer %9, %scevgep, %j.next, %sum
+    > ^exit %9
+  ^exit(%10:state):
+    g.return
+    > ^abi_exit %10, %sum
+  ^abi_exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// inner:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	.p2align	4
+// .LBB3_1:
+// 	xorl	%edx, %edx
+// .LBB3_2:
+// 	movq	(%rdi,%rdx,8), %r8
+// 	movq	%r8, %r9
+// 	imulq	%r8, %r9
+// 	xorq	%rax, %r9
+// 	leaq	(%r9,%r8), %rax
+// 	incq	%rdx
+// 	cmpq	$4, %rdx
+// 	jb	.LBB3_2
+// 	incq	%rcx
+// 	addq	$32, %rdi
+// 	cmpq	%rsi, %rcx
+// 	jb	.LBB3_1
+// 	retq
+// 	.cfi_endproc
+// ```

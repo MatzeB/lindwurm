@@ -74,6 +74,10 @@ class X86Policy:
     # The alignment of an innermost loop of a few instructions, so that it
     # does not straddle a 64-byte line (doc/block_layout.md); 1: as others.
     small_loop_alignment: int = 32
+    # Keep hot innermost loops within as few 64-byte lines as their bytes
+    # need, padding only where one would cross one more (block layout marks
+    # them, emission pads; doc/block_layout.md, "Line runs").
+    line_runs: bool = True
     # Inline ordinary constant-size memory intrinsics before MIR legalization.
     # Zero keeps the libcall path for every size. The store budgets below are
     # LLVM's for x86 (a copy also needs one load per store), and decide
@@ -529,6 +533,7 @@ def policy_from_attributes(
         function_alignment=function_alignment,
         loop_alignment=loop_alignment,
         small_loop_alignment=small_loop_alignment,
+        line_runs=small_loop_alignment > 1,
         memory_inline_max_stores=4 if optimize_for_size else 8,
         memset_inline_max_stores=8 if optimize_for_size else 16,
         expand_memcmp=not minimum_size,

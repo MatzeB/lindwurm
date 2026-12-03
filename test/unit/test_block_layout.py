@@ -14,6 +14,7 @@ from mir.mifunction import (
     SCHEDULED,
     MIFunction,
     block_alignment,
+    block_line_run,
     get_value_name,
     set_successor_probabilities,
     set_value_name,
@@ -394,12 +395,96 @@ def test_nested_loop_entered_only_by_jump_is_still_aligned() -> None:
     assert _aligned(function) == {"inner": 16}
 
 
+def _line_runs(function: MIFunction) -> dict[str | None, int]:
+    return {
+        get_value_name(block): block_line_run(block)
+        for block in function.blocks
+        if block_line_run(block)
+    }
+
+
+def test_hot_innermost_loop_in_a_row_is_a_line_run() -> None:
+    function = _function(
+        {
+            "entry": ("header",),
+            "header": ("done", "latch"),
+            "latch": ("header",),
+            "done": (),
+        }
+    )
+    layout_blocks(function, loop_alignment=16, line_runs=True)
+    # Both loop blocks follow each other, the latch first.
+    assert _line_runs(function) == {"latch": 2}
+    function.properties.discard(BLOCKS_LAYOUTED)
+    layout_blocks(function, loop_alignment=16)
+    assert _line_runs(function) == {}
+
+
+def test_side_path_behind_the_cycle_is_left_out_of_the_line_run() -> None:
+    function = _function(
+        {
+            "entry": ("loop",),
+            "loop": ("side", "rest"),
+            "side": ("rest",),
+            "rest": ("loop", "done"),
+            "done": (),
+        }
+    )
+    for block in function.blocks:
+        if get_value_name(block) == "loop":
+            set_successor_probabilities(block, probabilities_from_weights((1, 30)))
+        if get_value_name(block) == "rest":
+            set_successor_probabilities(block, probabilities_from_weights((30, 1)))
+    layout_blocks(function, loop_alignment=16, line_runs=True)
+    assert [get_value_name(block) for block in function.blocks[:-1]] == [
+        "entry",
+        "loop",
+        "rest",
+        "side",
+        "done",
+    ]
+    # The side path follows the cycle and jumps back into its middle: the
+    # run ends with `rest`, whose back edge closes the cycle.
+    assert _line_runs(function) == {"loop": 2}
+
+
+def test_loop_with_a_call_is_no_line_run() -> None:
+    function = _function({"entry": ("loop",), "loop": ("done", "loop"), "done": ()})
+    loop = function.blocks[1]
+    loop.operations.insert(0, Operation(CALL_WORK, loop, MIOperationProperties()))
+    layout_blocks(function, loop_alignment=16, line_runs=True)
+    assert _line_runs(function) == {}
+
+
+def test_loop_running_few_rounds_per_fallthrough_is_no_line_run() -> None:
+    function = _function(
+        {
+            "entry": ("outer",),
+            "outer": ("done", "preheader"),
+            "preheader": ("inner",),
+            "inner": ("latch", "inner"),
+            "latch": ("outer",),
+            "done": (),
+        }
+    )
+    layout_blocks(function, loop_alignment=16, line_runs=True)
+    # Eleven rounds per fall-through from the preheader.
+    assert _line_runs(function)["inner"] == 1
+    for block in function.blocks:
+        if get_value_name(block) == "inner":
+            # Back to itself once for every two exits: 1.5 rounds.
+            set_successor_probabilities(block, probabilities_from_weights((2, 1)))
+    function.properties.discard(BLOCKS_LAYOUTED)
+    layout_blocks(function, loop_alignment=16, line_runs=True)
+    assert "inner" not in _line_runs(function)
+
+
 def test_alignment_survives_printing_and_parsing() -> None:
     text = """func @aligned scheduled registers_assigned blocks_layouted {
   ^entry(%s:state):
     x.JMP_1
     > ^loop %s
-  ^loop(%s1:state) align=16:
+  ^loop(%s1:state) align=16 line_run=1:
     x.JMP_1
     > ^loop %s1
   ^exit(%end:state):
@@ -407,6 +492,7 @@ def test_alignment_survives_printing_and_parsing() -> None:
 """
     function = parse_mir_fragment(StringIO(text))[0]
     assert _aligned(function) == {"loop": 16}
+    assert _line_runs(function) == {"loop": 1}
     output = StringIO()
     print_function(print_context(output), function)
     assert output.getvalue() == text

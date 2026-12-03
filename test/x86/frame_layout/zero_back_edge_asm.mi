@@ -77,6 +77,7 @@ func @rows profiled {
 // .LBB0_1:
 // 	xorl	%r10d, %r10d
 // 	.p2align	4
+// 	.p2align	6,,29
 // .LBB0_2:
 // 	movl	%r9d, %r11d
 // 	addl	(%rsi,%r10,4), %r11d

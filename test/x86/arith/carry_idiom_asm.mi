@@ -343,6 +343,7 @@ func @mul_add_words {
 // 	xorl	%r9d, %r9d
 // 	xorl	%r10d, %r10d
 // 	.p2align	4
+// 	.p2align	6,,24
 // .LBB11_2:
 // 	movq	(%rsi,%r10,8), %r11
 // 	movl	%r11d, %ebx

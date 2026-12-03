@@ -129,6 +129,7 @@ func @nest {
 // 	addq	%r8, %r10
 // 	xorl	%r11d, %r11d
 // 	.p2align	4
+// 	.p2align	6,,26
 // .LBB0_4:
 // 	movsd	(%r9,%r11,8), %xmm0
 // 	addsd	(%r10,%r11,8), %xmm0

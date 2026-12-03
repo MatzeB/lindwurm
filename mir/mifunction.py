@@ -86,6 +86,11 @@ class MIBlockProperties:
     # Bytes the block's first instruction is aligned to; block layout sets it
     # for loop blocks worth padding (doc/block_layout.md).
     alignment: int = 1
+    # The number of blocks, this one first, that make up a hot loop which
+    # emission keeps within as few 64-byte lines as its bytes need, padding
+    # in front only where it would cross one more; 0 for none. Block layout
+    # sets it (doc/block_layout.md, "Line runs").
+    line_run: int = 0
     # Entries index this block's outgoing edges; no separate function registry.
     jump_table: MIJumpTable | None = field(default=None, repr=False)
     # Where the unwinder lands when the invoke ending the only predecessor
@@ -126,6 +131,26 @@ def set_no_edge_hoist(block: Block) -> None:
         block.properties = properties
     assert isinstance(properties, MIBlockProperties)
     properties.no_edge_hoist = True
+
+
+def block_line_run(block: Block) -> int:
+    properties = block.properties
+    if properties is None:
+        return 0
+    assert isinstance(properties, MIBlockProperties)
+    return properties.line_run
+
+
+def set_block_line_run(block: Block, blocks: int) -> None:
+    assert blocks >= 0, blocks
+    properties = block.properties
+    if properties is None:
+        if blocks == 0:
+            return
+        properties = MIBlockProperties()
+        block.properties = properties
+    assert isinstance(properties, MIBlockProperties)
+    properties.line_run = blocks
 
 
 def block_alignment(block: Block) -> int:

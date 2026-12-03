@@ -68,6 +68,7 @@ func @union_scan {
 // .LBB0_1:
 // 	movslq	%edx, %rdx
 // 	.p2align	4
+// 	.p2align	6,,17
 // .LBB0_2:
 // 	cmpb	$0, (%rdi,%rax)
 // 	jne	.LBB0_4

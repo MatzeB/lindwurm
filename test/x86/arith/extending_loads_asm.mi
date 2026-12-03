@@ -135,6 +135,7 @@ func @scatter {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	.p2align	4
+// 	.p2align	6,,27
 // .LBB2_1:
 // 	movl	(%rsi,%rax,4), %r8d
 // 	movslq	(%rdi,%r8,4), %r9

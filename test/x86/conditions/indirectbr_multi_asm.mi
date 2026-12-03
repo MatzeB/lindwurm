@@ -126,6 +126,7 @@ func @run {
 // 	movq	%rcx, %r9
 // 	jmpq	*(%r8,%rax,8)
 // 	.p2align	4
+// 	.p2align	6,,25
 // .LBB0_2:
 // .LBA3_run_repeat:
 // 	decq	%rdx

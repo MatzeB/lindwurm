@@ -652,6 +652,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                     small_loop_size,
                     state.policy.layout_ties,
                     x86_tested_value,
+                    state.policy.line_runs,
                 ),
             ),
             _mir_stage(

@@ -33,6 +33,7 @@ from mir.mifunction import (
     register_stack_object,
     set_block_address,
     set_block_alignment,
+    set_block_line_run,
     set_irr_loop_weight,
     set_landing_pad,
     set_no_edge_hoist,
@@ -802,6 +803,9 @@ class Parser:
             if alignment <= 0 or alignment & (alignment - 1):
                 raise self.fail(f"block alignment {alignment} is not a power of 2")
             set_block_alignment(block, alignment)
+        if self.maybe_name("line_run"):
+            self.expect(EQUAL)
+            set_block_line_run(block, self.expect_number("the blocks of a line run"))
         if self.maybe_name("landing_pad"):
             set_landing_pad(
                 block, self._landing_pad_actions() if self.maybe(LPAREN) else None

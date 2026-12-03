@@ -75,6 +75,7 @@ func @forward_steps_f64 {
 // 	vmovsd	.Lconst.forward_steps_f64.f64.4000000000000000(%rip), %xmm0
 // 	vmovsd	.Lconst.forward_steps_f64.f64.4010000000000000(%rip), %xmm1
 // 	.p2align	4
+// 	.p2align	6,,58
 // .LBB0_1:
 // 	vmovsd	32(%rdi,%rax,8), %xmm2
 // 	vmovaps	%xmm2, %xmm3
@@ -141,6 +142,7 @@ func @forward_rows_f64 {
 // 	xorl	%eax, %eax
 // 	vmovsd	.Lconst.forward_rows_f64.f64.4000000000000000(%rip), %xmm0
 // 	.p2align	4
+// 	.p2align	6,,51
 // .LBB1_1:
 // 	vmovsd	32(%rdi,%rax,8), %xmm1
 // 	vmovaps	%xmm1, %xmm2
@@ -214,6 +216,7 @@ func @forward_unequal_f64 {
 // 	xorl	%ecx, %ecx
 // 	vmovsd	.Lconst.forward_unequal_f64.f64.4000000000000000(%rip), %xmm0
 // 	.p2align	4
+// 	.p2align	6,,61
 // .LBB2_1:
 // 	vmovsd	32(%rdi,%rcx,8), %xmm1
 // 	vmovaps	%xmm1, %xmm2
@@ -281,6 +284,7 @@ func @forward_unknown_f64 {
 // 	vmovsd	.Lconst.forward_unknown_f64.f64.4000000000000000(%rip), %xmm0
 // 	vmovsd	.Lconst.forward_unknown_f64.f64.4020000000000000(%rip), %xmm1
 // 	.p2align	4
+// 	.p2align	6,,63
 // .LBB3_1:
 // 	vmovsd	32(%rdi,%rax,8), %xmm2
 // 	vmovaps	%xmm2, %xmm3
@@ -351,6 +355,7 @@ func @forward_partial_f64 {
 // 	xorl	%eax, %eax
 // 	vmovsd	.Lconst.forward_partial_f64.f64.4000000000000000(%rip), %xmm0
 // 	.p2align	4
+// 	.p2align	6,,63
 // .LBB4_1:
 // 	vmovsd	32(%rdi,%rax,8), %xmm1
 // 	vmovaps	%xmm1, %xmm2
@@ -514,6 +519,7 @@ func @forward_volatile_f64 {
 // 	xorl	%eax, %eax
 // 	vmovsd	.Lconst.forward_volatile_f64.f64.4000000000000000(%rip), %xmm0
 // 	.p2align	4
+// 	.p2align	6,,58
 // .LBB6_1:
 // 	vmovsd	32(%rdi,%rax,8), %xmm1
 // 	vmovaps	%xmm1, %xmm2
@@ -581,6 +587,7 @@ func @forward_steps_f32 {
 // 	xorl	%eax, %eax
 // 	vmovss	.Lconst.forward_steps_f32.f32.40000000(%rip), %xmm0
 // 	.p2align	4
+// 	.p2align	6,,59
 // .LBB7_1:
 // 	vmovss	16(%rdi,%rax,4), %xmm1
 // 	vmovaps	%xmm1, %xmm2
@@ -644,6 +651,7 @@ func @forward_rows_f32 {
 // 	xorl	%eax, %eax
 // 	vmovss	.Lconst.forward_rows_f32.f32.40000000(%rip), %xmm0
 // 	.p2align	4
+// 	.p2align	6,,51
 // .LBB8_1:
 // 	vmovss	16(%rdi,%rax,4), %xmm1
 // 	vmovaps	%xmm1, %xmm2
@@ -713,6 +721,7 @@ func @forward_unequal_f32 {
 // 	xorl	%eax, %eax
 // 	vmovss	.Lconst.forward_unequal_f32.f32.40000000(%rip), %xmm0
 // 	.p2align	4
+// 	.p2align	6,,58
 // .LBB9_1:
 // 	vmovss	16(%rdi,%rax,4), %xmm1
 // 	vmovaps	%xmm1, %xmm2
@@ -845,6 +854,7 @@ func @forward_partial_f32 {
 // 	xorl	%eax, %eax
 // 	vmovss	.Lconst.forward_partial_f32.f32.40000000(%rip), %xmm0
 // 	.p2align	4
+// 	.p2align	6,,63
 // .LBB11_1:
 // 	vmovss	16(%rdi,%rax,4), %xmm1
 // 	vmovaps	%xmm1, %xmm2
@@ -1008,6 +1018,7 @@ func @forward_volatile_f32 {
 // 	xorl	%eax, %eax
 // 	vmovss	.Lconst.forward_volatile_f32.f32.40000000(%rip), %xmm0
 // 	.p2align	4
+// 	.p2align	6,,58
 // .LBB13_1:
 // 	vmovss	16(%rdi,%rax,4), %xmm1
 // 	vmovaps	%xmm1, %xmm2

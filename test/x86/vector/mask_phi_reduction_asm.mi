@@ -54,6 +54,7 @@ func @any_nonzero {
 // 	xorps	%xmm2, %xmm2
 // 	xorps	%xmm4, %xmm4
 // 	.p2align	4
+// 	.p2align	6,,2
 // .LBB0_1:
 // 	movups	(%rsi,%rax,4), %xmm5
 // 	cmpps	$4, %xmm1, %xmm5

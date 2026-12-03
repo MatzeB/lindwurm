@@ -78,6 +78,7 @@ func @decode {
 // 	movq	%rcx, %r9
 // 	jmp	.LBB0_3
 // 	.p2align	4
+// 	.p2align	6,,59
 // .LBB0_1:
 // 	movzwl	2(%rdi,%rcx,4), %ecx
 // 	movq	%r8, (%r9,%rcx,8)
@@ -245,6 +246,7 @@ func @copy_entries {
 // 	xorl	%eax, %eax
 // 	jmp	.LBB2_3
 // 	.p2align	4
+// 	.p2align	6,,37
 // .LBB2_1:
 // 	movq	%r9, 8(%r8)
 // .LBB2_2:

@@ -263,6 +263,7 @@ func @pool_no_calls {
 // 	vxorps	%xmm0, %xmm0, %xmm0
 // 	vmovsd	.Lconst.pool_no_calls.f64.4020000000000000(%rip), %xmm1
 // 	.p2align	4
+// 	.p2align	6,,25
 // .LBB2_1:
 // 	incl	%eax
 // 	vcvtsi2sd	%eax, %xmm15, %xmm2

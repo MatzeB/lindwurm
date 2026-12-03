@@ -67,6 +67,7 @@ func @multi_exit {
 // 	xorl	%eax, %eax
 // 	jmp	.LBB0_3
 // 	.p2align	4
+// 	.p2align	6,,28
 // .LBB0_1:
 // 	cmpq	%rax, %rsi
 // 	je	.LBB0_9
