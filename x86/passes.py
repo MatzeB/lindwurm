@@ -27,6 +27,7 @@ from isel.guarded_loads import sink_guarded_loads
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.memory_disambiguate import DisambiguationPolicy
+from isel.metadata import MetadataValueIndex
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
@@ -430,6 +431,7 @@ class StageContext:
     # LLVM function and the transfer puts on the MIR function.
     debug: FunctionDebug | None = None
     detached_debug: bool = False
+    metadata_index: MetadataValueIndex | None = field(default=None, repr=False)
 
     def llvm(self) -> LLVMFunction:
         assert self.source is not None, "MIR input has no LLVM function"
@@ -518,7 +520,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         Stage(
             x86_strength_reduce,
             StageContext.llvm,
-            arguments=lambda state: (state.policy,),
+            arguments=lambda state: (state.policy, state.metadata_index),
         ),
         Stage(llvm2mir, StageContext.llvm, execute=_transfer),
         *merged(

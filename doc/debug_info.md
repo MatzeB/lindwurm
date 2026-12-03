@@ -60,6 +60,11 @@ Clang's `-g` describes the program in metadata nodes:
   puts what it kept on `MIFunction.debug` (`FunctionDebug`); called alone,
   `llvm2mir` reads it from the records itself and skips them. `!dbg`
   locations on instructions are not read yet.
+- **GEP preparation keeps metadata references current.** A reverse index
+  holds the references in the numbered and named metadata graphs for the
+  module being compiled. When lowering replaces a value, it updates the
+  affected entries. Inline metadata attached to a function or its
+  instructions is visited locally, skipping already indexed nodes.
 - **Stripping** the transferred definition (`strip_definition()`) clears
   its attachments; `MIFunction.debug` keeps the subprogram.
 - **MIR text.** A function entry `debug !12 variables [!20, !21]` names

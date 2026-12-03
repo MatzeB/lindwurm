@@ -47,6 +47,7 @@ from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
 from isel.memory_disambiguate import DISAMBIGUATION_CHOICES
+from isel.metadata import MetadataValueIndex
 from isel.rewrite_debug import (
     RewriteDebug,
     print_rewrite_limits,
@@ -171,6 +172,9 @@ class CGContext(X86PipelineOptions):
     # The MIR module of the LLVM module being compiled, made on first use.
     mir_module: MIModule | None = field(default=None, init=False, repr=False)
     mir_module_source: Module | None = field(default=None, init=False, repr=False)
+    metadata_index: MetadataValueIndex = field(
+        default_factory=MetadataValueIndex, init=False, repr=False
+    )
     output_dialects: set[str] = field(default_factory=set, init=False)
     run_passes: tuple[str, ...] | None = None
     # Stage specifiers after which the function is printed and read back,
@@ -417,6 +421,7 @@ def cg_function(
         llvm_function,
         function_number=function_number,
         footer=footer,
+        metadata_index=ctx.metadata_index,
     )
     try:
         _run_function(ctx, state)

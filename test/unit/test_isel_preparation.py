@@ -4,6 +4,7 @@ from io import StringIO
 
 import pytest
 
+from isel.metadata import MetadataValueIndex
 from isel.preparation import isel_preparation, lower_geps
 from llvm_ir.constants import ConstantInt, GetElementPtrConstantExpr, PtrAddConstantExpr
 from llvm_ir.data_layout import DataLayout, LayoutError
@@ -215,6 +216,29 @@ def test_metadata_and_name_collision() -> None:
         i.name for i in function.basic_blocks[0] if i.name
     ]
     assert len(names) == len(set(names))
+
+
+def test_module_metadata_index_tracks_replaced_values() -> None:
+    module = _module("""
+        @before = external global i32
+        @middle = external global i32
+        @after = external global i32
+        define void @first() { ret void, !keep !0 }
+        define void @second() { ret void, !keep !0 }
+        !0 = distinct !{ptr @before, !0}
+    """)
+    node = module.metadata_nodes[0]
+    assert isinstance(node, MDTuple)
+    reference = node.operands[0]
+    assert isinstance(reference, ValueAsMetadata)
+    before, middle, after = (
+        module.symbols[name] for name in ("before", "middle", "after")
+    )
+    index = MetadataValueIndex()
+    index.replace(index.in_function(module.functions[0]), {before: middle})
+    assert reference.value is middle
+    index.replace(index.in_function(module.functions[1]), {middle: after})
+    assert reference.value is after
 
 
 def test_shared_constant_is_not_mutated_in_other_functions() -> None:

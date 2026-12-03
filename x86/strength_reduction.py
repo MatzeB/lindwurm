@@ -14,6 +14,7 @@ transfer to generic MIR, including its scalar GEP preparation.
 
 from __future__ import annotations
 
+from isel.metadata import MetadataValueIndex
 from isel.preparation import lower_geps
 from llvm_analysis.loops import function_loops
 from llvm_ir.function import Function
@@ -108,7 +109,11 @@ class X86StrengthReductionPolicy:
         return key(a) < key(b)
 
 
-def x86_strength_reduce(function: Function, policy: X86Policy) -> bool:
+def x86_strength_reduce(
+    function: Function,
+    policy: X86Policy,
+    metadata_index: MetadataValueIndex | None = None,
+) -> bool:
     """Reduce LLVM loop recurrences before transfer to generic MIR.
 
     Scalar GEP expansion exposes byte-offset recurrences. Vector GEPs remain
@@ -124,6 +129,6 @@ def x86_strength_reduce(function: Function, policy: X86Policy) -> bool:
         layout.index_size_bits(space) != 64 for space in (0, *SEGMENT_ADDRESS_SPACES)
     ):
         return False
-    lowered = lower_geps(function, scalar_only=True)
+    lowered = lower_geps(function, scalar_only=True, metadata_index=metadata_index)
     reduced = strength_reduce(function, X86StrengthReductionPolicy(policy))
     return lowered or reduced

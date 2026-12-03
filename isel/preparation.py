@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from copy import copy
 
-from isel.metadata import metadata_values
+from isel.metadata import MetadataValueIndex
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     Constant,
@@ -68,7 +68,12 @@ def isel_preparation(
     return lowered or reduced
 
 
-def lower_geps(function: Function, *, scalar_only: bool = False) -> bool:
+def lower_geps(
+    function: Function,
+    *,
+    scalar_only: bool = False,
+    metadata_index: MetadataValueIndex | None = None,
+) -> bool:
     """Normalize GEPs in place to byte PtrAdds; return whether IR changed.
 
     The pass is target independent and idempotent. Vector-result and scalable
@@ -111,7 +116,9 @@ def lower_geps(function: Function, *, scalar_only: bool = False) -> bool:
     if not plans:
         return False
 
-    metadata_refs = metadata_values(function)
+    if metadata_index is None:
+        metadata_index = MetadataValueIndex()
+    metadata_refs = metadata_index.in_function(function)
     names = {
         value.name
         for value in [*function.arguments, *function.basic_blocks, *instructions]
@@ -194,7 +201,5 @@ def lower_geps(function: Function, *, scalar_only: bool = False) -> bool:
         replace_all_uses_with(instruction, base)
         erase_instruction(instruction)
 
-    for metadata in metadata_refs:
-        while metadata.value in replacements:
-            metadata.value = replacements[metadata.value]
+    metadata_index.replace(metadata_refs, replacements)
     return True
