@@ -1073,51 +1073,109 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         }
     }
     let mut parameters: HashSet<ValueId> = pending.iter().copied().collect();
-    // Parameters whose incoming values changed since they were last found to have several: a
-    // parameter's incoming values change only when one of them is replaced, which pushes it again.
-    // Popping one that did not change finds what it found before, and is skipped (Python looks
-    // again, at the cost of a pass over the block's edges, which is quadratic for blocks with
-    // many predecessors, such as a cleanup many calls unwind to).
+    // Python replaces a parameter whose incoming values other than itself are one value, and
+    // looks again at each parameter that one of its uses feeds; it finds the incoming values
+    // with a pass over the block's edges. On a chain of parameters, replaced from its end, each
+    // replacement moves all the uses gathered so far and looks at the parameters they feed:
+    // quadratic, as for a cleanup that many calls unwind to. Here the same replacements are
+    // made in the same order, from summaries kept up to date:
+    // - `incoming`: per parameter, its incoming values other than itself, with the number of
+    //   edges that pass each;
+    // - `feeds`: per parameter, the parameters its uses on edges feed, with the number of
+    //   uses, in the order of the last such use in its use list: the order in which Python
+    //   pushes them, of which only the last push of each matters (an earlier one is popped
+    //   after it, when the parameter has not changed since);
+    // - the use lists themselves are kept aside (`DeferredUses`) and written back at the end.
+    let mut incoming: HashMap<ValueId, HashMap<Option<ValueId>, usize>> = HashMap::default();
+    let mut feeds: HashMap<ValueId, Vec<(ValueId, usize)>> = HashMap::default();
+    for &parameter in &parameters {
+        let ValueProducer::Block(block) = env.cx.value(parameter).owner else {
+            panic!("a block parameter")
+        };
+        let number = env.cx.value(parameter).number;
+        let counts = incoming.entry(parameter).or_default();
+        for &edge in env.cx.block(block).incoming() {
+            let value = env.cx.operand(env.cx.edge(edge).operands()[number]).value;
+            if value != Some(parameter) {
+                *counts.entry(value).or_default() += 1;
+            }
+        }
+        let mut fed: Vec<(ValueId, usize)> = Vec::new();
+        for &use_ in env.cx.value(parameter).uses() {
+            if let OperandOwner::Edge(edge) = env.cx.operand(use_).owner {
+                let other =
+                    env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number];
+                if parameters.contains(&other) {
+                    let count = match fed.iter().position(|&(x, _)| x == other) {
+                        Some(index) => fed.remove(index).1,
+                        None => 0,
+                    };
+                    fed.push((other, count + 1));
+                }
+            }
+        }
+        feeds.insert(parameter, fed);
+    }
+    let mut uses = crate::ir::deferred_uses::DeferredUses::new();
+    // Parameters whose incoming values changed since they were last found to have several.
+    // Popping one that did not change finds what it found before, and is skipped.
     let mut changed: HashSet<ValueId> = parameters.clone();
     while let Some(parameter) = pending.pop() {
         if !parameters.contains(&parameter) || !changed.remove(&parameter) {
             continue;
         }
+        let counts = &incoming[&parameter];
+        let replacement = match counts.keys().next() {
+            Some(&value) if counts.len() == 1 => value.expect("a resolved operand"),
+            _ => continue,
+        };
+        let fed = feeds.remove(&parameter).unwrap_or_default();
+        for &(other, count) in &fed {
+            if !parameters.contains(&other) {
+                continue;
+            }
+            pending.push(other);
+            changed.insert(other);
+            if other == parameter {
+                continue;
+            }
+            let counts = incoming.get_mut(&other).expect("counted");
+            let left = counts.get_mut(&Some(parameter)).expect("counted");
+            *left -= count;
+            if *left == 0 {
+                counts.remove(&Some(parameter));
+            }
+            if replacement != other {
+                *counts.entry(Some(replacement)).or_default() += count;
+            }
+        }
+        // The uses of the parameter go behind those of its replacement.
+        if let Some(into) = feeds.get_mut(&replacement) {
+            for &(other, count) in &fed {
+                if other == replacement || !parameters.contains(&other) {
+                    continue;
+                }
+                let before = match into.iter().position(|&(x, _)| x == other) {
+                    Some(index) => into.remove(index).1,
+                    None => 0,
+                };
+                into.push((other, before + count));
+            }
+            into.retain(|&(other, _)| parameters.contains(&other) && other != parameter);
+        }
+        uses.replace(env.cx, parameter, replacement);
         let ValueProducer::Block(block) = env.cx.value(parameter).owner else {
             panic!("a block parameter")
         };
         let number = env.cx.value(parameter).number;
-        // The one incoming value other than the parameter itself, if there is just one.
-        let mut incoming: Option<ValueId> = None;
-        let mut several = false;
         for &edge in env.cx.block(block).incoming() {
-            let value = value_of_operand(env.cx, env.cx.edge(edge).operands()[number]);
-            if value == parameter || incoming == Some(value) {
-                continue;
-            }
-            if incoming.is_some() {
-                several = true;
-                break;
-            }
-            incoming = Some(value);
+            uses.remove(env.cx.edge(edge).operands()[number]);
         }
-        let Some(replacement) = incoming.filter(|_| !several) else {
-            continue;
-        };
-        for &use_ in env.cx.value(parameter).uses().to_vec().iter() {
-            if let OperandOwner::Edge(edge) = env.cx.operand(use_).owner {
-                let other =
-                    env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number];
-                if parameters.contains(&other) {
-                    pending.push(other);
-                    changed.insert(other);
-                }
-            }
-        }
-        env.cx.replace_uses_with(parameter, Some(replacement));
         env.cx.remove_block_argument(parameter);
         parameters.remove(&parameter);
+        incoming.remove(&parameter);
     }
+    uses.finish(env.cx);
 }
 
 /// Drop register obligations for spilled values not read inside a loop.

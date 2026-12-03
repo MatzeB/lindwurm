@@ -1,5 +1,6 @@
 //! Arena-owned SSA IR. Handles are context-local and never reused; do not mix contexts.
 //! All link mutations go through Context, keeping def/use and both CFG endpoints in sync.
+pub mod deferred_uses;
 pub mod dense;
 pub mod ssa_construction;
 mod verify;
@@ -821,6 +822,14 @@ impl<T, B> Context<T, B> {
         if let Some(v) = value {
             self.values[v.0].uses.push(id);
         }
+    }
+    /// Make `uses` the use list of `value`, and `value` what each of them reads: for a pass that
+    /// kept the lists aside (`deferred_uses`).
+    pub(crate) fn set_use_list(&mut self, value: ValueId, uses: Vec<OperandId>) {
+        for &id in &uses {
+            self.operands[id.0].as_mut().unwrap().value = Some(value);
+        }
+        self.values[value.0].uses = uses.into();
     }
     pub fn replace_uses_with(&mut self, old: ValueId, new: Option<ValueId>) {
         if new == Some(old) {
