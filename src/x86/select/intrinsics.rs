@@ -532,6 +532,9 @@ impl Selector<'_> {
             }
             "pdep" | "pext" => self.select_deposit_extract(call, &name, base)?,
             _ if crc32_forms(&name).is_some() => self.select_crc32(call, &name)?,
+            _ if super::string_compare::is_string_compare(&name) => {
+                self.select_pcmpstr(call, &name)?
+            }
             _ if matches!(
                 name.as_str(),
                 "llvm.x86.bmi.bzhi.32" | "llvm.x86.bmi.bzhi.64"

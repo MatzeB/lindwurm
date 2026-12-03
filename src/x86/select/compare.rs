@@ -1145,6 +1145,21 @@ impl Selector<'_> {
             } else if ccode == CondCode::GREATER_EQUAL {
                 ccode = CondCode::NOT_SIGN;
             }
+            // A target intrinsic's boolean that is a SETcc of its flags, such as an SSE4.2 string
+            // comparison's flag projection: those flags, with its condition or the opposite one.
+            if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
+                && matchers::matches(self.cx, lhs, &[GenericOp::BuiltinCall])
+            {
+                let selected = self.select_value_now(lhs)?;
+                if let Some((mut condition, flags)) = setcc_source(self.cx, selected)
+                    && !self.flags_pin_into_loop(lhs, block)
+                {
+                    if ccode == CondCode::EQUAL {
+                        condition = CondCode(condition.0 ^ CondCode::NEGATED);
+                    }
+                    return Ok((condition, flags));
+                }
+            }
             if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
                 && let Some(flags) = self.zero_test_flags(block, lhs)?
             {
