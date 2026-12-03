@@ -148,6 +148,11 @@ impl Selector<'_> {
     /// Select the source instruction `instruction` for its state: a terminator hands on none.
     pub(super) fn select_state(&mut self, instruction: OperationId) -> Result<Selected> {
         let opcode = self.cx.opcode(instruction);
+        if crate::mir::x86_ops::X86Op::from_id(opcode)
+            == Some(crate::mir::x86_ops::X86Op::CmpXchgPair)
+        {
+            return self.select_cmpxchg_pair(instruction);
+        }
         let Some(op) = GenericOp::from_id(opcode) else {
             return Err(format!(
                 "No x86 state rewrite for {}",

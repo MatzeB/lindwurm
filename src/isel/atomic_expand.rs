@@ -3,9 +3,9 @@
 //!
 //! [`atomic_rmw_rule`] makes the rule for unscheduled generic MIR, keyed on `atomicrmw`, with the
 //! target's [`NativeAtomicRmw`], whether it selects an operation by its spelling, type and whether
-//! its old value is read, and the integer widths it has a compare-exchange of. Each other one
-//! becomes a load of the old value and a loop that computes the new value and tries to exchange
-//! it:
+//! its old value is read, the integer widths it has a compare-exchange of, and the widest one a
+//! single load reads atomically. Each other one becomes a load of the old value and a loop that
+//! computes the new value and tries to exchange it:
 //!
 //! ```text
 //!     %init = load atomic monotonic %p
@@ -18,8 +18,9 @@
 //! ```
 //!
 //! What reads the old value or the state after the operation moves into `^atomicrmw.end`
-//! (`split_after()`), and reads `%old`, which the loop leaves equal to `%loaded` on success. The
-//! failure ordering is the strongest one the success ordering allows, as LLVM's
+//! (`split_after()`), and reads `%old`, which the loop leaves equal to `%loaded` on success. A
+//! width beyond the target's atomic loads is loaded plainly, as LLVM always does: the exchange
+//! checks what was read, torn or not. The failure ordering is the strongest one the success ordering allows, as LLVM's
 //! `AtomicCmpXchgInst::getStrongestFailureOrdering()`. The exchange is predicted to succeed, with
 //! the weights of `__builtin_expect`, so that the retry is the cold path.
 //!
@@ -301,7 +302,7 @@ fn exchange_bits<X>(cx: &mut RewriteContext<'_, X>, rmw: OperationId, bits: &Llv
     cx.context.invalidate_operation(rmw);
 }
 
-fn expand<X>(cx: &mut RewriteContext<'_, X>, rmw: OperationId, bits: &LlvmType) {
+fn expand<X>(cx: &mut RewriteContext<'_, X>, rmw: OperationId, bits: &LlvmType, load_bits: u32) {
     let GenericProps::AtomicRmw(properties) = matchers::generic(cx.context, rmw).clone() else {
         unreachable!("an atomicrmw record")
     };
@@ -325,7 +326,10 @@ fn expand<X>(cx: &mut RewriteContext<'_, X>, rmw: OperationId, bits: &LlvmType) 
     let mut load = Load::new();
     load.align = properties.align;
     load.volatile = properties.volatile;
-    load.ordering = Some(AtomicOrdering::Monotonic);
+    let LlvmType::Integer(width) = *bits else {
+        unreachable!("an integer")
+    };
+    load.ordering = (width <= load_bits).then_some(AtomicOrdering::Monotonic);
     load.sync_scope = properties.sync_scope.clone();
     let initial = build_values(
         cx.context,
@@ -418,6 +422,7 @@ pub fn expand_atomic_rmw<X>(
     rmw: OperationId,
     native: NativeAtomicRmw,
     exchange_widths: &[u32],
+    load_bits: u32,
 ) -> bool {
     let GenericProps::AtomicRmw(properties) = matchers::generic(cx.context, rmw) else {
         return false;
@@ -449,18 +454,19 @@ pub fn expand_atomic_rmw<X>(
     if !exchange_widths.contains(&width) {
         return false;
     }
-    expand(cx, rmw, &bits);
+    expand(cx, rmw, &bits, load_bits);
     true
 }
 
 /// The rule expanding the read-modify-writes `native` rejects, with compare-exchanges of
-/// `exchange_widths` bits.
+/// `exchange_widths` bits, loading the first value atomically up to `load_bits`.
 pub fn atomic_rmw_rule<X: 'static>(
     native: NativeAtomicRmw,
-    exchange_widths: &'static [u32],
+    exchange_widths: Vec<u32>,
+    load_bits: u32,
 ) -> RewriteRule<X> {
-    RewriteRule::new("R_EXPAND_ATOMIC_RMW", move |cx, rmw| {
-        expand_atomic_rmw(cx, rmw, native, exchange_widths)
+    RewriteRule::new("expand_atomic_rmw", move |cx, rmw| {
+        expand_atomic_rmw(cx, rmw, native, &exchange_widths, load_bits)
     })
     .on_operations(&[GenericOp::AtomicRmw])
 }

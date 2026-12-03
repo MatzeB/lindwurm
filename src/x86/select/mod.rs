@@ -37,7 +37,7 @@ mod counters;
 mod divisibility;
 mod divrem;
 mod dynamic_stack;
-pub(crate) use atomics::{ATOMIC_EXCHANGE_WIDTHS, native_atomic_rmw};
+pub(crate) use atomics::native_atomic_rmw;
 pub(crate) use dynamic_stack::save_stack_around_invokes;
 mod exceptions;
 mod extension;

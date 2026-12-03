@@ -7,6 +7,10 @@
 //! together. `fptoui64` carries its 2**63 threshold in operand 1. `fp80_low_bits` and
 //! `fp80_high_bits` expose the low 64 bits and zero-extended high 16 bits of the XMM carrier.
 //! `fp80_from_bits` builds that carrier from two integer limbs.
+//!
+//! `cmpxchg_pair` is the compare-exchange of 128 bits as two i64 halves, low first: `(ptr,
+//! expected low, expected high, new low, new high, state) -> ({old low, old high, success},
+//! state)`, CMPXCHG16B, with the properties of `cmpxchg` (`x86/atomic_pairs.rs`).
 use super::generic::{GENERIC_OP_COUNT, GenericTrait};
 use crate::ir::{OpId, OperationName};
 
@@ -24,6 +28,7 @@ pub enum X86Op {
     Fp80LowBits,
     Fp80HighBits,
     Fp80FromBits,
+    CmpXchgPair,
     ThreadPointer,
     TlsOffset,
     TlsAddress,
@@ -35,7 +40,7 @@ pub enum X86Op {
 /// The number of x86 preparation ops, whose ids follow the generic opcodes.
 pub const X86_OP_COUNT: usize = ALL.len();
 
-const ALL: [X86Op; 14] = [
+const ALL: [X86Op; 15] = [
     X86Op::FloatNeg,
     X86Op::FloatAbs,
     X86Op::FloatSign,
@@ -44,6 +49,7 @@ const ALL: [X86Op; 14] = [
     X86Op::Fp80LowBits,
     X86Op::Fp80HighBits,
     X86Op::Fp80FromBits,
+    X86Op::CmpXchgPair,
     X86Op::ThreadPointer,
     X86Op::TlsOffset,
     X86Op::TlsAddress,
@@ -63,12 +69,21 @@ impl X86Op {
             Self::Fp80LowBits => "fp80_low_bits",
             Self::Fp80HighBits => "fp80_high_bits",
             Self::Fp80FromBits => "fp80_from_bits",
+            Self::CmpXchgPair => "cmpxchg_pair",
             Self::ThreadPointer => "thread_pointer",
             Self::TlsOffset => "tls_offset",
             Self::TlsAddress => "tls_address",
             Self::TlsModuleBase => "tls_module_base",
             Self::TlsDescriptor => "tls_descriptor",
             Self::TlvAddress => "tlv_address",
+        }
+    }
+    /// The state the operation reads and writes, as a generic opcode's `state_slots`: (whether a
+    /// result, index).
+    pub fn state_slots(self) -> &'static [(bool, u8)] {
+        match self {
+            Self::CmpXchgPair => &[(false, 5), (true, 1)],
+            _ => &[],
         }
     }
     /// The opcode's id in a MIR context: after the generic ones.

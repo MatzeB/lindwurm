@@ -133,6 +133,15 @@ impl Selector<'_> {
                 .get(&source_value)
                 .cloned()
                 .ok_or("the cmpxchg selected no parts for its result")?;
+        } else if let Some(cmpxchg) = matchers::defining_op(self.cx, source_value)
+            .filter(|&op| self.cx.opcode(op) == crate::mir::x86_ops::X86Op::CmpXchgPair.id())
+        {
+            self.select_cmpxchg_pair(cmpxchg)?;
+            parts = self
+                .aggregate_parts
+                .get(&source_value)
+                .cloned()
+                .ok_or("the cmpxchg selected no parts for its result")?;
         } else {
             return Err("this value of several parts is not selected yet".into());
         }

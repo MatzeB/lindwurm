@@ -275,17 +275,22 @@ impl MIFunction {
                         );
                         continue;
                     }
-                    if super::x86_ops::X86Op::from_id(op.name).is_none() {
+                    if let Some(x86_op) = super::x86_ops::X86Op::from_id(op.name) {
+                        // The operations of the x86 dialect declare their state as generic
+                        // ones do.
+                        let info = generic::GenericInfo {
+                            state_slots: x86_op.state_slots(),
+                            ..NO_STATE
+                        };
+                        for message in generic_state_errors(c, data, o, &info) {
+                            report(&mut errors, &ctx, message);
+                        }
+                    } else {
                         report(
                             &mut errors,
                             &ctx,
                             "only generic and x86 operations are supported",
                         );
-                    } else {
-                        // The operations of the x86 dialect declare no state.
-                        for message in generic_state_errors(c, data, o, &NO_STATE) {
-                            report(&mut errors, &ctx, message);
-                        }
                     }
                     continue;
                 };

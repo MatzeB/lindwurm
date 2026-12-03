@@ -185,6 +185,22 @@ fn shape_of(cx: &Context, operation: OperationId) -> Option<Shape> {
         }
         return Some(shape);
     }
+    if let Some(x86_op) = crate::mir::x86_ops::X86Op::from_id(cx.opcode(operation)) {
+        let mut shape = Shape {
+            flow: ControlFlow::None,
+            no_code: false,
+            reads: vec![],
+            writes: vec![],
+        };
+        for &(is_result, index) in x86_op.state_slots() {
+            if is_result {
+                shape.writes.push(usize::from(index))
+            } else {
+                shape.reads.push(usize::from(index))
+            }
+        }
+        return Some(shape);
+    }
     let generic = GenericOp::from_id(cx.opcode(operation))?;
     let info = generic.info();
     let flow = match info.control_flow {

@@ -127,6 +127,39 @@ impl Selector<'_> {
         Ok(state)
     }
 
+    /// `x86.cmpxchg_pair` (`x86/atomic_pairs.rs`): LOCK CMPXCHG16B, the expected halves in
+    /// RDX:RAX, the new ones in RCX:RBX. The state after it; the old halves and success are the
+    /// parts of its struct result.
+    pub(super) fn select_cmpxchg_pair(&mut self, cmpxchg: OperationId) -> Result<Selected> {
+        if let Some(&state) = self.state_map.get(&cmpxchg) {
+            return Ok(state);
+        }
+        let inputs = matchers::data_inputs(self.cx, cmpxchg);
+        let [pointer, expected_low, expected_high, new_low, new_high] = inputs[..] else {
+            return Err("a cmpxchg_pair of five inputs".into());
+        };
+        let block = self.parent(cmpxchg);
+        let state = self.state_input(cmpxchg);
+        let builder = MachineBuilder::new(LCMPXCHG16B, block)
+            .state(Input::Later(state))
+            .reg("rax", self.input_of(expected_low))
+            .reg("rbx", self.input_of(new_low))
+            .reg("rcx", self.input_of(new_high))
+            .reg("rdx", self.input_of(expected_high));
+        let builder = self.atomic_address(builder, "ptr", pointer)?;
+        let built = self.build(builder)?;
+        let low = built.result("rax");
+        let high = built.result("rdx");
+        let flags = built.result("eflags");
+        let success = self.setcc(block, flags, CondCode::EQUAL)?;
+        let result = matchers::result_value(self.cx, cmpxchg);
+        self.aggregate_parts
+            .insert(result, vec![low, high, success]);
+        let state = Selected::Value(built.state().expect("a cmpxchg's state"));
+        self.map_state(cmpxchg, state);
+        Ok(state)
+    }
+
     /// `-value`, whose low `bits` are those of the narrower negation.
     fn atomic_negate(
         &mut self,

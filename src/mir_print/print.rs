@@ -222,7 +222,11 @@ fn numbered_jump_table(
 fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -> Vec<String> {
     use generic::{GenericProps, SPECIAL_CALLS};
     let op = context.operation(o);
-    let Some(generic_op) = GenericOp::from_id(op.name) else {
+    // `x86.cmpxchg_pair` has the properties of `cmpxchg`.
+    let pair = crate::mir::x86_ops::X86Op::from_id(op.name)
+        == Some(crate::mir::x86_ops::X86Op::CmpXchgPair);
+    let Some(generic_op) = GenericOp::from_id(op.name).or(pair.then_some(GenericOp::AtomicCmpXchg))
+    else {
         if crate::mir::x86_instructions::instruction_of(context, op.name).is_some() {
             use crate::x86::operands::PropValue;
             // A trap with nothing folded prints no entry.

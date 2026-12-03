@@ -2064,10 +2064,16 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         crate::x86::atomic_rewrites::rule_atomic_bit_test(),
         crate::x86::atomic_rewrites::rule_atomic_flag_test(),
         crate::x86::atomic_rewrites::rule_atomic_sign_xor(),
+        // A single load reads up to 64 bits atomically; the loops of i128 load plainly, the
+        // exchange checks what they read.
         crate::isel::atomic_expand::atomic_rmw_rule(
             crate::x86::select::native_atomic_rmw,
-            &crate::x86::select::ATOMIC_EXCHANGE_WIDTHS,
+            crate::x86::atomic_pairs::atomic_widths(policy),
+            64,
         ),
+    ]);
+    rules.extend(crate::x86::atomic_pairs::atomic_pair_rules(policy));
+    rules.extend([
         crate::x86::atomic_rewrites::rule_lower_atomic_bit_test_values(),
         rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
