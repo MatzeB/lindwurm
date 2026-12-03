@@ -544,11 +544,8 @@ fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
         }
         return false;
     }
-    if let LlvmType::Integer(bits) = ty
-        && !(1..=64).contains(&bits)
-    {
-        panic!("Unsupported integer min/max width: {bits}");
-    }
+    // Any width: the comparison and select it expands to are legalized after it, a wide one in
+    // limbs (doc/wide_integers.md, "Computations").
     expand_intrinsic(cx, operation, expand_minmax)
 }
 
