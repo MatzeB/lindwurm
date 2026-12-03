@@ -46,6 +46,40 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-03 04:00 UTC — line runs: hot small loops within the lines they need (claude_3_line_fit 186d85d9 on c044105d)
+
+Layout marks hot innermost loops without calls that run at least five
+rounds per fall-through; emission puts `.p2align 6,,K` in front, which pads
+only where the loop would cross one more 64-byte line
+(doc/block_layout.md, "Line runs"). Against main c044105d; reports in
+`~/bench_reports_keep/claude3_line_fit/`.
+
+- Counts, DynamoRIO exact, PGO+ThinLTO (LTS `--pgo train`, CPython the
+  pinned profile, externals `--pgo train`). Code is otherwise identical,
+  so the bytes are padding and the Ir executed nops:
+
+  | suite | Ir geomean | max | code bytes |
+  |---|---|---|---|
+  | LTS (148) | +0.011% | linpack-pc +0.72% | +183 (+0.019%) |
+  | CPython (26) | +0.002% | json_loads +0.02% | +4,134 (+0.003%) |
+  | zlib | +0.004% | | +48 (+0.023%) |
+  | zstd | +0.045% | train +0.08% | +1,176 (+0.052%) |
+  | bzip2 | +0.035% | | +60 (+0.024%) |
+  | xz | +0.011% | | +0 |
+
+- At two rounds per fall-through the executed nops doubled (LTS PGO
+  +0.022%, bzip2 +0.17%, linpack-pc +1.28%; plain LTS +0.135% with chomp
+  +13.9% on estimated frequencies), hence five, LLVM's bound for loop
+  alignment.
+- Cycles, one window on CPU 2 over four offsets (`--all-offsets`):
+  CPython unpack-tuple −0.45%, richards −0.62%, go −1.13%, json_loads
+  +0.21%, regex_dna +0.34%, pickle +0.38%; zstd decompress −0.28%, ref
+  +0.33%; bzip2 decode +0.16%, low-work +0.08%.
+- Untimed LTS PGO programs with the largest pad rises, median of five
+  `perf stat` runs: linpack-pc −0.22% cycles (frontend DSB misses −39%),
+  lpbench −0.14%, stepanov_vector −1.00%, stepanov_abstraction −1.47%.
+
+
 ## 2026-12-02 16:49 UTC — a definition avoids what its tied chain must avoid (on c044105d)
 
 Executed instructions only, no cycles: DynamoRIO counts of llpc with the
