@@ -392,9 +392,8 @@ fn reconstruct_stack_contents(
             construct.write(block, index, result);
         }
     }
-    for block in function.blocks(cx).to_vec() {
-        construct.seal_predecessors(cx, block);
-    }
+    let blocks = function.blocks(cx).to_vec();
+    construct.seal_all(cx, &blocks);
     for &slot in &indices {
         function.stack_objects[slot].model = StackModel::ContentsSSA;
     }
