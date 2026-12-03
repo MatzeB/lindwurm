@@ -438,6 +438,34 @@ impl DataLayout {
         self.struct_layout_inner(ty, &mut BTreeSet::new())
     }
 
+    /// `ty` with each identified type in it by its name, which the layout knows it by.
+    pub fn identified_by_name(&self, ty: &Type) -> Type {
+        match ty {
+            Type::Identified(id) => match self.identified_names.get(id) {
+                Some(name) => Type::Named(name.clone()),
+                None => ty.clone(),
+            },
+            Type::Struct { fields, packed } => Type::Struct {
+                fields: fields.iter().map(|f| self.identified_by_name(f)).collect(),
+                packed: *packed,
+            },
+            Type::Array { count, element } => Type::Array {
+                count: *count,
+                element: Box::new(self.identified_by_name(element)),
+            },
+            Type::Vector {
+                count,
+                scalable,
+                element,
+            } => Type::Vector {
+                count: *count,
+                scalable: *scalable,
+                element: Box::new(self.identified_by_name(element)),
+            },
+            other => other.clone(),
+        }
+    }
+
     /// Resolve a chain of named types to its first concrete definition.
     pub fn resolve_named(&self, ty: &Type) -> Result<Type, LayoutError> {
         Ok(self.resolve_named_ref(ty)?.clone())

@@ -289,7 +289,8 @@ pub fn decompose_indices(
             && let Some(resolved) = current
                 .to_llvm()
                 .and_then(|t| layout.resolve_named(&t).ok())
-            && let Some(body) = LlvmType::from_llvm(&resolved)
+            // A member that is itself an identified structure goes by its name.
+            && let Some(body) = LlvmType::from_llvm(&layout.identified_by_name(&resolved))
         {
             // The member types of a named structure, which may name others.
             current = body;
