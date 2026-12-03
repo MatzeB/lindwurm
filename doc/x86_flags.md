@@ -36,6 +36,15 @@ flag, not only ZF. It keeps the expected value live to the reader;
 across a call that is one more callee-saved register or slot than a
 SETcc of the success would take.
 
+## Flags of a locked bit test
+
+LOCK BTS, BTR and BTC leave the old bit in CF, and their readers read
+nothing else; one of them is usually the SETB of the bit's value. Where
+a clobber separates another reader from them, `recompute_flags()` gives
+`bt $0, v` of that SETB's zero-extended byte `v`, which sets CF to the
+bit again, or `cmp $1, v` for a SETAE, whose byte is the bit's complement:
+CF is `v == 0`, the bit again. The test itself cannot be repeated.
+
 ## Flags live into an exit block
 
 The scheduler keeps the flags of a comparison live into a block whose only

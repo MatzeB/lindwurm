@@ -24,10 +24,13 @@ static alloca included.
 
 from __future__ import annotations
 
+import re
+
 from ir.ir import Block, Operation, Value
 from isel import matchers as g
 from isel.generic_ops import (
     AtomicRMWProperties,
+    BuiltinCallProperties,
     FenceProperties,
     MemoryAccessProperties,
 )
@@ -37,6 +40,7 @@ from llvm_ir.types import IntegerType, PointerType, StructType, Type
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
+    MIOperationName,
     new_mi_operation,
 )
 
@@ -250,3 +254,69 @@ def select_seq_cst_store(ctx: X86ISel, store: Operation) -> Value | None:
     add_reg_res(operation, op.RES_dst)
     isel_map_state(ctx, store, state)
     return state
+
+
+# The locked bit tests of `llvm.x86.atomic.{bts,btr,btc}.rm`, by operation
+# and width: the immediate and the register form.
+_BIT_TESTS: dict[tuple[str, int], tuple[MIOperationName, MIOperationName]] = {
+    (kind, bits): (
+        getattr(insn, f"I_LOCK_{kind.upper()}{bits}m"),
+        getattr(insn, f"I_LOCK_{kind.upper()}_RM{bits}rm"),
+    )
+    for kind in ("bts", "btr", "btc")
+    for bits in (16, 32, 64)
+}
+_BIT_TEST_NAME = re.compile(r"llvm\.x86\.atomic\.(bts|btr|btc)\.rm\.i(16|32|64)")
+
+
+def is_atomic_bit_test(name: str) -> bool:
+    """Whether `name` is one of the `.rm` bit tests `select_atomic_bit_test()`
+    selects; lower_generic.py makes the others of them."""
+    return _BIT_TEST_NAME.fullmatch(name) is not None
+
+
+def select_atomic_bit_test(ctx: X86ISel, call: Operation) -> tuple[Value, Value]:
+    """`llvm.x86.atomic.bts.rm.iN(ptr, iN position)` and its btr and btc:
+    LOCK BTS, BTR or BTC of the bit at `position` in memory, and its old
+    value, CF, as an i8 0 or 1. A constant position below the width is the
+    immediate form; any other one is the register form, which addresses
+    bits beyond the word as the instruction does."""
+    known = ctx.state_map.get(call)
+    if isinstance(known, Value):
+        old = ctx.value_map.get(g.result_value(call))
+        assert isinstance(old, Value)
+        return known, old
+    name = call.props(BuiltinCallProperties).callee_name
+    match = _BIT_TEST_NAME.fullmatch(name)
+    assert match is not None
+    kind, bits = match.group(1), int(match.group(2))
+    arguments = g.call_arguments(call)
+    function_type = g.call_properties(call).function_type
+    if (
+        len(arguments) != 2
+        or not isinstance(g.value_type(arguments[0]), PointerType)
+        or g.value_type(arguments[1]) != IntegerType(bits)
+        or function_type.return_type != IntegerType(8)
+    ):
+        raise ValueError(f"Invalid atomic bit test {name}")
+    pointer, position = arguments
+    immediate_form, register_form = _BIT_TESTS[kind, bits]
+    constant = g.int_constant(position)
+    block = isel_parent(ctx, call)
+    immediate = constant is not None and 0 <= constant < bits
+    if immediate:
+        op = immediate_form
+        operation = new_mi_operation(op, block, op.properties_type(src2=constant))
+    else:
+        op = register_form
+        operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+    if not immediate:
+        isel._isel_reg_op(ctx, operation, op.OP_src2, position)
+    _address(ctx, operation, op.OP_src1, pointer)
+    state = add_state_res(operation, op.RES_state)
+    flags = add_reg_res(operation, op.RES_EFLAGS)
+    old = isel._setcc(ctx, block, flags, CCODE.BELOW)
+    isel_map_state(ctx, call, state)
+    isel_map_value(ctx, call, old)
+    return state, old

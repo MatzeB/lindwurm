@@ -13,3 +13,11 @@ of edge values.
   $ cg_test.py ${TESTDIR}/atomic_loops_check.ll -o loops_check.s
   $ cc -w loops_check.s loops.s -o loops_check
   $ ./loops_check
+
+Single-bit read-modify-writes as locked bit tests, and the bit test
+intrinsics.
+
+  $ cg_test.py --check-regalloc ${TESTDIR}/atomic_bit_tests.ll -o bits.s
+  $ cg_test.py ${TESTDIR}/atomic_bit_tests_check.ll -o bits_check.s
+  $ cc -w bits_check.s bits.s -o bits_check
+  $ ./bits_check

@@ -1,0 +1,868 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: an or/and/xor of one bit of 16 to 64 bits whose old value is read
+// only for that bit is LOCK BTS/BTR/BTC with the bit's position, an
+// immediate or the variable position masked to the width, and SETB of its
+// CF, or a branch on CF; the bit in place is that shifted back. The same
+// for the llvm.x86.atomic.bts/btr/btc intrinsics and their .rm forms. An
+// xor of the sign bit is LOCK XADD, as in LLVM. Another reader of the old
+// value, and a byte, keep the compare-exchange loop. A bit read both as a
+// value and as a condition across a shift restores CF with BT of the SETB.
+// atomic_bit_tests.ll (cg.atomics.t) is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @or_test_i16(ptr)
+declare i16 @or_value_i16(ptr)
+declare i16 @or_variable_i16(ptr, i16)
+declare i1 @or_test_i32(ptr)
+declare i32 @or_value_i32(ptr)
+declare i32 @or_variable_i32(ptr, i32)
+declare i1 @or_test_i64(ptr)
+declare i64 @or_value_i64(ptr)
+declare i64 @or_variable_i64(ptr, i64)
+declare i1 @and_test_i16(ptr)
+declare i16 @and_value_i16(ptr)
+declare i16 @and_variable_i16(ptr, i16)
+declare i1 @and_test_i32(ptr)
+declare i32 @and_value_i32(ptr)
+declare i32 @and_variable_i32(ptr, i32)
+declare i1 @and_test_i64(ptr)
+declare i64 @and_value_i64(ptr)
+declare i64 @and_variable_i64(ptr, i64)
+declare i1 @xor_test_i16(ptr)
+declare i16 @xor_value_i16(ptr)
+declare i16 @xor_variable_i16(ptr, i16)
+declare i1 @xor_test_i32(ptr)
+declare i32 @xor_value_i32(ptr)
+declare i32 @xor_variable_i32(ptr, i32)
+declare i1 @xor_test_i64(ptr)
+declare i64 @xor_value_i64(ptr)
+declare i64 @xor_variable_i64(ptr, i64)
+declare i64 @bts_intrinsic_i64(ptr)
+declare i8 @bts_rm_i64(ptr, i64)
+declare i32 @btr_intrinsic_i32(ptr)
+declare i8 @btr_rm_i32(ptr, i32)
+declare i16 @btc_intrinsic_i16(ptr)
+declare i8 @btc_rm_i16(ptr, i16)
+declare i32 @or_branch_i32(ptr)
+declare i32 @or_other_reader_i32(ptr)
+declare i8 @or_byte_i8(ptr)
+declare i16 @llvm.x86.atomic.btc.i16(ptr, i8)
+declare i8 @llvm.x86.atomic.btc.rm.i16(ptr, i16)
+declare i32 @llvm.x86.atomic.btr.i32(ptr, i8)
+declare i8 @llvm.x86.atomic.btr.rm.i32(ptr, i32)
+declare i64 @llvm.x86.atomic.bts.i64(ptr, i8)
+declare i8 @llvm.x86.atomic.bts.rm.i64(ptr, i64)
+}
+g = import generic
+func @or_test_i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [-32768]
+    %old:llvm<i16>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %bit:llvm<i16> = g.and %old, %1
+    %3:llvm<i16> = g.iconst [0]
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    g.return
+    > ^exit %2, %set
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// or_test_i16:
+// 	.cfi_startproc
+// 	lock	btsw	$15, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_value_i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [-32768]
+    %old:llvm<i16>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.monotonic] %p, %1, %0
+    %bit:llvm<i16> = g.and %1, %old
+    g.return
+    > ^exit %2, %bit
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// or_value_i16:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btsw	$15, (%rdi)
+// 	setb	%al
+// 	shll	$15, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_variable_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i16>):
+    %1:llvm<i16> = g.iconst [1]
+    %one:llvm<i16> = g.shl %1, %n
+    %old:llvm<i16>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.acquire_release] %p, %one, %0
+    %bit:llvm<i16> = g.and %old, %one
+    %3:llvm<i16> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %3
+    %4:llvm<i16> = g.iconst [-1]
+    %r:llvm<i16> = g.select [probabilities=(0x30000000, 0x50000000)] %clear, %4, %bit
+    g.return
+    > ^exit %2, %r
+  ^exit(%5:state, %6:llvm<i16>):
+}
+// ```output
+// or_variable_i16:
+// 	.cfi_startproc
+// 	movl	%esi, %ecx
+// 	andl	$15, %ecx
+// 	xorl	%eax, %eax
+// 	lock	btsw	%cx, (%rdi)
+// 	setb	%al
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	btl	$0, %eax
+// 	movl	$65535, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_test_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [16]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %bit:llvm<i32> = g.and %old, %1
+    %3:llvm<i32> = g.iconst [0]
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    g.return
+    > ^exit %2, %set
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// or_test_i32:
+// 	.cfi_startproc
+// 	lock	btsl	$4, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_value_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [16]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.monotonic] %p, %1, %0
+    %bit:llvm<i32> = g.and %1, %old
+    g.return
+    > ^exit %2, %bit
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// or_value_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btsl	$4, (%rdi)
+// 	setb	%al
+// 	shll	$4, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_variable_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %one:llvm<i32> = g.shl %1, %n
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.acquire_release] %p, %one, %0
+    %bit:llvm<i32> = g.and %old, %one
+    %3:llvm<i32> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %3
+    %4:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %clear, %4, %bit
+    g.return
+    > ^exit %2, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// or_variable_i32:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	andl	$31, %eax
+// 	lock	btsl	%eax, (%rdi)
+// 	movl	$0, %eax
+// 	setb	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	btl	$0, %eax
+// 	movl	$4294967295, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_test_i64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [-9223372036854775808]
+    %old:llvm<i64>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %bit:llvm<i64> = g.and %old, %1
+    %3:llvm<i64> = g.iconst [0]
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    g.return
+    > ^exit %2, %set
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// or_test_i64:
+// 	.cfi_startproc
+// 	lock	btsq	$63, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_value_i64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [-9223372036854775808]
+    %old:llvm<i64>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.monotonic] %p, %1, %0
+    %bit:llvm<i64> = g.and %1, %old
+    g.return
+    > ^exit %2, %bit
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// or_value_i64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btsq	$63, (%rdi)
+// 	setb	%al
+// 	shlq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_variable_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %one:llvm<i64> = g.shl %1, %n
+    %old:llvm<i64>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.acquire_release] %p, %one, %0
+    %bit:llvm<i64> = g.and %old, %one
+    %3:llvm<i64> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %3
+    %4:llvm<i64> = g.iconst [-1]
+    %r:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %clear, %4, %bit
+    g.return
+    > ^exit %2, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// or_variable_i64:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	andl	$63, %eax
+// 	lock	btsq	%rax, (%rdi)
+// 	movl	$0, %eax
+// 	setb	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shlq	%cl, %rdx
+// 	btl	$0, %eax
+// 	movq	$-1, %rax
+// 	cmovbq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_test_i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [32767]
+    %old:llvm<i16>, %2:state = g.atomic_rmw [operation="and", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %3:llvm<i16> = g.iconst [-32768]
+    %bit:llvm<i16> = g.and %old, %3
+    %4:llvm<i16> = g.iconst [0]
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
+    g.return
+    > ^exit %2, %set
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// and_test_i16:
+// 	.cfi_startproc
+// 	lock	btrw	$15, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_value_i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [32767]
+    %old:llvm<i16>, %2:state = g.atomic_rmw [operation="and", ordering=$g.ordering.monotonic] %p, %1, %0
+    %3:llvm<i16> = g.iconst [-32768]
+    %bit:llvm<i16> = g.and %3, %old
+    g.return
+    > ^exit %2, %bit
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// and_value_i16:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btrw	$15, (%rdi)
+// 	setb	%al
+// 	shll	$15, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_variable_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i16>):
+    %1:llvm<i16> = g.iconst [1]
+    %one:llvm<i16> = g.shl %1, %n
+    %2:llvm<i16> = g.iconst [-1]
+    %m:llvm<i16> = g.xor %one, %2
+    %old:llvm<i16>, %3:state = g.atomic_rmw [operation="and", ordering=$g.ordering.acquire_release] %p, %m, %0
+    %bit:llvm<i16> = g.and %old, %one
+    %4:llvm<i16> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %4
+    %r:llvm<i16> = g.select [probabilities=(0x30000000, 0x50000000)] %clear, %2, %bit
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i16>):
+}
+// ```output
+// and_variable_i16:
+// 	.cfi_startproc
+// 	movl	%esi, %ecx
+// 	andl	$15, %ecx
+// 	xorl	%eax, %eax
+// 	lock	btrw	%cx, (%rdi)
+// 	setb	%al
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	btl	$0, %eax
+// 	movl	$65535, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_test_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-17]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="and", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %3:llvm<i32> = g.iconst [16]
+    %bit:llvm<i32> = g.and %old, %3
+    %4:llvm<i32> = g.iconst [0]
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
+    g.return
+    > ^exit %2, %set
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// and_test_i32:
+// 	.cfi_startproc
+// 	lock	btrl	$4, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_value_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-17]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="and", ordering=$g.ordering.monotonic] %p, %1, %0
+    %3:llvm<i32> = g.iconst [16]
+    %bit:llvm<i32> = g.and %3, %old
+    g.return
+    > ^exit %2, %bit
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// and_value_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btrl	$4, (%rdi)
+// 	setb	%al
+// 	shll	$4, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_variable_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %one:llvm<i32> = g.shl %1, %n
+    %2:llvm<i32> = g.iconst [-1]
+    %m:llvm<i32> = g.xor %one, %2
+    %old:llvm<i32>, %3:state = g.atomic_rmw [operation="and", ordering=$g.ordering.acquire_release] %p, %m, %0
+    %bit:llvm<i32> = g.and %old, %one
+    %4:llvm<i32> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %4
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %clear, %2, %bit
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// and_variable_i32:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	andl	$31, %eax
+// 	lock	btrl	%eax, (%rdi)
+// 	movl	$0, %eax
+// 	setb	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	btl	$0, %eax
+// 	movl	$4294967295, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_test_i64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [9223372036854775807]
+    %old:llvm<i64>, %2:state = g.atomic_rmw [operation="and", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %3:llvm<i64> = g.iconst [-9223372036854775808]
+    %bit:llvm<i64> = g.and %old, %3
+    %4:llvm<i64> = g.iconst [0]
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
+    g.return
+    > ^exit %2, %set
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// and_test_i64:
+// 	.cfi_startproc
+// 	lock	btrq	$63, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_value_i64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [9223372036854775807]
+    %old:llvm<i64>, %2:state = g.atomic_rmw [operation="and", ordering=$g.ordering.monotonic] %p, %1, %0
+    %3:llvm<i64> = g.iconst [-9223372036854775808]
+    %bit:llvm<i64> = g.and %3, %old
+    g.return
+    > ^exit %2, %bit
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// and_value_i64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btrq	$63, (%rdi)
+// 	setb	%al
+// 	shlq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_variable_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %one:llvm<i64> = g.shl %1, %n
+    %2:llvm<i64> = g.iconst [-1]
+    %m:llvm<i64> = g.xor %one, %2
+    %old:llvm<i64>, %3:state = g.atomic_rmw [operation="and", ordering=$g.ordering.acquire_release] %p, %m, %0
+    %bit:llvm<i64> = g.and %old, %one
+    %4:llvm<i64> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %4
+    %r:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %clear, %2, %bit
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// and_variable_i64:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	andl	$63, %eax
+// 	lock	btrq	%rax, (%rdi)
+// 	movl	$0, %eax
+// 	setb	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shlq	%cl, %rdx
+// 	btl	$0, %eax
+// 	movq	$-1, %rax
+// 	cmovbq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_test_i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [-32768]
+    %old:llvm<i16>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %bit:llvm<i16> = g.and %old, %1
+    %3:llvm<i16> = g.iconst [0]
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    g.return
+    > ^exit %2, %set
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// xor_test_i16:
+// 	.cfi_startproc
+// 	movl	$32768, %eax
+// 	lock	xaddw	%ax, (%rdi)
+// 	testl	$32768, %eax
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_value_i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [-32768]
+    %old:llvm<i16>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.monotonic] %p, %1, %0
+    %bit:llvm<i16> = g.and %1, %old
+    g.return
+    > ^exit %2, %bit
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// xor_value_i16:
+// 	.cfi_startproc
+// 	movl	$32768, %eax
+// 	movl	$32768, %ecx
+// 	lock	xaddw	%cx, (%rdi)
+// 	andl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_variable_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i16>):
+    %1:llvm<i16> = g.iconst [1]
+    %one:llvm<i16> = g.shl %1, %n
+    %old:llvm<i16>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.acquire_release] %p, %one, %0
+    %bit:llvm<i16> = g.and %old, %one
+    %3:llvm<i16> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %3
+    %4:llvm<i16> = g.iconst [-1]
+    %r:llvm<i16> = g.select [probabilities=(0x30000000, 0x50000000)] %clear, %4, %bit
+    g.return
+    > ^exit %2, %r
+  ^exit(%5:state, %6:llvm<i16>):
+}
+// ```output
+// xor_variable_i16:
+// 	.cfi_startproc
+// 	movl	%esi, %ecx
+// 	andl	$15, %ecx
+// 	xorl	%eax, %eax
+// 	lock	btcw	%cx, (%rdi)
+// 	setb	%al
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	btl	$0, %eax
+// 	movl	$65535, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_test_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [16]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %bit:llvm<i32> = g.and %old, %1
+    %3:llvm<i32> = g.iconst [0]
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    g.return
+    > ^exit %2, %set
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// xor_test_i32:
+// 	.cfi_startproc
+// 	lock	btcl	$4, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_value_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [16]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.monotonic] %p, %1, %0
+    %bit:llvm<i32> = g.and %1, %old
+    g.return
+    > ^exit %2, %bit
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// xor_value_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btcl	$4, (%rdi)
+// 	setb	%al
+// 	shll	$4, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_variable_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %one:llvm<i32> = g.shl %1, %n
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.acquire_release] %p, %one, %0
+    %bit:llvm<i32> = g.and %old, %one
+    %3:llvm<i32> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %3
+    %4:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %clear, %4, %bit
+    g.return
+    > ^exit %2, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// xor_variable_i32:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	andl	$31, %eax
+// 	lock	btcl	%eax, (%rdi)
+// 	movl	$0, %eax
+// 	setb	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	btl	$0, %eax
+// 	movl	$4294967295, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_test_i64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [-9223372036854775808]
+    %old:llvm<i64>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %bit:llvm<i64> = g.and %old, %1
+    %3:llvm<i64> = g.iconst [0]
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    g.return
+    > ^exit %2, %set
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// xor_test_i64:
+// 	.cfi_startproc
+// 	movabsq	$9223372036854775808, %rax
+// 	lock	xaddq	%rax, (%rdi)
+// 	btq	$63, %rax
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_value_i64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [-9223372036854775808]
+    %old:llvm<i64>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.monotonic] %p, %1, %0
+    %bit:llvm<i64> = g.and %1, %old
+    g.return
+    > ^exit %2, %bit
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// xor_value_i64:
+// 	.cfi_startproc
+// 	movabsq	$9223372036854775808, %rax
+// 	movq	%rax, %rcx
+// 	lock	xaddq	%rcx, (%rdi)
+// 	andq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_variable_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %one:llvm<i64> = g.shl %1, %n
+    %old:llvm<i64>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.acquire_release] %p, %one, %0
+    %bit:llvm<i64> = g.and %old, %one
+    %3:llvm<i64> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %3
+    %4:llvm<i64> = g.iconst [-1]
+    %r:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %clear, %4, %bit
+    g.return
+    > ^exit %2, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// xor_variable_i64:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	andl	$63, %eax
+// 	lock	btcq	%rax, (%rdi)
+// 	movl	$0, %eax
+// 	setb	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shlq	%cl, %rdx
+// 	btl	$0, %eax
+// 	movq	$-1, %rax
+// 	cmovbq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bts_intrinsic_i64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [40]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.bts.i64", function_type=llvm<"i64 (ptr, i8)">] %p, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// bts_intrinsic_i64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btsq	$40, (%rdi)
+// 	setb	%al
+// 	shlq	$40, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bts_rm_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %r:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.x86.atomic.bts.rm.i64", function_type=llvm<"i8 (ptr, i64)">] %p, %n, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// bts_rm_i64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btsq	%rsi, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @btr_intrinsic_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.btr.i32", function_type=llvm<"i32 (ptr, i8)">] %p, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// btr_intrinsic_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btrl	$0, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @btr_rm_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
+    %r:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.x86.atomic.btr.rm.i32", function_type=llvm<"i8 (ptr, i32)">] %p, %n, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// btr_rm_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btrl	%esi, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @btc_intrinsic_i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [9]
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.x86.atomic.btc.i16", function_type=llvm<"i16 (ptr, i8)">] %p, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// btc_intrinsic_i16:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btcw	$9, (%rdi)
+// 	setb	%al
+// 	shll	$9, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @btc_rm_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i16>):
+    %r:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.x86.atomic.btc.rm.i16", function_type=llvm<"i8 (ptr, i16)">] %p, %n, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// btc_rm_i16:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	btcw	%si, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_branch_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.acquire] %p, %1, %0
+    %bit:llvm<i32> = g.and %old, %1
+    %3:llvm<i32> = g.iconst [0]
+    %was:llvm<i1> = g.icmp [pred=$g.eq] %bit, %3
+    %4:llvm<i32> = g.iconst [10]
+    %5:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x40000000, 0x40000000)] %was
+    > ^first %2
+    > ^again %2
+  ^first(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^again(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// or_branch_i32:
+// 	.cfi_startproc
+// 	lock	btsl	$0, (%rdi)
+// 	jae	.LBB33_2
+// 	movl	$20, %eax
+// 	retq
+// .LBB33_2:
+// 	movl	$10, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_other_reader_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %bit:llvm<i32> = g.and %old, %1
+    %sum:llvm<i32> = g.add %bit, %old
+    g.return
+    > ^exit %2, %sum
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// or_other_reader_i32:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// .LBB34_1:
+// 	movl	%eax, %ecx
+// 	orl	$8, %ecx
+// 	lock	cmpxchgl	%ecx, (%rdi)
+// 	jne	.LBB34_1
+// 	movl	%eax, %ecx
+// 	andl	$8, %ecx
+// 	addl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_byte_i8 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [64]
+    %old:llvm<i8>, %2:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %bit:llvm<i8> = g.and %old, %1
+    g.return
+    > ^exit %2, %bit
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// or_byte_i8:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// .LBB35_1:
+// 	movl	%eax, %ecx
+// 	orl	$64, %ecx
+// 	lock	cmpxchgb	%cl, (%rdi)
+// 	jne	.LBB35_1
+// 	andl	$64, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

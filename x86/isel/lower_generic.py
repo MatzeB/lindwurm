@@ -156,6 +156,11 @@ from x86.isel._isel_dynamic_stack import (
     lower_dynamic_allocas,
     save_stack_around_invokes,
 )
+from x86.isel.atomic_rewrites import (
+    R_ATOMIC_BIT_TEST,
+    R_ATOMIC_SIGN_XOR,
+    R_LOWER_ATOMIC_BIT_TEST_VALUES,
+)
 from x86.isel.packed_extracts import R_SHARED_PACKED_SIGNED_EXTRACTS
 from x86.isel.shuffle_rewrites import R_SHARED_YMM_INTERLEAVES
 from x86.isel.thread_local import thread_local_rule
@@ -1420,7 +1425,11 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_EXPAND_BYTE_FUNNEL_SHIFT,
         R_EXPAND_IS_FPCLASS,
         R_EXPAND_FLOAT_MINMAX,
+        # Before the expansion, which would make their RMWs loops.
+        R_ATOMIC_SIGN_XOR,
+        R_ATOMIC_BIT_TEST,
         R_EXPAND_ATOMIC_RMW,
+        R_LOWER_ATOMIC_BIT_TEST_VALUES,
         R_LOWER_I128_RUNTIME,
         R_LOWER_FLOAT_HELPERS,
         R_LOWER_RESUME,

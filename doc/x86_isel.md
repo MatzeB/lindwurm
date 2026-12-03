@@ -488,6 +488,9 @@ are full barriers.
 | `atomicrmw add`/`sub`/`and`/`or`/`xor`, old value unread | `lock add` etc. on memory, immediate where one fits |
 | other `atomicrmw`, `and`/`or`/`xor` whose old value is read | a loop of `lock cmpxchg` before selection (doc/isel.md, "Read-modify-writes as compare-exchange loops") |
 | `atomicrmw xchg` of `float`/`double` | `xchg` of the bits |
+| `atomicrmw or`/`and`/`xor` of one bit, 16 to 64 bits, the old value read only for that bit | `lock bts`/`btr`/`btc` and `setb`, or a branch on CF |
+| `atomicrmw xor` of the sign bit, old value read | `lock xadd` of it |
+| `llvm.x86.atomic.bts`/`btr`/`btc` and their `.rm` forms | the same bit tests |
 
 Each takes and makes a state; the generator gives `LCMPXCHG*`, `XCHG*rm`
 and the fences the memory effects LLVM infers from their patterns, and the
@@ -496,11 +499,38 @@ are 8 to 64 bits. `native_atomic_rmw()` in x86/isel/_isel_atomics.py says
 which read-modify-writes are selected as above; isel/atomic_expand.py
 makes the others loops. Not done: `cmpxchg16b` for 128 bits, `half` and
 `bfloat` read-modify-writes, and atomic floating-point and vector loads
-and stores; they raise. LLVM also selects an `or`, `and` or `xor` of one
-bit whose old value is tested only for that bit as `lock bts`, `btr` or
-`btc`, and one whose result is compared with zero as the LOCK form and
-its flags (`X86TargetLowering::shouldExpandLogicAtomicRMWInIR()`); here
-both are loops (TODO.md).
+and stores; they raise. LLVM also selects an RMW whose result is compared
+with zero as the LOCK form and its flags; here that is the XADD or the
+loop (TODO.md).
+
+### Locked bit tests
+
+`x86/isel/atomic_rewrites.py` runs among the lowering rules, before the
+compare-exchange expansion, as LLVM's
+`X86TargetLowering::shouldExpandLogicAtomicRMWInIR()` and
+`emitBitTestAtomicRMWIntrinsic()` do. An `or`, `and` or `xor` of 16 to 64
+bits that sets, clears or flips one bit, a constant or `shl 1, %n`, and
+whose old value only `and`s with that bit read, becomes
+`llvm.x86.atomic.bts.rm`, `btr.rm` or `btc.rm` of the bit's position:
+LOCK BTS, BTR or BTC, whose CF is the old bit. An `icmp eq/ne` of the
+`and` with zero compares the intrinsic's i8 instead, which selection
+reads as CF; another reader of the `and` reads `zext(bit) << position`.
+A variable position is masked to the width: `shl` is poison beyond it,
+and BT with a register operand on memory would address another word.
+Bytes have no BT and stay loops, as in LLVM. The `llvm.x86.atomic.bts`,
+`btr` and `btc` intrinsics that return the bit in place become the `.rm`
+form shifted back, and `.rm` selects the immediate form for a constant
+position below the width.
+
+An `xor` of the sign bit whose old value is read becomes an `add` of it,
+the same operation, which is LOCK XADD (LLVM's choice, for both the loop
+and the bit test).
+
+Where the old bit is read both as a value and as a condition, the SETB
+of the value and the condition share CF, and a shift between them
+clobbers it. The bit test cannot be repeated; `recompute_flags()` gives
+`bt $0` of the SETB's zero-extended byte, CF again
+(doc/x86_flags.md).
 
 ## Inline assembly
 

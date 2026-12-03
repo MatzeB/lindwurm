@@ -342,7 +342,7 @@ define void @nand_unread(ptr %p, i32 %v) {
   ret void
 }
 
-; A bit set and tested, which LLVM selects as `lock bts`.
+; A bit set and tested: `lock bts` (atomic_bit_tests.ll).
 define i1 @set_bit(ptr %p) {
   %old = atomicrmw or ptr %p, i32 4 seq_cst
   %bit = and i32 %old, 4

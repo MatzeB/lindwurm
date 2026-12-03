@@ -488,14 +488,8 @@ func @set_bit {
 // ```output
 // set_bit:
 // 	.cfi_startproc
-// 	movl	(%rdi), %eax
-// .LBB19_1:
-// 	movl	%eax, %ecx
-// 	orl	$4, %ecx
-// 	lock	cmpxchgl	%ecx, (%rdi)
-// 	jne	.LBB19_1
-// 	testb	$4, %al
-// 	setne	%al
+// 	lock	btsl	$2, (%rdi)
+// 	setb	%al
 // 	retq
 // 	.cfi_endproc
 // ```

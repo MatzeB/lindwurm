@@ -503,7 +503,10 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
     carry out of an `add`, where only the carry is read, is `cmp` of the sum
     with its first operand (`_carry_of_sum()`). A `lock cmpxchg` sets the
     flags of `cmp` of the expected value with the old one
-    (`_comparison_of_exchange()`).
+    (`_comparison_of_exchange()`). Flags read only for their carry, one
+    reader a SETB or SETAE whose byte is zero-extended, are `bt $0` or
+    `cmp $1` of that value (`_carry_of_setcc()`): the old bit of a locked
+    bit test.
     """
     op = COMPARISON_OF_SUBTRACTION.get(operation.name)
     if op is None:
@@ -511,6 +514,8 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
             return comparison
         if (comparison := _comparison_of_exchange(operation, before)) is not None:
             return comparison
+        if (test := _carry_of_setcc(operation, before)) is not None:
+            return test
         return _test_result(operation, before)
     immediate = getattr(operation.properties, "src2", None)
     properties = (
@@ -620,6 +625,52 @@ def _comparison_of_exchange(
     add_reg_res(comparison, op.RES_EFLAGS)
     insert_before(before, comparison)
     return comparison
+
+
+def _carry_of_setcc(operation: Operation, before: Operation) -> Operation | None:
+    """`bt $0, v` (CF = v) for the zero-extended SETB `v` of flags that are
+    read only for their carry, `cmp $1, v` (CF = !v) for a SETAE: a locked
+    bit test, which cannot be repeated, leaves its old bit there."""
+    flags = operation.results[-1]
+    setcc: Value | None = None
+    condition: CCODE | None = None
+    for use in flags.uses:
+        if not isinstance(use, OpOperand):
+            return None
+        user = use.owner
+        if user.name in CARRY_FLAG_USERS:
+            continue
+        cond = getattr(user.properties, "cond", None)
+        if cond not in _CARRY_CONDITIONS:
+            return None
+        if setcc is None and user.name is ins.I_SETCCr:
+            for byte_use in user.results[0].uses:
+                if (
+                    isinstance(byte_use, OpOperand)
+                    and byte_use.owner.name is ins.I_MOVZX32rr8
+                ):
+                    setcc, condition = byte_use.owner.results[0], cond
+                    break
+    if setcc is None:
+        return None
+    if condition is CCODE.BELOW:
+        test = Operation(
+            name=ins.I_BT32ri8,
+            block=INVALID_BLOCK,
+            properties=ins.I_BT32ri8.properties_type(src2=0),
+        )
+        add_reg_op(test, ins.I_BT32ri8.OP_src1, setcc)
+        add_reg_res(test, ins.I_BT32ri8.RES_EFLAGS)
+    else:
+        test = Operation(
+            name=ins.I_CMP32ri,
+            block=INVALID_BLOCK,
+            properties=ins.I_CMP32ri.properties_type(src2=1),
+        )
+        add_reg_op(test, ins.I_CMP32ri.OP_src1, setcc)
+        add_reg_res(test, ins.I_CMP32ri.RES_EFLAGS)
+    insert_before(before, test)
+    return test
 
 
 def _test_result(operation: Operation, before: Operation) -> Operation | None:

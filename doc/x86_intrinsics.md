@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 37 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 43 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 26 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,622 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 1,616 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -40,6 +40,13 @@ groups address reported inputs.
   all of them. The second string folds a load of all 128 bits at any
   alignment. They need SSE4.2, AVX functions get the VEX forms, and LLVM
   folds none of them.
+- `llvm.x86.atomic.bts`, `btr` and `btc` and their `.rm` forms are LOCK
+  BTS, BTR and BTC on memory at 16 to 64 bits, the old bit a SETB of CF
+  (`select_atomic_bit_test()` in x86/isel/_isel_atomics.py); a constant
+  position below the width is the immediate form. The forms returning the
+  bit in place are the `.rm` form shifted back before selection
+  (x86/isel/atomic_rewrites.py), which also makes the single-bit RMWs that
+  LLVM's X86 lowering turns into these intrinsics such calls.
 - AES rounds at 128 and 256 bits, plus AESIMC and AESKEYGENASSIST, have
   appropriate register/memory forms, immediate handling, and feature
   checks. Existing VEX/EVEX passes can change encodings where legal. VAES
@@ -583,12 +590,12 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.aor64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Missing |
 | `llvm.x86.atomic.add.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
 | `llvm.x86.atomic.and.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
-| `llvm.x86.atomic.btc` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Missing |
-| `llvm.x86.atomic.btc.rm` | `i8 (ptr, I)` | `unknown` | — | defines EFLAGS, overloaded | Missing |
-| `llvm.x86.atomic.btr` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Missing |
-| `llvm.x86.atomic.btr.rm` | `i8 (ptr, I)` | `unknown` | — | defines EFLAGS, overloaded | Missing |
-| `llvm.x86.atomic.bts` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Missing |
-| `llvm.x86.atomic.bts.rm` | `i8 (ptr, I)` | `unknown` | — | defines EFLAGS, overloaded | Missing |
+| `llvm.x86.atomic.btc` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Well |
+| `llvm.x86.atomic.btc.rm` | `i8 (ptr, I)` | `unknown` | — | defines EFLAGS, overloaded | Well |
+| `llvm.x86.atomic.btr` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Well |
+| `llvm.x86.atomic.btr.rm` | `i8 (ptr, I)` | `unknown` | — | defines EFLAGS, overloaded | Well |
+| `llvm.x86.atomic.bts` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Well |
+| `llvm.x86.atomic.bts.rm` | `i8 (ptr, I)` | `unknown` | — | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.or.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
 | `llvm.x86.atomic.sub.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
 | `llvm.x86.atomic.xor.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
