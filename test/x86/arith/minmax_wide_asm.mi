@@ -1,0 +1,292 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Integer min/max wider than a register (minmax_wide.ll): a comparison and
+// a select, split into limbs; cg.minmax_wide.t runs them.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i128 @smin128(i128, i128)
+declare i128 @smax128(i128, i128)
+declare i128 @umin128(i128, i128)
+declare i128 @umax128(i128, i128)
+declare i128 @umin128_limit(i128)
+declare i128 @smax128_zero(i128)
+declare void @umax128_memory(ptr, ptr)
+declare i65 @smin65(i65, i65)
+declare i256 @umax256(i256, i256)
+declare i128 @llvm.smin.i128(i128, i128)
+declare i128 @llvm.smax.i128(i128, i128)
+declare i128 @llvm.umin.i128(i128, i128)
+declare i128 @llvm.umax.i128(i128, i128)
+declare i65 @llvm.smin.i65(i65, i65)
+declare i256 @llvm.umax.i256(i256, i256)
+}
+g = import generic
+func @smin128 {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.smin.i128", function_type=llvm<"i128 (i128, i128)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// smin128:
+// 	.cfi_startproc
+// 	cmpq	%rdx, %rdi
+// 	setb	%al
+// 	cmpq	%rcx, %rsi
+// 	sete	%r8b
+// 	setl	%r9b
+// 	andb	%al, %r8b
+// 	orb	%r8b, %r9b
+// 	movq	%rdx, %rax
+// 	cmovneq	%rdi, %rax
+// 	movq	%rcx, %rdx
+// 	cmovneq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @smax128 {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.smax.i128", function_type=llvm<"i128 (i128, i128)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// smax128:
+// 	.cfi_startproc
+// 	cmpq	%rdx, %rdi
+// 	seta	%al
+// 	cmpq	%rcx, %rsi
+// 	sete	%r8b
+// 	setg	%r9b
+// 	andb	%al, %r8b
+// 	orb	%r8b, %r9b
+// 	movq	%rdx, %rax
+// 	cmovneq	%rdi, %rax
+// 	movq	%rcx, %rdx
+// 	cmovneq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @umin128 {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.umin.i128", function_type=llvm<"i128 (i128, i128)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// umin128:
+// 	.cfi_startproc
+// 	cmpq	%rdx, %rdi
+// 	setb	%al
+// 	cmpq	%rcx, %rsi
+// 	sete	%r8b
+// 	setb	%r9b
+// 	andb	%al, %r8b
+// 	orb	%r8b, %r9b
+// 	movq	%rdx, %rax
+// 	cmovneq	%rdi, %rax
+// 	movq	%rcx, %rdx
+// 	cmovneq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @umax128 {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.umax.i128", function_type=llvm<"i128 (i128, i128)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// umax128:
+// 	.cfi_startproc
+// 	cmpq	%rdx, %rdi
+// 	seta	%al
+// 	cmpq	%rcx, %rsi
+// 	sete	%r8b
+// 	seta	%r9b
+// 	andb	%al, %r8b
+// 	orb	%r8b, %r9b
+// 	movq	%rdx, %rax
+// 	cmovneq	%rdi, %rax
+// 	movq	%rcx, %rdx
+// 	cmovneq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @umin128_limit {
+  ^entry(%0:state, %a:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i128> = g.iconst [18446744073709551616]
+    %r:llvm<i128>, %3:state = g.builtin_call [callee_name="llvm.umin.i128", function_type=llvm<"i128 (i128, i128)">] %a, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// umin128_limit:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpq	$1, %rsi
+// 	cmovbq	%rdi, %rax
+// 	movl	$1, %edx
+// 	cmovbq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @smax128_zero {
+  ^entry(%0:state, %a:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i128> = g.iconst [0]
+    %r:llvm<i128>, %3:state = g.builtin_call [callee_name="llvm.smax.i128", function_type=llvm<"i128 (i128, i128)">] %a, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// smax128_zero:
+// 	.cfi_startproc
+// 	movq	%rsi, %rdx
+// 	sarq	$63, %rdx
+// 	movq	%rdx, %rax
+// 	shldq	$1, %rsi, %rax
+// 	notq	%rax
+// 	andq	%rdi, %rax
+// 	rolq	$1, %rdx
+// 	notq	%rdx
+// 	andq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @umax128_memory {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i128>, %1:state = g.load [align=16] %p, %0
+    %b:llvm<i128>, %2:state = g.load [align=16] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %r:llvm<i128>, %5:state = g.builtin_call [callee_name="llvm.umax.i128", function_type=llvm<"i128 (i128, i128)">] %a, %b, %4
+    %6:state = g.store [align=16] %r, %p, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// umax128_memory:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	movq	8(%rsi), %rsi
+// 	movq	(%rdi), %rcx
+// 	cmpq	%rax, %rcx
+// 	seta	%dl
+// 	movq	8(%rdi), %r8
+// 	cmpq	%rsi, %r8
+// 	sete	%r9b
+// 	seta	%r10b
+// 	andb	%dl, %r9b
+// 	orb	%r9b, %r10b
+// 	cmovneq	%rcx, %rax
+// 	cmovneq	%r8, %rsi
+// 	movq	%rax, (%rdi)
+// 	movq	%rsi, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @smin65 {
+  ^entry(%0:state, %a:llvm<i65>, %b:llvm<i65>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i65>, %2:state = g.builtin_call [callee_name="llvm.smin.i65", function_type=llvm<"i65 (i65, i65)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i65>):
+}
+// ```output
+// smin65:
+// 	.cfi_startproc
+// 	andq	$1, %rsi
+// 	andq	$1, %rcx
+// 	movq	%rsi, %rax
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	movq	%rcx, %r8
+// 	shlq	$63, %r8
+// 	sarq	$63, %r8
+// 	cmpq	%r8, %rax
+// 	sete	%al
+// 	setl	%r8b
+// 	cmpq	%rdx, %rdi
+// 	setb	%r9b
+// 	andb	%r9b, %al
+// 	orb	%al, %r8b
+// 	movq	%rdx, %rax
+// 	cmovneq	%rdi, %rax
+// 	movq	%rcx, %rdx
+// 	cmovneq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @umax256 {
+  ^entry(%0:state, %a:llvm<i256>, %b:llvm<i256>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i256>, %2:state = g.builtin_call [callee_name="llvm.umax.i256", function_type=llvm<"i256 (i256, i256)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i256>):
+}
+// ```output
+// umax256:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %rbx, -32
+// 	cmpq	%r9, %rsi
+// 	seta	%al
+// 	movq	32(%rsp), %r10
+// 	cmpq	%r10, %rdx
+// 	sete	%r11b
+// 	seta	%bl
+// 	andb	%al, %r11b
+// 	orb	%r11b, %bl
+// 	movq	40(%rsp), %rax
+// 	cmpq	%rax, %rcx
+// 	sete	%r11b
+// 	seta	%r14b
+// 	andb	%bl, %r11b
+// 	orb	%r11b, %r14b
+// 	movq	48(%rsp), %r11
+// 	cmpq	%r11, %r8
+// 	sete	%bl
+// 	seta	%r15b
+// 	andb	%r14b, %bl
+// 	orb	%bl, %r15b
+// 	testb	$1, %r15b
+// 	cmovneq	%rsi, %r9
+// 	cmovneq	%rdx, %r10
+// 	cmovneq	%rcx, %rax
+// 	cmovneq	%r8, %r11
+// 	movq	%r9, (%rdi)
+// 	movq	%r10, 8(%rdi)
+// 	movq	%rax, 16(%rdi)
+// 	movq	%r11, 24(%rdi)
+// 	movq	%rdi, %rax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

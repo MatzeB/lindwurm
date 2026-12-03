@@ -364,8 +364,8 @@ def _lower_minmax(ctx: RewriteContext, operation: Operation) -> bool:
             replace_pure(operation, replacement)
             return True
         return False
-    if isinstance(typ, IntegerType) and not 1 <= typ.bits <= 64:
-        raise ValueError(f"Unsupported integer min/max width: {typ.bits}")
+    # Any width: the comparison and select it expands to are legalized
+    # after it, a wide one in limbs (doc/wide_integers.md, "Computations").
     return _expand_intrinsic(ctx, operation, expand_minmax)
 
 

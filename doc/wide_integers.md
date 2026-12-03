@@ -72,6 +72,9 @@ join still read would have two readers and could not fold into the other.
   then compares that with zero once, as LLVM does for every expanded width;
   the halves give LLVM a tree of the same operations. Two limbs used to
   compare each and combine the results, which took more instructions.
+- Integer min/max intrinsics reach the pass as the comparison and select
+  they expand to before it (`expand_minmax()` in `isel/expand.py`), so
+  they take any width.
 - Ordered comparisons decide from the top limb down: a limb decides unless
   it is equal to the other side's, the lowest with the predicate's own
   equality, and only the top limb compares signed. Limbs above the one with
