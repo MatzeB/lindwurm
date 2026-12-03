@@ -1005,6 +1005,46 @@ fn rule_lower_fp80_bitcast() -> RewriteRule<GenericExtra> {
         .on_operations(&[GenericOp::Bitcast])
 }
 
+/// `bitcast(and/or(bitcast a, bitcast b))` of `float` or `double`, the `and` or `or` read only
+/// there, as ANDPS or ORPS of `a` and `b` in their XMM registers rather than through general ones,
+/// as the signed zeros of `float_minmax()` have it.
+fn float_logic(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    let source = matchers::data_inputs(cx.context, operation)[0];
+    if !matches!(ty, LlvmType::Float | LlvmType::Double)
+        || !matchers::matches(cx.context, source, &[GenericOp::And, GenericOp::Or])
+        || cx.context.value(source).uses().len() != 1
+    {
+        return false;
+    }
+    let logic = matchers::defining_op(cx.context, source).expect("an and or or");
+    let mut operands = Vec::new();
+    for value in matchers::data_inputs(cx.context, logic) {
+        if !matchers::matches(cx.context, value, &[GenericOp::Bitcast]) {
+            return false;
+        }
+        let cast = matchers::defining_op(cx.context, value).expect("a bitcast");
+        let original = matchers::data_inputs(cx.context, cast)[0];
+        if cx.value_type(original) != ty {
+            return false;
+        }
+        operands.push(original);
+    }
+    let op = if cx.context.opcode(logic) == GenericOp::And.id() {
+        X86Op::FloatAnd
+    } else {
+        X86Op::FloatOr
+    };
+    let block = cx.block_of(operation);
+    let result = cx.build_value(block, op, &ty, &operands, Plain);
+    crate::isel::rewrite::builder::replace_pure(cx.context, operation, result);
+    true
+}
+
+fn rule_float_logic() -> RewriteRule<GenericExtra> {
+    RewriteRule::new("R_FLOAT_LOGIC", float_logic).on_operations(&[GenericOp::Bitcast])
+}
+
 fn rule_lower_frem() -> RewriteRule<GenericExtra> {
     RewriteRule::new("R_LOWER_FREM", lower_frem).on_operations(&[GenericOp::Frem])
 }
@@ -2084,6 +2124,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_widen_overflow_arithmetic(),
         rule_lower_frem(),
         rule_lower_fp80_bitcast(),
+        rule_float_logic(),
         rule_split_odd_memory(),
         rule_split_struct_select(),
         RewriteRule::new("retag_thread_local", retag_thread_local)

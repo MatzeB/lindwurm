@@ -4,7 +4,7 @@
 //!
 //! `float_neg` and `float_abs` carry their bit mask as operand 1, as does `float_sign`, which
 //! keeps only the sign bit; `float_or` joins the bits of its two operands, which a copysign puts
-//! together. `fptoui64` carries its 2**63 threshold in operand 1. `fp80_low_bits` and
+//! together, and `float_and` keeps the bits both have. `fptoui64` carries its 2**63 threshold in operand 1. `fp80_low_bits` and
 //! `fp80_high_bits` expose the low 64 bits and zero-extended high 16 bits of the XMM carrier.
 //! `fp80_from_bits` builds that carrier from two integer limbs.
 //!
@@ -24,6 +24,7 @@ pub enum X86Op {
     FloatAbs,
     FloatSign,
     FloatOr,
+    FloatAnd,
     FpToUi64,
     Fp80LowBits,
     Fp80HighBits,
@@ -40,11 +41,12 @@ pub enum X86Op {
 /// The number of x86 preparation ops, whose ids follow the generic opcodes.
 pub const X86_OP_COUNT: usize = ALL.len();
 
-const ALL: [X86Op; 15] = [
+const ALL: [X86Op; 16] = [
     X86Op::FloatNeg,
     X86Op::FloatAbs,
     X86Op::FloatSign,
     X86Op::FloatOr,
+    X86Op::FloatAnd,
     X86Op::FpToUi64,
     X86Op::Fp80LowBits,
     X86Op::Fp80HighBits,
@@ -65,6 +67,7 @@ impl X86Op {
             Self::FloatAbs => "float_abs",
             Self::FloatSign => "float_sign",
             Self::FloatOr => "float_or",
+            Self::FloatAnd => "float_and",
             Self::FpToUi64 => "fptoui64",
             Self::Fp80LowBits => "fp80_low_bits",
             Self::Fp80HighBits => "fp80_high_bits",

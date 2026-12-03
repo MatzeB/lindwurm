@@ -151,10 +151,14 @@ impl Selector<'_> {
     /// The scalar floating-point operations the x86 dialect keeps until selection.
     pub(super) fn select_x86_op(&mut self, operation: OperationId, op: X86Op) -> Result<Selected> {
         match op {
-            X86Op::FloatAbs | X86Op::FloatSign | X86Op::FloatNeg | X86Op::FloatOr => {
+            X86Op::FloatAbs
+            | X86Op::FloatAnd
+            | X86Op::FloatSign
+            | X86Op::FloatNeg
+            | X86Op::FloatOr => {
                 let inputs = matchers::data_inputs(self.cx, operation);
                 let opcode = match op {
-                    X86Op::FloatAbs | X86Op::FloatSign => ANDPSrr,
+                    X86Op::FloatAbs | X86Op::FloatAnd | X86Op::FloatSign => ANDPSrr,
                     X86Op::FloatNeg => XORPSrr,
                     _ => ORPSrr,
                 };
