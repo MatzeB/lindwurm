@@ -1075,7 +1075,7 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
     let mut parameters: HashSet<ValueId> = pending.iter().copied().collect();
     // Python replaces a parameter whose incoming values other than itself are one value, and
     // looks again at each parameter that one of its uses feeds; it finds the incoming values
-    // with a pass over the block's edges. On a chain of parameters, replaced from its end, each
+    // with a pass over the block's edges, which stops at a second distinct value. On a chain of parameters, replaced from its end, each
     // replacement moves all the uses gathered so far and looks at the parameters they feed:
     // quadratic, as for a cleanup that many calls unwind to. Here the same replacements are
     // made in the same order, from summaries kept up to date:
