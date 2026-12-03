@@ -1,0 +1,444 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: scalar maxnum/minnum as MAXSS/MINSD of the operands with the first
+// one chosen where the second is NaN (CMPUNORD and a blend of AND, ANDN and
+// OR); maximum/minimum also choose the AND or OR of the bits of equal
+// operands, so that +0 is above -0, and the sum where either is NaN;
+// maximumnum/minimumnum first replace a NaN operand with the other one.
+// float_minmax.ll (cg.float_minmax.t) is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @maxnum_f32(float, float)
+declare double @maxnum_f64(double, double)
+declare float @minnum_f32(float, float)
+declare double @minnum_f64(double, double)
+declare float @maximum_f32(float, float)
+declare double @maximum_f64(double, double)
+declare float @minimum_f32(float, float)
+declare double @minimum_f64(double, double)
+declare float @maximumnum_f32(float, float)
+declare double @maximumnum_f64(double, double)
+declare float @minimumnum_f32(float, float)
+declare double @minimumnum_f64(double, double)
+declare double @maximum_constant(double)
+declare float @llvm.maximum.f32(float, float)
+declare double @llvm.maximum.f64(double, double)
+declare float @llvm.maximumnum.f32(float, float)
+declare double @llvm.maximumnum.f64(double, double)
+declare float @llvm.maxnum.f32(float, float)
+declare double @llvm.maxnum.f64(double, double)
+declare float @llvm.minimum.f32(float, float)
+declare double @llvm.minimum.f64(double, double)
+declare float @llvm.minimumnum.f32(float, float)
+declare double @llvm.minimumnum.f64(double, double)
+declare float @llvm.minnum.f32(float, float)
+declare double @llvm.minnum.f64(double, double)
+}
+g = import generic
+func @maxnum_f32 {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.maxnum.f32", function_type=llvm<"float (float, float)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// maxnum_f32:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm2
+// 	maxss	%xmm1, %xmm2
+// 	cmpss	$3, %xmm1, %xmm1
+// 	andps	%xmm1, %xmm0
+// 	andnps	%xmm2, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_f64 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.maxnum.f64", function_type=llvm<"double (double, double)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// maxnum_f64:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm2
+// 	maxsd	%xmm1, %xmm2
+// 	cmpsd	$3, %xmm1, %xmm1
+// 	andps	%xmm1, %xmm0
+// 	andnps	%xmm2, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_f32 {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.minnum.f32", function_type=llvm<"float (float, float)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// minnum_f32:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm2
+// 	minss	%xmm1, %xmm2
+// 	cmpss	$3, %xmm1, %xmm1
+// 	andps	%xmm1, %xmm0
+// 	andnps	%xmm2, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_f64 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.minnum.f64", function_type=llvm<"double (double, double)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// minnum_f64:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm2
+// 	minsd	%xmm1, %xmm2
+// 	cmpsd	$3, %xmm1, %xmm1
+// 	andps	%xmm1, %xmm0
+// 	andnps	%xmm2, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_f32 {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.maximum.f32", function_type=llvm<"float (float, float)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// maximum_f32:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	movd	%xmm1, %ecx
+// 	andl	%ecx, %eax
+// 	movd	%eax, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	cmpss	$0, %xmm1, %xmm3
+// 	andps	%xmm3, %xmm2
+// 	movaps	%xmm0, %xmm4
+// 	maxss	%xmm1, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	addss	%xmm1, %xmm3
+// 	cmpss	$3, %xmm1, %xmm0
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm2, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_f64 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.maximum.f64", function_type=llvm<"double (double, double)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// maximum_f64:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	movq	%xmm1, %rcx
+// 	andq	%rcx, %rax
+// 	movq	%rax, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	cmpsd	$0, %xmm1, %xmm3
+// 	andps	%xmm3, %xmm2
+// 	movaps	%xmm0, %xmm4
+// 	maxsd	%xmm1, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	addsd	%xmm1, %xmm3
+// 	cmpsd	$3, %xmm1, %xmm0
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm2, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_f32 {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.minimum.f32", function_type=llvm<"float (float, float)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// minimum_f32:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	movd	%xmm1, %ecx
+// 	orl	%ecx, %eax
+// 	movd	%eax, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	cmpss	$0, %xmm1, %xmm3
+// 	andps	%xmm3, %xmm2
+// 	movaps	%xmm0, %xmm4
+// 	minss	%xmm1, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	addss	%xmm1, %xmm3
+// 	cmpss	$3, %xmm1, %xmm0
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm2, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_f64 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.minimum.f64", function_type=llvm<"double (double, double)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// minimum_f64:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	movq	%xmm1, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rax, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	cmpsd	$0, %xmm1, %xmm3
+// 	andps	%xmm3, %xmm2
+// 	movaps	%xmm0, %xmm4
+// 	minsd	%xmm1, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	addsd	%xmm1, %xmm3
+// 	cmpsd	$3, %xmm1, %xmm0
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm2, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_f32 {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.f32", function_type=llvm<"float (float, float)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// maximumnum_f32:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm2
+// 	cmpss	$3, %xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andnps	%xmm0, %xmm3
+// 	movaps	%xmm2, %xmm0
+// 	andps	%xmm1, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	cmpss	$3, %xmm1, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andnps	%xmm1, %xmm3
+// 	andps	%xmm0, %xmm2
+// 	orps	%xmm3, %xmm2
+// 	movd	%xmm0, %eax
+// 	movd	%xmm2, %ecx
+// 	andl	%ecx, %eax
+// 	movd	%eax, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	cmpss	$0, %xmm2, %xmm3
+// 	andps	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm4
+// 	maxss	%xmm2, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	addss	%xmm2, %xmm3
+// 	cmpss	$3, %xmm2, %xmm0
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_f64 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.f64", function_type=llvm<"double (double, double)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// maximumnum_f64:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm2
+// 	cmpsd	$3, %xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andnps	%xmm0, %xmm3
+// 	movaps	%xmm2, %xmm0
+// 	andps	%xmm1, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	cmpsd	$3, %xmm1, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andnps	%xmm1, %xmm3
+// 	andps	%xmm0, %xmm2
+// 	orps	%xmm3, %xmm2
+// 	movq	%xmm0, %rax
+// 	movq	%xmm2, %rcx
+// 	andq	%rcx, %rax
+// 	movq	%rax, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	cmpsd	$0, %xmm2, %xmm3
+// 	andps	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm4
+// 	maxsd	%xmm2, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	addsd	%xmm2, %xmm3
+// 	cmpsd	$3, %xmm2, %xmm0
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_f32 {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.f32", function_type=llvm<"float (float, float)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// minimumnum_f32:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm2
+// 	cmpss	$3, %xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andnps	%xmm0, %xmm3
+// 	movaps	%xmm2, %xmm0
+// 	andps	%xmm1, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	cmpss	$3, %xmm1, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andnps	%xmm1, %xmm3
+// 	andps	%xmm0, %xmm2
+// 	orps	%xmm3, %xmm2
+// 	movd	%xmm0, %eax
+// 	movd	%xmm2, %ecx
+// 	orl	%ecx, %eax
+// 	movd	%eax, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	cmpss	$0, %xmm2, %xmm3
+// 	andps	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm4
+// 	minss	%xmm2, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	addss	%xmm2, %xmm3
+// 	cmpss	$3, %xmm2, %xmm0
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_f64 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.f64", function_type=llvm<"double (double, double)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// minimumnum_f64:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm2
+// 	cmpsd	$3, %xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andnps	%xmm0, %xmm3
+// 	movaps	%xmm2, %xmm0
+// 	andps	%xmm1, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	cmpsd	$3, %xmm1, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andnps	%xmm1, %xmm3
+// 	andps	%xmm0, %xmm2
+// 	orps	%xmm3, %xmm2
+// 	movq	%xmm0, %rax
+// 	movq	%xmm2, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rax, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	cmpsd	$0, %xmm2, %xmm3
+// 	andps	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm4
+// 	minsd	%xmm2, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	addsd	%xmm2, %xmm3
+// 	cmpsd	$3, %xmm2, %xmm0
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_constant {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %r:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.maximum.f64", function_type=llvm<"double (double, double)">] %a, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// maximum_constant:
+// 	.cfi_startproc
+// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	cmpsd	$0, %xmm1, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	maxsd	%xmm1, %xmm3
+// 	andnps	%xmm3, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	addsd	%xmm1, %xmm3
+// 	cmpsd	$3, %xmm1, %xmm0
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm2, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

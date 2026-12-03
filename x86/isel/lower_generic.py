@@ -28,10 +28,12 @@ from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties, callee_name, callee_properties
 from isel.expand import (
+    FLOAT_MINMAX_INTRINSICS,
     expand_abs_difference,
     expand_byte_funnel_shift,
     expand_constant_expression,
     expand_deposit_extract,
+    expand_float_minmax,
     expand_fmuladd,
     expand_integer_intrinsic,
     expand_is_fpclass,
@@ -451,6 +453,10 @@ R_EXPAND_BYTE_FUNNEL_SHIFT = RewriteRule(
 R_EXPAND_IS_FPCLASS = RewriteRule(
     partial(_expand_intrinsic, expand=expand_is_fpclass),
     callees=("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"),
+)
+R_EXPAND_FLOAT_MINMAX = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_float_minmax),
+    callees=FLOAT_MINMAX_INTRINSICS,
 )
 
 
@@ -1410,6 +1416,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_EXPAND_THREE_WAY_COMPARE,
         R_EXPAND_BYTE_FUNNEL_SHIFT,
         R_EXPAND_IS_FPCLASS,
+        R_EXPAND_FLOAT_MINMAX,
         R_LOWER_I128_RUNTIME,
         R_LOWER_FLOAT_HELPERS,
         R_LOWER_RESUME,

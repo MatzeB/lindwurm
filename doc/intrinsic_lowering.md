@@ -12,6 +12,7 @@ state dependencies. See `isel.md` for the phase contract.
 | `expand_minmax()` | Scalar signed/unsigned min/max, `i1` through `i64`; scalar legalization handles widths before comparison/select selection. |
 | `expand_integer_intrinsic()` | Scalar `llvm.ctpop` without POPCNT, and with it at the odd widths, which count at the next byte width; and the four saturating additions and subtractions at any width up to 64 bits: wrap, then select the bound on overflow, as LLVM's `expandAddSubSat()`. |
 | `expand_is_fpclass()` | Scalar `llvm.is.fpclass` of `float`/`double`: integer tests of the bit pattern, as LLVM's `expandIS_FPCLASS()`. |
+| `expand_float_minmax()` | Scalar `float`/`double` `llvm.maxnum`/`minnum`, `llvm.maximum`/`minimum` and `llvm.maximumnum`/`minimumnum` through `float_minmax()`: compares and selects as LLVM's `expandFMINNUM_FMAXNUM()` and `expandFMINIMUM_FMAXIMUM()`, the AND or OR of the bits of equal operands ordering the zeros. `isel/atomic_expand.py` uses it for the floating-point `atomicrmw` minimums and maximums. |
 | `expand_byte_funnel_shift()` | `llvm.fshl.i8`/`fshr.i8` of two values, which have no instruction. |
 | `expand_three_way_compare()` | Scalar `llvm.scmp`/`llvm.ucmp`: `zext(a > b) - zext(a < b)` in the result type, as LLVM's `expandCMP()`. The unsigned form selects to `seta; sbb $0`. |
 | `expand_abs_difference()` | `abs(sub nsw a, b)` before width legalization; ordinary SUB/CMOV matching and MIR CSE handle the expanded differences. |

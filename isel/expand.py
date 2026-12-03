@@ -33,6 +33,7 @@ from llvm_ir.types import (
     FunctionType,
     IntegerType,
     StructType,
+    Type,
     VectorType,
     typ_double,
     typ_float,
@@ -972,3 +973,115 @@ def expand_abs_difference(value: Operation) -> Value | None:
         (condition, forward, reverse),
         SelectProperties(),
     )
+
+
+# The floating-point minimum and maximum of each `atomicrmw` operation, by
+# the stem of its intrinsic.
+FLOAT_MINMAX_OPERATIONS = {
+    "fmax": "maxnum",
+    "fmin": "minnum",
+    "fmaximum": "maximum",
+    "fminimum": "minimum",
+    "fmaximumnum": "maximumnum",
+    "fminimumnum": "minimumnum",
+}
+FLOAT_MINMAX_INTRINSICS = tuple(
+    f"llvm.{stem}.{suffix}"
+    for stem in FLOAT_MINMAX_OPERATIONS.values()
+    for suffix in ("f32", "f64")
+)
+
+
+def _float_select(
+    block: Block,
+    predicate: Predicate,
+    lhs: Value,
+    rhs: Value,
+    chosen: Value,
+    other: Value,
+) -> Value:
+    """`fcmp predicate lhs, rhs ? chosen : other`."""
+    condition = build_value(
+        block,
+        generic_ops.I_FCmp,
+        IntegerType(1),
+        (lhs, rhs),
+        CompareProperties(pred=predicate),
+    )
+    return build_value(
+        block,
+        generic_ops.I_Select,
+        g.value_type(chosen),
+        (condition, chosen, other),
+        SelectProperties(),
+    )
+
+
+def float_minmax(block: Block, stem: str, typ: Type, lhs: Value, rhs: Value) -> Value:
+    """`llvm.<stem>` of two `float` or `double` values, in compares and
+    selects, as LLVM's expandFMINNUM_FMAXNUM() and expandFMINIMUM_FMAXIMUM()
+    compute it where nothing is known about NaNs and zeros:
+
+    - `maxnum`/`minnum`: the greater or smaller operand, the other one where
+      one is NaN; of equal ones, +0 and -0 included, either.
+    - `maximum`/`minimum`: NaN where either operand is, their sum quieting
+      it; +0 is above -0, so equal operands give the AND (maximum) or the
+      OR (minimum) of their bits, which is either one where they are equal
+      bits.
+    - `maximumnum`/`minimumnum`: a NaN operand first replaced by the other
+      one, then `maximum`/`minimum`: NaN only where both are.
+    """
+    operands = [
+        value
+        if g.float_constant_bits(value) is not None
+        else build_value(
+            block, generic_ops.I_Freeze, typ, (value,), MIOperationProperties()
+        )
+        for value in (lhs, rhs)
+    ]
+    lhs, rhs = operands
+    order = Predicate.OGT if stem.startswith("max") else Predicate.OLT
+    if stem in ("maxnum", "minnum"):
+        chosen = _float_select(block, order, lhs, rhs, lhs, rhs)
+        return _float_select(block, Predicate.UNO, rhs, rhs, lhs, chosen)
+    if stem in ("maximumnum", "minimumnum"):
+        lhs = _float_select(block, Predicate.UNO, lhs, lhs, rhs, lhs)
+        rhs = _float_select(block, Predicate.UNO, rhs, rhs, lhs, rhs)
+    chosen = _float_select(block, order, lhs, rhs, lhs, rhs)
+    integer = IntegerType(32 if typ is typ_float else 64)
+    patterns = [
+        build_value(block, generic_ops.I_BitCast, integer, (value,), CastProperties())
+        for value in (lhs, rhs)
+    ]
+    merged = build_value(
+        block,
+        generic_ops.I_And if order is Predicate.OGT else generic_ops.I_Or,
+        integer,
+        patterns,
+        BinOpProperties(),
+    )
+    signed_zero = build_value(
+        block, generic_ops.I_BitCast, typ, (merged,), CastProperties()
+    )
+    chosen = _float_select(block, Predicate.OEQ, lhs, rhs, signed_zero, chosen)
+    nan = build_value(block, generic_ops.I_FAdd, typ, (lhs, rhs), BinOpProperties())
+    return _float_select(block, Predicate.UNO, lhs, rhs, nan, chosen)
+
+
+def expand_float_minmax(value: Operation) -> Value | None:
+    """Expand scalar `float` and `double` `llvm.maxnum`, `llvm.minnum`,
+    `llvm.maximum`, `llvm.minimum`, `llvm.maximumnum` and
+    `llvm.minimumnum` (`float_minmax()`)."""
+    name = value.props(BuiltinCallProperties).callee_name
+    if name not in FLOAT_MINMAX_INTRINSICS:
+        return None
+    stem, suffix = name.removeprefix("llvm.").rsplit(".", 1)
+    typ = typ_float if suffix == "f32" else typ_double
+    arguments = g.call_arguments(value)
+    if (
+        len(arguments) != 2
+        or any(g.value_type(argument) is not typ for argument in arguments)
+        or g.call_properties(value).function_type.return_type is not typ
+    ):
+        raise ValueError(f"Invalid {name}")
+    return float_minmax(value.block, stem, typ, *arguments)

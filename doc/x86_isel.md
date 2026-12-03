@@ -1060,7 +1060,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_lower_fmuladd` | scalar and vector `llvm.fmuladd` | extended precision or no FMA3, no bundles |
 | `_lower_minmax` | `llvm.smin.`, `llvm.smax.`, `llvm.umin.`, `llvm.umax.` | vectors shed call state; scalar widths 1-64; no bundles |
 | `_lower_ctpop` | `llvm.ctpop.` | POPCNT keeps native scalar counts; no bundles |
-| `_expand_intrinsic` | `llvm.bitreverse.`, the `.sat.` adds and subtracts, `llvm.abs.`, `llvm.scmp./ucmp.`, exact `llvm.fshl/fshr.i8`, exact `llvm.is.fpclass.f32/f64`, each with its expander | the expander's own matching, no bundles |
+| `_expand_intrinsic` | `llvm.bitreverse.`, the `.sat.` adds and subtracts, `llvm.abs.`, `llvm.scmp./ucmp.`, exact `llvm.fshl/fshr.i8`, exact `llvm.is.fpclass.f32/f64`, exact `llvm.{max,min}{num,imum,imumnum}.f32/f64`, each with its expander | the expander's own matching, no bundles |
 | `_lower_i128_runtime` | `I_SDiv`, `I_UDiv`, `I_SRem`, `I_URem`, `I_SIToFP`, `I_UIToFP`, `I_FPToSI`, `I_FPToUI` | i128 result/source and supported float/double conversion |
 | `_lower_float_helpers` | `I_FNeg`, `I_FPToUI`; exact `llvm.fabs.f32/f64`, `llvm.copysign.f32/f64` | scalar float/double; conversion to unsigned i64; no call bundles |
 | `_lower_resume` | `I_Resume` | explicit exception/state replacement |
