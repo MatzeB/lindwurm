@@ -16,8 +16,8 @@ use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 
 use super::format::{
-    AssemblyFormat, SymbolNames, block_address_assembly_label, fill_name, fill_priority, fill_size,
-    quoted, symbol_directives,
+    AssemblyFormat, SymbolNames, block_address_assembly_label, fill_name, fill_size, quoted,
+    symbol_directives,
 };
 use crate::llvm_ir::{
     ComdatSelectionKind, Constant, DataLayout, FunctionId, GlobalId, Linkage, Module as IrModule,
@@ -887,40 +887,106 @@ impl<'a, 'o> Emitter<'a, 'o> {
         directives
     }
 
-    fn emit_structors(&mut self, id: GlobalId, name: &str, initializer: ValueId) -> Result<()> {
-        let _ = id;
+    /// Python `_structor_key`: the global an entry of `llvm.global_ctors` or
+    /// `llvm.global_dtors` is keyed to, under pointer casts, as LLVM's stripPointerCasts() finds
+    /// it; None for `null` or another constant.
+    fn structor_key(&self, mut key: ValueId) -> Result<Option<ValueId>> {
+        let ev = self.evaluator();
+        while let Some(Constant::Cast {
+            opcode: Opcode::BitCast | Opcode::AddrSpaceCast,
+            operand,
+        }) = ev.constant(key)?
+        {
+            key = ev.operand(*operand)?;
+        }
+        let kind = self.ir.value(key).map_err(ir_err)?.kind;
+        Ok(matches!(
+            kind,
+            ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
+        )
+        .then_some(key))
+    }
+
+    /// Python `_declaration_for_linker`, LLVM's isDeclarationForLinker(): `key` is only declared
+    /// here, or is an `available_externally` copy that served optimization only; another object
+    /// defines it. `declared` holds the functions only declared.
+    fn declaration_for_linker(&self, key: ValueId, declared: &HashSet<FunctionId>) -> bool {
+        if value_linkage(self.ir, key) == Linkage::AvailableExternally {
+            return true;
+        }
+        match self.ir.value(key).map(|v| v.kind) {
+            Ok(ValueKind::Global(id)) => self
+                .ir
+                .global(id)
+                .is_ok_and(|global| global.initializer.is_none()),
+            Ok(ValueKind::Function(id)) => declared.contains(&id),
+            _ => false,
+        }
+    }
+
+    /// Python `_emit_structors`: `llvm.global_ctors` and `llvm.global_dtors`, an array of
+    /// `{ priority, function, key }`, written as LLVM's emitXXStructorList() does.
+    ///
+    /// The entries go in the order of their priorities, and a `null` function ends the list. An
+    /// entry whose key, the third field, is a global is there for that global, usually the
+    /// initializer of a variable in a comdat: if another object defines the key, it is left out,
+    /// since the object that defines it runs it; else it goes to a section in the group of the
+    /// key's symbol, so that the linker drops it with the copy of the key it drops, where the
+    /// format has groups.
+    fn emit_structors(
+        &mut self,
+        name: &str,
+        initializer: ValueId,
+        declared: &HashSet<FunctionId>,
+    ) -> Result<()> {
         let ev = self.evaluator();
         if !matches!(ev.constant(initializer)?, Some(Constant::Aggregate(_))) {
             return Ok(());
         }
-        let constructors = name == "llvm.global_ctors";
         let format = self.format;
-        let default = if constructors {
-            Some(format.constructors)
+        let sections = if name == "llvm.global_ctors" {
+            Some(&format.constructors)
         } else {
-            format.destructors
+            format.destructors.as_ref()
         };
-        let prioritized = if constructors {
-            format.constructors_priority
-        } else {
-            format.destructors_priority
-        };
-        let mut ev = self.evaluator();
+        let mut entries: Vec<(u64, ValueId, Option<ValueId>)> = Vec::new();
         for entry in ev.operands(initializer)? {
-            let fields = ev.operands(entry)?;
-            let Some(Constant::Integer(priority)) = ev.constant(fields[0])? else {
-                return Err("bad ctor priority".into());
+            let [priority, function, key] = ev.operands(entry)?[..] else {
+                return Err(format!("{name} has an entry without three fields"));
             };
-            let priority = priority.as_bigint().to_u64().ok_or("bad priority")?;
-            let section = match prioritized {
-                Some(prioritized) if priority != 65535 => {
-                    Some(fill_priority(prioritized, priority))
+            if matches!(ev.constant(function)?, Some(Constant::Null)) {
+                break;
+            }
+            let Some(Constant::Integer(priority)) = ev.constant(priority)? else {
+                continue;
+            };
+            // The unsigned value, at most 65535, the default.
+            let value = priority
+                .as_bigint()
+                .to_u64()
+                .filter(|&value| value <= 65535)
+                .unwrap_or(65535);
+            entries.push((value, function, self.structor_key(key)?));
+        }
+        entries.sort_by_key(|&(priority, _, _)| priority);
+        let mut current: Option<String> = None;
+        let mut ev = self.evaluator();
+        for (priority, function, key) in entries {
+            let mut group = None;
+            if let Some(key) = key {
+                if self.declaration_for_linker(key, declared) {
+                    continue;
                 }
-                _ => default.map(str::to_string),
-            };
-            let section = section.ok_or_else(|| format!("{name} has no section in this format"))?;
-            writeln!(self.out, "{section}\n.p2align\t3").unwrap();
-            let target = ev.evaluate(fields[1])?;
+                group = Some(self.names.symbol(self.ir, format, key));
+            }
+            let sections =
+                sections.ok_or_else(|| format!("{name} has no section in this format"))?;
+            let section = sections.section(priority, group.as_deref());
+            if current.as_ref() != Some(&section) {
+                writeln!(self.out, "{section}\n.p2align\t3").unwrap();
+                current = Some(section);
+            }
+            let target = ev.evaluate(function)?;
             writeln!(self.out, "\t.quad\t{target}").unwrap();
         }
         Ok(())
@@ -1021,7 +1087,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         Ok(())
     }
 
-    fn emit_global(&mut self, id: GlobalId) -> Result<()> {
+    fn emit_global(&mut self, id: GlobalId, declared: &HashSet<FunctionId>) -> Result<()> {
         let format = self.format;
         let global = self.ir.global(id).map_err(ir_err)?;
         let name = self.names.name(self.ir, global.value);
@@ -1040,7 +1106,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         if linkage == Linkage::Appending {
             if name == "llvm.global_ctors" || name == "llvm.global_dtors" {
                 if let Some(initializer) = initializer {
-                    self.emit_structors(id, &name, initializer)?;
+                    self.emit_structors(&name, initializer, declared)?;
                 }
                 return Ok(());
             }
@@ -1197,10 +1263,11 @@ pub fn emit_globals(
         names,
         format,
     };
+    let declared: HashSet<FunctionId> = declarations.iter().copied().collect();
     let items: Vec<ModuleItem> = ir.items().to_vec();
     for item in &items {
         if let ModuleItem::Global(id) = item {
-            emitter.emit_global(*id)?;
+            emitter.emit_global(*id, &declared)?;
         }
     }
     // After every definition, as llc does: an alias names one.

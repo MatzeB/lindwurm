@@ -590,7 +590,6 @@ fn write_functions(
     // `--dwarf-dump` the assembler reads all of it, and the body is cut out of the result.
     let asm_body = selection.asm_body.unwrap_or(from_mir);
     writer.asm_body = asm_body && !selection.dwarf_dump;
-    writer.llvm_input = !from_mir;
     writer.fp80_stack_regions = selection.policy.fp80_stack_regions.unwrap_or(true);
     writer.numbers = numbers;
     // MIR that starts after the ABI planning stage but is still generic gets its plan first.

@@ -4,8 +4,8 @@
 //! * [`assembly_format`]`(ObjectFormat) -> Result<&'static AssemblyFormat, String>`: ELF and
 //!   Mach-O (COFF is an error, as in Python). The struct's fields are the format strings; the
 //!   `{name}`-style templates are applied with [`fill_name`] (`{name}`), [`fill_size`]
-//!   (`{name}`, `{size}`), [`fill_function_size`] (`{name}`, `{end_label}`) and
-//!   [`fill_priority`] (`{priority:05d}`).
+//!   (`{name}`, `{size}`) and [`fill_function_size`] (`{name}`, `{end_label}`);
+//!   [`StructorSections::section`] the directives of the constructors and destructors.
 //! * [`AssemblyFormat::private_label`], [`AssemblyFormat::symbol_name`].
 //! * [`quoted`]: a symbol as the assembler reads it.
 //! * [`name_unnamed_globals`]: the names `__unnamed_N` (call before anything else; the
@@ -17,6 +17,46 @@
 use crate::hash::HashMap;
 use crate::llvm_ir::{ComdatId, ComdatSelectionKind, Linkage, Module as IrModule, Visibility};
 use crate::x86::policy::ObjectFormat;
+
+/// Python `_StructorSections`: the sections of the functions `llvm.global_ctors` or
+/// `llvm.global_dtors` lists, which the C runtime calls before or after `main`, as LLVM's
+/// getStaticCtorSection() and getStaticDtorSection() choose them. `{priority}` in a directive is
+/// the suffix of a priority other than the default 65535, such as `.101`, and empty for the
+/// default. For example the ELF constructor of priority 101 keyed to `x` is in
+///
+/// ```text
+///     .section .init_array.101,"awG",@init_array,x,comdat
+/// ```
+#[derive(Debug)]
+pub struct StructorSections {
+    /// An entry without a key, or every entry where `grouped` is None.
+    pub directive: &'static str,
+    /// An entry with a key: in the section group `{group}`, the key's symbol, so that the linker
+    /// drops it with the copy of the key it drops. None where the format has no section groups.
+    pub grouped: Option<&'static str>,
+    /// Whether an entry of a priority other than the default goes to a section of its own, which
+    /// the linker orders by priority. Without, all go to one section, in the order of their
+    /// priorities.
+    pub priorities: bool,
+}
+
+impl StructorSections {
+    /// The directive for an entry of `priority`, keyed to the symbol `group` if it is not None.
+    pub fn section(&self, priority: u64, group: Option<&str>) -> String {
+        let suffix = if self.priorities && priority != 65535 {
+            format!(".{priority}")
+        } else {
+            String::new()
+        };
+        // The group last: a symbol is not searched for fields.
+        match (group, self.grouped) {
+            (Some(group), Some(grouped)) => grouped
+                .replace("{priority}", &suffix)
+                .replace("{group}", group),
+            _ => self.directive.replace("{priority}", &suffix),
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct AssemblyFormat {
@@ -38,10 +78,9 @@ pub struct AssemblyFormat {
     pub protected: Option<&'static str>,
     pub alt_entry: Option<&'static str>,
     pub comdat_groups: bool,
-    pub constructors: &'static str,
-    pub constructors_priority: Option<&'static str>,
-    pub destructors: Option<&'static str>,
-    pub destructors_priority: Option<&'static str>,
+    /// Where global constructors and destructors go; None where the format has no destructors.
+    pub constructors: StructorSections,
+    pub destructors: Option<StructorSections>,
     pub thread_local_descriptors: bool,
     pub lsda_section: &'static str,
     pub lsda_encoding: u32,
@@ -63,10 +102,6 @@ pub fn fill_function_size(template: &str, name: &str, end_label: &str) -> String
     template
         .replace("{name}", name)
         .replace("{end_label}", end_label)
-}
-/// Fill `{priority:05d}`.
-pub fn fill_priority(template: &str, priority: u64) -> String {
-    template.replace("{priority:05d}", &format!("{priority:05}"))
 }
 
 static ELF: AssemblyFormat = AssemblyFormat {
@@ -90,10 +125,16 @@ static ELF: AssemblyFormat = AssemblyFormat {
     protected: Some(".protected\t{name}\n"),
     alt_entry: None,
     comdat_groups: true,
-    constructors: ".section\t.init_array,\"aw\",@init_array",
-    constructors_priority: Some(".section\t.init_array.{priority:05d},\"aw\",@init_array"),
-    destructors: Some(".section\t.fini_array,\"aw\",@fini_array"),
-    destructors_priority: Some(".section\t.fini_array.{priority:05d},\"aw\",@fini_array"),
+    constructors: StructorSections {
+        directive: ".section\t.init_array{priority},\"aw\",@init_array",
+        grouped: Some(".section\t.init_array{priority},\"awG\",@init_array,{group},comdat"),
+        priorities: true,
+    },
+    destructors: Some(StructorSections {
+        directive: ".section\t.fini_array{priority},\"aw\",@fini_array",
+        grouped: Some(".section\t.fini_array{priority},\"awG\",@fini_array,{group},comdat"),
+        priorities: true,
+    }),
     thread_local_descriptors: false,
     lsda_section: ".section\t.gcc_except_table,\"a\",@progbits",
     lsda_encoding: 0x1B,
@@ -120,10 +161,12 @@ static MACHO: AssemblyFormat = AssemblyFormat {
     protected: None,
     alt_entry: Some(".alt_entry\t{name}\n"),
     comdat_groups: false,
-    constructors: ".section\t__DATA,__mod_init_func,mod_init_funcs",
-    constructors_priority: None,
+    constructors: StructorSections {
+        directive: ".section\t__DATA,__mod_init_func,mod_init_funcs",
+        grouped: None,
+        priorities: false,
+    },
     destructors: None,
-    destructors_priority: None,
     thread_local_descriptors: true,
     lsda_section: ".section\t__TEXT,__gcc_except_tab",
     lsda_encoding: 0x10,

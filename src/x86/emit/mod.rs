@@ -34,11 +34,6 @@ pub struct AsmWriter {
     pub asm_body: bool,
     /// The module's data parsed from its `data` blocks, for a module without `data`.
     pub data_ir: Option<crate::llvm_ir::Module>,
-    /// Input was LLVM IR: Python's driver then takes the functions it has compiled for
-    /// undefined (their blocks are consumed), so their declarations' directives follow the module.
-    pub llvm_input: bool,
-    /// The functions emitted so far.
-    pub compiled: crate::hash::HashSet<String>,
     /// The module's debug information, whose sections follow its globals (ELF only).
     pub debug: Option<crate::debuginfo::module::ModuleDebug>,
     /// Why the module's debug information cannot be written, such as DWARF 3.
@@ -136,7 +131,6 @@ pub fn emit_function(
     writer: &mut AsmWriter,
 ) -> Result<(), String> {
     writer.function_number = writer.numbers.get(index).copied().unwrap_or(index);
-    writer.compiled.insert(module.functions[index].name.clone());
     // MIR-owned pool entries are named and emitted with their function; those the final code
     // still reads: passes after selection remove loads that became dead.
     {
@@ -214,22 +208,12 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
     };
     let layout = crate::isel::rewrite::module_layout(&module.target, Some(ir));
     // The functions the module only declares: those that no function of it defines.
-    let defined: crate::hash::HashSet<&str> = module
-        .functions
-        .iter()
-        .map(|f| f.name.as_str())
-        .filter(|name| !(writer.llvm_input && writer.compiled.contains(*name)))
-        .collect();
+    let defined: crate::hash::HashSet<&str> =
+        module.functions.iter().map(|f| f.name.as_str()).collect();
     let declarations: Vec<_> = ir
         .functions()
         .filter(|(_, f)| {
-            let consumed = writer.llvm_input
-                && ir
-                    .name(f.value)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|n| writer.compiled.contains(n));
-            (f.declaration || consumed)
+            f.declaration
                 && !ir
                     .name(f.value)
                     .ok()
