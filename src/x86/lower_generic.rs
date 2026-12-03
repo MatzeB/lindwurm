@@ -2055,6 +2055,11 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         .on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
         RewriteRule::new("R_EXPAND_IS_FPCLASS", expansion_rule(expand_is_fpclass))
             .on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
+        RewriteRule::new(
+            "R_EXPAND_FLOAT_MINMAX",
+            expansion_rule(crate::isel::expand::expand_float_minmax),
+        )
+        .on_callees(&crate::isel::expand::FLOAT_MINMAX_INTRINSICS),
         rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
         RewriteRule::new("R_LOWER_TYPE_ID", lower_type_id)

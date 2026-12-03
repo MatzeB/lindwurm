@@ -7,7 +7,7 @@
 //! among the expansion families.
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
-use crate::ir::{OperationId, ValueId};
+use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::generic_build::{build_constant, build_iconst};
 use crate::mir::generic::{Fields, Flags, GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -1229,4 +1229,184 @@ pub fn expand_is_fpclass<X>(
         );
     }
     Ok(Some(result))
+}
+
+/// The floating-point minimum and maximum of each `atomicrmw` operation, by the stem of its
+/// intrinsic.
+pub const FLOAT_MINMAX_OPERATIONS: [(&str, &str); 6] = [
+    ("fmax", "maxnum"),
+    ("fmin", "minnum"),
+    ("fmaximum", "maximum"),
+    ("fminimum", "minimum"),
+    ("fmaximumnum", "maximumnum"),
+    ("fminimumnum", "minimumnum"),
+];
+/// `llvm.<stem>.f32` and `.f64` of each stem of [`FLOAT_MINMAX_OPERATIONS`].
+pub const FLOAT_MINMAX_INTRINSICS: [&str; 12] = [
+    "llvm.maxnum.f32",
+    "llvm.maxnum.f64",
+    "llvm.minnum.f32",
+    "llvm.minnum.f64",
+    "llvm.maximum.f32",
+    "llvm.maximum.f64",
+    "llvm.minimum.f32",
+    "llvm.minimum.f64",
+    "llvm.maximumnum.f32",
+    "llvm.maximumnum.f64",
+    "llvm.minimumnum.f32",
+    "llvm.minimumnum.f64",
+];
+
+/// `fcmp predicate lhs, rhs ? chosen : other`.
+fn float_select<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    predicate: Predicate,
+    (lhs, rhs): (ValueId, ValueId),
+    chosen: ValueId,
+    other: ValueId,
+) -> ValueId {
+    let condition = cx.build_value(
+        block,
+        GenericOp::Fcmp,
+        i1(),
+        &[lhs, rhs],
+        crate::mir::generic::Compare::new(predicate),
+    );
+    let ty = cx.value_type(chosen);
+    cx.build_value(
+        block,
+        GenericOp::Select,
+        &ty,
+        &[condition, chosen, other],
+        crate::mir::generic::Select::new(),
+    )
+}
+
+/// `llvm.<stem>` of two `float` or `double` values, in compares and selects, as LLVM's
+/// expandFMINNUM_FMAXNUM() and expandFMINIMUM_FMAXIMUM() compute it where nothing is known about
+/// NaNs and zeros:
+///
+/// - `maxnum`/`minnum`: the greater or smaller operand, the other one where one is NaN; of equal
+///   ones, +0 and -0 included, either.
+/// - `maximum`/`minimum`: NaN where either operand is, their sum quieting it; +0 is above -0, so
+///   equal operands give the AND (maximum) or the OR (minimum) of their bits, which is either one
+///   where they are equal bits.
+/// - `maximumnum`/`minimumnum`: a NaN operand first replaced by the other one, then
+///   `maximum`/`minimum`: NaN only where both are.
+pub fn float_minmax<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    stem: &str,
+    ty: &LlvmType,
+    lhs: ValueId,
+    rhs: ValueId,
+) -> ValueId {
+    let mut operands = [lhs, rhs];
+    for operand in &mut operands {
+        if matchers::float_constant(cx.context, *operand).is_none() {
+            *operand = cx.build_value(
+                block,
+                GenericOp::Freeze,
+                ty,
+                &[*operand],
+                crate::mir::generic::Plain,
+            );
+        }
+    }
+    let [mut lhs, mut rhs] = operands;
+    let maximum = stem.starts_with("max");
+    let order = if maximum {
+        Predicate::Ogt
+    } else {
+        Predicate::Olt
+    };
+    if stem == "maxnum" || stem == "minnum" {
+        let chosen = float_select(cx, block, order, (lhs, rhs), lhs, rhs);
+        return float_select(cx, block, Predicate::Uno, (rhs, rhs), lhs, chosen);
+    }
+    if stem == "maximumnum" || stem == "minimumnum" {
+        lhs = float_select(cx, block, Predicate::Uno, (lhs, lhs), rhs, lhs);
+        rhs = float_select(cx, block, Predicate::Uno, (rhs, rhs), lhs, rhs);
+    }
+    let chosen = float_select(cx, block, order, (lhs, rhs), lhs, rhs);
+    let integer = LlvmType::Integer(if *ty == LlvmType::Float { 32 } else { 64 });
+    let patterns: Vec<ValueId> = [lhs, rhs]
+        .into_iter()
+        .map(|value| {
+            cx.build_value(
+                block,
+                GenericOp::Bitcast,
+                &integer,
+                &[value],
+                crate::mir::generic::Cast::new(),
+            )
+        })
+        .collect();
+    let merged = cx.build_value(
+        block,
+        if maximum {
+            GenericOp::And
+        } else {
+            GenericOp::Or
+        },
+        &integer,
+        &patterns,
+        crate::mir::generic::BinOp::new(),
+    );
+    let signed_zero = cx.build_value(
+        block,
+        GenericOp::Bitcast,
+        ty,
+        &[merged],
+        crate::mir::generic::Cast::new(),
+    );
+    let chosen = float_select(cx, block, Predicate::Oeq, (lhs, rhs), signed_zero, chosen);
+    let nan = cx.build_value(
+        block,
+        GenericOp::Fadd,
+        ty,
+        &[lhs, rhs],
+        crate::mir::generic::BinOp::new(),
+    );
+    float_select(cx, block, Predicate::Uno, (lhs, rhs), nan, chosen)
+}
+
+/// Expand scalar `float` and `double` `llvm.maxnum`, `llvm.minnum`, `llvm.maximum`,
+/// `llvm.minimum`, `llvm.maximumnum` and `llvm.minimumnum` ([`float_minmax`]).
+pub fn expand_float_minmax<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
+    let Some(info) = call_info(cx, value) else {
+        return Ok(None);
+    };
+    if !FLOAT_MINMAX_INTRINSICS.contains(&info.name.as_str()) {
+        return Ok(None);
+    }
+    let (stem, suffix) = info
+        .name
+        .trim_start_matches("llvm.")
+        .rsplit_once('.')
+        .expect("a suffix");
+    let ty = if suffix == "f32" {
+        LlvmType::Float
+    } else {
+        LlvmType::Double
+    };
+    if info.arguments.len() != 2
+        || info.arguments.iter().any(|&a| cx.value_type(a) != ty)
+        || info.result != ty
+    {
+        return Err(format!("Invalid {}", info.name));
+    }
+    let block = cx.block_of(value);
+    Ok(Some(float_minmax(
+        cx,
+        block,
+        stem,
+        &ty,
+        info.arguments[0],
+        info.arguments[1],
+    )))
 }
