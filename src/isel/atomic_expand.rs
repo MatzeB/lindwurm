@@ -25,12 +25,16 @@
 //!
 //! A floating-point operation is computed on the bits: the loop carries and exchanges the integer
 //! of its width and casts to compute (`fadd`/`fsub`; `fmax`/`fmin`, `fmaximum`/`fminimum` and
-//! `fmaximumnum`/`fminimumnum` through [`float_minmax`]). A floating-point `xchg` needs no loop: it
-//! is the `xchg` of the bits, as LLVM's `shouldCastAtomicRMWIInIR()` has it. Vector operations,
-//! and types the target has no compare-exchange of, are left to raise in selection.
+//! `fmaximumnum`/`fminimumnum` through [`float_minmax`]). `half` and `bfloat`, which a target may
+//! have no arithmetic of, are computed in `float`: the loop converts the loaded bits and rounds
+//! the result back (`isel/half_bits.rs`), and the operand is converted once, in front of the loop.
+//! A floating-point `xchg` needs no loop: it is the `xchg` of the bits, as LLVM's
+//! `shouldCastAtomicRMWIInIR()` has it. Vector operations, and types the target has no
+//! compare-exchange of, are left to raise in selection.
 
 use super::expand::{FLOAT_MINMAX_OPERATIONS, float_minmax};
 use super::generic_build::{ResultType, build_iconst, build_values};
+use super::half_bits::{from_float, is_half_type, to_float};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::generic::{
@@ -93,6 +97,7 @@ fn is_float_loop(kind: &str) -> bool {
 /// The integer the bits of a floating-point type are exchanged as.
 fn float_bits(ty: &LlvmType) -> Option<LlvmType> {
     match ty {
+        LlvmType::Half | LlvmType::BFloat => Some(LlvmType::Integer(16)),
         LlvmType::Float => Some(LlvmType::Integer(32)),
         LlvmType::Double => Some(LlvmType::Integer(64)),
         _ => None,
@@ -244,6 +249,32 @@ fn float_operation<X>(
     float_minmax(cx, block, stem, ty, old, value)
 }
 
+/// The bits of the floating-point `value`: those of a constant, the integer a bitcast made it of,
+/// or its bitcast.
+fn bits_of<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    value: ValueId,
+    bits: &LlvmType,
+) -> ValueId {
+    if let Some(text) = matchers::float_constant(cx.context, value) {
+        let text = text.to_string();
+        let constant = cx
+            .value_type(value)
+            .to_llvm()
+            .and_then(|llvm| crate::llvm_text::floating::parse_value_literal(&llvm, &text))
+            .expect("the bits of a floating-point constant");
+        return build_iconst(cx.context, cx.function, bits, constant);
+    }
+    if matchers::matches(cx.context, value, &[GenericOp::Bitcast]) {
+        let source = matchers::input_value(cx.context, value, 0);
+        if cx.value_type(source) == *bits {
+            return source;
+        }
+    }
+    cast(cx, block, bits, value)
+}
+
 /// A floating-point `xchg` as the `xchg` of the bits of its type.
 fn exchange_bits<X>(cx: &mut RewriteContext<'_, X>, rmw: OperationId, bits: &LlvmType) {
     let block = cx.block_of(rmw);
@@ -253,7 +284,7 @@ fn exchange_bits<X>(cx: &mut RewriteContext<'_, X>, rmw: OperationId, bits: &Llv
     let (pointer, value) = (inputs[0], inputs[1]);
     let properties = matchers::generic(cx.context, rmw).clone();
     let state = input_state(cx.context, rmw);
-    let pattern = cast(cx, block, bits, value);
+    let pattern = bits_of(cx, block, value, bits);
     let results = build_values(
         cx.context,
         block,
@@ -282,6 +313,14 @@ fn expand<X>(cx: &mut RewriteContext<'_, X>, rmw: OperationId, bits: &LlvmType) 
     let block = cx.block_of(rmw);
     let (end, state) = cx.split_after(rmw, "atomicrmw.end");
     let lp = cx.new_block("atomicrmw.start");
+    let promoted = is_half_type(&ty);
+    let value = if promoted {
+        // Computed in `float`, the operand converted once.
+        let pattern = bits_of(cx, block, value, bits);
+        to_float(cx, block, &ty, pattern)
+    } else {
+        value
+    };
 
     let mut load = Load::new();
     load.align = properties.align;
@@ -304,6 +343,10 @@ fn expand<X>(cx: &mut RewriteContext<'_, X>, rmw: OperationId, bits: &LlvmType) 
     let floating = ty != *bits;
     let new = if !floating {
         integer_operation(cx, lp, kind, bits, loaded, value)
+    } else if promoted {
+        let current = to_float(cx, lp, &ty, loaded);
+        let computed = float_operation(cx, lp, kind, &LlvmType::Float, current, value);
+        from_float(cx, lp, &ty, computed)
     } else {
         let current = cast(cx, lp, &ty, loaded);
         let computed = float_operation(cx, lp, kind, &ty, current, value);
