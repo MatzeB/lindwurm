@@ -1073,31 +1073,44 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         }
     }
     let mut parameters: HashSet<ValueId> = pending.iter().copied().collect();
+    // Parameters whose incoming values changed since they were last found to have several: a
+    // parameter's incoming values change only when one of them is replaced, which pushes it again.
+    // Popping one that did not change finds what it found before, and is skipped (Python looks
+    // again, at the cost of a pass over the block's edges, which is quadratic for blocks with
+    // many predecessors, such as a cleanup many calls unwind to).
+    let mut changed: HashSet<ValueId> = parameters.clone();
     while let Some(parameter) = pending.pop() {
-        if !parameters.contains(&parameter) {
+        if !parameters.contains(&parameter) || !changed.remove(&parameter) {
             continue;
         }
         let ValueProducer::Block(block) = env.cx.value(parameter).owner else {
             panic!("a block parameter")
         };
         let number = env.cx.value(parameter).number;
-        let mut incoming: Vec<ValueId> = Vec::new();
+        // The one incoming value other than the parameter itself, if there is just one.
+        let mut incoming: Option<ValueId> = None;
+        let mut several = false;
         for &edge in env.cx.block(block).incoming() {
             let value = value_of_operand(env.cx, env.cx.edge(edge).operands()[number]);
-            if value != parameter && !incoming.contains(&value) {
-                incoming.push(value);
+            if value == parameter || incoming == Some(value) {
+                continue;
             }
+            if incoming.is_some() {
+                several = true;
+                break;
+            }
+            incoming = Some(value);
         }
-        if incoming.len() != 1 {
+        let Some(replacement) = incoming.filter(|_| !several) else {
             continue;
-        }
-        let replacement = incoming[0];
+        };
         for &use_ in env.cx.value(parameter).uses().to_vec().iter() {
             if let OperandOwner::Edge(edge) = env.cx.operand(use_).owner {
                 let other =
                     env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number];
                 if parameters.contains(&other) {
                     pending.push(other);
+                    changed.insert(other);
                 }
             }
         }
