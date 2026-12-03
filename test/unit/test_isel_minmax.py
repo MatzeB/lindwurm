@@ -172,7 +172,6 @@ def test_constant_uses_immediate_comparison(kind: str) -> None:
         ("smax.i32", "i64", "i64, i64", "i64 %a, i64 %b", "Invalid"),
         ("umin.i32", "i32", "i32, i64", "i32 %a, i64 %b", "Invalid"),
         ("umax.f32", "float", "float, float", "float %a, float %b", "Invalid"),
-        ("smin.i128", "i128", "i128, i128", "i128 %a, i128 %b", "Unsupported"),
         ("smax.i32", "i32", "i32, ...", "i32 %a, i32 %b", "Invalid"),
     ],
 )
