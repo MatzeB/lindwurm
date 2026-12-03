@@ -21,3 +21,11 @@ intrinsics.
   $ cg_test.py ${TESTDIR}/atomic_bit_tests_check.ll -o bits_check.s
   $ cc -w bits_check.s bits.s -o bits_check
   $ ./bits_check
+
+Read-modify-writes whose result is only compared, as the flags of their
+LOCK forms.
+
+  $ cg_test.py --check-regalloc ${TESTDIR}/atomic_flag_tests.ll -o flags.s
+  $ cg_test.py ${TESTDIR}/atomic_flag_tests_check.ll -o flags_check.s
+  $ cc -w flags_check.s flags.s -o flags_check
+  $ ./flags_check

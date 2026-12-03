@@ -93,6 +93,8 @@ declare i32 @or_branch_i32(ptr)
 @or_branch_i32_name = private constant [14 x i8] c"or_branch_i32\00"
 declare i32 @or_other_reader_i32(ptr)
 @or_other_reader_i32_name = private constant [20 x i8] c"or_other_reader_i32\00"
+declare i32 @xor_sign_old_i32(ptr)
+@xor_sign_old_i32_name = private constant [17 x i8] c"xor_sign_old_i32\00"
 declare i8 @or_byte_i8(ptr)
 @or_byte_i8_name = private constant [11 x i8] c"or_byte_i8\00"
 
@@ -2582,41 +2584,76 @@ define i32 @main() {
   %mok355 = icmp eq i32 %m355, 9
   %ok355 = and i1 %rok355, %mok355
   call void @check(i1 %ok355, ptr @or_other_reader_i32_name)
-  store i8 0, ptr @cell_i8
-  %r356 = call i8 @or_byte_i8(ptr @cell_i8)
-  %m356 = load i8, ptr @cell_i8
-  %rok356 = icmp eq i8 %r356, 0
-  %mok356 = icmp eq i8 %m356, 64
+  store i32 0, ptr @cell_i32
+  %r356 = call i32 @xor_sign_old_i32(ptr @cell_i32)
+  %m356 = load i32, ptr @cell_i32
+  %rok356 = icmp eq i32 %r356, 0
+  %mok356 = icmp eq i32 %m356, -2147483648
   %ok356 = and i1 %rok356, %mok356
-  call void @check(i1 %ok356, ptr @or_byte_i8_name)
-  store i8 -1, ptr @cell_i8
-  %r357 = call i8 @or_byte_i8(ptr @cell_i8)
-  %m357 = load i8, ptr @cell_i8
-  %rok357 = icmp eq i8 %r357, 64
-  %mok357 = icmp eq i8 %m357, -1
+  call void @check(i1 %ok356, ptr @xor_sign_old_i32_name)
+  store i32 -1, ptr @cell_i32
+  %r357 = call i32 @xor_sign_old_i32(ptr @cell_i32)
+  %m357 = load i32, ptr @cell_i32
+  %rok357 = icmp eq i32 %r357, -1
+  %mok357 = icmp eq i32 %m357, 2147483647
   %ok357 = and i1 %rok357, %mok357
-  call void @check(i1 %ok357, ptr @or_byte_i8_name)
-  store i8 90, ptr @cell_i8
-  %r358 = call i8 @or_byte_i8(ptr @cell_i8)
-  %m358 = load i8, ptr @cell_i8
-  %rok358 = icmp eq i8 %r358, 64
-  %mok358 = icmp eq i8 %m358, 90
+  call void @check(i1 %ok357, ptr @xor_sign_old_i32_name)
+  store i32 1515870810, ptr @cell_i32
+  %r358 = call i32 @xor_sign_old_i32(ptr @cell_i32)
+  %m358 = load i32, ptr @cell_i32
+  %rok358 = icmp eq i32 %r358, 1515870810
+  %mok358 = icmp eq i32 %m358, -631612838
   %ok358 = and i1 %rok358, %mok358
-  call void @check(i1 %ok358, ptr @or_byte_i8_name)
-  store i8 -128, ptr @cell_i8
-  %r359 = call i8 @or_byte_i8(ptr @cell_i8)
-  %m359 = load i8, ptr @cell_i8
-  %rok359 = icmp eq i8 %r359, 0
-  %mok359 = icmp eq i8 %m359, -64
+  call void @check(i1 %ok358, ptr @xor_sign_old_i32_name)
+  store i32 -2147483648, ptr @cell_i32
+  %r359 = call i32 @xor_sign_old_i32(ptr @cell_i32)
+  %m359 = load i32, ptr @cell_i32
+  %rok359 = icmp eq i32 %r359, -2147483648
+  %mok359 = icmp eq i32 %m359, 0
   %ok359 = and i1 %rok359, %mok359
-  call void @check(i1 %ok359, ptr @or_byte_i8_name)
-  store i8 1, ptr @cell_i8
-  %r360 = call i8 @or_byte_i8(ptr @cell_i8)
-  %m360 = load i8, ptr @cell_i8
-  %rok360 = icmp eq i8 %r360, 0
-  %mok360 = icmp eq i8 %m360, 65
+  call void @check(i1 %ok359, ptr @xor_sign_old_i32_name)
+  store i32 1, ptr @cell_i32
+  %r360 = call i32 @xor_sign_old_i32(ptr @cell_i32)
+  %m360 = load i32, ptr @cell_i32
+  %rok360 = icmp eq i32 %r360, 1
+  %mok360 = icmp eq i32 %m360, -2147483647
   %ok360 = and i1 %rok360, %mok360
-  call void @check(i1 %ok360, ptr @or_byte_i8_name)
+  call void @check(i1 %ok360, ptr @xor_sign_old_i32_name)
+  store i8 0, ptr @cell_i8
+  %r361 = call i8 @or_byte_i8(ptr @cell_i8)
+  %m361 = load i8, ptr @cell_i8
+  %rok361 = icmp eq i8 %r361, 0
+  %mok361 = icmp eq i8 %m361, 64
+  %ok361 = and i1 %rok361, %mok361
+  call void @check(i1 %ok361, ptr @or_byte_i8_name)
+  store i8 -1, ptr @cell_i8
+  %r362 = call i8 @or_byte_i8(ptr @cell_i8)
+  %m362 = load i8, ptr @cell_i8
+  %rok362 = icmp eq i8 %r362, 64
+  %mok362 = icmp eq i8 %m362, -1
+  %ok362 = and i1 %rok362, %mok362
+  call void @check(i1 %ok362, ptr @or_byte_i8_name)
+  store i8 90, ptr @cell_i8
+  %r363 = call i8 @or_byte_i8(ptr @cell_i8)
+  %m363 = load i8, ptr @cell_i8
+  %rok363 = icmp eq i8 %r363, 64
+  %mok363 = icmp eq i8 %m363, 90
+  %ok363 = and i1 %rok363, %mok363
+  call void @check(i1 %ok363, ptr @or_byte_i8_name)
+  store i8 -128, ptr @cell_i8
+  %r364 = call i8 @or_byte_i8(ptr @cell_i8)
+  %m364 = load i8, ptr @cell_i8
+  %rok364 = icmp eq i8 %r364, 0
+  %mok364 = icmp eq i8 %m364, -64
+  %ok364 = and i1 %rok364, %mok364
+  call void @check(i1 %ok364, ptr @or_byte_i8_name)
+  store i8 1, ptr @cell_i8
+  %r365 = call i8 @or_byte_i8(ptr @cell_i8)
+  %m365 = load i8, ptr @cell_i8
+  %rok365 = icmp eq i8 %r365, 0
+  %mok365 = icmp eq i8 %m365, 65
+  %ok365 = and i1 %rok365, %mok365
+  call void @check(i1 %ok365, ptr @or_byte_i8_name)
   %failed = load i32, ptr @failures
   ret i32 %failed
 }

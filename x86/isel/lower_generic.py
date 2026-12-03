@@ -158,6 +158,7 @@ from x86.isel._isel_dynamic_stack import (
 )
 from x86.isel.atomic_rewrites import (
     R_ATOMIC_BIT_TEST,
+    R_ATOMIC_FLAG_TEST,
     R_ATOMIC_SIGN_XOR,
     R_LOWER_ATOMIC_BIT_TEST_VALUES,
 )
@@ -1426,8 +1427,9 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_EXPAND_IS_FPCLASS,
         R_EXPAND_FLOAT_MINMAX,
         # Before the expansion, which would make their RMWs loops.
-        R_ATOMIC_SIGN_XOR,
         R_ATOMIC_BIT_TEST,
+        R_ATOMIC_FLAG_TEST,
+        R_ATOMIC_SIGN_XOR,
         R_EXPAND_ATOMIC_RMW,
         R_LOWER_ATOMIC_BIT_TEST_VALUES,
         R_LOWER_I128_RUNTIME,

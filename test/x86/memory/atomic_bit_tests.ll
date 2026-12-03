@@ -288,6 +288,12 @@ define i32 @or_other_reader_i32(ptr %p) {
   ret i32 %sum
 }
 
+; The sign bit flipped, the old value read: lock xadd.
+define i32 @xor_sign_old_i32(ptr %p) {
+  %old = atomicrmw xor ptr %p, i32 -2147483648 seq_cst
+  ret i32 %old
+}
+
 ; Bytes have no bit test; they stay a loop.
 define i8 @or_byte_i8(ptr %p) {
   %old = atomicrmw or ptr %p, i8 64 seq_cst

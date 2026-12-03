@@ -36,14 +36,24 @@ flag, not only ZF. It keeps the expected value live to the reader;
 across a call that is one more callee-saved register or slot than a
 SETcc of the success would take.
 
-## Flags of a locked bit test
+## Flags of a locked test
 
-LOCK BTS, BTR and BTC leave the old bit in CF, and their readers read
-nothing else; one of them is usually the SETB of the bit's value. Where
-a clobber separates another reader from them, `recompute_flags()` gives
-`bt $0, v` of that SETB's zero-extended byte `v`, which sets CF to the
-bit again, or `cmp $1, v` for a SETAE, whose byte is the bit's complement:
-CF is `v == 0`, the bit again. The test itself cannot be repeated.
+LOCK BTS, BTR and BTC leave the old bit in CF, and the LOCK forms of
+`add` and the others tested for their result set one condition; their
+readers read only that flag, and one of them is usually the SETcc of its
+value. A locked instruction cannot be repeated. Where a clobber separates
+another reader from it, `recompute_flags()` sets the flag again from that
+SETcc's zero-extended byte `v` (`_flag_of_setcc()`), each time with the
+readers limited to that flag's two conditions:
+
+| SETcc | Instruction | Flag |
+|---|---|---|
+| `setb` | `bt $0, v` | CF = v |
+| `setae` | `cmp $1, v` | CF = !v |
+| `sete` | `cmp $1, v` | ZF = v |
+| `setne` | `test v, v` | ZF = !v |
+| `sets` | `cmp $-(2^31 - 1), v` | SF = v: `1 + 2^31 - 1` overflows into the sign, `0 + 2^31 - 1` does not |
+| `setns` | `cmp $1, v` | SF = !v |
 
 ## Flags live into an exit block
 

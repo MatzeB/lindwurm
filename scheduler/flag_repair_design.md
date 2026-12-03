@@ -58,8 +58,10 @@ does not choose which flag consumers should use a rematerialized copy.
 The optional `recompute_unspillable` hook from the flag-reuse work offers a
 cheaper computation before normalization or cloning. `x86.flags.recompute_flags`
 uses CMP for register/immediate SUB, TEST of an existing arithmetic result
-when the flag consumers permit it, and CMP of the expected and old values for
-`lock cmpxchg`, which cannot be repeated. In particular, TEST of ADD's result is valid
+when the flag consumers permit it, CMP of the expected and old values for
+`lock cmpxchg`, which cannot be repeated, and for the other locked
+instructions read for one flag a BT, CMP or TEST of a SETcc's byte that
+sets that flag again. In particular, TEST of ADD's result is valid
 for ZF/SF users, but cannot reproduce carry or overflow. Both hooks apply to
 local clobbers and cross-block consumers, and inserted inputs are checked using
 the shared dominator-tree API.

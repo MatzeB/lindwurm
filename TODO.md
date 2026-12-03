@@ -356,10 +356,9 @@ doc/x86_isel.md, "Internal extended precision", and doc/x86_vectors.md.
 **7. Remaining atomics, bundles and intrinsics.**
 `isel/atomic_expand.py` makes the RMWs x86 has no instruction for
 compare-exchange loops, and x86/isel/atomic_rewrites.py the single-bit
-ones locked bit tests. Left: an RMW whose result is only compared with
-zero should be the LOCK form's flags, as in LLVM's
-`shouldExpandCmpArithRMWInIR()`; `half`/`bfloat` RMWs wait for arithmetic
-of those types. `float_minmax()` of isel/expand.py computes
+ones locked bit tests and those whose result is only compared the LOCK
+forms' flags. Left: `half`/`bfloat` RMWs wait for arithmetic of those
+types. `float_minmax()` of isel/expand.py computes
 the AND or OR of equal operands' bits in general registers (`movd` there
 and back) where ANDPS/ORPS would do, and freezes a cast of the loop's
 loaded value that cannot be undef, which keeps a cast round trip.

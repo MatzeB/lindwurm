@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 43 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 48 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 26 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,616 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 1,611 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -47,6 +47,12 @@ groups address reported inputs.
   bit in place are the `.rm` form shifted back before selection
   (x86/isel/atomic_rewrites.py), which also makes the single-bit RMWs that
   LLVM's X86 lowering turns into these intrinsics such calls.
+- `llvm.x86.atomic.add.cc`, `sub.cc`, `and.cc`, `or.cc` and `xor.cc` are
+  the LOCK forms on memory at 8 to 64 bits and SETcc of their condition
+  argument, an X86::CondCode (`select_atomic_flag_test()`); an immediate
+  operand stays one, and a step of one is LOCK INC or DEC where the
+  condition does not read CF. x86/isel/atomic_rewrites.py makes the RMWs
+  whose result only these flags decide such calls.
 - AES rounds at 128 and 256 bits, plus AESIMC and AESKEYGENASSIST, have
   appropriate register/memory forms, immediate handling, and feature
   checks. Existing VEX/EVEX passes can change encodings where legal. VAES
@@ -588,17 +594,17 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.aand64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Missing |
 | `llvm.x86.aor32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Missing |
 | `llvm.x86.aor64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Missing |
-| `llvm.x86.atomic.add.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
-| `llvm.x86.atomic.and.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
+| `llvm.x86.atomic.add.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
+| `llvm.x86.atomic.and.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.btc` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.btc.rm` | `i8 (ptr, I)` | `unknown` | — | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.btr` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.btr.rm` | `i8 (ptr, I)` | `unknown` | — | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.bts` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.bts.rm` | `i8 (ptr, I)` | `unknown` | — | defines EFLAGS, overloaded | Well |
-| `llvm.x86.atomic.or.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
-| `llvm.x86.atomic.sub.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
-| `llvm.x86.atomic.xor.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Missing |
+| `llvm.x86.atomic.or.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
+| `llvm.x86.atomic.sub.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
+| `llvm.x86.atomic.xor.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
 | `llvm.x86.axor32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Missing |
 | `llvm.x86.axor64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Missing |
 | `llvm.x86.cmpccxadd32` | `i32 (ptr, i32, i32, i32)` | `argmem: readwrite` | 3 | defines EFLAGS | Missing |

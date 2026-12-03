@@ -20,10 +20,27 @@ address other words. An `and` of the old value with the same bit is the
 only reader allowed: anything else needs the whole old value, and the
 expansion's loop.
 
-`R_ATOMIC_SIGN_XOR`, tried first, makes an `xor` of the sign bit whose old
-value is read an `add` of it, which is the same operation and LOCK XADD,
-as LLVM's `shouldExpandLogicAtomicRMWInIR()` prefers it to BTC and to the
-loop.
+`R_ATOMIC_SIGN_XOR`, tried after both, makes an `xor` of the sign bit whose
+old value is read otherwise an `add` of it, which is the same operation
+and LOCK XADD rather than the loop. LLVM makes it XADD also where the old
+value is only tested; LOCK BTC and SETB are shorter there.
+
+`R_ATOMIC_FLAG_TEST` takes an `add`, `sub`, `and`, `or` or `xor` whose
+result is read only by comparisons that the flags of its LOCK form decide,
+as `X86TargetLowering::shouldExpandCmpArithRMWInIR()` does:
+
+    %old = atomicrmw sub ptr %p, i64 1 seq_cst
+    %last = icmp eq i64 %old, 1
+
+becomes `llvm.x86.atomic.sub.cc.i64(ptr %p, i64 1, i32 4)`, `lock dec
+(p); sete`, and `%last` compares the i8 it returns with zero. Read are
+either the new value `op(old, v)`, compared with zero for equality or with
+0 or -1 for its sign, or the old value compared as the condition on the
+new one: `old == v` for `sub` and `xor`, `old == -v` for `add`; for `sub`
+every integer comparison of `old` with `v` is that of `cmp`, which LLVM
+does not use. All comparisons have to test one condition or its negation,
+as the intrinsic sets one. Unlike LLVM, an `add` whose sum is tested is
+also taken.
 
 `R_LOWER_ATOMIC_BIT_TEST_VALUES` makes the intrinsics that return the bit
 in place, `llvm.x86.atomic.bts.iN(ptr, i8 k)` and its btr and btc, the
@@ -50,9 +67,12 @@ from isel.generic_ops import (
 )
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function
+from isel.simplify.predicates import swapped
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, IntegerType, Type
 from mir.mistate import state_operand, state_result, type_state
+
+from ..operands import CCODE
 
 # The bit test of each read-modify-write.
 _BIT_TESTS = {"or": "bts", "and": "btr", "xor": "btc"}
@@ -271,4 +291,176 @@ def lower_atomic_bit_test_value(_ctx: RewriteContext, call: Operation) -> bool:
 
 R_LOWER_ATOMIC_BIT_TEST_VALUES = RewriteRule(
     lower_atomic_bit_test_value, callees=_BIT_TEST_VALUES
+)
+
+
+# The operations with a LOCK form whose flags describe the new value.
+_OPERATIONS = {
+    "add": ops.I_Add,
+    "sub": ops.I_Sub,
+    "and": ops.I_And,
+    "or": ops.I_Or,
+    "xor": ops.I_Xor,
+}
+# Comparisons of the new value with 0 and -1 that ZF and SF decide.
+_ZERO_SIGN = {
+    (Predicate.EQ, 0): CCODE.EQUAL,
+    (Predicate.NE, 0): CCODE.NOT_EQUAL,
+    (Predicate.SLT, 0): CCODE.SIGN,
+    (Predicate.SGE, 0): CCODE.NOT_SIGN,
+    (Predicate.SGT, -1): CCODE.NOT_SIGN,
+    (Predicate.SLE, -1): CCODE.SIGN,
+}
+# `cmp old, v`: the flags of `sub`, by predicate.
+_SUBTRACTION = {
+    Predicate.EQ: CCODE.EQUAL,
+    Predicate.NE: CCODE.NOT_EQUAL,
+    Predicate.SLT: CCODE.LESS,
+    Predicate.SGE: CCODE.GREATER_EQUAL,
+    Predicate.SGT: CCODE.GREATER,
+    Predicate.SLE: CCODE.LESS_EQUAL,
+    Predicate.ULT: CCODE.BELOW,
+    Predicate.UGE: CCODE.ABOVE_EQUAL,
+    Predicate.UGT: CCODE.ABOVE,
+    Predicate.ULE: CCODE.BELOW_EQUAL,
+}
+
+
+def _compared(test: Operation, value: Value) -> tuple[Predicate, Value] | None:
+    """The predicate of the integer comparison `test` with `value` on the
+    left, and the other operand."""
+    if test.name is not ops.I_ICmp:
+        return None
+    predicate = test.props(CompareProperties).pred
+    left, right = test.operands[0].value, test.operands[1].value
+    if left is value and right is not value:
+        return predicate, right
+    if right is value and left is not value:
+        return swapped(predicate), left
+    return None
+
+
+def _is_negation(value: Value, of: Value, bits: int) -> bool:
+    """Whether `value` is `-of` in `bits` bits."""
+    constant, negated = g.int_constant(value), g.int_constant(of)
+    if constant is not None and negated is not None:
+        return (constant + negated) & ((1 << bits) - 1) == 0
+    return (
+        g.matches(value, ops.I_Sub)
+        and g.int_constant(g.input_value(value, 0)) == 0
+        and g.input_value(value, 1) is of
+    )
+
+
+def _old_condition(
+    kind: str, predicate: Predicate, other: Value, value: Value, bits: int
+) -> CCODE | None:
+    """The condition of `icmp predicate old, other` on the flags of the
+    LOCK form of `kind` with `value`."""
+    if kind == "sub" and other is value:
+        return _SUBTRACTION[predicate]
+    if predicate not in (Predicate.EQ, Predicate.NE):
+        return None
+    if (kind == "xor" and other is value) or (
+        kind == "add" and _is_negation(other, value, bits)
+    ):
+        return CCODE.EQUAL if predicate is Predicate.EQ else CCODE.NOT_EQUAL
+    return None
+
+
+def _new_value(kind: str, reader: Operation, old: Value, value: Value) -> bool:
+    """Whether `reader` computes `op(old, value)` as the RMW does."""
+    if reader.name is not _OPERATIONS[kind]:
+        return False
+    first, second = reader.operands[0].value, reader.operands[1].value
+    if first is old and second is value:
+        return True
+    return kind != "sub" and first is value and second is old
+
+
+def _flag_tests(
+    kind: str, old: Value, value: Value, bits: int
+) -> tuple[list[tuple[Operation, CCODE]], Operation | None] | None:
+    """The comparisons reading `old`, or the new value computed of it, with
+    the condition each tests, and the computation of the new value."""
+    tests: list[tuple[Operation, CCODE]] = []
+    computed: Operation | None = None
+    for use in old.uses:
+        if not isinstance(use, OpOperand):
+            return None
+        reader = use.owner
+        if computed is None and _new_value(kind, reader, old, value):
+            computed = reader
+            continue
+        compared = _compared(reader, old)
+        if compared is None:
+            return None
+        condition = _old_condition(kind, *compared, value, bits)
+        if condition is None:
+            return None
+        tests.append((reader, condition))
+    if computed is not None:
+        for use in computed.results[0].uses:
+            if not isinstance(use, OpOperand):
+                return None
+            compared = _compared(use.owner, computed.results[0])
+            if compared is None:
+                return None
+            predicate, other = compared
+            constant = g.int_constant(other)
+            condition = _ZERO_SIGN.get((predicate, constant))
+            if condition is None:
+                return None
+            tests.append((use.owner, condition))
+    if not tests:
+        return None
+    return tests, computed
+
+
+def rewrite_atomic_flag_test(_ctx: RewriteContext, rmw: Operation) -> bool:
+    """Make an RMW whose result is only tested by its flags a call of
+    `llvm.x86.atomic.<op>.cc`."""
+    properties = rmw.props(AtomicRMWProperties)
+    kind = properties.operation
+    typ = g.value_type(rmw.results[0])
+    if (
+        kind not in _OPERATIONS
+        or properties.elementwise
+        or not isinstance(typ, IntegerType)
+        or typ.bits not in (8, 16, 32, 64)
+    ):
+        return False
+    pointer, value = g.data_inputs(rmw)
+    found = _flag_tests(kind, rmw.results[0], value, typ.bits)
+    if found is None:
+        return False
+    tests, computed = found
+    condition = tests[0][1]
+    negation = CCODE(condition.value ^ CCODE.NEGATED.value)
+    if any(tested not in (condition, negation) for _, tested in tests):
+        return False
+    function = function_of(rmw.block)
+    i32 = IntegerType(32)
+    byte, state = _atomic_call(
+        rmw,
+        f"llvm.x86.atomic.{kind}.cc.i{typ.bits}",
+        _I8,
+        (pointer, value, build_iconst(function, i32, condition.value)),
+        (g.value_type(pointer), typ, i32),
+    )
+    zero = build_iconst(function, _I8, 0)
+    for test, tested in tests:
+        test.operands[0].set(byte)
+        test.operands[1].set(zero)
+        predicate = Predicate.NE if tested is condition else Predicate.EQ
+        test.properties = replace(test.props(CompareProperties), pred=predicate)
+    if computed is not None:
+        invalidate_operation(computed)
+    replace_uses_with(state_result(rmw), state)
+    invalidate_operation(rmw)
+    return True
+
+
+R_ATOMIC_FLAG_TEST = RewriteRule(
+    rewrite_atomic_flag_test, operations=(ops.I_AtomicRMW,)
 )

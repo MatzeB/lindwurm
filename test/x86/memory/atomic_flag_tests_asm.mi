@@ -1,0 +1,1244 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: an atomic add, sub, and, or or xor whose new value is only compared
+// with 0 for equality or with 0 or -1 for its sign, or whose old value is
+// compared as that condition (old == v for sub and xor, old == -v for add,
+// any comparison of old with v for sub), is the LOCK form on memory and
+// SETcc of its flags or a branch on them: INC or DEC for a step of one where
+// CF is not read, an immediate where there is one. A test and its negation
+// share one instruction. Two conditions, a value read, and an and compared
+// by its old value keep XADD or the loop. A condition read as a value and
+// across a shift sets its flag again from the SETcc's byte.
+// atomic_flag_tests.ll (cg.atomics.t) is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @add_new_eq_i8(ptr, i8)
+declare i1 @add_new_ne_i16(ptr, i16)
+declare i1 @add_new_slt_i32(ptr, i32)
+declare i1 @add_new_sgt_i64(ptr, i64)
+declare i1 @add_new_sge_i8(ptr, i8)
+declare i1 @add_new_sle_i16(ptr, i16)
+declare i1 @sub_new_eq_i16(ptr, i16)
+declare i1 @sub_new_ne_i32(ptr, i32)
+declare i1 @sub_new_slt_i64(ptr, i64)
+declare i1 @sub_new_sgt_i8(ptr, i8)
+declare i1 @sub_new_sge_i16(ptr, i16)
+declare i1 @sub_new_sle_i32(ptr, i32)
+declare i1 @and_new_eq_i32(ptr, i32)
+declare i1 @and_new_ne_i64(ptr, i64)
+declare i1 @and_new_slt_i8(ptr, i8)
+declare i1 @and_new_sgt_i16(ptr, i16)
+declare i1 @and_new_sge_i32(ptr, i32)
+declare i1 @and_new_sle_i64(ptr, i64)
+declare i1 @or_new_eq_i64(ptr, i64)
+declare i1 @or_new_ne_i8(ptr, i8)
+declare i1 @or_new_slt_i16(ptr, i16)
+declare i1 @or_new_sgt_i32(ptr, i32)
+declare i1 @or_new_sge_i64(ptr, i64)
+declare i1 @or_new_sle_i8(ptr, i8)
+declare i1 @xor_new_eq_i8(ptr, i8)
+declare i1 @xor_new_ne_i16(ptr, i16)
+declare i1 @xor_new_slt_i32(ptr, i32)
+declare i1 @xor_new_sgt_i64(ptr, i64)
+declare i1 @xor_new_sge_i8(ptr, i8)
+declare i1 @xor_new_sle_i16(ptr, i16)
+declare i1 @sub_old_eq_i16(ptr, i16)
+declare i1 @xor_old_ne_i16(ptr, i16)
+declare i1 @add_old_neg_i16(ptr, i16)
+declare i1 @sub_old_eq_i32(ptr, i32)
+declare i1 @xor_old_ne_i32(ptr, i32)
+declare i1 @add_old_neg_i32(ptr, i32)
+declare i1 @sub_old_eq_i64(ptr, i64)
+declare i1 @xor_old_ne_i64(ptr, i64)
+declare i1 @add_old_neg_i64(ptr, i64)
+declare i1 @sub_old_ult_i32(ptr, i32)
+declare i1 @sub_old_ugt_i32(ptr, i32)
+declare i1 @sub_old_ule_i32(ptr, i32)
+declare i1 @sub_old_uge_i32(ptr, i32)
+declare i1 @sub_old_slt_i32(ptr, i32)
+declare i1 @sub_old_sgt_i32(ptr, i32)
+declare i1 @sub_old_sle_i32(ptr, i32)
+declare i1 @sub_old_sge_i32(ptr, i32)
+declare i1 @sub_one_last_i64(ptr)
+declare i1 @add_minus_one_i16(ptr)
+declare i1 @add_one_sign_i8(ptr)
+declare i1 @sub_one_below_i32(ptr)
+declare i1 @and_constant_i32(ptr)
+declare i32 @or_both_i32(ptr, i32)
+declare i32 @add_branch_i64(ptr, i64)
+declare i32 @add_eq_clobbered_i32(ptr, i32)
+declare i32 @add_ne_clobbered_i32(ptr, i32)
+declare i32 @add_slt_clobbered_i32(ptr, i32)
+declare i32 @add_sgt_clobbered_i32(ptr, i32)
+declare i32 @add_two_conditions_i32(ptr, i32)
+declare i32 @sub_value_read_i32(ptr, i32)
+declare i1 @and_old_ne_i32(ptr, i32)
+}
+g = import generic
+func @add_new_eq_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i8> = g.add %old, %v
+    %2:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// add_new_eq_i8:
+// 	.cfi_startproc
+// 	lock	addb	%sil, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_new_ne_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i16> = g.add %v, %old
+    %2:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// add_new_ne_i16:
+// 	.cfi_startproc
+// 	lock	addw	%si, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_new_slt_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.monotonic] %p, %v, %0
+    %new:llvm<i32> = g.add %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// add_new_slt_i32:
+// 	.cfi_startproc
+// 	lock	addl	%esi, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_new_sgt_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.release] %p, %v, %0
+    %new:llvm<i64> = g.add %v, %old
+    %2:llvm<i64> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// add_new_sgt_i64:
+// 	.cfi_startproc
+// 	lock	addq	%rsi, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_new_sge_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i8> = g.add %old, %v
+    %2:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// add_new_sge_i8:
+// 	.cfi_startproc
+// 	lock	addb	%sil, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_new_sle_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i16> = g.add %v, %old
+    %2:llvm<i16> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sle] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// add_new_sle_i16:
+// 	.cfi_startproc
+// 	lock	addw	%si, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_new_eq_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i16> = g.sub %old, %v
+    %2:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// sub_new_eq_i16:
+// 	.cfi_startproc
+// 	lock	subw	%si, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_new_ne_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i32> = g.sub %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// sub_new_ne_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_new_slt_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.monotonic] %p, %v, %0
+    %new:llvm<i64> = g.sub %old, %v
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// sub_new_slt_i64:
+// 	.cfi_startproc
+// 	lock	subq	%rsi, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_new_sgt_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.release] %p, %v, %0
+    %new:llvm<i8> = g.sub %old, %v
+    %2:llvm<i8> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// sub_new_sgt_i8:
+// 	.cfi_startproc
+// 	lock	subb	%sil, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_new_sge_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i16> = g.sub %old, %v
+    %2:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// sub_new_sge_i16:
+// 	.cfi_startproc
+// 	lock	subw	%si, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_new_sle_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i32> = g.sub %old, %v
+    %2:llvm<i32> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sle] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// sub_new_sle_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_new_eq_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="and", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i32> = g.and %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// and_new_eq_i32:
+// 	.cfi_startproc
+// 	lock	andl	%esi, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_new_ne_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="and", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i64> = g.and %v, %old
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// and_new_ne_i64:
+// 	.cfi_startproc
+// 	lock	andq	%rsi, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_new_slt_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="and", ordering=$g.ordering.monotonic] %p, %v, %0
+    %new:llvm<i8> = g.and %old, %v
+    %2:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// and_new_slt_i8:
+// 	.cfi_startproc
+// 	lock	andb	%sil, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_new_sgt_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="and", ordering=$g.ordering.release] %p, %v, %0
+    %new:llvm<i16> = g.and %v, %old
+    %2:llvm<i16> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// and_new_sgt_i16:
+// 	.cfi_startproc
+// 	lock	andw	%si, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_new_sge_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="and", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i32> = g.and %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// and_new_sge_i32:
+// 	.cfi_startproc
+// 	lock	andl	%esi, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_new_sle_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="and", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i64> = g.and %v, %old
+    %2:llvm<i64> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sle] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// and_new_sle_i64:
+// 	.cfi_startproc
+// 	lock	andq	%rsi, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_new_eq_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i64> = g.or %old, %v
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// or_new_eq_i64:
+// 	.cfi_startproc
+// 	lock	orq	%rsi, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_new_ne_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="or", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i8> = g.or %v, %old
+    %2:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// or_new_ne_i8:
+// 	.cfi_startproc
+// 	lock	orb	%sil, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_new_slt_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="or", ordering=$g.ordering.monotonic] %p, %v, %0
+    %new:llvm<i16> = g.or %old, %v
+    %2:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// or_new_slt_i16:
+// 	.cfi_startproc
+// 	lock	orw	%si, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_new_sgt_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="or", ordering=$g.ordering.release] %p, %v, %0
+    %new:llvm<i32> = g.or %v, %old
+    %2:llvm<i32> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// or_new_sgt_i32:
+// 	.cfi_startproc
+// 	lock	orl	%esi, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_new_sge_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i64> = g.or %old, %v
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// or_new_sge_i64:
+// 	.cfi_startproc
+// 	lock	orq	%rsi, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_new_sle_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="or", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i8> = g.or %v, %old
+    %2:llvm<i8> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sle] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// or_new_sle_i8:
+// 	.cfi_startproc
+// 	lock	orb	%sil, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_new_eq_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i8> = g.xor %old, %v
+    %2:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// xor_new_eq_i8:
+// 	.cfi_startproc
+// 	lock	xorb	%sil, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_new_ne_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i16> = g.xor %v, %old
+    %2:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// xor_new_ne_i16:
+// 	.cfi_startproc
+// 	lock	xorw	%si, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_new_slt_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.monotonic] %p, %v, %0
+    %new:llvm<i32> = g.xor %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// xor_new_slt_i32:
+// 	.cfi_startproc
+// 	lock	xorl	%esi, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_new_sgt_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.release] %p, %v, %0
+    %new:llvm<i64> = g.xor %v, %old
+    %2:llvm<i64> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// xor_new_sgt_i64:
+// 	.cfi_startproc
+// 	lock	xorq	%rsi, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_new_sge_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %old:llvm<i8>, %1:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i8> = g.xor %old, %v
+    %2:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// xor_new_sge_i8:
+// 	.cfi_startproc
+// 	lock	xorb	%sil, (%rdi)
+// 	setns	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_new_sle_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %new:llvm<i16> = g.xor %v, %old
+    %2:llvm<i16> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sle] %new, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// xor_new_sle_i16:
+// 	.cfi_startproc
+// 	lock	xorw	%si, (%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_eq_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_eq_i16:
+// 	.cfi_startproc
+// 	lock	subw	%si, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_old_ne_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %v, %old
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// xor_old_ne_i16:
+// 	.cfi_startproc
+// 	lock	xorw	%si, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_old_neg_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %2:llvm<i16> = g.iconst [0]
+    %neg:llvm<i16> = g.sub %2, %v
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %old, %neg
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// add_old_neg_i16:
+// 	.cfi_startproc
+// 	lock	addw	%si, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_eq_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_eq_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_old_ne_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %v, %old
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// xor_old_ne_i32:
+// 	.cfi_startproc
+// 	lock	xorl	%esi, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_old_neg_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %2:llvm<i32> = g.iconst [0]
+    %neg:llvm<i32> = g.sub %2, %v
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %old, %neg
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// add_old_neg_i32:
+// 	.cfi_startproc
+// 	lock	addl	%esi, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_eq_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_eq_i64:
+// 	.cfi_startproc
+// 	lock	subq	%rsi, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_old_ne_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %v, %old
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// xor_old_ne_i64:
+// 	.cfi_startproc
+// 	lock	xorq	%rsi, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_old_neg_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %2:llvm<i64> = g.iconst [0]
+    %neg:llvm<i64> = g.sub %2, %v
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %old, %neg
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// add_old_neg_i64:
+// 	.cfi_startproc
+// 	lock	addq	%rsi, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_ult_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_ult_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_ugt_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_ugt_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_ule_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_ule_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_uge_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_uge_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	setae	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_slt_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_slt_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	setl	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_sgt_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_sgt_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	setg	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_sle_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.sle] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_sle_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	setle	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_old_sge_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// sub_old_sge_i32:
+// 	.cfi_startproc
+// 	lock	subl	%esi, (%rdi)
+// 	setge	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_one_last_i64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %old:llvm<i64>, %2:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.acquire_release] %p, %1, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %old, %1
+    g.return
+    > ^exit %2, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// sub_one_last_i64:
+// 	.cfi_startproc
+// 	lock	decq	(%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_minus_one_i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [-1]
+    %old:llvm<i16>, %2:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %new:llvm<i16> = g.add %old, %1
+    %3:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %new, %3
+    g.return
+    > ^exit %2, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// add_minus_one_i16:
+// 	.cfi_startproc
+// 	lock	decw	(%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_one_sign_i8 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [1]
+    %old:llvm<i8>, %2:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %new:llvm<i8> = g.add %old, %1
+    %3:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %new, %3
+    g.return
+    > ^exit %2, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// add_one_sign_i8:
+// 	.cfi_startproc
+// 	lock	incb	(%rdi)
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_one_below_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %old, %1
+    g.return
+    > ^exit %2, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// sub_one_below_i32:
+// 	.cfi_startproc
+// 	lock	subl	$1, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_constant_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [255]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="and", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    %new:llvm<i32> = g.and %old, %1
+    %3:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %new, %3
+    g.return
+    > ^exit %2, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// and_constant_i32:
+// 	.cfi_startproc
+// 	lock	andl	$255, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_both_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i32> = g.or %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %new, %2
+    %a:llvm<i32> = g.zext %z
+    %nz:llvm<i1> = g.icmp [pred=$g.ne] %new, %2
+    %b:llvm<i32> = g.zext %nz
+    %3:llvm<i32> = g.iconst [1]
+    %b2:llvm<i32> = g.shl %b, %3
+    %r:llvm<i32> = g.or %a, %b2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// or_both_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	lock	orl	%esi, (%rdi)
+// 	sete	%al
+// 	setne	%cl
+// 	leal	(%rax,%rcx,2), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_branch_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i64> = g.add %old, %v
+    %2:llvm<i64> = g.iconst [0]
+    %neg:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    %3:llvm<i32> = g.iconst [10]
+    %4:llvm<i32> = g.iconst [20]
+    g.br [probabilities=(0x30000000, 0x50000000)] %neg
+    > ^negative %1
+    > ^positive %1
+  ^negative(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^positive(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// add_branch_i64:
+// 	.cfi_startproc
+// 	lock	addq	%rsi, (%rdi)
+// 	js	.LBB53_2
+// 	movl	$20, %eax
+// 	retq
+// .LBB53_2:
+// 	movl	$10, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_eq_clobbered_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i32> = g.add %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %new, %2
+    %z:llvm<i32> = g.zext %c
+    %3:llvm<i32> = g.iconst [31]
+    %amount:llvm<i32> = g.and %v, %3
+    %s:llvm<i32> = g.shl %z, %amount
+    %4:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %s, %4
+    g.return
+    > ^exit %1, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// add_eq_clobbered_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	addl	%esi, (%rdi)
+// 	sete	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	cmpl	$1, %eax
+// 	movl	$4294967295, %eax
+// 	cmovel	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_ne_clobbered_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i32> = g.add %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %new, %2
+    %z:llvm<i32> = g.zext %c
+    %3:llvm<i32> = g.iconst [31]
+    %amount:llvm<i32> = g.and %v, %3
+    %s:llvm<i32> = g.shl %z, %amount
+    %4:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %s, %4
+    g.return
+    > ^exit %1, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// add_ne_clobbered_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	addl	%esi, (%rdi)
+// 	setne	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	testl	%eax, %eax
+// 	movl	$4294967295, %eax
+// 	cmovnel	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_slt_clobbered_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i32> = g.add %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    %z:llvm<i32> = g.zext %c
+    %3:llvm<i32> = g.iconst [31]
+    %amount:llvm<i32> = g.and %v, %3
+    %s:llvm<i32> = g.shl %z, %amount
+    %4:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %s, %4
+    g.return
+    > ^exit %1, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// add_slt_clobbered_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	addl	%esi, (%rdi)
+// 	sets	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	cmpl	$-2147483647, %eax
+// 	movl	$4294967295, %eax
+// 	cmovsl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_sgt_clobbered_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i32> = g.add %old, %v
+    %2:llvm<i32> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %new, %2
+    %z:llvm<i32> = g.zext %c
+    %3:llvm<i32> = g.iconst [31]
+    %amount:llvm<i32> = g.and %v, %3
+    %s:llvm<i32> = g.shl %z, %amount
+    %r:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %s, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// add_sgt_clobbered_i32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	lock	addl	%esi, (%rdi)
+// 	setns	%al
+// 	movl	%esi, %ecx
+// 	movl	%eax, %edx
+// 	shll	%cl, %edx
+// 	cmpl	$1, %eax
+// 	movl	$4294967295, %eax
+// 	cmovnsl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_two_conditions_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i32> = g.add %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %new, %2
+    %a:llvm<i32> = g.zext %z
+    %n:llvm<i1> = g.icmp [pred=$g.slt] %new, %2
+    %b:llvm<i32> = g.zext %n
+    %3:llvm<i32> = g.iconst [1]
+    %b2:llvm<i32> = g.shl %b, %3
+    %r:llvm<i32> = g.or %a, %b2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// add_two_conditions_i32:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	lock	xaddl	%eax, (%rdi)
+// 	xorl	%ecx, %ecx
+// 	xorl	%edx, %edx
+// 	addl	%esi, %eax
+// 	sete	%cl
+// 	sets	%dl
+// 	leal	(%rcx,%rdx,2), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_value_read_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %new:llvm<i32> = g.sub %old, %v
+    %2:llvm<i32> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %new, %2
+    %3:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %z, %3, %new
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// sub_value_read_i32:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	negl	%eax
+// 	lock	xaddl	%eax, (%rdi)
+// 	subl	%esi, %eax
+// 	movl	$4294967295, %ecx
+// 	cmovel	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_old_ne_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="and", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %old, %v
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// and_old_ne_i32:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// .LBB60_1:
+// 	movl	%eax, %ecx
+// 	andl	%esi, %ecx
+// 	lock	cmpxchgl	%ecx, (%rdi)
+// 	jne	.LBB60_1
+// 	cmpl	%esi, %eax
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```

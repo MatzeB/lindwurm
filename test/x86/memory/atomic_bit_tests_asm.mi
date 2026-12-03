@@ -3,10 +3,11 @@
 // only for that bit is LOCK BTS/BTR/BTC with the bit's position, an
 // immediate or the variable position masked to the width, and SETB of its
 // CF, or a branch on CF; the bit in place is that shifted back. The same
-// for the llvm.x86.atomic.bts/btr/btc intrinsics and their .rm forms. An
-// xor of the sign bit is LOCK XADD, as in LLVM. Another reader of the old
-// value, and a byte, keep the compare-exchange loop. A bit read both as a
-// value and as a condition across a shift restores CF with BT of the SETB.
+// for the llvm.x86.atomic.bts/btr/btc intrinsics and their .rm forms, and
+// for an xor of the sign bit, which LLVM makes LOCK XADD; that is XADD
+// where the old value is read otherwise. Another reader of the old value,
+// and a byte, keep the compare-exchange loop. A bit read both as a value
+// and as a condition across a shift restores CF with BT of the SETB.
 // atomic_bit_tests.ll (cg.atomics.t) is the input.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -46,6 +47,7 @@ declare i16 @btc_intrinsic_i16(ptr)
 declare i8 @btc_rm_i16(ptr, i16)
 declare i32 @or_branch_i32(ptr)
 declare i32 @or_other_reader_i32(ptr)
+declare i32 @xor_sign_old_i32(ptr)
 declare i8 @or_byte_i8(ptr)
 declare i16 @llvm.x86.atomic.btc.i16(ptr, i8)
 declare i8 @llvm.x86.atomic.btc.rm.i16(ptr, i16)
@@ -490,10 +492,8 @@ func @xor_test_i16 {
 // ```output
 // xor_test_i16:
 // 	.cfi_startproc
-// 	movl	$32768, %eax
-// 	lock	xaddw	%ax, (%rdi)
-// 	testl	$32768, %eax
-// 	setne	%al
+// 	lock	btcw	$15, (%rdi)
+// 	setb	%al
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -509,10 +509,10 @@ func @xor_value_i16 {
 // ```output
 // xor_value_i16:
 // 	.cfi_startproc
-// 	movl	$32768, %eax
-// 	movl	$32768, %ecx
-// 	lock	xaddw	%cx, (%rdi)
-// 	andl	%ecx, %eax
+// 	xorl	%eax, %eax
+// 	lock	btcw	$15, (%rdi)
+// 	setb	%al
+// 	shll	$15, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -629,9 +629,7 @@ func @xor_test_i64 {
 // ```output
 // xor_test_i64:
 // 	.cfi_startproc
-// 	movabsq	$9223372036854775808, %rax
-// 	lock	xaddq	%rax, (%rdi)
-// 	btq	$63, %rax
+// 	lock	btcq	$63, (%rdi)
 // 	setb	%al
 // 	retq
 // 	.cfi_endproc
@@ -648,10 +646,10 @@ func @xor_value_i64 {
 // ```output
 // xor_value_i64:
 // 	.cfi_startproc
-// 	movabsq	$9223372036854775808, %rax
-// 	movq	%rax, %rcx
-// 	lock	xaddq	%rcx, (%rdi)
-// 	andq	%rcx, %rax
+// 	xorl	%eax, %eax
+// 	lock	btcq	$63, (%rdi)
+// 	setb	%al
+// 	shlq	$63, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -844,6 +842,22 @@ func @or_other_reader_i32 {
 // 	retq
 // 	.cfi_endproc
 // ```
+func @xor_sign_old_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-2147483648]
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    g.return
+    > ^exit %2, %old
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// xor_sign_old_i32:
+// 	.cfi_startproc
+// 	movl	$2147483648, %eax
+// 	lock	xaddl	%eax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
 func @or_byte_i8 {
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i8> = g.iconst [64]
@@ -857,11 +871,11 @@ func @or_byte_i8 {
 // or_byte_i8:
 // 	.cfi_startproc
 // 	movzbl	(%rdi), %eax
-// .LBB35_1:
+// .LBB36_1:
 // 	movl	%eax, %ecx
 // 	orl	$64, %ecx
 // 	lock	cmpxchgb	%cl, (%rdi)
-// 	jne	.LBB35_1
+// 	jne	.LBB36_1
 // 	andl	$64, %eax
 // 	retq
 // 	.cfi_endproc

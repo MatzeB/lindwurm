@@ -81,7 +81,12 @@ from ..gen.registers import CLS_GR64
 from ..operands import CCODE, add_reg_op, add_reg_res, add_state_res
 from . import _isel_vectors
 from ._isel_address import match_address
-from ._isel_atomics import is_atomic_bit_test, select_atomic_bit_test
+from ._isel_atomics import (
+    is_atomic_bit_test,
+    is_atomic_flag_test,
+    select_atomic_bit_test,
+    select_atomic_flag_test,
+)
 from ._isel_bswap import byte_swap
 from ._isel_counters import COUNTER_INTRINSICS
 from ._isel_rounding import select_rounding
@@ -567,6 +572,8 @@ def select_intrinsic(
         return counter(ctx, llvm_call)
     if is_atomic_bit_test(name):
         return select_atomic_bit_test(ctx, llvm_call)
+    if is_atomic_flag_test(name):
+        return select_atomic_flag_test(ctx, llvm_call)
     parts = name.split(".")
     base = parts[1] if len(parts) > 1 else ""
     if base in ("ctlz", "cttz", "ctpop", "bswap", "bitreverse"):
