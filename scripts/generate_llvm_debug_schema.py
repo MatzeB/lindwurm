@@ -31,6 +31,11 @@ EXTRA_FIELDS = {
         ("OPTIONAL", "atomRank", "MDUnsignedField", " (0, UINT8_MAX)"),
     ],
     "DISubprogram": [("OPTIONAL", "keyInstructions", "MDBoolField", " ")],
+    "DILabel": [
+        ("OPTIONAL", "column", "ColumnField", " "),
+        ("OPTIONAL", "isArtificial", "MDBoolField", " "),
+        ("OPTIONAL", "coroSuspendIdx", "MDUnsignedField", " "),
+    ],
 }
 
 

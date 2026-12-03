@@ -423,7 +423,7 @@ fn omission_contracts_cover_every_optional_field_and_preserve_presence_sensitive
             optional += usize::from(schema.default.is_some());
         }
     }
-    assert_eq!((total, optional), (201, 168));
+    assert_eq!((total, optional), (204, 171));
     let default = |kind: K, field| kind.field_schema(field).unwrap().default;
     assert_eq!(
         default(K::BasicType, F::Tag),
@@ -597,4 +597,18 @@ fn effective_subprogram_flags_and_native_roundtrips_retain_unknown_bits() {
         .unwrap();
     assert_eq!(data.debug_subprogram_flags(), Ok(Some(4100)));
     assert!(stable(&module).contains("spFlags: 4100"));
+}
+
+#[test]
+fn labels_take_the_fields_clang_20_and_later_write() {
+    let source = "define void @f() !dbg !3 {\n  ret void\n}\n\
+        !llvm.dbg.cu = !{!0}\n!llvm.module.flags = !{!5}\n\
+        !0 = distinct !DICompileUnit(language: DW_LANG_C_plus_plus, file: !1, emissionKind: FullDebug)\n\
+        !1 = !DIFile(filename: \"a.cpp\", directory: \"/\")\n\
+        !2 = !DISubroutineType(types: !{})\n\
+        !3 = distinct !DISubprogram(name: \"f\", scope: !1, file: !1, line: 1, type: !2, unit: !0, spFlags: DISPFlagDefinition)\n\
+        !4 = !DILabel(scope: !3, name: \"L\", file: !1, line: 2, column: 3, isArtificial: true, coroSuspendIdx: 1)\n\
+        !5 = !{i32 2, !\"Debug Info Version\", i32 3}\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    assert!(stable(&module).contains("column: 3"));
 }

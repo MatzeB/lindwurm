@@ -9,9 +9,9 @@
     "include/llvm/IR/DebugInfoMetadata.h": "1523610c6377ceb0b3efa4219abd935524a628ac70fd6f5be66fb0e896755ff4"
   },
   "node_kinds": 31,
-  "fields": 95,
-  "field_contracts": 201,
-  "optional_field_defaults": 168,
+  "fields": 97,
+  "field_contracts": 204,
+  "optional_field_defaults": 171,
   "named_symbols": 466,
-  "output_sha256": "e7f0475551d8d19eb45a44cff7b99c1041e9da10938983a4f7c108ac98414695"
+  "output_sha256": "7cc8d817abd85933e6888e94aeeb5a66fef1c278d0de474478677f91e7c647de"
 }
