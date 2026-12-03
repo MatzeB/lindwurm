@@ -33,6 +33,7 @@ pub(crate) mod compare;
 mod constants;
 mod control;
 mod conversions;
+mod counters;
 mod divisibility;
 mod divrem;
 mod dynamic_stack;

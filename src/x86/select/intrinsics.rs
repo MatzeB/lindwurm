@@ -450,6 +450,9 @@ impl Selector<'_> {
         if super::rules::is_discarded_intrinsic(&name) {
             return Ok((self.builtin_state(call)?, None));
         }
+        if let Some(selected) = self.counter_intrinsic(call, &name)? {
+            return Ok(selected);
+        }
         if name.starts_with("llvm.masked.load.") || name.starts_with("llvm.masked.store.") {
             let (state, value) = self.select_masked_memory(call, &name)?;
             if let Some(value) = value {
