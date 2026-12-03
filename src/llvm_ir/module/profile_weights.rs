@@ -144,12 +144,14 @@ impl Module {
                 Ok(())
             };
         };
-        if operands.len() < 2 {
-            return Err(IrError::InvalidBranchWeights);
-        }
         let Some(MetadataValue::String(kind)) = operands.first() else {
             return Err(IrError::InvalidBranchWeights);
         };
+        // LLVM's verifier wants a second operand on all but `!{!"unknown"}`, whose pass name
+        // (`!{!"unknown", !"instcombine"}`) is newer; Python reads neither.
+        if operands.len() < 2 && kind != b"unknown" {
+            return Err(IrError::InvalidBranchWeights);
+        }
         if kind == b"branch_weights" {
             self.check_branch_weight_count(
                 instruction,
@@ -519,6 +521,25 @@ mod tests {
             module.verify_links().unwrap();
             assert_eq!(module.verify(), Err(IrError::InvalidBranchWeights));
         }
+    }
+
+    #[test]
+    fn unknown_profile_is_accepted_with_or_without_a_pass_name() {
+        for node in ["!{!\"unknown\"}", "!{!\"unknown\", !\"instcombine\"}"] {
+            let text = format!(
+                "define i32 @f(i1 %c, i32 %x) {{\n %s = select i1 %c, i32 %x, i32 0, !prof !0\n br i1 %c, label %a, label %b, !prof !0\na: ret i32 %s\nb: ret i32 0\n}}\n!0 = {node}\n"
+            );
+            let module = crate::llvm_parse::parse_module(&text).unwrap();
+            module.verify().unwrap();
+            let (_, function) = module.functions().next().unwrap();
+            let block = module.block(function.blocks()[0]).unwrap();
+            for &instruction in block.instructions() {
+                assert_eq!(module.instruction_branch_weights(instruction), Ok(None));
+            }
+        }
+        // Other kinds still want a second operand.
+        let text = "define void @f(i1 %c) {\n br i1 %c, label %a, label %b, !prof !0\na: ret void\nb: ret void\n}\n!0 = !{!\"branch_weights\"}\n";
+        assert!(crate::llvm_parse::parse_module(text).is_err());
     }
 
     #[test]
