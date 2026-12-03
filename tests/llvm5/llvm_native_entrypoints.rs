@@ -49,8 +49,10 @@ fn primary_gep_preparation_and_layout_driver_preserve_typed_errors_and_ownership
     stable(&module);
 }
 
+/// A `samesign` compare keeps its flag through strength reduction, as LLVM 23's loop-reduce
+/// keeps it on the compares it rewrites (Python's `lsr_samesign_compare.ll`).
 #[test]
-fn general_application_errors_keep_their_cause_and_leave_verified_preparation() {
+fn samesign_compares_keep_their_flag() {
     let source = "define i1 @f() {\nentry:\n br label %loop\nloop:\n %iv = phi i8 [0, %entry], [%next, %loop]\n %test = icmp samesign eq i8 %iv, 42\n %next = add i8 %iv, 1\n %again = icmp ult i8 %next, 8\n br i1 %again, label %loop, label %exit\nexit:\n ret i1 %test\n}\n";
     let mut module = llvm_parse::parse_module(source).unwrap();
     let f = function(&module);
@@ -71,13 +73,7 @@ fn general_application_errors_keep_their_cause_and_leave_verified_preparation() 
         .iter()
         .map(|&slot| module.operand(slot).unwrap().value)
         .collect::<Vec<_>>();
-    let error = x86_strength_reduce(&mut module, f).unwrap_err();
-    assert_eq!(
-        error,
-        StrengthReduceError::Solution(llparse::llvm_transform::LsrSolutionError::Application(
-            llparse::llvm_transform::lsr_expand::ApplicationError::UnsupportedComparePromise
-        ))
-    );
+    assert!(x86_strength_reduce(&mut module, f).is_ok());
     assert_eq!(module.instruction(compare).unwrap().data(), &properties);
     assert_eq!(
         module

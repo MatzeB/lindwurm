@@ -17,7 +17,6 @@ pub enum ApplicationError {
     IllegalFormula,
     InvalidFixup,
     ConflictingFixups,
-    UnsupportedComparePromise,
 }
 impl From<ChainExpansionError> for ApplicationError {
     fn from(e: ChainExpansionError) -> Self {
@@ -221,9 +220,6 @@ impl ApplicationPlan {
                     ) || user.operands().len() != 2
                     {
                         return Err(ApplicationError::InvalidFixup);
-                    }
-                    if user.icmp_properties().is_some_and(|p| p.samesign) {
-                        return Err(ApplicationError::UnsupportedComparePromise);
                     }
                     let other = *user
                         .operands()
