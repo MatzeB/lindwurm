@@ -18,7 +18,7 @@
 //! (the table) is used in place. The dispatch then has the read next to its jump, which selection
 //! makes the jump's memory operand.
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
-use crate::hash::{HashMap, HashSet};
+use crate::hash::HashMap;
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OpId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
@@ -52,12 +52,12 @@ fn owner(cx: &Context, value: ValueId) -> Option<OperationId> {
 
 /// Make every block that `indirectbr`s enter the target of one only; `sources` are the blocks
 /// that end in one, in block order. `names` are the function's block labels.
-pub fn merge_indirect_branches(
+pub fn merge_indirect_branches<N>(
     cx: &mut Context,
     function: &MIFunction,
     sources: &[BlockId],
-    names: &mut HashSet<String>,
-    unique: impl Fn(&mut HashSet<String>, &str) -> String,
+    names: &mut N,
+    unique: impl Fn(&mut N, &str) -> String,
 ) {
     let mut group_of: HashMap<BlockId, usize> = HashMap::default();
     let mut groups: Vec<Vec<BlockId>> = Vec::new();

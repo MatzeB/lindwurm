@@ -517,16 +517,40 @@ fn llvm_type(printer: &ValuePrinter<'_>, ty: &LlvmType) -> Result<Type, Error> {
     ))
 }
 
-/// Reserve `name`, adding a numeric suffix if it is taken already.
-fn unique_name(names: &mut HashSet<String>, name: &str) -> String {
-    let mut candidate = name.to_string();
-    let mut index = 0;
-    while names.contains(&candidate) {
-        candidate = format!("{name}.{index}");
-        index += 1;
+/// Names given so far, and for each name asked for the first suffix not yet known to be taken.
+/// Names are only added, so the suffixes below it stay taken: asking for one name many times
+/// does not try them all again.
+#[derive(Default)]
+struct UniqueNames {
+    taken: HashSet<String>,
+    next: HashMap<String, usize>,
+}
+impl UniqueNames {
+    fn contains(&self, name: &str) -> bool {
+        self.taken.contains(name)
     }
-    names.insert(candidate.clone());
-    candidate
+}
+
+/// Reserve `name`, adding a numeric suffix if it is taken already: the first of `name`,
+/// `name.0`, `name.1`, ... that is free.
+fn unique_name(names: &mut UniqueNames, name: &str) -> String {
+    // Position in that sequence: 0 is `name`, k > 0 is `name.{k - 1}`.
+    let candidate = |k: usize| {
+        if k == 0 {
+            name.to_string()
+        } else {
+            format!("{name}.{}", k - 1)
+        }
+    };
+    let mut k = names.next.get(name).copied().unwrap_or(0);
+    let mut chosen = candidate(k);
+    while names.taken.contains(&chosen) {
+        k += 1;
+        chosen = candidate(k);
+    }
+    names.taken.insert(chosen.clone());
+    names.next.insert(name.to_string(), k + 1);
+    chosen
 }
 
 fn flags_of(data: &InstructionData) -> Flags {
@@ -592,7 +616,7 @@ struct Transfer<'a> {
     plan: StatePlan,
     joins: HashMap<usize, MirValue>,
     arbitrary_state: Option<MirValue>,
-    value_names: HashSet<String>,
+    value_names: UniqueNames,
 }
 
 impl Transfer<'_> {
@@ -937,7 +961,7 @@ pub fn llvm2mir(
         }
     }
     let context = &mut function_context;
-    let mut block_names = HashSet::default();
+    let mut block_names = UniqueNames::default();
     let mut blocks = HashMap::default();
     for (index, &source) in layout_blocks.iter().enumerate() {
         let label = match llvm.name(llvm.block(source)?.value)? {
@@ -972,7 +996,7 @@ pub fn llvm2mir(
         plan,
         joins: HashMap::default(),
         arbitrary_state: None,
-        value_names: HashSet::default(),
+        value_names: UniqueNames::default(),
     };
     // Block arguments: the state, then the phis. A landingpad is an input of its block as its
     // phis are: the pad of each invoke that unwinds here passes on what the unwinder set.
