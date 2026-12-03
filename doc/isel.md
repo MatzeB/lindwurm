@@ -2132,6 +2132,57 @@ the argument is negative only in programs that already go wrong. Block
 layout then puts the call after the return, and the register allocator
 keeps its spills and reloads there; LLVM's block placement reaches the same
 layout through its own rules.
+## Read-modify-writes as compare-exchange loops
+
+`isel/atomic_expand.py:expand_atomic_rmw()` expands each `atomicrmw` the
+target cannot select into a compare-exchange loop, as LLVM's
+AtomicExpandPass does with `expandAtomicRMWToCmpXchg()`:
+
+    %init = load atomic monotonic %p
+    br ^atomicrmw.start(%init)
+  ^atomicrmw.start(%loaded):
+    %new = <operation> %loaded, %value
+    %pair = cmpxchg %p, %loaded, %new <ordering> <failure ordering>
+    %old = extractvalue %pair, 0
+    br (extractvalue %pair, 1), ^atomicrmw.end, ^atomicrmw.start(%old)
+
+It is a rule on `g.atomic_rmw` that runs with the target's lowering rules
+before legalization, so the operation in the loop is ordinary generic MIR:
+nand is AND and XOR with -1, the minimums and maximums are a comparison
+and a select of the frozen operand, `uinc_wrap`, `udec_wrap`, `usub_cond`
+and `usub_sat` comparisons and selects of their LangRef definitions.
+Legalization then widens the 8- and 16-bit ones, and selection makes the
+cmpxchg LOCK CMPXCHG, whose RAX result is both the loop's next expected
+value and the operation's result. The target supplies two facts: which
+operations it selects (`native_atomic_rmw()` on x86: xchg, add and sub,
+and and/or/xor whose old value is unread) and its compare-exchange widths.
+
+- The block splits behind the operation as for the square root
+  (`split_after()`); what reads the old value or the state after the
+  operation moves into `^atomicrmw.end`, which only the loop's exit
+  reaches, so the loop's `%old` dominates it. Equal to `%loaded` on
+  success, it is the result: the register that holds it is the one the
+  exchange leaves it in.
+- The initial load is atomic and monotonic, where LLVM loads plainly: any
+  value is right, the exchange checks it, but a plain load could be split
+  or narrowed by later rewrites. It keeps the operation's volatility.
+- The failure ordering is the strongest the success ordering allows
+  (`AtomicCmpXchgInst::getStrongestFailureOrdering()`). On x86 every
+  ordering is the same LOCK CMPXCHG.
+- The exit is predicted taken with `__builtin_expect`'s weights, 2000:1,
+  where LLVM leaves the branch without weights and its loop heuristic
+  predicts the retry: an exchange that fails needs another thread writing
+  the word in between.
+- Floating-point operations work on the bits: the loop carries the integer
+  of the type's width, and the operation casts it to the type and back.
+  `fmax`/`fmin`, `fmaximum`/`fminimum` and `fmaximumnum`/`fminimumnum`
+  use `float_minmax()` of isel/expand.py (doc/intrinsic_lowering.md). A
+  floating-point `xchg` is the `xchg` of the bits, as LLVM's
+  `shouldCastAtomicRMWIInIR()` has it, and no loop.
+
+Vector operations, `half` and `bfloat`, and widths without a
+compare-exchange stay as they are and raise in selection.
+
 ## Store merging
 
 Generic MIR rewriting optionally merges stores of constants to adjacent

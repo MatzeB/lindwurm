@@ -25,6 +25,7 @@ from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.atomic_expand import atomic_rmw_rule
 from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties, callee_name, callee_properties
 from isel.expand import (
@@ -150,6 +151,7 @@ from x86.generic_ops import (
     I_FPToUI64,
 )
 from x86.instruction_lists import ROUNDING_IMMEDIATES
+from x86.isel._isel_atomics import ATOMIC_EXCHANGE_WIDTHS, native_atomic_rmw
 from x86.isel._isel_dynamic_stack import (
     lower_dynamic_allocas,
     save_stack_around_invokes,
@@ -458,6 +460,7 @@ R_EXPAND_FLOAT_MINMAX = RewriteRule(
     partial(_expand_intrinsic, expand=expand_float_minmax),
     callees=FLOAT_MINMAX_INTRINSICS,
 )
+R_EXPAND_ATOMIC_RMW = atomic_rmw_rule(native_atomic_rmw, ATOMIC_EXCHANGE_WIDTHS)
 
 
 def _zero(typ: Type) -> Constant:
@@ -1417,6 +1420,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_EXPAND_BYTE_FUNNEL_SHIFT,
         R_EXPAND_IS_FPCLASS,
         R_EXPAND_FLOAT_MINMAX,
+        R_EXPAND_ATOMIC_RMW,
         R_LOWER_I128_RUNTIME,
         R_LOWER_FLOAT_HELPERS,
         R_LOWER_RESUME,

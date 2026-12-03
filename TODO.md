@@ -354,10 +354,17 @@ Other FP formats need target rules too; strictfp remains excluded. See
 doc/x86_isel.md, "Internal extended precision", and doc/x86_vectors.md.
 
 **7. Remaining atomics, bundles and intrinsics.**
-`x86/isel/_isel_atomics.py:select_atomic_rmw()` needs compare-exchange loops
-for non-native RMWs and bitwise RMWs whose old value is read;
+`isel/atomic_expand.py` makes the RMWs x86 has no instruction for
+compare-exchange loops. Left: an `or`/`and`/`xor` of one bit whose old
+value only that bit is read of should be `lock bts`/`btr`/`btc`, and one
+whose result is only compared with zero the LOCK form's flags, as in
+LLVM's `shouldExpandLogicAtomicRMWInIR()`; `half`/`bfloat` RMWs wait for
+arithmetic of those types. `float_minmax()` of isel/expand.py computes
+the AND or OR of equal operands' bits in general registers (`movd` there
+and back) where ANDPS/ORPS would do, and freezes a cast of the loop's
+loaded value that cannot be undef, which keeps a cast round trip.
 `atomic_bits()` rejects types outside native integer/pointer widths.
-CMPXCHG16B and atomic FP/vector accesses remain unsupported. `_isel_call()`
+CMPXCHG16B and atomic FP/vector loads and stores remain unsupported. `_isel_call()`
 rejects operand bundles except on discarded intrinsics. The intrinsic
 selector still needs `llvm.ptrmask`. Setjmp/longjmp remains excluded.
 The [x86 target-intrinsic inventory](doc/x86_intrinsics.md) lists the LLVM 23

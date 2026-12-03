@@ -14,10 +14,12 @@ instructions are full barriers. So, as in LLVM's X86 lowering:
   forms on memory, with an immediate where one fits.
 - A `seq_cst` store is XCHG, which a later load cannot pass.
 
-The other read-modify-writes (`nand`, `min`/`max`, the floating-point
-ones, and `and`/`or`/`xor` whose old value is read) need a loop of
-compare-exchanges, which is not done yet: they raise. Widths are 8 to 64
-bits; the address takes any addressing mode, a static alloca included.
+`native_atomic_rmw()` says which read-modify-writes these are; the others
+(`nand`, `min`/`max`, the floating-point ones, ..., and `and`/`or`/`xor`
+whose old value is read) are loops of compare-exchanges before selection
+(isel/atomic_expand.py), and a floating-point `xchg` the `xchg` of its
+bits. Widths are 8 to 64 bits; the address takes any addressing mode, a
+static alloca included.
 """
 
 from __future__ import annotations
@@ -59,6 +61,21 @@ _SUB_REGISTERS = {
 }
 # The read-modify-writes this module selects.
 NATIVE_OPERATIONS = frozenset(("xchg", "add", "sub", "and", "or", "xor"))
+# The widths of LOCK CMPXCHG.
+ATOMIC_EXCHANGE_WIDTHS = frozenset(_SUB_REGISTERS)
+
+
+def native_atomic_rmw(kind: str, typ: Type, old_value_read: bool) -> bool:
+    """Whether `atomicrmw <kind>` of `typ` is selected here: XCHG, LOCK XADD
+    and, the old value unread, the LOCK forms on memory. For
+    isel/atomic_expand.py, which makes the others compare-exchange loops."""
+    if isinstance(typ, PointerType):
+        return kind == "xchg"
+    if not isinstance(typ, IntegerType) or typ.bits not in ATOMIC_EXCHANGE_WIDTHS:
+        return False
+    if kind in ("and", "or", "xor"):
+        return not old_value_read
+    return kind in NATIVE_OPERATIONS
 
 
 def atomic_bits(typ: Type, what: str) -> int:
@@ -134,7 +151,8 @@ def select_atomic_rmw(ctx: X86ISel, rmw: Operation) -> tuple[Value, Value]:
     kind = rmw.props(AtomicRMWProperties).operation
     bits = atomic_bits(g.value_type(rmw.results[0]), f"atomicrmw {kind}")
     if kind not in NATIVE_OPERATIONS:
-        raise NotImplementedError(f"atomicrmw {kind} needs a compare-exchange loop")
+        # isel/atomic_expand.py expands the operations it has loops for.
+        raise NotImplementedError(f"atomicrmw {kind} of {g.value_type(rmw.results[0])}")
     pointer, value = g.data_inputs(rmw)
     block = isel_parent(ctx, rmw)
     input_state = isel._state_input(ctx, rmw)
@@ -150,7 +168,7 @@ def select_atomic_rmw(ctx: X86ISel, rmw: Operation) -> tuple[Value, Value]:
             op = insn.ATOMIC_XADD_FORMS[bits]
         else:
             raise NotImplementedError(
-                f"atomicrmw {kind} whose result is read needs a compare-exchange loop"
+                f"atomicrmw {kind} whose result is read was not expanded"
             )
         operation = new_mi_operation(op, block)
         isel._isel_state_op(ctx, operation, op.OP_state, input_state)

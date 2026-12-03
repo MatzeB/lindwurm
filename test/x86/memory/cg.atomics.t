@@ -5,3 +5,11 @@ Atomic operations return what memory held and leave what they wrote.
   $ cg_test.py ${TESTDIR}/atomics_check.ll -o check.s
   $ cc -w check.s atomics.s -o check
   $ ./check
+
+The read-modify-writes that are loops of compare-exchanges, for every pair
+of edge values.
+
+  $ cg_test.py --check-regalloc ${TESTDIR}/atomic_loops.ll -o loops.s
+  $ cg_test.py ${TESTDIR}/atomic_loops_check.ll -o loops_check.s
+  $ cc -w loops_check.s loops.s -o loops_check
+  $ ./loops_check
