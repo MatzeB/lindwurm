@@ -1,0 +1,101 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full --object-format=macho
+// Mach-O has no section groups: constructors with keys go to
+// __mod_init_func like the rest, in the order of their priorities, and those
+// keyed to what another object defines are left out, as llc 23 writes them
+// for x86_64-apple-macosx (structor_comdat_asm.mi has the ELF form).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@_ZN1SIiE1xE = linkonce_odr global i32 0, align 4
+@available = available_externally global i32 0, align 4
+@elsewhere = external global i32
+@llvm.global_ctors = appending global [8 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @init_x, ptr @_ZN1SIiE1xE }, { i32, ptr, ptr } { i32 101, ptr @init_plain, ptr null }, { i32, ptr, ptr } { i32 101, ptr @init_x, ptr @_ZN1SIiE1xE }, { i32, ptr, ptr } { i32 65535, ptr @init_other, ptr @available }, { i32, ptr, ptr } { i32 65535, ptr @init_other, ptr @elsewhere }, { i32, ptr, ptr } { i32 65535, ptr @init_other, ptr @declared }, { i32, ptr, ptr } { i32 65535, ptr @keyed_function, ptr @keyed_function }, { i32, ptr, ptr } { i32 65535, ptr null, ptr null }]
+declare void @declared()
+declare internal void @init_x()
+declare internal void @init_plain()
+declare internal void @init_other()
+declare linkonce_odr void @keyed_function()
+}
+g = import generic
+func @init_x {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    %_ZN1SIiE1xE:llvm<ptr> = g.global [@_ZN1SIiE1xE]
+    %2:state = g.store [align=4] %1, %_ZN1SIiE1xE, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// .text
+// .p2align	4, 0x90
+// _init_x:
+// 	.cfi_startproc
+// 	movq	__ZN1SIiE1xE@GOTPCREL(%rip), %rax
+// 	movl	$1, (%rax)
+// 	retq
+// Lfunc_end0:
+// 	.cfi_endproc
+// ```
+func @init_plain {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .p2align	4, 0x90
+// _init_plain:
+// 	.cfi_startproc
+// 	retq
+// Lfunc_end1:
+// 	.cfi_endproc
+// ```
+func @init_other {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .p2align	4, 0x90
+// _init_other:
+// 	.cfi_startproc
+// 	retq
+// Lfunc_end2:
+// 	.cfi_endproc
+// ```
+func @keyed_function {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	_keyed_function
+// .weak_definition	_keyed_function
+// .p2align	4, 0x90
+// _keyed_function:
+// 	.cfi_startproc
+// 	retq
+// Lfunc_end3:
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .data
+// .p2align	2
+// .globl	__ZN1SIiE1xE
+// .weak_definition	__ZN1SIiE1xE
+// __ZN1SIiE1xE:
+// 	.zero	4
+// .section	__DATA,__mod_init_func,mod_init_funcs
+// .p2align	3
+// 	.quad	_init_plain
+// 	.quad	_init_x
+// 	.quad	_init_x
+// 	.quad	_keyed_function
+// .subsections_via_symbols
+// ```

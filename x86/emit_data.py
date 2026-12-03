@@ -21,9 +21,11 @@ which a position-independent executable relocates at load time, in
 the same directives as functions (`symbol_directives()`).
 
 `llvm.global_ctors` and `llvm.global_dtors` become `.init_array` and
-`.fini_array` entries, which the C runtime runs before and after `main`;
-`llvm.used`, `llvm.compiler.used` and globals in the `llvm.metadata` section
-only tell LLVM what to keep and emit nothing.
+`.fini_array` entries, which the C runtime runs before and after `main`,
+one with a comdat key in a section of the key's group, or left out where
+another object defines the key (`_emit_structors()`); `llvm.used`,
+`llvm.compiler.used` and globals in the `llvm.metadata` section only tell
+LLVM what to keep and emit nothing.
 
 Thread-local variables hold the initial image of each thread's copy: in
 `.tdata`, or `.tbss` when all zeros (ELF); on Mach-O the image goes to
@@ -54,8 +56,9 @@ differences.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
+from operator import itemgetter
 from typing import TextIO
 
 from isel.vector_legalize import constant_lane
@@ -448,33 +451,82 @@ def _alignment(global_variable: GlobalVariable, layout: DataLayout) -> int:
     return global_variable.alignment or layout.abi_alignment(global_variable.value_type)
 
 
+def _structor_key(key: Value) -> GlobalValue | None:
+    """The global an entry of `llvm.global_ctors` or `llvm.global_dtors` is
+    keyed to, under pointer casts, as LLVM's stripPointerCasts() finds it;
+    None for `null` or another constant."""
+    while isinstance(key, ConstantExpr) and key.opcode in (
+        ConstantExprOpcode.BITCAST,
+        ConstantExprOpcode.ADDRSPACECAST,
+    ):
+        key = key.operands[0]
+    return key if isinstance(key, GlobalValue) else None
+
+
+def _declaration_for_linker(key: GlobalValue, declared: Collection[Function]) -> bool:
+    """LLVM's isDeclarationForLinker(): `key` is only declared here, or is
+    an `available_externally` copy that served optimization only; another
+    object defines it. `declared` holds the functions only declared."""
+    if key.linkage is Linkage.AVAILABLE_EXTERNALLY:
+        return True
+    if isinstance(key, GlobalVariable):
+        return not key.operands
+    return isinstance(key, Function) and key in declared
+
+
 def _emit_structors(
     out: TextIO,
     global_variable: GlobalVariable,
     writer: _DataWriter,
     format: _AssemblyFormat,
+    declared: Collection[Function],
 ) -> None:
     """`llvm.global_ctors` and `llvm.global_dtors`: an array of `{ priority,
-    function, data }`, the data ignored, as the C runtime has no use for it."""
+    function, key }`, written as LLVM's emitXXStructorList() does.
+
+    The entries go in the order of their priorities, and a `null` function
+    ends the list. An entry whose key, the third field, is a global is
+    there for that global, usually the initializer of a variable in a
+    comdat: if another object defines the key, it is left out, since the
+    object that defines it runs it; else it goes to a section in the group
+    of the key's symbol, so that the linker drops it with the copy of the
+    key it drops, where the format has groups. On ELF an entry of
+    priority 101 keyed to `x` is
+
+        .section .init_array.101,"awG",@init_array,x,comdat
+        .p2align 3
+        .quad    init_x
+    """
     initializer = global_variable.operands[0]
     if not isinstance(initializer, ConstantArray):
         return
     constructors = global_variable.name == "llvm.global_ctors"
-    default = format.constructors if constructors else format.destructors
-    prioritized = (
-        format.constructors_priority if constructors else format.destructors_priority
-    )
+    sections = format.constructors if constructors else format.destructors
+    entries: list[tuple[int, Value, GlobalValue | None]] = []
     for entry in initializer.operands:
         assert isinstance(entry, ConstantStruct)
-        priority, function = entry.operands[0], entry.operands[1]
-        assert isinstance(priority, ConstantInt)
-        if priority.value == 65535 or prioritized is None:
-            section = default
-        else:
-            section = prioritized.format(priority=priority.value)
-        if section is None:
+        priority, function, key = entry.operands
+        if isinstance(function, ConstantPointerNull):
+            break
+        if not isinstance(priority, ConstantInt):
+            continue
+        # The unsigned value, at most 65535, the default.
+        value = priority.value if 0 <= priority.value <= 65535 else 65535
+        entries.append((value, function, _structor_key(key)))
+    entries.sort(key=itemgetter(0))
+    current = None
+    for priority_value, function, key_global in entries:
+        group = None
+        if key_global is not None:
+            if _declaration_for_linker(key_global, declared):
+                continue
+            group = writer._symbol(key_global)
+        if sections is None:
             raise ValueError(f"{global_variable.name} has no section in this format")
-        out.write(f"{section}\n.p2align\t3\n")
+        section = sections.section(priority_value, group)
+        if section != current:
+            out.write(f"{section}\n.p2align\t3\n")
+            current = section
         out.write(f"\t.quad\t{writer._evaluate(function)}\n")
 
 
@@ -619,6 +671,7 @@ def _emit_global(
     format: _AssemblyFormat,
     layout: DataLayout,
     block_labels: BlockLabelCache,
+    declared: Collection[Function],
 ) -> None:
     name = global_variable.name
     linkage = global_variable.linkage
@@ -627,7 +680,7 @@ def _emit_global(
     writer = _DataWriter(out, layout, symbol_names, format, block_labels)
     if linkage is Linkage.APPENDING:
         if name in ("llvm.global_ctors", "llvm.global_dtors"):
-            _emit_structors(out, global_variable, writer, format)
+            _emit_structors(out, global_variable, writer, format, declared)
             return
         raise ValueError(f"Cannot emit appending global {name}")
     symbol = symbol_names.get(name, format.symbol_name(name, linkage))
@@ -770,16 +823,26 @@ def x86_emit_globals(
     if symbol_names is None:
         symbol_names = x86_symbol_names(global_values, object_format)
     block_labels = BlockLabelCache()
+    declared = list(declarations)
+    declared_set = set(declared)
     for global_value in global_values:
         if isinstance(global_value, GlobalVariable):
-            _emit_global(out, global_value, symbol_names, format, layout, block_labels)
+            _emit_global(
+                out,
+                global_value,
+                symbol_names,
+                format,
+                layout,
+                block_labels,
+                declared_set,
+            )
     # After every definition, as llc does: an alias names one.
     for global_value in global_values:
         if isinstance(global_value, GlobalAlias):
             _emit_alias(out, global_value, symbol_names, format, layout, block_labels)
         elif isinstance(global_value, GlobalIFunc):
             _emit_ifunc(out, global_value, symbol_names, format)
-    for function in declarations:
+    for function in declared:
         if function.name.startswith("llvm."):
             continue
         symbol = symbol_names.get(

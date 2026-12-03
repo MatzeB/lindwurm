@@ -137,6 +137,37 @@ from .unwind import CFIDirective, CFIRows, cfi_rows
 
 
 @dataclass(frozen=True, slots=True)
+class _StructorSections:
+    """The sections of the functions `llvm.global_ctors` or
+    `llvm.global_dtors` lists, which the C runtime calls before or after
+    `main`, as LLVM's getStaticCtorSection() and getStaticDtorSection()
+    choose them. `{priority}` in a directive is the suffix of a priority
+    other than the default 65535, such as `.101`, and empty for the default.
+    For example the ELF constructor of priority 101 keyed to `x` is in
+
+        .section .init_array.101,"awG",@init_array,x,comdat"""
+
+    # An entry without a key, or every entry where `grouped` is None.
+    directive: str
+    # An entry with a key: in the section group `{group}`, the key's symbol,
+    # so that the linker drops it with the copy of the key it drops. None
+    # where the format has no section groups.
+    grouped: str | None
+    # Whether an entry of a priority other than the default goes to a
+    # section of its own, which the linker orders by priority. Without, all
+    # go to one section, in the order of their priorities.
+    priorities: bool
+
+    def section(self, priority: int, group: str | None) -> str:
+        """The directive for an entry of `priority`, keyed to the symbol
+        `group` if it is not None."""
+        suffix = f".{priority}" if self.priorities and priority != 65535 else ""
+        if group is None or self.grouped is None:
+            return self.directive.format(priority=suffix)
+        return self.grouped.format(priority=suffix, group=group)
+
+
+@dataclass(frozen=True, slots=True)
 class _AssemblyFormat:
     global_prefix: str
     private_label_prefix: str
@@ -163,16 +194,13 @@ class _AssemblyFormat:
     # Marks a symbol inside another one's atom, such as an alias of an
     # offset into an object, so that Mach-O's linker does not split there.
     alt_entry: str | None
-    # Where global constructors and destructors go, `{priority}` for a
-    # nondefault priority, as ELF names such sections; None where the format
-    # has none.
     # ELF's section groups, which let the linker keep one of the copies of
     # a comdat that several objects define. Mach-O relies on weak definitions.
     comdat_groups: bool
-    constructors: str
-    constructors_priority: str | None
-    destructors: str | None
-    destructors_priority: str | None
+    # Where global constructors and destructors go; None where the format
+    # has no destructors.
+    constructors: _StructorSections
+    destructors: _StructorSections | None
     # Darwin's thread-local variables: each has a descriptor that code calls
     # through, and its image under another name. ELF has `.tdata`/`.tbss`.
     thread_local_descriptors: bool
@@ -231,10 +259,16 @@ _ASSEMBLY_FORMATS = {
         protected=".protected\t{name}\n",
         alt_entry=None,
         comdat_groups=True,
-        constructors='.section\t.init_array,"aw",@init_array',
-        constructors_priority='.section\t.init_array.{priority:05d},"aw",@init_array',
-        destructors='.section\t.fini_array,"aw",@fini_array',
-        destructors_priority='.section\t.fini_array.{priority:05d},"aw",@fini_array',
+        constructors=_StructorSections(
+            '.section\t.init_array{priority},"aw",@init_array',
+            '.section\t.init_array{priority},"awG",@init_array,{group},comdat',
+            priorities=True,
+        ),
+        destructors=_StructorSections(
+            '.section\t.fini_array{priority},"aw",@fini_array',
+            '.section\t.fini_array{priority},"awG",@fini_array,{group},comdat',
+            priorities=True,
+        ),
         thread_local_descriptors=False,
         lsda_section='.section\t.gcc_except_table,"a",@progbits',
         lsda_encoding=0x1B,
@@ -260,10 +294,10 @@ _ASSEMBLY_FORMATS = {
         protected=None,
         alt_entry=".alt_entry\t{name}\n",
         comdat_groups=False,
-        constructors=".section\t__DATA,__mod_init_func,mod_init_funcs",
-        constructors_priority=None,
+        constructors=_StructorSections(
+            ".section\t__DATA,__mod_init_func,mod_init_funcs", None, priorities=False
+        ),
         destructors=None,
-        destructors_priority=None,
         thread_local_descriptors=True,
         lsda_section=".section\t__TEXT,__gcc_except_tab",
         lsda_encoding=0x10,

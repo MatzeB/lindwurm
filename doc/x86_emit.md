@@ -152,8 +152,22 @@ for common symbols. Names that are not plain identifiers are quoted, a
 leading `\01` means "use as is", and unnamed globals (`@0`) are named
 `__unnamed_N` before compilation, since code and data refer to globals by
 name. `llvm.global_ctors` and `llvm.global_dtors` become `.init_array` and
-`.fini_array` entries (Mach-O `__mod_init_func`), with the priority in the
-section name; `llvm.used` and the `llvm.metadata` section emit nothing.
+`.fini_array` entries (Mach-O `__mod_init_func`), with a priority other than
+the default in the section name (`.init_array.101`), in the order of their
+priorities; `llvm.used` and the `llvm.metadata` section emit nothing.
+
+An entry's third field, the comdat key, follows LLVM's
+`emitXXStructorList()`. Clang keys the dynamic initializer of an inline
+variable or a template's static member to the variable, and puts the
+initializer in the variable's comdat. If the key is only declared here or is
+`available_externally` (`isDeclarationForLinker()`), the entry is left out:
+the object that defines the key runs it. Otherwise, on ELF, the entry goes
+to a section in the group named by the key's symbol,
+`.init_array,"awG",@init_array,<key>,comdat`, so that the linker drops the
+entry with the copy of the group it drops; an ungrouped entry would refer to
+a discarded initializer, which the linker rejects. Mach-O has no groups and
+writes keyed entries like the rest. The format description holds a plain and
+a grouped directive for each kind (`_StructorSections` in x86/emit.py).
 
 A thread-local variable's initializer is the image each thread's copy
 starts from. ELF puts it in `.tdata`, or in `.tbss` when it is all zeros and

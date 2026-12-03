@@ -1651,6 +1651,8 @@ def main(argv: list[str] | None = None) -> None:
             _write_output(cg_context, args, Path(llvm_ir), text, asm_lines)
             return
         module_globals = list(llvm_module.globals)
+        # Before code generation drops the bodies.
+        defined = {f.name for f in llvm_module.functions if f}
         cg_context.data_definitions = [
             f
             for f in llvm_module.functions
@@ -1671,7 +1673,7 @@ def main(argv: list[str] | None = None) -> None:
             _emit_module(
                 cg_context,
                 llvm_module,
-                {f.name for f in llvm_module.functions if f},
+                defined,
                 module_globals,
             )
         _write_output(cg_context, args, Path(llvm_ir), text, asm_lines)

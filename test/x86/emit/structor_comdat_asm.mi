@@ -1,0 +1,128 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// Constructors and destructors keyed to a comdat go to sections in the key's
+// group, those keyed to what another object defines are left out, and all
+// are in the order of their priorities, as llc 23 writes them
+// (structor_comdat.ll).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+$_ZN1SIiE1xE = comdat any
+$keyed_function = comdat any
+@_ZN1SIiE1xE = linkonce_odr global i32 0, comdat, align 4
+@available = available_externally global i32 0, align 4
+@elsewhere = external global i32
+@llvm.global_ctors = appending global [8 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @init_x, ptr @_ZN1SIiE1xE }, { i32, ptr, ptr } { i32 101, ptr @init_plain, ptr null }, { i32, ptr, ptr } { i32 101, ptr @init_x, ptr @_ZN1SIiE1xE }, { i32, ptr, ptr } { i32 65535, ptr @init_other, ptr @available }, { i32, ptr, ptr } { i32 65535, ptr @init_other, ptr @elsewhere }, { i32, ptr, ptr } { i32 65535, ptr @init_other, ptr @declared }, { i32, ptr, ptr } { i32 65535, ptr @keyed_function, ptr @keyed_function }, { i32, ptr, ptr } { i32 65535, ptr null, ptr null }]
+@llvm.global_dtors = appending global [3 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @init_x, ptr @_ZN1SIiE1xE }, { i32, ptr, ptr } { i32 200, ptr @init_plain, ptr @_ZN1SIiE1xE }, { i32, ptr, ptr } { i32 300, ptr @init_plain, ptr null }]
+declare void @declared()
+declare internal void @init_x() comdat($_ZN1SIiE1xE)
+declare internal void @init_plain()
+declare internal void @init_other()
+declare linkonce_odr void @keyed_function() comdat
+}
+g = import generic
+func @init_x {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    %_ZN1SIiE1xE:llvm<ptr> = g.global [@_ZN1SIiE1xE]
+    %2:state = g.store [align=4] %1, %_ZN1SIiE1xE, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// .section	.text.init_x,"axG",@progbits,_ZN1SIiE1xE,comdat
+// .p2align	4, 0x90
+// .type	init_x,@function
+// init_x:
+// 	.cfi_startproc
+// 	movq	_ZN1SIiE1xE@GOTPCREL(%rip), %rax
+// 	movl	$1, (%rax)
+// 	retq
+// .Lfunc_end0:
+// .size	init_x, .Lfunc_end0-init_x
+// 	.cfi_endproc
+// ```
+func @init_plain {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .p2align	4, 0x90
+// .type	init_plain,@function
+// init_plain:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end1:
+// .size	init_plain, .Lfunc_end1-init_plain
+// 	.cfi_endproc
+// ```
+func @init_other {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .p2align	4, 0x90
+// .type	init_other,@function
+// init_other:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end2:
+// .size	init_other, .Lfunc_end2-init_other
+// 	.cfi_endproc
+// ```
+func @keyed_function {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .section	.text.keyed_function,"axG",@progbits,keyed_function,comdat
+// .weak	keyed_function
+// .p2align	4, 0x90
+// .type	keyed_function,@function
+// keyed_function:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end3:
+// .size	keyed_function, .Lfunc_end3-keyed_function
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.bss,"awG",@nobits,_ZN1SIiE1xE,comdat
+// .p2align	2
+// .weak	_ZN1SIiE1xE
+// .type	_ZN1SIiE1xE,@object
+// _ZN1SIiE1xE:
+// 	.zero	4
+// .size	_ZN1SIiE1xE, 4
+// .section	.init_array.101,"aw",@init_array
+// .p2align	3
+// 	.quad	init_plain
+// .section	.init_array.101,"awG",@init_array,_ZN1SIiE1xE,comdat
+// .p2align	3
+// 	.quad	init_x
+// .section	.init_array,"awG",@init_array,_ZN1SIiE1xE,comdat
+// .p2align	3
+// 	.quad	init_x
+// .section	.init_array,"awG",@init_array,keyed_function,comdat
+// .p2align	3
+// 	.quad	keyed_function
+// .section	.fini_array.200,"awG",@fini_array,_ZN1SIiE1xE,comdat
+// .p2align	3
+// 	.quad	init_plain
+// .section	.fini_array.300,"aw",@fini_array
+// .p2align	3
+// 	.quad	init_plain
+// .section	.fini_array,"awG",@fini_array,_ZN1SIiE1xE,comdat
+// .p2align	3
+// 	.quad	init_x
+// .ident	"lindwurm 0.1.0"
+// .section	.note.GNU-stack,"",@progbits
+// ```
