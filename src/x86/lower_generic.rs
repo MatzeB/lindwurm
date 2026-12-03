@@ -970,6 +970,44 @@ fn lower_frem(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     true
 }
 
+/// Expose i80 limbs while keeping the exact fp80 carrier bits (Python `_lower_fp80_bitcast`).
+fn lower_fp80_bitcast(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let source = matchers::data_inputs(cx.context, operation)[0];
+    let source_type = cx.value_type(source);
+    let result_type = cx.value_type(cx.result(operation));
+    let block = cx.block_of(operation);
+    let limb_type = LlvmType::Integer(64);
+    let result = if source_type == LlvmType::X86Fp80 && result_type == LlvmType::Integer(80) {
+        let limbs: Vec<ValueId> = [X86Op::Fp80LowBits, X86Op::Fp80HighBits]
+            .into_iter()
+            .map(|op| cx.build_value(block, op, &limb_type, &[source], Plain))
+            .collect();
+        cx.build_value(block, GenericOp::JoinIntegers, &result_type, &limbs, Plain)
+    } else if result_type == LlvmType::X86Fp80 && source_type == LlvmType::Integer(80) {
+        let limbs: Vec<ValueId> = (0..2)
+            .map(|index| {
+                cx.build_value(
+                    block,
+                    GenericOp::ExtractInteger,
+                    &limb_type,
+                    &[source],
+                    crate::mir::generic::Indices::new(vec![index]),
+                )
+            })
+            .collect();
+        cx.build_value(block, X86Op::Fp80FromBits, &result_type, &limbs, Plain)
+    } else {
+        return false;
+    };
+    replace_pure(cx.context, operation, result);
+    true
+}
+
+fn rule_lower_fp80_bitcast() -> RewriteRule<GenericExtra> {
+    RewriteRule::new("R_LOWER_FP80_BITCAST", lower_fp80_bitcast)
+        .on_operations(&[GenericOp::Bitcast])
+}
+
 fn rule_lower_frem() -> RewriteRule<GenericExtra> {
     RewriteRule::new("R_LOWER_FREM", lower_frem).on_operations(&[GenericOp::Frem])
 }
@@ -2028,6 +2066,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_lower_modf(),
         rule_widen_overflow_arithmetic(),
         rule_lower_frem(),
+        rule_lower_fp80_bitcast(),
         rule_split_odd_memory(),
         rule_split_struct_select(),
         RewriteRule::new("retag_thread_local", retag_thread_local)

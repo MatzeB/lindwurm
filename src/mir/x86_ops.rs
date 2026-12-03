@@ -4,7 +4,9 @@
 //!
 //! `float_neg` and `float_abs` carry their bit mask as operand 1, as does `float_sign`, which
 //! keeps only the sign bit; `float_or` joins the bits of its two operands, which a copysign puts
-//! together. `fptoui64` carries its 2**63 threshold in operand 1.
+//! together. `fptoui64` carries its 2**63 threshold in operand 1. `fp80_low_bits` and
+//! `fp80_high_bits` expose the low 64 bits and zero-extended high 16 bits of the XMM carrier.
+//! `fp80_from_bits` builds that carrier from two integer limbs.
 use super::generic::{GENERIC_OP_COUNT, GenericTrait};
 use crate::ir::{OpId, OperationName};
 
@@ -19,6 +21,9 @@ pub enum X86Op {
     FloatSign,
     FloatOr,
     FpToUi64,
+    Fp80LowBits,
+    Fp80HighBits,
+    Fp80FromBits,
     ThreadPointer,
     TlsOffset,
     TlsAddress,
@@ -30,12 +35,15 @@ pub enum X86Op {
 /// The number of x86 preparation ops, whose ids follow the generic opcodes.
 pub const X86_OP_COUNT: usize = ALL.len();
 
-const ALL: [X86Op; 11] = [
+const ALL: [X86Op; 14] = [
     X86Op::FloatNeg,
     X86Op::FloatAbs,
     X86Op::FloatSign,
     X86Op::FloatOr,
     X86Op::FpToUi64,
+    X86Op::Fp80LowBits,
+    X86Op::Fp80HighBits,
+    X86Op::Fp80FromBits,
     X86Op::ThreadPointer,
     X86Op::TlsOffset,
     X86Op::TlsAddress,
@@ -52,6 +60,9 @@ impl X86Op {
             Self::FloatSign => "float_sign",
             Self::FloatOr => "float_or",
             Self::FpToUi64 => "fptoui64",
+            Self::Fp80LowBits => "fp80_low_bits",
+            Self::Fp80HighBits => "fp80_high_bits",
+            Self::Fp80FromBits => "fp80_from_bits",
             Self::ThreadPointer => "thread_pointer",
             Self::TlsOffset => "tls_offset",
             Self::TlsAddress => "tls_address",

@@ -167,6 +167,39 @@ impl Selector<'_> {
                 Ok(Selected::Value(built.result("dst")))
             }
             X86Op::FpToUi64 => Ok(Selected::Value(self.fp_to_u64(operation)?)),
+            X86Op::Fp80LowBits => {
+                let source = matchers::data_inputs(self.cx, operation)[0];
+                let block = self.parent(operation);
+                Ok(Selected::Value(self.register_move(
+                    block,
+                    MOVPQIto64rr,
+                    source,
+                )?))
+            }
+            X86Op::Fp80HighBits => {
+                let source = matchers::data_inputs(self.cx, operation)[0];
+                let block = self.parent(operation);
+                // The sign and exponent occupy the fifth 16-bit word. PEXTRW zero-extends.
+                let built = self.build(
+                    MachineBuilder::new(PEXTRWrri, block)
+                        .imm("src2", 4)
+                        .reg("src1", self.input_of(source)),
+                )?;
+                Ok(Selected::Value(built.result("dst")))
+            }
+            X86Op::Fp80FromBits => {
+                let inputs = matchers::data_inputs(self.cx, operation);
+                let (low, high) = (inputs[0], inputs[1]);
+                let block = self.parent(operation);
+                let carrier = self.register_move(block, MOV64toPQIrr, low)?;
+                let built = self.build(
+                    MachineBuilder::new(PINSRWrri, block)
+                        .imm("src3", 4)
+                        .reg("src1", Input::Now(carrier))
+                        .reg("src2", self.input_of(high)),
+                )?;
+                Ok(Selected::Value(built.result("dst")))
+            }
             other => Err(format!("No x86 value rewrite for {}", other.spelling())),
         }
     }
