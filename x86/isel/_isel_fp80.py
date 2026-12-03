@@ -47,6 +47,35 @@ from x86.operands import (
 from x86.policy import X86Policy
 
 
+def select_low_bits(ctx: X86ISel, operation: Operation) -> Value:
+    (source,) = g.data_inputs(operation)
+    return isel._register_move(
+        ctx, isel_parent(ctx, operation), ins.I_MOVPQIto64rr, source
+    )
+
+
+def select_high_bits(ctx: X86ISel, operation: Operation) -> Value:
+    (source,) = g.data_inputs(operation)
+    # The sign and exponent occupy the fifth 16-bit word. PEXTRW zero-extends.
+    op = ins.I_PEXTRWrri
+    extract = new_mi_operation(
+        op, isel_parent(ctx, operation), op.properties_type(src2=4)
+    )
+    isel._isel_reg_op(ctx, extract, op.OP_src1, source)
+    return add_reg_res(extract, op.RES_dst)
+
+
+def select_from_bits(ctx: X86ISel, operation: Operation) -> Value:
+    low, high = g.data_inputs(operation)
+    block = isel_parent(ctx, operation)
+    carrier = isel._register_move(ctx, block, ins.I_MOV64toPQIrr, low)
+    op = ins.I_PINSRWrri
+    insert = new_mi_operation(op, block, op.properties_type(src3=4))
+    add_reg_op(insert, op.OP_src1, carrier)
+    isel._isel_reg_op(ctx, insert, op.OP_src2, high)
+    return add_reg_res(insert, op.RES_dst)
+
+
 def require_features(function: MIFunction, policy: X86Policy) -> None:
     """The scratch-based internal representation needs x87 and SSE2."""
     required = X86Feature.FeatureX87 | X86Feature.FeatureSSE1 | X86Feature.FeatureSSE2

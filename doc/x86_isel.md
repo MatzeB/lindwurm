@@ -1910,6 +1910,12 @@ negative input. All these sequences balance the x87 stack. Out-of-range and
 NaN integer conversions retain LLVM's poison semantics. Ordinary
 default-environment FP semantics apply; constrained operations are unsupported.
 
+Scalar bitcasts between `x86_fp80` and `i80` expose the two integer limbs
+before wide-integer legalization. The lower limb is the XMM carrier's low
+64 bits, and the upper limb zero-extends its fifth word. The reverse cast
+puts the low limb in an XMM register and inserts the upper word. MOVQ,
+PEXTRW and PINSRW preserve the bit pattern in either direction.
+
 The scratch area is private and shared by these indivisible pseudos. They depend
 on FrameSetup, so placement cannot move them before stack allocation. They
 expose source/destination registers, frame addresses and EFLAGS clobbers to the

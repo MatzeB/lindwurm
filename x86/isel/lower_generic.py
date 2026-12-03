@@ -51,7 +51,13 @@ from isel.generic_build import (
     build_values,
     function_of,
 )
-from isel.generic_ext_ops import I_FMA, FMAProperties, I_PtrAdd
+from isel.generic_ext_ops import (
+    I_FMA,
+    FMAProperties,
+    I_ExtractInteger,
+    I_JoinIntegers,
+    I_PtrAdd,
+)
 from isel.generic_ops import (
     AllocaProperties,
     BinOpProperties,
@@ -131,7 +137,16 @@ from mir.mifunction import MIFunction, landing_pads
 from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, optional_input_state, type_state
 from x86.gen.features import X86Feature
-from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FloatOr, I_FloatSign, I_FPToUI64
+from x86.generic_ops import (
+    I_FloatAbs,
+    I_FloatNeg,
+    I_FloatOr,
+    I_FloatSign,
+    I_FP80FromBits,
+    I_FP80HighBits,
+    I_FP80LowBits,
+    I_FPToUI64,
+)
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
 from x86.isel.packed_extracts import R_SHARED_PACKED_SIGNED_EXTRACTS
@@ -989,6 +1004,44 @@ def _piece_address(block: Block, address: Value, offset: int) -> Value:
     )
 
 
+def _lower_fp80_bitcast(_ctx: RewriteContext, operation: Operation) -> bool:
+    """Expose i80 limbs while keeping the exact fp80 carrier bits."""
+    (source,) = g.data_inputs(operation)
+    source_type = g.value_type(source)
+    result_type = g.value_type(operation.results[0])
+    block = operation.block
+    limb_type = IntegerType(64)
+    if source_type is typ_x86_fp80 and result_type == IntegerType(80):
+        limbs = tuple(
+            build_value(block, name, limb_type, (source,), MIOperationProperties())
+            for name in (I_FP80LowBits, I_FP80HighBits)
+        )
+        result = build_value(
+            block, I_JoinIntegers, result_type, limbs, MIOperationProperties()
+        )
+    elif result_type is typ_x86_fp80 and source_type == IntegerType(80):
+        limbs = tuple(
+            build_value(
+                block,
+                I_ExtractInteger,
+                limb_type,
+                (source,),
+                IndicesProperties(indices=(index,)),
+            )
+            for index in range(2)
+        )
+        result = build_value(
+            block, I_FP80FromBits, result_type, limbs, MIOperationProperties()
+        )
+    else:
+        return False
+    replace_pure(operation, result)
+    return True
+
+
+R_LOWER_FP80_BITCAST = RewriteRule(_lower_fp80_bitcast, operations=(ops.I_BitCast,))
+
+
 def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
     """A load or store of an integer of 17 to 63 bits other than 32, which
     no x86 instruction accesses, as power-of-two pieces of its store size in
@@ -1361,6 +1414,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_LOWER_MODF,
         R_WIDEN_OVERFLOW_ARITHMETIC,
         R_LOWER_FREM,
+        R_LOWER_FP80_BITCAST,
         R_SPLIT_ODD_MEMORY,
         R_SPLIT_STRUCT_SELECT,
     )

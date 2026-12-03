@@ -1,0 +1,113 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @exponent(x86_fp80)
+declare x86_fp80 @from_bits(i64, i16)
+declare i64 @significand(x86_fp80)
+declare void @raw_bits(ptr, i64, i16)
+}
+g = import generic
+func @exponent {
+  ^entry(%0:state, %value:llvm<x86_fp80>):
+    %bits:llvm<i80> = g.bitcast %value
+    %1:llvm<i80> = g.iconst [64]
+    %top:llvm<i80> = g.lshr %bits, %1
+    %2:llvm<i80> = g.iconst [32767]
+    %exponent:llvm<i80> = g.and %top, %2
+    %result:llvm<i64> = g.trunc %exponent
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// exponent:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	fldt	64(%rsp)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	pextrw	$4, %xmm0, %eax
+// 	andl	$32767, %eax
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @from_bits {
+  ^entry(%0:state, %low:llvm<i64>, %high:llvm<i16>):
+    %exp:llvm<i80> = g.zext %high
+    %1:llvm<i80> = g.iconst [64]
+    %top:llvm<i80> = g.shl %exp, %1
+    %sig:llvm<i80> = g.zext %low
+    %bits:llvm<i80> = g.or %top, %sig
+    %result:llvm<x86_fp80> = g.bitcast %bits
+    g.return
+    > ^exit %0, %result
+  ^exit(%2:state, %3:llvm<x86_fp80>):
+}
+// ```output
+// from_bits:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movq	%rdi, %xmm0
+// 	movzwl	%si, %esi
+// 	pinsrw	$4, %esi, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @significand {
+  ^entry(%0:state, %value:llvm<x86_fp80>):
+    %bits:llvm<i80> = g.bitcast %value
+    %low:llvm<i64> = g.trunc %bits
+    g.return
+    > ^exit %0, %low
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// significand:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	fldt	64(%rsp)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movq	%xmm0, %rax
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @raw_bits {
+  ^entry(%0:state, %out:llvm<ptr>, %low:llvm<i64>, %high:llvm<i16>):
+    %exp:llvm<i80> = g.zext %high
+    %1:llvm<i80> = g.iconst [64]
+    %top:llvm<i80> = g.shl %exp, %1
+    %sig:llvm<i80> = g.zext %low
+    %bits:llvm<i80> = g.or %top, %sig
+    %lo:llvm<i64> = g.trunc %bits
+    %2:state = g.store [align=8] %lo, %out, %0
+    %upper:llvm<i80> = g.lshr %bits, %1
+    %hi:llvm<i16> = g.trunc %upper
+    %3:llvm<i64> = g.iconst [8]
+    %high_word:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %3
+    %4:state = g.store [align=2] %hi, %high_word, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// raw_bits:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	movzwl	%dx, %edx
+// 	movw	%dx, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
