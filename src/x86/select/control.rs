@@ -579,13 +579,6 @@ impl Selector<'_> {
                     "the callee takes more stack arguments than the caller",
                 ));
             }
-            if self
-                .function
-                .properties
-                .contains(&crate::mir::FunctionProperty::DynamicStack)
-            {
-                return Ok(Some("stack arguments in a function with a dynamic stack"));
-            }
         }
         let mut taken: Vec<String> = convention
             .argument_locations

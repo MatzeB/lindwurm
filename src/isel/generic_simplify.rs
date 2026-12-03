@@ -458,7 +458,14 @@ fn simplify_phis<X>(
         return Ok(false);
     }
     let mut changed = false;
-    let arguments = cx.context.block(block).arguments()[1..].to_vec();
+    // A block split onto an edge has no arguments, not even a state.
+    let arguments = cx
+        .context
+        .block(block)
+        .arguments()
+        .get(1..)
+        .unwrap_or(&[])
+        .to_vec();
     for argument in arguments {
         let result_type = cx.context.value(argument).ty.clone();
         if !is_register_value_type(&result_type) {

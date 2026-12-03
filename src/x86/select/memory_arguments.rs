@@ -181,55 +181,13 @@ pub(super) enum ByvalSource {
 }
 
 impl Selector<'_> {
-    /// The alignment the source pointer of the `byval` argument `index` of `call` promises: its
-    /// `align`, else the ABI alignment of the type, from the call's attributes and then the
-    /// declaration's, as Python's `memory_arguments(call_argument_attributes(...))`. The ABI's
-    /// minimum of eight for the outgoing block does not strengthen it.
+    /// [`byval_source_alignment`] of the function being selected.
     pub(super) fn byval_source_alignment(
         &self,
         call: crate::ir::OperationId,
         index: usize,
     ) -> Result<u64> {
-        let view = crate::isel::rewrite::matchers::call_view(self.cx, call)
-            .ok_or("a call without its record")?;
-        let (mut byval, mut align) = view
-            .argument_attributes
-            .get(index)
-            .map(|a| call_site_byval(a))
-            .unwrap_or((None, None));
-        let mut declared_type = None;
-        if let Some(name) = crate::isel::rewrite::matchers::direct_callee(self.cx, call)
-            && let Some(data) = self.data
-            && let Some(global) = data.named_global(name.as_bytes())
-            && let Ok(crate::llvm_ir::ValueKind::Function(id)) = data.value(global).map(|v| v.kind)
-            && let Ok(function) = data.function(id)
-        {
-            for attribute in function.argument_attributes(index).unwrap_or(&[]) {
-                match attribute {
-                    Attribute::Type { kind, ty } if *kind == AttributeKind::ByVal => {
-                        declared_type.get_or_insert(ty.clone());
-                    }
-                    Attribute::Integer {
-                        kind: AttributeKind::Alignment,
-                        value,
-                    } => {
-                        align.get_or_insert(*value);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if let Some(align) = align {
-            return Ok(align);
-        }
-        let ty = match byval.take() {
-            Some(ty) => ty
-                .resolved()
-                .to_llvm()
-                .ok_or("a byval type the layout cannot size")?,
-            None => declared_type.ok_or("byval without a type")?,
-        };
-        self.layout.abi_alignment(&ty).map_err(|e| e.to_string())
+        byval_source_alignment(self.cx, self.data, &self.layout, call, index)
     }
 
     /// Copy the memory a `byval` argument points to into its block of the outgoing arguments, in
@@ -556,4 +514,57 @@ impl Selector<'_> {
             )?
             .result("dst"))
     }
+}
+
+/// The alignment the source pointer of the `byval` argument `index` of `call` promises: its
+/// `align`, else the ABI alignment of the type, from the call's attributes and then the
+/// declaration's, as Python's `memory_arguments(call_argument_attributes(...))`. The ABI's
+/// minimum of eight for the outgoing block does not strengthen it.
+pub(crate) fn byval_source_alignment(
+    cx: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    layout: &crate::llvm_ir::DataLayout,
+    call: crate::ir::OperationId,
+    index: usize,
+) -> Result<u64> {
+    let view =
+        crate::isel::rewrite::matchers::call_view(cx, call).ok_or("a call without its record")?;
+    let (mut byval, mut align) = view
+        .argument_attributes
+        .get(index)
+        .map(|a| call_site_byval(a))
+        .unwrap_or((None, None));
+    let mut declared_type = None;
+    if let Some(name) = crate::isel::rewrite::matchers::direct_callee(cx, call)
+        && let Some(data) = data
+        && let Some(global) = data.named_global(name.as_bytes())
+        && let Ok(crate::llvm_ir::ValueKind::Function(id)) = data.value(global).map(|v| v.kind)
+        && let Ok(function) = data.function(id)
+    {
+        for attribute in function.argument_attributes(index).unwrap_or(&[]) {
+            match attribute {
+                Attribute::Type { kind, ty } if *kind == AttributeKind::ByVal => {
+                    declared_type.get_or_insert(ty.clone());
+                }
+                Attribute::Integer {
+                    kind: AttributeKind::Alignment,
+                    value,
+                } => {
+                    align.get_or_insert(*value);
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(align) = align {
+        return Ok(align);
+    }
+    let ty = match byval.take() {
+        Some(ty) => ty
+            .resolved()
+            .to_llvm()
+            .ok_or("a byval type the layout cannot size")?,
+        None => declared_type.ok_or("byval without a type")?,
+    };
+    layout.abi_alignment(&ty).map_err(|e| e.to_string())
 }

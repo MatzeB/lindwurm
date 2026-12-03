@@ -30,7 +30,14 @@ impl Selector<'_> {
         let mut values = Vec::new();
         // A copy: the loop borrows `self` mutably.
         #[allow(clippy::unnecessary_to_owned)]
-        for phi in self.cx.block(source_dest).arguments()[1..].to_vec() {
+        for phi in self
+            .cx
+            .block(source_dest)
+            .arguments()
+            .get(1..)
+            .unwrap_or(&[])
+            .to_vec()
+        {
             let value = matchers::incoming_value(self.cx, phi, source_block);
             let ty = matchers::value_type(self.cx, phi);
             if crate::x86::abi::scalar_parts(&ty).is_none() {
@@ -59,7 +66,13 @@ impl Selector<'_> {
             self.cx.add_argument(block, register("rax")),
             self.cx.add_argument(block, register("rdx")),
         ];
-        let values: Vec<ValueId> = self.cx.block(source_block).arguments()[1..].to_vec();
+        let values: Vec<ValueId> = self
+            .cx
+            .block(source_block)
+            .arguments()
+            .get(1..)
+            .unwrap_or(&[])
+            .to_vec();
         if values.len() > 1 {
             return Err("a landing pad has its state and exception value".into());
         }

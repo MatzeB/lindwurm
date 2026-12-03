@@ -452,7 +452,12 @@ fn merge_group(cx: &mut Context, function: &MIFunction, members: &[BlockId], lab
     }
     let mut slots: Vec<Vec<ValueId>> = Vec::new();
     for &target in &targets {
-        let arguments = cx.block(target).arguments()[1..].to_vec();
+        let arguments = cx
+            .block(target)
+            .arguments()
+            .get(1..)
+            .unwrap_or(&[])
+            .to_vec();
         let mut values = Vec::new();
         for argument in arguments {
             let ty = cx.value(argument).ty.clone();
@@ -491,7 +496,12 @@ fn merge_group(cx: &mut Context, function: &MIFunction, members: &[BlockId], lab
                 .iter()
                 .copied()
                 .find(|&e| cx.edge(e).dest == target);
-            let arguments = cx.block(target).arguments()[1..].to_vec();
+            let arguments = cx
+                .block(target)
+                .arguments()
+                .get(1..)
+                .unwrap_or(&[])
+                .to_vec();
             for (number, argument) in arguments.into_iter().enumerate() {
                 let value = match edge {
                     Some(edge) => cx

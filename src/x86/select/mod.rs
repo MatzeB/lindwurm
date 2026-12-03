@@ -37,6 +37,7 @@ mod counters;
 mod divisibility;
 mod divrem;
 mod dynamic_stack;
+pub(crate) use dynamic_stack::save_stack_around_invokes;
 mod exceptions;
 mod extension;
 mod fcmp;
@@ -810,7 +811,13 @@ impl<'a> Selector<'a> {
             self.landing_pad_arguments(source_block, block)?;
             return Ok(state);
         }
-        let arguments: Vec<ValueId> = self.cx.block(source_block).arguments()[1..].to_vec();
+        let arguments: Vec<ValueId> = self
+            .cx
+            .block(source_block)
+            .arguments()
+            .get(1..)
+            .unwrap_or(&[])
+            .to_vec();
         for argument in arguments {
             let source_type = crate::isel::rewrite::matchers::value_type(self.cx, argument);
             if let Some(members) = crate::x86::abi::scalar_parts(&source_type) {
@@ -854,7 +861,13 @@ impl<'a> Selector<'a> {
         let edge = self.cx.add_successor(source, dest, &[]);
         let state_operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
         self.set_or_enqueue_block_end(state_operand, source_block)?;
-        let arguments: Vec<ValueId> = self.cx.block(source_dest).arguments()[1..].to_vec();
+        let arguments: Vec<ValueId> = self
+            .cx
+            .block(source_dest)
+            .arguments()
+            .get(1..)
+            .unwrap_or(&[])
+            .to_vec();
         // What the edge passes is decided first (the parts of wide values are selected now), then
         // the operands are added.
         let mut values = Vec::new();
@@ -1070,7 +1083,13 @@ impl<'a> Selector<'a> {
     /// Capture the incoming values before the body can overwrite their registers.
     fn setup_function_arguments(&mut self) -> Result<()> {
         let source_entry = self.source.entry(self.cx).expect("an entry block");
-        let arguments: Vec<ValueId> = self.cx.block(source_entry).arguments()[1..].to_vec();
+        let arguments: Vec<ValueId> = self
+            .cx
+            .block(source_entry)
+            .arguments()
+            .get(1..)
+            .unwrap_or(&[])
+            .to_vec();
         let mut registers = self.arguments.clone().into_iter();
         let mut locations = self.convention.argument_locations.clone().into_iter();
         let forwards = self.source.blocks(self.cx).iter().any(|&b| {

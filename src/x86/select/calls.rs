@@ -128,99 +128,26 @@ impl Selector<'_> {
             .as_ref()
             .and_then(|plan| plan.calls.iter().find(|(op, _)| *op == call))
             .map(|(_, plan)| plan.convention.clone());
-        let call_arguments = matchers::call_arguments(self.cx, call);
         Ok(match planned {
             Some(convention) => convention,
-            None => {
-                if view
-                    .argument_attributes
-                    .iter()
-                    .map(|v| v.as_slice())
-                    .chain(std::iter::once(view.return_attributes))
-                    .any(|names| {
-                        names.iter().any(|a| {
-                            let text = format!("{a:?}");
-                            ["inalloca", "preallocated", "byref", "inreg", "nest"]
-                                .iter()
-                                .any(|bad| text.contains(bad))
-                        })
-                    })
+            None => decided_call_convention(
+                self.cx,
+                self.data,
+                &self.layout,
+                call,
+                view,
+                result,
+                tail,
+                if self
+                    .policy
+                    .features
+                    .contains(crate::x86::features::FeatureAVX)
                 {
-                    return Err(
-                        "this call's calling convention is not planned yet (attributes)".into(),
-                    );
-                }
-                let types: Vec<LlvmType> = call_arguments
-                    .iter()
-                    .map(|&a| matchers::value_type(self.cx, a))
-                    .collect();
-                let convention = view.calling_convention as u16;
-                crate::x86::abi::convention_rules(convention, true)?;
-                let variadic = match view.function_type {
-                    Type::Llvm(text) => matches!(
-                        LlvmType::from_mir_text(text),
-                        LlvmType::Function { variadic: true, .. }
-                    ),
-                    _ => false,
-                };
-                if variadic && convention == crate::x86::abi::PRESERVE_NONE {
-                    return Err("Unsupported variadic preserve_none function".into());
-                }
-                let (mut byval, declared_sret) = match matchers::direct_callee(self.cx, call) {
-                    Some(name) => super::memory_arguments::declared_memory_arguments(
-                        self.data,
-                        &self.layout,
-                        name,
-                        types.len(),
-                    )
-                    .unwrap_or_default(),
-                    None => (Vec::new(), None),
-                };
-                // Python reads a parameter's `byval` from the call's attributes and the declared
-                // function's together.
-                byval.resize(types.len(), None);
-                for (index, slot) in byval.iter_mut().enumerate() {
-                    if slot.is_none()
-                        && let Some(attributes) = view.argument_attributes.get(index)
-                    {
-                        *slot = super::memory_arguments::call_site_memory_argument(
-                            attributes,
-                            &self.layout,
-                        )?;
-                    }
-                    // The call's `align` comes first, then the declaration's, then the type's.
-                    if let Some((_, align)) = slot {
-                        *align = self.byval_source_alignment(call, index)?.max(8) as i64;
-                    }
-                }
-                let call_sret = declared_sret.is_some()
-                    || view
-                        .argument_attributes
-                        .iter()
-                        .any(|a| format!("{a:?}").contains("sret"));
-                crate::x86::abi::decide_calling_conv_full(
-                    result,
-                    &types,
-                    if self
-                        .policy
-                        .features
-                        .contains(crate::x86::features::FeatureAVX)
-                    {
-                        256
-                    } else {
-                        128
-                    },
-                    &byval,
-                    // What a tail call forwarding our sret pointer returns in RAX.
-                    tail && call_sret,
-                    convention,
-                    true,
-                    variadic,
-                )
-                .map_err(|reason| {
-                    format!("this call's calling convention is not planned yet [{reason}]")
-                })?
-            }
+                    256
+                } else {
+                    128
+                },
+            )?,
         })
     }
 
@@ -329,7 +256,10 @@ impl Selector<'_> {
             }
         }
         // With a dynamic stack, the arrays start at RSP, where the outgoing argument area would
-        // be: each call allocates its own instead.
+        // be: each call allocates its own instead. A tail call stores into the caller's incoming
+        // slots, addressed through the frame pointer. An invoke cannot release its area behind
+        // it, being a terminator: `save_stack_around_invokes()` saved RSP before it and restores
+        // it on both edges.
         let mut area: Option<(ValueId, i64)> = None;
         let stack_end = stack_end(&convention);
         if stack_end != 0
@@ -337,10 +267,12 @@ impl Selector<'_> {
                 .function
                 .properties
                 .contains(&crate::mir::FunctionProperty::DynamicStack)
+            && !tail
         {
-            if tail || invoke {
+            if invoke && !super::dynamic_stack::saves_stack_before(self.cx, call) {
                 return Err(
-                    "Stack arguments of a tail call or invoke in a function with a dynamic stack"
+                    "Stack arguments of an invoke in a function with a dynamic stack \
+                     whose stack pointer is not saved around it"
                         .into(),
                 );
             }
@@ -792,7 +724,9 @@ impl Selector<'_> {
         if let Some((load, _)) = memory_target {
             self.map_state(load, state);
         }
-        if let Some((pointer, size)) = area {
+        if let Some((pointer, size)) = area
+            && !invoke
+        {
             let Selected::Value(after) = state else {
                 unreachable!()
             };
@@ -974,4 +908,93 @@ impl Selector<'_> {
         let frame = self.frame_setup();
         Ok((Address::constant(self.stack_address(slot, 0)), Some(frame)))
     }
+}
+
+/// The calling convention selection decides from a call's types where the ABI plan has none
+/// (Python `_call_convention` without a plan); with `tail` one that returns in RAX what a call
+/// forwarding our sret pointer returns. `vector_bits` is the widest vector register the
+/// convention passes in.
+#[allow(clippy::too_many_arguments)] // Python's parameters, with the selector's context
+pub(crate) fn decided_call_convention(
+    cx: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    layout: &crate::llvm_ir::DataLayout,
+    call: OperationId,
+    view: &matchers::CallView<'_>,
+    result: &LlvmType,
+    tail: bool,
+    vector_bits: u32,
+) -> Result<crate::x86::abi::CallingConvention> {
+    let call_arguments = matchers::call_arguments(cx, call);
+    if view
+        .argument_attributes
+        .iter()
+        .map(|v| v.as_slice())
+        .chain(std::iter::once(view.return_attributes))
+        .any(|names| {
+            names.iter().any(|a| {
+                let text = format!("{a:?}");
+                ["inalloca", "preallocated", "byref", "inreg", "nest"]
+                    .iter()
+                    .any(|bad| text.contains(bad))
+            })
+        })
+    {
+        return Err("this call's calling convention is not planned yet (attributes)".into());
+    }
+    let types: Vec<LlvmType> = call_arguments
+        .iter()
+        .map(|&a| matchers::value_type(cx, a))
+        .collect();
+    let convention = view.calling_convention as u16;
+    crate::x86::abi::convention_rules(convention, true)?;
+    let variadic = match view.function_type {
+        Type::Llvm(text) => matches!(
+            LlvmType::from_mir_text(text),
+            LlvmType::Function { variadic: true, .. }
+        ),
+        _ => false,
+    };
+    if variadic && convention == crate::x86::abi::PRESERVE_NONE {
+        return Err("Unsupported variadic preserve_none function".into());
+    }
+    let (mut byval, declared_sret) = match matchers::direct_callee(cx, call) {
+        Some(name) => {
+            super::memory_arguments::declared_memory_arguments(data, layout, name, types.len())
+                .unwrap_or_default()
+        }
+        None => (Vec::new(), None),
+    };
+    // Python reads a parameter's `byval` from the call's attributes and the declared
+    // function's together.
+    byval.resize(types.len(), None);
+    for (index, slot) in byval.iter_mut().enumerate() {
+        if slot.is_none()
+            && let Some(attributes) = view.argument_attributes.get(index)
+        {
+            *slot = super::memory_arguments::call_site_memory_argument(attributes, layout)?;
+        }
+        // The call's `align` comes first, then the declaration's, then the type's.
+        if let Some((_, align)) = slot {
+            *align = super::memory_arguments::byval_source_alignment(cx, data, layout, call, index)?
+                .max(8) as i64;
+        }
+    }
+    let call_sret = declared_sret.is_some()
+        || view
+            .argument_attributes
+            .iter()
+            .any(|a| format!("{a:?}").contains("sret"));
+    crate::x86::abi::decide_calling_conv_full(
+        result,
+        &types,
+        vector_bits,
+        &byval,
+        // What a tail call forwarding our sret pointer returns in RAX.
+        tail && call_sret,
+        convention,
+        true,
+        variadic,
+    )
+    .map_err(|reason| format!("this call's calling convention is not planned yet [{reason}]"))
 }

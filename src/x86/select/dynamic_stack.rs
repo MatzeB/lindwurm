@@ -8,11 +8,24 @@
 //! pointer follows the write. The write and the copies out of it take the state of their alloca or
 //! call (`thread_stack_state`). RSP is one register holding a new value after every such copy, so
 //! `thread_stack_pointer` gives it SSA form once selection has built the whole CFG.
+//!
+//! An invoke cannot release its area behind it, being a terminator, and the unwinder enters its
+//! landing pad with RSP as it was at the call: `save_stack_around_invokes()` saves RSP before
+//! each invoke with stack arguments and restores it at the start of both successors, as
+//! `llvm.stacksave` and `llvm.stackrestore`.
 
 use super::{Result, Selected, Selector};
+use crate::ir::ValueProducer;
 use crate::ir::{BlockId, OperationId, ValueId};
+use crate::isel::calls::build_call_properties;
+use crate::isel::generic_build::{ResultType, build, build_values};
+use crate::isel::generic_rewrite::GenericExtra;
+use crate::isel::rewrite::RewriteContext;
 use crate::isel::rewrite::matchers;
+use crate::mir::generic::Fields;
+use crate::mir::state::{input_state, state_operand, state_result};
 use crate::mir::{FixedRegister, FunctionProperty, GenericOp, GenericProps, Type, add_mi_operand};
+use crate::mir::{LlvmType, MIFunction};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::ConstantAddress;
@@ -40,6 +53,179 @@ pub fn stack_intrinsic(cx: &crate::mir::Context, operation: OperationId) -> Opti
     ["stacksave", "stackrestore"].into_iter().find(|intrinsic| {
         name == format!("llvm.{intrinsic}") || name == format!("llvm.{intrinsic}.p0")
     })
+}
+
+fn pointer_type() -> LlvmType {
+    LlvmType::Pointer { address_space: 0 }
+}
+
+/// Whether the generic `alloca` moves the stack pointer: outside the entry block, of a size known
+/// only at run time, or aligned beyond the stack's 16 bytes, which `lower_dynamic_allocas()` has
+/// marked (Python `is_dynamic_alloca`).
+fn is_dynamic_alloca(cx: &crate::mir::Context, function: &MIFunction, alloca: OperationId) -> bool {
+    let count = matchers::operand_value(cx, cx.operation(alloca).operands()[0]);
+    let GenericProps::Alloca(props) = matchers::generic(cx, alloca) else {
+        return true;
+    };
+    cx.operation(alloca).block != function.entry(cx)
+        || matchers::int_constant(cx, count).is_none()
+        || props.dynamic_size_lowered
+}
+
+/// In a function with a dynamic stack, call `llvm.stacksave` before each invoke that passes
+/// arguments on the stack and `llvm.stackrestore` of what it saved at the start of its landing
+/// pad and of a new block on its normal edge, which release the invoke's argument area on either
+/// path; whether there was one. `vector_bits` is the widest vector register the calling
+/// convention passes in.
+pub fn save_stack_around_invokes(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    vector_bits: u32,
+) -> Result<bool> {
+    let blocks = cx.function.blocks(cx.context).to_vec();
+    let dynamic = blocks.iter().any(|&block| {
+        cx.context
+            .block(block)
+            .operations()
+            .iter()
+            .any(|&instruction| {
+                (cx.context.opcode(instruction) == GenericOp::Alloca.id()
+                    && is_dynamic_alloca(cx.context, cx.function, instruction))
+                    || stack_intrinsic(cx.context, instruction) == Some("stackrestore")
+            })
+    });
+    if !dynamic {
+        return Ok(false);
+    }
+    let mut invokes = Vec::new();
+    for &block in &blocks {
+        let Some(invoke) = cx.context.block(block).terminator() else {
+            continue;
+        };
+        if cx.context.opcode(invoke) == GenericOp::Invoke.id()
+            && stack_argument_bytes(cx, invoke, vector_bits)? != 0
+        {
+            invokes.push(invoke);
+        }
+    }
+    for &invoke in &invokes {
+        let block = cx
+            .context
+            .operation(invoke)
+            .block
+            .expect("an invoke in a block");
+        let incoming = state_operand(cx.context, invoke);
+        let incoming_value = cx.context.operand(incoming).value.expect("a state");
+        let mut fields = Fields::new()
+            .function_type(&LlvmType::Function {
+                result: Box::new(pointer_type()),
+                parameters: Vec::new(),
+                variadic: false,
+            })
+            .num_arguments(0);
+        fields.set("callee_name", "llvm.stacksave.p0".to_string());
+        let properties = build_call_properties(GenericOp::BuiltinCall, fields, None)?;
+        let saved_values = build_values(
+            cx.context,
+            block,
+            GenericOp::BuiltinCall,
+            [pointer_type().result_type(), Type::State],
+            &[incoming_value],
+            properties,
+        );
+        let (saved, saved_state) = (saved_values[0], saved_values[1]);
+        cx.context.set_operand(incoming, Some(saved_state));
+        let after = state_result(cx.context, invoke);
+        let normal_edge = cx.context.block(block).outgoing()[0];
+        let normal = crate::x86::passes::split_edge(cx.context, cx.function, normal_edge);
+        let restored = restore_stack(cx.context, normal, saved, after)?;
+        let out = cx.context.block(normal).outgoing()[0];
+        for operand in cx.context.edge(out).operands().to_vec() {
+            if cx.context.operand(operand).value == Some(after) {
+                cx.context.set_operand(operand, Some(restored));
+            }
+        }
+        build(
+            cx.context,
+            normal,
+            GenericOp::Br,
+            &[],
+            crate::mir::generic::Branch::new(),
+        );
+        let pad_edge = cx.context.block(block).outgoing()[1];
+        let pad = cx.context.edge(pad_edge).dest;
+        let entry_state = cx.context.block(pad).arguments()[0];
+        let restored = restore_stack(cx.context, pad, saved, entry_state)?;
+        cx.context.replace_uses_with(entry_state, Some(restored));
+        let ValueProducer::Operation(restore) = cx.context.value(restored).owner else {
+            unreachable!("a restore's state result")
+        };
+        let operand = state_operand(cx.context, restore);
+        cx.context.set_operand(operand, Some(entry_state));
+    }
+    Ok(!invokes.is_empty())
+}
+
+/// `llvm.stackrestore` of `saved` in `block`, taking `state`; its state.
+fn restore_stack(
+    context: &mut crate::mir::Context,
+    block: BlockId,
+    saved: ValueId,
+    state: ValueId,
+) -> Result<ValueId> {
+    let mut fields = Fields::new()
+        .function_type(&LlvmType::Function {
+            result: Box::new(LlvmType::Void),
+            parameters: vec![pointer_type()],
+            variadic: false,
+        })
+        .num_arguments(1);
+    fields.set("callee_name", "llvm.stackrestore.p0".to_string());
+    let properties = build_call_properties(GenericOp::BuiltinCall, fields, None)?;
+    Ok(build_values(
+        context,
+        block,
+        GenericOp::BuiltinCall,
+        [Type::State],
+        &[saved, state],
+        properties,
+    )[0])
+}
+
+/// The bytes of stack arguments `call` passes, as selection's `call_convention()` decides them
+/// for a call without an ABI plan.
+fn stack_argument_bytes(
+    cx: &RewriteContext<'_, GenericExtra>,
+    call: OperationId,
+    vector_bits: u32,
+) -> Result<i64> {
+    let view = matchers::call_view(cx.context, call).ok_or("a call without its record")?;
+    let Type::Llvm(text) = view.function_type else {
+        return Err("a call without its function type".into());
+    };
+    let LlvmType::Function { result, .. } = LlvmType::from_mir_text(text) else {
+        return Err("a call without its function type".into());
+    };
+    let result = result.resolved().into_owned();
+    let convention = super::calls::decided_call_convention(
+        cx.context,
+        cx.data.as_ref(),
+        &cx.layout,
+        call,
+        &view,
+        &result,
+        false,
+        vector_bits,
+    )?;
+    Ok(super::calls::stack_end(&convention))
+}
+
+/// Whether `save_stack_around_invokes()` saved RSP before `invoke`.
+pub(super) fn saves_stack_before(cx: &crate::mir::Context, invoke: OperationId) -> bool {
+    let state = input_state(cx, invoke);
+    matches!(
+        cx.value(state).owner,
+        ValueProducer::Operation(owner) if stack_intrinsic(cx, owner) == Some("stacksave")
+    )
 }
 
 impl Selector<'_> {
