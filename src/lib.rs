@@ -17,6 +17,7 @@ pub mod mir_parse;
 pub mod mir_print;
 
 mod llvm_text;
+pub mod version;
 pub mod x86;
 
 /// jemalloc for every binary and test of the crate: the passes allocate many small, short-lived

@@ -361,7 +361,7 @@ impl ModuleDebug {
         tree.add(
             die,
             AT.get("producer"),
-            Value::String(view.string("producer").to_vec()),
+            Value::String(producer(view.string("producer"))),
         );
         if builder.language != 0 {
             tree.add(
@@ -440,6 +440,16 @@ impl ModuleDebug {
         }
         Some(ranges)
     }
+}
+
+/// The unit's producer: the front end's, which debuggers parse to work around a compiler's known
+/// quirks, followed by this code generator (Python `_producer`).
+fn producer(frontend: &[u8]) -> Vec<u8> {
+    let ident = crate::version::IDENT.as_bytes();
+    if frontend.is_empty() {
+        return ident.to_vec();
+    }
+    [frontend, b" (", ident, b")"].concat()
 }
 
 fn path(directory: &[u8], filename: &[u8]) -> Vec<u8> {

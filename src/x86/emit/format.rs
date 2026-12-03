@@ -78,7 +78,9 @@ static ELF: AssemblyFormat = AssemblyFormat {
     function_size: ".size\t{name}, {end_label}-{name}\n",
     object_size: ".size\t{name}, {size}\n",
     plt_suffix: "@PLT",
-    module_footer: ".section\t.note.GNU-stack,\"\",@progbits\n",
+    // `.ident` names this code generator in `.comment`, which the linker concatenates, so a binary
+    // only partly compiled by it shows it too. `crate::version::IDENT`, which a test checks.
+    module_footer: ".ident\t\"lindwurm 0.1.0\"\n.section\t.note.GNU-stack,\"\",@progbits\n",
     relro_section: ".section\t.data.rel.ro,\"aw\",@progbits",
     data_section: ".data",
     bss_section: Some(".bss"),
@@ -107,6 +109,7 @@ static MACHO: AssemblyFormat = AssemblyFormat {
     function_size: "",
     object_size: "",
     plt_suffix: "",
+    // No `.ident`: Mach-O has no `.comment`, and LLVM's assembler drops it.
     module_footer: ".subsections_via_symbols\n",
     relro_section: ".section\t__DATA,__const",
     data_section: ".data",
@@ -329,4 +332,13 @@ pub fn begin_function(
     out.push_str(&format!(
         "{section}\n{global}{align}{type_directive}{name}:\n"
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn elf_footer_names_the_code_generator() {
+        let ident = format!(".ident\t\"{}\"\n", crate::version::IDENT);
+        assert!(super::ELF.module_footer.starts_with(&ident));
+    }
 }
