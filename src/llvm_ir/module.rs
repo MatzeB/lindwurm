@@ -1828,7 +1828,7 @@ pub struct Block {
     items: Vec<BlockItem>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BlockItem {
     Instruction(InstructionId),
     DebugRecord(DebugRecordId),
@@ -3774,6 +3774,80 @@ impl Module {
             .items
             .insert(position, BlockItem::DebugRecord(id));
         Ok(id)
+    }
+
+    /// Erase debug records and instructions without uses in a batch: each block is compacted
+    /// once and each affected use list filtered once, keeping the order of what remains (Python
+    /// `drop_debug_instructions`).
+    pub fn erase_block_items(&mut self, items: &[BlockItem]) -> Result<(), IrError> {
+        let mut removed_operands: HashSet<OperandId> = HashSet::default();
+        let mut blocks: Vec<BlockId> = Vec::new();
+        let mut removed: HashSet<BlockItem> = HashSet::default();
+        for &item in items {
+            let (parent, operands) = match item {
+                BlockItem::DebugRecord(id) => {
+                    let record = self.debug_record(id)?;
+                    (record.parent, record.operands.clone())
+                }
+                BlockItem::Instruction(id) => {
+                    let instruction = self.instruction(id)?;
+                    if instruction
+                        .result
+                        .is_some_and(|result| !self.values[result.slot].uses.is_empty())
+                    {
+                        return Err(IrError::LiveUses);
+                    }
+                    (instruction.parent, instruction.operands.clone())
+                }
+            };
+            if removed.insert(item) && blocks.last() != Some(&parent) {
+                blocks.push(parent);
+            }
+            removed_operands.extend(operands);
+        }
+        if removed.is_empty() {
+            return Ok(());
+        }
+        self.discard_use_list_orders();
+        let mut values: Vec<ValueId> = Vec::new();
+        let mut seen: HashSet<ValueId> = HashSet::default();
+        for &operand in &removed_operands {
+            if let Some(value) = self.operands[operand.slot]
+                .take()
+                .and_then(|operand| operand.value)
+                && seen.insert(value)
+            {
+                values.push(value);
+            }
+        }
+        for value in values {
+            self.values[value.slot]
+                .uses
+                .retain(|use_id| !removed_operands.contains(use_id));
+        }
+        for &item in &removed {
+            match item {
+                BlockItem::DebugRecord(id) => self.debug_records[id.slot] = None,
+                BlockItem::Instruction(id) => {
+                    if let Some(result) = self.instructions[id.slot]
+                        .as_ref()
+                        .and_then(|instruction| instruction.result)
+                    {
+                        self.values[result.slot].kind = ValueKind::Erased;
+                        self.names.remove(&result);
+                    }
+                    self.instructions[id.slot] = None;
+                }
+            }
+        }
+        for block in blocks {
+            let block = self.blocks[block.slot].as_mut().unwrap();
+            block
+                .instructions
+                .retain(|&instruction| !removed.contains(&BlockItem::Instruction(instruction)));
+            block.items.retain(|item| !removed.contains(item));
+        }
+        Ok(())
     }
 
     pub fn erase_debug_record(&mut self, id: DebugRecordId) -> Result<(), IrError> {

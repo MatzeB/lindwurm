@@ -119,13 +119,8 @@ pub fn debug_callees(
 
 /// Erase the debug records and `llvm.dbg.*` calls of `function`.
 pub fn drop_debug_instructions(llvm: &mut Module, function: FunctionId) -> Result<(), IrError> {
-    for item in debug_items(llvm, function)? {
-        match item {
-            BlockItem::DebugRecord(record) => llvm.erase_debug_record(record)?,
-            BlockItem::Instruction(instruction) => llvm.erase_instruction(instruction)?,
-        }
-    }
-    Ok(())
+    let items = debug_items(llvm, function)?;
+    llvm.erase_block_items(&items)
 }
 
 /// [`function_debug`], then erase the debug instructions.
