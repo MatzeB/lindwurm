@@ -669,6 +669,13 @@ impl<T, B> Context<T, B> {
         );
         self.block_data[block.0].operations = order;
     }
+    /// Put `block`, the last block of `region`, in front of the block before it.
+    pub fn move_last_block_back(&mut self, region: RegionId, block: BlockId) {
+        let blocks = &mut self.regions[region.0].blocks;
+        let last = blocks.len() - 1;
+        assert_eq!(blocks[last], block, "the last block");
+        blocks.swap(last - 1, last);
+    }
     pub fn reorder_blocks(&mut self, region: RegionId, order: Vec<BlockId>) {
         let blocks = &self.region(region).blocks;
         let set: BTreeSet<_> = order.iter().copied().collect();

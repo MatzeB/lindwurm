@@ -599,12 +599,8 @@ impl<'a> Selector<'a> {
             ..BlockProperties::default()
         };
         let block = self.cx.add_block(self.function.body, label, properties);
-        // Before the exit block.
-        let blocks = self.function.blocks(self.cx).to_vec();
-        let mut order: Vec<BlockId> = blocks.into_iter().filter(|&b| b != block).collect();
-        let position = order.len() - 1;
-        order.insert(position, block);
-        self.cx.reorder_blocks(self.function.body, order);
+        // Before the exit block, the last one before this block was added.
+        self.cx.move_last_block_back(self.function.body, block);
         self.block_map.insert(source_block, block);
         block
     }
