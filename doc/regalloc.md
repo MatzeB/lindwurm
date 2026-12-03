@@ -1037,7 +1037,9 @@ no instruction is needed because the registers already agree. Parallel copies,
 swaps, and reloads likewise wire their resulting definitions into the edge.
 Loops can be allocated before their backedges are known: those operands are
 filled after every block has an exit state. Trivial synthetic arguments are
-then removed, and dead-code elimination removes unused cycles. Serialized MIR
+then removed. The scan ignores self inputs and stops at the second distinct
+input, because replacement only applies to a unique input. Dead-code
+elimination removes unused cycles. Serialized MIR
 contains all value flow without depending on the allocator's identity map.
 
 There is no fixed-register copy prepass. Ordinary preservation happens at the

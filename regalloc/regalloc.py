@@ -6862,14 +6862,17 @@ def _simplify_boundary_parameters(ctx: RegAllocContext) -> None:
             continue
         block = parameter.owner
         assert isinstance(block, Block)
-        incoming = {
-            edge.operands[parameter.number].value
-            for edge in block.ins
-            if edge.operands[parameter.number].value is not parameter
-        }
-        if len(incoming) != 1:
+        replacement = None
+        for edge in block.ins:
+            incoming = edge.operands[parameter.number].value
+            if incoming is parameter:
+                continue
+            if replacement is not None and replacement is not incoming:
+                replacement = None
+                break
+            replacement = incoming
+        if replacement is None:
             continue
-        replacement = next(iter(incoming))
         for use in parameter.uses:
             if isinstance(use, BlockEdgeOperand):
                 other = use.owner.dest.arguments[use.number]
