@@ -20,8 +20,15 @@ const REPEATABLE_COMPARISONS: [Opcode; 16] = [
 ///
 /// The same SSA inputs and operand views must feed both comparisons. Do not infer equality from
 /// assigned registers, traverse joins or repeat memory accesses. Every intervening EFLAGS write,
-/// including edge arguments and inline-assembly clobbers, ends the search.
-fn surviving_comparison(cx: &Context, operation: OperationId, entry: BlockId) -> Option<ValueId> {
+/// including edge arguments and inline-assembly clobbers, ends the search. With `captured`, the
+/// flags a SETcc kept that `operation` sets again (`restored_flags`), those flags are found where
+/// their producer is reached first.
+fn surviving_comparison(
+    cx: &Context,
+    operation: OperationId,
+    entry: BlockId,
+    captured: Option<ValueId>,
+) -> Option<ValueId> {
     let mut block = cx.operation(operation).block.expect("a placed operation");
     let mut end = cx
         .block(block)
@@ -36,6 +43,11 @@ fn surviving_comparison(cx: &Context, operation: OperationId, entry: BlockId) ->
         seen.push(block);
         let operations = cx.block(block).operations();
         for &previous in operations[end.saturating_sub(budget)..end].iter().rev() {
+            if let Some(captured) = captured
+                && crate::x86::access::owner_of(cx, captured) == Some(previous)
+            {
+                return Some(captured);
+            }
             if opcode_of(cx, previous) == opcode
                 && property(cx, previous, "src2") == property(cx, operation, "src2")
                 && operand_constraints(cx, previous) == operand_constraints(cx, operation)
@@ -87,6 +99,11 @@ fn surviving_comparison(cx: &Context, operation: OperationId, entry: BlockId) ->
 ///
 /// Run after allocation and SETCC fixup, before building cached liveness: removing a definition
 /// extends the surviving flags' cross-block lifetime.
+///
+/// A comparison that sets the flags a SETcc kept in a byte again, for the condition the SETcc
+/// tested (`capture_flags`, `flag_of_setcc`), goes where the SETcc's own flags survive to it: once
+/// their readers before a call have been allocated, the comparison the scheduler left for them
+/// right after the SETcc.
 pub fn reuse_surviving_comparisons(cx: &mut Context, function: &MIFunction) {
     let entry = function.entry(cx).expect("an entry block");
     for block in function.blocks(cx).to_vec() {
@@ -94,7 +111,13 @@ pub fn reuse_surviving_comparisons(cx: &mut Context, function: &MIFunction) {
             if !opcode_of(cx, operation).is_some_and(|o| REPEATABLE_COMPARISONS.contains(&o)) {
                 continue;
             }
-            if let Some(flags) = surviving_comparison(cx, operation, entry) {
+            let mut flags = surviving_comparison(cx, operation, entry, None);
+            if flags.is_none()
+                && let Some(captured) = crate::x86::schedule::flags::restored_flags(cx, operation)
+            {
+                flags = surviving_comparison(cx, operation, entry, Some(captured));
+            }
+            if let Some(flags) = flags {
                 let result = cx.operation(operation).results()[0];
                 cx.replace_uses_with(result, Some(flags));
                 cx.invalidate_operation(operation);

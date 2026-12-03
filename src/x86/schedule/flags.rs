@@ -116,13 +116,21 @@ fn with_address(
 ///
 /// An instruction updating memory, `add $1, (p)`, becomes load, register operation and store in
 /// its place: the register operation's flags can be moved, copied or recomputed.
+///
+/// Any other producer, one that cannot be repeated such as a locked instruction, keeps the
+/// condition its readers test in a byte with a SETcc right after it; a comparison of that byte
+/// sets the flags again (`capture_flags`).
 pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<ValueId> {
     let operation = owner_of(cx, flags)?;
     let opcode = opcode_of(cx, operation)?;
     if UNFOLD_READ_MODIFY_WRITE.iter().any(|(m, ..)| *m == opcode) {
         return unfold_read_modify_write(cx, operation, flags);
     }
-    let &(_, load, compare, memory_left) = UNFOLD_COMPARISON.iter().find(|(m, ..)| *m == opcode)?;
+    let Some(&(_, load, compare, memory_left)) =
+        UNFOLD_COMPARISON.iter().find(|(m, ..)| *m == opcode)
+    else {
+        return capture_flags(cx, operation, flags);
+    };
     let (load_opcode, compare_opcode) = (load, compare);
     let results = cx.operation(operation).results().to_vec();
     if results.len() != 2 || flags != results[1] {
@@ -272,9 +280,9 @@ const CARRY_COMPARISONS: [(Opcode, Opcode); 6] = [
 /// which is all a compare against zero reads there. The carry out of an `add`, where only the
 /// carry is read, is `cmp` of the sum with its first operand. A `lock cmpxchg` sets the flags of
 /// `cmp` of the expected value with the old one (`comparison_of_exchange`). A locked
-/// instruction's flags read for one flag, one reader a SETcc whose byte is zero-extended, are set
-/// again from that byte (`flag_of_setcc`): the old bit of a locked bit test, the zero or sign test
-/// of a LOCK ADD.
+/// instruction's flags read for one condition pair, one reader a SETcc, are set again from that
+/// byte or its zero extension (`flag_of_setcc`): the old bit of a locked bit test, the zero or sign
+/// test of a LOCK ADD.
 pub fn recompute_flags(
     cx: &mut Context,
     operation: OperationId,
@@ -402,79 +410,102 @@ fn comparison_of_exchange(
     Some(built.op)
 }
 
-/// How to set the flag a SETcc read again from its zero-extended byte `v`, by its condition: the
-/// instruction, its immediate (None for `test v, v`), and the conditions that read only that
-/// flag.
-fn flag_of_setcc_form(condition: CondCode) -> Option<(Opcode, Option<i128>, [CondCode; 2])> {
-    let carry = [CondCode::BELOW, CondCode::ABOVE_EQUAL];
-    let zero = [CondCode::EQUAL, CondCode::NOT_EQUAL];
-    let sign = [CondCode::SIGN, CondCode::NOT_SIGN];
+/// How to set the flags a condition reads again from the byte `v` of its SETcc, 0 or 1, so that
+/// the condition holds exactly where `v` is 1: the instruction and its immediate (None for `test
+/// v, v`). A condition shares its flags with its negation alone, which the same instruction
+/// serves.
+fn byte_restore(condition: CondCode) -> Option<(Opcode, Option<i128>)> {
     Some(match condition {
-        // CF = v, CF = !v.
-        CondCode::BELOW => (BT32ri8, Some(0), carry),
-        CondCode::ABOVE_EQUAL => (CMP32ri, Some(1), carry),
         // ZF = v, ZF = !v.
-        CondCode::EQUAL => (CMP32ri, Some(1), zero),
-        CondCode::NOT_EQUAL => (TEST32rr, None, zero),
-        // SF = v: 1 + (2^31 - 1) overflows to the sign, 0 + (2^31 - 1) does not; SF = !v.
-        CondCode::SIGN => (CMP32ri, Some(-((1 << 31) - 1)), sign),
-        CondCode::NOT_SIGN => (CMP32ri, Some(1), sign),
+        CondCode::EQUAL => (CMP8ri, Some(1)),
+        CondCode::NOT_EQUAL => (TEST8rr, None),
+        // CF = !v.
+        CondCode::ABOVE_EQUAL => (CMP8ri, Some(1)),
+        // SF = v: 1 + 127 is negative, 0 + 127 is not; SF = !v: 0 - 1 is.
+        CondCode::SIGN => (CMP8ri, Some(-127)),
+        CondCode::NOT_SIGN => (CMP8ri, Some(1)),
+        // OF = v: 1 + 127 overflows, 0 + 127 does not.
+        CondCode::OVERFLOW => (CMP8ri, Some(-127)),
+        // CF = 0, ZF = !v.
+        CondCode::ABOVE => (TEST8rr, None),
+        // SF = OF = 0, ZF = !v.
+        CondCode::GREATER => (TEST8rr, None),
+        // 1 - 1 is zero, 0 - 1 negative without overflow: SF != OF = !v.
+        CondCode::GREATER_EQUAL => (CMP8ri, Some(1)),
+        // One set bit is odd parity: PF = !v.
+        CondCode::NOT_PARITY => (TEST8rr, None),
         _ => return None,
     })
 }
 
-/// For a locked instruction, which cannot be repeated, whose flags are read for one flag alone,
-/// by one condition or its negation, and one of whose readers is a SETcc whose byte `v` is
-/// zero-extended: an instruction that sets that flag from `v` again (`flag_of_setcc_form`),
-/// `bt $0, v` for the CF of SETB, `test v, v` for the ZF of SETNE and so on.
-fn flag_of_setcc(
-    cx: &mut Context,
-    operation: OperationId,
-    before: OperationId,
-) -> Option<OperationId> {
-    if !opcode_of(cx, operation)?
-        .info()
-        .has_trait(crate::x86::instructions::traits::MAY_STORE)
-    {
-        return None;
-    }
-    let flags = *cx.operation(operation).results().last()?;
-    let mut setcc: Option<ValueId> = None;
-    let mut found = None;
-    let mut conditions: Vec<CondCode> = Vec::new();
+/// The same from `v` zero-extended to 32 bits, as a SETcc's result often is.
+fn word_restore(condition: CondCode) -> Option<(Opcode, Option<i128>)> {
+    Some(match condition {
+        // CF = v, CF = !v.
+        CondCode::BELOW => (BT32ri8, Some(0)),
+        CondCode::ABOVE_EQUAL => (CMP32ri, Some(1)),
+        CondCode::EQUAL => (CMP32ri, Some(1)),
+        CondCode::NOT_EQUAL => (TEST32rr, None),
+        // SF = v: 1 + (2^31 - 1) is negative, 0 + (2^31 - 1) is not.
+        CondCode::SIGN => (CMP32ri, Some(-((1 << 31) - 1))),
+        CondCode::NOT_SIGN => (CMP32ri, Some(1)),
+        _ => return None,
+    })
+}
+
+/// The SETcc that keeps each pair of a condition and its negation, by the pair's even member,
+/// where the flags are captured in a byte.
+fn capture(pair: u8) -> CondCode {
+    [
+        CondCode::NOT_EQUAL,
+        CondCode::ABOVE_EQUAL,
+        CondCode::SIGN,
+        CondCode::OVERFLOW,
+        CondCode::ABOVE,
+        CondCode::GREATER,
+        CondCode::GREATER_EQUAL,
+        CondCode::NOT_PARITY,
+    ]
+    .into_iter()
+    .find(|condition| condition.0 & !CondCode::NEGATED == pair)
+    .expect("a captured condition pair")
+}
+
+/// The condition pair all readers of `flags` test, by its even member: one condition or its
+/// negation, the carry of ADC and SBB being BELOW. None where they read other flags too, or read
+/// them otherwise.
+fn condition_pair(cx: &Context, flags: ValueId) -> Option<u8> {
+    let mut pairs: Vec<u8> = Vec::new();
     for &use_ in cx.value(flags).uses() {
         let OperandOwner::Operation(user) = cx.operand(use_).owner else {
             return None;
         };
-        if opcode_of(cx, user).is_some_and(is_carry_flag_user) {
-            conditions.push(CondCode::BELOW);
-            continue;
-        }
-        let condition = match property(cx, user, "cond") {
-            Some(PropValue::Cond(c)) => *c,
-            _ => return None,
-        };
-        conditions.push(condition);
-        if setcc.is_none()
-            && opcode_of(cx, user) == Some(SETCCr)
-            && let Some(form) = flag_of_setcc_form(condition)
-        {
-            let byte = cx.operation(user).results()[0];
-            for &byte_use in cx.value(byte).uses() {
-                if let OperandOwner::Operation(extension) = cx.operand(byte_use).owner
-                    && opcode_of(cx, extension) == Some(MOVZX32rr8)
-                {
-                    setcc = Some(cx.operation(extension).results()[0]);
-                    found = Some(form);
-                    break;
-                }
+        let pair = if opcode_of(cx, user).is_some_and(is_carry_flag_user) {
+            CondCode::BELOW.0
+        } else {
+            match property(cx, user, "cond") {
+                Some(PropValue::Cond(c)) if c.0 < CondCode::FLOAT => c.0 & !CondCode::NEGATED,
+                _ => return None,
             }
+        };
+        if !pairs.contains(&pair) {
+            pairs.push(pair);
         }
     }
-    let (value, (opcode, immediate, readers)) = (setcc?, found?);
-    if conditions.iter().any(|c| !readers.contains(c)) {
-        return None;
+    match pairs[..] {
+        [pair] => Some(pair),
+        _ => None,
     }
+}
+
+/// `opcode` of `value` in front of `before`, and its flags: `cmp $immediate, value`, or `test
+/// value, value` or `bt $immediate, value`.
+fn restore(
+    cx: &mut Context,
+    (opcode, immediate): (Opcode, Option<i128>),
+    value: ValueId,
+    before: OperationId,
+) -> (OperationId, ValueId) {
     let block = block_of(cx, before);
     let mut builder = MachineBuilder::new(opcode, block)
         .before(before)
@@ -483,7 +514,152 @@ fn flag_of_setcc(
         Some(immediate) => builder.imm("src2", immediate),
         None => builder.reg("src2", Input::Now(value)),
     };
-    Some(builder.build(cx).expect("a flag test").op)
+    let built = builder.build(cx).expect("a flag restore");
+    (built.op, built.result("eflags"))
+}
+
+/// For a locked instruction, which cannot be repeated, whose flags are read for one condition or
+/// its negation alone, one of whose readers is a SETcc of a byte `v`: an instruction that sets
+/// those flags from `v` again (`byte_restore`), or from `v` zero-extended (`word_restore`): `bt
+/// $0, v` for the CF of SETB, `test v, v` for the ZF of SETNE and so on.
+fn flag_of_setcc(
+    cx: &mut Context,
+    operation: OperationId,
+    before: OperationId,
+) -> Option<OperationId> {
+    if !opcode_of(cx, operation)?
+        .info()
+        .has_trait(traits::MAY_STORE)
+    {
+        return None;
+    }
+    let flags = *cx.operation(operation).results().last()?;
+    condition_pair(cx, flags)?;
+    for use_ in cx.value(flags).uses().to_vec() {
+        let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+            continue;
+        };
+        if opcode_of(cx, user) != Some(SETCCr) {
+            continue;
+        }
+        let Some(PropValue::Cond(condition)) = property(cx, user, "cond").cloned() else {
+            continue;
+        };
+        let byte = cx.operation(user).results()[0];
+        if let Some(form) = word_restore(condition) {
+            for &byte_use in cx.value(byte).uses() {
+                if let OperandOwner::Operation(extension) = cx.operand(byte_use).owner
+                    && opcode_of(cx, extension) == Some(MOVZX32rr8)
+                {
+                    let word = cx.operation(extension).results()[0];
+                    return Some(restore(cx, form, word, before).0);
+                }
+            }
+        }
+        if let Some(form) = byte_restore(condition) {
+            return Some(restore(cx, form, byte, before).0);
+        }
+    }
+    None
+}
+
+/// Keep the flags of `operation`, which stores or has other side effects and so cannot be
+/// repeated, in a byte: a SETcc right after it of the one condition pair its readers test, and a
+/// comparison of that byte which sets those flags again (`byte_restore`) and which all readers
+/// read instead. That comparison can be repeated wherever the flags are clobbered or read in
+/// another block:
+///
+/// ```text
+///     lock decl (%rdi)          lock decl (%rdi)
+///                               setne %al
+///     call f              ->    call f
+///     je .done                  testb %al, %al
+///                               je .done
+/// ```
+fn capture_flags(cx: &mut Context, operation: OperationId, flags: ValueId) -> Option<ValueId> {
+    let info = opcode_of(cx, operation)?.info();
+    if info.has_trait(traits::TERMINATOR)
+        || !(info.has_trait(traits::MAY_STORE) || info.has_trait(traits::HAS_SIDE_EFFECTS))
+        || cx.operation(operation).results().last() != Some(&flags)
+    {
+        return None;
+    }
+    let condition = capture(condition_pair(cx, flags)?);
+    let block = block_of(cx, operation);
+    let operations = cx.block(block).operations();
+    let position = operations.iter().position(|&o| o == operation)?;
+    let following = operations[position + 1];
+    let setcc = MachineBuilder::new(SETCCr, block)
+        .before(following)
+        .cond("cond", condition)
+        .reg("eflags", Input::Now(flags))
+        .build(cx)
+        .expect("a SETcc");
+    let byte = setcc.result("dst");
+    let (_, restored) = restore(
+        cx,
+        byte_restore(condition).expect("a byte restore"),
+        byte,
+        following,
+    );
+    // Every reader but the SETcc reads the restored flags.
+    let readers: Vec<_> = cx
+        .value(flags)
+        .uses()
+        .iter()
+        .copied()
+        .filter(|&use_| cx.operand(use_).owner != OperandOwner::Operation(setcc.op))
+        .collect();
+    for use_ in readers {
+        cx.set_operand(use_, Some(restored));
+    }
+    Some(restored)
+}
+
+/// The flags a SETcc read where `operation` sets them again from its byte, or from that byte
+/// zero-extended (`byte_restore`, `word_restore`), and all readers of `operation` test the
+/// SETcc's condition or its negation; else None.
+pub(crate) fn restored_flags(cx: &Context, operation: OperationId) -> Option<ValueId> {
+    let operands = cx.operation(operation).operands();
+    let source = value_of(cx, *operands.first()?);
+    if operands[1..]
+        .iter()
+        .any(|&operand| value_of(cx, operand) != source)
+    {
+        return None;
+    }
+    let mut setcc = owner_of(cx, source)?;
+    let mut word = false;
+    if opcode_of(cx, setcc) == Some(MOVZX32rr8) {
+        let operand = cx.operation(setcc).operands()[0];
+        setcc = owner_of(cx, value_of(cx, operand))?;
+        word = true;
+    }
+    if opcode_of(cx, setcc) != Some(SETCCr) {
+        return None;
+    }
+    let Some(PropValue::Cond(condition)) = property(cx, setcc, "cond").cloned() else {
+        return None;
+    };
+    let form = if word {
+        word_restore(condition)
+    } else {
+        byte_restore(condition)
+    };
+    if form
+        != Some((
+            opcode_of(cx, operation)?,
+            int_property(cx, operation, "src2"),
+        ))
+    {
+        return None;
+    }
+    let flags = value_of(cx, cx.operation(setcc).operands()[0]);
+    let result = cx.operation(operation).results()[0];
+    if condition_pair(cx, result) != Some(condition.0 & !CondCode::NEGATED) {
+        return None;
+    }
+    Some(flags)
 }
 
 fn test_result(

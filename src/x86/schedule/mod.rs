@@ -4,7 +4,7 @@
 
 pub(crate) mod adjacency;
 mod flag_producers;
-mod flags;
+pub(crate) mod flags;
 pub mod normal;
 pub(crate) mod pressure;
 mod pressure_schedule;
