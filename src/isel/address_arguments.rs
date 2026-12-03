@@ -26,7 +26,10 @@ fn call_address_operand(
         Some(MaskedKind::Store) => return Some(1),
         _ => {}
     }
-    (cx.callee_name(operation).as_deref() == Some("llvm.prefetch.p0")).then_some(0)
+    (cx.callee_name(operation)
+        .as_deref()
+        .is_some_and(|name| ADDRESSING_INTRINSICS.contains(&name)))
+    .then_some(0)
 }
 
 /// Whether a pointer and its constant-offset descendants only address memory. A derived pointer
@@ -216,3 +219,17 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
     }
     changed
 }
+
+/// The intrinsics whose first argument is an address their instruction takes as its memory
+/// operand: the prefetch, and the cache-line and MXCSR operations of x86
+/// (`x86/select/cache_state.rs`).
+const ADDRESSING_INTRINSICS: [&str; 8] = [
+    "llvm.prefetch.p0",
+    "llvm.x86.sse2.clflush",
+    "llvm.x86.clflushopt",
+    "llvm.x86.clwb",
+    "llvm.x86.cldemote",
+    "llvm.x86.prefetchrs",
+    "llvm.x86.sse.ldmxcsr",
+    "llvm.x86.sse.stmxcsr",
+];

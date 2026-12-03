@@ -26,6 +26,7 @@ mod arithmetic;
 mod atomics;
 mod bitwise;
 mod bmi;
+mod cache_state;
 mod calls;
 mod carry;
 mod carryterm;

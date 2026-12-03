@@ -427,6 +427,9 @@ impl Selector<'_> {
             if name == "llvm.prefetch.p0" || name.starts_with("llvm.prefetch.") {
                 return self.select_prefetch(call, &name);
             }
+            if super::cache_state::is_cache_state_intrinsic(&name) {
+                return self.select_cache_state(call, &name);
+            }
             if super::rules::is_discarded_intrinsic(&name) {
                 return Ok((self.builtin_state(call)?, None));
             }
@@ -452,6 +455,9 @@ impl Selector<'_> {
         }
         if let Some(selected) = self.counter_intrinsic(call, &name)? {
             return Ok(selected);
+        }
+        if super::cache_state::is_cache_state_intrinsic(&name) {
+            return self.select_cache_state(call, &name);
         }
         if super::atomics::parse_bit_test(&name).is_some() {
             return self.select_atomic_bit_test(call, &name);

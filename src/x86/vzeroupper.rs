@@ -10,7 +10,9 @@ use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::{Context, FunctionProperty, MIFunction, OperationProperties, Type};
 use crate::x86::extension_analysis::{opcode_of, property};
-use crate::x86::instructions::{AVX_SET0, ControlFlow, VZEROUPPER, traits};
+use crate::x86::instructions::{
+    AVX_SET0, ControlFlow, VZEROALL, VZEROUPPER, VZEROUPPER_INTRINSIC, traits,
+};
 use crate::x86::operands::PropValue;
 use crate::x86::regalloc::support::bounded_weight;
 use crate::x86::registers::{CLS_VR256, CLS_VR256X};
@@ -109,7 +111,7 @@ fn dirty_points(
                     .iter()
                     .any(|&e| dirty_out.get(&cx.edge(e).source).copied().unwrap_or(false));
             for &operation in cx.block(block).operations() {
-                if opcode_of(cx, operation) == Some(VZEROUPPER) {
+                if cleans_ymm(cx, operation) {
                     dirty = false;
                 } else if sites.contains(&operation) || clears_ymm(cx, operation) {
                     if !sites.contains(&operation) && passes_ymm(cx, operation) {
@@ -165,7 +167,7 @@ fn dirty_states(
                 continue;
             }
             for &operation in cx.block(block).operations() {
-                if opcode_of(cx, operation) == Some(VZEROUPPER) || sites.contains(&operation) {
+                if cleans_ymm(cx, operation) || sites.contains(&operation) {
                     state = CLEAN;
                 } else if clears_ymm(cx, operation) {
                     state = if passes_ymm(cx, operation) && dirties_ymm(cx, operation) {
@@ -507,4 +509,13 @@ pub fn x86_insert_vzeroupper(cx: &mut Context, function: &mut MIFunction) -> Res
         cx.move_operation(op, block, index);
     }
     Ok(())
+}
+
+/// Whether `operation` is a `vzeroupper` or `vzeroall`, inserted here or the program's own
+/// (`x86/select/cache_state.rs`), whose YMM results are zero in their upper halves.
+fn cleans_ymm(cx: &Context, operation: OperationId) -> bool {
+    matches!(
+        opcode_of(cx, operation),
+        Some(VZEROUPPER | VZEROUPPER_INTRINSIC | VZEROALL)
+    )
 }
