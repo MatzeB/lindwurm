@@ -392,7 +392,20 @@ pub fn implied_by_dominating_condition(
 }
 
 /// The `llvm.assume` calls of the function.
-fn assumptions(sx: &Sx<'_>) -> Vec<OperationId> {
+fn assumptions(sx: &Sx<'_>) -> std::rc::Rc<Vec<OperationId>> {
+    if let Some(known) = &*sx.state.assumptions.borrow() {
+        if cfg!(debug_assertions) {
+            assert_eq!(**known, find_assumptions(sx), "stale assumptions");
+        }
+        return known.clone();
+    }
+    let found = std::rc::Rc::new(find_assumptions(sx));
+    *sx.state.assumptions.borrow_mut() = Some(found.clone());
+    found
+}
+
+/// The `llvm.assume` calls of the function, in order.
+fn find_assumptions(sx: &Sx<'_>) -> Vec<OperationId> {
     let Some(function) = sx.function else {
         return Vec::new();
     };
@@ -467,7 +480,7 @@ pub fn implied_by_assumption(
     if as_constant(sx, left).is_some() && as_constant(sx, right).is_some() {
         return None;
     }
-    for assumption in assumptions(sx) {
+    for &assumption in assumptions(sx).iter() {
         // The condition; the call may thread state or not.
         let condition = sx
             .operands(assumption)

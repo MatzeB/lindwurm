@@ -140,6 +140,9 @@ pub struct SimplifyState {
     /// The initializers of globals read for load folding, read once (`load.rs`): for the module,
     /// where the state shares them ([`Self::sharing`]).
     pub initializers: Initializers,
+    /// The `llvm.assume` calls of the function, in order, found once: a simplification pass
+    /// makes, removes and moves none (`conditions::assumptions`).
+    pub assumptions: RefCell<Option<std::rc::Rc<Vec<OperationId>>>>,
 }
 
 /// The initializers of a module's globals as constants, read once. Printing one names the values
