@@ -270,7 +270,8 @@ const CARRY_COMPARISONS: [(Opcode, Opcode); 6] = [
 /// operands. For the other instructions whose flags describe their result, it is `test` of that
 /// result: all the same flags after `and`, `or` and `xor`, just ZF and SF after arithmetic,
 /// which is all a compare against zero reads there. The carry out of an `add`, where only the
-/// carry is read, is `cmp` of the sum with its first operand.
+/// carry is read, is `cmp` of the sum with its first operand. A `lock cmpxchg` sets the flags of
+/// `cmp` of the expected value with the old one (`comparison_of_exchange`).
 pub fn recompute_flags(
     cx: &mut Context,
     operation: OperationId,
@@ -279,6 +280,9 @@ pub fn recompute_flags(
     let opcode = opcode_of(cx, operation)?;
     let Some(compare) = lookup2(COMPARISON_OF_SUBTRACTION, opcode) else {
         if let Some(comparison) = carry_of_sum(cx, operation, before) {
+            return Some(comparison);
+        }
+        if let Some(comparison) = comparison_of_exchange(cx, operation, before) {
             return Some(comparison);
         }
         return test_result(cx, operation, before);
@@ -343,6 +347,53 @@ fn carry_of_sum(
         }
     }
     Some(builder.build(cx).expect("a comparison").op)
+}
+
+/// The comparisons that set the flags of a compare-exchange of each width.
+const EXCHANGE_COMPARISONS: [(Opcode, Opcode); 4] = [
+    (LCMPXCHG8, CMP8rr),
+    (LCMPXCHG16, CMP16rr),
+    (LCMPXCHG32, CMP32rr),
+    (LCMPXCHG64, CMP64rr),
+];
+
+/// `cmp expected, old` in front of `before` for `lock cmpxchg`, which compares RAX, the expected
+/// value, with memory and leaves what memory held in RAX either way: every flag is that of the
+/// comparison, so any condition reads it. The compare-exchange itself cannot be repeated.
+fn comparison_of_exchange(
+    cx: &mut Context,
+    operation: OperationId,
+    before: OperationId,
+) -> Option<OperationId> {
+    let opcode = opcode_of(cx, operation)?;
+    let &(_, compare) = EXCHANGE_COMPARISONS
+        .iter()
+        .find(|(exchange, _)| *exchange == opcode)?;
+    let constraints = crate::x86::regalloc::support::operand_constraints(cx, operation);
+    let mut expected = None;
+    for (&operand, constraint) in cx.operation(operation).operands().iter().zip(&constraints) {
+        if matches!(constraint, Some(crate::mir::Type::Register(_))) {
+            expected = cx.operand(operand).value;
+        }
+    }
+    let rax = crate::x86::registers::Register::by_text_name("rax")?;
+    let old = cx
+        .operation(operation)
+        .results()
+        .iter()
+        .copied()
+        .rfind(|&result| {
+            matches!(&cx.value(result).ty, crate::mir::Type::Register(fixed) if fixed.register == rax)
+        })?;
+    let expected = expected?;
+    let block = block_of(cx, before);
+    let built = MachineBuilder::new(compare, block)
+        .before(before)
+        .reg("src1", Input::Now(expected))
+        .reg("src2", Input::Now(old))
+        .build(cx)
+        .expect("a comparison");
+    Some(built.op)
 }
 
 fn test_result(
