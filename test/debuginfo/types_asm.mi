@@ -523,7 +523,7 @@ func @stop {
 // unit DWARF 5, 8-byte addresses
 // line table files: "/src/types.c" md5
 // DW_TAG_compile_unit
-//   DW_AT_producer "clang version 23.1.0"
+//   DW_AT_producer "clang version 23.1.0 (lindwurm 0.1.0)"
 //   DW_AT_language DW_LANG_C11
 //   DW_AT_name "types.c"
 //   DW_AT_stmt_list <line table>

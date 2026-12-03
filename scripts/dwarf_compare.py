@@ -49,6 +49,7 @@ from debuginfo.dump import UnitContext, format_value, unit_context
 from debuginfo.dwarf import AT, TAG
 from debuginfo.reader import DIE, DwarfError, ElfObject, read_object, read_units
 from debuginfo.verify import verify_units
+from passes.version import IDENT
 from x86.debug_info import code_lines
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -262,6 +263,9 @@ class _Tree:
                     continue
                 seen.add(name)
                 value = format_value(source, index, ctx)
+                if name == AT["producer"] and self.ours:
+                    # We name ourselves after the front end, which llc keeps.
+                    value = value.replace(f" ({IDENT})", "")
                 if name == AT["high_pc"]:
                     # The function's end, or llc's empty function where we
                     # write a trap: code, not debug info.

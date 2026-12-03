@@ -306,5 +306,6 @@ func @main {
 // .L.str.2:
 // 	.asciz	"usage: %s\n"
 // .size	.L.str.2, 11
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

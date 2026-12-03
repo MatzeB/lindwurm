@@ -38,6 +38,14 @@ Module writers can pass `footer=False` and emit the footer once through
 compiler does. Repeated footers are safe when concatenating standalone
 functions; each function and global selects its own section.
 
+The ELF footer also names the code generator, `.ident "lindwurm 0.1.0"`
+(`IDENT` of `passes/version.py`). The assembler puts it into `.comment`,
+which the linker concatenates, so `readelf -p .comment` shows it for every
+binary with at least one object of ours. Benchmark caches key executables
+by their bytes, so the string is a fixed name and a version changed by
+hand, never the Git revision. Mach-O has no `.comment`; LLVM's assembler
+accepts `.ident` there and drops it, so Mach-O output goes without.
+
 On Apple Silicon, `llpc` defaults clang to an x86-64 Apple target because the
 backend is x86-64-only. An explicit option such as
 `--target=x86_64-apple-macos11` overrides that default. The resulting LLVM

@@ -154,5 +154,6 @@ func @sqlite3VdbeCursorMoveto {
 // 	.cfi_endproc
 // ```
 // ```postamble
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

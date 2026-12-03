@@ -9,6 +9,14 @@ for assembly even if it will turn the assembly into an object.
   $ grep -q '__tls_get_addr' 'with spaces.s'
   $ "$backend" -mcmodel=small -mrelocation-model=pic -mtls-dialect=gnu -fno-emulated-tls "$input" -o object.s
   $ cmp 'with spaces.s' object.s
+
+The object, and every binary linked from it, names the code generator in
+its `.comment`.
+
+  $ cc -w -c object.s -o object.o
+  $ readelf -p .comment object.o | grep -o 'lindwurm .*'
+  lindwurm 0.1.0
+
   $ "$backend" -mcmodel=small -mrelocation-model=static -mtls-dialect=gnu -fno-emulated-tls "$input" -o static.s
   $ cmp 'with spaces.s' static.s
   $ "$backend" -mcmodel=small -mrelocation-model=pic -mtls-dialect=gnu2 -fno-emulated-tls "$input" -o gnu2.s

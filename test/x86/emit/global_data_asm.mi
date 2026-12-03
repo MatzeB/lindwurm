@@ -354,5 +354,6 @@ func @construct {
 // .section	.init_array,"aw",@init_array
 // .p2align	3
 // 	.quad	construct
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

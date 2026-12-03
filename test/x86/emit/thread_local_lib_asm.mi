@@ -310,5 +310,6 @@ func @lib_tail {
 // lib_ie:
 // 	.long	7
 // .size	lib_ie, 4
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

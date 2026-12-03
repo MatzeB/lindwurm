@@ -21,6 +21,7 @@ from typing import TextIO
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.metadata import MDNode
 from llvm_ir.module import Module
+from passes.version import IDENT
 
 from .builder import DebugFunction, UnitBuilder, expression_operations, is_constant
 from .die import Address, Constant, Length, SectionOffset, String
@@ -267,7 +268,7 @@ class ModuleDebug:
         view = DI(builder.unit)
         file = view.node("file")
         file_view = DI(file) if file is not None else None
-        die.add(AT["producer"], String(view.string("producer")))
+        die.add(AT["producer"], String(_producer(view.string("producer"))))
         if builder.language:
             die.add(AT["language"], Constant(builder.language, "data2"))
         if file_view is not None and file_view.string("filename"):
@@ -299,6 +300,13 @@ class ModuleDebug:
                 ranges.append((function.begin, function.end))
             previous = (position, function.section)
         return ranges
+
+
+def _producer(frontend: bytes) -> bytes:
+    """The unit's producer: the front end's, which debuggers parse to work
+    around a compiler's known quirks, followed by this code generator."""
+    ident = IDENT.encode()
+    return frontend + b" (" + ident + b")" if frontend else ident
 
 
 def _path(directory: bytes, filename: bytes) -> bytes:

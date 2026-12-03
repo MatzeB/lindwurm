@@ -27,5 +27,6 @@ func @load_null {
 // 	.cfi_endproc
 // ```
 // ```postamble
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

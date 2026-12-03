@@ -124,5 +124,6 @@ func @use {
 // .globl	again
 // .type	again,@function
 // again = _ZN1SC1Ev
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

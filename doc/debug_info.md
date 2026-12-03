@@ -188,7 +188,10 @@ the driver writes no debug information for Mach-O yet. Nothing in
   order: the `enums` and `retainedTypes` lists, the subprograms in
   emission order, then the `globals` list; a type's DIE follows where it
   is first needed. Attributes are in llc's order too, so dumps of both
-  read alike.
+  read alike. The producer is the front end's, which llc keeps and
+  debuggers parse to work around a compiler's quirks, followed by ours in
+  parentheses: `clang version 23.1.0 (lindwurm 0.1.0)`. The comparison
+  with llc leaves that suffix out.
 - **Types**: `DW_TAG_base_type` (name, encoding, byte_size),
   `pointer_type`/`reference_type`/`rvalue_reference_type` (no byte_size,
   as llc),

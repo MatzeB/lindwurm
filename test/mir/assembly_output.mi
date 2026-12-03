@@ -67,5 +67,6 @@ func @half scheduled registers_assigned frame_layouted frame_lowered blocks_layo
 // unused:
 // 	.quad	1
 // .size	unused, 8
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

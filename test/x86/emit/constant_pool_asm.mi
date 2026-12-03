@@ -143,5 +143,6 @@ func @scale {
 // .size	.Lconst.scale.f32.40400000, 4
 // ```
 // ```postamble
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

@@ -328,5 +328,6 @@ func @value_une {
   ^exit(%1:state, %2:llvm<i32>):
 }
 // ```postamble
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

@@ -415,7 +415,7 @@ func @_ZN3geo5ShapeD0Ev {
 // unit DWARF 4, 8-byte addresses
 // line table files: "/src/cxx.cpp"
 // DW_TAG_compile_unit
-//   DW_AT_producer "clang version 23.1.0"
+//   DW_AT_producer "clang version 23.1.0 (lindwurm 0.1.0)"
 //   DW_AT_language DW_LANG_C_plus_plus_14
 //   DW_AT_name "cxx.cpp"
 //   DW_AT_stmt_list <line table>

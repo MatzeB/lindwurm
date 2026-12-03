@@ -28,6 +28,7 @@ opt-out of the address prepass.
   \tmovbel\t%esi, 248(%rdi) (esc)
   \tretq (esc)
   \t.cfi_endproc (esc)
+  .ident\t"lindwurm 0.1.0" (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
   $ cg_test.py --no-x86-isel-am-protect --asm body ${TESTDIR}/movbe_protected.ll > unprotected.s
   $ grep 'movbe' unprotected.s

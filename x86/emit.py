@@ -59,6 +59,7 @@ from mir.registers import (
     outer_register,
 )
 from mir.traits import NO_CODE
+from passes.version import IDENT
 
 from . import fp80_expression, fp80_regions
 from .division import I_DIV64r_FAST32
@@ -215,7 +216,9 @@ _ASSEMBLY_FORMATS = {
         function_size=".size\t{name}, {end_label}-{name}\n",
         object_size=".size\t{name}, {size}\n",
         plt_suffix="@PLT",
-        module_footer='.section\t.note.GNU-stack,"",@progbits\n',
+        # `.ident` names this code generator in `.comment`, which the linker
+        # concatenates, so a binary only partly compiled by it shows it too.
+        module_footer=f'.ident\t"{IDENT}"\n.section\t.note.GNU-stack,"",@progbits\n',
         relro_section='.section\t.data.rel.ro,"aw",@progbits',
         data_section=".data",
         bss_section=".bss",
@@ -243,6 +246,7 @@ _ASSEMBLY_FORMATS = {
         function_size="",
         object_size="",
         plt_suffix="",
+        # No `.ident`: Mach-O has no `.comment`, and LLVM's assembler drops it.
         module_footer=".subsections_via_symbols\n",
         relro_section=".section\t__DATA,__const",
         data_section=".data",

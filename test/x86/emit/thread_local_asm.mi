@@ -318,5 +318,6 @@ func @load_others {
 // own_section:
 // 	.zero	4
 // .size	own_section, 4
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```

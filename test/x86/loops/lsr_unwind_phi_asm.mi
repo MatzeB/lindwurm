@@ -128,5 +128,6 @@ func @scan {
 // .size	DW.ref.__gxx_personality_v0, 8
 // DW.ref.__gxx_personality_v0:
 // 	.quad	__gxx_personality_v0
+// .ident	"lindwurm 0.1.0"
 // .section	.note.GNU-stack,"",@progbits
 // ```
