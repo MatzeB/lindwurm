@@ -271,9 +271,10 @@ const CARRY_COMPARISONS: [(Opcode, Opcode); 6] = [
 /// result: all the same flags after `and`, `or` and `xor`, just ZF and SF after arithmetic,
 /// which is all a compare against zero reads there. The carry out of an `add`, where only the
 /// carry is read, is `cmp` of the sum with its first operand. A `lock cmpxchg` sets the flags of
-/// `cmp` of the expected value with the old one (`comparison_of_exchange`). Flags read only for
-/// their carry, one reader a SETB or SETAE whose byte is zero-extended, are `bt $0` or `cmp $1` of
-/// that value (`carry_of_setcc`): the old bit of a locked bit test.
+/// `cmp` of the expected value with the old one (`comparison_of_exchange`). A locked
+/// instruction's flags read for one flag, one reader a SETcc whose byte is zero-extended, are set
+/// again from that byte (`flag_of_setcc`): the old bit of a locked bit test, the zero or sign test
+/// of a LOCK ADD.
 pub fn recompute_flags(
     cx: &mut Context,
     operation: OperationId,
@@ -287,7 +288,7 @@ pub fn recompute_flags(
         if let Some(comparison) = comparison_of_exchange(cx, operation, before) {
             return Some(comparison);
         }
-        if let Some(test) = carry_of_setcc(cx, operation, before) {
+        if let Some(test) = flag_of_setcc(cx, operation, before) {
             return Some(test);
         }
         return test_result(cx, operation, before);
@@ -401,53 +402,88 @@ fn comparison_of_exchange(
     Some(built.op)
 }
 
-/// `bt $0, v` (CF = v) for the zero-extended SETB `v` of flags that are read only for their
-/// carry, `cmp $1, v` (CF = !v) for a SETAE: a locked bit test, which cannot be repeated, leaves
-/// its old bit there.
-fn carry_of_setcc(
+/// How to set the flag a SETcc read again from its zero-extended byte `v`, by its condition: the
+/// instruction, its immediate (None for `test v, v`), and the conditions that read only that
+/// flag.
+fn flag_of_setcc_form(condition: CondCode) -> Option<(Opcode, Option<i128>, [CondCode; 2])> {
+    let carry = [CondCode::BELOW, CondCode::ABOVE_EQUAL];
+    let zero = [CondCode::EQUAL, CondCode::NOT_EQUAL];
+    let sign = [CondCode::SIGN, CondCode::NOT_SIGN];
+    Some(match condition {
+        // CF = v, CF = !v.
+        CondCode::BELOW => (BT32ri8, Some(0), carry),
+        CondCode::ABOVE_EQUAL => (CMP32ri, Some(1), carry),
+        // ZF = v, ZF = !v.
+        CondCode::EQUAL => (CMP32ri, Some(1), zero),
+        CondCode::NOT_EQUAL => (TEST32rr, None, zero),
+        // SF = v: 1 + (2^31 - 1) overflows to the sign, 0 + (2^31 - 1) does not; SF = !v.
+        CondCode::SIGN => (CMP32ri, Some(-((1 << 31) - 1)), sign),
+        CondCode::NOT_SIGN => (CMP32ri, Some(1), sign),
+        _ => return None,
+    })
+}
+
+/// For a locked instruction, which cannot be repeated, whose flags are read for one flag alone,
+/// by one condition or its negation, and one of whose readers is a SETcc whose byte `v` is
+/// zero-extended: an instruction that sets that flag from `v` again (`flag_of_setcc_form`),
+/// `bt $0, v` for the CF of SETB, `test v, v` for the ZF of SETNE and so on.
+fn flag_of_setcc(
     cx: &mut Context,
     operation: OperationId,
     before: OperationId,
 ) -> Option<OperationId> {
+    if !opcode_of(cx, operation)?
+        .info()
+        .has_trait(crate::x86::instructions::traits::MAY_STORE)
+    {
+        return None;
+    }
     let flags = *cx.operation(operation).results().last()?;
-    let mut setcc: Option<(ValueId, CondCode)> = None;
+    let mut setcc: Option<ValueId> = None;
+    let mut found = None;
+    let mut conditions: Vec<CondCode> = Vec::new();
     for &use_ in cx.value(flags).uses() {
         let OperandOwner::Operation(user) = cx.operand(use_).owner else {
             return None;
         };
         if opcode_of(cx, user).is_some_and(is_carry_flag_user) {
+            conditions.push(CondCode::BELOW);
             continue;
         }
         let condition = match property(cx, user, "cond") {
-            Some(PropValue::Cond(c)) if *c == CondCode::BELOW || *c == CondCode::ABOVE_EQUAL => *c,
+            Some(PropValue::Cond(c)) => *c,
             _ => return None,
         };
-        if setcc.is_none() && opcode_of(cx, user) == Some(SETCCr) {
+        conditions.push(condition);
+        if setcc.is_none()
+            && opcode_of(cx, user) == Some(SETCCr)
+            && let Some(form) = flag_of_setcc_form(condition)
+        {
             let byte = cx.operation(user).results()[0];
             for &byte_use in cx.value(byte).uses() {
                 if let OperandOwner::Operation(extension) = cx.operand(byte_use).owner
                     && opcode_of(cx, extension) == Some(MOVZX32rr8)
                 {
-                    setcc = Some((cx.operation(extension).results()[0], condition));
+                    setcc = Some(cx.operation(extension).results()[0]);
+                    found = Some(form);
                     break;
                 }
             }
         }
     }
-    let (value, condition) = setcc?;
+    let (value, (opcode, immediate, readers)) = (setcc?, found?);
+    if conditions.iter().any(|c| !readers.contains(c)) {
+        return None;
+    }
     let block = block_of(cx, before);
-    let builder = if condition == CondCode::BELOW {
-        MachineBuilder::new(BT32ri8, block)
-            .before(before)
-            .reg("src1", Input::Now(value))
-            .imm("src2", 0)
-    } else {
-        MachineBuilder::new(CMP32ri, block)
-            .before(before)
-            .reg("src1", Input::Now(value))
-            .imm("src2", 1)
+    let mut builder = MachineBuilder::new(opcode, block)
+        .before(before)
+        .reg("src1", Input::Now(value));
+    builder = match immediate {
+        Some(immediate) => builder.imm("src2", immediate),
+        None => builder.reg("src2", Input::Now(value)),
     };
-    Some(builder.build(cx).expect("a bit test").op)
+    Some(builder.build(cx).expect("a flag test").op)
 }
 
 fn test_result(

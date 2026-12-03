@@ -171,7 +171,7 @@ impl Selector<'_> {
         let read = !self.cx.value(old_value).uses().is_empty();
         let (state, old);
         if locked_memory_forms(kind, bits).is_some() && !read {
-            state = self.locked(rmw, kind, bits, pointer, value, input_state)?;
+            (state, _) = self.locked(rmw, kind, bits, pointer, value, input_state, true)?;
             // Nothing reads it; any register does.
             old = self.undef_value(CLS_GR64, block);
         } else {
@@ -210,6 +210,9 @@ impl Selector<'_> {
         Ok((state, old))
     }
 
+    /// The LOCK form of `kind` on memory, and its state and flags: INC or DEC for a step of one
+    /// where `incdec` and the policy allow, which leave CF alone.
+    #[allow(clippy::too_many_arguments)] // Python's parameters
     fn locked(
         &mut self,
         rmw: OperationId,
@@ -218,7 +221,39 @@ impl Selector<'_> {
         pointer: ValueId,
         value: ValueId,
         input_state: ValueId,
-    ) -> Result<ValueId> {
+        incdec: bool,
+    ) -> Result<(ValueId, ValueId)> {
+        let use_inc_dec = self.policy.optimize_for_size
+            || !self
+                .policy
+                .features
+                .contains(crate::x86::gen_tables::features::TuningSlowIncDec);
+        if incdec
+            && use_inc_dec
+            && (kind == "add" || kind == "sub")
+            && let Some(step) = matchers::int_constant(self.cx, value)
+        {
+            let modulus = num_bigint::BigInt::from(1) << bits;
+            let step = if kind == "sub" { -step } else { step.clone() };
+            let step = ((step % &modulus) + &modulus) % &modulus;
+            let opcode = if step == num_bigint::BigInt::from(1) {
+                Some(increment(bits))
+            } else if step == &modulus - 1 {
+                Some(decrement(bits))
+            } else {
+                None
+            };
+            if let Some(opcode) = opcode {
+                let block = self.parent(rmw);
+                let builder = MachineBuilder::new(opcode, block).state(Input::Later(input_state));
+                let builder = self.atomic_address(builder, "dst", pointer)?;
+                let built = self.build(builder)?;
+                return Ok((
+                    built.state().expect("a locked operation's state"),
+                    built.result("eflags"),
+                ));
+            }
+        }
         let (register_form, immediate_form) = locked_memory_forms(kind, bits)
             .ok_or_else(|| format!("no LOCK form of atomicrmw {kind}"))?;
         let immediate = if bits >= 32 {
@@ -239,7 +274,68 @@ impl Selector<'_> {
         }
         let builder = self.atomic_address(builder, "dst", pointer)?;
         let built = self.build(builder)?;
-        Ok(built.state().expect("a locked operation's state"))
+        Ok((
+            built.state().expect("a locked operation's state"),
+            built.result("eflags"),
+        ))
+    }
+
+    /// `llvm.x86.atomic.add.cc.iN(ptr, iN value, i32 cond)` and its sub, and, or and xor: the
+    /// LOCK form of the operation on memory and SETcc of `cond`, an X86::CondCode, on its flags,
+    /// as an i8 0 or 1.
+    pub(super) fn select_atomic_flag_test(
+        &mut self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<(Selected, Option<ValueId>)> {
+        let result = matchers::result_value(self.cx, call);
+        if let (Some(&state), Some(&byte)) =
+            (self.state_map.get(&call), self.value_map.get(&result))
+        {
+            return Ok((state, Some(byte)));
+        }
+        let (kind, bits) = parse_flag_test(name).ok_or("an atomic flag test")?;
+        let arguments = matchers::call_arguments(self.cx, call);
+        let return_type = match matchers::call_view(self.cx, call).map(|v| v.function_type) {
+            Some(Type::Llvm(text)) => match LlvmType::from_mir_text(text) {
+                LlvmType::Function { result, .. } => *result,
+                _ => LlvmType::Void,
+            },
+            _ => LlvmType::Void,
+        };
+        let condition = if arguments.len() == 3 {
+            matchers::int_constant(self.cx, arguments[2])
+                .and_then(|c| u8::try_from(c).ok())
+                .filter(|&c| c < 16)
+        } else {
+            None
+        };
+        let Some(condition) = condition.filter(|_| {
+            matches!(
+                matchers::value_type(self.cx, arguments[0]),
+                LlvmType::Pointer { .. }
+            ) && matchers::value_type(self.cx, arguments[1]) == LlvmType::Integer(bits)
+                && return_type == LlvmType::Integer(8)
+        }) else {
+            return Err(format!("Invalid atomic flag test {name}"));
+        };
+        let condition = CondCode(condition);
+        let input_state = self.state_input(call);
+        let (state, flags) = self.locked(
+            call,
+            kind,
+            bits,
+            arguments[0],
+            arguments[1],
+            input_state,
+            !CARRY_READERS.contains(&condition),
+        )?;
+        let block = self.parent(call);
+        let byte = self.setcc(block, flags, condition)?;
+        let state = Selected::Value(state);
+        self.map_state(call, state);
+        self.map_value(result, byte);
+        Ok((state, Some(byte)))
     }
 
     /// A `seq_cst` store of an integer or pointer as XCHG, whose implicit lock keeps later loads
@@ -372,4 +468,43 @@ fn bit_test_forms(kind: &str, bits: u32) -> (Opcode, Opcode) {
         ("btc", 32) => (LOCK_BTC32m, LOCK_BTC_RM32rm),
         _ => (LOCK_BTC64m, LOCK_BTC_RM64rm),
     }
+}
+
+fn increment(bits: u32) -> Opcode {
+    match bits {
+        8 => LOCK_INC8m,
+        16 => LOCK_INC16m,
+        32 => LOCK_INC32m,
+        _ => LOCK_INC64m,
+    }
+}
+
+fn decrement(bits: u32) -> Opcode {
+    match bits {
+        8 => LOCK_DEC8m,
+        16 => LOCK_DEC16m,
+        32 => LOCK_DEC32m,
+        _ => LOCK_DEC64m,
+    }
+}
+
+/// The conditions that read CF, which INC and DEC leave alone.
+const CARRY_READERS: [CondCode; 4] = [
+    CondCode::BELOW,
+    CondCode::ABOVE_EQUAL,
+    CondCode::BELOW_EQUAL,
+    CondCode::ABOVE,
+];
+
+/// The operation and width of `llvm.x86.atomic.{add,sub,and,or,xor}.cc.i{8,16,32,64}`.
+pub(super) fn parse_flag_test(name: &str) -> Option<(&'static str, u32)> {
+    let rest = name.strip_prefix("llvm.x86.atomic.")?;
+    let (kind, rest) = rest.split_once(".cc.i")?;
+    let kind = ["add", "sub", "and", "or", "xor"]
+        .into_iter()
+        .find(|k| *k == kind)?;
+    let bits = [8u32, 16, 32, 64]
+        .into_iter()
+        .find(|b| b.to_string() == rest)?;
+    Some((kind, bits))
 }

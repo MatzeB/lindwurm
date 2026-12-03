@@ -2061,8 +2061,9 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         )
         .on_callees(&crate::isel::expand::FLOAT_MINMAX_INTRINSICS),
         // Before the expansion, which would make their RMWs loops.
-        crate::x86::atomic_rewrites::rule_atomic_sign_xor(),
         crate::x86::atomic_rewrites::rule_atomic_bit_test(),
+        crate::x86::atomic_rewrites::rule_atomic_flag_test(),
+        crate::x86::atomic_rewrites::rule_atomic_sign_xor(),
         crate::isel::atomic_expand::atomic_rmw_rule(
             crate::x86::select::native_atomic_rmw,
             &crate::x86::select::ATOMIC_EXCHANGE_WIDTHS,
