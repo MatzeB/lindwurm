@@ -1,0 +1,625 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: the SSE4.2 string comparisons as PCMPESTRI/M with the lengths in
+// EAX and EDX and PCMPISTRI/M, the index read from ECX, the mask left in
+// XMM0, and each flag projection a SETcc of the instruction's flags (seta,
+// setb, seto, sets, sete). The immediate is the call's byte, 255 for -1. A
+// load of the second string only the call reads is the memory operand,
+// unaligned too and before a store to it; the first string's load and a
+// volatile load stay loads. The index and two projections of the same
+// operands are one PCMPISTRI, a mask and a projection one PCMPESTRM; an
+// index and a mask need both forms. A branch on a projection reads the
+// flags (`jae`), and the index after the loop shares the loop's
+// instruction. AVX functions get the VEX forms. pcmpstr.ll is the input;
+// cg.pcmpstr.t runs pcmpstr_check.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @estri(<16 x i8>, i32, <16 x i8>, i32) #0
+declare <16 x i8> @estrm(<16 x i8>, i32, <16 x i8>, i32) #0
+declare i32 @estria(<16 x i8>, i32, <16 x i8>, i32) #0
+declare i32 @estric(<16 x i8>, i32, <16 x i8>, i32) #0
+declare i32 @estrio(<16 x i8>, i32, <16 x i8>, i32) #0
+declare i32 @estris(<16 x i8>, i32, <16 x i8>, i32) #0
+declare i32 @estriz(<16 x i8>, i32, <16 x i8>, i32) #0
+declare i32 @istri(<16 x i8>, <16 x i8>) #0
+declare <16 x i8> @istrm(<16 x i8>, <16 x i8>) #0
+declare i32 @istria(<16 x i8>, <16 x i8>) #0
+declare i32 @istric(<16 x i8>, <16 x i8>) #0
+declare i32 @istrio(<16 x i8>, <16 x i8>) #0
+declare i32 @istris(<16 x i8>, <16 x i8>) #0
+declare i32 @istriz(<16 x i8>, <16 x i8>) #0
+declare i32 @istri_imm0(<16 x i8>, <16 x i8>) #0
+declare i32 @istri_imm255(<16 x i8>, <16 x i8>) #0
+declare i32 @estri_constant_lengths(<16 x i8>, <16 x i8>) #0
+declare i32 @istri_load(<16 x i8>, ptr) #0
+declare <16 x i8> @estrm_load(<16 x i8>, i32, ptr, i32) #0
+declare i32 @estriz_load(<16 x i8>, i32, ptr, i32) #0
+declare i32 @istri_first_load(ptr, <16 x i8>) #0
+declare i32 @istri_volatile(<16 x i8>, ptr) #0
+declare i32 @istri_store_between(<16 x i8>, ptr) #0
+declare i32 @istri_shared(<16 x i8>, <16 x i8>) #0
+declare <16 x i8> @estrm_shared(<16 x i8>, i32, <16 x i8>, i32, ptr) #0
+declare i32 @istr_index_and_mask(<16 x i8>, <16 x i8>, ptr) #0
+declare ptr @find_byte(ptr, <16 x i8>) #0
+declare i32 @istri_avx(<16 x i8>, <16 x i8>) #1
+declare <16 x i8> @istrm_avx(<16 x i8>, ptr) #1
+declare i32 @estri_avx(<16 x i8>, i32, ptr, i32) #1
+declare <16 x i8> @estrm_avx(<16 x i8>, i32, <16 x i8>, i32) #1
+declare i32 @llvm.x86.sse42.pcmpestri128(<16 x i8>, i32, <16 x i8>, i32, i8 immarg)
+declare <16 x i8> @llvm.x86.sse42.pcmpestrm128(<16 x i8>, i32, <16 x i8>, i32, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpestria128(<16 x i8>, i32, <16 x i8>, i32, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpestric128(<16 x i8>, i32, <16 x i8>, i32, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpestrio128(<16 x i8>, i32, <16 x i8>, i32, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpestris128(<16 x i8>, i32, <16 x i8>, i32, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpestriz128(<16 x i8>, i32, <16 x i8>, i32, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpistri128(<16 x i8>, <16 x i8>, i8 immarg)
+declare <16 x i8> @llvm.x86.sse42.pcmpistrm128(<16 x i8>, <16 x i8>, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpistria128(<16 x i8>, <16 x i8>, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpistric128(<16 x i8>, <16 x i8>, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpistrio128(<16 x i8>, <16 x i8>, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpistris128(<16 x i8>, <16 x i8>, i8 immarg)
+declare i32 @llvm.x86.sse42.pcmpistriz128(<16 x i8>, <16 x i8>, i8 immarg)
+attributes #0 = { nounwind "target-features"="+sse4.2" }
+attributes #1 = { nounwind "target-features"="+avx,+sse4.2" }
+}
+g = import generic
+func @estri {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %b:llvm<<16 x i8>>, %lb:llvm<i32>):
+    %1:llvm<i8> = g.iconst [12]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestri128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// estri:
+// 	movl	%edi, %eax
+// 	movl	%esi, %edx
+// 	pcmpestri	$12, %xmm1, %xmm0
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @estrm {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %b:llvm<<16 x i8>>, %lb:llvm<i32>):
+    %1:llvm<i8> = g.iconst [72]
+    %r:llvm<<16 x i8>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestrm128", function_type=llvm<"<16 x i8> (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i8>>):
+}
+// ```output
+// estrm:
+// 	movl	%edi, %eax
+// 	movl	%esi, %edx
+// 	pcmpestrm	$72, %xmm1, %xmm0
+// 	retq
+// ```
+func @estria {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %b:llvm<<16 x i8>>, %lb:llvm<i32>):
+    %1:llvm<i8> = g.iconst [0]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestria128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// estria:
+// 	movl	%edi, %eax
+// 	movl	%esi, %edx
+// 	pcmpestri	$0, %xmm1, %xmm0
+// 	seta	%al
+// 	movzbl	%al, %eax
+// 	retq
+// ```
+func @estric {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %b:llvm<<16 x i8>>, %lb:llvm<i32>):
+    %1:llvm<i8> = g.iconst [0]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestric128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// estric:
+// 	movl	%edi, %eax
+// 	movl	%esi, %edx
+// 	pcmpestri	$0, %xmm1, %xmm0
+// 	setb	%al
+// 	movzbl	%al, %eax
+// 	retq
+// ```
+func @estrio {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %b:llvm<<16 x i8>>, %lb:llvm<i32>):
+    %1:llvm<i8> = g.iconst [0]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestrio128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// estrio:
+// 	movl	%edi, %eax
+// 	movl	%esi, %edx
+// 	pcmpestri	$0, %xmm1, %xmm0
+// 	seto	%al
+// 	movzbl	%al, %eax
+// 	retq
+// ```
+func @estris {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %b:llvm<<16 x i8>>, %lb:llvm<i32>):
+    %1:llvm<i8> = g.iconst [0]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestris128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// estris:
+// 	movl	%edi, %eax
+// 	movl	%esi, %edx
+// 	pcmpestri	$0, %xmm1, %xmm0
+// 	sets	%al
+// 	movzbl	%al, %eax
+// 	retq
+// ```
+func @estriz {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %b:llvm<<16 x i8>>, %lb:llvm<i32>):
+    %1:llvm<i8> = g.iconst [0]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestriz128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// estriz:
+// 	movl	%edi, %eax
+// 	movl	%esi, %edx
+// 	pcmpestri	$0, %xmm1, %xmm0
+// 	sete	%al
+// 	movzbl	%al, %eax
+// 	retq
+// ```
+func @istri {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [12]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// istri:
+// 	pcmpistri	$12, %xmm1, %xmm0
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @istrm {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [64]
+    %r:llvm<<16 x i8>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistrm128", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i8>>):
+}
+// ```output
+// istrm:
+// 	pcmpistrm	$64, %xmm1, %xmm0
+// 	retq
+// ```
+func @istria {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [4]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistria128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// istria:
+// 	xorl	%eax, %eax
+// 	pcmpistri	$4, %xmm1, %xmm0
+// 	seta	%al
+// 	retq
+// ```
+func @istric {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [4]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistric128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// istric:
+// 	xorl	%eax, %eax
+// 	pcmpistri	$4, %xmm1, %xmm0
+// 	setb	%al
+// 	retq
+// ```
+func @istrio {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [4]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistrio128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// istrio:
+// 	xorl	%eax, %eax
+// 	pcmpistri	$4, %xmm1, %xmm0
+// 	seto	%al
+// 	retq
+// ```
+func @istris {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [4]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistris128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// istris:
+// 	xorl	%eax, %eax
+// 	pcmpistri	$4, %xmm1, %xmm0
+// 	sets	%al
+// 	retq
+// ```
+func @istriz {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [4]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistriz128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// istriz:
+// 	xorl	%eax, %eax
+// 	pcmpistri	$4, %xmm1, %xmm0
+// 	sete	%al
+// 	retq
+// ```
+func @istri_imm0 {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [0]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// istri_imm0:
+// 	pcmpistri	$0, %xmm1, %xmm0
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @istri_imm255 {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [-1]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// istri_imm255:
+// 	pcmpistri	$255, %xmm1, %xmm0
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @estri_constant_lengths {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i32> = g.iconst [16]
+    %2:llvm<i32> = g.iconst [-5]
+    %3:llvm<i8> = g.iconst [1]
+    %r:llvm<i32>, %4:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestri128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %1, %b, %2, %3, %0
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// estri_constant_lengths:
+// 	movl	$16, %eax
+// 	movl	$4294967291, %edx
+// 	pcmpestri	$1, %xmm1, %xmm0
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @istri_load {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %b:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<i8> = g.iconst [12]
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// istri_load:
+// 	pcmpistri	$12, (%rdi), %xmm0
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @estrm_load {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %p:llvm<ptr>, %lb:llvm<i32>):
+    %b:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<i8> = g.iconst [8]
+    %r:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestrm128", function_type=llvm<"<16 x i8> (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<16 x i8>>):
+}
+// ```output
+// estrm_load:
+// 	movl	%edi, %eax
+// 	pcmpestrm	$8, (%rsi), %xmm0
+// 	retq
+// ```
+func @estriz_load {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %p:llvm<ptr>, %lb:llvm<i32>):
+    %b:llvm<<16 x i8>>, %1:state = g.load [align=16] %p, %0
+    %2:llvm<i8> = g.iconst [0]
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestriz128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// estriz_load:
+// 	movl	%edi, %eax
+// 	pcmpestri	$0, (%rsi), %xmm0
+// 	sete	%al
+// 	movzbl	%al, %eax
+// 	retq
+// ```
+func @istri_first_load {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<<16 x i8>>):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<i8> = g.iconst [12]
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// istri_first_load:
+// 	movups	(%rdi), %xmm1
+// 	pcmpistri	$12, %xmm0, %xmm1
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @istri_volatile {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %b:llvm<<16 x i8>>, %1:state = g.load [align=1, volatile=true] %p, %0
+    %2:llvm<i8> = g.iconst [12]
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// istri_volatile:
+// 	movups	(%rdi), %xmm1
+// 	pcmpistri	$12, %xmm1, %xmm0
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @istri_store_between {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %b:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %3:state = g.store [align=1] %2, %p, %1
+    %4:llvm<i8> = g.iconst [12]
+    %r:llvm<i32>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %4, %3
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// istri_store_between:
+// 	pcmpistri	$12, (%rdi), %xmm0
+// 	xorps	%xmm0, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @istri_shared {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [12]
+    %i:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    %z:llvm<i32>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistriz128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %2
+    %c:llvm<i32>, %4:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistric128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %3
+    %s1:llvm<i32> = g.add %i, %z
+    %s2:llvm<i32> = g.mul %s1, %c
+    g.return
+    > ^exit %4, %s2
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// istri_shared:
+// 	xorl	%edx, %edx
+// 	xorl	%eax, %eax
+// 	pcmpistri	$12, %xmm1, %xmm0
+// 	sete	%al
+// 	leal	(%rcx,%rax), %eax
+// 	setb	%dl
+// 	imull	%edx, %eax
+// 	retq
+// ```
+func @estrm_shared {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %b:llvm<<16 x i8>>, %lb:llvm<i32>, %flag:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [64]
+    %m:llvm<<16 x i8>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestrm128", function_type=llvm<"<16 x i8> (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %0
+    %c:llvm<i32>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestric128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %2
+    %4:state = g.store %c, %flag, %3
+    g.return
+    > ^exit %4, %m
+  ^exit(%5:state, %6:llvm<<16 x i8>>):
+}
+// ```output
+// estrm_shared:
+// 	movl	%edi, %eax
+// 	movq	%rdx, %rcx
+// 	movl	%esi, %edx
+// 	xorl	%esi, %esi
+// 	pcmpestrm	$64, %xmm1, %xmm0
+// 	setb	%sil
+// 	movl	%esi, (%rcx)
+// 	retq
+// ```
+func @istr_index_and_mask {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>, %mask:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [12]
+    %i:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    %m:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistrm128", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %2
+    %4:llvm<i8> = g.iconst [76]
+    %j:llvm<i32>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %4, %3
+    %6:state = g.store %m, %mask, %5
+    %s:llvm<i32> = g.add %i, %j
+    g.return
+    > ^exit %6, %s
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// istr_index_and_mask:
+// 	movaps	%xmm0, %xmm2
+// 	pcmpistrm	$12, %xmm1, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	pcmpistri	$12, %xmm1, %xmm2
+// 	movl	%ecx, %eax
+// 	pcmpistri	$76, %xmm1, %xmm2
+// 	addl	%ecx, %eax
+// 	retq
+// ```
+func @find_byte {
+  attributes nounwind "target-features"="+sse4.2"
+  ^entry(%0:state, %s:llvm<ptr>, %needle:llvm<<16 x i8>>):
+    %1:llvm<i64> = g.iconst [-16]
+    %scevgep:llvm<ptr> = g.ptr_add %s, %1
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i8> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [0]
+    g.br
+    > ^loop %0, %scevgep
+  ^loop(%5:state, %lsr.iv:llvm<ptr>):
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %2
+    %block:llvm<<16 x i8>>, %6:state = g.load [align=1] %scevgep2, %5
+    %found:llvm<i32>, %7:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistric128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %needle, %block, %3, %6
+    %again:llvm<i1> = g.icmp [pred=$g.eq] %found, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %2
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %7, %scevgep1
+    > ^done %7
+  ^done(%8:state):
+    %index:llvm<i32>, %9:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %needle, %block, %3, %8
+    %offset:llvm<i64> = g.zext %index
+    %at:llvm<ptr> = g.ptr_add %scevgep1, %offset
+    g.return
+    > ^exit %9, %at
+  ^exit(%10:state, %11:llvm<ptr>):
+}
+// ```output
+// find_byte:
+// 	subq	$16, %rdi
+// 	jmp	.LBB26_2
+// 	.p2align	5
+// .LBB26_1:
+// 	addq	$16, %rdi
+// .LBB26_2:
+// 	movups	16(%rdi), %xmm1
+// 	pcmpistri	$0, %xmm1, %xmm0
+// 	jae	.LBB26_1
+// 	leaq	16(%rdi,%rcx), %rax
+// 	retq
+// ```
+func @istri_avx {
+  attributes nounwind "target-features"="+avx,+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %1:llvm<i8> = g.iconst [12]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistri128", function_type=llvm<"i32 (<16 x i8>, <16 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// istri_avx:
+// 	vpcmpistri	$12, %xmm1, %xmm0
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @istrm_avx {
+  attributes nounwind "target-features"="+avx,+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %b:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<i8> = g.iconst [64]
+    %r:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpistrm128", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>, i8)">] %a, %b, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<16 x i8>>):
+}
+// ```output
+// istrm_avx:
+// 	vpcmpistrm	$64, (%rdi), %xmm0
+// 	retq
+// ```
+func @estri_avx {
+  attributes nounwind "target-features"="+avx,+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %p:llvm<ptr>, %lb:llvm<i32>):
+    %b:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<i8> = g.iconst [12]
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestri128", function_type=llvm<"i32 (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %2, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// estri_avx:
+// 	movl	%edi, %eax
+// 	vpcmpestri	$12, (%rsi), %xmm0
+// 	movl	%ecx, %eax
+// 	retq
+// ```
+func @estrm_avx {
+  attributes nounwind "target-features"="+avx,+sse4.2"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %la:llvm<i32>, %b:llvm<<16 x i8>>, %lb:llvm<i32>):
+    %1:llvm<i8> = g.iconst [72]
+    %r:llvm<<16 x i8>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.sse42.pcmpestrm128", function_type=llvm<"<16 x i8> (<16 x i8>, i32, <16 x i8>, i32, i8)">] %a, %la, %b, %lb, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i8>>):
+}
+// ```output
+// estrm_avx:
+// 	movl	%edi, %eax
+// 	movl	%esi, %edx
+// 	vpcmpestrm	$72, %xmm1, %xmm0
+// 	retq
+// ```

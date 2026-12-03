@@ -43,6 +43,8 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
   load of the data of its width that only the call reads as the memory
   operand. It needs the `crc32` feature, as in LLVM. The 64-bit form leaves
   the upper half of its result zero (x86/extension_analysis.py).
+- `x86.sse42.pcmp{e,i}str*128`, the string comparisons, are PCMPESTRI/M
+  and PCMPISTRI/M (x86/isel/_isel_string_compare.py).
 - `pdep` and `pext` are BMI2's PDEP and PEXT, of i8 and i16 in 32 bits as
   LLVM promotes them: PDEP deposits the low source bits at the mask's set
   bits, so mask bits above the width only fill result bits nobody reads;
@@ -82,6 +84,7 @@ from ._isel_address import match_address
 from ._isel_bswap import byte_swap
 from ._isel_counters import COUNTER_INTRINSICS
 from ._isel_rounding import select_rounding
+from ._isel_string_compare import is_string_compare, isel_pcmpstr
 from .isel_context import X86ISel
 
 # Intrinsics that are the libm function of the same name: `llvm.floor.f64`
@@ -600,6 +603,8 @@ def select_intrinsic(
         result = _deposit_extract(ctx, llvm_call, name, base)
     elif name in _CRC32:
         result = _crc32(ctx, llvm_call, name)
+    elif is_string_compare(name):
+        result = isel_pcmpstr(ctx, llvm_call, name)
     else:
         return None
     isel_map_value(ctx, llvm_call, result)

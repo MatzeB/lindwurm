@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 23 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 37 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 26 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,636 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 1,622 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -30,6 +30,16 @@ groups address reported inputs.
   CRC32 feature and select register and folded data-memory forms. The old
   `llvm.x86.sse42.crc32.64.8` is absent from LLVM 23's inventory, where an
   IR upgrade uses `.32.8` and a zero extension.
+- The fourteen SSE4.2 string comparisons reach
+  `x86/isel/_isel_string_compare.py`. PCMPESTRI/M take the lengths in EAX
+  and EDX; the index comes from ECX, the mask from XMM0, and each flag
+  projection is a SETcc of the instruction's flags, which a branch or
+  select on the projection reads directly. A flag projection uses the
+  index form, or the mask form where only a mask call of the same
+  operands needs one, so that placement CSE leaves one instruction for
+  all of them. The second string folds a load of all 128 bits at any
+  alignment. They need SSE4.2, AVX functions get the VEX forms, and LLVM
+  folds none of them.
 - AES rounds at 128 and 256 bits, plus AESIMC and AESKEYGENASSIST, have
   appropriate register/memory forms, immediate handling, and feature
   checks. Existing VEX/EVEX passes can change encodings where legal. VAES
@@ -272,20 +282,20 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.sse42.pcmpestri128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS | Missing |
-| `llvm.x86.sse42.pcmpestria128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, !CF and !ZF | Missing |
-| `llvm.x86.sse42.pcmpestric128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, CF | Missing |
-| `llvm.x86.sse42.pcmpestrio128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, OF | Missing |
-| `llvm.x86.sse42.pcmpestris128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, SF | Missing |
-| `llvm.x86.sse42.pcmpestriz128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, ZF | Missing |
-| `llvm.x86.sse42.pcmpestrm128` | `<16 x i8> (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS | Missing |
-| `llvm.x86.sse42.pcmpistri128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS | Missing |
-| `llvm.x86.sse42.pcmpistria128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, !CF and !ZF | Missing |
-| `llvm.x86.sse42.pcmpistric128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, CF | Missing |
-| `llvm.x86.sse42.pcmpistrio128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, OF | Missing |
-| `llvm.x86.sse42.pcmpistris128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, SF | Missing |
-| `llvm.x86.sse42.pcmpistriz128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, ZF | Missing |
-| `llvm.x86.sse42.pcmpistrm128` | `<16 x i8> (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS | Missing |
+| `llvm.x86.sse42.pcmpestri128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS | Well |
+| `llvm.x86.sse42.pcmpestria128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, !CF and !ZF | Well |
+| `llvm.x86.sse42.pcmpestric128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, CF | Well |
+| `llvm.x86.sse42.pcmpestrio128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, OF | Well |
+| `llvm.x86.sse42.pcmpestris128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, SF | Well |
+| `llvm.x86.sse42.pcmpestriz128` | `i32 (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS, ZF | Well |
+| `llvm.x86.sse42.pcmpestrm128` | `<16 x i8> (<16 x i8>, i32, <16 x i8>, i32, i8)` | `none` | 4 | D, defines EFLAGS | Well |
+| `llvm.x86.sse42.pcmpistri128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS | Well |
+| `llvm.x86.sse42.pcmpistria128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, !CF and !ZF | Well |
+| `llvm.x86.sse42.pcmpistric128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, CF | Well |
+| `llvm.x86.sse42.pcmpistrio128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, OF | Well |
+| `llvm.x86.sse42.pcmpistris128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, SF | Well |
+| `llvm.x86.sse42.pcmpistriz128` | `i32 (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS, ZF | Well |
+| `llvm.x86.sse42.pcmpistrm128` | `<16 x i8> (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D, defines EFLAGS | Well |
 
 ### Carry, borrow, random and seed results
 

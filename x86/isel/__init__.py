@@ -476,6 +476,7 @@ from ..instruction_lists import (
 )
 from ..lifetime import LIFETIME_END, LIFETIME_START, discard_unused_lifetimes
 from ..mutate import make_jump as make_jump
+from ..mutate import negate_ccode
 from ..operands import (
     CCODE,
     CCODE_INVERTED,
@@ -3491,6 +3492,19 @@ def _select_icmp_flags(
             ccode = CCODE.SIGN
         elif ccode is CCODE.GREATER_EQUAL:
             ccode = CCODE.NOT_SIGN
+        # A target intrinsic's boolean that is a SETcc of its flags, such as
+        # an SSE4.2 string comparison's flag projection: those flags, with
+        # its condition or the opposite one.
+        if (
+            ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL)
+            and g.matches(lhs, generic_ops.I_BuiltinCall)
+            and (setcc := _setcc_source(_isel_value_now(ctx, lhs))) is not None
+            and not _flags_pin_into_loop(ctx, lhs, block)
+        ):
+            condition, flags = setcc
+            if ccode is CCODE.EQUAL:
+                condition = negate_ccode(condition)
+            return condition, flags
         # A vector's or-reduction against zero: `ptest` of the vector.
         if ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL) and (
             (flags := _isel_vectors.zero_test_flags(ctx, block, lhs)) is not None

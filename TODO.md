@@ -379,11 +379,11 @@ family tables to track later work.
    carrier needs MMX register-bank support. Handle the PMADDWD/PMULH
    follow-ups, VNNI dot products and IFMA multiply-adds in their own
    width-specific batches.
-3. **Packed string comparisons.** Start with `llvm.x86.sse42.pcmpestri128`
-   and its mask and flag siblings, then share the plumbing with PCMPISTRI/M.
-   Model length inputs, implicit destinations, flags and the immarg.
-   Share compatible index-or-mask and flag projections. Use explicit and
-   implicit lengths, polarity, and a legal memory source in the fixtures.
+3. **Packed string comparisons.** Done for all fourteen IDs
+   (`x86/isel/_isel_string_compare.py`). A projection sharing the mask
+   form's flags looks only for a mask call of the same operand values:
+   with an equal constant defined twice, a projection and a mask still
+   take two instructions.
 4. **Carry and borrow.** Lower `addcarry.{32,64}` and
    `subborrow.{32,64}` via existing ADC/SBB building blocks. Preserve
    the aggregate field order and connect adjacent flag users where safe.
