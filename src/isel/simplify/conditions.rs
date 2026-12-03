@@ -19,6 +19,7 @@ use crate::mir::generic::{GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::{One, Zero};
+use std::rc::Rc;
 
 pub const MAX_DEPTH: usize = 6;
 
@@ -391,46 +392,30 @@ pub fn implied_by_dominating_condition(
     implied_comparison(sx, &Term::Value(value), predicate, left, right, is_true, 0)
 }
 
-/// The `llvm.assume` calls of the function.
-fn assumptions(sx: &Sx<'_>) -> std::rc::Rc<Vec<OperationId>> {
-    if let Some(known) = &*sx.state.assumptions.borrow() {
-        if cfg!(debug_assertions) {
-            assert_eq!(**known, find_assumptions(sx), "stale assumptions");
-        }
-        return known.clone();
-    }
-    let found = std::rc::Rc::new(find_assumptions(sx));
-    *sx.state.assumptions.borrow_mut() = Some(found.clone());
-    found
-}
-
-/// The `llvm.assume` calls of the function, in order.
-fn find_assumptions(sx: &Sx<'_>) -> Vec<OperationId> {
-    let Some(function) = sx.function else {
-        return Vec::new();
-    };
-    let mut result = Vec::new();
-    for &block in function.blocks(sx.mir) {
-        for &operation in sx.mir.block(block).operations() {
-            if sx.mir.operation(operation).results().is_empty()
-                && intrinsic_call(sx, operation).as_deref() == Some("llvm.assume")
-            {
-                result.push(operation);
-            }
-        }
-    }
-    result
-}
-
-/// The base name of an intrinsic a call without results calls.
-pub fn intrinsic_call(sx: &Sx<'_>, operation: OperationId) -> Option<String> {
-    if sx.opcode(operation) != GenericOp::BuiltinCall.id() {
-        return None;
-    }
-    let GenericProps::BuiltinCall(record) = sx.generic(operation) else {
-        panic!("a builtin call without its properties");
-    };
-    Some(intrinsic_base(&record.callee_name))
+/// Index the result-less assume calls once in function order.
+fn assumptions(sx: &Sx<'_>) -> Rc<[OperationId]> {
+    let mut cached = sx.state.assumptions.borrow_mut();
+    cached
+        .get_or_insert_with(|| {
+            let Some(function) = sx.function else {
+                return Rc::from([]);
+            };
+            function
+                .blocks(sx.mir)
+                .iter()
+                .flat_map(|&block| sx.mir.block(block).operations().iter().copied())
+                .filter(|&operation| {
+                    sx.opcode(operation) == GenericOp::BuiltinCall.id()
+                        && sx.mir.operation(operation).results().is_empty()
+                        && matches!(
+                            sx.generic(operation),
+                            GenericProps::BuiltinCall(record)
+                                if intrinsic_base(&record.callee_name) == "llvm.assume"
+                        )
+                })
+                .collect()
+        })
+        .clone()
 }
 
 /// LLVM's isValidAssumeForContext, as far as the MIR knows positions: the assumption comes
@@ -481,6 +466,9 @@ pub fn implied_by_assumption(
         return None;
     }
     for &assumption in assumptions(sx).iter() {
+        if !valid_for_context(sx, assumption) {
+            continue;
+        }
         // The condition; the call may thread state or not.
         let condition = sx
             .operands(assumption)
@@ -489,7 +477,7 @@ pub fn implied_by_assumption(
             .expect("StopIteration: an assumption without a condition");
         let result =
             implied_comparison(sx, &Term::Value(condition), predicate, left, right, true, 0);
-        if result.is_some() && valid_for_context(sx, assumption) {
+        if result.is_some() {
             return result;
         }
     }

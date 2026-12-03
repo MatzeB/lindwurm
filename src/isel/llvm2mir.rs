@@ -1000,6 +1000,8 @@ pub fn llvm2mir(
     };
     // Block arguments: the state, then the phis. A landingpad is an input of its block as its
     // phis are: the pad of each invoke that unwinds here passes on what the unwinder set.
+    let mut phi_inputs: HashMap<BlockId, Vec<PhiInputs>> = HashMap::default();
+    let mut landing_pads: HashMap<BlockId, InstructionId> = HashMap::default();
     for &source in &layout_blocks {
         let block = transfer.blocks[&source];
         transfer.context.add_argument(block, Type::State);
@@ -1007,6 +1009,14 @@ pub fn llvm2mir(
             let data = llvm.instruction(instruction)?;
             if !matches!(data.opcode, Opcode::Phi | Opcode::LandingPad) {
                 continue;
+            }
+            if data.opcode == Opcode::Phi {
+                phi_inputs
+                    .entry(source)
+                    .or_default()
+                    .push(index_phi_inputs(llvm, instruction)?);
+            } else {
+                landing_pads.entry(source).or_insert(instruction);
             }
             let result = data.result.ok_or(crate::llvm_ir::IrError::BrokenLink)?;
             let ty = transfer.value_type(&llvm.value(result)?.ty)?;
@@ -1183,16 +1193,13 @@ pub fn llvm2mir(
                 .and_modify(|n| *n += 1)
                 .or_insert(0);
             let mut edge_values = vec![transfer.state_out[&source]];
-            for &phi in llvm.block(destination)?.instructions() {
-                let phi_data = llvm.instruction(phi)?;
-                if phi_data.opcode != Opcode::Phi {
-                    break;
-                }
-                let input = phi_input(llvm, phi, source, occurrence)?;
+            for incoming in phi_inputs.get(&destination).into_iter().flatten() {
+                let matches = incoming.get(&source).map_or(&[][..], Vec::as_slice);
+                let input = phi_input(matches, occurrence)?;
                 edge_values.push(transfer.operand_value(input)?);
             }
             let landing = transfer.blocks[&destination];
-            let Some(landing_pad) = landing_pad_of(llvm, destination)? else {
+            let Some(&landing_pad) = landing_pads.get(&destination) else {
                 transfer.context.add_successor(block, landing, &edge_values);
                 continue;
             };
@@ -1319,16 +1326,6 @@ pub fn llvm2mir(
     Ok(())
 }
 
-/// The `landingpad` of a block that invokes unwind to.
-fn landing_pad_of(llvm: &LlvmModule, block: BlockId) -> Result<Option<InstructionId>, Error> {
-    for &instruction in llvm.block(block)?.instructions() {
-        if llvm.instruction(instruction)?.opcode == Opcode::LandingPad {
-            return Ok(Some(instruction));
-        }
-    }
-    Ok(None)
-}
-
 /// The symbol of a type info a clause names; none for null, which catches everything.
 fn clause_type_info(llvm: &LlvmModule, value: LlvmValueId) -> Result<Option<String>, Error> {
     let data = llvm.value(value)?;
@@ -1390,29 +1387,34 @@ fn landing_pad_actions(llvm: &LlvmModule, landing_pad: InstructionId) -> Result<
     Ok(parts.join(", "))
 }
 
-fn phi_input(
-    llvm: &LlvmModule,
-    phi: InstructionId,
-    source: BlockId,
-    occurrence: usize,
-) -> Result<OperandId, Error> {
+/// A phi's inputs by predecessor block, each predecessor's in LLVM operand order.
+type PhiInputs = HashMap<BlockId, Vec<OperandId>>;
+
+/// Index each predecessor's inputs of `phi` in LLVM operand order (Python `_index_phi_inputs`).
+fn index_phi_inputs(llvm: &LlvmModule, phi: InstructionId) -> Result<PhiInputs, Error> {
     let data = llvm.instruction(phi)?;
-    let mut matches = Vec::new();
-    for incoming in data
+    let mut incoming: PhiInputs = HashMap::default();
+    for input in data
         .phi_incomings()
         .ok_or(crate::llvm_ir::IrError::BrokenLink)?
     {
-        let predecessor = llvm.operand(incoming.predecessor)?.value;
-        if predecessor.is_some_and(|p| {
-            llvm.value(p)
-                .is_ok_and(|v| v.kind == ValueKind::Block(source))
-        }) {
-            matches.push(incoming.value);
+        let predecessor = llvm.operand(input.predecessor)?.value;
+        if let Some(ValueKind::Block(block)) =
+            predecessor.and_then(|p| llvm.value(p).ok().map(|v| v.kind))
+        {
+            incoming.entry(block).or_default().push(input.value);
         }
     }
+    Ok(incoming)
+}
+
+fn phi_input(matches: &[OperandId], occurrence: usize) -> Result<OperandId, Error> {
+    if matches.len() == 1 {
+        return Ok(matches[0]);
+    }
     match matches.get(occurrence) {
-        Some(&value) if matches.len() == 1 || occurrence < matches.len() => Ok(value),
-        _ => unsupported("missing incoming value for phi"),
+        Some(&value) => Ok(value),
+        None => unsupported("missing incoming value for phi"),
     }
 }
 
