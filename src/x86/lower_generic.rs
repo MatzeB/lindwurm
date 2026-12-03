@@ -2060,6 +2060,10 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             expansion_rule(crate::isel::expand::expand_float_minmax),
         )
         .on_callees(&crate::isel::expand::FLOAT_MINMAX_INTRINSICS),
+        crate::isel::atomic_expand::atomic_rmw_rule(
+            crate::x86::select::native_atomic_rmw,
+            &crate::x86::select::ATOMIC_EXCHANGE_WIDTHS,
+        ),
         rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
         RewriteRule::new("R_LOWER_TYPE_ID", lower_type_id)

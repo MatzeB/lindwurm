@@ -1,6 +1,11 @@
 //! Atomic memory operations (Python's `_isel_atomics.py`): `cmpxchg` is LOCK CMPXCHG, `atomicrmw
 //! xchg` is XCHG, `add` and `sub` whose old value is read are LOCK XADD, and those whose old value
 //! is not read are the LOCK forms on memory; a `seq_cst` store is XCHG.
+//!
+//! [`native_atomic_rmw`] says which read-modify-writes these are; the others (`nand`,
+//! `min`/`max`, the floating-point ones, ..., and `and`/`or`/`xor` whose old value is read) are
+//! loops of compare-exchanges before selection (`isel/atomic_expand.rs`), and a floating-point
+//! `xchg` the `xchg` of its bits.
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
@@ -19,6 +24,30 @@ fn atomic_bits(ty: &LlvmType, what: &str) -> Result<u32> {
         LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Ok(*bits),
         other => Err(format!("Unsupported type in {what}: {other:?}")),
     }
+}
+
+/// The read-modify-writes this module selects.
+const NATIVE_OPERATIONS: [&str; 6] = ["xchg", "add", "sub", "and", "or", "xor"];
+/// The widths of LOCK CMPXCHG.
+pub const ATOMIC_EXCHANGE_WIDTHS: [u32; 4] = [8, 16, 32, 64];
+
+/// Whether `atomicrmw <kind>` of `ty` is selected here: XCHG, LOCK XADD and, the old value
+/// unread, the LOCK forms on memory. For `isel/atomic_expand.rs`, which makes the others
+/// compare-exchange loops.
+pub fn native_atomic_rmw(kind: &str, ty: &LlvmType, old_value_read: bool) -> bool {
+    if matches!(ty, LlvmType::Pointer { .. }) {
+        return kind == "xchg";
+    }
+    let LlvmType::Integer(bits) = ty else {
+        return false;
+    };
+    if !ATOMIC_EXCHANGE_WIDTHS.contains(bits) {
+        return false;
+    }
+    if matches!(kind, "and" | "or" | "xor") {
+        return !old_value_read;
+    }
+    NATIVE_OPERATIONS.contains(&kind)
 }
 
 fn sub_register(bits: u32) -> Option<SubRegIndex> {
@@ -128,8 +157,12 @@ impl Selector<'_> {
             &matchers::value_type(self.cx, old_value),
             &format!("atomicrmw {kind}"),
         )?;
-        if !matches!(kind, "xchg" | "add" | "sub" | "and" | "or" | "xor") {
-            return Err(format!("atomicrmw {kind} needs a compare-exchange loop"));
+        if !NATIVE_OPERATIONS.contains(&kind) {
+            // `isel/atomic_expand.rs` expands the operations it has loops for.
+            return Err(format!(
+                "atomicrmw {kind} of {}",
+                matchers::value_type(self.cx, old_value)
+            ));
         }
         let inputs = matchers::data_inputs(self.cx, rmw);
         let (pointer, value) = (inputs[0], inputs[1]);
@@ -151,7 +184,7 @@ impl Selector<'_> {
                 tied_flags = true;
             } else {
                 return Err(format!(
-                    "atomicrmw {kind} whose result is read needs a compare-exchange loop"
+                    "atomicrmw {kind} whose result is read was not expanded"
                 ));
             }
             let _ = tied_flags;
