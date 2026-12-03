@@ -23,6 +23,19 @@ calls and independent carry-producing arithmetic remain subject to normal
 scheduler repair and register verification. The bit-extraction runtime
 oracle and assembly captures cover these overlapping lifetimes.
 
+## Flags of a compare-exchange
+
+`lock cmpxchg` compares the expected value in RAX with memory and leaves
+what memory held in RAX either way, so its flags are those of `cmp
+expected, old`. A branch on the success of a `cmpxchg` reads ZF of the
+exchange directly. Where something clobbers the flags before it, a
+comparison, a call, the store of another condition, or the branch is in
+another block, `recompute_flags()` puts that `cmp` in front of the
+reader: the exchange cannot be repeated, and the comparison gives every
+flag, not only ZF. It keeps the expected value live to the reader;
+across a call that is one more callee-saved register or slot than a
+SETcc of the success would take.
+
 ## Flags live into an exit block
 
 The scheduler keeps the flags of a comparison live into a block whose only

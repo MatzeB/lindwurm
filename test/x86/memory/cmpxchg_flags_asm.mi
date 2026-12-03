@@ -1,0 +1,156 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: a branch on the success of a compare-exchange after something
+// clobbers the flags, a comparison, a call or the store of a SETcc, reads
+// the flags of `cmp` of the expected value with the old one in front of it:
+// the exchange cannot be repeated, and leaves the flags of that comparison.
+// atomics.ll (cg.atomics.t) is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @cas_branch_later(ptr, i64, i64, i64, i64)
+declare void @clobber_flags()
+declare i32 @cas_branch_after_call(ptr, i16, i16)
+declare i32 @cas_retry_compare(ptr, ptr)
+}
+g = import generic
+func @cas_branch_later {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i64>, %n:llvm<i64>, %a:llvm<i64>, %b:llvm<i64>):
+    %pair:llvm<{ i64, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %e, %n, %0
+    %less:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %less
+    > ^left %1
+    > ^right %1
+  ^left(%5:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %ok
+    > ^yes %5
+    > ^no %5
+  ^right(%6:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %ok
+    > ^yes %6
+    > ^no %6
+  ^yes(%7:state):
+    %which:llvm<i64> = g.select %less, %2, %3
+    g.return
+    > ^exit %7, %which
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %4
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// cas_branch_later:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	lock	cmpxchgq	%rdx, (%rdi)
+// 	cmpq	%r8, %rcx
+// 	jl	.LBB0_3
+// 	cmpq	%rax, %rsi
+// 	jne	.LBB0_4
+// .LBB0_2:
+// 	xorl	%eax, %eax
+// 	cmpq	%r8, %rcx
+// 	setge	%al
+// 	incq	%rax
+// 	retq
+// .LBB0_3:
+// 	cmpq	%rax, %rsi
+// 	je	.LBB0_2
+// .LBB0_4:
+// 	xorl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cas_branch_after_call {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i16>, %n:llvm<i16>):
+    %pair:llvm<{ i16, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire_release] %p, %e, %n, %0
+    %clobber_flags:llvm<ptr> = g.global [@clobber_flags]
+    %2:state = g.call [function_type=llvm<"void ()">] %clobber_flags, %1
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %ok
+    > ^yes %2
+    > ^no %2
+  ^yes(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// cas_branch_after_call:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	%esi, %eax
+// 	lock	cmpxchgw	%dx, (%rdi)
+// 	movl	%eax, (%rsp)
+// 	movl	%esi, 4(%rsp)
+// 	callq	clobber_flags@PLT
+// 	movl	4(%rsp), %eax
+// 	movl	(%rsp), %ecx
+// 	cmpw	%cx, %ax
+// 	je	.LBB1_2
+// 	xorl	%eax, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$1, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cas_retry_compare {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %init:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %0
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [7]
+    g.br
+    > ^loop %1, %init
+  ^loop(%4:state, %current:llvm<i32>):
+    %new:llvm<i32> = g.add %current, %2
+    %pair:llvm<{ i32, i1 }>, %5:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %current, %new, %4
+    %old:llvm<i32> = g.extract_value [indices=(0)] %pair
+    %seven:llvm<i1> = g.icmp [pred=$g.eq] %old, %3
+    %flag:llvm<i32> = g.zext %seven
+    %6:state = g.store %flag, %q, %5
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
+    g.br [probabilities=(0x04000000, 0x7c000000)] %ok
+    > ^done %6
+    > ^loop %6, %old
+  ^done(%7:state):
+    g.return
+    > ^exit %7, %old
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// cas_retry_compare:
+// 	.cfi_startproc
+// 	movl	(%rdi), %ecx
+// 	jmp	.LBB2_2
+// 	.p2align	4
+// 	.p2align	6,,24
+// .LBB2_1:
+// 	movl	%eax, %ecx
+// .LBB2_2:
+// 	leal	1(%rcx), %edx
+// 	movl	%ecx, %eax
+// 	lock	cmpxchgl	%edx, (%rdi)
+// 	xorl	%edx, %edx
+// 	cmpl	$7, %eax
+// 	sete	%dl
+// 	movl	%edx, (%rsi)
+// 	cmpl	%eax, %ecx
+// 	jne	.LBB2_1
+// 	retq
+// 	.cfi_endproc
+// ```

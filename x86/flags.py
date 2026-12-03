@@ -12,6 +12,8 @@ from mir.mifunction import MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
     AntiDependencyState,
+    FixedRegisterOperand,
+    FixedRegisterResult,
     MIOperationName,
     ReadRegister,
     ReadState,
@@ -25,7 +27,7 @@ from mir.traits import UNSCHEDULED
 
 from .gen import instructions as ins
 from .gen.instructions import CARRY_FLAG_USERS, INTEGER_COMPARISONS
-from .gen.registers import R_EFLAGS
+from .gen.registers import R_EFLAGS, R_RAX
 from .instruction_lists import (
     COMPARISON_OF_SUBTRACTION,
     UNFOLD_COMPARISON,
@@ -499,11 +501,15 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
     result: all the same flags after `and`, `or` and `xor`, just ZF and SF
     after arithmetic, which is all a compare against zero reads there. The
     carry out of an `add`, where only the carry is read, is `cmp` of the sum
-    with its first operand (`_carry_of_sum()`).
+    with its first operand (`_carry_of_sum()`). A `lock cmpxchg` sets the
+    flags of `cmp` of the expected value with the old one
+    (`_comparison_of_exchange()`).
     """
     op = COMPARISON_OF_SUBTRACTION.get(operation.name)
     if op is None:
         if (comparison := _carry_of_sum(operation, before)) is not None:
+            return comparison
+        if (comparison := _comparison_of_exchange(operation, before)) is not None:
             return comparison
         return _test_result(operation, before)
     immediate = getattr(operation.properties, "src2", None)
@@ -568,6 +574,49 @@ def _carry_of_sum(operation: Operation, before: Operation) -> Operation | None:
         assert isinstance(first_spec, ReadRegister)
         first = operation.operands[first_spec.operand_index].value
         add_reg_op(comparison, op.OP_src2, first)
+    add_reg_res(comparison, op.RES_EFLAGS)
+    insert_before(before, comparison)
+    return comparison
+
+
+# The comparisons that set the flags of a compare-exchange of each width.
+_EXCHANGE_COMPARISONS = {
+    ins.I_LCMPXCHG8: ins.I_CMP8rr,
+    ins.I_LCMPXCHG16: ins.I_CMP16rr,
+    ins.I_LCMPXCHG32: ins.I_CMP32rr,
+    ins.I_LCMPXCHG64: ins.I_CMP64rr,
+}
+
+
+def _comparison_of_exchange(
+    operation: Operation, before: Operation
+) -> Operation | None:
+    """`cmp expected, old` in front of `before` for `lock cmpxchg`, which
+    compares RAX, the expected value, with memory and leaves what memory
+    held in RAX either way: every flag is that of the comparison, so any
+    condition reads it. The compare-exchange itself cannot be repeated."""
+    op = _EXCHANGE_COMPARISONS.get(operation.name)
+    if op is None:
+        return None
+    expected = old = None
+    for operand, constraint in zip(
+        operation.operands, operand_constraints(operation), strict=True
+    ):
+        if isinstance(constraint, FixedRegisterOperand):
+            expected = operand.value
+    for result in operation.results:
+        if (
+            isinstance(result.type, FixedRegisterResult)
+            and result.type.register is R_RAX
+        ):
+            old = result
+    if not isinstance(expected, Value) or old is None:
+        return None
+    comparison = Operation(
+        name=op, block=INVALID_BLOCK, properties=op.properties_type()
+    )
+    add_reg_op(comparison, op.OP_src1, expected)
+    add_reg_op(comparison, op.OP_src2, old)
     add_reg_res(comparison, op.RES_EFLAGS)
     insert_before(before, comparison)
     return comparison

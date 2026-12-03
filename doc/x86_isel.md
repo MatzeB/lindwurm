@@ -2384,8 +2384,9 @@ result, so comparing that result against zero needs no `test`
   (TODO.md).
 - `REUSE_FLAGS` switches it off; `cg_test.py --no-flag-reuse` does that.
 - Across blocks or intervening clobbers, the scheduler can restore flags
-  using `x86.flags.recompute_flags()`: CMP of SUB's operands, or TEST of an
-  arithmetic result when every consumer permits it. Memory comparisons use
+  using `x86.flags.recompute_flags()`: CMP of SUB's operands, TEST of an
+  arithmetic result when every consumer permits it, or CMP of the expected
+  and old values for a compare-exchange. Memory comparisons use
   a separate unfolding hook; see `doc/x86_cse.md`.
 
 The design went through two other versions: comparisons used to start as

@@ -88,3 +88,55 @@ define i32 @local_counter(i32 %n) {
   %sum = add i32 %old, %now
   ret i32 %sum
 }
+
+; The success of a compare-exchange read by branches after a comparison,
+; in both successors: the scheduler restores the flags there as `cmp` of
+; the expected value with the old one, as it cannot repeat the exchange.
+define i64 @cas_branch_later(ptr %p, i64 %e, i64 %n, i64 %a, i64 %b) {
+  %pair = cmpxchg ptr %p, i64 %e, i64 %n seq_cst seq_cst
+  %ok = extractvalue { i64, i1 } %pair, 1
+  %less = icmp slt i64 %a, %b
+  br i1 %less, label %left, label %right
+left:
+  br i1 %ok, label %yes, label %no
+right:
+  br i1 %ok, label %yes, label %no
+yes:
+  %which = select i1 %less, i64 1, i64 2
+  ret i64 %which
+no:
+  ret i64 0
+}
+
+; ... read after a call, which clobbers the flags.
+declare void @clobber_flags()
+
+define i32 @cas_branch_after_call(ptr %p, i16 %e, i16 %n) {
+  %pair = cmpxchg ptr %p, i16 %e, i16 %n acq_rel monotonic
+  %ok = extractvalue { i16, i1 } %pair, 1
+  call void @clobber_flags()
+  br i1 %ok, label %yes, label %no
+yes:
+  ret i32 1
+no:
+  ret i32 0
+}
+
+; ... and read by the loop's exit after a comparison of the old value.
+define i32 @cas_retry_compare(ptr %p, ptr %q) {
+entry:
+  %init = load atomic i32, ptr %p monotonic, align 4
+  br label %loop
+loop:
+  %current = phi i32 [ %init, %entry ], [ %old, %loop ]
+  %new = add i32 %current, 1
+  %pair = cmpxchg ptr %p, i32 %current, i32 %new seq_cst seq_cst
+  %old = extractvalue { i32, i1 } %pair, 0
+  %ok = extractvalue { i32, i1 } %pair, 1
+  %seven = icmp eq i32 %old, 7
+  %flag = zext i1 %seven to i32
+  store i32 %flag, ptr %q
+  br i1 %ok, label %done, label %loop
+done:
+  ret i32 %old
+}
