@@ -425,9 +425,8 @@ impl MachineCheck<'_> {
         // The register operands an inline assembly template refers to.
         for value in &properties.machine {
             if let PropValue::Asm(asm) = value {
-                use crate::x86::operands::AsmOperandKind;
                 for entry in &asm.entries {
-                    if matches!(entry.kind, AsmOperandKind::Operand | AsmOperandKind::Memory) {
+                    if entry.names_operand() {
                         described.insert(entry.index as usize);
                     }
                 }

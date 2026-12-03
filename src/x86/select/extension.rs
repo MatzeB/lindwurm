@@ -465,6 +465,24 @@ impl Selector<'_> {
         Ok(built.result("dst"))
     }
 
+    /// `source_value` with its register zero from `from_bits` up to `width` bits at least, as a
+    /// narrow store of it needs: a `setcc` byte as it is (Python's `_isel_zero_extended_to`).
+    pub fn zero_extended_to(
+        &mut self,
+        block: crate::ir::BlockId,
+        source_value: ValueId,
+        from_bits: u32,
+        width: u32,
+    ) -> Result<ValueId> {
+        let value = self
+            .select_value_now(source_value)?
+            .ok_or("cannot select a value to extend it")?;
+        if self.is_extended(value, from_bits, ExtensionKind::Zero, width) {
+            return Ok(value);
+        }
+        self.extended(block, source_value, from_bits, 32, false)
+    }
+
     /// Whether the source selects to a value whose register is extended already, so that
     /// extending it is free. A load the extension could read from memory is left to do so.
     pub(super) fn already_extended(

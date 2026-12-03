@@ -1163,11 +1163,14 @@ impl<'a> Emitter<'a> {
         self.inline_asm_count += 1;
         self.out.push_str("\t#APP\n");
         let unique = self.function_number * 1000 + self.inline_asm_count;
+        let (symbols, format) = (&self.symbols, self.format);
         let mut render = |number: usize, modifier: Option<&str>| -> Res<String> {
             let Some(entry) = asm.entries.get(number) else {
                 return Err(format!("inline asm template refers to operand {number}"));
             };
-            inline_asm_operand(cx, operation, entry, modifier)
+            inline_asm_operand(cx, operation, entry, modifier, &|name| {
+                symbols.symbol_name(format, name)
+            })
         };
         for line in format_inline_asm(template, &mut render, unique)? {
             self.out.push('\t');
@@ -1175,6 +1178,28 @@ impl<'a> Emitter<'a> {
             self.out.push('\n');
         }
         self.out.push_str("\t#NO_APP\n");
+        // Keep every read adjacent to the opaque flags producer. Both SETcc and MOVZX leave the
+        // flags intact for any other outputs from this template.
+        for entry in &asm.entries {
+            if entry.kind != AsmOperandKind::FlagOutput {
+                continue;
+            }
+            let condition = entry.condition.ok_or("a flag output without condition")?;
+            let register = inline_asm_register(cx, operation, entry)?;
+            let low = register
+                .recursive_sub_register(sub_8bit)
+                .ok_or("a flag output without a byte register")?;
+            let byte = att_register(low)?;
+            self.out
+                .push_str(&format!("\tset{}\t{byte}\n", ccode_asmname(condition)));
+            if entry.bits > 8 {
+                let wide = register
+                    .recursive_sub_register(sub_32bit)
+                    .ok_or("a flag output without a 32-bit register")?;
+                self.out
+                    .push_str(&format!("\tmovzbl\t{byte}, {}\n", att_register(wide)?));
+            }
+        }
         Ok(())
     }
 
@@ -1383,42 +1408,79 @@ impl<'a> Emitter<'a> {
     }
 }
 
+/// The whole register an operand or result of `INLINEASM` is in (Python
+/// `_inline_asm_register`).
+fn inline_asm_register(cx: &Context, operation: OperationId, entry: &AsmOperand) -> Res<Register> {
+    let index = entry.index as usize;
+    if matches!(
+        entry.kind,
+        AsmOperandKind::Result | AsmOperandKind::FlagOutput
+    ) {
+        let value = *cx
+            .operation(operation)
+            .results()
+            .get(index)
+            .ok_or("inline asm result out of range")?;
+        return Ok(assigned(cx, value)
+            .ok_or("an inline asm result without register")?
+            .0);
+    }
+    let value = operand_value(cx, operation, index)?;
+    let constraint = operand_constraint(cx, operation, index)?;
+    if is_arbitrary(cx, value) {
+        arbitrary_register(cx, operation, INLINEASM, index, &constraint)
+    } else {
+        Ok(assigned(cx, value)
+            .ok_or("an inline asm operand without register")?
+            .0)
+    }
+}
+
 /// `$number` of an `INLINEASM` template, with its modifier (Python `_inline_asm_operand`).
 fn inline_asm_operand(
     cx: &Context,
     operation: OperationId,
     entry: &AsmOperand,
     modifier: Option<&str>,
+    symbol_name: &dyn Fn(&str) -> String,
 ) -> Res<String> {
+    if entry.kind == AsmOperandKind::FlagOutput {
+        return Err(format!(
+            "inline asm template refers to flag output {}",
+            entry.index
+        ));
+    }
+    if entry.kind == AsmOperandKind::Symbol {
+        let symbol = entry
+            .symbol
+            .as_deref()
+            .ok_or("an inline asm symbol without name")?;
+        let mut text = symbol_name(symbol);
+        if entry.index != 0 {
+            text += &signed(entry.index);
+        }
+        return match modifier {
+            Some("c" | "P") => Ok(text),
+            Some("a") => Ok(format!("{text}(%rip)")),
+            Some(m) => Err(format!("inline asm modifier {m} of a symbol")),
+            None => Ok(format!("${text}")),
+        };
+    }
     if entry.kind == AsmOperandKind::Immediate {
         return match modifier {
-            Some("c" | "P") => Ok(format!("{}", entry.index)),
+            Some("a" | "c" | "P") => Ok(format!("{}", entry.index)),
             Some("n") => Ok(format!("{}", -entry.index)),
             Some(m) => Err(format!("inline asm modifier {m} of an immediate")),
             None => Ok(format!("${}", entry.index)),
         };
     }
-    let index = entry.index as usize;
-    let mut register = if entry.kind == AsmOperandKind::Result {
-        let value = *cx
-            .operation(operation)
-            .results()
-            .get(index)
-            .ok_or("inline asm result out of range")?;
-        assigned(cx, value)
-            .ok_or("an inline asm result without register")?
-            .0
-    } else {
-        let value = operand_value(cx, operation, index)?;
-        let constraint = operand_constraint(cx, operation, index)?;
-        if is_arbitrary(cx, value) {
-            arbitrary_register(cx, operation, INLINEASM, index, &constraint)?
-        } else {
-            assigned(cx, value)
-                .ok_or("an inline asm operand without register")?
-                .0
+    let mut register = inline_asm_register(cx, operation, entry)?;
+    if entry.kind == AsmOperandKind::Address {
+        if modifier != Some("a") {
+            return Err("inline asm address operand requires modifier a".into());
         }
-    };
+        return Ok(format!("({})", att_register(register)?));
+    }
     if entry.kind == AsmOperandKind::Memory {
         if let Some(m) = modifier {
             return Err(format!("inline asm modifier {m} of memory"));

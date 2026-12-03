@@ -1,8 +1,10 @@
 //! LLVM inline assembly constraints, for `INLINEASM` (Python `x86/inline_asm.py`).
 //!
-//! Only the forms this backend handles are read: registers, fixed registers, memory, immediates,
-//! SSE registers, ties of inputs to outputs and clobbers.
+//! Only the forms this backend handles are read: registers, fixed registers, memory, immediates
+//! (`i`, a constant or a symbol with an addend), effective addresses (`p`, `ip`), SSE registers,
+//! flag outputs (`{@ccz}`), ties of inputs to outputs and clobbers.
 
+use super::operands::CondCode;
 use super::registers::{R_DF, R_EFLAGS, R_FPSW, Register, RegisterUnits};
 
 /// One comma-separated entry of LLVM's constraint string.
@@ -16,6 +18,8 @@ pub struct Constraint {
     /// `{ax}`, or a letter naming one register such as `a`.
     pub register: Option<Register>,
     pub codes: String,
+    /// The condition of a flag output, `{@ccz}`.
+    pub condition: Option<CondCode>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -32,6 +36,38 @@ const LETTER_REGISTERS: [(&str, &str); 6] = [
     ("S", "rsi"),
     ("D", "rdi"),
 ];
+/// The suffix spellings accepted by LLVM's X86 `parseConstraintCode()`.
+const FLAG_CONDITIONS: [(&str, CondCode); 28] = [
+    ("a", CondCode::ABOVE),
+    ("ae", CondCode::ABOVE_EQUAL),
+    ("b", CondCode::BELOW),
+    ("be", CondCode::BELOW_EQUAL),
+    ("c", CondCode::BELOW),
+    ("e", CondCode::EQUAL),
+    ("z", CondCode::EQUAL),
+    ("g", CondCode::GREATER),
+    ("ge", CondCode::GREATER_EQUAL),
+    ("l", CondCode::LESS),
+    ("le", CondCode::LESS_EQUAL),
+    ("na", CondCode::BELOW_EQUAL),
+    ("nae", CondCode::BELOW),
+    ("nb", CondCode::ABOVE_EQUAL),
+    ("nbe", CondCode::ABOVE),
+    ("nc", CondCode::ABOVE_EQUAL),
+    ("ne", CondCode::NOT_EQUAL),
+    ("nz", CondCode::NOT_EQUAL),
+    ("ng", CondCode::LESS_EQUAL),
+    ("nge", CondCode::LESS),
+    ("nl", CondCode::GREATER_EQUAL),
+    ("nle", CondCode::GREATER),
+    ("no", CondCode::NOT_OVERFLOW),
+    ("np", CondCode::NOT_PARITY),
+    ("ns", CondCode::NOT_SIGN),
+    ("o", CondCode::OVERFLOW),
+    ("p", CondCode::PARITY),
+    ("s", CondCode::SIGN),
+];
+
 /// Constraint letters this backend satisfies: a general-purpose register, memory, an immediate,
 /// an SSE register.
 const REGISTER_CODES: &str = "rqQRlg";
@@ -104,7 +140,21 @@ pub fn parse_constraints(text: &str) -> Result<Constraints, String> {
         if rest.contains('|') || rest.starts_with(['^', '!']) {
             return Err(format!("inline asm constraint {entry}"));
         }
-        if rest.starts_with('{') && rest.ends_with('}') {
+        if rest.starts_with("{@cc") && rest.ends_with('}') {
+            let condition = FLAG_CONDITIONS
+                .iter()
+                .find(|(name, _)| *name == &rest[4..rest.len() - 1])
+                .map(|&(_, condition)| condition);
+            if condition.is_none()
+                || !constraint.output
+                || constraint.indirect
+                || constraint.early_clobber
+            {
+                return Err(format!("inline asm flag output constraint {entry}"));
+            }
+            constraint.condition = condition;
+            result.clobbers = result.clobbers.union(&R_EFLAGS.units());
+        } else if rest.starts_with('{') && rest.ends_with('}') {
             constraint.register = Some(register_named(&rest[1..rest.len() - 1])?);
         } else if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
             constraint.tied = Some(
@@ -116,6 +166,11 @@ pub fn parse_constraints(text: &str) -> Result<Constraints, String> {
             .find(|(letter, _)| rest.len() == 1 && *letter == rest)
         {
             constraint.register = Some(register_named(register)?);
+        } else if matches!(rest, "p" | "ip" | "pi") {
+            if constraint.output || constraint.indirect {
+                return Err(format!("inline asm address constraint {entry}"));
+            }
+            constraint.codes = rest.to_string();
         } else if !rest.is_empty()
             && rest.chars().all(|c| {
                 REGISTER_CODES.contains(c)

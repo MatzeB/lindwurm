@@ -192,12 +192,41 @@ impl Parser<'_> {
                 .next()
                 .and_then(AsmOperandKind::from_letter)
                 .ok_or_else(malformed)?;
-            let (index, bits) = text[1..].split_once(':').ok_or_else(malformed)?;
-            asm.entries.push(AsmOperand {
+            // `([romifas])(-?\d+):(\d+)(?::(.*))?`, the detail a flag output's condition or a
+            // symbol.
+            let (index, rest) = text[1..].split_once(':').ok_or_else(malformed)?;
+            let (bits, detail) = match rest.split_once(':') {
+                Some((bits, detail)) => (bits, Some(detail)),
+                None => (rest, None),
+            };
+            let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+            if !digits(index.strip_prefix('-').unwrap_or(index)) || !digits(bits) {
+                return Err(malformed());
+            }
+            let mut entry = AsmOperand::new(
                 kind,
-                index: index.parse().map_err(|_| malformed())?,
-                bits: bits.parse().map_err(|_| malformed())?,
-            });
+                index.parse().map_err(|_| malformed())?,
+                bits.parse().map_err(|_| malformed())?,
+            );
+            match (kind, detail) {
+                (AsmOperandKind::FlagOutput, Some(detail)) => {
+                    let condition: u8 = detail.parse().map_err(|_| malformed())?;
+                    if condition >= 16 {
+                        return Err(
+                            self.error(format!("invalid inline asm hardware condition {detail}"))
+                        );
+                    }
+                    entry.condition = Some(crate::x86::operands::CondCode(condition));
+                }
+                (AsmOperandKind::Symbol, Some(detail)) if !detail.is_empty() => {
+                    entry.symbol = Some(detail.to_string());
+                }
+                (AsmOperandKind::FlagOutput | AsmOperandKind::Symbol, _) | (_, Some(_)) => {
+                    return Err(malformed());
+                }
+                _ => {}
+            }
+            asm.entries.push(entry);
             if !self.eat(',') {
                 self.expect(')')?;
                 break;

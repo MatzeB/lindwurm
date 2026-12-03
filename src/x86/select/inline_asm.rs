@@ -11,6 +11,7 @@
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
+use crate::mir::generic::GenericOp;
 use crate::mir::{ClassConstraint, DataValue, FixedRegister, LlvmType, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::inline_asm::{Constraint, parse_constraints};
@@ -23,6 +24,7 @@ use crate::x86::registers::{
 
 fn bits_of(ty: &LlvmType) -> Result<u32> {
     match ty {
+        LlvmType::Integer(1) => Ok(8),
         LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Ok(*bits),
         LlvmType::Pointer { .. } | LlvmType::Double => Ok(64),
         LlvmType::Float => Ok(32),
@@ -114,6 +116,58 @@ fn operand_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
 }
 
 impl Selector<'_> {
+    /// A register input: an `i1` is zero-extended to the whole register, which the caller does
+    /// once the operation exists (`boolean_inputs`, Python's `_register_input`).
+    fn register_input(
+        &self,
+        argument: ValueId,
+        ty: &LlvmType,
+        boolean_inputs: &mut Vec<ValueId>,
+    ) -> Input {
+        if *ty == LlvmType::Integer(1) {
+            boolean_inputs.push(argument);
+            return Input::Empty;
+        }
+        self.input_of(argument)
+    }
+
+    /// An LLVM `i` operand may be an address with a constant addend.
+    fn symbolic_immediate(&self, value: ValueId, bits: u32) -> Option<AsmOperand> {
+        let mut value = value;
+        if bits == 64 && matchers::matches(self.cx, value, &[GenericOp::Ptrtoint]) {
+            let op = matchers::defining_op(self.cx, value)?;
+            let [input] = matchers::data_inputs(self.cx, op)[..] else {
+                return None;
+            };
+            value = input;
+        }
+        let mut offset = 0i64;
+        while matchers::matches(self.cx, value, &[GenericOp::PtrAdd]) {
+            let op = matchers::defining_op(self.cx, value)?;
+            let [base, addend] = matchers::data_inputs(self.cx, op)[..] else {
+                return None;
+            };
+            let amount = i64::try_from(matchers::int_constant(self.cx, addend)?).ok()?;
+            offset += amount;
+            value = base;
+        }
+        let symbol = if let Some(name) = matchers::global_symbol(self.cx, value) {
+            name.to_string()
+        } else {
+            let source = matchers::source(self.cx, value)?;
+            let Some(DataValue::String(text)) = source.attributes.get("constant") else {
+                return None;
+            };
+            text.trim()
+                .strip_prefix("ptr ")
+                .filter(|t| t.starts_with("blockaddress("))?
+                .to_string()
+        };
+        let mut entry = AsmOperand::new(AsmOperandKind::Symbol, offset, bits);
+        entry.symbol = Some(symbol);
+        Some(entry)
+    }
+
     pub(super) fn select_inline_asm_state(&mut self, call: OperationId) -> Result<Selected> {
         Ok(self.select_inline_asm(call)?.0)
     }
@@ -217,18 +271,26 @@ impl Selector<'_> {
         let mut operand_count = 0i64;
         let mut outputs = output_types.iter();
         let mut inputs = arguments.iter().copied().enumerate();
+        let mut boolean_inputs: Vec<ValueId> = Vec::new();
         for constraint in &constraints.operands {
             if constraint.output && !constraint.indirect {
                 let ty = outputs.next().ok_or("fewer output types than outputs")?;
-                let constraint_type = result_constraint(constraint, ty)?;
+                let (constraint_type, kind) = if constraint.condition.is_none() {
+                    (result_constraint(constraint, ty)?, AsmOperandKind::Result)
+                } else {
+                    if !matches!(ty, LlvmType::Integer(_)) {
+                        return Err("inline asm flag output requires an integer".into());
+                    }
+                    let mut result = ClassConstraint::new(CLS_GR64);
+                    result.subregister = width_sub_register(bits_of(ty)?);
+                    (Type::Class(result), AsmOperandKind::FlagOutput)
+                };
                 result_types.push(constraint_type.clone());
                 let index = result_types.len() as i64;
                 builder = builder.extra_result(&format!("asm{index}"), constraint_type);
-                entries.push(AsmOperand {
-                    kind: AsmOperandKind::Result,
-                    index,
-                    bits: bits_of(ty)?,
-                });
+                let mut entry = AsmOperand::new(kind, index, bits_of(ty)?);
+                entry.condition = constraint.condition;
+                entries.push(entry);
                 continue;
             }
             let (position, argument) = inputs.next().ok_or("fewer arguments than inputs")?;
@@ -243,17 +305,14 @@ impl Selector<'_> {
                     self.input_of(argument),
                 );
                 let bits = self.element_bits(call, position);
-                entries.push(AsmOperand {
-                    kind: AsmOperandKind::Memory,
-                    index: operand_count,
-                    bits,
-                });
+                entries.push(AsmOperand::new(AsmOperandKind::Memory, operand_count, bits));
                 continue;
             }
             if let Some(tied) = constraint.tied {
-                let output = *entries
+                let output = entries
                     .get(tied)
-                    .ok_or("inline asm input tied to a later operand")?;
+                    .ok_or("inline asm input tied to a later operand")?
+                    .clone();
                 match output.kind {
                     // The same memory, which holds the input's value, as LLVM has it.
                     AsmOperandKind::Memory => entries.push(output),
@@ -270,26 +329,52 @@ impl Selector<'_> {
                             }
                             _ => return Err("an output without a register constraint".into()),
                         };
-                        builder = builder.extra_operand(operand_type, self.input_of(argument));
-                        entries.push(AsmOperand {
-                            kind: AsmOperandKind::Operand,
-                            index: operand_count,
-                            bits: bits_of(&ty)?,
-                        });
+                        builder = builder.extra_operand(
+                            operand_type,
+                            self.register_input(argument, &ty, &mut boolean_inputs),
+                        );
+                        entries.push(AsmOperand::new(
+                            AsmOperandKind::Operand,
+                            operand_count,
+                            bits_of(&ty)?,
+                        ));
                     }
-                    _ => return Err("inline asm input tied to an immediate".into()),
+                    _ => return Err("inline asm input tied to a non-register output".into()),
                 }
                 continue;
             }
-            if let Some(value) = matchers::int_constant(self.cx, argument).cloned()
-                && constraint.allows_immediate()
-            {
-                let index = i64::try_from(&value).map_err(|_| "an immediate that does not fit")?;
-                entries.push(AsmOperand {
-                    kind: AsmOperandKind::Immediate,
-                    index,
-                    bits: bits_of(&ty)?,
-                });
+            if constraint.allows_immediate() {
+                if let Some(value) = matchers::int_constant(self.cx, argument).cloned() {
+                    let index =
+                        i64::try_from(&value).map_err(|_| "an immediate that does not fit")?;
+                    entries.push(AsmOperand::new(
+                        AsmOperandKind::Immediate,
+                        index,
+                        bits_of(&ty)?,
+                    ));
+                    continue;
+                }
+                if constraint.codes.contains('i') {
+                    if matchers::is_null_pointer(self.cx, argument) {
+                        entries.push(AsmOperand::new(AsmOperandKind::Immediate, 0, bits_of(&ty)?));
+                        continue;
+                    }
+                    if let Some(symbol) = self.symbolic_immediate(argument, bits_of(&ty)?) {
+                        entries.push(symbol);
+                        continue;
+                    }
+                }
+            }
+            if constraint.codes.contains('p') {
+                if !matches!(ty, LlvmType::Pointer { .. } | LlvmType::Integer(64)) {
+                    return Err("inline asm address operand requires a pointer-sized value".into());
+                }
+                operand_count += 1;
+                builder = builder.extra_operand(
+                    Type::Class(ClassConstraint::new(CLS_GR64)),
+                    self.input_of(argument),
+                );
+                entries.push(AsmOperand::new(AsmOperandKind::Address, operand_count, 64));
                 continue;
             }
             if constraint.register.is_none()
@@ -300,15 +385,23 @@ impl Selector<'_> {
             }
             let constraint_type = operand_constraint(constraint, &ty)?;
             operand_count += 1;
-            builder = builder.extra_operand(constraint_type, self.input_of(argument));
-            entries.push(AsmOperand {
-                kind: AsmOperandKind::Operand,
-                index: operand_count,
-                bits: bits_of(&ty)?,
-            });
+            builder = builder.extra_operand(
+                constraint_type,
+                self.register_input(argument, &ty, &mut boolean_inputs),
+            );
+            entries.push(AsmOperand::new(
+                AsmOperandKind::Operand,
+                operand_count,
+                bits_of(&ty)?,
+            ));
         }
         builder = builder.value("asm", PropValue::Asm(AsmOperands { entries, ties }));
         let built = self.build(builder)?;
+        // Python zero-extends an `i1` input as it adds the operand, after making the operation.
+        for (&operand, argument) in built.empty.iter().zip(boolean_inputs) {
+            let value = self.zero_extended_to(block, argument, 1, 64)?;
+            self.cx.set_operand(operand, Some(value));
+        }
 
         let state = Selected::Value(built.state().expect("an inline asm's state"));
         self.map_state(call, state);

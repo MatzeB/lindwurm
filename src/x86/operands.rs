@@ -299,6 +299,12 @@ pub enum AsmOperandKind {
     Memory,
     /// An immediate.
     Immediate,
+    /// A flag output: an operand number, captured after the template into a register result.
+    FlagOutput,
+    /// An effective address, for `p` with the `:a` modifier, whose register operand holds it.
+    Address,
+    /// A symbol with an addend (the index), for an `i` operand that is an address.
+    Symbol,
 }
 
 impl AsmOperandKind {
@@ -308,6 +314,9 @@ impl AsmOperandKind {
             Self::Operand => 'o',
             Self::Memory => 'm',
             Self::Immediate => 'i',
+            Self::FlagOutput => 'f',
+            Self::Address => 'a',
+            Self::Symbol => 's',
         }
     }
     pub fn from_letter(letter: char) -> Option<Self> {
@@ -316,6 +325,9 @@ impl AsmOperandKind {
             'o' => Self::Operand,
             'm' => Self::Memory,
             'i' => Self::Immediate,
+            'f' => Self::FlagOutput,
+            'a' => Self::Address,
+            's' => Self::Symbol,
             _ => return None,
         })
     }
@@ -323,17 +335,45 @@ impl AsmOperandKind {
 
 /// One entry of [`AsmOperands`]: the index of a result or operand, or the immediate, and the
 /// width of the value, which a register prints in unless a modifier says otherwise.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AsmOperand {
     pub kind: AsmOperandKind,
     pub index: i64,
     pub bits: u32,
+    /// The condition a flag output captures.
+    pub condition: Option<CondCode>,
+    /// The symbol of a symbolic immediate.
+    pub symbol: Option<String>,
 }
 
 impl AsmOperand {
-    /// How MIR writes it: `m1:16`.
+    pub fn new(kind: AsmOperandKind, index: i64, bits: u32) -> Self {
+        Self {
+            kind,
+            index,
+            bits,
+            condition: None,
+            symbol: None,
+        }
+    }
+    /// How MIR writes it: `m1:16`, `f0:8:4` for a flag output of condition 4, `s8:64:sym` for a
+    /// symbol.
     pub fn text(&self) -> String {
-        format!("{}{}:{}", self.kind.letter(), self.index, self.bits)
+        let text = format!("{}{}:{}", self.kind.letter(), self.index, self.bits);
+        if let Some(condition) = self.condition {
+            return format!("{text}:{}", condition.0);
+        }
+        if let Some(symbol) = &self.symbol {
+            return format!("{text}:{symbol}");
+        }
+        text
+    }
+    /// Whether the entry names an operand of the operation by its index.
+    pub fn names_operand(&self) -> bool {
+        matches!(
+            self.kind,
+            AsmOperandKind::Operand | AsmOperandKind::Memory | AsmOperandKind::Address
+        )
     }
 }
 

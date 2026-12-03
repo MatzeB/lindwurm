@@ -163,7 +163,7 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
             let entries: Vec<_> = asm
                 .entries
                 .iter()
-                .map(|e| format!("\"{}\"", e.text()))
+                .map(|e| crate::mir_parse::scan::quote_string(&e.text()))
                 .collect();
             let mut text = format!("({})", entries.join(", "));
             if !asm.ties.is_empty() {
@@ -895,6 +895,14 @@ pub fn function_roots(
                     && let AddressTarget::Symbol(name) = &constant.target
                 {
                     add(name, &mut roots);
+                }
+                // An inline assembly template names the symbols of its symbolic immediates.
+                if let PropValue::Asm(asm) = value {
+                    for entry in &asm.entries {
+                        if let Some(symbol) = &entry.symbol {
+                            add(symbol, &mut roots);
+                        }
+                    }
                 }
             }
             if let GenericProps::LlvmSource(source) = &properties.generic {
