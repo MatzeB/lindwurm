@@ -77,6 +77,22 @@ pub struct RewriteContext<'a, X = ()> {
     pub(crate) construction: Option<crate::isel::generic_simplify::SimplifyEnv>,
 }
 
+/// What a rule's extra part of the context caches of the CFG (Python's
+/// `RewriteContext.invalidate_cfg`, which the generic context overrides).
+pub trait CfgAnalyses {
+    /// Discard CFG analyses after a rule changes control flow.
+    fn invalidate_cfg(&mut self) {}
+}
+
+impl CfgAnalyses for () {}
+
+impl<X: CfgAnalyses> RewriteContext<'_, X> {
+    /// Discard CFG analyses after a rule changes control flow.
+    pub fn invalidate_cfg(&mut self) {
+        self.extra.invalidate_cfg();
+    }
+}
+
 impl<'a, X> RewriteContext<'a, X> {
     pub fn new(
         context: &'a mut Context,

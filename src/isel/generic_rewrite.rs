@@ -67,10 +67,16 @@ pub struct GenericRewritePolicy {
 #[derive(Default)]
 pub struct GenericExtra {
     pub policy: GenericRewritePolicy,
-    /// The loop tree, computed when a rule first asks; no rule changes the CFG.
+    /// The loop tree, computed when a rule first asks; CFG-changing rules invalidate it.
     pub loops: Option<LoopInfo<BlockId>>,
     /// Whether a rule removed an insert, whose scalar may be a load nothing reads any more.
     pub removed_inserts: bool,
+}
+
+impl crate::isel::rewrite::CfgAnalyses for GenericExtra {
+    fn invalidate_cfg(&mut self) {
+        self.loops = None;
+    }
 }
 
 /// A context for the generic rules over `function` (Python's `GenericRewriteContext(function,
@@ -2917,7 +2923,7 @@ pub fn value_block(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Blo
     }
 }
 
-/// The loop tree, computed when first asked; no rule changes the CFG.
+/// The loop tree, computed when first asked; CFG-changing rules invalidate it.
 pub fn ensure_loops(cx: Cx<'_, '_>) {
     if cx.extra.loops.is_some() {
         return;

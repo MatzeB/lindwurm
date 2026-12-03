@@ -36,7 +36,7 @@
 use super::expand::{FLOAT_MINMAX_OPERATIONS, float_minmax};
 use super::generic_build::{ResultType, build_iconst, build_values};
 use super::half_bits::{from_float, is_half_type, to_float};
-use super::rewrite::{RewriteContext, RewriteRule, matchers};
+use super::rewrite::{CfgAnalyses, RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::generic::{
     AtomicCmpXchg, AtomicOrdering, BinOp, Cast, Compare, GenericProps, Indices, Load, Plain,
@@ -417,7 +417,7 @@ fn expand<X>(cx: &mut RewriteContext<'_, X>, rmw: OperationId, bits: &LlvmType, 
 
 /// Expand `rmw` unless the target selects it or it is of a type or operation this module has no
 /// loop for.
-pub fn expand_atomic_rmw<X>(
+pub fn expand_atomic_rmw<X: CfgAnalyses>(
     cx: &mut RewriteContext<'_, X>,
     rmw: OperationId,
     native: NativeAtomicRmw,
@@ -455,12 +455,13 @@ pub fn expand_atomic_rmw<X>(
         return false;
     }
     expand(cx, rmw, &bits, load_bits);
+    cx.invalidate_cfg();
     true
 }
 
 /// The rule expanding the read-modify-writes `native` rejects, with compare-exchanges of
 /// `exchange_widths` bits, loading the first value atomically up to `load_bits`.
-pub fn atomic_rmw_rule<X: 'static>(
+pub fn atomic_rmw_rule<X: CfgAnalyses + 'static>(
     native: NativeAtomicRmw,
     exchange_widths: Vec<u32>,
     load_bits: u32,
