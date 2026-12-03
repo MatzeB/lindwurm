@@ -20,7 +20,6 @@ mod llvm_text;
 pub mod version;
 pub mod x86;
 
-/// jemalloc for every binary and test of the crate: the passes allocate many small, short-lived
-/// sets and vectors, which it serves faster than the system allocator.
-#[global_allocator]
-static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+/// jemalloc as the global allocator, with the `jemalloc` feature (on by default).
+#[cfg(feature = "jemalloc")]
+mod allocator;

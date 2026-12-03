@@ -23,6 +23,11 @@ verify the IR after each pass (`LLPARSE_VERIFY=0` turns it off).
 The first build also generates the x86 tables (`build.rs`: the LLVM TableGen dump from Nix, then the pinned Python
 repository in `python/`, which needs `git submodule update --init`); see [doc/x86_tables.md](doc/x86_tables.md).
 
+The binaries and tests allocate with jemalloc, the default feature `jemalloc` (`src/allocator.rs`).
+A program that embeds the crate with an allocator of its own turns it off: `default-features = false`
+on the dependency, or `--no-default-features`. A build without Cargo does not set the feature and
+leaves out `src/allocator.rs` and the `tikv-jemallocator` crate.
+
 Use plain `nix develop`, not `nix develop path:.`: the `path:` form copies the whole
 directory, including `target/` and the `python/` submodule, into the Nix store, which can fill the disk.
 Plain `nix develop` in a git checkout only copies tracked files.

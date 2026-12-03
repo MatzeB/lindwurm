@@ -12,9 +12,17 @@ num-traits = "0.2"
 # Short lists inline in the IR's records (operands, results, uses, edges), as LLVM's SmallVector:
 # most have one to three entries, and a heap allocation each was a large part of a compile.
 smallvec = { version = "1", features = ["union", "const_generics"] }
-# The global allocator (src/lib.rs): the compiler allocates many small, short-lived sets and
-# vectors, which jemalloc serves faster than the system allocator.
-tikv-jemallocator = "0.6"
+# The global allocator with the `jemalloc` feature (src/allocator.rs).
+tikv-jemallocator = { version = "0.6", optional = true }
+
+[features]
+default = ["jemalloc"]
+# jemalloc as the global allocator of every binary and test: the compiler allocates many small,
+# short-lived sets and vectors, which jemalloc serves faster than the system allocator. A program
+# that embeds the crate and has an allocator of its own builds with `default-features = false`
+# (or `cargo build --no-default-features`); a build without Cargo leaves the feature unset and
+# does not need src/allocator.rs.
+jemalloc = ["dep:tikv-jemallocator"]
 
 # The dev build runs the test suite and the Python comparison: unoptimized code is ten times
 # slower than optimized, so optimize lightly.
