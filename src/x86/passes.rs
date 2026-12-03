@@ -26,6 +26,26 @@ pub(crate) fn split_edge(
     function: &MIFunction,
     edge: crate::ir::EdgeId,
 ) -> BlockId {
+    let mut taken = block_labels(context, function);
+    split_edge_labelled(context, edge, &mut taken)
+}
+
+/// The labels of the blocks of `function`, for [`split_edge_labelled`].
+fn block_labels(context: &Context, function: &MIFunction) -> crate::hash::HashSet<String> {
+    function
+        .blocks(context)
+        .iter()
+        .map(|&b| context.block(b).label.clone())
+        .collect()
+}
+
+/// [`split_edge`] where `taken` holds the labels of the function's blocks, the new one added:
+/// for a pass that splits many edges.
+fn split_edge_labelled(
+    context: &mut Context,
+    edge: crate::ir::EdgeId,
+    taken: &mut crate::hash::HashSet<String>,
+) -> BlockId {
     let (source, target) = (context.edge(edge).source, context.edge(edge).dest);
     let stem = format!(
         "{}_{}",
@@ -34,15 +54,11 @@ pub(crate) fn split_edge(
     );
     let mut label = stem.clone();
     let mut counter = 0;
-    let taken: crate::hash::HashSet<String> = function
-        .blocks(context)
-        .iter()
-        .map(|&b| context.block(b).label.clone())
-        .collect();
     while taken.contains(&label) {
         label = format!("{stem}.{counter}");
         counter += 1;
     }
+    taken.insert(label.clone());
     let moves_address = context.block(target).properties.block_address.is_some()
         && is_block_address_branch(context, source);
     let block = context.split_edge(edge, label, BlockProperties::default());
@@ -59,8 +75,9 @@ pub(crate) fn split_edge(
 /// run after the call's clobbers. The new blocks jump on.
 pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
     let mut blocks: Vec<BlockId> = Vec::new();
+    let mut taken = block_labels(context, function);
     for edge in context.critical_edges(function.body) {
-        blocks.push(split_edge(context, function, edge));
+        blocks.push(split_edge_labelled(context, edge, &mut taken));
     }
     for block in function.blocks(context).to_vec() {
         let Some(&terminator) = context.block(block).operations().last() else {
@@ -75,7 +92,7 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
         if opcode.info().control_flow == ControlFlow::Invoke {
             let first = context.block(block).outgoing()[0];
             if !context.edge(first).operands().is_empty() {
-                blocks.push(split_edge(context, function, first));
+                blocks.push(split_edge_labelled(context, first, &mut taken));
             }
         }
     }
