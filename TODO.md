@@ -370,20 +370,15 @@ selectors have no lowering for `llvm.returnaddress`, `llvm.frameaddress`
 or `llvm.ptrmask`; setjmp/longjmp remains excluded.
 The [x86 target-intrinsic inventory](doc/x86_intrinsics.md) lists the LLVM 23
 signatures, operand properties and current lowering coverage. Use its
-family tables to track later work. The first three items address reported
-inputs.
+family tables to track later work.
 
-1. **Timestamp reads.** Start with `llvm.x86.rdtsc` and `llvm.x86.rdtscp`.
-   Select ordered operations, join EDX:EAX, and expose the auxiliary ECX
-   result. Reuse fixed-register plumbing for RDPMC, RDPID and RDPRU where
-   applicable. Preserve compiler ordering without adding hardware fences.
-2. **Packed byte multiply-add.** Start with `llvm.x86.ssse3.pmadd.ub.sw.128`
-   and `llvm.x86.avx2.pmadd.ub.sw`. PMADDUBSW multiplies unsigned bytes by
-   signed bytes and saturates the adjacent sums to signed i16. Add
-   register and second-source memory forms without commuting the inputs.
-   Cover the 512-bit sibling after legal ZMM support. Handle PMADDWD/PMULH
+1. **Timestamp reads (done).** RDTSC, RDTSCP, RDPMC, RDPID and RDPRU
+   thread state and expose their scalar or aggregate results.
+2. **Packed byte multiply-add.** XMM and YMM PMADDUBSW select register
+   and second-source memory forms and fold literal operands. The MMX
+   carrier needs MMX register-bank support. Handle the PMADDWD/PMULH
    follow-ups, VNNI dot products and IFMA multiply-adds in their own
-   width-specific batches. Use LLVM's constant-lane folds as individual follow-ups.
+   width-specific batches.
 3. **Packed string comparisons.** Start with `llvm.x86.sse42.pcmpestri128`
    and its mask and flag siblings, then share the plumbing with PCMPISTRI/M.
    Model length inputs, implicit destinations, flags and the immarg.

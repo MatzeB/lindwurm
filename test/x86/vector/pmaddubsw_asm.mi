@@ -1,0 +1,281 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i16> @llvm.x86.ssse3.pmadd.ub.sw.128(<16 x i8>, <16 x i8>)
+declare <16 x i16> @llvm.x86.avx2.pmadd.ub.sw(<32 x i8>, <32 x i8>)
+declare <8 x i16> @ssse3_reg(<16 x i8>, <16 x i8>) #0
+declare <8 x i16> @ssse3_memory(<16 x i8>, ptr) #0
+declare <8 x i16> @ssse3_unaligned(<16 x i8>, ptr) #0
+declare <8 x i16> @ssse3_first_source(ptr, <16 x i8>) #0
+declare <8 x i16> @avx_reg(<16 x i8>, <16 x i8>) #1
+declare <8 x i16> @avx_memory(<16 x i8>, ptr) #1
+declare <16 x i16> @avx2_reg(<32 x i8>, <32 x i8>) #2
+declare <16 x i16> @avx2_memory(<32 x i8>, ptr) #2
+declare void @ssse3_runtime(ptr, ptr, ptr) #0
+declare void @avx_runtime(ptr, ptr, ptr) #1
+declare void @avx2_runtime(ptr, ptr, ptr) #2
+declare <8 x i16> @ssse3_constants() #0
+declare <16 x i16> @avx2_constants() #2
+declare <8 x i16> @ssse3_before_store(<16 x i8>, ptr) #0
+attributes #0 = { "target-features"="+ssse3,-avx" }
+attributes #1 = { "target-features"="+ssse3,+avx" }
+attributes #2 = { "target-features"="+avx2" }
+}
+g = import generic
+func @ssse3_reg {
+  attributes "target-features"="+ssse3,-avx"
+  ^entry(%0:state, %lhs:llvm<<16 x i8>>, %rhs:llvm<<16 x i8>>):
+    %result:llvm<<8 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %lhs, %rhs, %0
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// ssse3_reg:
+// 	.cfi_startproc
+// 	pmaddubsw	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssse3_memory {
+  attributes "target-features"="+ssse3,-avx"
+  ^entry(%0:state, %lhs:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %rhs:llvm<<16 x i8>>, %1:state = g.load [align=16] %p, %0
+    %result:llvm<<8 x i16>>, %2:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %lhs, %rhs, %1
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<<8 x i16>>):
+}
+// ```output
+// ssse3_memory:
+// 	.cfi_startproc
+// 	pmaddubsw	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssse3_unaligned {
+  attributes "target-features"="+ssse3,-avx"
+  ^entry(%0:state, %lhs:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %rhs:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %result:llvm<<8 x i16>>, %2:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %lhs, %rhs, %1
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<<8 x i16>>):
+}
+// ```output
+// ssse3_unaligned:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm1
+// 	pmaddubsw	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssse3_first_source {
+  attributes "target-features"="+ssse3,-avx"
+  ^entry(%0:state, %p:llvm<ptr>, %rhs:llvm<<16 x i8>>):
+    %lhs:llvm<<16 x i8>>, %1:state = g.load [align=16] %p, %0
+    %result:llvm<<8 x i16>>, %2:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %lhs, %rhs, %1
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<<8 x i16>>):
+}
+// ```output
+// ssse3_first_source:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm1
+// 	pmaddubsw	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @avx_reg {
+  attributes "target-features"="+ssse3,+avx"
+  ^entry(%0:state, %lhs:llvm<<16 x i8>>, %rhs:llvm<<16 x i8>>):
+    %result:llvm<<8 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %lhs, %rhs, %0
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// avx_reg:
+// 	.cfi_startproc
+// 	vpmaddubsw	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @avx_memory {
+  attributes "target-features"="+ssse3,+avx"
+  ^entry(%0:state, %lhs:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %rhs:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %result:llvm<<8 x i16>>, %2:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %lhs, %rhs, %1
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<<8 x i16>>):
+}
+// ```output
+// avx_memory:
+// 	.cfi_startproc
+// 	vpmaddubsw	(%rdi), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @avx2_reg {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %lhs:llvm<<32 x i8>>, %rhs:llvm<<32 x i8>>):
+    %result:llvm<<16 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.ub.sw", function_type=llvm<"<16 x i16> (<32 x i8>, <32 x i8>)">] %lhs, %rhs, %0
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:llvm<<16 x i16>>):
+}
+// ```output
+// avx2_reg:
+// 	.cfi_startproc
+// 	vpmaddubsw	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @avx2_memory {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %lhs:llvm<<32 x i8>>, %p:llvm<ptr>):
+    %rhs:llvm<<32 x i8>>, %1:state = g.load [align=1] %p, %0
+    %result:llvm<<16 x i16>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.ub.sw", function_type=llvm<"<16 x i16> (<32 x i8>, <32 x i8>)">] %lhs, %rhs, %1
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<<16 x i16>>):
+}
+// ```output
+// avx2_memory:
+// 	.cfi_startproc
+// 	vpmaddubsw	(%rdi), %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssse3_runtime {
+  attributes "target-features"="+ssse3,-avx"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %lhs:llvm<<16 x i8>>, %1:state = g.load [align=16] %a, %0
+    %rhs:llvm<<16 x i8>>, %2:state = g.load [align=16] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %result:llvm<<8 x i16>>, %4:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %lhs, %rhs, %3
+    %5:state = g.store [align=1] %result, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ssse3_runtime:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	pmaddubsw	(%rdx), %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @avx_runtime {
+  attributes "target-features"="+ssse3,+avx"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %lhs:llvm<<16 x i8>>, %1:state = g.load [align=1] %a, %0
+    %rhs:llvm<<16 x i8>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %result:llvm<<8 x i16>>, %4:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %lhs, %rhs, %3
+    %5:state = g.store [align=1] %result, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// avx_runtime:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vpmaddubsw	(%rdx), %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @avx2_runtime {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %lhs:llvm<<32 x i8>>, %1:state = g.load [align=1] %a, %0
+    %rhs:llvm<<32 x i8>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %result:llvm<<16 x i16>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.ub.sw", function_type=llvm<"<16 x i16> (<32 x i8>, <32 x i8>)">] %lhs, %rhs, %3
+    %5:state = g.store [align=1] %result, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// avx2_runtime:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vpmaddubsw	(%rdx), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssse3_constants {
+  attributes "target-features"="+ssse3,-avx"
+  ^entry(%0:state):
+    %1:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1>"]
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 127, i8 127, i8 -128, i8 -128, i8 4, i8 -3, i8 1, i8 0, i8 127, i8 127, i8 -128, i8 -128, i8 4, i8 -3, i8 1, i8 0>"]
+    %result:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %1, %2, %0
+    g.return
+    > ^exit %3, %result
+  ^exit(%4:state, %5:llvm<<8 x i16>>):
+}
+// ```output
+// ssse3_constants:
+// 	.cfi_startproc
+// 	movups	.Lconst.ssse3_constants.v128.00ff00ff80007fff00ff00ff80007fff(%rip), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ssse3_constants.v128.00ff00ff80007fff00ff00ff80007fff:
+// 	.quad	71777216425394175
+// 	.quad	71777216425394175
+// ```
+func @avx2_constants {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state):
+    %1:llvm<<32 x i8>> = g.constant [constant="<32 x i8> <i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1>"]
+    %2:llvm<<32 x i8>> = g.constant [constant="<32 x i8> <i8 127, i8 127, i8 -128, i8 -128, i8 4, i8 -3, i8 1, i8 0, i8 127, i8 127, i8 -128, i8 -128, i8 4, i8 -3, i8 1, i8 0, i8 127, i8 127, i8 -128, i8 -128, i8 4, i8 -3, i8 1, i8 0, i8 127, i8 127, i8 -128, i8 -128, i8 4, i8 -3, i8 1, i8 0>"]
+    %result:llvm<<16 x i16>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.ub.sw", function_type=llvm<"<16 x i16> (<32 x i8>, <32 x i8>)">] %1, %2, %0
+    g.return
+    > ^exit %3, %result
+  ^exit(%4:state, %5:llvm<<16 x i16>>):
+}
+// ```output
+// avx2_constants:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.avx2_constants.v256.00ff00ff80007fff00ff00ff80007fff00ff00ff80007fff00ff00ff80007fff(%rip), %ymm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.avx2_constants.v256.00ff00ff80007fff00ff00ff80007fff00ff00ff80007fff00ff00ff80007fff:
+// 	.quad	71777216425394175
+// 	.quad	71777216425394175
+// 	.quad	71777216425394175
+// 	.quad	71777216425394175
+// ```
+func @ssse3_before_store {
+  attributes "target-features"="+ssse3,-avx"
+  ^entry(%0:state, %lhs:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %rhs:llvm<<16 x i8>>, %1:state = g.load [align=16] %p, %0
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %3:state = g.store [align=16] %2, %p, %1
+    %result:llvm<<8 x i16>>, %4:state = g.builtin_call [callee_name="llvm.x86.ssse3.pmadd.ub.sw.128", function_type=llvm<"<8 x i16> (<16 x i8>, <16 x i8>)">] %lhs, %rhs, %3
+    g.return
+    > ^exit %4, %result
+  ^exit(%5:state, %6:llvm<<8 x i16>>):
+}
+// ```output
+// ssse3_before_store:
+// 	.cfi_startproc
+// 	pmaddubsw	(%rdi), %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

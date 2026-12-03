@@ -9,7 +9,7 @@ from dataclasses import replace
 from functools import partial
 from typing import cast
 
-from ir.ir import TERMINATOR, Operation, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -93,6 +93,7 @@ from x86.isel.integer_multiply import (
 )
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
+from x86.isel.pmaddubsw import PMADDUBSW_INTRINSICS
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
     CARRYLESS_MULTIPLY,
@@ -661,6 +662,8 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
             return AES_INSTRUCTIONS[target][1] == 256
         if target in TERNARY_LOGIC:
             return TERNARY_LOGIC[target] == 256
+        if target in PMADDUBSW_INTRINSICS:
+            return PMADDUBSW_INTRINSICS[target][0] == 16
         if target in PMADD_INTRINSICS:
             return target == "llvm.x86.avx2.pmadd.wd"
         if target.startswith("llvm.vector.reduce."):
@@ -902,9 +905,9 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         self.ymm = ymm
 
     def for_component(
-        self, component: list[Operation], layout: DataLayout
+        self, component: list[Operation], arguments: list[Value], layout: DataLayout
     ) -> VectorLegalizationPolicy:
-        return _component_policy(self, component, layout)
+        return _component_policy(self, component, arguments, layout)
 
     def native_saturation(self, kind: str, typ: VectorType) -> bool:
         """SSE2's `padds`, `paddus`, `psubs` and `psubus` of bytes and words."""
@@ -1233,35 +1236,34 @@ def _abi_boundary(operation: Operation) -> bool:
     return operation.name in (ops.I_Call, ops.I_InlineAsmCall, ops.I_Invoke)
 
 
-def _touches_wide_abi_vector(component: list[Operation]) -> bool:
-    """Whether a graph has a vector of 256 bits at an ABI boundary: an
-    argument of the function, a result it returns, an argument or result of
-    a call. Such a vector stays whole, in a YMM register."""
-    for operation in component:
-        function = operation.block.parent
-        if isinstance(function, MIFunction):
-            if any(
-                operand.value.owner is function.entry()
-                and _wide_abi_vector(operand.value)
-                for operand in operation.operands
-            ):
-                return True
-            if operation.has_trait(TERMINATOR) and any(
-                edge.dest is function.exit() and _wide_abi_vector(operand.value)
-                for edge in operation.block.outs
-                for operand in edge.operands
-            ):
-                return True
-        if _abi_boundary(operation) and any(
-            _wide_abi_vector(value)
-            for value in (*operation.results, *g.data_inputs(operation))
-        ):
+def _touches_wide_abi_vector(
+    component: list[Operation], arguments: list[Value]
+) -> bool:
+    """Whether a YMM value crosses a function boundary.
+
+    Entry and exit arguments are part of the component even when a
+    returned constant leaves it with no operations.
+    """
+    for argument in arguments:
+        block = argument.owner
+        assert isinstance(block, Block)
+        function = block.parent
+        assert isinstance(function, MIFunction)
+        if block in (function.entry(), function.exit()) and _wide_abi_vector(argument):
             return True
-    return False
+    return any(
+        _wide_abi_vector(value)
+        for operation in component
+        if _abi_boundary(operation)
+        for value in (*operation.results, *g.data_inputs(operation))
+    )
 
 
 def _component_policy(
-    policy: X86VectorLegalization, component: list[Operation], layout: DataLayout
+    policy: X86VectorLegalization,
+    component: list[Operation],
+    arguments: list[Value],
+    layout: DataLayout,
 ) -> X86VectorLegalization:
     """With AVX2, a graph takes YMM pieces where every operation on vectors
     of 256 bits or more keeps its data in its 128-bit half or converts
@@ -1277,7 +1279,7 @@ def _component_policy(
     if policy.ymm or X86Feature.FeatureAVX2 not in policy.features:
         return policy
     ymm = X86VectorLegalization(policy.features, ymm=True)
-    abi = _touches_wide_abi_vector(component)
+    abi = _touches_wide_abi_vector(component, arguments)
     wide = False
     for operation in component:
         inputs = g.data_inputs(operation)

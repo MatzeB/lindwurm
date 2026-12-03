@@ -6,14 +6,14 @@ elaborated records in `build/gen/x86.json`, so definitions emitted by
 multiclasses, explicit LLVM name overrides, and inherited argument properties
 are included. The source file's SHA-256 is
 `c62fccf00f1c3c2fae7dce707794428c714e0107f57c4550793f2970f392beaa`.
-The coverage snapshot is llparse `bb1771e3`. LLVM's SelectionDAG and
+The initial coverage snapshot was llparse `bb1771e3`. LLVM's SelectionDAG and
 InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 16 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 23 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 26 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,643 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 1,636 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -49,10 +49,23 @@ groups address reported inputs.
   even where the instruction has a memory form. The early PSHUFB rewrite
   covers a particular serialized-byte permutation. LLVM's additional
   constant simplifications for these families are separate.
+- RDTSC, RDTSCP, RDPMC, RDPRU and RDPID use
+  `x86/isel/_isel_counters.py`. Their state edges order the reads with
+  surrounding effects, including when their results are discarded. EDX:EAX
+  is joined as a 64-bit value, RDTSCP also exposes ECX, and RDPMC and RDPRU
+  take the selector in ECX. RDPID and RDPRU require their LLVM target
+  features. LLVM emits RDTSC, RDTSCP and RDPMC without feature predicates.
+  The state edges provide compiler ordering only.
+- PMADDUBSW at 128 and 256 bits accepts register operands and folds a
+  legal second-source load. The first source is unsigned and the second
+  signed, so the operands cannot commute. The legacy SSE form requires
+  a 16-byte-aligned memory operand. AVX selects VEX forms and permits
+  unaligned reads. The pre-legalization rewrite follows LLVM's
+  `simplifyX86pmadd` for literal integer lanes, zero and undef inputs,
+  saturating the adjacent sums to signed i16. The MMX call stays open.
 - PMADDWD has register/memory selection at 128 and 256 bits. It can commute
-  the source operands to fold a load. The 512-bit call and all three
-  PMADDUBSW calls are missing. LLVM's `simplifyX86pmadd` handles special
-  constants in both families.
+  the source operands to fold a load. The 512-bit call and LLVM's PMADDWD
+  constant folds remain open.
 - PCLMULQDQ and VPTERNLOG have register/memory and immediate forms at 128
   and 256 bits. Their selectors permute the immediate when they move an
   operand into the memory position. LLVM also simplifies undemanded
@@ -172,11 +185,11 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.rdpid` | `i32 ()` | `unknown` | — | — | Missing |
-| `llvm.x86.rdpmc` | `i64 (i32)` | `unknown` | — | EDX:EAX | Missing |
-| `llvm.x86.rdpru` | `i64 (i32)` | `unknown` | — | EDX:EAX | Missing |
-| `llvm.x86.rdtsc` | `i64 ()` | `unknown` | — | EDX:EAX | Missing |
-| `llvm.x86.rdtscp` | `{ i64, i32 } ()` | `unknown` | — | 2 results, EDX:EAX, ECX | Missing |
+| `llvm.x86.rdpid` | `i32 ()` | `unknown` | — | — | Well |
+| `llvm.x86.rdpmc` | `i64 (i32)` | `unknown` | — | EDX:EAX | Well |
+| `llvm.x86.rdpru` | `i64 (i32)` | `unknown` | — | EDX:EAX | Well |
+| `llvm.x86.rdtsc` | `i64 ()` | `unknown` | — | EDX:EAX | Well |
+| `llvm.x86.rdtscp` | `{ i64, i32 } ()` | `unknown` | — | 2 results, EDX:EAX, ECX | Well |
 
 ### Packed multiply-add, multiply-high and dot products
 
@@ -197,7 +210,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx10.vpdpwusds.512` | `<16 x i32> (<16 x i32>, <32 x i16>, <32 x i16>)` | `none` | — | D | Missing |
 | `llvm.x86.avx10.vpdpwuud.512` | `<16 x i32> (<16 x i32>, <32 x i16>, <32 x i16>)` | `none` | — | D | Missing |
 | `llvm.x86.avx10.vpdpwuuds.512` | `<16 x i32> (<16 x i32>, <32 x i16>, <32 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.pmadd.ub.sw` | `<16 x i16> (<32 x i8>, <32 x i8>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.avx2.pmadd.ub.sw` | `<16 x i16> (<32 x i8>, <32 x i8>)` | `none` | — | D, IC | Well |
 | `llvm.x86.avx2.pmadd.wd` | `<8 x i32> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
 | `llvm.x86.avx2.pmul.hr.sw` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative, IC | Missing |
 | `llvm.x86.avx2.pmulh.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
@@ -252,7 +265,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.sse2.pmadd.wd` | `<4 x i32> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
 | `llvm.x86.sse2.pmulh.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
 | `llvm.x86.sse2.pmulhu.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
-| `llvm.x86.ssse3.pmadd.ub.sw.128` | `<8 x i16> (<16 x i8>, <16 x i8>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.ssse3.pmadd.ub.sw.128` | `<8 x i16> (<16 x i8>, <16 x i8>)` | `none` | — | D, IC | Well |
 | `llvm.x86.ssse3.pmul.hr.sw.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative, IC | Missing |
 
 ### Packed string comparisons

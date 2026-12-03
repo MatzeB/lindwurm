@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value, value_block
 from isel import generic_ops
@@ -85,6 +86,7 @@ from .integer_minmax import abs_opcode, clamp_bounds, minmax_opcode, unsigned_bo
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .integer_saturation import saturation_opcode
 from .legalize import vector_pool_entry
+from .pmaddubsw import pmaddubsw_arguments
 from .vector_shifts import (
     funnel_shift_form,
     immediate_shifts,
@@ -3345,7 +3347,29 @@ def _funnel_shift(
     return _binary(ctx, block, ins.I_PORrr, high, low)
 
 
+def _pmaddubsw(ctx: X86ISel, call: Operation, name: str) -> Value:
+    _, lhs, rhs = pmaddubsw_arguments(ctx.policy.features, call, name)
+    folded = _fold_binary_load(
+        ctx, call, ins.I_PMADDUBSWrr, lhs, rhs, commutative=False, hoist=True
+    )
+    if folded is not None:
+        return folded
+    return _binary(ctx, isel_parent(ctx, call), ins.I_PMADDUBSWrr, lhs, rhs)
+
+
+def isel_x86_ssse3_pmadd_ub_sw_128(ctx: X86ISel, call: Operation) -> Value:
+    return _pmaddubsw(ctx, call, "llvm.x86.ssse3.pmadd.ub.sw.128")
+
+
+def isel_x86_avx2_pmadd_ub_sw(ctx: X86ISel, call: Operation) -> Value:
+    return _pmaddubsw(ctx, call, "llvm.x86.avx2.pmadd.ub.sw")
+
+
 def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
+    if name == "llvm.x86.ssse3.pmadd.ub.sw.128":
+        return isel_x86_ssse3_pmadd_ub_sw_128(ctx, call)
+    if name == "llvm.x86.avx2.pmadd.ub.sw":
+        return isel_x86_avx2_pmadd_ub_sw(ctx, call)
     if name in PMADD_INTRINSICS:
         lanes = PMADD_INTRINSICS[name]
         arguments = g.call_arguments(call)
@@ -3783,11 +3807,14 @@ def _fold_binary_load(
     *,
     commutative: bool,
     memory_bits: int | None = None,
+    hoist: bool = False,
 ) -> Value | None:
     """Fold a whole-register read into arithmetic, an intrinsic or comparison.
 
     Comparisons specify the input width: their logical result has i1 lanes,
     but the instruction still reads the complete source vector from memory.
+    Set `hoist` for a pure consumer whose only ordered effect after folding
+    is the original load.
     """
     memory_form = PACKED_MEMORY_FORMS.get(op)
     if memory_bits is None:
@@ -3795,8 +3822,11 @@ def _fold_binary_load(
     if memory_form is None or memory_bits < 128:
         return None
     memory_form = _form(ctx, memory_form)
+    foldable = (
+        partial(_foldable_load, hoist_consumer=value) if hoist else _foldable_load
+    )
     lhs, match = isel._match_binary_load(
-        ctx, lhs, rhs, commutative=commutative, foldable=_foldable_load
+        ctx, lhs, rhs, commutative=commutative, foldable=foldable
     )
     if match is None:
         return None

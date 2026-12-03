@@ -336,7 +336,7 @@ class VectorLegalizationPolicy:
         return False
 
     def for_component(
-        self, component: list[Operation], layout: DataLayout
+        self, component: list[Operation], arguments: list[Value], layout: DataLayout
     ) -> VectorLegalizationPolicy:
         """The policy for one connected vector graph: this one, or one with
         other pieces where every operation of the graph has a form for them
@@ -3536,7 +3536,7 @@ def legalize_vectors(
     operations = [op for block in function for op in block]
     loops = LoopFacts()
     for component, arguments in _components(function):
-        chosen = policy.for_component(component, layout)
+        chosen = policy.for_component(component, arguments, layout)
         ctx = Context(function, chosen, layout, parallel_loads, loops=loops)
         ctx.stacked = {
             op

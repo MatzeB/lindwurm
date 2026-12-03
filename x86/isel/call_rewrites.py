@@ -22,6 +22,7 @@ from x86.isel.memops import (
     memory_lowering_policy,
     unaligned_load_rule,
 )
+from x86.isel.pmaddubsw import pmaddubsw_rule
 from x86.policy import X86Policy
 
 
@@ -38,7 +39,7 @@ def x86_rewrite_memory_calls(
     function: MIFunction, policy: X86Policy, parallel_loads: bool = True
 ) -> bool:
     """Expand memory intrinsics, then masked accesses, after tail returns;
-    then `lddqu` becomes an unaligned load, before vector legalization."""
+    then rewrite `lddqu` and constant PMADDUBSW before vector legalization."""
     return _rewrite_families(
         function,
         rewrites_of(
@@ -47,7 +48,7 @@ def x86_rewrite_memory_calls(
             )
         ),
         rewrites_of(*masked_memory_rules(masked_memory_legality(policy))),
-        rewrites_of(unaligned_load_rule(policy)),
+        rewrites_of(unaligned_load_rule(policy), pmaddubsw_rule(policy)),
     )
 
 

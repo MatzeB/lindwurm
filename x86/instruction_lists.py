@@ -394,6 +394,7 @@ VEX_MOVES: frozendict[MIOperationName, MIOperationName] = frozendict(
 VEX_SAME_INPUTS: frozendict[MIOperationName, MIOperationName] = frozendict(
     {
         ins.I_PMULLDrm: ins.I_VPMULLDrm,
+        ins.I_PMADDUBSWrm: ins.I_VPMADDUBSWrm,
         ins.I_PMADDWDrm: ins.I_VPMADDWDrm,
         ins.I_MOV64toPQIrm: ins.I_VMOV64toPQIrm,
         ins.I_MOVDI2PDIrm: ins.I_VMOVDI2PDIrm,
@@ -595,6 +596,7 @@ VEX_SAME_INPUTS: frozendict[MIOperationName, MIOperationName] = frozendict(
         ins.I_EXTRACTPSmri: ins.I_VEXTRACTPSmri,
         ins.I_INSERTPSrri: ins.I_VINSERTPSrri,
         ins.I_PMULLDrr: ins.I_VPMULLDrr,
+        ins.I_PMADDUBSWrr: ins.I_VPMADDUBSWrr,
         ins.I_PMADDWDrr: ins.I_VPMADDWDrr,
         ins.I_PMULDQrr: ins.I_VPMULDQrr,
         ins.I_PMULHUWrr: ins.I_VPMULHUWrr,
