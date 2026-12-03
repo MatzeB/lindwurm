@@ -79,7 +79,8 @@ def has_function_attribute(call: ins.CallBase, name: str) -> bool:
 
 def branch_weights(metadata: Iterable[tuple[str, Metadata]]) -> list[int] | None:
     """The `!prof !{!"branch_weights", [!"expected",] i32 ...}` among an
-    instruction's metadata attachments, as 32-bit weights."""
+    instruction's metadata attachments, as 32-bit weights. An explicit
+    `!"unknown"` profile has no branch weights."""
     for kind, node in metadata:
         if kind != "prof" or not isinstance(node, MDTuple) or not node.operands:
             continue

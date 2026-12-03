@@ -1,0 +1,26 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%File = type <{ i32, i8, [3 x i8] }>
+%Pipe = type <{ %File, i32, i32, i8, [3 x i8] }>
+declare i8 @notifications_enabled(ptr, i64)
+}
+g = import generic
+func @notifications_enabled {
+  ^entry(%0:state, %pipes:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i32> = g.iconst [3]
+    %field:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<%Pipe>] %pipes, %i, %1
+    %enabled:llvm<i8>, %2:state = g.load [align=1] %field, %0
+    g.return
+    > ^exit %2, %enabled
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// notifications_enabled:
+// 	.cfi_startproc
+// 	leaq	(%rsi,%rsi,4), %rsi
+// 	movzbl	16(%rdi,%rsi,4), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
