@@ -90,7 +90,10 @@ x86/gen/instructions.py: build/instructions.json build/instruction_flags.json x8
 	$(PYTHON) -m x86.llvmtables.make_instruction_defs build/instruction_flags.json < $< > $@.tmp
 	mv $@.tmp $@
 
-asm2mir/gen/table.json: build/instructions.json build/instruction_flags.json asm2mir/generate.py x86/llvmtables/make_instruction_defs.py Makefile
+# Running asm2mir.generate imports the asm2mir package, which imports the
+# generated x86 modules.
+asm2mir/gen/table.json: build/instructions.json build/instruction_flags.json asm2mir/generate.py x86/llvmtables/make_instruction_defs.py \
+		x86/gen/instructions.py x86/gen/registers.py x86/gen/features.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m asm2mir.generate build/instruction_flags.json < $< > $@.tmp
 	mv $@.tmp $@
