@@ -2767,8 +2767,7 @@ this hook.
     `addq $8, %rdi; jmp target`, as from llc.
 
   Refused: a result in memory or on the x87 stack, an sret pointer other
-  than the caller's, stack arguments in a function with a dynamic stack,
-  and an indirect target for which the arguments leave no register of
+  than the caller's, and an indirect target for which the arguments leave no register of
   GR64_TC (all twelve of preserve_none's taken; llc runs out of registers
   there).
 - **Small memory intrinsics**: generic MIR expansion handles constant-size,
@@ -3235,10 +3234,18 @@ LEA of RSP minus the area's size, rounded up to 16, into RSP, the stores of
 the arguments relative to that RSP, the call, and a LEA adding the size
 back form one stretch of the state chain, and SSA construction threads the
 two RSP writes with the allocas'. A LEA rather than SUB/ADD leaves the flags
-alone. A tail call or an invoke with stack arguments is refused in such a
-function: the area would outlive the frame, or have to be released on the
-landing pad too. Frame layout therefore never sees outgoing argument slots
-in it. Unwind information needs no care either: with RSP's distance from
+alone. A tail call needs no area: a `musttail` one stores into the
+caller's incoming slots, which the frame pointer addresses, and any other
+with stack arguments stays an ordinary call (Calls). An invoke cannot
+release its area behind itself, being its block's terminator, and the
+unwinder enters the landing pad with RSP as it was at the call, which llc
+leaves so, losing the area on each catch. Before selection,
+`save_stack_around_invokes()` puts an `llvm.stacksave` in front of each
+invoke with stack arguments and an `llvm.stackrestore` of it at the start
+of the landing pad and of a new block on the normal edge, which the
+threading below handles like any other; selection then allocates the
+invoke's area without the releasing LEA. Frame layout therefore never sees
+outgoing argument slots in it. Unwind information needs no care either: with RSP's distance from
 the CFA unknown, an RSP-relative store can only be such an argument
 (`_written()` in `x86/unwind.py`).
 

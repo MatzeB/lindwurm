@@ -310,7 +310,7 @@ without AVX2, whose graphs vector legalization does not give YMM pieces.
 from there their values occupy registers, often callee-saved ones, or frame
 slots, which can keep a fast path inside the frame (`shrink_wrapped` in
 `test/x86/calls/musttail_asm.mi`); llc loads them just before the stores.
-Refused `musttail` cases: stack arguments with a dynamic stack, results in
+Refused `musttail` cases: results in
 memory or on the x87 stack, another sret pointer, and an indirect target with
 every GR64_TC register an argument; also preserve_none's i128 split between
 RAX and the stack, on which llc 23 crashes.
@@ -322,16 +322,16 @@ See doc/x86_isel.md, "Calls"; result-table switches have their own
 [remaining steps](#switch-lowering-remaining-steps).
 
 **5. Stack boundaries and lifetime proofs.**
-`x86/isel/_isel_dynamic_stack.py` and `_isel_call()` still reject stack
-arguments on tail calls/invokes with dynamic stack allocation; over-aligned
-allocas after `stacksave`, `inalloca`/`swifterror` allocations and nonzero
+`x86/isel/_isel_dynamic_stack.py` still needs explicit support for
+over-aligned allocas after `stacksave`, `inalloca`/`swifterror` allocations and nonzero
 alloca address spaces also need explicit support. `x86/frame.py` limits frame
 sizes and displacements to signed 32-bit values. `isel/alloca_lifetime.py`
 and `x86/stack_ssa.py` need broader pointer propagation, capture proofs and
 byte-range coverage before more indirect objects can share frame storage.
 Regressions: `test/x86/frame_layout/dynamic_stack_arguments.mi`,
 `overaligned_alloca.mi`, `lifetime_scope_proof.mi` and
-`lifetime_region_fallback.mi`. See doc/stack_coloring.md and doc/x86_isel.md,
+`lifetime_region_fallback.mi`; `test/x86/calls/dynamic_stack_calls_asm.mi`
+with `cg.dynamic_stack_calls.t`. See doc/stack_coloring.md and doc/x86_isel.md,
 "Stack". Frame realignment instead of dynamic allocation for over-aligned
 objects is a separate optimization, not missing alignment support.
 

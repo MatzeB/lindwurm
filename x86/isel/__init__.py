@@ -2382,15 +2382,19 @@ def _isel_call(
     # loads, excluding the target-load output which CALL itself will define.
     stack_access = _MemoryAccess(ctx, anchor, optional_input_state=state_input)
     # With a dynamic stack, the arrays start at RSP, where the outgoing
-    # argument area would be: each call allocates its own instead.
+    # argument area would be: each call allocates its own instead. A tail
+    # call stores into the caller's incoming slots, addressed through the
+    # frame pointer. An invoke cannot release its area behind it, being a
+    # terminator: `save_stack_around_invokes()` saved RSP before it and
+    # restores it on both edges.
     area_size = 0
     area_pointer: Value | None = None
     stack_end = calling_convention.stack_end()
-    if stack_end and ctx.function.has_property(DYNAMIC_STACK):
-        if tail or invoke:
+    if stack_end and ctx.function.has_property(DYNAMIC_STACK) and not tail:
+        if invoke and not _isel_dynamic_stack.saves_stack_before(llvm_call):
             raise ValueError(
-                "Stack arguments of a tail call or invoke in a function with "
-                "a dynamic stack"
+                "Stack arguments of an invoke in a function with a dynamic "
+                "stack whose stack pointer is not saved around it"
             )
         area_size = (stack_end + 15) & -16
         area_pointer, stack_access.state = _isel_dynamic_stack.select_call_area(
@@ -2676,7 +2680,7 @@ def _isel_call(
     result_state = add_state_res(operation, op.RES_state)
     if memory_target is not None:
         isel_map_state(ctx, llvm_load, result_state)
-    if area_pointer is not None:
+    if area_pointer is not None and not invoke:
         result_state = _isel_dynamic_stack.release_call_area(
             ctx, llvm_call, area_pointer, area_size, result_state
         )
@@ -4351,8 +4355,6 @@ def _tail_call_obstacle(
             return "arguments are passed on the stack"
         if stack_end > ctx.calling_convention.stack_end():
             return "the callee takes more stack arguments than the caller"
-        if ctx.function.has_property(DYNAMIC_STACK):
-            return "stack arguments in a function with a dynamic stack"
     taken = set(convention.arguments)
     if properties.forwards_variadic_arguments:
         taken.update(_VARIADIC_REGISTERS)

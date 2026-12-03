@@ -8,7 +8,6 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 declare x86_fp80 @long_double()
 declare preserve_nonecc i64 @pn12(ptr, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
 declare void @take_sret(ptr sret(%big))
-declare i64 @c8(i64, i64, i64, i64, i64, i64, i64, i64)
 declare %big @big_result()
 declare ghccc void @ghc()
 
@@ -31,15 +30,6 @@ define void @other_sret(ptr sret(%big) %p) {
   %q = getelementptr i8, ptr %p, i64 8
   musttail call void @take_sret(ptr sret(%big) %q)
   ret void
-}
-
-; Stack arguments where a dynamic alloca moved the stack pointer.
-define i64 @dynamic_stack(i64 %a0, i64 %a1, i64 %a2, i64 %a3, i64 %a4, i64 %a5, i64 %a6, i64 %a7) {
-  %n = and i64 %a0, 15
-  %space = alloca i8, i64 %n
-  store volatile i8 0, ptr %space
-  %r = musttail call i64 @c8(i64 %a0, i64 %a1, i64 %a2, i64 %a3, i64 %a4, i64 %a5, i64 %a7, i64 %a6)
-  ret i64 %r
 }
 
 ; A result too large for the registers.

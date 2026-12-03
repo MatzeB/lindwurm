@@ -33,7 +33,11 @@ epilogue restores RSP from it.
 The pointer is the new RSP itself, where the outgoing argument area of a
 fixed frame would be, so a call with stack arguments allocates an area of
 its own below the arrays (`select_call_area()`, `release_call_area()`),
-whose RSP writes are threaded like the allocas'.
+whose RSP writes are threaded like the allocas'. An invoke cannot release
+its area behind it, being a terminator, and the unwinder enters its landing
+pad with RSP as it was at the call: `save_stack_around_invokes()` saves RSP
+before each invoke with stack arguments and restores it at the start of
+both successors, as `llvm.stacksave` and `llvm.stackrestore`.
 
 Function-level layout queries require an owning MIR module.
 """
@@ -43,7 +47,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ir.ir import Block, Operation, Value
-from ir.mutate import remove_block_argument
+from ir.mutate import remove_block_argument, replace_uses_with
 from ir.ssa_construction import (
     SSAConstruct,
     ssa_read,
@@ -53,26 +57,35 @@ from ir.ssa_construction import (
 )
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_build import build_iconst, build_value, function_of
+from isel.generic_build import (
+    build,
+    build_iconst,
+    build_value,
+    build_values,
+    function_of,
+)
 from isel.generic_ops import (
     AllocaProperties,
     BinOpProperties,
+    BranchProperties,
     BuiltinCallProperties,
     CastProperties,
 )
 from isel.isel import Forward, isel_map_value, isel_parent
 from isel.rewrite_utils import set_operand
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.types import IntegerType
+from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
+from mir.critical_edges import split_edge
 from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
     add_mi_operand,
     new_mi_operation,
 )
-from mir.mistate import type_state
+from mir.mistate import state_operand, state_result, type_state
 
 from .. import isel
+from ..calling_convention import decide_calling_conv, memory_arguments
 from ..gen import instructions as insn
 from ..gen.registers import R_RSP
 from ..operands import (
@@ -82,6 +95,7 @@ from ..operands import (
     add_reg_res,
     add_reg_res_direct,
 )
+from .abi_phases import call_argument_attributes
 from .isel_context import X86ISel
 
 STACK_ALIGNMENT = 16
@@ -260,6 +274,108 @@ def select_dynamic_alloca(
 
 def _copy_stack_pointer(ctx: X86ISel, block: Block) -> Value:
     return isel._register_move(ctx, block, insn.I_MOV64rr, _entry_stack_pointer(ctx))
+
+
+_PTR = PointerType(0)
+
+
+def save_stack_around_invokes(function: MIFunction, vector_bits: int) -> bool:
+    """In a function with a dynamic stack, call `llvm.stacksave` before each
+    invoke that passes arguments on the stack and `llvm.stackrestore` of
+    what it saved at the start of its landing pad and of a new block on its
+    normal edge, which release the invoke's argument area on either path;
+    whether there was one. `vector_bits` is the widest vector register the
+    calling convention passes in."""
+    if not any(
+        (
+            instruction.name is generic_ops.I_Alloca
+            and is_dynamic_alloca(instruction, function)
+        )
+        or stack_intrinsic(instruction) == "stackrestore"
+        for block in function
+        for instruction in block
+    ):
+        return False
+    invokes = [
+        block.terminator()
+        for block in function.blocks
+        if block.operations
+        and block.terminator().name is generic_ops.I_Invoke
+        and _stack_argument_bytes(block.terminator(), function, vector_bits)
+    ]
+    for invoke in invokes:
+        block = invoke.block
+        incoming = state_operand(invoke)
+        saved, saved_state = build_values(
+            block,
+            generic_ops.I_BuiltinCall,
+            (_PTR, type_state),
+            (incoming.value,),
+            BuiltinCallProperties(
+                callee_name="llvm.stacksave.p0",
+                function_type=FunctionType(_PTR, (), False),
+                num_arguments=0,
+            ),
+        )
+        incoming.set(saved_state)
+        after = state_result(invoke)
+        normal = split_edge(function, block.outs[0])
+        restored = _restore_stack(normal, saved, after)
+        for operand in normal.outs[0].operands:
+            if operand.value is after:
+                operand.set(restored)
+        build(normal, generic_ops.I_Br, (), BranchProperties())
+        pad = block.outs[1].dest
+        entry_state = pad.arguments[0]
+        restored = _restore_stack(pad, saved, entry_state)
+        replace_uses_with(entry_state, restored)
+        restore = restored.owner
+        assert isinstance(restore, Operation)
+        state_operand(restore).set(entry_state)
+    return bool(invokes)
+
+
+def _restore_stack(block: Block, saved: Value, state: Value) -> Value:
+    """`llvm.stackrestore` of `saved` in `block`, taking `state`; its state."""
+    (restored,) = build_values(
+        block,
+        generic_ops.I_BuiltinCall,
+        (type_state,),
+        (saved, state),
+        BuiltinCallProperties(
+            callee_name="llvm.stackrestore.p0",
+            function_type=FunctionType(typ_void, (_PTR,), False),
+            num_arguments=1,
+        ),
+    )
+    return restored
+
+
+def _stack_argument_bytes(
+    call: Operation, function: MIFunction, vector_bits: int
+) -> int:
+    """The bytes of stack arguments `call` passes, as selection's
+    `_call_convention()` decides them for a call without an ABI plan."""
+    arguments = g.call_arguments(call)
+    attributes = [
+        call_argument_attributes(call, index) for index in range(len(arguments))
+    ]
+    return decide_calling_conv(
+        g.call_properties(call).function_type,
+        for_call=True,
+        argument_types=[g.value_type(argument) for argument in arguments],
+        byval=memory_arguments(attributes, function.data_layout),
+        vector_bits=vector_bits,
+        convention=g.call_properties(call).calling_convention,
+    ).stack_end()
+
+
+def saves_stack_before(invoke: Operation) -> bool:
+    """Whether `save_stack_around_invokes()` saved RSP before `invoke`."""
+    state = state_operand(invoke).value
+    return isinstance(state.owner, Operation) and stack_intrinsic(state.owner) == (
+        "stacksave"
+    )
 
 
 def stack_intrinsic(instruction: Operation) -> str | None:

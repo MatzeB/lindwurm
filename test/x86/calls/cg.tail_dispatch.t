@@ -25,7 +25,7 @@ which saves them around the preserve_none call.
 What cannot be lowered is refused with the reason, a musttail call never
 silently left a call (calling_convention_reject.ll).
 
-  $ for f in x87_result no_target_register other_sret dynamic_stack \
+  $ for f in x87_result no_target_register other_sret \
   >     memory_result split_i128 variadic_preserve_none cold_definition \
   >     ghc_call; do
   >   cg_test.py --function=$f ${TESTDIR}/calling_convention_reject.ll \
@@ -34,7 +34,6 @@ silently left a call (calling_convention_reject.ll).
   ValueError: Unsupported musttail call: the result is returned on the x87 stack
   ValueError: Unsupported musttail call: the arguments leave no register for an indirect target
   ValueError: Unsupported musttail call: the call does not pass on the function's own sret pointer
-  ValueError: Unsupported musttail call: stack arguments in a function with a dynamic stack
   ValueError: Unsupported musttail call: the result is returned in memory
   ValueError: Unsupported preserve_none i128 argument split between RAX and the stack
   ValueError: Unsupported variadic preserve_none function

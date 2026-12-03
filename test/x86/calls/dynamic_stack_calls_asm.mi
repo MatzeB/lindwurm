@@ -1,0 +1,532 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Calls with stack arguments in functions with a dynamic stack
+// (dynamic_stack_calls.ll): the invoke saves RSP before it and restores it
+// on both edges; cg.dynamic_stack_calls.t runs them.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@_ZTIi = external constant ptr
+@leak = global i64 -1
+declare ptr @__cxa_allocate_exception(i64)
+declare void @__cxa_throw(ptr, ptr, ptr)
+declare ptr @__cxa_begin_catch(ptr)
+declare void @__cxa_end_catch()
+declare i32 @__gxx_personality_v0(...)
+declare ptr @llvm.stacksave.p0()
+declare i64 @sum8(i64, i64, i64, i64, i64, i64, i64, i64) noinline
+declare i64 @sum8_or_throw(i64, i64, i64, i64, i64, i64, i64, i64) noinline
+declare void @fill(ptr, i64, i8) noinline
+declare i64 @bytesum(ptr, i64) noinline
+declare i64 @invoke_loop(i64, i64)
+declare i64 @musttail_swap(i64, i64, i64, i64, i64, i64, i64, i64)
+declare i64 @tail_vla(i64)
+}
+g = import generic
+func @sum8 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %h:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2]
+    %b2:llvm<i64> = g.mul %b, %1
+    %s1:llvm<i64> = g.add %a, %b2
+    %2:llvm<i64> = g.iconst [3]
+    %c3:llvm<i64> = g.mul %c, %2
+    %s2:llvm<i64> = g.add %s1, %c3
+    %3:llvm<i64> = g.iconst [4]
+    %d4:llvm<i64> = g.mul %d, %3
+    %s3:llvm<i64> = g.add %s2, %d4
+    %4:llvm<i64> = g.iconst [5]
+    %e5:llvm<i64> = g.mul %e, %4
+    %s4:llvm<i64> = g.add %s3, %e5
+    %5:llvm<i64> = g.iconst [6]
+    %f6:llvm<i64> = g.mul %f, %5
+    %s5:llvm<i64> = g.add %s4, %f6
+    %6:llvm<i64> = g.iconst [7]
+    %g7:llvm<i64> = g.mul %g, %6
+    %s6:llvm<i64> = g.add %s5, %g7
+    %7:llvm<i64> = g.iconst [8]
+    %h8:llvm<i64> = g.mul %h, %7
+    %s7:llvm<i64> = g.add %s6, %h8
+    g.return
+    > ^exit %0, %s7
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// sum8:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rsi,2), %rdi
+// 	leaq	(%rdx,%rdx,2), %rdx
+// 	addq	%rdx, %rdi
+// 	leaq	(%rdi,%rcx,4), %rdi
+// 	leaq	(%r8,%r8,4), %r8
+// 	addq	%r8, %rdi
+// 	leaq	(%r9,%r9,2), %r9
+// 	leaq	(%rdi,%r9,2), %rdi
+// 	movq	8(%rsp), %rax
+// 	leaq	(%rax,%rax,2), %rcx
+// 	leaq	(%rax,%rcx,2), %rax
+// 	addq	%rax, %rdi
+// 	movq	16(%rsp), %rax
+// 	leaq	(%rdi,%rax,8), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sum8_or_throw {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %h:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [7]
+    %rem:llvm<i64> = g.urem %h, %2, %1
+    %3:llvm<i64> = g.iconst [0]
+    %throws:llvm<i1> = g.icmp [pred=$g.eq] %rem, %3
+    %__cxa_allocate_exception:llvm<ptr> = g.global [@__cxa_allocate_exception]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [7]
+    %__cxa_throw:llvm<ptr> = g.global [@__cxa_throw]
+    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %sum8:llvm<ptr> = g.global [@sum8]
+    g.br [probabilities=(0x00000000, 0x80000000)] %throws
+    > ^throw %0
+    > ^sum %0
+  ^throw(%7:state):
+    %x:llvm<ptr>, %8:state = g.call [function_type=llvm<"ptr (i64)">] %__cxa_allocate_exception, %4, %7
+    %9:state = g.store %5, %x, %8
+    %10:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %__cxa_throw, %x, %_ZTIi, %6, %9
+    g.unreachable %10
+  ^sum(%11:state):
+    %r:llvm<i64>, %12:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64)">] %sum8, %a, %b, %c, %d, %e, %f, %g, %h, %11
+    g.return
+    > ^exit %12, %r
+  ^exit(%13:state, %14:llvm<i64>):
+}
+// ```output
+// sum8_or_throw:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	32(%rsp), %rax
+// 	movq	40(%rsp), %r10
+// 	movabsq	$7905747460161236407, %r11
+// 	imulq	%r10, %r11
+// 	movabsq	$2635249153387078802, %rbx
+// 	cmpq	%rbx, %r11
+// 	jbe	.LBB1_2
+// 	movq	%rax, (%rsp)
+// 	movq	%r10, 8(%rsp)
+// 	callq	sum8@PLT
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_2:
+// 	.cfi_def_cfa_offset 32
+// 	movl	$4, %edi
+// 	callq	__cxa_allocate_exception@PLT
+// 	movl	$7, (%rax)
+// 	movq	_ZTIi@GOTPCREL(%rip), %rsi
+// 	xorl	%edx, %edx
+// 	movq	%rax, %rdi
+// 	callq	__cxa_throw@PLT
+// 	ud2
+// 	.cfi_endproc
+// ```
+func @fill {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %v:llvm<i8>):
+    %1:llvm<i64> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %0
+    > ^loop.preheader %0
+  ^loop.preheader(%3:state):
+    g.br
+    > ^loop %3, %1
+  ^loop(%4:state, %i:llvm<i64>):
+    %q:llvm<ptr> = g.ptr_add %p, %i
+    %5:state = g.store %v, %q, %4
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %5, %next
+    > ^loop.loopexit %5
+  ^loop.loopexit(%6:state):
+    g.br
+    > ^done %6
+  ^done(%7:state):
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// fill:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testq	%rsi, %rsi
+// 	je	.LBB2_2
+// 	.p2align	5
+// .LBB2_1:
+// 	movb	%dl, (%rdi,%rax)
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB2_1
+// .LBB2_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bytesum {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %0, %1
+    > ^loop.preheader %0
+  ^loop.preheader(%3:state):
+    g.br
+    > ^loop %3, %1, %1
+  ^loop(%4:state, %i:llvm<i64>, %s:llvm<i64>):
+    %q:llvm<ptr> = g.ptr_add %p, %i
+    %v:llvm<i8>, %5:state = g.load %q, %4
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    %w:llvm<i64> = g.zext %v
+    %t:llvm<i64> = g.add %s, %w
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %5, %next, %t
+    > ^loop.loopexit %5
+  ^loop.loopexit(%6:state):
+    g.br
+    > ^done %6, %t
+  ^done(%7:state, %r:llvm<i64>):
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// bytesum:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	testq	%rsi, %rsi
+// 	je	.LBB3_3
+// 	.p2align	5
+// .LBB3_1:
+// 	movzbl	(%rdi,%rcx), %edx
+// 	addq	%rdx, %rax
+// 	incq	%rcx
+// 	cmpq	%rsi, %rcx
+// 	jb	.LBB3_1
+// 	retq
+// .LBB3_3:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @invoke_loop {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %n:llvm<i64>, %count:llvm<i64>):
+    %buf:llvm<ptr>, %1:state = g.alloca [align=16, allocated_type=llvm<i8>] %n, %0
+    %fill:llvm<ptr> = g.global [@fill]
+    %2:llvm<i8> = g.iconst [3]
+    %3:state = g.call [function_type=llvm<"void (ptr, i64, i8)">] %fill, %buf, %n, %2, %1
+    %before:llvm<ptr>, %4:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %3
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [0]
+    %sum8_or_throw:llvm<ptr> = g.global [@sum8_or_throw]
+    %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
+    %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
+    %7:llvm<i64> = g.iconst [1000]
+    %leak:llvm<ptr> = g.global [@leak]
+    %bytesum:llvm<ptr> = g.global [@bytesum]
+    g.br
+    > ^loop %4, %5, %6
+  ^loop(%8:state, %i:llvm<i64>, %acc:llvm<i64>):
+    %9:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %r:llvm<i64>, %10:state = g.invoke [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64)">, probabilities=(0x7ffff800, 0x00000800)] %sum8_or_throw, %5, %6, %6, %6, %6, %6, %n, %i, %8
+    > ^ok %10
+    > ^pad.pad %10, %9
+  ^ok(%11:state):
+    %acc.ok:llvm<i64> = g.add %acc, %r
+    g.br
+    > ^latch %11, %acc.ok
+  ^pad.pad(%12:state, %13:llvm<{ ptr, i32 }>) landing_pad(catch null):
+    g.br
+    > ^pad %12
+  ^pad(%14:state):
+    %x:llvm<ptr> = g.extract_value [indices=(0)] %13
+    %caught:llvm<ptr>, %15:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %x, %14
+    %16:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %15
+    %acc.caught:llvm<i64> = g.add %acc, %7
+    g.br
+    > ^latch %16, %acc.caught
+  ^latch(%17:state, %acc.next:llvm<i64>):
+    %next:llvm<i64> = g.add %i, %5
+    %more:llvm<i1> = g.icmp [pred=$g.ule] %next, %count
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %17, %next, %acc.next
+    > ^done %17
+  ^done(%18:state):
+    %after:llvm<ptr>, %19:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %18
+    %b:llvm<i64> = g.ptrtoint %before
+    %a:llvm<i64> = g.ptrtoint %after
+    %moved:llvm<i64> = g.sub %b, %a
+    %20:state = g.store %moved, %leak, %19
+    %bytes:llvm<i64>, %21:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %bytesum, %buf, %n, %20
+    %total:llvm<i64> = g.add %acc.next, %bytes
+    g.return
+    > ^exit %21, %total
+  ^exit(%22:state, %23:llvm<i64>):
+}
+// ```output
+// invoke_loop:
+// .Lfunc_begin4:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception4
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%r15
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -56
+// 	subq	$24, %rsp
+// 	leaq	15(%rdi), %rax
+// 	andq	$-16, %rax
+// 	movq	%rsp, %rcx
+// 	subq	%rax, %rcx
+// 	movq	%rcx, %rsp
+// 	movq	%rsp, %rbx
+// 	movq	%rbx, -56(%rbp)
+// 	movl	$3, %edx
+// 	movq	%rdi, -48(%rbp)
+// 	movq	%rbx, %rdi
+// 	movq	%rsi, -64(%rbp)
+// 	movq	-48(%rbp), %rsi
+// 	callq	fill@PLT
+// 	movl	$1, %r14d
+// 	xorl	%r13d, %r13d
+// 	movq	-48(%rbp), %r15
+// 	movq	-64(%rbp), %r12
+// 	.p2align	4
+// .LBB4_1:
+// 	movq	%rsp, %rbx
+// 	leaq	-16(%rsp), %rsp
+// 	movq	%r15, (%rsp)
+// 	movq	%r14, 8(%rsp)
+// 	movl	$1, %edi
+// 	xorl	%esi, %esi
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	xorl	%r8d, %r8d
+// 	xorl	%r9d, %r9d
+// .Leh4_1:
+// 	callq	sum8_or_throw@PLT
+// .Leh4_2:
+// 	movq	%rbx, %rsp
+// 	addq	%rax, %r13
+// .LBB4_4:
+// 	incq	%r14
+// 	cmpq	%r12, %r14
+// 	jbe	.LBB4_1
+// 	jmp	.LBB4_7
+// .LBB4_5:
+// 	movq	%rbx, %rsp
+// 	movq	%rax, %rdi
+// 	callq	__cxa_begin_catch@PLT
+// 	callq	__cxa_end_catch@PLT
+// 	addq	$1000, %r13
+// 	jmp	.LBB4_4
+// .LBB4_7:
+// 	movq	%rsp, %rax
+// 	movq	-56(%rbp), %rcx
+// 	subq	%rax, %rcx
+// 	movq	leak@GOTPCREL(%rip), %rax
+// 	movq	%rcx, (%rax)
+// 	movq	-56(%rbp), %rdi
+// 	movq	%r15, %rsi
+// 	callq	bytesum@PLT
+// 	addq	%r13, %rax
+// 	leaq	-40(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%r12
+// 	popq	%r13
+// 	popq	%r14
+// 	popq	%r15
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table4:
+// .Lexception4:
+// 	.byte	255
+// 	.byte	155
+// 	.uleb128 .Lttbase4-.Lttbaseref4
+// .Lttbaseref4:
+// 	.byte	1
+// 	.uleb128 .Lcst_end4-.Lcst_begin4
+// .Lcst_begin4:
+// 	.uleb128 .Lfunc_begin4-.Lfunc_begin4
+// 	.uleb128 .Leh4_1-.Lfunc_begin4
+// 	.byte	0
+// 	.uleb128 0
+// 	.uleb128 .Leh4_1-.Lfunc_begin4
+// 	.uleb128 .Leh4_2-.Leh4_1
+// 	.uleb128 .LBB4_5-.Lfunc_begin4
+// 	.uleb128 1
+// 	.uleb128 .Leh4_2-.Lfunc_begin4
+// 	.uleb128 .Lfunc_end4-.Leh4_2
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end4:
+// 	.sleb128 1
+// 	.sleb128 0
+// 	.p2align	2, 0x0
+// 	.long	0
+// .Lttbase4:
+// ```
+func @musttail_swap {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %h:llvm<i64>):
+    %buf:llvm<ptr>, %1:state = g.alloca [align=16, allocated_type=llvm<i8>] %a, %0
+    %fill:llvm<ptr> = g.global [@fill]
+    %2:llvm<i8> = g.iconst [1]
+    %3:state = g.call [function_type=llvm<"void (ptr, i64, i8)">] %fill, %buf, %a, %2, %1
+    %bytesum:llvm<ptr> = g.global [@bytesum]
+    %s:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %bytesum, %buf, %a, %3
+    %sum8:llvm<ptr> = g.global [@sum8]
+    %x:llvm<i64> = g.add %g, %s
+    %r:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64)">, tail_kind=$g.tail_call.musttail] %sum8, %a, %b, %c, %d, %e, %f, %h, %x, %4
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// musttail_swap:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%r15
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_offset %r14, -32
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -40
+// 	subq	$56, %rsp
+// 	leaq	15(%rdi), %rax
+// 	andq	$-16, %rax
+// 	movq	%rsp, %r10
+// 	subq	%rax, %r10
+// 	movq	16(%rbp), %rbx
+// 	movq	24(%rbp), %r14
+// 	movq	%r10, %rsp
+// 	movq	%rsp, %r15
+// 	movq	%rdx, -80(%rbp)
+// 	movl	$1, %edx
+// 	movq	%rdi, -40(%rbp)
+// 	movq	%r15, %rdi
+// 	movq	%rsi, -72(%rbp)
+// 	movq	-40(%rbp), %rsi
+// 	movq	%r9, -64(%rbp)
+// 	movq	%r8, -56(%rbp)
+// 	movq	%rcx, -48(%rbp)
+// 	callq	fill@PLT
+// 	movq	%r15, %rdi
+// 	movq	-40(%rbp), %rsi
+// 	movq	%rsi, %r15
+// 	callq	bytesum@PLT
+// 	addq	%rax, %rbx
+// 	movq	%r14, 16(%rbp)
+// 	movq	%rbx, 24(%rbp)
+// 	movq	%r15, %rdi
+// 	movq	-72(%rbp), %rsi
+// 	movq	-80(%rbp), %rdx
+// 	movq	-48(%rbp), %rcx
+// 	movq	-56(%rbp), %r8
+// 	movq	-64(%rbp), %r9
+// 	leaq	-24(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%r14
+// 	popq	%r15
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	jmp	sum8@PLT
+// 	.cfi_endproc
+// ```
+func @tail_vla {
+  ^entry(%0:state, %n:llvm<i64>):
+    %buf:llvm<ptr>, %1:state = g.alloca [align=16, allocated_type=llvm<i8>] %n, %0
+    %fill:llvm<ptr> = g.global [@fill]
+    %2:llvm<i8> = g.iconst [2]
+    %3:state = g.call [function_type=llvm<"void (ptr, i64, i8)">] %fill, %buf, %n, %2, %1
+    %bytesum:llvm<ptr> = g.global [@bytesum]
+    %s:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %bytesum, %buf, %n, %3
+    %sum8:llvm<ptr> = g.global [@sum8]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [3]
+    %8:llvm<i64> = g.iconst [4]
+    %9:llvm<i64> = g.iconst [5]
+    %10:llvm<i64> = g.iconst [6]
+    %r:llvm<i64>, %11:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %sum8, %5, %6, %7, %8, %9, %10, %n, %s, %4
+    g.return
+    > ^exit %11, %r
+  ^exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// tail_vla:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
+// 	leaq	15(%rdi), %rax
+// 	andq	$-16, %rax
+// 	movq	%rsp, %rcx
+// 	subq	%rax, %rcx
+// 	movq	%rcx, %rsp
+// 	movq	%rsp, %rbx
+// 	movl	$2, %edx
+// 	movq	%rdi, -16(%rbp)
+// 	movq	%rbx, %rdi
+// 	movq	-16(%rbp), %rsi
+// 	callq	fill@PLT
+// 	movq	%rbx, %rdi
+// 	movq	-16(%rbp), %rsi
+// 	movq	%rsi, %rbx
+// 	callq	bytesum@PLT
+// 	leaq	-16(%rsp), %rsp
+// 	movq	%rbx, (%rsp)
+// 	movq	%rax, 8(%rsp)
+// 	movl	$1, %edi
+// 	movl	$3, %edx
+// 	movl	$4, %ecx
+// 	movl	$5, %r8d
+// 	movl	$6, %r9d
+// 	movl	$2, %esi
+// 	callq	sum8@PLT
+// 	leaq	16(%rsp), %rsp
+// 	leaq	-8(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```

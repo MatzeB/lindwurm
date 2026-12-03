@@ -148,7 +148,10 @@ from x86.generic_ops import (
     I_FPToUI64,
 )
 from x86.instruction_lists import ROUNDING_IMMEDIATES
-from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
+from x86.isel._isel_dynamic_stack import (
+    lower_dynamic_allocas,
+    save_stack_around_invokes,
+)
 from x86.isel.packed_extracts import R_SHARED_PACKED_SIGNED_EXTRACTS
 from x86.isel.shuffle_rewrites import R_SHARED_YMM_INTERLEAVES
 from x86.isel.thread_local import thread_local_rule
@@ -1483,6 +1486,9 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     operations, so the lists are put into the definition order first."""
     sort_into_definition_order(function.blocks)
     changed = lower_dynamic_allocas(function)
+    changed |= save_stack_around_invokes(
+        function, 256 if X86Feature.FeatureAVX in policy.features else 128
+    )
     changed |= _fold_subtracted_constant_divisions(function)
     rewrite_policy = x86_rewrite_policy(policy)
     changed |= rewrite_generic_mir(
