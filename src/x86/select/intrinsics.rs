@@ -453,6 +453,9 @@ impl Selector<'_> {
         if let Some(selected) = self.counter_intrinsic(call, &name)? {
             return Ok(selected);
         }
+        if super::atomics::parse_bit_test(&name).is_some() {
+            return self.select_atomic_bit_test(call, &name);
+        }
         if name.starts_with("llvm.masked.load.") || name.starts_with("llvm.masked.store.") {
             let (state, value) = self.select_masked_memory(call, &name)?;
             if let Some(value) = value {

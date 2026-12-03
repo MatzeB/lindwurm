@@ -271,7 +271,9 @@ const CARRY_COMPARISONS: [(Opcode, Opcode); 6] = [
 /// result: all the same flags after `and`, `or` and `xor`, just ZF and SF after arithmetic,
 /// which is all a compare against zero reads there. The carry out of an `add`, where only the
 /// carry is read, is `cmp` of the sum with its first operand. A `lock cmpxchg` sets the flags of
-/// `cmp` of the expected value with the old one (`comparison_of_exchange`).
+/// `cmp` of the expected value with the old one (`comparison_of_exchange`). Flags read only for
+/// their carry, one reader a SETB or SETAE whose byte is zero-extended, are `bt $0` or `cmp $1` of
+/// that value (`carry_of_setcc`): the old bit of a locked bit test.
 pub fn recompute_flags(
     cx: &mut Context,
     operation: OperationId,
@@ -284,6 +286,9 @@ pub fn recompute_flags(
         }
         if let Some(comparison) = comparison_of_exchange(cx, operation, before) {
             return Some(comparison);
+        }
+        if let Some(test) = carry_of_setcc(cx, operation, before) {
+            return Some(test);
         }
         return test_result(cx, operation, before);
     };
@@ -394,6 +399,55 @@ fn comparison_of_exchange(
         .build(cx)
         .expect("a comparison");
     Some(built.op)
+}
+
+/// `bt $0, v` (CF = v) for the zero-extended SETB `v` of flags that are read only for their
+/// carry, `cmp $1, v` (CF = !v) for a SETAE: a locked bit test, which cannot be repeated, leaves
+/// its old bit there.
+fn carry_of_setcc(
+    cx: &mut Context,
+    operation: OperationId,
+    before: OperationId,
+) -> Option<OperationId> {
+    let flags = *cx.operation(operation).results().last()?;
+    let mut setcc: Option<(ValueId, CondCode)> = None;
+    for &use_ in cx.value(flags).uses() {
+        let OperandOwner::Operation(user) = cx.operand(use_).owner else {
+            return None;
+        };
+        if opcode_of(cx, user).is_some_and(is_carry_flag_user) {
+            continue;
+        }
+        let condition = match property(cx, user, "cond") {
+            Some(PropValue::Cond(c)) if *c == CondCode::BELOW || *c == CondCode::ABOVE_EQUAL => *c,
+            _ => return None,
+        };
+        if setcc.is_none() && opcode_of(cx, user) == Some(SETCCr) {
+            let byte = cx.operation(user).results()[0];
+            for &byte_use in cx.value(byte).uses() {
+                if let OperandOwner::Operation(extension) = cx.operand(byte_use).owner
+                    && opcode_of(cx, extension) == Some(MOVZX32rr8)
+                {
+                    setcc = Some((cx.operation(extension).results()[0], condition));
+                    break;
+                }
+            }
+        }
+    }
+    let (value, condition) = setcc?;
+    let block = block_of(cx, before);
+    let builder = if condition == CondCode::BELOW {
+        MachineBuilder::new(BT32ri8, block)
+            .before(before)
+            .reg("src1", Input::Now(value))
+            .imm("src2", 0)
+    } else {
+        MachineBuilder::new(CMP32ri, block)
+            .before(before)
+            .reg("src1", Input::Now(value))
+            .imm("src2", 1)
+    };
+    Some(builder.build(cx).expect("a bit test").op)
 }
 
 fn test_result(

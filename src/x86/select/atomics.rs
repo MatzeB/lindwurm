@@ -283,3 +283,93 @@ impl IntoValue for Selected {
         }
     }
 }
+
+impl Selector<'_> {
+    /// `llvm.x86.atomic.bts.rm.iN(ptr, iN position)` and its btr and btc: LOCK BTS, BTR or BTC
+    /// of the bit at `position` in memory, and its old value, CF, as an i8 0 or 1. A constant
+    /// position below the width is the immediate form; any other one is the register form, which
+    /// addresses bits beyond the word as the instruction does.
+    pub(super) fn select_atomic_bit_test(
+        &mut self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<(Selected, Option<ValueId>)> {
+        let result = matchers::result_value(self.cx, call);
+        if let (Some(&state), Some(&old)) = (self.state_map.get(&call), self.value_map.get(&result))
+        {
+            return Ok((state, Some(old)));
+        }
+        let (kind, bits) = parse_bit_test(name).ok_or("an atomic bit test")?;
+        let arguments = matchers::call_arguments(self.cx, call);
+        let return_type = match matchers::call_view(self.cx, call).map(|v| v.function_type) {
+            Some(Type::Llvm(text)) => match LlvmType::from_mir_text(text) {
+                LlvmType::Function { result, .. } => *result,
+                _ => LlvmType::Void,
+            },
+            _ => LlvmType::Void,
+        };
+        if arguments.len() != 2
+            || !matches!(
+                matchers::value_type(self.cx, arguments[0]),
+                LlvmType::Pointer { .. }
+            )
+            || matchers::value_type(self.cx, arguments[1]) != LlvmType::Integer(bits)
+            || return_type != LlvmType::Integer(8)
+        {
+            return Err(format!("Invalid atomic bit test {name}"));
+        }
+        let (pointer, position) = (arguments[0], arguments[1]);
+        let (immediate_form, register_form) = bit_test_forms(kind, bits);
+        let constant = matchers::int_constant(self.cx, position)
+            .and_then(|c| i64::try_from(c).ok())
+            .filter(|&c| (0..i64::from(bits)).contains(&c));
+        let block = self.parent(call);
+        let input_state = self.state_input(call);
+        let mut builder;
+        if let Some(constant) = constant {
+            builder = MachineBuilder::new(immediate_form, block)
+                .state(Input::Later(input_state))
+                .imm("src2", i128::from(constant));
+        } else {
+            builder = MachineBuilder::new(register_form, block)
+                .state(Input::Later(input_state))
+                .reg("src2", self.input_of(position));
+        }
+        builder = self.atomic_address(builder, "src1", pointer)?;
+        let built = self.build(builder)?;
+        let state = Selected::Value(built.state().expect("a bit test's state"));
+        let flags = built.result("eflags");
+        let old = self.setcc(block, flags, CondCode::BELOW)?;
+        self.map_state(call, state);
+        self.map_value(result, old);
+        Ok((state, Some(old)))
+    }
+}
+
+/// The operation and width of `llvm.x86.atomic.{bts,btr,btc}.rm.i{16,32,64}`, the bit tests
+/// `select_atomic_bit_test` selects; lower_generic.rs makes the others of them.
+pub(super) fn parse_bit_test(name: &str) -> Option<(&'static str, u32)> {
+    let rest = name.strip_prefix("llvm.x86.atomic.")?;
+    let (kind, rest) = rest.split_once(".rm.i")?;
+    let kind = ["bts", "btr", "btc"].into_iter().find(|k| *k == kind)?;
+    let bits = [16u32, 32, 64]
+        .into_iter()
+        .find(|b| b.to_string() == rest)?;
+    Some((kind, bits))
+}
+
+/// The locked bit tests of `llvm.x86.atomic.{bts,btr,btc}.rm`, by operation and width: the
+/// immediate and the register form.
+fn bit_test_forms(kind: &str, bits: u32) -> (Opcode, Opcode) {
+    match (kind, bits) {
+        ("bts", 16) => (LOCK_BTS16m, LOCK_BTS_RM16rm),
+        ("bts", 32) => (LOCK_BTS32m, LOCK_BTS_RM32rm),
+        ("bts", 64) => (LOCK_BTS64m, LOCK_BTS_RM64rm),
+        ("btr", 16) => (LOCK_BTR16m, LOCK_BTR_RM16rm),
+        ("btr", 32) => (LOCK_BTR32m, LOCK_BTR_RM32rm),
+        ("btr", 64) => (LOCK_BTR64m, LOCK_BTR_RM64rm),
+        ("btc", 16) => (LOCK_BTC16m, LOCK_BTC_RM16rm),
+        ("btc", 32) => (LOCK_BTC32m, LOCK_BTC_RM32rm),
+        _ => (LOCK_BTC64m, LOCK_BTC_RM64rm),
+    }
+}
