@@ -175,7 +175,8 @@ and a state join follows them (with `parallel_loads`, which cg_test's
 `--serial-state` turns off): a load can fold into its sole reader, as the
 operand of an `adc` or a `xor`, only where no load of another state lies
 between them. Atomic accesses remain explicitly rejected rather than
-becoming independently atomic pieces.
+becoming independently atomic pieces: a target that has atomics of two
+limbs lowers them before (x86: CMPXCHG16B, x86/isel/atomic_pairs.py).
 
 Clang expands a `memcmp` or `bcmp` of 32 bytes with AVX, and of 64 with
 AVX-512, into loads of an i256 or i512 compared for equality, and ClamAV's

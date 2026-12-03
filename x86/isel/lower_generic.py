@@ -151,11 +151,12 @@ from x86.generic_ops import (
     I_FPToUI64,
 )
 from x86.instruction_lists import ROUNDING_IMMEDIATES
-from x86.isel._isel_atomics import ATOMIC_EXCHANGE_WIDTHS, native_atomic_rmw
+from x86.isel._isel_atomics import native_atomic_rmw
 from x86.isel._isel_dynamic_stack import (
     lower_dynamic_allocas,
     save_stack_around_invokes,
 )
+from x86.isel.atomic_pairs import atomic_pair_rules, atomic_widths
 from x86.isel.atomic_rewrites import (
     R_ATOMIC_BIT_TEST,
     R_ATOMIC_FLAG_TEST,
@@ -466,7 +467,6 @@ R_EXPAND_FLOAT_MINMAX = RewriteRule(
     partial(_expand_intrinsic, expand=expand_float_minmax),
     callees=FLOAT_MINMAX_INTRINSICS,
 )
-R_EXPAND_ATOMIC_RMW = atomic_rmw_rule(native_atomic_rmw, ATOMIC_EXCHANGE_WIDTHS)
 
 
 def _zero(typ: Type) -> Constant:
@@ -1430,7 +1430,10 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_ATOMIC_BIT_TEST,
         R_ATOMIC_FLAG_TEST,
         R_ATOMIC_SIGN_XOR,
-        R_EXPAND_ATOMIC_RMW,
+        # A single load reads up to 64 bits atomically; the loops of i128
+        # load plainly, the exchange checks what they read.
+        atomic_rmw_rule(native_atomic_rmw, atomic_widths(policy), load_bits=64),
+        *atomic_pair_rules(policy),
         R_LOWER_ATOMIC_BIT_TEST_VALUES,
         R_LOWER_I128_RUNTIME,
         R_LOWER_FLOAT_HELPERS,

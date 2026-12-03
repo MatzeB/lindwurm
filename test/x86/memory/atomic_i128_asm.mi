@@ -1,0 +1,280 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: a cmpxchg of i128 is LOCK CMPXCHG16B with the expected value in
+// RDX:RAX, the new one in RCX:RBX and the old one back in RDX:RAX, success
+// SETE or a branch on ZF. An atomic load is CMPXCHG16B of zero with zero,
+// a store and every atomicrmw a loop of it after two plain loads; with
+// AVX, a load or store is one aligned vector access, a seq_cst store
+// fenced. A subset of atomic_i128.ll (cg.atomics.t).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i128 @load_acquire(ptr) #0
+declare void @store_release(ptr, i128) #0
+declare i128 @avx_load_seq_cst(ptr) #1
+declare void @avx_store_release(ptr, i128) #1
+declare void @avx_store_seq_cst(ptr, i128) #1
+declare i128 @cas_old(ptr, i128, i128) #0
+declare i1 @cas_ok(ptr, i128, i128) #0
+declare i32 @cas_weak_branch(ptr, i128, i128) #0
+declare i128 @rmw_add(ptr, i128) #0
+declare i128 @rmw_umax(ptr, i128) #0
+attributes #0 = { "target-features"="+cx16" }
+attributes #1 = { "target-features"="+cx16,+avx" }
+}
+g = import generic
+func @load_acquire {
+  attributes "target-features"="+cx16"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %r:llvm<i128>, %1:state = g.load [align=16, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// load_acquire:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movq	%rbx, %rsi
+// 	.cfi_register %rbx, %rsi
+// 	xorl	%ebx, %ebx
+// 	xorl	%ecx, %ecx
+// 	xorl	%edx, %edx
+// 	lock	cmpxchg16b	(%rdi)
+// 	movq	%rsi, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_release {
+  attributes "target-features"="+cx16"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i128>):
+    %1:state = g.store [align=16, ordering=$g.ordering.release] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_release:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movq	8(%rdi), %r8
+// 	movq	%rbx, %r9
+// 	movq	%rdx, %rcx
+// 	movq	%r8, %rdx
+// 	.cfi_register %rbx, %r9
+// 	movq	%rsi, %rbx
+// .LBB1_1:
+// 	lock	cmpxchg16b	(%rdi)
+// 	jne	.LBB1_1
+// 	movq	%r9, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @avx_load_seq_cst {
+  attributes "target-features"="+cx16,+avx"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %r:llvm<i128>, %1:state = g.load [align=16, ordering=$g.ordering.sequentially_consistent] %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// avx_load_seq_cst:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovq	%xmm0, %rax
+// 	vpextrq	$1, %xmm0, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @avx_store_release {
+  attributes "target-features"="+cx16,+avx"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i128>):
+    %1:state = g.store [align=16, ordering=$g.ordering.release] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// avx_store_release:
+// 	.cfi_startproc
+// 	vmovq	%rsi, %xmm0
+// 	vpinsrq	$1, %rdx, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @avx_store_seq_cst {
+  attributes "target-features"="+cx16,+avx"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i128>):
+    %1:state = g.store [align=16, ordering=$g.ordering.sequentially_consistent] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// avx_store_seq_cst:
+// 	.cfi_startproc
+// 	vmovq	%rsi, %xmm0
+// 	vpinsrq	$1, %rdx, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	mfence
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cas_old {
+  attributes "target-features"="+cx16"
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i128>, %n:llvm<i128>):
+    %pair:llvm<{ i128, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.sequentially_consistent] %p, %e, %n, %0
+    %old:llvm<i128> = g.extract_value [indices=(0)] %pair
+    g.return
+    > ^exit %1, %old
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// cas_old:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	movq	%rbx, %rsi
+// 	.cfi_register %rbx, %rsi
+// 	movq	%rcx, %rbx
+// 	movq	%r8, %rcx
+// 	lock	cmpxchg16b	(%rdi)
+// 	movq	%rsi, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cas_ok {
+  attributes "target-features"="+cx16"
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i128>, %n:llvm<i128>):
+    %pair:llvm<{ i128, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.acquire, success_ordering=$g.ordering.acquire_release] %p, %e, %n, %0
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
+    g.return
+    > ^exit %1, %ok
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// cas_ok:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	movq	%rbx, %rsi
+// 	.cfi_register %rbx, %rsi
+// 	movq	%rcx, %rbx
+// 	movq	%r8, %rcx
+// 	lock	cmpxchg16b	(%rdi)
+// 	sete	%al
+// 	movzbl	%al, %eax
+// 	movq	%rsi, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cas_weak_branch {
+  attributes "target-features"="+cx16"
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i128>, %n:llvm<i128>):
+    %pair:llvm<{ i128, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.acquire, success_ordering=$g.ordering.acquire, weak=true] %p, %e, %n, %0
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %ok
+    > ^done %1
+    > ^failed %1
+  ^done(%4:state):
+    g.return
+    > ^exit %4, %2
+  ^failed(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// cas_weak_branch:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	movq	%rbx, %rsi
+// 	.cfi_register %rbx, %rsi
+// 	movq	%rcx, %rbx
+// 	movq	%r8, %rcx
+// 	lock	cmpxchg16b	(%rdi)
+// 	je	.LBB7_2
+// 	movl	$2, %eax
+// 	movq	%rsi, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// .LBB7_2:
+// 	.cfi_register %rbx, %rsi
+// 	movl	$1, %eax
+// 	movq	%rsi, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_add {
+  attributes "target-features"="+cx16"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i128>):
+    %old:llvm<i128>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %old
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// rmw_add:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movq	8(%rdi), %r8
+// 	movq	%rbx, %r9
+// 	movq	%r8, %rcx
+// 	movq	%rdx, %r8
+// 	movq	%rcx, %rdx
+// .LBB8_1:
+// 	.cfi_register %rbx, %r9
+// 	movq	%rax, %rbx
+// 	addq	%rsi, %rbx
+// 	movq	%rdx, %rcx
+// 	adcq	%r8, %rcx
+// 	lock	cmpxchg16b	(%rdi)
+// 	jne	.LBB8_1
+// 	movq	%r9, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_umax {
+  attributes "target-features"="+cx16"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i128>):
+    %old:llvm<i128>, %1:state = g.atomic_rmw [operation="umax", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %old
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// rmw_umax:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movq	8(%rdi), %r8
+// 	movq	%rbx, %r9
+// 	movq	%r8, %rcx
+// 	movq	%rdx, %r8
+// 	movq	%rcx, %rdx
+// .LBB9_1:
+// 	.cfi_register %rbx, %r9
+// 	cmpq	%rsi, %rax
+// 	seta	%cl
+// 	cmpq	%r8, %rdx
+// 	sete	%r10b
+// 	seta	%r11b
+// 	andb	%cl, %r10b
+// 	orb	%r10b, %r11b
+// 	movq	%rsi, %rbx
+// 	cmovneq	%rax, %rbx
+// 	movq	%r8, %rcx
+// 	cmovneq	%rdx, %rcx
+// 	lock	cmpxchg16b	(%rdi)
+// 	jne	.LBB9_1
+// 	movq	%r9, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```

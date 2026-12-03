@@ -36,3 +36,13 @@ Read-modify-writes of half and bfloat, computed in float on the bits.
   $ cg_test.py ${TESTDIR}/atomic_half_check.ll -o half_check.s
   $ cc -w half_check.s half.s -o half_check
   $ ./half_check
+
+Atomic accesses of i128 as CMPXCHG16B, and as aligned vector accesses with
+AVX; they run where the CPU has both.
+
+  $ cg_test.py --check-regalloc ${TESTDIR}/atomic_i128.ll -o i128.s
+  $ cg_test.py ${TESTDIR}/atomic_i128_check.ll -o i128_check.s
+  $ cc -w i128_check.s i128.s -o i128_check
+  $ if grep -qw cx16 /proc/cpuinfo && grep -qw avx /proc/cpuinfo; then
+  >   ./i128_check
+  > fi

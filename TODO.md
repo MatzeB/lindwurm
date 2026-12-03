@@ -365,7 +365,10 @@ the AND or OR of equal operands' bits in general registers (`movd` there
 and back) where ANDPS/ORPS would do, and freezes a cast of the loop's
 loaded value that cannot be undef, which keeps a cast round trip.
 `atomic_bits()` rejects types outside native integer/pointer widths.
-CMPXCHG16B and atomic FP/vector loads and stores remain unsupported. `_isel_call()`
+i128 atomics without CX16 or 16-byte alignment raise where LLVM calls
+libatomic's `__atomic_*_16`; a `cmpxchg` of i128 read whole raises, as
+wide integers have no `insertvalue`. Atomic FP/vector loads and stores
+remain unsupported. `_isel_call()`
 rejects operand bundles except on discarded intrinsics. The intrinsic
 selector still needs `llvm.ptrmask`. Setjmp/longjmp remains excluded.
 The [x86 target-intrinsic inventory](doc/x86_intrinsics.md) lists the LLVM 23

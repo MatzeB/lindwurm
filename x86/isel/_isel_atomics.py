@@ -145,6 +145,33 @@ def select_cmpxchg(ctx: X86ISel, cmpxchg: Operation) -> Value:
     return state
 
 
+def select_cmpxchg_pair(ctx: X86ISel, cmpxchg: Operation) -> Value:
+    """`x86.cmpxchg_pair` (x86/isel/atomic_pairs.py): LOCK CMPXCHG16B, the
+    expected halves in RDX:RAX, the new ones in RCX:RBX. The state after it;
+    the old halves and success are the parts of its struct result."""
+    known = ctx.state_map.get(cmpxchg)
+    if isinstance(known, Value):
+        return known
+    pointer, expected_low, expected_high, new_low, new_high = g.data_inputs(cmpxchg)
+    op = insn.I_LCMPXCHG16B
+    block = isel_parent(ctx, cmpxchg)
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, cmpxchg))
+    isel._isel_reg_op(ctx, operation, op.OP_RAX, expected_low)
+    isel._isel_reg_op(ctx, operation, op.OP_RBX, new_low)
+    isel._isel_reg_op(ctx, operation, op.OP_RCX, new_high)
+    isel._isel_reg_op(ctx, operation, op.OP_RDX, expected_high)
+    _address(ctx, operation, op.OP_ptr, pointer)
+    state = add_state_res(operation, op.RES_state)
+    low = add_reg_res(operation, op.RES_RAX)
+    high = add_reg_res(operation, op.RES_RDX)
+    flags = add_reg_res(operation, op.RES_EFLAGS)
+    success = isel._setcc(ctx, block, flags, CCODE.EQUAL)
+    ctx.aggregate_parts[g.result_value(cmpxchg)] = (low, high, success)
+    isel_map_state(ctx, cmpxchg, state)
+    return state
+
+
 def select_atomic_rmw(ctx: X86ISel, rmw: Operation) -> tuple[Value, Value]:
     """The state after it and the old value."""
     known = ctx.state_map.get(rmw)

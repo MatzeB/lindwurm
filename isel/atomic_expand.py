@@ -3,8 +3,9 @@ loop of compare-exchanges, as LLVM's AtomicExpandPass does.
 
 `atomic_rmw_rule()` makes the rule for unscheduled generic MIR, keyed on
 `g.atomic_rmw`, with the target's `NativeAtomicRMW`, whether it selects
-an operation by its spelling, type and whether its old value is read, and
-the integer widths it has a compare-exchange of. Each other one becomes a
+an operation by its spelling, type and whether its old value is read, the
+integer widths it has a compare-exchange of, and the widest one a single
+load reads atomically. Each other one becomes a
 load of the old value and a loop that computes the new value and tries to
 exchange it:
 
@@ -18,7 +19,9 @@ exchange it:
 
 What reads the old value or the state after the operation moves into
 `^atomicrmw.end` (`split_after()` of isel/split_block.py), and reads `%old`,
-which the loop leaves equal to `%loaded` on success. The failure ordering
+which the loop leaves equal to `%loaded` on success. A width beyond the
+target's atomic loads is loaded plainly, as LLVM always does: the
+exchange checks what was read, torn or not. The failure ordering
 is the strongest one the success ordering allows, as LLVM's
 `AtomicCmpXchgInst::getStrongestFailureOrdering()`. The exchange is
 predicted to succeed, with the weights of `__builtin_expect`, so that the
@@ -245,7 +248,9 @@ def _exchange_bits(rmw: Operation, bits: IntegerType) -> None:
     invalidate_operation(rmw)
 
 
-def _expand(ctx: RewriteContext, rmw: Operation, bits: IntegerType) -> None:
+def _expand(
+    ctx: RewriteContext, rmw: Operation, bits: IntegerType, load_bits: int
+) -> None:
     properties = rmw.props(AtomicRMWProperties)
     kind = properties.operation
     typ = g.value_type(rmw.results[0])
@@ -266,7 +271,7 @@ def _expand(ctx: RewriteContext, rmw: Operation, bits: IntegerType) -> None:
         LoadProperties(
             align=properties.align,
             volatile=properties.volatile,
-            ordering=AtomicOrdering.MONOTONIC,
+            ordering=AtomicOrdering.MONOTONIC if bits.bits <= load_bits else None,
             sync_scope=properties.sync_scope,
         ),
     )
@@ -322,6 +327,7 @@ def expand_atomic_rmw(
     rmw: Operation,
     native: NativeAtomicRMW,
     exchange_widths: frozenset[int],
+    load_bits: int,
 ) -> bool:
     """Expand `rmw` unless the target selects it or it is of a type or
     operation this module has no loop for."""
@@ -343,16 +349,22 @@ def expand_atomic_rmw(
         return False
     if bits.bits not in exchange_widths:
         return False
-    _expand(ctx, rmw, bits)
+    _expand(ctx, rmw, bits, load_bits)
     return True
 
 
 def atomic_rmw_rule(
-    native: NativeAtomicRMW, exchange_widths: frozenset[int]
+    native: NativeAtomicRMW, exchange_widths: frozenset[int], *, load_bits: int
 ) -> RewriteRule[RewriteContext]:
     """The rule expanding the read-modify-writes `native` rejects, with
-    compare-exchanges of `exchange_widths` bits."""
+    compare-exchanges of `exchange_widths` bits, loading the first value
+    atomically up to `load_bits`."""
     return RewriteRule(
-        partial(expand_atomic_rmw, native=native, exchange_widths=exchange_widths),
+        partial(
+            expand_atomic_rmw,
+            native=native,
+            exchange_widths=exchange_widths,
+            load_bits=load_bits,
+        ),
         operations=(ops.I_AtomicRMW,),
     )

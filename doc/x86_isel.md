@@ -492,15 +492,43 @@ are full barriers.
 | `atomicrmw or`/`and`/`xor` of one bit, 16 to 64 bits, the old value read only for that bit | `lock bts`/`btr`/`btc` and `setb`, or a branch on CF |
 | `atomicrmw xor` of the sign bit, old value read beyond that bit | `lock xadd` of it |
 | `llvm.x86.atomic.bts`/`btr`/`btc` and their `.rm` forms | the same bit tests |
+| `cmpxchg` of `i128` (CX16) | `lock cmpxchg16b`, expected value in RDX:RAX, new one in RCX:RBX |
+| `load atomic` of `i128` | with AVX one aligned vector load; else `lock cmpxchg16b` of zero with zero |
+| `store atomic` of `i128` | with AVX one aligned vector store, `mfence` after a `seq_cst` one; else a `lock cmpxchg16b` loop |
+| `atomicrmw` of `i128` | a `lock cmpxchg16b` loop after two plain loads |
 
 Each takes and makes a state; the generator gives `LCMPXCHG*`, `XCHG*rm`
 and the fences the memory effects LLVM infers from their patterns, and the
 emitter writes the `lock` prefix that LLVM's encoding flags carry. Widths
-are 8 to 64 bits. `native_atomic_rmw()` in x86/isel/_isel_atomics.py says
-which read-modify-writes are selected as above; isel/atomic_expand.py
-makes the others loops, those of `half` and `bfloat` computed in `float`.
-Not done: `cmpxchg16b` for 128 bits, and atomic floating-point and vector
-loads and stores; they raise.
+are 8 to 64 bits, and 128 with CX16. `native_atomic_rmw()` in
+x86/isel/_isel_atomics.py says which read-modify-writes are selected as
+above; isel/atomic_expand.py makes the others loops, those of `half` and
+`bfloat` computed in `float`. Not done: atomic floating-point and vector
+loads and stores, and `i128` atomics without CX16 or 16-byte alignment,
+which LLVM makes libatomic calls (`__atomic_*_16`); they raise.
+
+### Atomics of 128 bits
+
+`x86/isel/atomic_pairs.py` lowers the atomic accesses of `i128` among the
+lowering rules, before wide integers become i64 limbs, which leaves atomic
+accesses whole (doc/wide_integers.md). A `cmpxchg` becomes
+`x86.cmpxchg_pair` of the expected and new values' halves, low first,
+with a struct `{i64, i64, i1}` of the old halves and success, which the
+`extractvalue`s read joined; selection makes it LOCK CMPXCHG16B with its
+fixed registers and SETE, and fills the struct's parts as for `cmpxchg`.
+A `cmpxchg` read whole raises: wide integers have no `insertvalue`.
+
+With AVX an aligned 16-byte vector access is atomic, as Intel and AMD
+document and LLVM relies on: a load is a volatile `<2 x i64>` load and
+its two lanes, a store one of the joined lanes, and `fence seq_cst` after
+a `seq_cst` store. Without AVX a load is the compare-exchange of zero with
+zero (it writes, as in LLVM) and a store an `atomicrmw xchg` whose result
+nothing reads. The compare-exchange expansion then makes that and every
+other RMW of `i128` a loop; `atomic_widths()` adds 128 to its widths with
+CX16, and its first load is plain above 64 bits, two `mov`s, as the
+exchange checks what they read. LLVM uses `lock or $0, (%rsp)` as the
+`seq_cst` fence where `mfence` comes here. The flags of CMPXCHG16B are
+recomputed from its SETE (`_flag_of_setcc()`, doc/x86_flags.md).
 
 ### Locked bit tests
 

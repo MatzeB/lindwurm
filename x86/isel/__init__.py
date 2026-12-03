@@ -453,6 +453,7 @@ from ..gen.registers import (
     X86SubReg,
 )
 from ..generic_ops import (
+    I_CmpXchgPair,
     I_FloatAbs,
     I_FloatNeg,
     I_FloatOr,
@@ -8978,6 +8979,7 @@ STATE_RULES: dict[OperationName, StateRule] = {
     generic_ops.I_IndirectBr: _isel_indirect_br,
     generic_ops.I_Fence: _isel_atomics.select_fence,
     generic_ops.I_AtomicCmpXchg: _isel_atomics.select_cmpxchg,
+    I_CmpXchgPair: _isel_atomics.select_cmpxchg_pair,
     generic_ops.I_AtomicRMW: _state_atomic_rmw,
     LOOP_INFINITE: _isel_loop_infinite,
     I_JumpTable: _isel_switch.select_jump_table,

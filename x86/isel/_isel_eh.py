@@ -58,6 +58,7 @@ from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from .. import isel
 from ..calling_convention import aggregate_members
 from ..gen.registers import R_RAX, R_RDX
+from ..generic_ops import I_CmpXchgPair
 from . import _isel_atomics
 from .isel_context import X86ISel
 from .legalize import X86_SCALAR_LEGALIZATION
@@ -127,6 +128,9 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         parts = ctx.aggregate_parts[source_value]
     elif g.matches(source_value, generic_ops.I_AtomicCmpXchg):
         _isel_atomics.select_cmpxchg(ctx, g.operation(source_value))
+        parts = ctx.aggregate_parts[source_value]
+    elif g.matches(source_value, I_CmpXchgPair):
+        _isel_atomics.select_cmpxchg_pair(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]
     elif g.matches(source_value, generic_ops.I_Invoke):
         select_invoke(ctx, g.operation(source_value))
