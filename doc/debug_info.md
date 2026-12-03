@@ -54,7 +54,9 @@ Clang's `-g` describes the program in metadata nodes:
 - **Records are taken off the code first.** The pipeline's first stage,
   `detach_debug_records()` (`isel/debug_records.py`), keeps the function's
   `DISubprogram` and the `DILocalVariable`s its records and `llvm.dbg.*`
-  calls name, and erases them, before strength reduction. The transfer
+  calls name, and erases them, before strength reduction. Erasing records
+  filters each block and each affected use list once per function, preserving
+  the order of surviving instructions and uses. The transfer
   puts what it kept on `MIFunction.debug` (`FunctionDebug`); called alone,
   `llvm2mir` reads it from the records itself and skips them. `!dbg`
   locations on instructions are not read yet.

@@ -167,7 +167,22 @@ def is_debug_instruction(instruction: Instruction) -> bool:
 def drop_debug_instructions(function: Function) -> None:
     """Erase the debug records and `llvm.dbg.*` calls of `function`, whose
     value arguments count as uses (doc/debug_info.md)."""
+    removed: set[Instruction] = set()
+    operands: set[Value] = set()
     for basic_block in function:
-        for instruction in list(basic_block):
-            if is_debug_instruction(instruction):
-                erase_instruction(instruction)
+        kept = []
+        for instruction in basic_block:
+            if not is_debug_instruction(instruction):
+                kept.append(instruction)
+                continue
+            assert not instruction.uses
+            removed.add(instruction)
+            operands.update(instruction.operands)
+            instruction.operands.clear()
+            instruction._parent = None
+        if len(kept) != len(basic_block.instructions):
+            basic_block.instructions[:] = kept
+    # Remove each affected use list's debug entries in one pass, retaining
+    # the position of every surviving use.
+    for operand in operands:
+        operand.uses[:] = [use for use in operand.uses if use.user not in removed]
