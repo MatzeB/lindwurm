@@ -158,9 +158,12 @@ class GenericRewriteContext(RewriteContext):
     # reads any more.
     removed_inserts: bool = False
     # The loop tree, computed when a rule first asks, and the number of
-    # blocks it was computed for: no rule of this run may change the CFG.
+    # blocks it was computed for. CFG-changing rules invalidate it.
     _loops: LoopInfo[Block] | None = None
     _loop_blocks: int = 0
+
+    def invalidate_cfg(self) -> None:
+        self._loops = None
 
     def loops(self) -> LoopInfo[Block]:
         if self._loops is None:

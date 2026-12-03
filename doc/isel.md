@@ -58,6 +58,7 @@ x86 ABI materialization, and scalar
 operation legalization, then x86 selection and the remaining machine passes
 through assembly emission. Verification runs after every MIR phase; stop options
 can print LLVM IR, generic MIR, or selected MIR.
+
 Transfer indexes each phi's inputs by predecessor as it creates the
 corresponding MIR block argument. Edge construction looks up one input per
 phi and preserves the order of duplicate inputs from the same predecessor.
@@ -2172,7 +2173,8 @@ and and/or/xor whose old value is unread) and its compare-exchange widths.
   operation moves into `^atomicrmw.end`, which only the loop's exit
   reaches, so the loop's `%old` dominates it. Equal to `%loaded` on
   success, it is the result: the register that holds it is the one the
-  exchange leaves it in.
+  exchange leaves it in. The context discards its cached loop tree after
+  the split so subsequent rules see the new retry loop.
 - The initial load is atomic and monotonic, where LLVM loads plainly: any
   value is right, the exchange checks it, but a plain load could be split
   or narrowed by later rewrites. It keeps the operation's volatility.

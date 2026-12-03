@@ -1,0 +1,31 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @atomic_loop_after_arithmetic(ptr, i32)
+}
+g = import generic
+func @atomic_loop_after_arithmetic {
+  ^entry(%0:state, %slot:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [17]
+    %mask:llvm<i32> = g.add %x, %1
+    %old:llvm<i32>, %2:state = g.atomic_rmw [operation="and", ordering=$g.ordering.sequentially_consistent] %slot, %mask, %0
+    %sum:llvm<i32> = g.add %old, %mask
+    g.return
+    > ^exit %2, %sum
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// atomic_loop_after_arithmetic:
+// 	.cfi_startproc
+// 	addl	$17, %esi
+// 	movl	(%rdi), %eax
+// .LBB0_1:
+// 	movl	%eax, %ecx
+// 	andl	%esi, %ecx
+// 	lock	cmpxchgl	%ecx, (%rdi)
+// 	jne	.LBB0_1
+// 	addl	%esi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

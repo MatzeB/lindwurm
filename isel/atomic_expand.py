@@ -350,6 +350,7 @@ def expand_atomic_rmw(
     if bits.bits not in exchange_widths:
         return False
     _expand(ctx, rmw, bits, load_bits)
+    ctx.invalidate_cfg()
     return True
 
 

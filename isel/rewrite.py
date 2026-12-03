@@ -62,6 +62,9 @@ class RewriteContext:
     function: MIFunction = field(repr=False)
     _names: BlockNames | None = field(default=None, init=False, repr=False)
 
+    def invalidate_cfg(self) -> None:
+        """Discard CFG analyses after a rule changes control flow."""
+
     @property
     def names(self) -> BlockNames:
         if self._names is None:
