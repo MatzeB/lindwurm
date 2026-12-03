@@ -2179,9 +2179,22 @@ and and/or/xor whose old value is unread) and its compare-exchange widths.
   use `float_minmax()` of isel/expand.py (doc/intrinsic_lowering.md). A
   floating-point `xchg` is the `xchg` of the bits, as LLVM's
   `shouldCastAtomicRMWIInIR()` has it, and no loop.
+- `half` and `bfloat` are computed in `float`, as LLVM promotes them for
+  a target without their arithmetic: the loop converts the 16 loaded bits
+  to `float`, computes, and rounds back to nearest even, and the operand
+  is converted once in front of the loop. Rounding twice is exact for
+  `fadd`, `fsub`, the minimums and the maximums, as `float` has at least
+  twice either type's precision plus two bits. The conversions are
+  generic integer code on the bits (`isel/half_bits.py`), so no `half` or
+  `bfloat` value reaches selection: `bfloat` is the upper half of a
+  `float`, shifted in and rounded out; `half` rebiases the exponent and
+  takes subnormals through a `float` addition or subtraction of a power
+  of two (Fabian Giesen's conversions). LLVM calls `__extendhfsf2`,
+  `__truncsfhf2` and `__truncsfbf2` here, or uses F16C's `vcvtph2ps` and
+  `vcvtps2ph` for `half`, which would be shorter (TODO.md).
 
-Vector operations, `half` and `bfloat`, and widths without a
-compare-exchange stay as they are and raise in selection.
+Vector operations and widths without a compare-exchange stay as they are
+and raise in selection.
 
 ## Store merging
 

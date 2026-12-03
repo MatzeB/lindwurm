@@ -514,13 +514,10 @@ def test_dynamic_alloca_preserves_load_policy_and_store_dependencies(
 
 
 def test_unsupported_unused_effect_cannot_disappear() -> None:
-    # No x86 compare-exchange loop computes in half.
+    # No x86 compare-exchange loop computes in fp128.
+    rmw = "atomicrmw fadd ptr %p, fp128 0xL00000000000000003FFF000000000000"
     with pytest.raises(ValueError, match="atomicrmw fadd"):
-        _select(
-            READS.replace(
-                "ret void", "%c = atomicrmw fadd ptr %p, half 1.0 seq_cst\nret void"
-            )
-        )
+        _select(READS.replace("ret void", f"%c = {rmw} seq_cst\nret void"))
 
 
 @pytest.mark.parametrize("kind", ["volatile", "atomic"])

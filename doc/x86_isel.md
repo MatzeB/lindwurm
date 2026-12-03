@@ -498,9 +498,9 @@ and the fences the memory effects LLVM infers from their patterns, and the
 emitter writes the `lock` prefix that LLVM's encoding flags carry. Widths
 are 8 to 64 bits. `native_atomic_rmw()` in x86/isel/_isel_atomics.py says
 which read-modify-writes are selected as above; isel/atomic_expand.py
-makes the others loops. Not done: `cmpxchg16b` for 128 bits, `half` and
-`bfloat` read-modify-writes, and atomic floating-point and vector loads
-and stores; they raise.
+makes the others loops, those of `half` and `bfloat` computed in `float`.
+Not done: `cmpxchg16b` for 128 bits, and atomic floating-point and vector
+loads and stores; they raise.
 
 ### Locked bit tests
 

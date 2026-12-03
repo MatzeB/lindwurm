@@ -28,8 +28,11 @@ A floating-point operation is computed on the bits: the loop carries and
 exchanges the integer of its width and casts to compute
 (`fadd`/`fsub`; `fmax`/`fmin`, `fmaximum`/`fminimum` and
 `fmaximumnum`/`fminimumnum` through `float_minmax()` of isel/expand.py).
-A floating-point `xchg` needs no loop: it is the `xchg` of the bits, as
-LLVM's `shouldCastAtomicRMWIInIR()` has it. Vector operations, and types
+`half` and `bfloat`, which a target may have no arithmetic of, are
+computed in `float`: the loop converts the loaded bits and rounds the
+result back (isel/half_bits.py), and the operand is converted once, in
+front of the loop. A floating-point `xchg` needs no loop: it is the `xchg`
+of the bits, as LLVM's `shouldCastAtomicRMWIInIR()` has it. Vector operations, and types
 the target has no compare-exchange of, are left to raise in selection.
 """
 
@@ -63,6 +66,7 @@ from isel.generic_ops import (
     LoadProperties,
     SelectProperties,
 )
+from isel.half_bits import HALF_TYPES, from_float, to_float
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.split_block import split_after
 from llvm_ir.instructions import AtomicOrdering, Predicate
@@ -70,8 +74,10 @@ from llvm_ir.types import (
     IntegerType,
     StructType,
     Type,
+    typ_bfloat,
     typ_double,
     typ_float,
+    typ_half,
     typ_i1,
 )
 from mir.mifunction import set_successor_probabilities
@@ -84,6 +90,8 @@ type NativeAtomicRMW = Callable[[str, Type, bool], bool]
 
 # The integer the bits of a floating-point type are exchanged as.
 _FLOAT_BITS: dict[Type, IntegerType] = {
+    typ_half: IntegerType(16),
+    typ_bfloat: IntegerType(16),
     typ_float: IntegerType(32),
     typ_double: IntegerType(64),
 }
@@ -207,6 +215,19 @@ def _float_operation(
     return float_minmax(block, FLOAT_MINMAX_OPERATIONS[kind], typ, old, value)
 
 
+def _bits(block: Block, value: Value, bits: IntegerType) -> Value:
+    """The bits of the floating-point `value`: those of a constant, the
+    integer a bitcast made it of, or its bitcast."""
+    constant = g.float_constant_bits(value)
+    if constant is not None:
+        return build_iconst(function_of(block), bits, constant)
+    if g.matches(value, ops.I_BitCast):
+        source = g.input_value(value, 0)
+        if g.value_type(source) == bits:
+            return source
+    return _cast(block, bits, value)
+
+
 def _exchange_bits(rmw: Operation, bits: IntegerType) -> None:
     """A floating-point `xchg` as the `xchg` of the bits of its type."""
     block = rmw.block
@@ -216,7 +237,7 @@ def _exchange_bits(rmw: Operation, bits: IntegerType) -> None:
         block,
         ops.I_AtomicRMW,
         (bits, type_state),
-        (pointer, _cast(block, bits, value), state_operand(rmw).value),
+        (pointer, _bits(block, value, bits), state_operand(rmw).value),
         rmw.props(AtomicRMWProperties),
     )
     replace_uses_with(rmw.results[0], _cast(block, typ, old))
@@ -232,6 +253,10 @@ def _expand(ctx: RewriteContext, rmw: Operation, bits: IntegerType) -> None:
     block = rmw.block
     end, state = split_after(rmw, ctx.names, "atomicrmw.end")
     loop = ctx.names.new("atomicrmw.start")
+    promoted = typ in HALF_TYPES
+    if promoted:
+        # Computed in `float`, the operand converted once.
+        value = to_float(block, typ, _bits(block, value, bits))
 
     initial, initial_state = build_values(
         block,
@@ -252,6 +277,11 @@ def _expand(ctx: RewriteContext, rmw: Operation, bits: IntegerType) -> None:
     floating = typ != bits
     if not floating:
         new = _integer_operation(loop, kind, bits, loaded, value)
+    elif promoted:
+        current = to_float(loop, typ, loaded)
+        new = from_float(
+            loop, typ, _float_operation(loop, kind, typ_float, current, value)
+        )
     else:
         current = _cast(loop, typ, loaded)
         new = _cast(loop, bits, _float_operation(loop, kind, typ, current, value))

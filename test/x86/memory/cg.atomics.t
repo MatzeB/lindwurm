@@ -29,3 +29,10 @@ LOCK forms.
   $ cg_test.py ${TESTDIR}/atomic_flag_tests_check.ll -o flags_check.s
   $ cc -w flags_check.s flags.s -o flags_check
   $ ./flags_check
+
+Read-modify-writes of half and bfloat, computed in float on the bits.
+
+  $ cg_test.py --check-regalloc ${TESTDIR}/atomic_half.ll -o half.s
+  $ cg_test.py ${TESTDIR}/atomic_half_check.ll -o half_check.s
+  $ cc -w half_check.s half.s -o half_check
+  $ ./half_check

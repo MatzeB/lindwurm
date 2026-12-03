@@ -37,7 +37,8 @@ def test_failed_pipeline_does_not_publish_partial_measurements() -> None:
     module = parse(
         StringIO(
             "define void @f(ptr %p) {\n"
-            "%c = atomicrmw fadd ptr %p, half 1.0 seq_cst\nret void\n}"
+            "%c = atomicrmw fadd ptr %p, fp128 0xL00000000000000003FFF000000000000"
+            " seq_cst\nret void\n}"
         )
     )
     assert module is not None

@@ -1,0 +1,300 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: an atomicrmw fadd, fsub, minimum or maximum of half or bfloat is a
+// compare-exchange loop on the 16 bits that converts the loaded bits to
+// float in general registers, computes in float and rounds back to nearest
+// even; the operand is converted once in front of the loop, a constant at
+// compile time. bfloat is a shift and a rounding of the low half; half
+// takes subnormals through a float addition or subtraction. xchg is the
+// xchg of the bits. A subset of atomic_half.ll (cg.atomics.t).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i16 @fadd_half(ptr, i16)
+declare i16 @xchg_half(ptr, i16)
+declare i16 @fmaximum_bfloat(ptr, i16)
+declare i16 @fsub_one_half(ptr)
+declare void @fmaximum_unread_bfloat(ptr, i16)
+}
+g = import generic
+func @fadd_half {
+  ^entry(%0:state, %p:llvm<ptr>, %bits:llvm<i16>):
+    %v:llvm<half> = g.bitcast %bits
+    %old:llvm<half>, %1:state = g.atomic_rmw [operation="fadd", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    %r:llvm<i16> = g.bitcast %old
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// fadd_half:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	andl	$32767, %eax
+// 	shll	$13, %eax
+// 	movl	%eax, %ecx
+// 	andl	$260046848, %ecx
+// 	cmpl	$260046848, %ecx
+// 	leal	939524096(%rax), %edx
+// 	leal	1879048192(%rax), %r8d
+// 	cmovel	%r8d, %edx
+// 	testl	%ecx, %ecx
+// 	leal	947912704(%rax), %eax
+// 	movd	%eax, %xmm0
+// 	subss	.Lconst.fadd_half.f32.38800000(%rip), %xmm0
+// 	movd	%xmm0, %eax
+// 	cmovel	%eax, %edx
+// 	andl	$32768, %esi
+// 	shll	$16, %esi
+// 	orl	%esi, %edx
+// 	movd	%edx, %xmm0
+// 	movzwl	(%rdi), %eax
+// .LBB0_1:
+// 	movl	%eax, %ecx
+// 	andl	$32767, %ecx
+// 	shll	$13, %ecx
+// 	movl	%ecx, %edx
+// 	andl	$260046848, %edx
+// 	cmpl	$260046848, %edx
+// 	leal	939524096(%rcx), %esi
+// 	leal	1879048192(%rcx), %r8d
+// 	cmovel	%r8d, %esi
+// 	testl	%edx, %edx
+// 	leal	947912704(%rcx), %ecx
+// 	movd	%ecx, %xmm1
+// 	subss	.Lconst.fadd_half.f32.38800000(%rip), %xmm1
+// 	movd	%xmm1, %ecx
+// 	cmovel	%ecx, %esi
+// 	movl	%eax, %ecx
+// 	andl	$32768, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %esi
+// 	movd	%esi, %xmm1
+// 	addss	%xmm0, %xmm1
+// 	movd	%xmm1, %ecx
+// 	movl	%ecx, %edx
+// 	andl	$2147483647, %edx
+// 	movd	%edx, %xmm1
+// 	addss	.Lconst.fadd_half.f32.3f000000(%rip), %xmm1
+// 	movd	%xmm1, %esi
+// 	subl	$1056964608, %esi
+// 	movl	%edx, %r8d
+// 	shrl	$13, %r8d
+// 	andl	$1, %r8d
+// 	leal	-939520001(%rdx,%r8), %r8d
+// 	shrl	$13, %r8d
+// 	cmpl	$947912704, %edx
+// 	cmovbl	%esi, %r8d
+// 	xorl	%esi, %esi
+// 	cmpl	$2139095040, %edx
+// 	seta	%sil
+// 	shll	$9, %esi
+// 	cmpl	$1199570944, %edx
+// 	leal	31744(%rsi), %esi
+// 	cmovael	%esi, %r8d
+// 	andl	$2147483648, %ecx
+// 	shrl	$16, %ecx
+// 	orl	%ecx, %r8d
+// 	lock	cmpxchgw	%r8w, (%rdi)
+// 	jne	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.fadd_half.f32.38800000:
+// 	.long	947912704
+// .section	.rodata
+// .Lconst.fadd_half.f32.3f000000:
+// 	.long	1056964608
+// ```
+func @xchg_half {
+  ^entry(%0:state, %p:llvm<ptr>, %bits:llvm<i16>):
+    %v:llvm<half> = g.bitcast %bits
+    %old:llvm<half>, %1:state = g.atomic_rmw [operation="xchg", ordering=$g.ordering.acquire_release] %p, %v, %0
+    %r:llvm<i16> = g.bitcast %old
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// xchg_half:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	xchgw	%ax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fmaximum_bfloat {
+  ^entry(%0:state, %p:llvm<ptr>, %bits:llvm<i16>):
+    %v:llvm<bfloat> = g.bitcast %bits
+    %old:llvm<bfloat>, %1:state = g.atomic_rmw [operation="fmaximum", ordering=$g.ordering.monotonic] %p, %v, %0
+    %r:llvm<i16> = g.bitcast %old
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// fmaximum_bfloat:
+// 	.cfi_startproc
+// 	shll	$16, %esi
+// 	movd	%esi, %xmm0
+// 	movd	%xmm0, %ecx
+// 	movzwl	(%rdi), %eax
+// .LBB2_1:
+// 	movl	%eax, %edx
+// 	shll	$16, %edx
+// 	movd	%edx, %xmm1
+// 	movd	%xmm1, %edx
+// 	andl	%ecx, %edx
+// 	movd	%edx, %xmm2
+// 	movaps	%xmm1, %xmm3
+// 	cmpss	$0, %xmm0, %xmm3
+// 	andps	%xmm3, %xmm2
+// 	movaps	%xmm1, %xmm4
+// 	maxss	%xmm0, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm2
+// 	movaps	%xmm1, %xmm3
+// 	cmpss	$3, %xmm0, %xmm3
+// 	addss	%xmm0, %xmm1
+// 	andps	%xmm3, %xmm1
+// 	andnps	%xmm2, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	movd	%xmm1, %edx
+// 	movl	%edx, %esi
+// 	shrl	$16, %esi
+// 	movl	%esi, %r8d
+// 	andl	$1, %r8d
+// 	leal	32767(%rdx,%r8), %r8d
+// 	shrl	$16, %r8d
+// 	orl	$64, %esi
+// 	andl	$2147483647, %edx
+// 	cmpl	$2139095040, %edx
+// 	cmoval	%esi, %r8d
+// 	lock	cmpxchgw	%r8w, (%rdi)
+// 	jne	.LBB2_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fsub_one_half {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<half> = g.fconst [0x1p+0]
+    %old:llvm<half>, %2:state = g.atomic_rmw [operation="fsub", ordering=$g.ordering.monotonic] %p, %1, %0
+    %r:llvm<i16> = g.bitcast %old
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// fsub_one_half:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %eax
+// .LBB3_1:
+// 	movl	%eax, %ecx
+// 	andl	$32767, %ecx
+// 	shll	$13, %ecx
+// 	movl	%ecx, %edx
+// 	andl	$260046848, %edx
+// 	cmpl	$260046848, %edx
+// 	leal	939524096(%rcx), %esi
+// 	leal	1879048192(%rcx), %r8d
+// 	cmovel	%r8d, %esi
+// 	testl	%edx, %edx
+// 	leal	947912704(%rcx), %ecx
+// 	movd	%ecx, %xmm0
+// 	subss	.Lconst.fsub_one_half.f32.38800000(%rip), %xmm0
+// 	movd	%xmm0, %ecx
+// 	cmovel	%ecx, %esi
+// 	movl	%eax, %ecx
+// 	andl	$32768, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %esi
+// 	movd	%esi, %xmm0
+// 	subss	.Lconst.fsub_one_half.f32.3f800000(%rip), %xmm0
+// 	movd	%xmm0, %ecx
+// 	movl	%ecx, %edx
+// 	andl	$2147483647, %edx
+// 	movd	%edx, %xmm0
+// 	addss	.Lconst.fsub_one_half.f32.3f000000(%rip), %xmm0
+// 	movd	%xmm0, %esi
+// 	subl	$1056964608, %esi
+// 	movl	%edx, %r8d
+// 	shrl	$13, %r8d
+// 	andl	$1, %r8d
+// 	leal	-939520001(%rdx,%r8), %r8d
+// 	shrl	$13, %r8d
+// 	cmpl	$947912704, %edx
+// 	cmovbl	%esi, %r8d
+// 	xorl	%esi, %esi
+// 	cmpl	$2139095040, %edx
+// 	seta	%sil
+// 	shll	$9, %esi
+// 	cmpl	$1199570944, %edx
+// 	leal	31744(%rsi), %esi
+// 	cmovael	%esi, %r8d
+// 	andl	$2147483648, %ecx
+// 	shrl	$16, %ecx
+// 	orl	%ecx, %r8d
+// 	lock	cmpxchgw	%r8w, (%rdi)
+// 	jne	.LBB3_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.fsub_one_half.f32.38800000:
+// 	.long	947912704
+// .section	.rodata
+// .Lconst.fsub_one_half.f32.3f000000:
+// 	.long	1056964608
+// .section	.rodata
+// .Lconst.fsub_one_half.f32.3f800000:
+// 	.long	1065353216
+// ```
+func @fmaximum_unread_bfloat {
+  ^entry(%0:state, %p:llvm<ptr>, %bits:llvm<i16>):
+    %v:llvm<bfloat> = g.bitcast %bits
+    %old:llvm<bfloat>, %1:state = g.atomic_rmw [operation="fmaximum", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// fmaximum_unread_bfloat:
+// 	.cfi_startproc
+// 	shll	$16, %esi
+// 	movd	%esi, %xmm0
+// 	movd	%xmm0, %ecx
+// 	movzwl	(%rdi), %eax
+// .LBB4_1:
+// 	movl	%eax, %edx
+// 	shll	$16, %edx
+// 	movd	%edx, %xmm1
+// 	movd	%xmm1, %edx
+// 	andl	%ecx, %edx
+// 	movd	%edx, %xmm2
+// 	movaps	%xmm1, %xmm3
+// 	cmpss	$0, %xmm0, %xmm3
+// 	andps	%xmm3, %xmm2
+// 	movaps	%xmm1, %xmm4
+// 	maxss	%xmm0, %xmm4
+// 	andnps	%xmm4, %xmm3
+// 	orps	%xmm3, %xmm2
+// 	movaps	%xmm1, %xmm3
+// 	cmpss	$3, %xmm0, %xmm3
+// 	addss	%xmm0, %xmm1
+// 	andps	%xmm3, %xmm1
+// 	andnps	%xmm2, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	movd	%xmm1, %edx
+// 	movl	%edx, %esi
+// 	shrl	$16, %esi
+// 	movl	%esi, %r8d
+// 	andl	$1, %r8d
+// 	leal	32767(%rdx,%r8), %r8d
+// 	shrl	$16, %r8d
+// 	orl	$64, %esi
+// 	andl	$2147483647, %edx
+// 	cmpl	$2139095040, %edx
+// 	cmoval	%esi, %r8d
+// 	lock	cmpxchgw	%r8w, (%rdi)
+// 	jne	.LBB4_1
+// 	retq
+// 	.cfi_endproc
+// ```

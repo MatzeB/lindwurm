@@ -357,8 +357,10 @@ doc/x86_isel.md, "Internal extended precision", and doc/x86_vectors.md.
 `isel/atomic_expand.py` makes the RMWs x86 has no instruction for
 compare-exchange loops, and x86/isel/atomic_rewrites.py the single-bit
 ones locked bit tests and those whose result is only compared the LOCK
-forms' flags. Left: `half`/`bfloat` RMWs wait for arithmetic of those
-types. `float_minmax()` of isel/expand.py computes
+forms' flags. `half`/`bfloat` RMWs are computed in `float` through integer
+conversions of the bits (isel/half_bits.py); with F16C, `vcvtph2ps` and
+`vcvtps2ph` would convert a `half` in two instructions, once `half` values
+can live in XMM registers. `float_minmax()` of isel/expand.py computes
 the AND or OR of equal operands' bits in general registers (`movd` there
 and back) where ANDPS/ORPS would do, and freezes a cast of the loop's
 loaded value that cannot be undef, which keeps a cast round trip.

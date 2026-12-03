@@ -54,7 +54,6 @@ from dataclasses import replace
 
 from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
 from isel.generic_build import build_constant, build_iconst, build_value, function_of
@@ -64,6 +63,16 @@ from isel.generic_ops import (
     BuiltinCallProperties,
     CastProperties,
     CompareProperties,
+    I_Add,
+    I_And,
+    I_AtomicRMW,
+    I_Call,
+    I_ICmp,
+    I_Or,
+    I_Shl,
+    I_Sub,
+    I_Xor,
+    I_ZExt,
 )
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function
@@ -98,7 +107,7 @@ def _atomic_call(
         return_type,
         (target, *arguments),
         build_call_properties(
-            ops.I_Call,
+            I_Call,
             {"function_type": function_type, "num_arguments": len(arguments)},
         ),
     )
@@ -120,7 +129,7 @@ def _single_bit(
             return None
         return changed.bit_length() - 1, changed
     if kind == "and":
-        if not g.matches(value, ops.I_Xor):
+        if not g.matches(value, I_Xor):
             return None
         first, second = g.input_value(value, 0), g.input_value(value, 1)
         if g.int_constant(first) == -1:
@@ -128,7 +137,7 @@ def _single_bit(
         if g.int_constant(second) != -1:
             return None
         value = first
-    if g.matches(value, ops.I_Shl) and g.int_constant(g.input_value(value, 0)) == 1:
+    if g.matches(value, I_Shl) and g.int_constant(g.input_value(value, 0)) == 1:
         return g.input_value(value, 1), value
     return None
 
@@ -144,7 +153,7 @@ def _bit_readers(old: Value, mask: int | Value, bits: int) -> list[Operation] | 
     """The `and`s of `old` with `mask`, if they are all that reads it."""
     readers: list[Operation] = []
     for use in old.uses:
-        if not isinstance(use, OpOperand) or use.owner.name is not ops.I_And:
+        if not isinstance(use, OpOperand) or use.owner.name is not I_And:
             return None
         reader = use.owner
         first, second = reader.operands[0].value, reader.operands[1].value
@@ -163,7 +172,7 @@ def _zero_tests(value: Value) -> list[Operation]:
             continue
         test = use.owner
         if (
-            test.name is ops.I_ICmp
+            test.name is I_ICmp
             and test.operands[0].value is value
             and test.props(CompareProperties).pred in (Predicate.EQ, Predicate.NE)
             and g.int_constant(test.operands[1].value) == 0
@@ -200,7 +209,7 @@ def rewrite_atomic_bit_test(_ctx: RewriteContext, rmw: Operation) -> bool:
     else:
         index = build_value(
             block,
-            ops.I_And,
+            I_And,
             typ,
             (position, build_iconst(function, typ, typ.bits - 1)),
             BinOpProperties(),
@@ -229,8 +238,8 @@ def rewrite_atomic_bit_test(_ctx: RewriteContext, rmw: Operation) -> bool:
 def _bit_value(where: Operation, bit: Value, index: Value, typ: IntegerType) -> Value:
     """`zext(bit) << index`: the old bit in its place."""
     block = where.block
-    extended = build_value(block, ops.I_ZExt, typ, (bit,), CastProperties())
-    return build_value(block, ops.I_Shl, typ, (extended, index), BinOpProperties())
+    extended = build_value(block, I_ZExt, typ, (bit,), CastProperties())
+    return build_value(block, I_Shl, typ, (extended, index), BinOpProperties())
 
 
 def rewrite_atomic_sign_xor(_ctx: RewriteContext, rmw: Operation) -> bool:
@@ -251,8 +260,8 @@ def rewrite_atomic_sign_xor(_ctx: RewriteContext, rmw: Operation) -> bool:
     return True
 
 
-R_ATOMIC_SIGN_XOR = RewriteRule(rewrite_atomic_sign_xor, operations=(ops.I_AtomicRMW,))
-R_ATOMIC_BIT_TEST = RewriteRule(rewrite_atomic_bit_test, operations=(ops.I_AtomicRMW,))
+R_ATOMIC_SIGN_XOR = RewriteRule(rewrite_atomic_sign_xor, operations=(I_AtomicRMW,))
+R_ATOMIC_BIT_TEST = RewriteRule(rewrite_atomic_bit_test, operations=(I_AtomicRMW,))
 
 _BIT_TEST_VALUES = tuple(
     f"llvm.x86.atomic.{kind}.i{bits}"
@@ -296,11 +305,11 @@ R_LOWER_ATOMIC_BIT_TEST_VALUES = RewriteRule(
 
 # The operations with a LOCK form whose flags describe the new value.
 _OPERATIONS = {
-    "add": ops.I_Add,
-    "sub": ops.I_Sub,
-    "and": ops.I_And,
-    "or": ops.I_Or,
-    "xor": ops.I_Xor,
+    "add": I_Add,
+    "sub": I_Sub,
+    "and": I_And,
+    "or": I_Or,
+    "xor": I_Xor,
 }
 # Comparisons of the new value with 0 and -1 that ZF and SF decide.
 _ZERO_SIGN = {
@@ -329,7 +338,7 @@ _SUBTRACTION = {
 def _compared(test: Operation, value: Value) -> tuple[Predicate, Value] | None:
     """The predicate of the integer comparison `test` with `value` on the
     left, and the other operand."""
-    if test.name is not ops.I_ICmp:
+    if test.name is not I_ICmp:
         return None
     predicate = test.props(CompareProperties).pred
     left, right = test.operands[0].value, test.operands[1].value
@@ -346,7 +355,7 @@ def _is_negation(value: Value, of: Value, bits: int) -> bool:
     if constant is not None and negated is not None:
         return (constant + negated) & ((1 << bits) - 1) == 0
     return (
-        g.matches(value, ops.I_Sub)
+        g.matches(value, I_Sub)
         and g.int_constant(g.input_value(value, 0)) == 0
         and g.input_value(value, 1) is of
     )
@@ -461,6 +470,4 @@ def rewrite_atomic_flag_test(_ctx: RewriteContext, rmw: Operation) -> bool:
     return True
 
 
-R_ATOMIC_FLAG_TEST = RewriteRule(
-    rewrite_atomic_flag_test, operations=(ops.I_AtomicRMW,)
-)
+R_ATOMIC_FLAG_TEST = RewriteRule(rewrite_atomic_flag_test, operations=(I_AtomicRMW,))
