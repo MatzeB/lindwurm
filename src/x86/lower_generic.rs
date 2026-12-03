@@ -2063,6 +2063,17 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             "llvm.umin.",
             "llvm.umax.",
         ]),
+        RewriteRule::new(
+            "R_EXPAND_I128_BIT_INTRINSIC",
+            expansion_rule(crate::isel::wide_integers::expand_i128_bit_intrinsic),
+        )
+        .on_callee_prefixes(&[
+            "llvm.ctlz.",
+            "llvm.cttz.",
+            "llvm.ctpop.",
+            "llvm.bswap.",
+            "llvm.bitreverse.",
+        ]),
         RewriteRule::new("lower_ctpop", move |cx, op| lower_ctpop(cx, op, popcnt))
             .on_callee_prefixes(&["llvm.ctpop."]),
         RewriteRule::new("lower_deposit_extract", move |cx, op| {

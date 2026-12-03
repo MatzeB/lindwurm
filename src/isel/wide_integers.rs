@@ -226,6 +226,137 @@ fn select<X>(
     ))
 }
 
+/// The i128 bit intrinsics expanded on limbs, and the i64 intrinsic of each.
+const I128_BIT_INTRINSICS: [(&str, &str); 5] = [
+    ("llvm.ctlz.i128", "llvm.ctlz.i64"),
+    ("llvm.cttz.i128", "llvm.cttz.i64"),
+    ("llvm.ctpop.i128", "llvm.ctpop.i64"),
+    ("llvm.bswap.i128", "llvm.bswap.i64"),
+    ("llvm.bitreverse.i128", "llvm.bitreverse.i64"),
+];
+
+fn limb_intrinsic<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    name: &str,
+    inputs: &[ValueId],
+) -> ValueId {
+    let signature = LlvmType::Function {
+        result: Box::new(I64),
+        parameters: inputs.iter().map(|&input| cx.value_type(input)).collect(),
+        variadic: false,
+    };
+    cx.declare_function(name, &signature);
+    let mut fields = Fields::new()
+        .function_type(&signature)
+        .num_arguments(inputs.len());
+    fields.set("callee_name", name.to_string());
+    fields.set(
+        "attributes",
+        crate::isel::call_state::unordered_attributes(),
+    );
+    let properties =
+        crate::isel::calls::build_call_properties(GenericOp::BuiltinCall, fields, None)
+            .expect("a builtin call");
+    let block = cx.block_of(anchor);
+    let call = crate::isel::generic_build::build(
+        cx.context,
+        block,
+        GenericOp::BuiltinCall,
+        inputs,
+        properties,
+    );
+    cx.context.add_result(call, (&I64).result_type())
+}
+
+/// Expose the two scalar limbs while the target can still lower i64 calls.
+pub fn expand_i128_bit_intrinsic<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+) -> R<Option<ValueId>> {
+    let Some(callee) =
+        matchers::builtin_record(cx.context, operation).map(|record| record.callee_name.clone())
+    else {
+        return Ok(None);
+    };
+    let Some(&(_, name)) = I128_BIT_INTRINSICS.iter().find(|(wide, _)| *wide == callee) else {
+        return Ok(None);
+    };
+    let wide = LlvmType::Integer(128);
+    let args = cx.call_arguments(operation);
+    let scans = name == "llvm.ctlz.i64" || name == "llvm.cttz.i64";
+    let (result, variadic) =
+        match matchers::call_view(cx.context, operation).map(|view| view.function_type) {
+            Some(Type::Llvm(text)) => match LlvmType::from_mir_text(text) {
+                LlvmType::Function {
+                    result, variadic, ..
+                } => (*result, variadic),
+                _ => (LlvmType::Void, false),
+            },
+            _ => (LlvmType::Void, false),
+        };
+    if result != wide
+        || variadic
+        || args.len() != if scans { 2 } else { 1 }
+        || cx.value_type(args[0]) != wide
+    {
+        return Err(format!("Invalid signature for {callee}"));
+    }
+    if scans && (cx.value_type(args[1]) != I1 || int_of(cx, args[1]).is_none()) {
+        return Err(format!(
+            "Invalid {callee}: expected a constant i1 zero flag"
+        ));
+    }
+
+    // Splitting an undef must choose one input for both limbs and the scan's zero test. The wide
+    // freeze legalizes into independent freezes of its limbs.
+    let block = cx.block_of(operation);
+    let value = cx.build_value(block, GenericOp::Freeze, &wide, &[args[0]], Plain);
+    let words = parts(cx, operation, value)?;
+    let (lo, hi) = (words[0], words[1]);
+    if name == "llvm.bswap.i64" || name == "llvm.bitreverse.i64" {
+        let high = limb_intrinsic(cx, operation, name, &[hi]);
+        let low = limb_intrinsic(cx, operation, name, &[lo]);
+        return join(cx, operation, vec![high, low]).map(Some);
+    }
+    let count = if scans {
+        let (first, second) = if name == "llvm.ctlz.i64" {
+            (hi, lo)
+        } else {
+            (lo, hi)
+        };
+        let zero = small(cx, operation, 0);
+        let nonzero = cmp(cx, operation, Predicate::Ne, first, zero)?;
+        // The first count is only selected for a nonzero word. The second can see zero on that
+        // path's complement, exactly when all i128 bits are zero; retain the input's
+        // zero-is-poison policy there.
+        let truth = crate::isel::generic_build::build_iconst(cx.context, cx.function, &I1, 1);
+        let near = limb_intrinsic(cx, operation, name, &[first, truth]);
+        let far = limb_intrinsic(cx, operation, name, &[second, args[1]]);
+        let sixty_four = small(cx, operation, 64);
+        let far = cx.build_value(
+            block,
+            GenericOp::Add,
+            &I64,
+            &[far, sixty_four],
+            crate::mir::generic::BinOp::new(),
+        );
+        select(cx, operation, nonzero, near, far)?
+    } else {
+        let left = limb_intrinsic(cx, operation, name, &[lo]);
+        let right = limb_intrinsic(cx, operation, name, &[hi]);
+        cx.build_value(
+            block,
+            GenericOp::Add,
+            &I64,
+            &[left, right],
+            crate::mir::generic::BinOp::new(),
+        )
+    };
+    let zero = small(cx, operation, 0);
+    join(cx, operation, vec![count, zero]).map(Some)
+}
+
 fn opcode_of<X>(cx: &RewriteContext<'_, X>, op: OperationId) -> GenericOp {
     GenericOp::from_id(cx.context.opcode(op)).expect("a generic operation")
 }
