@@ -103,6 +103,7 @@ from isel.rewrite_utils import (
     replace_pure,
 )
 from isel.vector_legalize import constant_lane
+from isel.wide_integers import expand_i128_bit_intrinsic
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -435,6 +436,16 @@ def _expand_intrinsic(
     return True
 
 
+R_EXPAND_I128_BIT_INTRINSIC = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_i128_bit_intrinsic),
+    callee_prefixes=(
+        "llvm.ctlz.",
+        "llvm.cttz.",
+        "llvm.ctpop.",
+        "llvm.bswap.",
+        "llvm.bitreverse.",
+    ),
+)
 R_EXPAND_BITREVERSE = RewriteRule(
     partial(_expand_intrinsic, expand=expand_odd_bitreverse),
     callee_prefixes=("llvm.bitreverse.",),
@@ -1454,6 +1465,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
             callee_prefixes=("llvm.fmuladd.v",),
         ),
         R_LOWER_MINMAX,
+        R_EXPAND_I128_BIT_INTRINSIC,
         RewriteRule(
             partial(_lower_ctpop, policy=policy), callee_prefixes=("llvm.ctpop.",)
         ),

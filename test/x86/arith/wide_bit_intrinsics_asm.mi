@@ -1,0 +1,454 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i128 @llvm.ctlz.i128(i128, i1 immarg)
+declare i128 @llvm.cttz.i128(i128, i1 immarg)
+declare i128 @llvm.ctpop.i128(i128)
+declare i128 @llvm.bswap.i128(i128)
+declare i128 @llvm.bitreverse.i128(i128)
+declare i128 @clz128(i128) #0
+declare i128 @clzu128(i128) #0
+declare i128 @ctz128(i128) #0
+declare i128 @ctzu128(i128) #0
+declare i128 @pop128(i128) #0
+declare i128 @swap128(i128) #0
+declare i128 @reverse128(i128) #0
+declare i128 @clz128_native(i128) #1
+declare i128 @clzu128_native(i128) #1
+declare i128 @ctz128_native(i128) #1
+declare i128 @ctzu128_native(i128) #1
+declare i128 @pop128_native(i128) #1
+declare i128 @swap128_native(i128) #1
+declare i128 @reverse128_native(i128) #1
+attributes #0 = { "target-cpu"="x86-64" }
+attributes #1 = { "target-features"="+lzcnt,+bmi,+popcnt,+ssse3" }
+}
+g = import generic
+func @clz128 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i1> = g.iconst [0]
+    %result:llvm<i128>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.ctlz.i128", function_type=llvm<"i128 (i128, i1)">] %x, %2, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// clz128:
+// 	.cfi_startproc
+// 	movl	$127, %eax
+// 	bsrq	%rdi, %rax
+// 	xorq	$63, %rax
+// 	addq	$64, %rax
+// 	bsrq	%rsi, %rcx
+// 	xorq	$63, %rcx
+// 	testq	%rsi, %rsi
+// 	cmovneq	%rcx, %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @clzu128 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i1> = g.iconst [1]
+    %result:llvm<i128>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.ctlz.i128", function_type=llvm<"i128 (i128, i1)">] %x, %2, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// clzu128:
+// 	.cfi_startproc
+// 	bsrq	%rdi, %rax
+// 	xorq	$63, %rax
+// 	addq	$64, %rax
+// 	bsrq	%rsi, %rcx
+// 	xorq	$63, %rcx
+// 	testq	%rsi, %rsi
+// 	cmovneq	%rcx, %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ctz128 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i1> = g.iconst [0]
+    %result:llvm<i128>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.cttz.i128", function_type=llvm<"i128 (i128, i1)">] %x, %2, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// ctz128:
+// 	.cfi_startproc
+// 	movl	$64, %eax
+// 	bsfq	%rsi, %rax
+// 	addq	$64, %rax
+// 	bsfq	%rdi, %rcx
+// 	testq	%rdi, %rdi
+// 	cmovneq	%rcx, %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ctzu128 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i1> = g.iconst [1]
+    %result:llvm<i128>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.cttz.i128", function_type=llvm<"i128 (i128, i1)">] %x, %2, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// ctzu128:
+// 	.cfi_startproc
+// 	bsfq	%rsi, %rax
+// 	addq	$64, %rax
+// 	bsfq	%rdi, %rcx
+// 	testq	%rdi, %rdi
+// 	cmovneq	%rcx, %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pop128 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %result:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i128", function_type=llvm<"i128 (i128)">] %x, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// pop128:
+// 	.cfi_startproc
+// 	movabsq	$6148914691236517205, %rax
+// 	movq	%rdi, %rcx
+// 	andq	%rax, %rcx
+// 	shrq	$1, %rdi
+// 	andq	%rax, %rdi
+// 	addq	%rdi, %rcx
+// 	movabsq	$3689348814741910323, %rdx
+// 	movq	%rcx, %rdi
+// 	andq	%rdx, %rdi
+// 	shrq	$2, %rcx
+// 	andq	%rdx, %rcx
+// 	addq	%rcx, %rdi
+// 	movabsq	$1085102592571150095, %rcx
+// 	movq	%rdi, %r8
+// 	andq	%rcx, %r8
+// 	shrq	$4, %rdi
+// 	andq	%rcx, %rdi
+// 	addq	%rdi, %r8
+// 	movabsq	$71777214294589695, %rdi
+// 	movq	%r8, %r9
+// 	andq	%rdi, %r9
+// 	shrq	$8, %r8
+// 	andq	%rdi, %r8
+// 	addq	%r8, %r9
+// 	movabsq	$281470681808895, %r8
+// 	movq	%r9, %r10
+// 	andq	%r8, %r10
+// 	shrq	$16, %r9
+// 	andq	%r8, %r9
+// 	addq	%r9, %r10
+// 	movl	%r10d, %r9d
+// 	shrq	$32, %r10
+// 	addq	%r10, %r9
+// 	movq	%rsi, %r10
+// 	andq	%rax, %r10
+// 	shrq	$1, %rsi
+// 	andq	%rax, %rsi
+// 	addq	%rsi, %r10
+// 	movq	%r10, %rax
+// 	andq	%rdx, %rax
+// 	shrq	$2, %r10
+// 	andq	%rdx, %r10
+// 	addq	%r10, %rax
+// 	movq	%rax, %rdx
+// 	andq	%rcx, %rdx
+// 	shrq	$4, %rax
+// 	andq	%rcx, %rax
+// 	addq	%rax, %rdx
+// 	movq	%rdx, %rax
+// 	andq	%rdi, %rax
+// 	shrq	$8, %rdx
+// 	andq	%rdi, %rdx
+// 	addq	%rdx, %rax
+// 	movq	%rax, %rcx
+// 	andq	%r8, %rcx
+// 	shrq	$16, %rax
+// 	andq	%r8, %rax
+// 	addq	%rax, %rcx
+// 	movl	%ecx, %eax
+// 	shrq	$32, %rcx
+// 	addq	%rcx, %rax
+// 	addq	%r9, %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @swap128 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %result:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.bswap.i128", function_type=llvm<"i128 (i128)">] %x, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// swap128:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	bswapq	%rax
+// 	movq	%rdi, %rdx
+// 	bswapq	%rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reverse128 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %result:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.bitreverse.i128", function_type=llvm<"i128 (i128)">] %x, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// reverse128:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	bswapq	%rax
+// 	movq	%rdi, %rdx
+// 	bswapq	%rdx
+// 	movq	%rax, %rcx
+// 	shrq	$4, %rcx
+// 	movabsq	$1085102592571150095, %rsi
+// 	andq	%rsi, %rax
+// 	shlq	$4, %rax
+// 	andq	%rsi, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdx, %rcx
+// 	shrq	$4, %rcx
+// 	andq	%rsi, %rdx
+// 	andq	%rsi, %rcx
+// 	shlq	$4, %rdx
+// 	orq	%rcx, %rdx
+// 	movq	%rax, %rcx
+// 	shrq	$2, %rcx
+// 	movabsq	$3689348814741910323, %rsi
+// 	andq	%rsi, %rax
+// 	shlq	$2, %rax
+// 	andq	%rsi, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdx, %rcx
+// 	shrq	$2, %rcx
+// 	andq	%rsi, %rdx
+// 	andq	%rsi, %rcx
+// 	shlq	$2, %rdx
+// 	orq	%rcx, %rdx
+// 	movq	%rax, %rcx
+// 	shrq	$1, %rcx
+// 	movabsq	$6148914691236517205, %rsi
+// 	andq	%rsi, %rax
+// 	shlq	$1, %rax
+// 	andq	%rsi, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdx, %rcx
+// 	shrq	$1, %rcx
+// 	andq	%rsi, %rdx
+// 	andq	%rsi, %rcx
+// 	shlq	$1, %rdx
+// 	orq	%rcx, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @clz128_native {
+  attributes "target-features"="+lzcnt,+bmi,+popcnt,+ssse3"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i1> = g.iconst [0]
+    %result:llvm<i128>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.ctlz.i128", function_type=llvm<"i128 (i128, i1)">] %x, %2, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// clz128_native:
+// 	.cfi_startproc
+// 	lzcntq	%rdi, %rdi
+// 	leaq	64(%rdi), %rax
+// 	lzcntq	%rsi, %rcx
+// 	testq	%rsi, %rsi
+// 	cmovneq	%rcx, %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @clzu128_native {
+  attributes "target-features"="+lzcnt,+bmi,+popcnt,+ssse3"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i1> = g.iconst [1]
+    %result:llvm<i128>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.ctlz.i128", function_type=llvm<"i128 (i128, i1)">] %x, %2, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// clzu128_native:
+// 	.cfi_startproc
+// 	lzcntq	%rdi, %rdi
+// 	leaq	64(%rdi), %rax
+// 	lzcntq	%rsi, %rcx
+// 	testq	%rsi, %rsi
+// 	cmovneq	%rcx, %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ctz128_native {
+  attributes "target-features"="+lzcnt,+bmi,+popcnt,+ssse3"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i1> = g.iconst [0]
+    %result:llvm<i128>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.cttz.i128", function_type=llvm<"i128 (i128, i1)">] %x, %2, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// ctz128_native:
+// 	.cfi_startproc
+// 	tzcntq	%rsi, %rsi
+// 	leaq	64(%rsi), %rax
+// 	tzcntq	%rdi, %rcx
+// 	testq	%rdi, %rdi
+// 	cmovneq	%rcx, %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ctzu128_native {
+  attributes "target-features"="+lzcnt,+bmi,+popcnt,+ssse3"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i1> = g.iconst [1]
+    %result:llvm<i128>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.cttz.i128", function_type=llvm<"i128 (i128, i1)">] %x, %2, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// ctzu128_native:
+// 	.cfi_startproc
+// 	tzcntq	%rsi, %rsi
+// 	leaq	64(%rsi), %rax
+// 	tzcntq	%rdi, %rcx
+// 	testq	%rdi, %rdi
+// 	cmovneq	%rcx, %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pop128_native {
+  attributes "target-features"="+lzcnt,+bmi,+popcnt,+ssse3"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %result:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i128", function_type=llvm<"i128 (i128)">] %x, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// pop128_native:
+// 	.cfi_startproc
+// 	popcntq	%rdi, %rdi
+// 	popcntq	%rsi, %rsi
+// 	leaq	(%rdi,%rsi), %rax
+// 	xorl	%edx, %edx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @swap128_native {
+  attributes "target-features"="+lzcnt,+bmi,+popcnt,+ssse3"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %result:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.bswap.i128", function_type=llvm<"i128 (i128)">] %x, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// swap128_native:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	bswapq	%rax
+// 	movq	%rdi, %rdx
+// 	bswapq	%rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reverse128_native {
+  attributes "target-features"="+lzcnt,+bmi,+popcnt,+ssse3"
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %result:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.bitreverse.i128", function_type=llvm<"i128 (i128)">] %x, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// reverse128_native:
+// 	.cfi_startproc
+// 	bswapq	%rsi
+// 	movq	%rsi, %xmm0
+// 	bswapq	%rdi
+// 	movq	%rdi, %xmm1
+// 	movups	.Lconst.reverse128_native.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	pand	%xmm2, %xmm3
+// 	psrlw	$4, %xmm0
+// 	pand	%xmm2, %xmm0
+// 	movaps	%xmm1, %xmm4
+// 	pand	%xmm2, %xmm4
+// 	psrlw	$4, %xmm1
+// 	pand	%xmm2, %xmm1
+// 	movups	.Lconst.reverse128_native.v128.f070b030d0509010e060a020c0408000(%rip), %xmm2
+// 	movaps	%xmm2, %xmm5
+// 	pshufb	%xmm3, %xmm5
+// 	pshufb	%xmm4, %xmm2
+// 	movups	.Lconst.reverse128_native.v128.0f070b030d0509010e060a020c040800(%rip), %xmm3
+// 	movaps	%xmm3, %xmm4
+// 	pshufb	%xmm0, %xmm4
+// 	por	%xmm4, %xmm5
+// 	pshufb	%xmm1, %xmm3
+// 	por	%xmm3, %xmm2
+// 	movq	%xmm5, %rax
+// 	movq	%xmm2, %rdx
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.reverse128_native.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.reverse128_native.v128.0f070b030d0509010e060a020c040800:
+// 	.quad	1010506170299058176
+// 	.quad	1082846343137134849
+// .section	.rodata
+// .Lconst.reverse128_native.v128.f070b030d0509010e060a020c0408000:
+// 	.quad	16168098724784930816
+// 	.quad	17325541490194157584
+// ```

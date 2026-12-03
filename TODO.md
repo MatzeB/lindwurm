@@ -252,9 +252,9 @@ each diagnosed by name and width now:
 2. wide switches (`lower_x86_switches` rejects them before the pass);
 3. division/remainder beyond i128 (LLVM's `ExpandLargeDivRem` loop) and
    i65..i127 runtime helpers; sharing i128 quotient/remainder helper calls;
-4. ctpop/ctlz/cttz/bswap/bitreverse, funnel shifts, rotates, overflow and
-   saturating intrinsics above 64 bits (`isel/expand.py`,
-   `_isel_intrinsics.py`);
+4. ctpop/ctlz/cttz/bswap/bitreverse at wide widths other than i128, and
+   funnel shifts, rotates, overflow and saturating intrinsics above 64 bits
+   (`isel/expand.py`, `_isel_intrinsics.py`);
 5. the packed-vector form of wide equality (`vpxor`/`vptest`, as llc does
    for ClamAV's `cli_scanpe`), ordered comparisons as an `sbb` chain, carry
    chains without masking their operands' top limbs;

@@ -34,6 +34,7 @@ from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.generic_analysis.demanded_bits import demanded_low_bits
 from isel.generic_build import (
     build_constant,
@@ -63,7 +64,7 @@ from isel.generic_ops import (
     SelectProperties,
     StoreProperties,
 )
-from isel.rewrite_utils import replace_pure
+from isel.rewrite_utils import declare_function, replace_pure
 from isel.unread_loads import remove_unread_loads
 from llvm_ir.constants import (
     Constant,
@@ -72,7 +73,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, VectorType
+from llvm_ir.types import FunctionType, IntegerType, VectorType
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
@@ -324,6 +325,82 @@ def _select(
             profiled=hints.profiled,
         ),
     )
+
+
+_I128_BIT_INTRINSICS = {
+    "llvm.ctlz.i128": "llvm.ctlz.i64",
+    "llvm.cttz.i128": "llvm.cttz.i64",
+    "llvm.ctpop.i128": "llvm.ctpop.i64",
+    "llvm.bswap.i128": "llvm.bswap.i64",
+    "llvm.bitreverse.i128": "llvm.bitreverse.i64",
+}
+
+
+def _limb_intrinsic(block: Block, name: str, inputs: tuple[Value, ...]) -> Value:
+    signature = FunctionType(_LIMB.llvm_type, tuple(map(g.value_type, inputs)), False)
+    declare_function(function_of(block), name, signature)
+    return build_value(
+        block,
+        ops.I_BuiltinCall,
+        _LIMB,
+        inputs,
+        BuiltinCallProperties(
+            function_type=signature,
+            callee_name=name,
+            num_arguments=len(inputs),
+            attributes=UNORDERED_ATTRIBUTES,
+        ),
+    )
+
+
+def expand_i128_bit_intrinsic(operation: Operation) -> Value | None:
+    """Expose the two scalar limbs while the target can still lower i64 calls."""
+    props = operation.props(BuiltinCallProperties)
+    name = _I128_BIT_INTRINSICS.get(props.callee_name)
+    if name is None:
+        return None
+    block = operation.block
+    wide = IntegerType(128)
+    args = g.call_arguments(operation)
+    scans = name in ("llvm.ctlz.i64", "llvm.cttz.i64")
+    if (
+        props.function_type.return_type != wide
+        or props.function_type.variable_arguments
+        or len(args) != (2 if scans else 1)
+        or g.value_type(args[0]) != wide
+    ):
+        raise ValueError(f"Invalid signature for {props.callee_name}")
+    if scans and (
+        g.value_type(args[1]) != _BIT.llvm_type or g.int_constant(args[1]) is None
+    ):
+        raise ValueError(
+            f"Invalid {props.callee_name}: expected a constant i1 zero flag"
+        )
+
+    # Splitting an undef must choose one input for both limbs and the scan's
+    # zero test. The wide freeze legalizes into independent freezes of its limbs.
+    value = build_value(block, ops.I_Freeze, wide, (args[0],), MIOperationProperties())
+    lo, hi = _parts(block, value)
+    if name in ("llvm.bswap.i64", "llvm.bitreverse.i64"):
+        return _join(operation, [_limb_intrinsic(block, name, (v,)) for v in (hi, lo)])
+    if scans:
+        first, second = (hi, lo) if name == "llvm.ctlz.i64" else (lo, hi)
+        nonzero = _cmp(block, Predicate.NE, first, _constant(block, 0))
+        # The first count is only selected for a nonzero word. The second
+        # can see zero on that path's complement, exactly when all i128 bits
+        # are zero; retain the input's zero-is-poison policy there.
+        true = build_iconst(function_of(block), _BIT, 1)
+        near = _limb_intrinsic(block, name, (first, true))
+        far = _limb_intrinsic(block, name, (second, args[1]))
+        far = build_value(
+            block, ops.I_Add, _LIMB, (far, _constant(block, 64)), BinOpProperties()
+        )
+        count = _select(block, nonzero, near, far)
+    else:
+        left = _limb_intrinsic(block, name, (lo,))
+        right = _limb_intrinsic(block, name, (hi,))
+        count = build_value(block, ops.I_Add, _LIMB, (left, right), BinOpProperties())
+    return _join(operation, [count, _constant(block, 0)])
 
 
 def _bitwise(operation: Operation, lhs: Value, rhs: Value) -> Value:

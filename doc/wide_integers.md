@@ -72,6 +72,13 @@ join still read would have two readers and could not fold into the other.
   then compares that with zero once, as LLVM does for every expanded width;
   the halves give LLVM a tree of the same operations. Two limbs used to
   compare each and combine the results, which took more instructions.
+- The i128 bit intrinsics split into scalar calls before x86's generic
+  rewrite stage finishes, so the target's normal i64 lowering applies.
+  Leading and trailing zero counts test the high and low limb respectively,
+  select its count when nonzero, and otherwise add 64 to the count of the
+  other limb. The second count keeps the original zero-is-poison flag.
+  Population count adds the counts of both limbs. Byte swap and bit reverse
+  apply the same operation to each limb and exchange the two results.
 - Integer min/max intrinsics reach the pass as the comparison and select
   they expand to before it (`expand_minmax()` in `isel/expand.py`), so
   they take any width.
@@ -232,8 +239,9 @@ Ranked by how likely code needs them; TODO.md item 3 tracks them:
 2. Wide switches, which `lower_x86_switches` rejects before this pass runs.
 3. Division and remainder beyond i128, which LLVM expands into a loop
    (`ExpandLargeDivRem`); runtime helpers for i65..i127.
-4. Bit counts, byte swaps and bit reversal, funnel shifts and rotates,
-   overflow and saturating intrinsics on wide integers.
+4. Bit counts, byte swaps and bit reversal at wide widths other than i128.
+   Funnel shifts, rotates, overflow and saturating intrinsics on wide
+   integers.
 5. The packed-vector form of wide equality and ordered comparisons as a
    subtraction chain of `sbb` (as LLVM's x86 backend compares); the carry
    chains could also skip
