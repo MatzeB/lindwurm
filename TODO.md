@@ -104,10 +104,6 @@ interpreter instruction-count comparison:
   `llvm.umul.with.overflow` legalization of the product and overflow vector
   aggregate together. Reuse the scalar arithmetic/aggregate machinery;
   disabling frontend vectorization would hide the coverage boundary.
-- **Medium: current frame address.** `frameaddress.ll` requests level zero
-  for CPython's C-stack checks in `pycore_pystate.h`. Preserve a stable frame
-  base through allocation, prologue/epilogue and unwind modeling. RSP after
-  spills/dynamic adjustments is not a valid substitute for frame semantics.
 
 The experimental tail-call interpreter's ABI is implemented: `preserve_nonecc`
 takes LLVM 23's register assignment (`preserve-none.ll` reads R12) and every
@@ -366,8 +362,7 @@ for non-native RMWs and bitwise RMWs whose old value is read;
 `atomic_bits()` rejects types outside native integer/pointer widths.
 CMPXCHG16B and atomic FP/vector accesses remain unsupported. `_isel_call()`
 rejects operand bundles except on discarded intrinsics. The intrinsic
-selectors have no lowering for `llvm.returnaddress`, `llvm.frameaddress`
-or `llvm.ptrmask`; setjmp/longjmp remains excluded.
+selector still needs `llvm.ptrmask`. Setjmp/longjmp remains excluded.
 The [x86 target-intrinsic inventory](doc/x86_intrinsics.md) lists the LLVM 23
 signatures, operand properties and current lowering coverage. Use its
 family tables to track later work.

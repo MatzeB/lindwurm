@@ -1,0 +1,154 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare ptr @llvm.returnaddress(i32 immarg)
+declare ptr @return_pc()
+declare ptr @llvm.frameaddress.p0(i32 immarg)
+declare ptr @llvm.addressofreturnaddress.p0()
+declare ptr @llvm.sponentry.p0()
+declare void @observe(ptr)
+declare ptr @return_pc_dynamic(i64)
+declare i1 @caller_addresses(ptr, ptr) #0
+declare ptr @grandcaller_frame() #0
+declare ptr @saved_pc_address()
+declare ptr @entry_sp()
+attributes #0 = { "frame-pointer"="all" }
+}
+g = import generic
+func @return_pc {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [0]
+    %pc:llvm<ptr>, %2:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.returnaddress", function_type=llvm<"ptr (i32)">] %1, %0
+    g.return
+    > ^exit %2, %pc
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+// ```output
+// return_pc:
+// 	.cfi_startproc
+// 	movq	(%rsp), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @return_pc_dynamic {
+  ^entry(%0:state, %bytes:llvm<i64>):
+    %temp:llvm<ptr>, %1:state = g.alloca [align=16, allocated_type=llvm<i8>] %bytes, %0
+    %observe:llvm<ptr> = g.global [@observe]
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %observe, %temp, %1
+    %3:llvm<i32> = g.iconst [0]
+    %result:llvm<ptr>, %4:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.returnaddress", function_type=llvm<"ptr (i32)">] %3, %2
+    g.return
+    > ^exit %4, %result
+  ^exit(%5:state, %6:llvm<ptr>):
+}
+// ```output
+// return_pc_dynamic:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	addq	$15, %rdi
+// 	andq	$-16, %rdi
+// 	movq	%rsp, %rax
+// 	subq	%rdi, %rax
+// 	movq	%rax, %rsp
+// 	movq	%rsp, %rdi
+// 	callq	observe@PLT
+// 	movq	8(%rbp), %rax
+// 	movq	%rbp, %rsp
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @caller_addresses {
+  attributes "frame-pointer"="all"
+  ^entry(%0:state, %expected_fp:llvm<ptr>, %expected_pc:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %fp:llvm<ptr>, %2:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.frameaddress.p0", function_type=llvm<"ptr (i32)">] %1, %0
+    %pc:llvm<ptr>, %3:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.returnaddress", function_type=llvm<"ptr (i32)">] %1, %2
+    %fp_ok:llvm<i1> = g.icmp [pred=$g.eq] %fp, %expected_fp
+    %pc_ok:llvm<i1> = g.icmp [pred=$g.eq] %pc, %expected_pc
+    %ok:llvm<i1> = g.and %fp_ok, %pc_ok
+    g.return
+    > ^exit %3, %ok
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// caller_addresses:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	movq	%rbp, %rax
+// 	xorl	%ecx, %ecx
+// 	cmpq	%rdi, (%rax)
+// 	movq	(%rax), %rax
+// 	sete	%cl
+// 	cmpq	%rsi, 8(%rax)
+// 	movl	$0, %eax
+// 	sete	%al
+// 	andl	%ecx, %eax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @grandcaller_frame {
+  attributes "frame-pointer"="all"
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [2]
+    %fp:llvm<ptr>, %2:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.frameaddress.p0", function_type=llvm<"ptr (i32)">] %1, %0
+    g.return
+    > ^exit %2, %fp
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+// ```output
+// grandcaller_frame:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	movq	%rbp, %rax
+// 	movq	(%rax), %rax
+// 	movq	(%rax), %rax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @saved_pc_address {
+  ^entry(%0:state):
+    %slot:llvm<ptr>, %1:state = g.builtin_call [callee_name="llvm.addressofreturnaddress.p0", function_type=llvm<"ptr ()">] %0
+    g.return
+    > ^exit %1, %slot
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// saved_pc_address:
+// 	.cfi_startproc
+// 	movq	%rsp, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @entry_sp {
+  ^entry(%0:state):
+    %sp:llvm<ptr>, %1:state = g.builtin_call [callee_name="llvm.sponentry.p0", function_type=llvm<"ptr ()">] %0
+    g.return
+    > ^exit %1, %sp
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// entry_sp:
+// 	.cfi_startproc
+// 	movq	%rsp, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

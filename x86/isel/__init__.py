@@ -131,7 +131,6 @@ from mir.dead_arguments import remove_unused_block_arguments
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
     DYNAMIC_STACK,
-    FRAME_ADDRESS_TAKEN,
     HOT_ENTRY,
     PROFILED,
     MIFunction,
@@ -447,7 +446,6 @@ from ..gen.registers import (
     CLS_VR256,
     R_CL,
     R_RAX,
-    R_RBP,
     R_RCX,
     R_RDX,
     R_RIP,
@@ -508,6 +506,7 @@ from . import (
     _isel_eh,
     _isel_fp80,
     _isel_fp_select,
+    _isel_frame_intrinsics,
     _isel_gather,
     _isel_inline_asm,
     _isel_intrinsics,
@@ -2115,10 +2114,12 @@ def _isel_builtin(
         assert isinstance(saved, Value)
         return state, saved
 
-    if target_name in ("llvm.frameaddress", "llvm.frameaddress.p0"):
-        return _isel_builtin_state(ctx, llvm_call), _isel_frame_address(
-            ctx, llvm_call, source_operands
+    if target_name in _isel_frame_intrinsics.FRAME_INTRINSICS:
+        state, address = _isel_frame_intrinsics.select_intrinsic(
+            ctx, llvm_call, target_name
         )
+        isel_map_state(ctx, llvm_call, state)
+        return state, address
 
     if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
         pointer = source_operands[-1]
@@ -4626,31 +4627,6 @@ def _float_bits(source_type: LLVMType) -> int:
     if source_type is typ_double:
         return 64
     raise ValueError("Only scalar float and double are supported")
-
-
-def _isel_frame_address(
-    ctx: X86ISel, llvm_call: Operation, source_operands: list[Value]
-) -> Value:
-    """`llvm.frameaddress(0)`: the frame pointer, which the function then
-    keeps (`decide_frame_pointer()`), as LLVM's `setFrameAddressIsTaken()`
-    makes `hasFP()` true. RBP points at the frame record, the caller's RBP
-    saved below the return address. Instruction selection reads RBP's
-    entry value here; setting the frame up replaces that with the frame
-    pointer it defines. Frames further up would need loads through the
-    records and are not supported."""
-    level = source_operands[0] if len(source_operands) == 1 else None
-    if level is None or g.int_constant(level) != 0:
-        raise ValueError(
-            "llvm.frameaddress is supported for the current frame (level 0) only"
-        )
-    ctx.function.add_property(FRAME_ADDRESS_TAKEN)
-    entry_rbp = next(
-        callee_saved.entry
-        for callee_saved in ctx.callee_saves
-        if isinstance(callee_saved.entry.type, FixedRegisterResult)
-        and callee_saved.entry.type.register is R_RBP
-    )
-    return _register_move(ctx, isel_parent(ctx, llvm_call), I_MOV64rr, entry_rbp)
 
 
 def _known_float_bits(ctx: X86ISel, value: Value) -> int | None:

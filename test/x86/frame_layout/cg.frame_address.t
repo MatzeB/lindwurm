@@ -14,4 +14,4 @@ The frame of the caller, level 1, would need a load through the record:
   > }
   > END
   $ cg_test.py level1.ll -o level1.s 2>&1 | tail -1
-  ValueError: llvm.frameaddress is supported for the current frame (level 0) only
+  ValueError: llvm.frameaddress level 1 requires "frame-pointer"="all"

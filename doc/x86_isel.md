@@ -3336,9 +3336,18 @@ copy of RBP's entry value and marks the function `FRAME_ADDRESS_TAKEN`
 frame pointer, as LLVM's `setFrameAddressIsTaken()` makes `hasFP()` true,
 whatever its `"frame-pointer"` attribute says. Setting the frame up pushes
 the caller's RBP below the return address and copies RSP into RBP. It replaces
-the body's reads of RBP's entry value with the frame pointer: the copy yields
-the frame address. The frames of callers, levels above 0, would take one load
-through the records per level; selection refuses them.
+the body's reads of RBP's entry value with the frame pointer.
+
+`llvm.returnaddress(0)` reads the incoming return slot, at the entry
+RSP. `llvm.addressofreturnaddress` and `llvm.sponentry` both expose that
+slot's address on x86-64. The symbolic incoming slot resolves against the
+final frame base, including when dynamic allocas move RSP.
+
+Nonzero `llvm.frameaddress` and `llvm.returnaddress` levels require
+`"frame-pointer"="all"` on the function. Each level loads the saved RBP
+from the preceding frame record. The return address is one word above
+the saved RBP in the requested record. The caller chain must retain these
+records for the requested depth.
 
 ### Pushing callee-saved registers
 
