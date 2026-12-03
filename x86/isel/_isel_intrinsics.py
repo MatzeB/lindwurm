@@ -43,6 +43,9 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
   load of the data of its width that only the call reads as the memory
   operand. It needs the `crc32` feature, as in LLVM. The 64-bit form leaves
   the upper half of its result zero (x86/extension_analysis.py).
+- The cache, fence, wait and vector-state intrinsics, `x86.sse2.pause` and
+  the like, are one instruction each in the state chain
+  (x86/isel/_isel_cache_state.py).
 - `x86.sse42.pcmp{e,i}str*128`, the string comparisons, are PCMPESTRI/M
   and PCMPISTRI/M (x86/isel/_isel_string_compare.py).
 - `pdep` and `pext` are BMI2's PDEP and PEXT, of i8 and i16 in 32 bits as
@@ -88,6 +91,7 @@ from ._isel_atomics import (
     select_atomic_flag_test,
 )
 from ._isel_bswap import byte_swap
+from ._isel_cache_state import is_cache_state_intrinsic, isel_cache_state
 from ._isel_counters import COUNTER_INTRINSICS
 from ._isel_rounding import select_rounding
 from ._isel_string_compare import is_string_compare, isel_pcmpstr
@@ -570,6 +574,8 @@ def select_intrinsic(
     one of this module's."""
     if (counter := COUNTER_INTRINSICS.get(name)) is not None:
         return counter(ctx, llvm_call)
+    if is_cache_state_intrinsic(name):
+        return isel_cache_state(ctx, llvm_call, name)
     if is_atomic_bit_test(name):
         return select_atomic_bit_test(ctx, llvm_call)
     if is_atomic_flag_test(name):

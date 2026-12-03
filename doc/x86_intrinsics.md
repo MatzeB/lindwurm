@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 48 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 72 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 26 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,611 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 1,587 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -94,6 +94,28 @@ groups address reported inputs.
   operand into the memory position. LLVM also simplifies undemanded
   PCLMUL lanes and recognizes special VPTERNLOG truth tables. The 512-bit
   calls are distinct missing entries.
+
+- The 24 cache, fence, wait and vector-state calls are one instruction
+  each in `x86/isel/_isel_cache_state.py`, in the state chain with the
+  call's state, so that none is dropped or moves across a load, store or
+  call; a PAUSE in a spin loop stays between the loads of the flag. Each
+  checks the feature llc checks: none for PAUSE, MFENCE, CLFLUSH, WBINVD
+  and the MXCSR accesses in 64-bit mode, SSE2 for LFENCE, SSE for SFENCE,
+  SSE3 for MONITOR/MWAIT, AVX for VZEROUPPER/VZEROALL, and their own for
+  the rest. CLFLUSH, CLFLUSHOPT, CLWB, CLDEMOTE, PREFETCHRST2 (`prefetchrs`)
+  and LDMXCSR/STMXCSR fold their address (`call_address_operand()` of
+  `isel/address_uses.py`); the MXCSR accesses take the VEX forms with AVX.
+  MXCSR orders by state as for `llvm.set.rounding`; ordinary
+  floating-point instructions assume the default environment. CLZERO,
+  MONITOR(X) and MWAIT(X) take fixed registers, MWAITX's EBX included.
+  UMWAIT and TPAUSE return CF as SETB, which a branch reads directly.
+  VZEROALL defines YMM0 to YMM15. VZEROUPPER clobbers only the register
+  units above XMM0 to XMM15, so a 128-bit value stays in its register
+  across it; LLVM defines YMM0 to YMM15 and spills it. The inserted
+  `vzeroupper` (x86/vzeroupper.py) counts both as cleaning the upper
+  halves. Two of them reading one value in the same fixed register copy
+  it there twice, as two shifts by one count do (TODO.md, "Register
+  allocation").
 
 The vector dispatch is in `x86/isel/_isel_vectors.py`. Its exact-name maps
 also come from `x86/llvmtables/instruction_groups.py` and
@@ -1677,30 +1699,30 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.avx.vzeroall` | `void ()` | `unknown` | — | side effects | Missing |
-| `llvm.x86.avx.vzeroupper` | `void ()` | `unknown` | — | side effects | Missing |
-| `llvm.x86.cldemote` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.clflushopt` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.clwb` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.clzero` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.monitorx` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.mwaitx` | `void (i32, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.prefetchrs` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.serialize` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.sse.ldmxcsr` | `void (ptr)` | `unknown` | — | side effects | Missing |
-| `llvm.x86.sse.sfence` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.sse.stmxcsr` | `void (ptr)` | `argmem: write` | — | side effects | Missing |
-| `llvm.x86.sse2.clflush` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.sse2.lfence` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.sse2.mfence` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.sse2.pause` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.sse3.monitor` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.sse3.mwait` | `void (i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.tpause` | `i8 (i32, i32, i32)` | `unknown` | — | defines EFLAGS | Missing |
-| `llvm.x86.umonitor` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.umwait` | `i8 (i32, i32, i32)` | `unknown` | — | defines EFLAGS | Missing |
-| `llvm.x86.wbinvd` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.wbnoinvd` | `void ()` | `unknown` | — | — | Missing |
+| `llvm.x86.avx.vzeroall` | `void ()` | `unknown` | — | side effects, defines YMM0-15 | Well |
+| `llvm.x86.avx.vzeroupper` | `void ()` | `unknown` | — | side effects, clobbers above XMM0-15 | Well |
+| `llvm.x86.cldemote` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.clflushopt` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.clwb` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.clzero` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.monitorx` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.mwaitx` | `void (i32, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.prefetchrs` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.serialize` | `void ()` | `unknown` | — | — | Well |
+| `llvm.x86.sse.ldmxcsr` | `void (ptr)` | `unknown` | — | side effects | Well |
+| `llvm.x86.sse.sfence` | `void ()` | `unknown` | — | — | Well |
+| `llvm.x86.sse.stmxcsr` | `void (ptr)` | `argmem: write` | — | side effects | Well |
+| `llvm.x86.sse2.clflush` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.sse2.lfence` | `void ()` | `unknown` | — | — | Well |
+| `llvm.x86.sse2.mfence` | `void ()` | `unknown` | — | — | Well |
+| `llvm.x86.sse2.pause` | `void ()` | `unknown` | — | — | Well |
+| `llvm.x86.sse3.monitor` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.sse3.mwait` | `void (i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.tpause` | `i8 (i32, i32, i32)` | `unknown` | — | defines EFLAGS | Well |
+| `llvm.x86.umonitor` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.umwait` | `i8 (i32, i32, i32)` | `unknown` | — | defines EFLAGS | Well |
+| `llvm.x86.wbinvd` | `void ()` | `unknown` | — | — | Well |
+| `llvm.x86.wbnoinvd` | `void ()` | `unknown` | — | — | Well |
 
 ### AMX tiles
 

@@ -9,16 +9,32 @@ from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from isel.masked_memory import masked_address_operand
 
+# The intrinsics whose first argument is an address their instruction
+# takes as its memory operand: the prefetch, and the cache-line and MXCSR
+# operations of x86 (x86/isel/_isel_cache_state.py).
+_ADDRESSING_INTRINSICS = frozenset(
+    (
+        "llvm.prefetch.p0",
+        "llvm.x86.sse2.clflush",
+        "llvm.x86.clflushopt",
+        "llvm.x86.clwb",
+        "llvm.x86.cldemote",
+        "llvm.x86.prefetchrs",
+        "llvm.x86.sse.ldmxcsr",
+        "llvm.x86.sse.stmxcsr",
+    )
+)
+
 
 def call_address_operand(operation: Operation) -> int | None:
     """The operand number of the address that an intrinsic call accesses in
-    its address mode, as a load does: a masked load or store, or a prefetch.
-    None for anything else."""
+    its address mode, as a load does: a masked load or store, a prefetch, a
+    cache-line flush. None for anything else."""
     number = masked_address_operand(operation)
     if (
         number is None
         and operation.name is generic_ops.I_BuiltinCall
-        and operation.props(BuiltinCallProperties).callee_name == "llvm.prefetch.p0"
+        and operation.props(BuiltinCallProperties).callee_name in _ADDRESSING_INTRINSICS
     ):
         return 0
     return number

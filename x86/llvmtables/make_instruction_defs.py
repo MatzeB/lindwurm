@@ -590,6 +590,21 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         invoke["isCodeGenOnly"] = 1
         data[name] = invoke
 
+    # `llvm.x86.avx.vzeroupper`, the program's own `vzeroupper`: in the state
+    # chain like every intrinsic with side effects. Values may live in the
+    # vector registers where selection puts it, unlike the one
+    # x86/vzeroupper.py inserts (`NO_STATE`, `OMITTED_RESULTS`), so it
+    # clobbers what it zeroes, the register units above the XMM registers,
+    # per instance (x86/isel/_isel_cache_state.py). LLVM defines YMM0 to
+    # YMM15 instead, which drives XMM values out as well.
+    explicit = copy.deepcopy(data["VZEROUPPER"])
+    explicit["!name"] = "VZEROUPPER_INTRINSIC"
+    explicit["hasSideEffects"] = 1
+    explicit["isCodeGenOnly"] = 1
+    explicit["Defs"] = []
+    explicit["clobbers"] = 1
+    data["VZEROUPPER_INTRINSIC"] = explicit
+
 
 @dataclass(frozen=True, slots=True)
 class OperandInfo:

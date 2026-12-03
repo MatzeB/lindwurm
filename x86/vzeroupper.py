@@ -46,7 +46,12 @@ from mir.mioperation import (
 )
 from regalloc.liveness import LivenessInfo, compute_liveness
 
-from .gen.instructions import I_AVX_SET0, I_VZEROUPPER
+from .gen.instructions import (
+    I_AVX_SET0,
+    I_VZEROALL,
+    I_VZEROUPPER,
+    I_VZEROUPPER_INTRINSIC,
+)
 from .gen.registers import CLS_VR256, CLS_VR256X
 from .mutate import insert_before
 
@@ -86,6 +91,14 @@ def _is_ymm(value: Value) -> bool:
         isinstance(constraint, FixedRegisterResult)
         and constraint.register in CLS_VR256X
     )
+
+
+def _cleans_ymm(operation: Operation) -> bool:
+    """Whether `operation` is a `vzeroupper` or `vzeroall`, inserted here or
+    the program's own (x86/isel/_isel_cache_state.py), whose YMM results
+    are zero in their upper halves."""
+    name = operation.name
+    return name is I_VZEROUPPER or name is I_VZEROUPPER_INTRINSIC or name is I_VZEROALL
 
 
 def _dirties_ymm(operation: Operation) -> bool:
@@ -148,7 +161,7 @@ def _dirty_points(
             for operation in block.operations:
                 if not is_mi_operation(operation):
                     continue
-                if operation.name is I_VZEROUPPER:
+                if _cleans_ymm(operation):
                     dirty = False
                 elif operation in sites or _clears_ymm(operation):
                     if operation not in sites and _passes_ymm(operation):
@@ -217,7 +230,7 @@ def _dirty_states(blocks: list[Block], sites: frozenset[Operation]) -> dict[Bloc
             for operation in block.operations:
                 if not is_mi_operation(operation):
                     continue
-                if operation.name is I_VZEROUPPER or operation in sites:
+                if _cleans_ymm(operation) or operation in sites:
                     state = _CLEAN
                 elif _clears_ymm(operation):
                     state = (

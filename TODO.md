@@ -435,10 +435,13 @@ family tables to track later work.
     alternating operations, then reciprocal/rsqrt approximations.
     Share existing generic FMA when its rounding and exception contract
     is sufficient.
-17. **Cache, wait and vector state.** Separate the fence/cache-flush
-    batch, WAITPKG and monitor batch, and explicit vector-state batch
-    (`vzero*`). Preserve the state each touches, including MXCSR for
-    `ldmxcsr/stmxcsr`.
+17. **Cache, wait and vector state.** Done for all 24 IDs
+    (`x86/isel/_isel_cache_state.py`), each one instruction in the state
+    chain with llc's feature check; the intrinsic VZEROUPPER clobbers
+    only the upper halves. Regressions: `test/x86/emit/cache_state_asm.mi`
+    and `cg.cache_state.t`. Strength reduction counts neither their
+    addresses nor a prefetch's as address uses (`_access_type()` of
+    llvm_transform/strength_reduction.py); LLVM's counts the prefetch's.
 18. **AMX.** Implement tile types, tile configuration, shape-dependent
     operations and tile memory before accepting tile dot-product calls.
 19. **Legacy MMX, XOP and SSE4a.** MMX needs register state shared with x87
@@ -648,6 +651,9 @@ callee-saved values, which is where llpc beats llc. Around it:
 1. *The allocated function as code to optimize.* It is still SSA, with
    explicit register values and stack contents, which LLVM's result is not.
    Passes after the walk: stores into a slot that holds the value already,
+   copies into a fixed register that holds the value already (two shifts
+   by one count copy it into ECX twice, as do MONITOR and MWAIT, or UMWAIT
+   and TPAUSE, of one argument; `test/x86/emit/cache_state_asm.mi`),
    partially redundant reloads (a reload on every path into a join where
    the hot path still has the register), recolouring from the walk's
    colouring towards fewer copies, stores and reloads moved by frequency.

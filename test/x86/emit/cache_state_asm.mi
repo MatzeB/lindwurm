@@ -1,0 +1,548 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The cache, fence, wait and vector-state intrinsics of cache_state.ll, each
+// one instruction in the state chain (x86/isel/_isel_cache_state.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @llvm.x86.sse2.pause()
+declare void @llvm.x86.sse2.lfence()
+declare void @llvm.x86.sse2.mfence()
+declare void @llvm.x86.sse.sfence()
+declare void @llvm.x86.sse2.clflush(ptr)
+declare void @llvm.x86.clflushopt(ptr)
+declare void @llvm.x86.clwb(ptr)
+declare void @llvm.x86.cldemote(ptr)
+declare void @llvm.x86.clzero(ptr)
+declare void @llvm.x86.prefetchrs(ptr)
+declare void @llvm.x86.serialize()
+declare void @llvm.x86.wbinvd()
+declare void @llvm.x86.wbnoinvd()
+declare void @llvm.x86.sse.ldmxcsr(ptr)
+declare void @llvm.x86.sse.stmxcsr(ptr)
+declare void @llvm.x86.avx.vzeroupper()
+declare void @llvm.x86.avx.vzeroall()
+declare void @llvm.x86.sse3.monitor(ptr, i32, i32)
+declare void @llvm.x86.sse3.mwait(i32, i32)
+declare void @llvm.x86.monitorx(ptr, i32, i32)
+declare void @llvm.x86.mwaitx(i32, i32, i32)
+declare void @llvm.x86.umonitor(ptr)
+declare i8 @llvm.x86.umwait(i32, i32, i32)
+declare i8 @llvm.x86.tpause(i32, i32, i32)
+declare <32 x i8> @llvm.x86.avx2.pshuf.b(<32 x i8>, <32 x i8>)
+declare void @spin(ptr)
+declare i32 @pause_between(ptr, i32)
+declare void @pause_alone()
+declare void @fences(ptr, i32)
+declare void @flush(ptr, i64) "target-features"="+clflushopt,+clwb,+cldemote"
+declare i32 @flush_between(ptr, i32)
+declare void @zero_line(ptr) "target-features"="+clzero"
+declare void @prefetch_shared(ptr) "target-features"="+movrs"
+declare void @system() "target-features"="+serialize,+wbnoinvd"
+declare i32 @mxcsr(ptr, i32)
+declare void @mxcsr_vex(ptr) "target-features"="+avx"
+declare <2 x double> @vzeroupper_live(<2 x double>, <2 x double>, ptr) "target-features"="+avx"
+declare void @ymm_across_vzeroupper(ptr, ptr) "target-features"="+avx2"
+declare <2 x double> @vzeroall_live(<2 x double>, <2 x double>, ptr) "target-features"="+avx"
+declare void @vzeroall_then_ymm(ptr, ptr) "target-features"="+avx2"
+declare void @ymm_then_vzeroupper(ptr, ptr) "target-features"="+avx2"
+declare void @ymm_then_vzeroall(ptr, ptr) "target-features"="+avx2"
+declare void @monitor_wait(ptr, i32, i32) "target-features"="+sse3"
+declare void @monitorx_waitx(ptr, i32, i32, i32) "target-features"="+mwaitx"
+declare i8 @user_wait(ptr, i32, i64) "target-features"="+waitpkg"
+declare i32 @pause_until(i32, i32, i32) "target-features"="+waitpkg"
+}
+g = import generic
+func @spin {
+  ^entry(%0:state, %flag:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    g.br
+    > ^loop %0
+  ^loop(%2:state):
+    %value:llvm<i32>, %3:state = g.load [align=4] %flag, %2
+    %free:llvm<i1> = g.icmp [pred=$g.eq] %value, %1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %free
+    > ^done %3
+    > ^wait %3
+  ^wait(%4:state):
+    %5:state = g.builtin_call [callee_name="llvm.x86.sse2.pause", function_type=llvm<"void ()">] %4
+    g.br
+    > ^loop %5
+  ^done(%6:state):
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// spin:
+// 	.cfi_startproc
+// 	jmp	.LBB0_2
+// 	.p2align	5
+// .LBB0_1:
+// 	pause
+// .LBB0_2:
+// 	cmpl	$0, (%rdi)
+// 	jne	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pause_between {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %first:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.sse2.pause", function_type=llvm<"void ()">] %1
+    %3:state = g.store [align=4] %v, %p, %2
+    %4:state = g.builtin_call [callee_name="llvm.x86.sse2.pause", function_type=llvm<"void ()">] %3
+    %second:llvm<i32>, %5:state = g.load [align=4] %p, %4
+    %sum:llvm<i32> = g.add %first, %second
+    g.return
+    > ^exit %5, %sum
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// pause_between:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	pause
+// 	movl	%esi, (%rdi)
+// 	pause
+// 	addl	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pause_alone {
+  ^entry(%0:state):
+    %1:state = g.builtin_call [callee_name="llvm.x86.sse2.pause", function_type=llvm<"void ()">] %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.sse2.pause", function_type=llvm<"void ()">] %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// pause_alone:
+// 	.cfi_startproc
+// 	pause
+// 	pause
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fences {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:state = g.store [align=4] %v, %p, %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.sse.sfence", function_type=llvm<"void ()">] %1
+    %3:state = g.builtin_call [callee_name="llvm.x86.sse2.lfence", function_type=llvm<"void ()">] %2
+    %4:state = g.builtin_call [callee_name="llvm.x86.sse2.mfence", function_type=llvm<"void ()">] %3
+    %w:llvm<i32>, %5:state = g.load [align=4] %p, %4
+    %6:llvm<i32> = g.iconst [1]
+    %x:llvm<i32> = g.add %w, %6
+    %7:state = g.store [align=4] %x, %p, %5
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// fences:
+// 	.cfi_startproc
+// 	movl	%esi, (%rdi)
+// 	sfence
+// 	lfence
+// 	mfence
+// 	incl	(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @flush {
+  attributes "target-features"="+clflushopt,+clwb,+cldemote"
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>):
+    %line:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[64 x i8]>] %p, %i
+    %1:state = g.builtin_call [callee_name="llvm.x86.sse2.clflush", function_type=llvm<"void (ptr)">] %line, %0
+    %2:llvm<i64> = g.iconst [64]
+    %next:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %line, %2
+    %3:state = g.builtin_call [callee_name="llvm.x86.clflushopt", function_type=llvm<"void (ptr)">] %next, %1
+    %4:state = g.builtin_call [callee_name="llvm.x86.clwb", function_type=llvm<"void (ptr)">] %p, %3
+    %5:state = g.builtin_call [callee_name="llvm.x86.cldemote", function_type=llvm<"void (ptr)">] %next, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// flush:
+// 	.cfi_startproc
+// 	shlq	$6, %rsi
+// 	clflush	(%rdi,%rsi)
+// 	clflushopt	64(%rdi,%rsi)
+// 	clwb	(%rdi)
+// 	cldemote	64(%rdi,%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @flush_between {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:state = g.store [align=4] %v, %p, %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.sse2.clflush", function_type=llvm<"void (ptr)">] %p, %1
+    %w:llvm<i32>, %3:state = g.load [align=4] %p, %2
+    g.return
+    > ^exit %3, %w
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// flush_between:
+// 	.cfi_startproc
+// 	movl	%esi, (%rdi)
+// 	clflush	(%rdi)
+// 	movl	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zero_line {
+  attributes "target-features"="+clzero"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [128]
+    %line:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %1
+    %2:state = g.builtin_call [callee_name="llvm.x86.clzero", function_type=llvm<"void (ptr)">] %line, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// zero_line:
+// 	.cfi_startproc
+// 	leaq	128(%rdi), %rax
+// 	clzero
+// 	retq
+// 	.cfi_endproc
+// ```
+func @prefetch_shared {
+  attributes "target-features"="+movrs"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [256]
+    %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %1
+    %2:state = g.builtin_call [callee_name="llvm.x86.prefetchrs", function_type=llvm<"void (ptr)">] %q, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// prefetch_shared:
+// 	.cfi_startproc
+// 	prefetchrst2	256(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @system {
+  attributes "target-features"="+serialize,+wbnoinvd"
+  ^entry(%0:state):
+    %1:state = g.builtin_call [callee_name="llvm.x86.serialize", function_type=llvm<"void ()">] %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.wbinvd", function_type=llvm<"void ()">] %1
+    %3:state = g.builtin_call [callee_name="llvm.x86.wbnoinvd", function_type=llvm<"void ()">] %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// system:
+// 	.cfi_startproc
+// 	serialize
+// 	wbinvd
+// 	wbnoinvd
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mxcsr {
+  ^entry(%0:state, %p:llvm<ptr>, %control:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %slot:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %1
+    %2:state = g.store [align=4] %control, %slot, %0
+    %3:state = g.builtin_call [callee_name="llvm.x86.sse.ldmxcsr", function_type=llvm<"void (ptr)">] %slot, %2
+    %4:state = g.builtin_call [callee_name="llvm.x86.sse.stmxcsr", function_type=llvm<"void (ptr)">] %p, %3
+    %read:llvm<i32>, %5:state = g.load [align=4] %p, %4
+    g.return
+    > ^exit %5, %read
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// mxcsr:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	%esi, (%rsp)
+// 	ldmxcsr	(%rsp)
+// 	stmxcsr	(%rdi)
+// 	movl	(%rdi), %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mxcsr_vex {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.sse.stmxcsr", function_type=llvm<"void (ptr)">] %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %2
+    %3:state = g.builtin_call [callee_name="llvm.x86.sse.ldmxcsr", function_type=llvm<"void (ptr)">] %q, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// mxcsr_vex:
+// 	.cfi_startproc
+// 	vstmxcsr	(%rdi)
+// 	vldmxcsr	4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vzeroupper_live {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>, %q:llvm<ptr>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.avx.vzeroupper", function_type=llvm<"void ()">] %0
+    %x:llvm<<2 x double>>, %2:state = g.load [align=16] %q, %1
+    %sum:llvm<<2 x double>> = g.fadd %a, %b
+    %product:llvm<<2 x double>> = g.fmul %sum, %x
+    g.return
+    > ^exit %2, %product
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// vzeroupper_live:
+// 	.cfi_startproc
+// 	vaddpd	%xmm1, %xmm0, %xmm0
+// 	vzeroupper
+// 	vmulpd	(%rdi), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ymm_across_vzeroupper {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=32] %q, %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.avx.vzeroupper", function_type=llvm<"void ()">] %1
+    %shuffled:llvm<<32 x i8>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx2.pshuf.b", function_type=llvm<"<32 x i8> (<32 x i8>, <32 x i8>)">] %a, %a, %2
+    %4:state = g.store [align=32] %shuffled, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ymm_across_vzeroupper:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	vmovups	(%rsi), %ymm0
+// 	vpshufb	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsp)
+// 	vzeroupper
+// 	vmovups	(%rsp), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vzeroall_live {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>, %q:llvm<ptr>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.avx.vzeroall", function_type=llvm<"void ()">] %0
+    %x:llvm<<2 x double>>, %2:state = g.load [align=16] %q, %1
+    %sum:llvm<<2 x double>> = g.fadd %a, %b
+    %product:llvm<<2 x double>> = g.fmul %sum, %x
+    g.return
+    > ^exit %2, %product
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// vzeroall_live:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	vaddpd	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsp)
+// 	vzeroall
+// 	vmovups	(%rsp), %xmm0
+// 	vmulpd	(%rdi), %xmm0, %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vzeroall_then_ymm {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.avx.vzeroall", function_type=llvm<"void ()">] %0
+    %a:llvm<<32 x i8>>, %2:state = g.load [align=32] %q, %1
+    %shuffled:llvm<<32 x i8>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx2.pshuf.b", function_type=llvm<"<32 x i8> (<32 x i8>, <32 x i8>)">] %a, %a, %2
+    %4:state = g.store [align=32] %shuffled, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// vzeroall_then_ymm:
+// 	.cfi_startproc
+// 	vzeroall
+// 	vmovups	(%rsi), %ymm0
+// 	vpshufb	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ymm_then_vzeroupper {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=32] %q, %0
+    %shuffled:llvm<<32 x i8>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx2.pshuf.b", function_type=llvm<"<32 x i8> (<32 x i8>, <32 x i8>)">] %a, %a, %1
+    %3:state = g.store [align=32] %shuffled, %p, %2
+    %4:state = g.builtin_call [callee_name="llvm.x86.avx.vzeroupper", function_type=llvm<"void ()">] %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ymm_then_vzeroupper:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vpshufb	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ymm_then_vzeroall {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=32] %q, %0
+    %shuffled:llvm<<32 x i8>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx2.pshuf.b", function_type=llvm<"<32 x i8> (<32 x i8>, <32 x i8>)">] %a, %a, %1
+    %3:state = g.store [align=32] %shuffled, %p, %2
+    %4:state = g.builtin_call [callee_name="llvm.x86.avx.vzeroall", function_type=llvm<"void ()">] %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ymm_then_vzeroall:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vpshufb	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroall
+// 	retq
+// 	.cfi_endproc
+// ```
+func @monitor_wait {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %p:llvm<ptr>, %extensions:llvm<i32>, %hints:llvm<i32>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.sse3.monitor", function_type=llvm<"void (ptr, i32, i32)">] %p, %extensions, %hints, %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.sse3.mwait", function_type=llvm<"void (i32, i32)">] %extensions, %hints, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// monitor_wait:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	movl	%esi, %ecx
+// 	monitor
+// 	movl	%esi, %ecx
+// 	movl	%edx, %eax
+// 	mwait
+// 	retq
+// 	.cfi_endproc
+// ```
+func @monitorx_waitx {
+  attributes "target-features"="+mwaitx"
+  ^entry(%0:state, %p:llvm<ptr>, %extensions:llvm<i32>, %hints:llvm<i32>, %clock:llvm<i32>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.monitorx", function_type=llvm<"void (ptr, i32, i32)">] %p, %extensions, %hints, %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.mwaitx", function_type=llvm<"void (i32, i32, i32)">] %extensions, %hints, %clock, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// monitorx_waitx:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	movl	%ecx, %edi
+// 	movl	%esi, %ecx
+// 	monitorx
+// 	movl	%esi, %ecx
+// 	movl	%edx, %eax
+// 	movq	%rbx, %rdx
+// 	.cfi_register %rbx, %rdx
+// 	movl	%edi, %ebx
+// 	mwaitx
+// 	movq	%rdx, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @user_wait {
+  attributes "target-features"="+waitpkg"
+  ^entry(%0:state, %p:llvm<ptr>, %control:llvm<i32>, %deadline:llvm<i64>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.umonitor", function_type=llvm<"void (ptr)">] %p, %0
+    %2:llvm<i64> = g.iconst [32]
+    %high64:llvm<i64> = g.lshr %deadline, %2
+    %high:llvm<i32> = g.trunc %high64
+    %low:llvm<i32> = g.trunc %deadline
+    %waited:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.x86.umwait", function_type=llvm<"i8 (i32, i32, i32)">] %control, %high, %low, %1
+    %paused:llvm<i8>, %4:state = g.builtin_call [callee_name="llvm.x86.tpause", function_type=llvm<"i8 (i32, i32, i32)">] %control, %high, %low, %3
+    %both:llvm<i8> = g.add %waited, %paused
+    g.return
+    > ^exit %4, %both
+  ^exit(%5:state, %6:llvm<i8>):
+}
+// ```output
+// user_wait:
+// 	.cfi_startproc
+// 	umonitor	%rdi
+// 	movq	%rdx, %rcx
+// 	shrq	$32, %rcx
+// 	movq	%rdx, %rax
+// 	movq	%rdx, %rdi
+// 	movl	%ecx, %edx
+// 	xorl	%r8d, %r8d
+// 	umwait	%esi
+// 	setb	%r8b
+// 	movq	%rdi, %rax
+// 	movl	%ecx, %edx
+// 	xorl	%ecx, %ecx
+// 	tpause	%esi
+// 	setb	%cl
+// 	leal	(%r8,%rcx), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pause_until {
+  attributes "target-features"="+waitpkg"
+  ^entry(%0:state, %control:llvm<i32>, %high:llvm<i32>, %low:llvm<i32>):
+    %timeout:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.x86.tpause", function_type=llvm<"i8 (i32, i32, i32)">] %control, %high, %low, %0
+    %2:llvm<i8> = g.iconst [0]
+    %expired:llvm<i1> = g.icmp [pred=$g.ne] %timeout, %2
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [2]
+    g.br [probabilities=(0x50000000, 0x30000000)] %expired
+    > ^late %1
+    > ^early %1
+  ^late(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^early(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// pause_until:
+// 	.cfi_startproc
+// 	movl	%edx, %eax
+// 	movl	%esi, %edx
+// 	tpause	%edi
+// 	jae	.LBB20_2
+// 	movl	$1, %eax
+// 	retq
+// .LBB20_2:
+// 	movl	$2, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
