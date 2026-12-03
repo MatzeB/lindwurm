@@ -150,11 +150,8 @@ def test_closed_loop_liveness_and_removing_its_last_use(reverse_order: bool) -> 
         other: R_RAX.register_units,
     }
     invalidate_operation(use)
-    transfers[second] = edge_moves._register_transfer(second)
-    # Reusing the previous nonempty solution would keep RAX alive in the cycle.
-    assert edge_moves._live_in_units(function, transfers) == dict.fromkeys(
-        function.blocks, 0
-    )
+    edge_moves._refresh_live_in((second,), transfers, live)
+    assert live == _reference_live_in(function) == dict.fromkeys(function.blocks, 0)
 
 
 def test_fixed_point_does_not_rescan_instructions(
@@ -182,24 +179,22 @@ def test_fixed_point_does_not_rescan_instructions(
 def test_hoist_and_argument_removal_refresh_transfers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    solve = edge_moves._live_in_units
-    solves = 0
+    refresh = edge_moves._refresh_live_in
     argument_counts: list[int] = []
 
-    def checked_solve(
-        function: MIFunction, transfers: dict[Block, edge_moves._RegisterTransfer]
-    ) -> dict[Block, RegisterUnits]:
-        nonlocal solves
-        solves += 1
+    def checked_refresh(
+        changed: tuple[Block, ...],
+        transfers: dict[Block, edge_moves._RegisterTransfer],
+        live_in: dict[Block, RegisterUnits],
+    ) -> None:
+        refresh(changed, transfers, live_in)
         argument_counts.append(sum(len(block.arguments) for block in function.blocks))
         assert transfers == {
             block: edge_moves._register_transfer(block) for block in function.blocks
         }
-        actual = solve(function, transfers)
-        assert actual == _reference_live_in(function)
-        return actual
+        assert live_in == _reference_live_in(function)
 
-    monkeypatch.setattr(edge_moves, "_live_in_units", checked_solve)
+    monkeypatch.setattr(edge_moves, "_refresh_live_in", checked_refresh)
     function = parse_mir_fragment(
         StringIO("""func @moves scheduled registers_assigned {
   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
@@ -228,5 +223,4 @@ def test_hoist_and_argument_removal_refresh_transfers(
     edge_moves.hoist_edge_moves(function)
     check_function(verification, function)
     assert not verification.errors
-    assert solves == 3  # Two hoists, followed by the final solve.
-    assert argument_counts == [9, 8, 7]
+    assert argument_counts == [8, 7]

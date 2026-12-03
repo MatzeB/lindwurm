@@ -319,7 +319,10 @@ The surrounding passes and callee-save value model make allocation tractable:
   prologue and pops in the epilogues (`x86/callee_saves.py`).
 - **Edge moves** (`scheduler/edge_moves.py`) that register allocation left in
   a split edge block move in front of the predecessor's branch where that is
-  free to do, so that block layout can forward the emptied block.
+  free to do, so that block layout can forward the emptied block. Each hoist
+  refreshes the affected register transfers. Liveness is recomputed from empty
+  sets for register units that can depend on those changes, following
+  predecessor paths until a transfer kills or generates the unit.
 - **SETCC spill stores** (`x86/setcc_spill.py`) store a spilled boolean
   with `setcc` into its slot and read the slot byte-wide (doc/x86_isel.md).
   They come after the allocator's value flow check, which knows the

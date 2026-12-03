@@ -42,8 +42,8 @@ edge that is rarely taken. A recursion's `return 1` on its cold edge is
 the case (Shootout-C++ ackermann with a profile).
 
 Register liveness uses cached block transfers and a predecessor worklist.
-Each hoist refreshes the transfers of its source and destination, then solves
-from empty sets again so that cycles do not retain registers whose uses moved.
+Each hoist refreshes the transfers of the blocks it changed and re-solves
+affected register units from empty sets along the predecessor paths.
 
 Requires SCHEDULED and REGISTERS_ASSIGNED, before block layout.
 """
@@ -132,15 +132,18 @@ def _register_transfer(block: Block) -> _RegisterTransfer:
 def _live_in_units(
     function: MIFunction, transfers: dict[Block, _RegisterTransfer]
 ) -> dict[Block, RegisterUnits]:
-    """Solve register liveness with cached transfers and predecessor updates.
-
-    Start at the empty sets on every solve: a hoist can remove uses, and
-    seeding a cycle with its previous solution can retain dead registers.
-    Include all blocks, even closed loops without an exit.
-    """
+    """Compute initial register liveness, including closed loops."""
     live_in: dict[Block, RegisterUnits] = dict.fromkeys(function.blocks, 0)
-    pending = deque(reversed(function.blocks))
-    queued = set(function.blocks)
+    _solve_live_in(transfers, live_in, deque(reversed(function.blocks)))
+    return live_in
+
+
+def _solve_live_in(
+    transfers: dict[Block, _RegisterTransfer],
+    live_in: dict[Block, RegisterUnits],
+    pending: deque[Block],
+) -> None:
+    queued = set(pending)
     while pending:
         block = pending.popleft()
         queued.remove(block)
@@ -157,7 +160,40 @@ def _live_in_units(
             if predecessor not in queued:
                 pending.append(predecessor)
                 queued.add(predecessor)
-    return live_in
+
+
+def _refresh_live_in(
+    changed: tuple[Block, ...],
+    transfers: dict[Block, _RegisterTransfer],
+    live_in: dict[Block, RegisterUnits],
+) -> None:
+    """Clear and recompute bits that can depend on a changed transfer."""
+    dirty: dict[Block, RegisterUnits] = {}
+    pending: deque[tuple[Block, RegisterUnits]] = deque()
+    for block in changed:
+        old = transfers[block]
+        new = _register_transfer(block)
+        transfers[block] = new
+        units = (old.generated ^ new.generated) | (old.preserved ^ new.preserved)
+        if units:
+            pending.append((block, units))
+    while pending:
+        block, units = pending.popleft()
+        previous = dirty.get(block, 0)
+        units &= ~previous
+        if not units:
+            continue
+        dirty[block] = previous | units
+        live_in[block] &= ~units
+        for edge in block.ins:
+            predecessor = edge.source
+            transfer = transfers[predecessor]
+            affected = units & transfer.preserved & ~transfer.generated
+            if affected:
+                pending.append((predecessor, affected))
+    # A cycle can otherwise keep a bit live after its final use is removed.
+    # Unaffected bits still have their original least fixed point.
+    _solve_live_in(transfers, live_in, deque(dirty))
 
 
 def _movable(block: Block) -> bool:
@@ -476,16 +512,14 @@ def hoist_edge_moves(
         mir_branch_probabilities(loops),
     )
     _sink_constants(function, frequencies)
-    # Keep the original one-at-a-time decisions and solve liveness afresh,
-    # but only rescan the two blocks whose register effects each hoist changes.
     transfers = {block: _register_transfer(block) for block in function.blocks}
+    live_in = _live_in_units(function, transfers)
     while changed := _hoist(
         function,
         frequencies,
-        _live_in_units(function, transfers),
+        live_in,
         should_schedule_adjacent,
     ):
-        for block in changed:
-            transfers[block] = _register_transfer(block)
+        _refresh_live_in(changed, transfers, live_in)
     # A hoisted ARBITRARY that the edge it stays on reads needs one there.
     localize_unallocated_arbitrary(function)
