@@ -101,6 +101,8 @@ class SimplifyContext:
     # assumptions that must come before it.
     position: Operation | None = field(default=None, repr=False)
     dominators: DominatorTree[Block] | None = field(default=None, repr=False)
+    # The result-less assume calls cannot be rewritten by this context.
+    assumptions: tuple[Operation, ...] | None = field(default=None, repr=False)
 
 
 def dominator_tree(ctx: SimplifyContext) -> DominatorTree[Block] | None:

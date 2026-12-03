@@ -58,6 +58,16 @@ x86 ABI materialization, and scalar
 operation legalization, then x86 selection and the remaining machine passes
 through assembly emission. Verification runs after every MIR phase; stop options
 can print LLVM IR, generic MIR, or selected MIR.
+Transfer indexes each phi's inputs by predecessor as it creates the
+corresponding MIR block argument. Edge construction looks up one input per
+phi and preserves the order of duplicate inputs from the same predecessor.
+Landing pads are collected in that same scan.
+
+Comparison simplification records the function's result-less `llvm.assume`
+calls once per context. The calls stay in function order. A query tests
+dominance before examining an assumption's condition, and still checks
+same-block positions against the current operation list.
+
 The generic
 names in `isel/generic_ops.py` currently correspond to many LLVM instruction
 classes: `Add` becomes `I_Add`, for example. Undef and poison become distinct

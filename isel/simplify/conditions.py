@@ -368,26 +368,23 @@ def implied_by_dominating_condition(
     return implied_comparison(ctx, value, predicate, left, right, is_true)
 
 
-def _assumptions(ctx: SimplifyContext) -> list[Operation]:
-    """The `llvm.assume` calls of the function."""
-    function = ctx.function
-    if function is None:
-        return []
-    result = []
-    for block in function:
-        for operation in block.operations:
-            if not operation.results:
-                found = intrinsic_call(operation)
-                if found == "llvm.assume":
-                    result.append(operation)
-    return result
-
-
-def intrinsic_call(operation: Operation) -> str | None:
-    """The base name of an intrinsic a call without results calls."""
-    if operation.name is not I_BuiltinCall:
-        return None
-    return intrinsic_base(operation.props(BuiltinCallProperties).callee_name)
+def _assumptions(ctx: SimplifyContext) -> tuple[Operation, ...]:
+    """Index the result-less assume calls once in function order."""
+    if ctx.assumptions is None:
+        ctx.assumptions = (
+            tuple(
+                operation
+                for block in ctx.function
+                for operation in block.operations
+                if operation.name is I_BuiltinCall
+                and not operation.results
+                and intrinsic_base(operation.props(BuiltinCallProperties).callee_name)
+                == "llvm.assume"
+            )
+            if ctx.function is not None
+            else ()
+        )
+    return ctx.assumptions
 
 
 def _valid_for_context(ctx: SimplifyContext, assumption: Operation) -> bool:
@@ -417,6 +414,8 @@ def implied_by_assumption(
     if as_constant(left) is not None and as_constant(right) is not None:
         return None
     for assumption in _assumptions(ctx):
+        if not _valid_for_context(ctx, assumption):
+            continue
         # The condition; the call may thread state or not.
         condition = next(
             operand.value
@@ -424,6 +423,6 @@ def implied_by_assumption(
             if operand.value.type is not type_state
         )
         result = implied_comparison(ctx, condition, predicate, left, right, True)
-        if result is not None and _valid_for_context(ctx, assumption):
+        if result is not None:
             return result
     return None

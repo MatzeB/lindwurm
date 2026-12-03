@@ -19,7 +19,7 @@ adds never-taken exits so every reachable block has a path to an end
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, fields
 from typing import Any
 
@@ -603,14 +603,6 @@ class _Transfer:
         return result
 
 
-def _landing_pad(block: BasicBlock) -> LandingPad | None:
-    """The `landingpad` of a block that invokes unwind to."""
-    return next(
-        (instruction for instruction in block if isinstance(instruction, LandingPad)),
-        None,
-    )
-
-
 def _type_info(value: LLVMValue) -> str | None:
     """The symbol of a type info a clause names; None for null, which
     catches everything."""
@@ -1062,12 +1054,15 @@ def _sinkable_target_load(member: Block) -> Operation | None:
     return load
 
 
-def _phi_input(phi: Phi, source: BasicBlock, occurrence: int) -> LLVMValue:
-    matches = [
-        phi.operands[index]
-        for index in range(0, len(phi.operands), 2)
-        if phi.operands[index + 1] is source
-    ]
+def _index_phi_inputs(phi: Phi) -> dict[LLVMValue, list[LLVMValue]]:
+    """Index each predecessor's inputs in LLVM operand order."""
+    incoming: dict[LLVMValue, list[LLVMValue]] = {}
+    for i in range(0, len(phi.operands), 2):
+        incoming.setdefault(phi.operands[i + 1], []).append(phi.operands[i])
+    return incoming
+
+
+def _phi_input(phi: Phi, matches: Sequence[LLVMValue], occurrence: int) -> LLVMValue:
     if len(matches) == 1:
         return matches[0]
     if occurrence >= len(matches):
@@ -1248,6 +1243,10 @@ def llvm2mir(
     transfer = _Transfer(
         llvm_function, function, blocks, values, operations, {}, plan, {}, None
     )
+    phi_inputs: dict[
+        BasicBlock, list[tuple[Phi, dict[LLVMValue, list[LLVMValue]]]]
+    ] = {}
+    landing_pads: dict[BasicBlock, LandingPad] = {}
     for source in llvm_function.basic_blocks:
         block = blocks[source]
         block.add_argument(type_state)
@@ -1256,6 +1255,12 @@ def llvm2mir(
         for instruction in source:
             if not isinstance(instruction, (Phi, LandingPad)):
                 continue
+            if isinstance(instruction, Phi):
+                phi_inputs.setdefault(source, []).append(
+                    (instruction, _index_phi_inputs(instruction))
+                )
+            else:
+                landing_pads.setdefault(source, instruction)
             argument = block.add_argument(LLVMValueType(instruction.type))
             values[instruction] = argument
             if instruction.name:
@@ -1361,12 +1366,13 @@ def llvm2mir(
             occurrence = occurrences.get(destination, 0)
             occurrences[destination] = occurrence + 1
             edge_values = [transfer.state_out[source]]
-            for phi in destination:
-                if isinstance(phi, Phi):
-                    edge_values.append(
-                        transfer.value(_phi_input(phi, source, occurrence))
+            for phi, incoming in phi_inputs.get(destination, ()):
+                edge_values.append(
+                    transfer.value(
+                        _phi_input(phi, incoming.get(source, ()), occurrence)
                     )
-            landing_pad = _landing_pad(destination)
+                )
+            landing_pad = landing_pads.get(destination)
             if landing_pad is None:
                 block.add_successor(blocks[destination], edge_values)
             else:
