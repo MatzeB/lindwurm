@@ -515,6 +515,9 @@ pub fn print_function_with_notes(
         if p.alignment != 1 {
             write!(out, " align={}", p.alignment).unwrap();
         }
+        if p.line_run != 0 {
+            write!(out, " line_run={}", p.line_run).unwrap();
+        }
         if p.landing_pad {
             out.push_str(" landing_pad");
             if let Some(actions) = &p.landing_pad_actions {

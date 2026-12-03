@@ -102,6 +102,9 @@ pub struct X86Policy {
     /// The alignment of an innermost loop of a few instructions, so that it does not straddle a
     /// 64-byte line; 1: as others.
     pub small_loop_alignment: usize,
+    /// Keep hot innermost loops within as few 64-byte lines as their bytes need, padding only
+    /// where one would cross one more (block layout marks them, emission pads).
+    pub line_runs: bool,
     /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
     /// at hand keeps.
     pub frame_pointer_attribute: FramePointerKind,
@@ -403,6 +406,7 @@ impl X86Policy {
             disambiguation: Default::default(),
             loop_alignment,
             small_loop_alignment,
+            line_runs: small_loop_alignment > 1,
             frame_pointer_attribute: frame_pointer,
             regalloc_experiments: Vec::new(),
         })

@@ -23,6 +23,7 @@ pub mod fold;
 pub mod frame;
 pub mod gen_tables;
 pub mod inline_asm;
+pub mod instruction_length;
 pub mod instructions;
 pub mod integer_minmax;
 pub mod integer_multiply;

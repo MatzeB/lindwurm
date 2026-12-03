@@ -292,6 +292,10 @@ pub fn jump_table_number(context: &Context, region: ir::RegionId, key: usize) ->
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockProperties {
     pub alignment: u32,
+    /// The number of blocks, this one first, that make up a hot loop which emission keeps within
+    /// as few 64-byte lines as its bytes need, padding in front only where it would cross one
+    /// more; 0 for none. Block layout sets it (Python `MIBlockProperties.line_run`).
+    pub line_run: u32,
     pub landing_pad: bool,
     /// The actions of a landing pad, as written in `landing_pad(...)`.
     pub landing_pad_actions: Option<String>,
@@ -367,6 +371,7 @@ impl Default for BlockProperties {
     fn default() -> Self {
         Self {
             alignment: 1,
+            line_run: 0,
             landing_pad: false,
             landing_pad_actions: None,
             no_edge_hoist: false,

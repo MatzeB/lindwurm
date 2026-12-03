@@ -115,6 +115,28 @@ impl Target {
     }
 }
 
+/// The fetch line a line run is kept within (`BlockProperties::line_run`), and the most lines a
+/// run may take to be kept within them.
+const FETCH_LINE: usize = 64;
+const LINE_RUN_LINES: usize = 2;
+
+/// `text` up to its last branch to `label`, the first block's, which closes the cycle: what
+/// follows, such as the jump out of the loop, does not run on each round (Python `_cycle_text`).
+fn cycle_text<'t>(text: &'t str, label: Option<&str>) -> &'t str {
+    let Some(label) = label else {
+        return text;
+    };
+    let mut end = text.len();
+    for line in text.split_inclusive('\n').rev() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() == 2 && fields[0].starts_with('j') && fields[1] == label {
+            return &text[..end];
+        }
+        end -= line.len();
+    }
+    text
+}
+
 struct Emitter<'a> {
     /// The x87 stack regions (Python `fp80_plan`).
     plan: RegionPlan,
@@ -1284,6 +1306,51 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// Emit `count` blocks from `layout[start]`, a loop that block layout marked, behind a
+    /// `.p2align` whose maximum skip pads exactly where the loop's estimated bytes, up to its last
+    /// branch back to the first block, would otherwise take one more fetch line than they need:
+    /// the assembler knows where the loop begins, layout does not (Python `_emit_line_run`).
+    ///
+    /// A run of S bytes starting at offset o of a line takes one more line than ceil(S / line)
+    /// when o is more than line - ((S - 1) % line + 1), that is, when padding to the next line
+    /// takes at most (S - 1) % line bytes.
+    fn emit_line_run(&mut self, layout: &[BlockId], start: usize, count: usize) -> Res<()> {
+        let out = std::mem::take(&mut self.out);
+        let mut emitted = Ok(());
+        for index in start..start + count {
+            emitted = self.emit_block(layout[index], layout.get(index + 1).copied());
+            if emitted.is_err() {
+                break;
+            }
+        }
+        let text = std::mem::replace(&mut self.out, out);
+        emitted?;
+        let alignment = self.cx.block(layout[start]).properties.alignment;
+        // The first block's own alignment directive comes first, unless it has none.
+        let (mut head, body) = if alignment != 1 {
+            match text.split_once('\n') {
+                Some((first, rest)) => (format!("{first}\n"), rest.to_string()),
+                None => (format!("{text}\n"), String::new()),
+            }
+        } else {
+            (String::new(), text)
+        };
+        let label = self.block_labels.get(&layout[start]).map(String::as_str);
+        let size = crate::x86::instruction_length::estimated_length(cycle_text(&body, label));
+        if let Some(size) = size
+            && (alignment as usize) < size
+            && size <= FETCH_LINE * LINE_RUN_LINES
+        {
+            let skip = (size - 1) % FETCH_LINE;
+            if skip != 0 {
+                head.push_str(&format!("\t.p2align\t{},,{skip}\n", FETCH_LINE.ilog2()));
+            }
+        }
+        self.out.push_str(&head);
+        self.out.push_str(&body);
+        Ok(())
+    }
+
     fn emit_block(&mut self, block: BlockId, next_block: Option<BlockId>) -> Res<()> {
         let cx = self.cx;
         let alignment = cx.block(block).properties.alignment;
@@ -1623,8 +1690,16 @@ pub fn emit_function_text(
         labels: 0,
         inline_asm_count: 0,
     };
-    for (i, &block) in layout.iter().enumerate() {
-        emitter.emit_block(block, layout.get(i + 1).copied())?;
+    let mut index = 0;
+    while index < layout.len() {
+        let run = cx.block(layout[index]).properties.line_run as usize;
+        if run != 0 {
+            emitter.emit_line_run(&layout, index, run.min(layout.len() - index))?;
+            index += run;
+            continue;
+        }
+        emitter.emit_block(layout[index], layout.get(index + 1).copied())?;
+        index += 1;
     }
     // Undo saved CFI rows in the reverse of their emission order. Edge pops change neither RSP
     // nor saved registers; the row is that of their source.

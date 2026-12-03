@@ -952,6 +952,13 @@ impl<'a> Parser<'a> {
                 return Err(self.error("block alignment must be a positive power of two"));
             }
         }
+        if self.eat_word("line_run") {
+            self.expect('=')?;
+            props.line_run = self
+                .u64()?
+                .try_into()
+                .map_err(|_| self.error("the blocks of a line run do not fit u32"))?;
+        }
         props.landing_pad = self.eat_word("landing_pad");
         if props.landing_pad && self.is('(') {
             // The actions are text in another language, up to the closing parenthesis.

@@ -640,14 +640,21 @@ fn align_loop_blocks(
     a: &Analysis,
     alignment: usize,
     small_loop_alignment: usize,
+    line_runs: bool,
 ) {
     for &block in placed {
         if cx.block(block).properties.alignment != 1 {
             cx.block_properties_mut(block).alignment = 1;
         }
+        if cx.block(block).properties.line_run != 0 {
+            cx.block_properties_mut(block).line_run = 0;
+        }
     }
     if alignment == 1 {
         return;
+    }
+    if line_runs {
+        mark_line_runs(cx, placed, a);
     }
     let entry_frequency = a.scaled_weight(placed[0]);
     let mut aligned = Vec::new();
@@ -698,6 +705,105 @@ fn align_loop_blocks(
     if small_loop_alignment > alignment {
         align_small_loops(cx, placed, a, &jumped_to, small_loop_alignment);
         align_fitting_loops(cx, placed, a, alignment, small_loop_alignment);
+    }
+}
+
+/// An innermost loop is kept within its lines (`mark_line_runs`) when it runs at least this many
+/// rounds for each time control falls into it, which executes the padding: a few long nops,
+/// against a cycle a round.
+const LINE_RUN_ROUNDS: f64 = 5.0;
+
+/// Mark the first block of each hot innermost loop whose blocks, as far as they are hot, come in a
+/// row and do not call, with the number of blocks in that row up to the last that branches back to
+/// the first (`line_run`), for emission to keep them within as few fetch lines as their bytes need
+/// (Python `_mark_line_runs`).
+///
+/// Whether a loop crosses a line depends on the bytes before it, which layout does not know:
+/// emission estimates the row's bytes and has the assembler pad only where it would cross one more
+/// line, which an unconditional alignment cannot express. The padding runs whenever control falls
+/// into the row, so the loop must run `LINE_RUN_ROUNDS` rounds per fall-through.
+fn mark_line_runs(cx: &mut Context, placed: &[BlockId], a: &Analysis) {
+    let entry_frequency = a.scaled_weight(placed[0]);
+    let position: HashMap<BlockId, usize> =
+        placed.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+    let mut seen = HashSet::default();
+    for &block in placed {
+        let Some(&loop_id) = a.loops.node_to_loop.get(&block) else {
+            continue;
+        };
+        if a.depth(loop_id) == 0 || !seen.insert(loop_id) {
+            continue;
+        }
+        if !a.innermost(loop_id) {
+            continue;
+        }
+        let header = a.loops.header(loop_id);
+        let header_frequency = a.scaled_weight(header);
+        if header_frequency < entry_frequency * COLD {
+            continue;
+        }
+        let members: Vec<BlockId> = a.loops.loops[loop_id.0]
+            .members
+            .iter()
+            .filter_map(|m| match m {
+                crate::graph::loops::Member::Node(b) if position.contains_key(b) => Some(*b),
+                _ => None,
+            })
+            .collect();
+        let start = members
+            .iter()
+            .map(|b| position[b])
+            .min()
+            .expect("a placed member");
+        let member_set: HashSet<BlockId> = members.iter().copied().collect();
+        let mut end = start;
+        while end < placed.len() && member_set.contains(&placed[end]) {
+            end += 1;
+        }
+        let run = &placed[start..end];
+        if members
+            .iter()
+            .any(|m| !run.contains(m) && a.scaled_weight(*m) >= header_frequency * COLD)
+        {
+            continue;
+        }
+        if run.iter().any(|&m| {
+            cx.block(m).operations().iter().any(|&o| {
+                opcode_of(cx, o).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
+            })
+        }) {
+            continue;
+        }
+        let first = run[0];
+        let mut fallthrough = 0.0;
+        if start > 0 {
+            let previous = placed[start - 1];
+            let mut parts = Vec::new();
+            for (index, &edge) in cx.block(previous).outgoing().iter().enumerate() {
+                if cx.edge(edge).dest == first && can_fall_through(cx, previous, index) {
+                    parts.push(a.edge_weight(previous, index));
+                }
+            }
+            fallthrough = crate::graph::block_frequency::py_sum(parts);
+        }
+        if fallthrough * LINE_RUN_ROUNDS > header_frequency {
+            continue;
+        }
+        // The cycle ends with the last block branching back to the first; blocks behind it, such
+        // as a side path jumping back in, take no part in where the cycle's bytes lie.
+        let last = run
+            .iter()
+            .enumerate()
+            .filter(|&(_, &m)| {
+                cx.block(m)
+                    .outgoing()
+                    .iter()
+                    .any(|&e| cx.edge(e).dest == first)
+            })
+            .map(|(index, _)| index)
+            .max()
+            .expect("a back edge to the first block");
+        cx.block_properties_mut(first).line_run = (last + 1) as u32;
     }
 }
 
@@ -1834,6 +1940,7 @@ pub fn layout_blocks(
         &a,
         policy.loop_alignment,
         policy.small_loop_alignment,
+        policy.line_runs,
     );
     function.properties.insert(FunctionProperty::BlocksLayouted);
     Ok(())
