@@ -33,6 +33,7 @@ pub mod lower_generic;
 pub mod operands;
 pub mod passes;
 pub mod placement;
+pub mod pmaddubsw;
 pub mod policy;
 pub mod post_regalloc_liveness;
 pub mod prologue_epilogue;

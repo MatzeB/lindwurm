@@ -51,6 +51,7 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (PCMPGTDrr, PCMPGTDrm),
     (PCMPGTQrr, PCMPGTQrm),
     (PCMPGTWrr, PCMPGTWrm),
+    (PMADDUBSWrr, PMADDUBSWrm),
     (PMADDWDrr, PMADDWDrm),
     (PMULDQrr, PMULDQrm),
     (PMULHUWrr, PMULHUWrm),
@@ -1406,6 +1407,23 @@ impl Selector<'_> {
         return_type: &LlvmType,
     ) -> Result<Option<ValueId>> {
         let features = self.policy.features.clone();
+        if crate::x86::pmaddubsw::pmaddubsw_lanes(name).is_some() {
+            let (_, lhs, rhs) =
+                crate::x86::pmaddubsw::pmaddubsw_arguments(&features, self.cx, call, name)?;
+            let bits = vector_bits(return_type)?;
+            if let Some(Selected::Value(folded)) = self.fold_binary_load_hoisting(
+                block,
+                PMADDUBSWrr,
+                lhs,
+                rhs,
+                false,
+                bits,
+                Some(call),
+            )? {
+                return Ok(Some(folded));
+            }
+            return Ok(Some(self.vector_binary(block, PMADDUBSWrr, lhs, rhs)?));
+        }
         if let Some(lanes) = match name {
             "llvm.x86.sse2.pmadd.wd" => Some(4u64),
             "llvm.x86.avx2.pmadd.wd" => Some(8),
@@ -4268,6 +4286,23 @@ impl Selector<'_> {
         commutative: bool,
         memory_bits: u32,
     ) -> Result<Option<Selected>> {
+        self.fold_binary_load_hoisting(block, opcode, lhs, rhs, commutative, memory_bits, None)
+    }
+
+    /// [`Selector::fold_binary_load`] for `hoist`, a pure consumer whose only ordered effect after
+    /// folding is the original load (Python's `hoist=True`).
+    // Python's keyword arguments.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn fold_binary_load_hoisting(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        lhs: ValueId,
+        rhs: ValueId,
+        commutative: bool,
+        memory_bits: u32,
+        hoist: Option<OperationId>,
+    ) -> Result<Option<Selected>> {
         let Some(&(_, memory)) = PACKED_MEMORY_FORMS.iter().find(|(from, _)| *from == opcode)
         else {
             return Ok(None);
@@ -4276,7 +4311,11 @@ impl Selector<'_> {
             return Ok(None);
         }
         let memory = self.form(memory)?;
-        let (lhs, matched) = self.match_binary_load_aligned(lhs, rhs, commutative)?;
+        let fold = Fold {
+            hoist_consumer: hoist,
+            ..Fold::default()
+        };
+        let (lhs, matched) = self.match_binary_load_aligned(lhs, rhs, commutative, &fold)?;
         let Some((load, address)) = matched else {
             return Ok(None);
         };
@@ -4529,23 +4568,6 @@ impl Selector<'_> {
 
     /// A load of a whole vector that the one instruction reading it can do: SSE requires a
     /// 16-byte aligned memory operand, the VEX forms (AVX functions) do not.
-    fn foldable_vector_load(
-        &mut self,
-        value: ValueId,
-    ) -> Result<Option<(OperationId, super::address::AddressMatch)>> {
-        let Some((load, address)) = self.match_load_address_operand(value, &Fold::default())?
-        else {
-            return Ok(None);
-        };
-        if !self.policy.features.contains(FeatureAVX) {
-            let aligned = matches!(matchers::generic(self.cx, load), crate::mir::GenericProps::Load(l) if l.align >= 16);
-            if !aligned {
-                return Ok(None);
-            }
-        }
-        Ok(Some((load, address)))
-    }
-
     pub(super) fn foldable_vector_load_with(
         &mut self,
         value: ValueId,
@@ -4569,15 +4591,16 @@ impl Selector<'_> {
         lhs: ValueId,
         rhs: ValueId,
         commutative: bool,
+        fold: &Fold,
     ) -> Result<(ValueId, Option<(OperationId, super::address::AddressMatch)>)> {
-        let matched = self.foldable_vector_load(rhs)?;
+        let matched = self.foldable_vector_load_with(rhs, fold)?;
         let rhs_independent = match &matched {
             Some((load, _)) => self.is_independent_load(*load),
             None => false,
         };
         if commutative
             && (matched.is_none() || rhs_independent)
-            && let Some((load, address)) = self.foldable_vector_load(lhs)?
+            && let Some((load, address)) = self.foldable_vector_load_with(lhs, fold)?
             && (matched.is_none() || !self.is_independent_load(load))
         {
             return Ok((rhs, Some((load, address))));

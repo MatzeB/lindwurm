@@ -466,55 +466,35 @@ fn abi_boundary(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
         .any(|o| o.id() == cx.context.opcode(operation))
 }
 
-/// Whether a graph has a vector of 256 bits at an ABI boundary: an argument of the function, a
-/// result it returns, an argument or result of a call. Such a vector stays whole.
-fn touches_wide_abi_vector(cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> bool {
-    let blocks = cx.blocks();
-    let (entry, exit) = (blocks.first().copied(), blocks.last().copied());
-    for &operation in component {
-        let block = cx.block_of(operation);
-        for &operand in cx.context.operation(operation).operands() {
-            let Some(value) = cx.context.operand(operand).value else {
-                continue;
-            };
-            if matches!(cx.context.value(value).owner, crate::ir::ValueProducer::Block(b) if Some(b) == entry)
-                && wide_abi_vector(cx, value)
-            {
-                return true;
-            }
+/// Whether a YMM value crosses a function boundary.
+///
+/// Entry and exit arguments are part of the component even when a returned constant leaves it with
+/// no operations.
+fn touches_wide_abi_vector(
+    cx: &RewriteContext<'_, ()>,
+    component: &[OperationId],
+    arguments: &[ValueId],
+) -> bool {
+    let (entry, exit) = (cx.function.entry(cx.context), cx.function.exit(cx.context));
+    for &argument in arguments {
+        let crate::ir::ValueProducer::Block(block) = cx.context.value(argument).owner else {
+            panic!("a block argument")
+        };
+        if (Some(block) == entry || Some(block) == exit) && wide_abi_vector(cx, argument) {
+            return true;
         }
-        if cx
-            .context
-            .has_trait(operation, &crate::ir::Trait::Terminator)
-        {
-            for &edge in cx.context.block(block).outgoing() {
-                if Some(cx.context.edge(edge).dest) == exit
-                    && cx
-                        .context
-                        .edge(edge)
-                        .operands()
-                        .iter()
-                        .any(|&o| wide_abi_vector(cx, matchers::operand_value(cx.context, o)))
-                {
-                    return true;
-                }
-            }
-        }
-        if abi_boundary(cx, operation) {
-            let values: Vec<ValueId> = cx
+    }
+    component.iter().any(|&operation| {
+        abi_boundary(cx, operation)
+            && cx
                 .context
                 .operation(operation)
                 .results()
                 .iter()
                 .copied()
                 .chain(matchers::data_inputs(cx.context, operation))
-                .collect();
-            if values.into_iter().any(|v| wide_abi_vector(cx, v)) {
-                return true;
-            }
-        }
-    }
-    false
+                .any(|v| wide_abi_vector(cx, v))
+    })
 }
 
 impl X86VectorLegalization {
@@ -527,6 +507,7 @@ impl X86VectorLegalization {
         &self,
         cx: &RewriteContext<'_, ()>,
         component: &[OperationId],
+        arguments: &[ValueId],
     ) -> X86VectorLegalization {
         let same = || X86VectorLegalization {
             features: self.features.clone(),
@@ -539,7 +520,7 @@ impl X86VectorLegalization {
             features: self.features.clone(),
             policy: X86VectorPolicy { ymm: true },
         };
-        let abi = touches_wide_abi_vector(cx, component);
+        let abi = touches_wide_abi_vector(cx, component, arguments);
         let mut wide = false;
         for &operation in component {
             let mut widest = 0u64;
