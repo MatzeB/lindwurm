@@ -757,6 +757,30 @@ impl Planner<'_> {
                 || (comparisons.len() == 3 && total >= 6))
     }
 
+    /// The bit tests among `indexed` where [`Self::prefers_bit_tests`] holds for `cases`: LLVM's
+    /// findBitTestClusters() forms them whatever the case weights, before comparison chains and
+    /// trees are built. The estimated time weighs each comparison by how often it runs, not by how
+    /// well it predicts. A chain of data-dependent branches for a character class
+    /// (`c == ' ' || c == '\t' || ...`) looks cheaper when its cases are the hot loop-continue
+    /// edge, yet mispredicts on every mixed input, where one range check and one `bt` do not.
+    fn suited_bit_tests(&self, cases: &[Case], indexed: &[Choice]) -> Option<Choice> {
+        if cases.is_empty() {
+            return None;
+        }
+        let index = Index {
+            bits: self.bits,
+            base: cases[0].value,
+            size: cases[cases.len() - 1].value - cases[0].value + 1,
+        };
+        if !self.prefers_bit_tests(&self.clusters(cases), index) {
+            return None;
+        }
+        indexed
+            .iter()
+            .find(|choice| matches!(*choice.node, Strategy::BitTests { .. }))
+            .cloned()
+    }
+
     fn indexed_candidates(&mut self, cases: &[Case], domain: &Domain) -> Vec<Choice> {
         let policy = self.policy;
         let index = Index {
@@ -805,10 +829,25 @@ impl Planner<'_> {
             });
         }
         if policy.allow_bit_tests && index.size <= i128::from(policy.word_bits) {
+            let (mut bits_index, mut bits_check, bits_guard) = (index, check, guard_cost);
+            if check.required()
+                && index.base > 0
+                && cases[cases.len() - 1].value < i128::from(policy.word_bits)
+            {
+                // As LLVM's lowering of bit tests: where every case fits a word from zero, the
+                // mask is shifted by the value itself and the range check compares it, without
+                // the subtraction.
+                bits_index = Index {
+                    bits: self.bits,
+                    base: 0,
+                    size: cases[cases.len() - 1].value + 1,
+                };
+                bits_check = self.check(bits_index, domain);
+            }
             let mut masks: Vec<(Action, BigInt)> = Vec::new();
             let mut weights: Vec<(Action, f64)> = Vec::new();
             for case in cases {
-                let bit = BigInt::one() << (case.value - index.base) as u32;
+                let bit = BigInt::one() << (case.value - bits_index.base) as u32;
                 match masks.iter_mut().find(|(a, _)| *a == case.action) {
                     Some((_, mask)) => *mask |= bit,
                     None => masks.push((case.action.clone(), bit)),
@@ -830,8 +869,8 @@ impl Planner<'_> {
                 let mut ordered: Vec<Action> = masks.iter().map(|(a, _)| a.clone()).collect();
                 ordered.sort_by(|a, b| (-weight_of(a)).partial_cmp(&(-weight_of(b))).unwrap());
                 let in_range = Domain::new(
-                    index.base,
-                    index.base + index.size - 1,
+                    bits_index.base,
+                    bits_index.base + bits_index.size - 1,
                     domain.excluded.iter().copied(),
                 );
                 let exhaustive =
@@ -853,13 +892,13 @@ impl Planner<'_> {
                     |action: &Action| masks.iter().find(|(a, _)| a == action).unwrap().1.clone();
                 choices.push(Choice {
                     node: Rc::new(Strategy::BitTests {
-                        index,
+                        index: bits_index,
                         masks: ordered.iter().map(|a| (mask_of(a), a.clone())).collect(),
                         miss: Rc::new(Strategy::Action(self.default.clone())),
-                        range_check: check,
+                        range_check: bits_check,
                         exhaustive,
                     }),
-                    time: guard_cost + cost,
+                    time: bits_guard + cost,
                     size: guard_size + 2 * tested.len() as i128,
                 });
             }
@@ -1224,18 +1263,23 @@ impl Planner<'_> {
         }
         self.remaining -= 1;
         let runs = self.runs(cases);
+        let indexed = self.indexed_candidates(cases, domain);
+        if let Some(suited) = self.suited_bit_tests(cases, &indexed) {
+            self.cache.insert(key, suited.clone());
+            return suited;
+        }
         if root && 1 < runs.len() && runs.len() <= self.policy.max_chain_clusters {
             // LLVM splits a switch only above three clusters; fewer are compared one after
             // another. Parts of a larger switch keep the search, as LLVM's clustering into tables
             // comes first.
             let mut choices = vec![self.chain(&runs, domain)];
-            choices.extend(self.indexed_candidates(cases, domain));
+            choices.extend(indexed);
             let best = first_minimum(choices, self.policy);
             self.cache.insert(key, best.clone());
             return best;
         }
         let mut choices = vec![best];
-        choices.extend(self.indexed_candidates(cases, domain));
+        choices.extend(indexed);
         if peel && self.policy.max_peel_cases != 0 {
             choices.extend(self.peeled(cases, domain));
         }
