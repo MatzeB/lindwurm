@@ -1,0 +1,374 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @div_u8_eq0_7(i8)
+declare i1 @div_u8_ne0_6(i8)
+declare i1 @div_u8_eq3_7(i8)
+declare i1 @div_u8_eq5_6(i8)
+declare i1 @div_u8_ne1_250(i8)
+declare i1 @div_s8_eq0_7(i8)
+declare i1 @div_s8_ne0_neg6(i8)
+declare i1 @div_u16_eq0_13(i16)
+declare i1 @div_u16_eq12_13(i16)
+declare i1 @div_u16_ne7_24(i16)
+declare i1 @div_s16_eq0_13(i16)
+declare i1 @div_s16_eq0_neg20(i16)
+declare i1 @div_u32_eq3_7(i32)
+declare i1 @div_u32_ne11_12(i32)
+declare i1 @div_u64_eq1_10(i64)
+declare i1 @div_u64_eq999_1000003(i64)
+}
+g = import generic
+func @div_u8_eq0_7 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [7]
+    %r:llvm<i8> = g.urem %x, %2, %1
+    %3:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u8_eq0_7:
+// 	.cfi_startproc
+// 	imull	$4294967223, %edi, %edi
+// 	cmpb	$36, %dil
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u8_ne0_6 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [6]
+    %r:llvm<i8> = g.urem %x, %2, %1
+    %3:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u8_ne0_6:
+// 	.cfi_startproc
+// 	imull	$4294967211, %edi, %edi
+// 	rorb	$1, %dil
+// 	cmpb	$42, %dil
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u8_eq3_7 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [7]
+    %r:llvm<i8> = g.urem %x, %2, %1
+    %3:llvm<i8> = g.iconst [3]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u8_eq3_7:
+// 	.cfi_startproc
+// 	imull	$4294967223, %edi, %edi
+// 	subl	$37, %edi
+// 	cmpb	$36, %dil
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u8_eq5_6 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [6]
+    %r:llvm<i8> = g.urem %x, %2, %1
+    %3:llvm<i8> = g.iconst [5]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u8_eq5_6:
+// 	.cfi_startproc
+// 	imull	$4294967211, %edi, %edi
+// 	subl	$87, %edi
+// 	rorb	$1, %dil
+// 	cmpb	$41, %dil
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u8_ne1_250 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [-6]
+    %r:llvm<i8> = g.urem %x, %2, %1
+    %3:llvm<i8> = g.iconst [1]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u8_ne1_250:
+// 	.cfi_startproc
+// 	imull	$4294967253, %edi, %edi
+// 	addl	$43, %edi
+// 	rorb	$1, %dil
+// 	cmpb	$1, %dil
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_s8_eq0_7 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [7]
+    %r:llvm<i8> = g.srem %x, %2, %1
+    %3:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_s8_eq0_7:
+// 	.cfi_startproc
+// 	imull	$4294967223, %edi, %edi
+// 	addl	$18, %edi
+// 	cmpb	$36, %dil
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_s8_ne0_neg6 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [-6]
+    %r:llvm<i8> = g.srem %x, %2, %1
+    %3:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_s8_ne0_neg6:
+// 	.cfi_startproc
+// 	imull	$4294967211, %edi, %edi
+// 	addl	$42, %edi
+// 	rorb	$1, %dil
+// 	cmpb	$42, %dil
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u16_eq0_13 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i16> = g.iconst [13]
+    %r:llvm<i16> = g.urem %x, %2, %1
+    %3:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u16_eq0_13:
+// 	.cfi_startproc
+// 	imull	$20165, %edi, %edi
+// 	movzwl	%di, %edi
+// 	cmpl	$5041, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u16_eq12_13 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i16> = g.iconst [13]
+    %r:llvm<i16> = g.urem %x, %2, %1
+    %3:llvm<i16> = g.iconst [12]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u16_eq12_13:
+// 	.cfi_startproc
+// 	imull	$20165, %edi, %edi
+// 	addl	$20164, %edi
+// 	movzwl	%di, %edi
+// 	cmpl	$5040, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u16_ne7_24 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i16> = g.iconst [24]
+    %r:llvm<i16> = g.urem %x, %2, %1
+    %3:llvm<i16> = g.iconst [7]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u16_ne7_24:
+// 	.cfi_startproc
+// 	imull	$4294945451, %edi, %edi
+// 	addl	$21843, %edi
+// 	rorw	$3, %di
+// 	movzwl	%di, %edi
+// 	cmpl	$2730, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_s16_eq0_13 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i16> = g.iconst [13]
+    %r:llvm<i16> = g.srem %x, %2, %1
+    %3:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_s16_eq0_13:
+// 	.cfi_startproc
+// 	imull	$20165, %edi, %edi
+// 	addl	$2520, %edi
+// 	movzwl	%di, %edi
+// 	cmpl	$5040, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_s16_eq0_neg20 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i16> = g.iconst [-20]
+    %r:llvm<i16> = g.srem %x, %2, %1
+    %3:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_s16_eq0_neg20:
+// 	.cfi_startproc
+// 	imull	$4294954189, %edi, %edi
+// 	addl	$6552, %edi
+// 	rorw	$2, %di
+// 	movzwl	%di, %edi
+// 	cmpl	$3276, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u32_eq3_7 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    %3:llvm<i32> = g.iconst [3]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u32_eq3_7:
+// 	.cfi_startproc
+// 	imull	$3067833783, %edi, %edi
+// 	subl	$613566757, %edi
+// 	cmpl	$613566756, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u32_ne11_12 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [12]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    %3:llvm<i32> = g.iconst [11]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u32_ne11_12:
+// 	.cfi_startproc
+// 	imull	$2863311531, %edi, %edi
+// 	subl	$1431655769, %edi
+// 	rorl	$2, %edi
+// 	cmpl	$357913940, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u64_eq1_10 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [10]
+    %r:llvm<i64> = g.urem %x, %2, %1
+    %3:llvm<i64> = g.iconst [1]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u64_eq1_10:
+// 	.cfi_startproc
+// 	movabsq	$14757395258967641293, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$3689348814741910323, %rax
+// 	addq	%rax, %rdi
+// 	rorq	$1, %rdi
+// 	movabsq	$1844674407370955161, %rax
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u64_eq999_1000003 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [1000003]
+    %r:llvm<i64> = g.urem %x, %2, %1
+    %3:llvm<i64> = g.iconst [999]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// div_u64_eq999_1000003:
+// 	.cfi_startproc
+// 	movabsq	$16109806864799210091, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$10310518414027679859, %rax
+// 	addq	%rax, %rdi
+// 	movabsq	$18446688733643, %rax
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```

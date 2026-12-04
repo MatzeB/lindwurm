@@ -28,6 +28,7 @@ from isel import matchers as g
 from isel.atomic_expand import atomic_rmw_rule
 from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties, callee_name, callee_properties
+from isel.divisibility import R_DIVISIBILITY_TEST
 from isel.expand import (
     FLOAT_MINMAX_INTRINSICS,
     expand_abs_difference,
@@ -1604,6 +1605,7 @@ def x86_rewrites(policy: X86Policy) -> Rewrites[GenericRewriteContext]:
         R_FOLD_CONSTANT_SELECT,
         R_EQUALITY_CONJUNCTION,
         R_NARROW_DEMANDED_REMAINDER,
+        R_DIVISIBILITY_TEST,
         R_LOAD_VECTOR_AS_INTEGER,
         R_SELECT_FLOAT_CONSTANT_BITS,
         R_STORE_FLOAT_CONSTANT_BITS,

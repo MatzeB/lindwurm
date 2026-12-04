@@ -896,14 +896,12 @@ doc/benchmark_log.md.
 ## Division by constants: what is left
 
 `_divide_by_constant()` replaces every division and remainder by a non-zero
-constant (see doc/x86_isel.md). Full-width scalar divisibility tests now
-replace private same-block `urem`/`srem` tested equal or unequal to zero
-with an inverse multiply, signed bias where needed, optional rotate and
-unsigned range compare. Shared, already selected, cross-block, frozen and
-narrow remainders retain ordinary lowering; extending that boundary needs
-separate profitability/state reasoning. Zero divisors, unit divisors and
-powers of two keep their existing paths. See `isel/magic_division.py`,
-`test/x86/arith/divisibility_asm.mi` and doc/x86_isel.md.
+constant (see doc/x86_isel.md). A remainder compared for equality with a
+constant becomes an inverse multiply, bias, rotate and unsigned range
+compare before selection, at every scalar width (doc/isel.md,
+"Divisibility tests"). A remainder with other users keeps ordinary
+lowering, as do vectors. Zero divisors, unit divisors and powers of two
+keep their existing paths.
 
 Not done yet:
 

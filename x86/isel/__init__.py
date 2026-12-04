@@ -77,7 +77,6 @@ from isel.legalize import known_extended
 from isel.lower_memops import plan_memory_accesses
 from isel.magic_division import (
     bounded_unsigned_division,
-    divisibility_test,
     exact_division,
     is_power_of_two,
     signed_division,
@@ -3487,15 +3486,6 @@ def _select_icmp_flags(
     )
 
     if compare_zero:
-        if (
-            ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL)
-            and (flags := _isel_divisibility_flags(ctx, block, llvm_icmp, lhs, bits))
-            is not None
-        ):
-            return (
-                CCODE.BELOW_EQUAL if ccode is CCODE.EQUAL else CCODE.ABOVE,
-                flags,
-            )
         # Against zero, `test` and `cmp` leave the same flags, with OF clear:
         # less and greater-or-equal are the sign flag alone.
         if ccode is CCODE.LESS:
@@ -3603,7 +3593,11 @@ def _select_icmp_flags(
     if (
         bits == 16
         and ctx.policy.promote_imm16_compares
-        and (flags := _isel_promoted_compare(ctx, block, lhs, rhs, ccode, fold_loads))
+        and (
+            flags := _isel_promoted_compare(
+                ctx, block, lhs, _match_immediate(rhs, 16), ccode, fold_loads
+            )
+        )
     ):
         return ccode, flags
     if (
@@ -3632,93 +3626,6 @@ def _select_icmp_flags(
         ctx, lhs, rhs, bits, fold_loads=fold_loads, commutative=False
     )
     return ccode, _emit_flag_operation(ctx, block, _CMP_FORMS, bits, operands)
-
-
-def _divisibility_constant(
-    ctx: X86ISel,
-    block: Block,
-    value: Value,
-    constant: int,
-    bits: int,
-    *,
-    multiply: bool,
-) -> Value:
-    """Multiply or add a modular constant, using an immediate when it fits."""
-    signed = constant - (1 << bits) if constant >> (bits - 1) else constant
-    if bits == 32 or -(1 << 31) <= signed < 1 << 31:
-        op = (
-            (I_IMUL32rri if bits == 32 else I_IMUL64rri32)
-            if multiply
-            else (I_ADD32ri if bits == 32 else I_ADD64ri32)
-        )
-        operation = new_mi_operation(op, block, op.properties_type(src2=signed))
-        add_reg_op(operation, op.OP_src1, value)
-    else:
-        op = I_IMUL64rr if multiply else I_ADD64rr
-        operation = new_mi_operation(op, block)
-        add_reg_op(operation, op.OP_src1, value)
-        add_reg_op(operation, op.OP_src2, _isel_int_constant(ctx, constant, bits))
-    result = add_reg_res(operation, op.RES_dst)
-    add_reg_res(operation, op.RES_EFLAGS)
-    return result
-
-
-def _isel_divisibility_flags(
-    ctx: X86ISel, block: Block, comparison: Operation, remainder: Value, bits: int
-) -> Value | None:
-    """A private constant remainder tested for zero, without computing it.
-
-    Keep shared, already selected, cross-block and narrow remainders on the
-    ordinary path. The nonzero constant cannot trap, so forward its state.
-    """
-    if (
-        bits not in (32, 64)
-        or not (
-            g.matches(remainder, generic_ops.I_URem)
-            or g.matches(remainder, generic_ops.I_SRem)
-        )
-        or len(g.data_uses(remainder)) != 1
-        or g.value_block(remainder) is not g.value_block(comparison)
-        or remainder in ctx.value_map
-    ):
-        return None
-    source = g.operation(remainder)
-    dividend, divisor = g.data_inputs(source)
-    constant = _match_immediate_simple(divisor)
-    if constant is None:
-        return None
-    constant &= (1 << bits) - 1
-    signed = source.name is generic_ops.I_SRem
-    if signed and constant >> (bits - 1):
-        constant -= 1 << bits
-    if abs(constant) < 2 or is_power_of_two(abs(constant)):
-        return None
-    value = _isel_value_now(ctx, dividend)
-    if value is None:
-        return None
-    plan = divisibility_test(constant, bits, signed=signed)
-    value = _divisibility_constant(ctx, block, value, plan.inverse, bits, multiply=True)
-    if plan.bias:
-        value = _divisibility_constant(
-            ctx, block, value, plan.bias, bits, multiply=False
-        )
-    if plan.rotate:
-        op = I_ROR32ri if bits == 32 else I_ROR64ri
-        operation = new_mi_operation(op, block, op.properties_type(src2=plan.rotate))
-        add_reg_op(operation, op.OP_src1, value)
-        value = add_reg_res(operation, op.RES_dst)
-        add_reg_res(operation, op.RES_EFLAGS)
-    _isel_builtin_state(ctx, source)
-    if bits == 32 or plan.limit < 1 << 31:
-        op = I_CMP32ri if bits == 32 else I_CMP64ri32
-        operation = new_mi_operation(op, block, op.properties_type(src2=plan.limit))
-        add_reg_op(operation, op.OP_src1, value)
-    else:
-        op = I_CMP64rr
-        operation = new_mi_operation(op, block)
-        add_reg_op(operation, op.OP_src1, value)
-        add_reg_op(operation, op.OP_src2, _isel_int_constant(ctx, plan.limit, bits))
-    return add_reg_res(operation, op.RES_EFLAGS)
 
 
 def _half_load(value: Value) -> Operation | None:
@@ -3836,16 +3743,16 @@ def _isel_promoted_compare(
     ctx: X86ISel,
     block: Block,
     lhs: Value,
-    rhs: Value,
+    immediate: int | None,
     ccode: CCODE,
     fold_loads: bool,
 ) -> Value | None:
-    """A 16-bit `cmp` of `lhs` with an immediate that needs all 16 bits, as
-    the 32-bit `cmp` of both extended, which has no length-changing prefix:
-    LLVM's EmitCmp. Signed conditions sign-extend, the others zero-extend
-    unless the register is sign-extended already. None for an immediate of a
-    byte, and for a load the `cmp` can read itself."""
-    immediate = _match_immediate(rhs, 16)
+    """A 16-bit `cmp` of `lhs` with an immediate (its 16 bits) that needs all
+    16 bits, as the 32-bit `cmp` of both extended, which has no
+    length-changing prefix: LLVM's EmitCmp. Signed conditions sign-extend,
+    the others zero-extend unless the register is sign-extended already.
+    None for an immediate of a byte, and for a load the `cmp` can read
+    itself."""
     if immediate is None:
         return None
     signed_immediate = immediate - (1 << 16) if immediate >> 15 else immediate
@@ -5279,6 +5186,16 @@ def _carry_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[Value, bool] | Non
     if bits == 64 and next_constant >= 1 << 31:
         # Out of reach of the sign-extended 32-bit immediate.
         return None
+    if (
+        bits == 16
+        and ctx.policy.promote_imm16_compares
+        and (
+            flags := _isel_promoted_compare(
+                ctx, block, lhs, next_constant, CCODE.BELOW, fold_loads
+            )
+        )
+    ):
+        return flags, carry
     match = _match_load_address_operand(ctx, lhs) if fold_loads else None
     if match is not None:
         operands = _FlagOperands(

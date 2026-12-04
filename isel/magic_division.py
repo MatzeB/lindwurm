@@ -52,10 +52,11 @@ fixed registers or not).
   arithmetic for a signed division, and `inverse` the multiplicative inverse
   of the odd part of `d` (Hacker's Delight, 10-16; LLVM's `BuildExactUDIV`
   and `BuildExactSDIV`).
-- `divisibility_test(d, width, signed=...)` returns a `DivisibilityTest`
-  for an unsigned comparison of a modular product, optional signed bias
-  and rotate against a limit. It answers whether the remainder is zero
-  without computing the quotient or remainder. Its docstring derives the
+- `divisibility_test(d, width, signed=..., remainder=0)` returns a
+  `DivisibilityTest` for an unsigned comparison of a modular product,
+  optional bias and rotate against a limit. It answers whether the
+  remainder is zero, or unsigned another constant below `d`, without
+  computing the quotient or remainder. Its docstring derives the
   interval and the low-bit rejection for even divisors.
 - `evaluate_unsigned()`, `evaluate_signed()` and `evaluate_exact()` run a
   sequence in Python, for tests and for anyone who wants to check a width
@@ -252,8 +253,11 @@ class DivisibilityTest:
     limit: int
 
 
-def divisibility_test(d: int, width: int, *, signed: bool) -> DivisibilityTest:
-    """A modular inverse and range test for divisibility by nonzero `d`.
+def divisibility_test(
+    d: int, width: int, *, signed: bool, remainder: int = 0
+) -> DivisibilityTest:
+    """A modular inverse and range test for divisibility by nonzero `d`, or,
+    unsigned, for a remainder of `0 <= remainder < d`.
 
     Write |d| = odd * 2^k. Multiplication by inverse(odd) maps each multiple
     d*q to 2^k*q modulo 2^width. Unsigned q ranges from zero to MAX/|d|.
@@ -261,16 +265,26 @@ def divisibility_test(d: int, width: int, *, signed: bool) -> DivisibilityTest:
     floor((2^(width-1)-1)/|d|); adding the lower bound's magnitude times
     2^k moves that interval to zero. Rotation then divides aligned values
     by 2^k and moves any nonzero low bits above the valid quotient range.
+
+    An unsigned remainder `r` is `x - r` divisible where `x >= r`: the bias
+    subtracts `r * inverse`, and the quotients of `x - r` go up to
+    `(MAX - r) / d`. Where `x < r`, `x - r` wraps to above `MAX - r`, so
+    a multiple there has a quotient beyond that limit.
     """
     magnitude = abs(d)
     assert 1 < magnitude < 1 << width and not is_power_of_two(magnitude)
     rotate = (magnitude & -magnitude).bit_length() - 1
     inverse = pow(magnitude >> rotate, -1, 1 << width)
     if signed:
+        assert remainder == 0
         low = (1 << (width - 1)) // magnitude
         high = ((1 << (width - 1)) - 1) // magnitude
         return DivisibilityTest(inverse, low << rotate, rotate, low + high)
-    return DivisibilityTest(inverse, 0, rotate, ((1 << width) - 1) // magnitude)
+    assert 0 <= remainder < magnitude
+    mask = (1 << width) - 1
+    return DivisibilityTest(
+        inverse, -remainder * inverse & mask, rotate, (mask - remainder) // magnitude
+    )
 
 
 def _unsigned(value: int, width: int) -> int:

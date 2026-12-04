@@ -301,6 +301,31 @@ An existing quotient of the same defined dividend serves, unless it is
 `exact`, which may be poison where the remainder is defined. Otherwise
 the remainder stays: a target that expands it does so as before.
 
+### Divisibility tests
+
+A remainder by a constant compared for equality needs neither quotient
+nor remainder (`R_DIVISIBILITY_TEST`, isel/divisibility.py; x86 opts in).
+`urem x, c == k` with `k < c` and `srem x, c == 0`, at 8 to 64 bits,
+become `ror(x * inverse + bias, t) <=u limit` (`!=` is `>u`), where
+`c = odd * 2^t` and `inverse` is odd's inverse modulo `2^width`; the
+rotate is an `llvm.fshr` of the value with itself, there only for even
+divisors. Multiplying by the inverse maps the multiples of `c` onto
+`2^t * q`, the quotients from zero up; the rotate moves any nonzero low
+bits above them. Signed multiples start at `-2^(w-1) / |c|`, which the
+bias moves to zero; an unsigned `k` is subtracted (`x - k` is a multiple
+where `x >= k`, and wraps above the limit where `x < k`).
+`divisibility_test()` in isel/magic_division.py derives the constants,
+and test/unit/test_divisibility.py checks them exhaustively at small
+widths. This is LLVM's `buildUREMEqFold` and `buildSREMEqFold`, with the
+same reach: LLVM has no signed form for `k != 0` either.
+
+As a rewrite of the comparison rather than a choice of instruction
+selection, it reaches every user of the boolean: a branch, a select, a
+SETcc, or a carry where the boolean is added (`cmp limit+1; adc`). The
+dividend is read once, so undef and poison behave as before. The remainder
+must have the comparison as its only user; otherwise it is computed
+anyway, and the target's division by a constant stays.
+
 With a target's `free_narrow_bits`, bitwise AND/OR/XOR and constant left and
 logical right shifts may be evaluated at that width and zero-extended back.
 Every discarded result bit must be known zero or unobserved by all users.

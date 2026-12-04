@@ -73,7 +73,7 @@ func @divisible_u32_eq_3 {
 // ```output
 // divisible_u32_eq_3:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1431655765, %edi
 // 	setbe	%al
@@ -95,7 +95,7 @@ func @divisible_u32_eq_6 {
 // ```output
 // divisible_u32_eq_6:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	rorl	$1, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$715827882, %edi
@@ -118,7 +118,7 @@ func @divisible_u32_eq_7 {
 // ```output
 // divisible_u32_eq_7:
 // 	.cfi_startproc
-// 	imull	$-1227133513, %edi, %edi
+// 	imull	$3067833783, %edi, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$613566756, %edi
 // 	setbe	%al
@@ -140,7 +140,7 @@ func @divisible_u32_eq_31 {
 // ```output
 // divisible_u32_eq_31:
 // 	.cfi_startproc
-// 	imull	$-1108378657, %edi, %edi
+// 	imull	$3186588639, %edi, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$138547332, %edi
 // 	setbe	%al
@@ -162,7 +162,7 @@ func @divisible_u32_eq_2147483649 {
 // ```output
 // divisible_u32_eq_2147483649:
 // 	.cfi_startproc
-// 	imull	$-2147483647, %edi, %edi
+// 	imull	$2147483649, %edi, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1, %edi
 // 	setbe	%al
@@ -184,7 +184,7 @@ func @divisible_u32_eq_4294967295 {
 // ```output
 // divisible_u32_eq_4294967295:
 // 	.cfi_startproc
-// 	imull	$-1, %edi, %edi
+// 	negl	%edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1, %edi
 // 	setbe	%al
@@ -206,7 +206,7 @@ func @divisible_u32_ne_3 {
 // ```output
 // divisible_u32_ne_3:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1431655765, %edi
 // 	seta	%al
@@ -228,7 +228,7 @@ func @divisible_u32_ne_6 {
 // ```output
 // divisible_u32_ne_6:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	rorl	$1, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$715827882, %edi
@@ -251,7 +251,7 @@ func @divisible_u32_ne_7 {
 // ```output
 // divisible_u32_ne_7:
 // 	.cfi_startproc
-// 	imull	$-1227133513, %edi, %edi
+// 	imull	$3067833783, %edi, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$613566756, %edi
 // 	seta	%al
@@ -273,7 +273,7 @@ func @divisible_u32_ne_31 {
 // ```output
 // divisible_u32_ne_31:
 // 	.cfi_startproc
-// 	imull	$-1108378657, %edi, %edi
+// 	imull	$3186588639, %edi, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$138547332, %edi
 // 	seta	%al
@@ -295,7 +295,7 @@ func @divisible_u32_ne_2147483649 {
 // ```output
 // divisible_u32_ne_2147483649:
 // 	.cfi_startproc
-// 	imull	$-2147483647, %edi, %edi
+// 	imull	$2147483649, %edi, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1, %edi
 // 	seta	%al
@@ -317,7 +317,7 @@ func @divisible_u32_ne_4294967295 {
 // ```output
 // divisible_u32_ne_4294967295:
 // 	.cfi_startproc
-// 	imull	$-1, %edi, %edi
+// 	negl	%edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1, %edi
 // 	seta	%al
@@ -339,7 +339,7 @@ func @divisible_s32_eq_3 {
 // ```output
 // divisible_s32_eq_3:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	addl	$715827882, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1431655764, %edi
@@ -362,7 +362,7 @@ func @divisible_s32_eq_neg3 {
 // ```output
 // divisible_s32_eq_neg3:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	addl	$715827882, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1431655764, %edi
@@ -385,7 +385,7 @@ func @divisible_s32_eq_6 {
 // ```output
 // divisible_s32_eq_6:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	addl	$715827882, %edi
 // 	rorl	$1, %edi
 // 	xorl	%eax, %eax
@@ -409,7 +409,7 @@ func @divisible_s32_eq_neg10 {
 // ```output
 // divisible_s32_eq_neg10:
 // 	.cfi_startproc
-// 	imull	$-858993459, %edi, %edi
+// 	imull	$3435973837, %edi, %edi
 // 	addl	$429496728, %edi
 // 	rorl	$1, %edi
 // 	xorl	%eax, %eax
@@ -456,7 +456,7 @@ func @divisible_s32_ne_3 {
 // ```output
 // divisible_s32_ne_3:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	addl	$715827882, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1431655764, %edi
@@ -479,7 +479,7 @@ func @divisible_s32_ne_neg3 {
 // ```output
 // divisible_s32_ne_neg3:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	addl	$715827882, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1431655764, %edi
@@ -502,7 +502,7 @@ func @divisible_s32_ne_6 {
 // ```output
 // divisible_s32_ne_6:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	addl	$715827882, %edi
 // 	rorl	$1, %edi
 // 	xorl	%eax, %eax
@@ -526,7 +526,7 @@ func @divisible_s32_ne_neg10 {
 // ```output
 // divisible_s32_ne_neg10:
 // 	.cfi_startproc
-// 	imull	$-858993459, %edi, %edi
+// 	imull	$3435973837, %edi, %edi
 // 	addl	$429496728, %edi
 // 	rorl	$1, %edi
 // 	xorl	%eax, %eax
@@ -693,7 +693,7 @@ func @divisible_u64_eq_18446744073709551615 {
 // ```output
 // divisible_u64_eq_18446744073709551615:
 // 	.cfi_startproc
-// 	imulq	$-1, %rdi, %rdi
+// 	negq	%rdi
 // 	xorl	%eax, %eax
 // 	cmpq	$1, %rdi
 // 	setbe	%al
@@ -835,7 +835,7 @@ func @divisible_u64_ne_18446744073709551615 {
 // ```output
 // divisible_u64_ne_18446744073709551615:
 // 	.cfi_startproc
-// 	imulq	$-1, %rdi, %rdi
+// 	negq	%rdi
 // 	xorl	%eax, %eax
 // 	cmpq	$1, %rdi
 // 	seta	%al
@@ -1190,14 +1190,10 @@ func @divisible_narrow {
 // ```output
 // divisible_narrow:
 // 	.cfi_startproc
+// 	imull	$28087, %edi, %edi
 // 	movzwl	%di, %edi
-// 	imulq	$74899, %rdi, %rax
-// 	shrq	$19, %rax
-// 	leal	(%rax,%rax,2), %ecx
-// 	leal	(%rax,%rcx,2), %eax
-// 	subl	%eax, %edi
-// 	testw	%di, %di
-// 	sete	%al
+// 	cmpl	$9362, %edi
+// 	setbe	%al
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -1216,7 +1212,7 @@ func @divisible_reversed {
 // ```output
 // divisible_reversed:
 // 	.cfi_startproc
-// 	imull	$-1431655765, %edi, %edi
+// 	imull	$2863311531, %edi, %edi
 // 	xorl	%eax, %eax
 // 	cmpl	$1431655765, %edi
 // 	setbe	%al
@@ -1287,15 +1283,9 @@ func @divisible_cross_block {
 // 	xorl	%eax, %eax
 // 	retq
 // .LBB50_2:
-// 	movl	%edi, %eax
-// 	incq	%rax
-// 	imulq	$1227133513, %rax, %rax
-// 	shrq	$33, %rax
-// 	leal	(%rax,%rax,2), %ecx
-// 	leal	(%rax,%rcx,2), %eax
-// 	subl	%eax, %edi
-// 	testl	%edi, %edi
-// 	sete	%al
+// 	imull	$3067833783, %edi, %edi
+// 	cmpl	$613566756, %edi
+// 	setbe	%al
 // 	retq
 // 	.cfi_endproc
 // ```

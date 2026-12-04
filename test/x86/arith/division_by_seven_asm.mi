@@ -1,0 +1,208 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @div_u8(i8)
+declare i8 @rem_u8(i8)
+declare i8 @divrem_u8(i8)
+declare i16 @div_u16(i16)
+declare i16 @rem_u16(i16)
+declare i16 @divrem_u16(i16)
+declare i32 @div_u32(i32)
+declare i32 @rem_u32(i32)
+declare i32 @divrem_u32(i32)
+}
+g = import generic
+func @div_u8 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [7]
+    %q:llvm<i8> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// div_u8:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	imulq	$293, %rdi, %rax
+// 	shrq	$11, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rem_u8 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [7]
+    %r:llvm<i8> = g.urem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// rem_u8:
+// 	.cfi_startproc
+// 	movzbl	%dil, %eax
+// 	imulq	$293, %rax, %rcx
+// 	shrq	$11, %rcx
+// 	leal	(%rcx,%rcx,2), %edx
+// 	leal	(%rcx,%rdx,2), %ecx
+// 	subl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divrem_u8 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [7]
+    %q:llvm<i8> = g.udiv %x, %2, %1
+    %r:llvm<i8> = g.urem %x, %2, %1
+    %s:llvm<i8> = g.add %q, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// divrem_u8:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	imulq	$293, %rdi, %rax
+// 	shrq	$11, %rax
+// 	leal	(%rax,%rax,2), %ecx
+// 	leal	(%rax,%rcx,2), %ecx
+// 	subl	%ecx, %edi
+// 	addl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u16 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i16> = g.iconst [7]
+    %q:llvm<i16> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// div_u16:
+// 	.cfi_startproc
+// 	movzwl	%di, %edi
+// 	imulq	$74899, %rdi, %rax
+// 	shrq	$19, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rem_u16 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i16> = g.iconst [7]
+    %r:llvm<i16> = g.urem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// rem_u16:
+// 	.cfi_startproc
+// 	movzwl	%di, %eax
+// 	imulq	$74899, %rax, %rcx
+// 	shrq	$19, %rcx
+// 	leal	(%rcx,%rcx,2), %edx
+// 	leal	(%rcx,%rdx,2), %ecx
+// 	subl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divrem_u16 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i16> = g.iconst [7]
+    %q:llvm<i16> = g.udiv %x, %2, %1
+    %r:llvm<i16> = g.urem %x, %2, %1
+    %s:llvm<i16> = g.add %q, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// divrem_u16:
+// 	.cfi_startproc
+// 	movzwl	%di, %edi
+// 	imulq	$74899, %rdi, %rax
+// 	shrq	$19, %rax
+// 	leal	(%rax,%rax,2), %ecx
+// 	leal	(%rax,%rcx,2), %ecx
+// 	subl	%ecx, %edi
+// 	addl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_u32 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// div_u32:
+// 	.cfi_startproc
+// 	movl	%edi, %edi
+// 	incq	%rdi
+// 	imulq	$1227133513, %rdi, %rax
+// 	shrq	$33, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rem_u32 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// rem_u32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	incq	%rax
+// 	imulq	$1227133513, %rax, %rax
+// 	shrq	$33, %rax
+// 	leal	(%rax,%rax,2), %ecx
+// 	leal	(%rax,%rcx,2), %eax
+// 	subl	%eax, %edi
+// 	movl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divrem_u32 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    %r:llvm<i32> = g.urem %x, %2, %1
+    %s:llvm<i32> = g.add %q, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// divrem_u32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	incq	%rax
+// 	imulq	$1227133513, %rax, %rax
+// 	shrq	$33, %rax
+// 	leal	(%rax,%rax,2), %ecx
+// 	leal	(%rax,%rcx,2), %ecx
+// 	subl	%ecx, %edi
+// 	addl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
