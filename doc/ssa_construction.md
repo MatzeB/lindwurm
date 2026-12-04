@@ -109,6 +109,19 @@ This also handles uses resolved before their predecessor blocks were sealed.
 Both graph discovery and simplification are iterative, so long CFG chains do
 not consume Python call-stack depth.
 
+Neither decision reads edges or use lists. Filling an argument counts its
+incoming values other than itself, and records, per incoming value, the
+arguments its edge uses feed, in the order of the first such use. An
+argument is trivial when its counts hold one value. Its replacement moves
+its counts in each argument it feeds over to the replacement value, and
+appends what it feeds behind what the replacement feeds, as
+`replace_uses_with` appends the use lists; the users queued are the
+arguments still complete in that record, in the order a scan of the use list
+would find them. Without this, a chain of arguments that become trivial from
+its end, such as the stack contents along a chain of invokes that all unwind
+to one cleanup block, scanned the uses gathered so far and the cleanup
+block's edges at each step: quadratic in the chain's length.
+
 ## Cached and externally retained values
 
 Variable maps are not IR uses. Replacing an argument's IR uses alone would leave

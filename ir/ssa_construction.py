@@ -18,7 +18,7 @@ See doc/ssa_construction.md for the algorithm and its limits.
 
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, field
 
 from ir.ir import Block, BlockEdgeOperand, Type, Value
@@ -30,7 +30,15 @@ class SSAConstruct:
     block_values: dict[Block, BlockValues] = field(default_factory=dict, repr=False)
     _pending: deque[BlockArgumentIndex] = field(default_factory=deque, repr=False)
     _simplify: deque[Value] = field(default_factory=deque, repr=False)
-    _complete: set[Value] = field(default_factory=set, repr=False)
+    # Per complete argument, the values its incoming edges pass other than
+    # itself, with the number of edges passing each: whether it is trivial,
+    # without reading its edges.
+    _incoming: dict[Value, Counter[Value]] = field(default_factory=dict, repr=False)
+    # Per value, the arguments its uses on edges feed, with the number of
+    # such uses, in the order of the first of them in its use list: the users
+    # a replacement of the value queues, without reading its uses. Arguments
+    # removed since are left in, and skipped.
+    _feeds: dict[Value, dict[Value, int]] = field(default_factory=dict, repr=False)
     _replacements: dict[Value, Value] = field(default_factory=dict, repr=False)
 
 
@@ -117,43 +125,46 @@ def ssa_write(bv: BlockValues, index: int, value: Value) -> None:
 def _fill(construct: SSAConstruct, pending: BlockArgumentIndex) -> None:
     argument = pending.block_argument
     assert isinstance(argument.owner, Block)
+    incoming: Counter[Value] = Counter()
+    feeds = construct._feeds
     for edge in argument.owner.ins:
         predecessor = ssa_values(construct, edge.source)
         value = _read(predecessor, pending.index, argument.type)
         edge.operands[argument.number].set(value)
-    construct._complete.add(argument)
+        fed = feeds.setdefault(value, {})
+        fed[argument] = fed.get(argument, 0) + 1
+        if value is not argument:
+            incoming[value] += 1
+    construct._incoming[argument] = incoming
     construct._simplify.append(argument)
 
 
 def _simplify(construct: SSAConstruct, argument: Value) -> None:
-    if argument not in construct._complete:
+    incoming = construct._incoming.get(argument)
+    # Trivial when all its inputs other than itself are one value. No input,
+    # or only self references: do not invent an undefined value.
+    if incoming is None or len(incoming) != 1:
         return
-    assert isinstance(argument.owner, Block)
-    same: Value | None = None
-    for edge in argument.owner.ins:
-        value = edge.operands[argument.number].value
-        if value is argument:
-            continue
-        if same is None:
-            same = value
-        elif same is not value:
-            return
-    # No input, or only self references: do not invent an undefined value.
-    if same is None:
-        return
+    (same,) = incoming
 
-    # Replacing this argument can make its argument users trivial too. Capture
-    # their identities before removing an argument renumbers edge operands.
-    users: dict[Value, None] = {}
-    for use in argument.uses:
-        if isinstance(use, BlockEdgeOperand):
-            user = use.owner.dest.arguments[use.number]
-            if user in construct._complete and user is not argument:
-                users[user] = None
+    # Replacing this argument can make the arguments it feeds trivial too:
+    # their inputs from it now come from `same`.
+    fed = construct._feeds.pop(argument, {})
+    complete = construct._incoming
+    users = [user for user in fed if user is not argument and user in complete]
+    into = construct._feeds.setdefault(same, {})
+    for user in users:
+        count = fed[user]
+        counts = complete[user]
+        assert counts[argument] == count
+        del counts[argument]
+        if user is not same:
+            counts[same] += count
+        into[user] = into.get(user, 0) + count
     replace_uses_with(argument, same)
     remove_block_argument(argument)
     construct._replacements[argument] = same
-    construct._complete.remove(argument)
+    del complete[argument]
     construct._simplify.extend(users)
 
 

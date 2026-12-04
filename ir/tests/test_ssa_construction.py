@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+from collections import Counter
 from itertools import pairwise
 
 import pytest
 
-from ir.ir import Block, Operation, OperationName, Region, Type, Value
+from ir.ir import (
+    Block,
+    BlockEdgeOperand,
+    Operation,
+    OperationName,
+    Region,
+    Type,
+    Value,
+)
 from ir.ssa_construction import (
     SSAConstruct,
     ssa_read,
@@ -123,6 +132,7 @@ def test_parallel_edges_existing_arguments_and_renumbering() -> None:
     assert ssa_read(bv, 0, type) is common
     assert ssa_read(bv, 1, type) is kept
     assert ssa_read(bv, 2, type) is common
+    assert_bookkeeping(construct)
     assert not verify_region(region)
 
 
@@ -248,6 +258,7 @@ def test_irreducible_loop_has_one_input_per_edge() -> None:
     assert a.arguments == [a_arg] and b.arguments == [b_arg]
     assert la.operands[0].value is x and rb.operands[0].value is y
     assert ab.operands[0].value is a_arg and ba.operands[0].value is b_arg
+    assert_bookkeeping(construct)
     assert not verify_region(region)
 
 
@@ -262,6 +273,66 @@ def test_long_sealed_chain_is_iterative() -> None:
     for block in blocks:
         ssa_seal_predecessors(ssa_values(construct, block))
     assert ssa_read(ssa_values(construct, blocks[-1]), 0, value.type) is value
+    assert all(not block.arguments for block in blocks)
+    assert not verify_region(region)
+
+
+def assert_bookkeeping(construct: SSAConstruct) -> None:
+    """The incoming counts are those of the edges, and the users each value
+    feeds are in the order of its use list."""
+    incoming = construct._incoming
+    for argument, counts in incoming.items():
+        assert isinstance(argument.owner, Block)
+        scanned = Counter(
+            value
+            for edge in argument.owner.ins
+            if (value := edge.operands[argument.number].value) is not argument
+        )
+        assert counts == scanned
+    for value, fed in construct._feeds.items():
+        users = list(
+            dict.fromkeys(
+                use.owner.dest.arguments[use.number]
+                for use in value.uses
+                if isinstance(use, BlockEdgeOperand)
+                and use.owner.dest.arguments[use.number] in incoming
+            )
+        )
+        assert [user for user in fed if user in incoming] == users
+
+
+def test_chain_trivial_from_its_end_feeding_one_cleanup() -> None:
+    """Each block of a chain also branches to one cleanup block, as invokes
+    unwind to one landing pad; sealing from the chain's end makes its
+    arguments trivial one by one, each the replacement of the one before."""
+    region = Region(None)
+    entry, cleanup = make_block(region), make_block(region)
+    blocks = [make_block(region) for _ in range(40)]
+    entry.add_successor(blocks[0])
+    for source, dest in pairwise(blocks):
+        source.add_successor(dest)
+        source.add_successor(cleanup)
+    type = Type()
+    value = define(entry, type)
+    written = define(blocks[20], type)
+    construct = SSAConstruct()
+    ssa_write(ssa_values(construct, entry), 0, value)
+    ssa_write(ssa_values(construct, blocks[20]), 0, written)
+    cleanup_values = ssa_values(construct, cleanup)
+    merged = ssa_read(cleanup_values, 0, type)
+    use = cleanup.terminator().add_operand(merged)
+    last = ssa_values(construct, blocks[-1])
+    tail_use = blocks[-1].terminator().add_operand(ssa_read(last, 0, type))
+    ssa_seal_predecessors(cleanup_values)
+    assert_bookkeeping(construct)
+    for block in reversed([entry, *blocks]):
+        ssa_seal_predecessors(ssa_values(construct, block))
+        assert_bookkeeping(construct)
+    assert tail_use.value is written
+    assert use.value is merged and cleanup.arguments == [merged]
+    assert [edge.operands[0].value for edge in cleanup.ins] == [value] * 20 + [
+        written
+    ] * 19
     assert all(not block.arguments for block in blocks)
     assert not verify_region(region)
 
