@@ -591,7 +591,7 @@ def test_float_mir_roundtrip() -> None:
 
 @pytest.mark.parametrize("ty", ["float", "double"])
 @pytest.mark.parametrize("store", [False, True])
-def test_atomic_fp_rejected(ty: str, store: bool) -> None:
+def test_atomic_fp_uses_integer_memory_access(ty: str, store: bool) -> None:
     instruction = (
         f"store atomic {ty} %value, ptr %p seq_cst, align 8"
         if store
@@ -606,5 +606,8 @@ def test_atomic_fp_rejected(ty: str, store: bool) -> None:
     """)
     )
     assert module is not None
-    with pytest.raises(ValueError, match="Atomic floating-point"):
-        cg_function(CGContext(StringIO(), {}), module.functions[0], 0)
+    output = StringIO()
+    cg_function(CGContext(output, {}), module.functions[0], 0)
+    opcode = "xchg" if store else "mov"
+    suffix = "l" if ty == "float" else "q"
+    assert f"\t{opcode}{suffix}\t" in output.getvalue()

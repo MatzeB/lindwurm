@@ -294,15 +294,16 @@ def test_hoisted_fmuladd_executes_before_aliasing_store(
 
 
 @pytest.mark.parametrize("bits", [32, 64])
-def test_hoisted_fmuladd_rejects_atomic_load(bits: int) -> None:
+def test_hoisted_fmuladd_keeps_atomic_load_separate(bits: int) -> None:
     typ = "float" if bits == 32 else "double"
-    with pytest.raises(
-        ValueError, match="Atomic floating-point loads are not implemented"
-    ):
-        _compile(
-            _hoisted_source(typ, f"f{bits}", 2, case="atomic"),
-            "x86.isel.x86_select_instructions",
-        )
+    mir = _compile(
+        _hoisted_source(typ, f"f{bits}", 2, case="atomic"),
+        "x86.isel.x86_select_instructions",
+    )
+    assert f"MOV{bits}rm" in mir
+    form = "SS" if bits == 32 else "SD"
+    assert f"VFMADD213{form}r" in mir
+    assert f"VFMADD213{form}m" not in mir
 
 
 def test_hoisted_fmuladd_stays_in_load_block() -> None:

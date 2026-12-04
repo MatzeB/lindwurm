@@ -1,6 +1,5 @@
-The ternary logic intrinsics need AVX-512F and VL, as LLVM's patterns do,
-and 512-bit vectors are YMM pieces at most, which a target intrinsic cannot
-be. pternlog_asm.mi checks what is selected.
+The ternary logic intrinsics need AVX-512F and VL for their XMM and YMM
+forms, including for the split lowering of the 512-bit calls.
 
   $ export PATH="${TESTDIR}/../../..:$PATH"
   $ ternlog() {
@@ -14,5 +13,5 @@ be. pternlog_asm.mi checks what is selected.
   > }
   $ ternlog llvm.x86.avx512.pternlog.d.128 4 +avx512f
   ValueError: llvm.x86.avx512.pternlog.d.128 requires the avx512f and avx512vl target features
-  $ ternlog llvm.x86.avx512.pternlog.d.512 16 +avx512f,+avx512vl
-  ValueError: Target intrinsic llvm.x86.avx512.pternlog.d.512 takes illegal type <16 x i32>
+  $ ternlog llvm.x86.avx512.pternlog.d.512 16 +avx512f
+  ValueError: llvm.x86.avx512.pternlog.d.512 split lowering requires avx512f and avx512vl
