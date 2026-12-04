@@ -403,36 +403,64 @@ def _combine_compared_lea(operation: Operation) -> Operation | None:
     ):
         return None
     wide = name is I_LEA64r
-    cmp = I_CMP64ri32 if wide else I_CMP32ri
     source = operation.operands[0].value
-    for use in source.uses:
-        if not isinstance(use, OpOperand):
-            continue
-        comparison = use.owner
+    comparison = _offset_comparison(source, operation.block, wide, constant.offset)
+    if comparison is None:
+        return None
+    immediate = cast(ImmediateSource2Properties, comparison.properties).src2
+    op = I_SUB64ri32 if wide else I_SUB32ri
+    combined = new_mi_operation(op, operation.block, op.properties_type(src2=immediate))
+    add_reg_op(combined, op.OP_src1, source)
+    difference = add_reg_res(combined, op.RES_dst)
+    add_reg_res(combined, op.RES_EFLAGS)
+    replace_uses_with(operation.results[0], difference)
+    invalidate_operation(operation)
+    return combined
+
+
+def _compares_offset(comparison: Operation, wide: bool, offset: int) -> bool:
+    """Whether `comparison` is a CMP of the width whose flags are used and
+    whose immediate is the negated `offset`."""
+    if (
+        comparison.name is not (I_CMP64ri32 if wide else I_CMP32ri)
+        or not comparison.results[0].uses
+    ):
+        return False
+    immediate = cast(ImmediateSource2Properties, comparison.properties).src2
+    if wide:
+        # A 64-bit CMP sign-extends its 32-bit encoded immediate.
+        signed = (immediate + (1 << 31)) % (1 << 32) - (1 << 31)
+        return offset == -signed
+    return not (offset + immediate) & ((1 << 32) - 1)
+
+
+def _offset_comparison(
+    source: Value, block: Block, wide: bool, offset: int
+) -> Operation | None:
+    """The first use of `source` in its use list that is a comparison in
+    `block` with the negated `offset` (`_compares_offset()`), or None.
+
+    A value many offsets are taken from has many uses, each LEA in a block
+    of its own: where the block has fewer operations than `source` has uses,
+    look among them. With at most one fitting comparison that is the answer;
+    with more, the use list decides which comes first."""
+    uses = source.uses
+    if len(block.operations) < len(uses):
+        found = [
+            candidate
+            for candidate in block.operations
+            if _compares_offset(candidate, wide, offset)
+            and any(operand.value is source for operand in candidate.operands)
+        ]
+        if len(found) <= 1:
+            return found[0] if found else None
+    for use in uses:
         if (
-            comparison.name is not cmp
-            or comparison.block is not operation.block
-            or not comparison.results[0].uses
+            isinstance(use, OpOperand)
+            and use.owner.block is block
+            and _compares_offset(use.owner, wide, offset)
         ):
-            continue
-        immediate = cast(ImmediateSource2Properties, comparison.properties).src2
-        if wide:
-            # A 64-bit CMP sign-extends its 32-bit encoded immediate.
-            signed = (immediate + (1 << 31)) % (1 << 32) - (1 << 31)
-            if constant.offset != -signed:
-                continue
-        elif (constant.offset + immediate) & ((1 << 32) - 1):
-            continue
-        op = I_SUB64ri32 if wide else I_SUB32ri
-        combined = new_mi_operation(
-            op, operation.block, op.properties_type(src2=immediate)
-        )
-        add_reg_op(combined, op.OP_src1, source)
-        difference = add_reg_res(combined, op.RES_dst)
-        add_reg_res(combined, op.RES_EFLAGS)
-        replace_uses_with(operation.results[0], difference)
-        invalidate_operation(operation)
-        return combined
+            return use.owner
     return None
 
 
