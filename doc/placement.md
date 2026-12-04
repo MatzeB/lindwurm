@@ -55,7 +55,10 @@ saves execution; it never introduces repeated execution on one path.
    of its uses, where a use by an edge operand counts in the source block of
    the edge. Every block on the tree path from where the operation is now down
    to that one is legal; it goes to the one with the lowest block frequency
-   (`analysis/block_frequency.py`), the lowest one on a tie. A long-latency
+   (`analysis/block_frequency.py`), the lowest one on a tie. Short paths are
+   walked directly. When repeated long walks justify indexing the tree,
+   power-of-two path segments answer later queries while retaining the same
+   tie order. A long-latency
    chain is the exception: a target's `long_latency` hook names the slow
    operations (x86: division and square root), and they and whatever
    computes from them stop at the latest tie above the last block with a

@@ -1,17 +1,25 @@
 from __future__ import annotations
 
 from io import StringIO
+from itertools import pairwise
 
 import pytest
 
 from analysis.block_frequency import (
+    BlockFrequencyInfo,
+    BranchProbabilityInfo,
     compute_block_frequencies,
     compute_branch_probabilities,
 )
 from graph.dominance import compute_dominator_tree
 from graph.loops import compute_loopinfo
-from ir.ir import Operation, predecessor_blocks, successor_blocks
-from ir_transform.placement import _hoist, _PlacementCSE, place_operations
+from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
+from ir_transform.placement import (
+    _DominatorPathMinimum,
+    _hoist,
+    _PlacementCSE,
+    place_operations,
+)
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name
 from mir.verify import MIVerifyContext, check_function
@@ -47,6 +55,26 @@ clean:
   ret i32 %a
 }
 """
+
+
+def test_dominator_path_minimum_keeps_the_nearest_tie() -> None:
+    blocks = [Block() for _ in range(100)]
+    for source, target in pairwise(blocks):
+        source.add_successor(target)
+    tree = compute_dominator_tree(blocks[0], predecessor_blocks, successor_blocks)
+    weights = dict.fromkeys(blocks, 1.0)
+    for index in (0, 15, 67):
+        weights[blocks[index]] = 0.5
+    frequencies = BlockFrequencyInfo(BranchProbabilityInfo({}, {}), weights)
+    minimum = _DominatorPathMinimum(tree, frequencies)
+    # Both a walk and the cache must find the latest tie. Shorter ranges
+    # exclude both a preceding minimum and a following one.
+    assert minimum.sink_below(blocks[0], blocks[99], False) is blocks[67]
+    assert minimum.sink_below(blocks[0], blocks[99], False) is blocks[67]
+    assert minimum.levels
+    assert minimum.sink_below(blocks[0], blocks[66], False) is blocks[15]
+    assert minimum.sink_below(blocks[16], blocks[66], False) is blocks[66]
+    assert minimum.sink_below(blocks[0], blocks[99], True) is blocks[99]
 
 
 def _function(source: str) -> MIFunction:
@@ -179,7 +207,14 @@ def test_successive_merges_include_the_survivors_accumulated_demands() -> None:
         loops, compute_branch_probabilities(loops, successor_blocks)
     )
     _hoist(function, tree, UNSPILLABLE_REGISTERS)
-    policy = _PlacementCSE(X86CSE(), tree, frequencies, UNSPILLABLE_REGISTERS, 1.0)
+    policy = _PlacementCSE(
+        X86CSE(),
+        tree,
+        frequencies,
+        UNSPILLABLE_REGISTERS,
+        1.0,
+        _DominatorPathMinimum(tree, frequencies),
+    )
     survivor = policy.merge(multiplies["first"], multiplies["second"])
     assert survivor is not None
     assert policy.merge(survivor, multiplies["third"]) is not None

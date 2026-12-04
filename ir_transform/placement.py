@@ -26,7 +26,7 @@ from copy import copy
 from dataclasses import dataclass, field, fields
 from enum import Enum
 from functools import partial
-from math import isfinite
+from math import isfinite, isnan
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -270,28 +270,83 @@ def _common_dominator(uses: list[Block], tree: DominatorTree[Block]) -> Block:
     return late
 
 
-def _sink_below(
-    early: Block,
-    late: Block,
-    unspillable: bool,
-    tree: DominatorTree[Block],
-    frequencies: BlockFrequencyInfo[Block],
-) -> Block:
-    """The least frequent block from `early` down to `late`, which it
-    dominates, preferring the latest on a tie."""
-    assert tree.dominates(early, late)
-    best = late
-    # Unspillable results stay with their pinned users. Multiple user blocks
-    # require scheduler repair rather than hoisting to a cheaper ancestor.
-    if not unspillable:
-        block = late
-        while block is not early:
-            dominator = tree.immediate_dominator(block)
-            assert dominator is not None
-            block = dominator
-            if frequencies.frequency(block) < frequencies.frequency(best):
-                best = block
-    return best
+@dataclass(slots=True)
+class _DominatorPathMinimum:
+    """Find the least frequent block on an inclusive dominator-tree path.
+
+    Walk short paths. Once long walks have covered at least one tree's
+    worth of blocks, cache power-of-two path segments in preorder arrays.
+    Every segment keeps the minimum nearest its start, as the walk does.
+    """
+
+    tree: DominatorTree[Block]
+    frequencies: BlockFrequencyInfo[Block]
+    walk_budget: int = field(init=False)
+    weights: list[float] = field(default_factory=list, init=False, repr=False)
+    levels: list[tuple[list[int], list[int]]] | None = field(
+        default=None, init=False, repr=False
+    )
+
+    def __post_init__(self) -> None:
+        self.walk_budget = len(self.tree.preorder)
+
+    def _build_levels(self) -> list[tuple[list[int], list[int]]]:
+        tree = self.tree
+        self.weights = [self.frequencies.frequency(block) for block in tree.preorder]
+        if any(isnan(weight) for weight in self.weights):
+            return []
+        nodes = [tree.nodes[block] for block in tree.preorder]
+        # Root points to itself. A query never consumes a segment beyond it.
+        parents = [node.pre if node.idom is None else node.idom.pre for node in nodes]
+        levels = [(parents, list(range(len(nodes))))]
+        depth = max(node.depth for node in nodes)
+        weights = self.weights
+        for _ in range((depth + 1).bit_length() - 1):
+            up, minimum = levels[-1]
+            wider = []
+            for near, parent in zip(minimum, up, strict=True):
+                far = minimum[parent]
+                wider.append(far if weights[far] < weights[near] else near)
+            levels.append(([up[parent] for parent in up], wider))
+        return levels
+
+    def sink_below(self, early: Block, late: Block, unspillable: bool) -> Block:
+        first, last = self.tree.nodes[early], self.tree.nodes[late]
+        assert first.dominates(last)
+        # Unspillable results stay with their pinned users.
+        steps = last.depth - first.depth
+        if not steps or unspillable:
+            return late
+        if steps >= 32:
+            if self.levels is None:
+                self.walk_budget -= steps
+                if self.walk_budget <= 0:
+                    self.levels = self._build_levels()
+            if self.levels:
+                count, at, best = steps + 1, last.pre, last.pre
+                level = 0
+                while count:
+                    if count & 1:
+                        up, minimum = self.levels[level]
+                        candidate = minimum[at]
+                        if self.weights[candidate] < self.weights[best]:
+                            best = candidate
+                        at = up[at]
+                    count >>= 1
+                    level += 1
+                return self.tree.preorder[best]
+        best_block = late
+        best_weight = self.frequencies.frequency(late)
+        node = last
+        while node is not first:
+            parent = node.idom
+            assert parent is not None
+            node = parent
+            weight = self.frequencies.frequency(node.node)
+            if weight < best_weight:
+                best_weight = weight
+                best_block = node.node
+        return best_block
 
 
 def _sink_before_calls(
@@ -444,6 +499,7 @@ class _PlacementCSE:
     frequencies: BlockFrequencyInfo[Block]
     registers: frozenset[Register]
     factor: float
+    path_minimum: _DominatorPathMinimum
     parked: frozenset[Operation] = frozenset()
     # Whether equal constants merge without the preview: `_sink()` chooses
     # their definitions for all their uses together (`_constant_sites()`),
@@ -516,8 +572,8 @@ class _PlacementCSE:
                 if uses:
                     late = _common_dominator(uses, self.tree)
                     self.lates[operation] = (late, unspillable)
-                    self.blocks[operation] = _sink_below(
-                        operation.block, late, unspillable, self.tree, self.frequencies
+                    self.blocks[operation] = self.path_minimum.sink_below(
+                        operation.block, late, unspillable
                     )
                 else:
                     self.blocks[operation] = None
@@ -596,12 +652,10 @@ class _PlacementCSE:
                 late = demands[0][0]
                 for block, _ in demands[1:]:
                     late = self.tree.nearest_common_dominator(late, block)
-                merged_block = _sink_below(
+                merged_block = self.path_minimum.sink_below(
                     existing.block,
                     late,
                     any(unspillable for _, unspillable in demands),
-                    self.tree,
-                    self.frequencies,
                 )
             else:
                 merged_block = None
@@ -654,6 +708,7 @@ class _PlacementCSE:
 def _sink(
     tree: DominatorTree[Block],
     frequencies: BlockFrequencyInfo[Block],
+    path_minimum: _DominatorPathMinimum,
     registers: frozenset[Register],
     demand_index: DemandPlacementIndex[Block] | None,
     budget: PlacementBudget,
@@ -731,7 +786,7 @@ def _sink(
                     )
                     chain_placed.add(operation)
                 else:
-                    best = _sink_below(early, late, unspillable, tree, frequencies)
+                    best = path_minimum.sink_below(early, late, unspillable)
                 if split_constants and not unspillable and _is_constant(operation):
                     sites = _constant_sites(operation, tree, frequencies, site_budget)
                     if len(sites) == 1:
@@ -1200,6 +1255,7 @@ def place_operations(
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
     probabilities = mir_branch_probabilities(loops)
     frequencies = compute_block_frequencies(loops, probabilities)
+    path_minimum = _DominatorPathMinimum(tree, frequencies)
     policy = cse_policy if cse_policy is not None else StructuralCSE()
     rounds = 0
     while True:
@@ -1209,6 +1265,7 @@ def place_operations(
             frequencies,
             unspillable_registers,
             cse_frequency_factor,
+            path_minimum,
             parked=parked,
             constants=split_constants,
             reconsider=reconsider,
@@ -1242,6 +1299,7 @@ def place_operations(
     _sink(
         tree,
         frequencies,
+        path_minimum,
         unspillable_registers,
         index,
         budget,
