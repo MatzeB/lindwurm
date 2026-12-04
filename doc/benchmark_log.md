@@ -46,6 +46,43 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+## 2026-12-04 09:37 UTC — Folly public loss cases (cf2491ae)
+
+Python Lindwurm `cf2491ae` vs llc 23.1.0, compilerbench `8c32333`,
+Folly `v2026.11.30.00`. Both use the same Clang 23.1.0 input IR at
+`-O3 -g0 -march=native` with PIC on a Ryzen 9 9950X. The inputs
+matched byte for byte for all 387 candidate C++ actions. This is a
+focused subset of the historical work-build loss list.
+
+Folly best-of ns per iteration with a one-second case budget. Both
+compilers ran serially on the same logical CPU within each pair.
+There were three alternating pairs on CPU 2 and three on CPU 10.
+Ratios are paired medians (Lindwurm/llc).
+
+| Case | Ratio | Six-pair range |
+| --- | ---: | ---: |
+| JSON whitespace `shuffle_vector(0x11)` | 1.335 | 1.332–1.338 |
+| FBString `assignmentFill_string(0)` | 0.998 | 0.994–1.003 |
+| FBString `push_back_string(1)` | 0.751 | 0.749–0.767 |
+| Gallop `tail16_init16(n1m_stride500k)` | 1.957 | 1.953–1.962 |
+| Divisibility `literal_tput_divisor_of_u8` | 0.885 | 0.879–0.893 |
+| JSON whitespace `default_scalar(0x00)` | unresolved | — |
+| Divisibility `literal_laty_divisor_of_u16` | 1.000 | 0.999–1.002 |
+| `RapidHashMicro: k=13` | 1.256 | 1.247–1.270 |
+| TDigest `mergeDigests(100x16)` | 0.445 | 0.442–0.447 |
+| `to_ascii_size_idivs_16(4)` | 1.116 | 0.994–1.247 |
+
+The nine resolved cases have a 1.009 geomean. For the scalar
+whitespace case, the llc median after baseline subtraction was
+0.000176 ns. The near-zero denominator makes its ratio unusable.
+ToAscii's paired medians were 0.995 and 1.246 on the two cores.
+TDigest uses clock-seeded inputs. This run also differs from the
+work-build measurements in CPU, toolchain and entry alignment.
+
+Raw Folly JSON, binary hashes, paired data and the build inventory
+are in `~/bench_reports_keep/folly_losses/`.
+
+
 ## 2026-12-03 04:00 UTC — line runs: hot small loops within the lines they need (claude_3_line_fit 186d85d9 on c044105d)
 
 Layout marks hot innermost loops without calls that run at least five
