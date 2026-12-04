@@ -1,0 +1,70 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @read_double(ptr)
+declare void @write_double(ptr, double)
+declare float @read_float(ptr)
+declare void @write_float(ptr, float)
+}
+g = import generic
+func @read_double {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<double>, %1:state = g.load [align=8, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// read_double:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	movq	%rdi, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @write_double {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<double>):
+    %1:state = g.store [align=8, ordering=$g.ordering.sequentially_consistent] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// write_double:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	xchgq	%rax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @read_float {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<float>, %1:state = g.load [align=4, ordering=$g.ordering.monotonic, volatile=true] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// read_float:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	movd	%edi, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @write_float {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<float>):
+    %1:state = g.store [align=4, ordering=$g.ordering.release] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// write_float:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	movl	%eax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

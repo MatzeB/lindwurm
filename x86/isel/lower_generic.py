@@ -1248,6 +1248,49 @@ R_SPLIT_ODD_MEMORY = RewriteRule(
 )
 
 
+def _integer_atomic_float(_ctx: RewriteContext, operation: Operation) -> bool:
+    """Order atomic float accesses as bitwise integer accesses of the same width."""
+    properties = operation.props(MemoryAccessProperties)
+    if properties.ordering is None:
+        return False
+    load = operation.name is ops.I_Load
+    inputs = g.data_inputs(operation)
+    typ = g.value_type(operation.results[0] if load else inputs[0])
+    if typ is not typ_float and typ is not typ_double:
+        return False
+    carrier = IntegerType(32 if typ is typ_float else 64)
+    block = operation.block
+    state = input_state(operation)
+    if load:
+        bits, outgoing = build_values(
+            block,
+            ops.I_Load,
+            (carrier, type_state),
+            (*inputs, state),
+            operation.props(LoadProperties),
+        )
+        value = build_value(block, ops.I_BitCast, typ, (bits,), CastProperties())
+        replace_uses_with(operation.results[0], value)
+    else:
+        source, address = inputs
+        bits = build_value(block, ops.I_BitCast, carrier, (source,), CastProperties())
+        (outgoing,) = build_values(
+            block,
+            ops.I_Store,
+            (type_state,),
+            (bits, address, state),
+            operation.props(StoreProperties),
+        )
+    replace_uses_with(operation.results[-1], outgoing)
+    invalidate_operation(operation)
+    return True
+
+
+R_INTEGER_ATOMIC_FLOAT = RewriteRule(
+    _integer_atomic_float, operations=(ops.I_Load, ops.I_Store)
+)
+
+
 def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
     """A `select` of structs selects member by member, as SelectionDAG
     splits it (Olden/mst picks one of two `{ ptr, i32 }` results): an
@@ -1509,6 +1552,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         # load plainly, the exchange checks what they read.
         atomic_rmw_rule(native_atomic_rmw, atomic_widths(policy), load_bits=64),
         *atomic_pair_rules(policy),
+        R_INTEGER_ATOMIC_FLOAT,
         R_LOWER_ATOMIC_BIT_TEST_VALUES,
         R_LOWER_I128_RUNTIME,
         R_LOWER_FLOAT_HELPERS,
