@@ -211,14 +211,14 @@ def test_round_html_direction(tmp_path: Path) -> None:
 
 def test_no_raw_or_symlink_reads(tmp_path: Path) -> None:
     ctx = context(tmp_path)
-    (tmp_path / "state-link").symlink_to(
-        "/home/matze/llparse_bench_state", target_is_directory=True
-    )
+    output = tmp_path / "out"
+    output.mkdir()
+    (tmp_path / "state-link").symlink_to(output, target_is_directory=True)
     raw = tmp_path / "profile.dynamorio.d"
     raw.mkdir()
     (raw / "results.json").write_text("not JSON", encoding="utf-8")
     ctx.path.write_text(json.dumps({"results": [], "configs": []}), encoding="utf-8")
-    paths = list(rh.paths_below(tmp_path, tmp_path / "out"))
+    paths = list(rh.paths_below(tmp_path, output))
     assert paths == [ctx.path]
     assert rh.excluded(tmp_path / "0_test.instructions.csv")
 
