@@ -43,7 +43,11 @@ from ir.ir import (
     successor_blocks,
     value_block,
 )
-from ir.mutate import remove_block_argument, replace_uses_with
+from ir.mutate import (
+    remove_block_argument,
+    replace_block_arguments,
+    replace_uses_with,
+)
 from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_edge
@@ -6848,7 +6852,19 @@ def _value_order(function: MIFunction) -> dict[Value, int]:
 
 
 def _simplify_boundary_parameters(ctx: RegAllocContext) -> None:
-    """Remove trivial allocator arguments after all incoming edges are wired."""
+    """Remove trivial allocator arguments after all incoming edges are wired.
+
+    A parameter whose incoming values other than itself are one value is
+    replaced by it, and the parameters its uses on edges feed are looked at
+    again, the last fed first. The replacements are worked out from
+    summaries and made at the end (replace_block_arguments()): the incoming
+    values of each parameter with their numbers of edges, and the
+    parameters each one feeds, by its last use in its use list. Done on the
+    IR, a block many calls unwind to, with a chain of parameters replaced
+    from its end, would be looked at again for each use moved, its edges
+    searched each time, and each replacement would move all uses gathered
+    so far.
+    """
     pending = [
         parameter
         for block, values in ctx.boundary_parameters.items()
@@ -6856,31 +6872,67 @@ def _simplify_boundary_parameters(ctx: RegAllocContext) -> None:
         if value in ctx.entry_states[block].register
     ]
     parameters = set(pending)
-    while pending:
-        parameter = pending.pop()
-        if parameter not in parameters:
-            continue
+    incoming: dict[Value, dict[Value, int]] = {}
+    feeds: dict[Value, dict[Value, int]] = {}
+    for parameter in pending:
         block = parameter.owner
         assert isinstance(block, Block)
-        replacement = None
+        counts: dict[Value, int] = {}
         for edge in block.ins:
-            incoming = edge.operands[parameter.number].value
-            if incoming is parameter:
-                continue
-            if replacement is not None and replacement is not incoming:
-                replacement = None
-                break
-            replacement = incoming
-        if replacement is None:
-            continue
+            value = edge.operands[parameter.number].value
+            if value is not parameter:
+                counts[value] = counts.get(value, 0) + 1
+        incoming[parameter] = counts
+        fed: dict[Value, int] = {}
         for use in parameter.uses:
             if isinstance(use, BlockEdgeOperand):
                 other = use.owner.dest.arguments[use.number]
                 if other in parameters:
-                    pending.append(other)
-        replace_uses_with(parameter, replacement)
-        remove_block_argument(parameter)
+                    fed[other] = fed.pop(other, 0) + 1
+        feeds[parameter] = fed
+    # Popping a parameter whose incoming values did not change since it was
+    # last looked at finds what it found then: several values.
+    changed = set(parameters)
+    steps: list[tuple[Value, Value]] = []
+    while pending:
+        parameter = pending.pop()
+        if parameter not in changed or parameter not in parameters:
+            continue
+        changed.remove(parameter)
+        counts = incoming[parameter]
+        if len(counts) != 1:
+            continue
+        (replacement,) = counts
+        fed = feeds.pop(parameter)
+        for other, count in fed.items():
+            if other not in parameters:
+                continue
+            pending.append(other)
+            changed.add(other)
+            if other is parameter:
+                continue
+            other_counts = incoming[other]
+            left = other_counts.pop(parameter) - count
+            if left:
+                other_counts[parameter] = left
+            if replacement is not other:
+                other_counts[replacement] = other_counts.get(replacement, 0) + count
+        into = feeds.get(replacement)
+        if into is not None:
+            # The uses of the parameter go after those of its replacement.
+            # Those feeding parameters already replaced stay behind, or a
+            # chain would carry them along to its end.
+            for other, count in fed.items():
+                if (
+                    other in parameters
+                    and other is not parameter
+                    and other is not replacement
+                ):
+                    into[other] = into.pop(other, 0) + count
+        steps.append((parameter, replacement))
         parameters.remove(parameter)
+        del incoming[parameter]
+    replace_block_arguments(steps)
 
 
 def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:

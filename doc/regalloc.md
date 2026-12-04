@@ -1037,10 +1037,16 @@ no instruction is needed because the registers already agree. Parallel copies,
 swaps, and reloads likewise wire their resulting definitions into the edge.
 Loops can be allocated before their backedges are known: those operands are
 filled after every block has an exit state. Trivial synthetic arguments are
-then removed. The scan ignores self inputs and stops at the second distinct
-input, because replacement only applies to a unique input. Dead-code
-elimination removes unused cycles. Serialized MIR
-contains all value flow without depending on the allocator's identity map.
+then removed: those whose inputs other than themselves are one value. The
+decisions come from summaries, per argument its distinct inputs with their
+edge counts and the arguments its edge uses feed, and the IR changes once
+at the end (`replace_block_arguments()`). Taken one at a time, a cleanup
+that many calls unwind to costs time cubic in the calls: the arguments of
+a chain of blocks, replaced from its end, each move all the uses gathered
+so far, and the pad's argument is looked at again for each of them, with a
+pass over its incoming edges. Dead-code elimination removes unused cycles.
+Serialized MIR contains all value flow without depending on the allocator's
+identity map.
 
 There is no fixed-register copy prepass. Ordinary preservation happens at the
 instruction requiring it, even when the preserved value remains live in

@@ -8,6 +8,7 @@ from ir.ir import (
     INVALID_VALUE,
     Block,
     BlockEdge,
+    Operand,
     Operation,
     Value,
 )
@@ -113,6 +114,73 @@ def remove_block_argument(argument: Value) -> Value:
         remaining.number = position
 
     return argument
+
+
+def replace_block_arguments(steps: Sequence[tuple[Value, Value]]) -> None:
+    """Replace each block argument of `steps` by its value and remove it,
+    in order.
+
+    The result, use lists and their order included, is that of
+    `replace_uses_with(argument, value)` and `remove_block_argument(argument)`
+    for each step in turn, in time linear in the uses and edge operands
+    involved. Done one by one, a chain of arguments, each replaced by the
+    next, moves the uses gathered so far again at every step, and each edge
+    operand removed is searched for in its value's use list.
+
+    A step's value is a value of that time: it may be an argument replaced
+    in a later step, but not one replaced before. For example, with
+    `steps = [(a, b), (b, c)]`, the uses of `a` and `b` end up after those of
+    `c`, those of `b` first, and the operands feeding `a` and `b` are gone.
+    """
+    # Every value receiving uses keeps its own list while the steps run; at
+    # the end each one left takes them over, its own first, then those of
+    # the arguments replaced by it, in the order of their steps, each
+    # followed by those it took over in turn.
+    moved: dict[Value, list[Value]] = {}
+    removed: list[Operand] = []
+    for argument, value in steps:
+        assert value is not INVALID_VALUE and value is not argument
+        moved.setdefault(value, []).append(argument)
+        block = argument.owner
+        assert isinstance(block, Block)
+        index = argument.number
+        assert block.arguments[index] is argument
+        for edge in block.ins:
+            operands = edge.operands
+            removed.append(operands.pop(index))
+            for number in range(index, len(operands)):
+                operands[number].number = number
+        del block.arguments[index]
+        for position, remaining in enumerate(block.arguments):
+            remaining.number = position
+    final: dict[Value, Value] = {}
+    for argument, value in reversed(steps):
+        final[argument] = final.get(value, value)
+    gone = set(removed)
+    touched = dict.fromkeys(value for value in moved if value not in final)
+    touched.update(dict.fromkeys(final.get(o.value, o.value) for o in removed))
+    touched.pop(INVALID_VALUE, None)
+    for value in touched:
+        uses = [use for use in _gathered_uses(value, moved) if use not in gone]
+        for use in uses:
+            use.value = value
+        value.uses = uses
+    for argument in final:
+        argument.uses.clear()
+    for operand in removed:
+        operand.value = INVALID_VALUE
+
+
+def _gathered_uses(value: Value, moved: dict[Value, list[Value]]) -> list[Operand]:
+    """The uses of `value`, then those of the values `moved` into it, each
+    followed by those moved into it in turn (replace_block_arguments())."""
+    result: list[Operand] = []
+    pending = [value]
+    while pending:
+        current = pending.pop()
+        result.extend(current.uses)
+        pending.extend(reversed(moved.get(current, ())))
+    return result
 
 
 def set_edge_source(edge: BlockEdge, source: Block) -> None:

@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import random
+
 import pytest
 
 from ir.ir import (
     INVALID_BLOCK,
     INVALID_VALUE,
     Block,
+    BlockEdgeOperand,
     Operation,
     OperationName,
+    OpOperand,
     Region,
     Type,
+    Value,
 )
 from ir.mutate import (
     INVALID,
@@ -17,6 +22,7 @@ from ir.mutate import (
     remove_block_argument,
     remove_edge,
     remove_operands,
+    replace_block_arguments,
     replace_uses_with,
     set_edge_destination,
     set_edge_source,
@@ -71,6 +77,63 @@ def test_remove_argument_on_parallel_edges_and_self_loop() -> None:
     assert all(
         len(edge.operands) == 1 and edge.operands[0].number == 0 for edge in edges
     )
+    assert not verify_region(region)
+
+
+def _argument_web(seed: int) -> tuple[Region, list[Value], list[tuple[int, int]]]:
+    """Blocks with arguments fed by each other, an outside value and
+    themselves, and replacement steps for a chosen order of arguments."""
+    rng = random.Random(seed)  # noqa: S311 - deterministic test data
+    region = Region(None)
+    blocks = [make_block(region) for _ in range(5)]
+    outside = blocks[0].terminator().add_result(Type())
+    arguments = [block.add_argument(Type()) for block in blocks[1:] for _ in range(3)]
+    values = [outside, *arguments]
+    for _ in range(12):
+        source, dest = rng.choice(blocks), rng.choice(blocks[1:])
+        source.add_successor(dest, [rng.choice(values) for _ in dest.arguments])
+    for block in blocks:
+        for _ in range(2):
+            block.terminator().add_operand(rng.choice(values))
+    order = rng.sample(range(1, len(values)), rng.randrange(1, len(arguments) + 1))
+    steps = []
+    for position, index in enumerate(order):
+        later = [i for i in range(len(values)) if i not in order[: position + 1]]
+        steps.append((index, rng.choice(later)))
+    return region, values, steps
+
+
+def _use_lists(region: Region, values: list[Value]) -> list[list[tuple[int, int, int]]]:
+    """Each value's uses, by the positions of their owners."""
+    blocks = {block: number for number, block in enumerate(region.blocks)}
+    lists = []
+    for value in values:
+        uses: list[tuple[int, int, int]] = []
+        for use in value.uses:
+            assert use.value is value
+            if isinstance(use, BlockEdgeOperand):
+                edge = use.owner
+                out = edge.source.outs.index(edge)
+                uses.append((blocks[edge.source], out, use.number))
+            else:
+                assert isinstance(use, OpOperand)
+                uses.append((blocks[use.owner.block], -1, use.number))
+        lists.append(uses)
+    return lists
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_replace_block_arguments_as_one_by_one(seed: int) -> None:
+    region, values, steps = _argument_web(seed)
+    for argument, value in steps:
+        replace_uses_with(values[argument], values[value])
+        remove_block_argument(values[argument])
+    expected = _use_lists(region, values)
+    expected_numbers = [value.number for value in values]
+    region, values, steps = _argument_web(seed)
+    replace_block_arguments([(values[a], values[v]) for a, v in steps])
+    assert _use_lists(region, values) == expected
+    assert [value.number for value in values] == expected_numbers
     assert not verify_region(region)
 
 
