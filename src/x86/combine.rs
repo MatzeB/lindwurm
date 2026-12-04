@@ -378,72 +378,78 @@ fn combine_compared_lea(cx: &mut Context, operation: OperationId) -> bool {
         return false;
     }
     let wide = opcode == LEA64r;
-    let compare = if wide { CMP64ri32 } else { CMP32ri };
     let source = operand_value(cx, operation, 0);
     let block = cx.operation(operation).block.expect("a placed instruction");
-    // The immediate of a comparison of `source` with the negated offset in this block, whose
-    // flags are read.
-    let matching = |comparison: OperationId| -> Option<i128> {
-        if opcode_of(cx, comparison) != Some(compare)
-            || cx.operation(comparison).block != Some(block)
-            || !has_uses(cx, result(cx, comparison, 0))
-        {
-            return None;
-        }
-        let immediate = int_property(cx, comparison, "src2")?;
-        if wide {
-            // A 64-bit CMP sign-extends its 32-bit encoded immediate.
-            let signed = (immediate + (1 << 31)).rem_euclid(1 << 32) - (1 << 31);
-            if i128::from(constant.offset) != -signed {
-                return None;
-            }
-        } else if (i128::from(constant.offset) + immediate) & ((1 << 32) - 1) != 0 {
-            return None;
-        }
-        Some(immediate)
+    let Some(comparison) = offset_comparison(cx, source, block, wide, constant.offset) else {
+        return false;
     };
-    // The first use of `source` by such a comparison. Only the comparison decides, so where the
-    // block is the shorter list and holds at most one, it decides without the uses, which are
-    // many for a value that many offsets are taken from.
-    let found = if cx.block(block).operations().len() < cx.value(source).uses().len() {
-        let mut found = cx
-            .block(block)
-            .operations()
-            .iter()
-            .filter(|&&o| {
-                cx.operation(o)
+    let immediate = int_property(cx, comparison, "src2").expect("an immediate");
+    let built = MachineBuilder::new(if wide { SUB64ri32 } else { SUB32ri }, block)
+        .imm("src2", immediate)
+        .reg("src1", Input::Now(source))
+        .build(cx)
+        .expect("a subtraction");
+    let value = result(cx, operation, 0);
+    cx.replace_uses_with(value, Some(built.result("dst")));
+    cx.invalidate_operation(operation);
+    true
+}
+
+/// Whether `comparison` is a CMP of the width whose flags are used and whose immediate is the
+/// negated `offset` (Python `_compares_offset`).
+fn compares_offset(cx: &Context, comparison: OperationId, wide: bool, offset: i64) -> bool {
+    if opcode_of(cx, comparison) != Some(if wide { CMP64ri32 } else { CMP32ri })
+        || !has_uses(cx, result(cx, comparison, 0))
+    {
+        return false;
+    }
+    let Some(immediate) = int_property(cx, comparison, "src2") else {
+        return false;
+    };
+    if wide {
+        // A 64-bit CMP sign-extends its 32-bit encoded immediate.
+        let signed = (immediate + (1 << 31)).rem_euclid(1 << 32) - (1 << 31);
+        return i128::from(offset) == -signed;
+    }
+    (i128::from(offset) + immediate) & ((1 << 32) - 1) == 0
+}
+
+/// The first use of `source` in its use list that is a comparison in `block` with the negated
+/// `offset` ([`compares_offset`]), or None (Python `_offset_comparison`).
+///
+/// A value many offsets are taken from has many uses, each LEA in a block of its own: where the
+/// block has fewer operations than `source` has uses, look among them. With at most one fitting
+/// comparison that is the answer; with more, the use list decides which comes first.
+fn offset_comparison(
+    cx: &Context,
+    source: ValueId,
+    block: BlockId,
+    wide: bool,
+    offset: i64,
+) -> Option<OperationId> {
+    let uses = cx.value(source).uses();
+    if cx.block(block).operations().len() < uses.len() {
+        let mut found = cx.block(block).operations().iter().copied().filter(|&o| {
+            compares_offset(cx, o, wide, offset)
+                && cx
+                    .operation(o)
                     .operands()
                     .iter()
                     .any(|&u| cx.operand(u).value == Some(source))
-            })
-            .filter_map(|&o| matching(o));
-        match (found.next(), found.next()) {
-            (first, None) => Some(first),
-            _ => None,
+        });
+        if let (first, None) = (found.next(), found.next()) {
+            return first;
         }
-    } else {
-        None
-    };
-    let found = found.unwrap_or_else(|| {
-        cx.value(source).uses().iter().find_map(|&use_| {
-            let OperandOwner::Operation(comparison) = cx.operand(use_).owner else {
-                return None;
-            };
-            matching(comparison)
-        })
-    });
-    if let Some(immediate) = found {
-        let built = MachineBuilder::new(if wide { SUB64ri32 } else { SUB32ri }, block)
-            .imm("src2", immediate)
-            .reg("src1", Input::Now(source))
-            .build(cx)
-            .expect("a subtraction");
-        let value = result(cx, operation, 0);
-        cx.replace_uses_with(value, Some(built.result("dst")));
-        cx.invalidate_operation(operation);
-        return true;
     }
-    false
+    uses.iter().find_map(|&use_| match cx.operand(use_).owner {
+        OperandOwner::Operation(comparison)
+            if cx.operation(comparison).block == Some(block)
+                && compares_offset(cx, comparison, wide, offset) =>
+        {
+            Some(comparison)
+        }
+        _ => None,
+    })
 }
 
 /// Discard unused upper bits and store a sole SETcc result directly.
