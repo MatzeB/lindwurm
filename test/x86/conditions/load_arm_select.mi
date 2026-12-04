@@ -1,0 +1,245 @@
+// RUN: --run-pass=x86.isel.lower_selects.lower_x86_selects
+// The branch a select becomes when its arm is a load only it reads
+// (load_arm_select.ll): the load moves into its arm, reading the arm's
+// state, and the arm passes on the load's. What was
+// ordered after the load in front of the branch now waits for the load's
+// input state instead: @clear_after's store goes behind the merge and
+// waits there. @clear_first and @volatile_arm keep their selects.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @grow(ptr, i64)
+declare void @push_back(ptr, i8)
+declare i64 @either(i1, ptr, ptr)
+declare i64 @bump(i1, ptr, i64)
+declare i64 @clear_after(i1, ptr, i64)
+declare i64 @clear_first(ptr, ptr, i64)
+declare i64 @volatile_arm(i1, ptr, i64)
+}
+g = import generic
+func @push_back {
+  ^entry(%0:state, %s:llvm<ptr>, %c:llvm<i8>):
+    %data:llvm<ptr>, %1:state = g.load [align=8] %s, %0
+    %2:llvm<i64> = g.iconst [8]
+    %len.addr:llvm<ptr> = g.ptr_add %s, %2
+    %len:llvm<i64>, %3:state = g.load [align=8] %len.addr, %0
+    %4:llvm<i64> = g.iconst [16]
+    %local:llvm<ptr> = g.ptr_add %s, %4
+    %heap.cap:llvm<i64>, %5:state = g.load [align=8] %local, %0
+    %6:state = g.state_join %1:state, %3:state, %5:state
+    %7:llvm<i64> = g.iconst [1]
+    %new.len:llvm<i64> = g.add %len, %7
+    %is.local:llvm<i1> = g.icmp [pred=$g.eq] %data, %local
+    %8:llvm<i64> = g.iconst [15]
+    %cap:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %is.local, %8, %heap.cap
+    %full:llvm<i1> = g.icmp [pred=$g.ugt] %new.len, %cap
+    %grow:llvm<ptr> = g.global [@grow]
+    %9:llvm<i8> = g.iconst [0]
+    %10:llvm<i64> = g.iconst [1]
+    %11:llvm<i64> = g.iconst [8]
+    %12:llvm<i64> = g.iconst [16]
+    g.br [probabilities=(0x40000000, 0x40000000)] %full
+    > ^grow %6
+    > ^store %6, %data
+  ^grow(%13:state):
+    %14:state = g.call [function_type=llvm<"void (ptr, i64)">] %grow, %s, %new.len, %13
+    %data2:llvm<ptr>, %15:state = g.load [align=8] %s, %14
+    g.br
+    > ^store %15, %data2
+  ^store(%16:state, %d:llvm<ptr>):
+    %slot:llvm<ptr> = g.ptr_add %d, %len
+    %17:state = g.store [align=1] %c, %slot, %16
+    %18:state = g.store [align=8] %new.len, %len.addr, %17
+    %19:llvm<ptr> = g.ptr_add %d, %len
+    %end:llvm<ptr> = g.ptr_add %19, %10
+    %20:state = g.store [align=1] %9, %end, %18
+    g.return
+    > ^exit %20
+  ^exit(%21:state):
+}
+// ```output
+// func @push_back {
+//   ^entry(%0:state, %s:llvm<ptr>, %c:llvm<i8>):
+//     %data:llvm<ptr>, %1:state = g.load [align=8] %s, %0
+//     %2:llvm<i64> = g.iconst [8]
+//     %len.addr:llvm<ptr> = g.ptr_add %s, %2
+//     %len:llvm<i64>, %3:state = g.load [align=8] %len.addr, %0
+//     %4:state = g.state_join %1:state, %3:state, %0:state
+//     %5:llvm<i64> = g.iconst [16]
+//     %local:llvm<ptr> = g.ptr_add %s, %5
+//     %is.local:llvm<i1> = g.icmp [pred=$g.eq] %data, %local
+//     %6:llvm<i1> = g.freeze %is.local
+//     %7:llvm<i64> = g.iconst [15]
+//     %8:llvm<i64> = g.iconst [1]
+//     %new.len:llvm<i64> = g.add %len, %8
+//     %grow:llvm<ptr> = g.global [@grow]
+//     %9:llvm<i8> = g.iconst [0]
+//     %10:llvm<i64> = g.iconst [1]
+//     %11:state = g.state_join %1:state, %3:state, %0:state
+//     %12:llvm<i64> = g.iconst [8]
+//     %13:llvm<i64> = g.iconst [16]
+//     g.br [probabilities=(0x30000000, 0x50000000)] %6
+//     > ^select.end %4, %7
+//     > ^select.false %4
+//   ^select.false(%14:state) no_edge_hoist:
+//     %heap.cap:llvm<i64>, %15:state = g.load [align=8] %local, %14
+//     g.br
+//     > ^select.end %15, %heap.cap
+//   ^select.end(%16:state, %cap:llvm<i64>):
+//     %full:llvm<i1> = g.icmp [pred=$g.ugt] %new.len, %cap
+//     g.br [probabilities=(0x40000000, 0x40000000)] %full
+//     > ^grow %16
+//     > ^store %16, %data
+//   ^grow(%17:state):
+//     %18:state = g.call [function_type=llvm<"void (ptr, i64)">] %grow, %s, %new.len, %17
+//     %data2:llvm<ptr>, %19:state = g.load [align=8] %s, %18
+//     g.br
+//     > ^store %19, %data2
+//   ^store(%20:state, %d:llvm<ptr>):
+//     %slot:llvm<ptr> = g.ptr_add %d, %len
+//     %21:state = g.store [align=1] %c, %slot, %20
+//     %22:state = g.store [align=8] %new.len, %len.addr, %21
+//     %23:llvm<ptr> = g.ptr_add %d, %len
+//     %end:llvm<ptr> = g.ptr_add %23, %10
+//     %24:state = g.store [align=1] %9, %end, %22
+//     g.return
+//     > ^exit %24
+//   ^exit(%25:state):
+// }
+// ```
+func @either {
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %b:llvm<i64>, %2:state = g.load [align=8] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<i64> = g.select %c, %a, %b
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// func @either {
+//   ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %q:llvm<ptr>):
+//     %1:llvm<i1> = g.freeze %c
+//     %2:state = g.state_join %0:state, %0:state
+//     g.br %1
+//     > ^select.true %0
+//     > ^select.false %0
+//   ^select.true(%3:state) no_edge_hoist:
+//     %a:llvm<i64>, %4:state = g.load [align=8] %p, %3
+//     g.br
+//     > ^select.end %4, %a
+//   ^select.false(%5:state) no_edge_hoist:
+//     %b:llvm<i64>, %6:state = g.load [align=8] %q, %5
+//     g.br
+//     > ^select.end %6, %b
+//   ^select.end(%7:state, %r:llvm<i64>):
+//     g.return
+//     > ^exit %7, %r
+//   ^exit(%8:state, %9:llvm<i64>):
+// }
+// ```
+func @bump {
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %k:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %v:llvm<i64> = g.select %c, %k, %old
+    %2:llvm<i64> = g.iconst [1]
+    %v1:llvm<i64> = g.add %v, %2
+    %3:state = g.store [align=8] %v1, %p, %1
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// func @bump {
+//   ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %k:llvm<i64>):
+//     %1:llvm<i1> = g.freeze %c
+//     %2:llvm<i64> = g.iconst [1]
+//     g.br %1
+//     > ^select.end %0, %k
+//     > ^select.false %0
+//   ^select.false(%3:state) no_edge_hoist:
+//     %old:llvm<i64>, %4:state = g.load [align=8] %p, %3
+//     g.br
+//     > ^select.end %4, %old
+//   ^select.end(%5:state, %v:llvm<i64>):
+//     %v1:llvm<i64> = g.add %v, %2
+//     %6:state = g.store [align=8] %v1, %p, %5
+//     g.return
+//     > ^exit %6, %v
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @clear_after {
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %k:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<i64> = g.iconst [0]
+    %3:state = g.store [align=8] %2, %p, %1
+    %v:llvm<i64> = g.select %c, %k, %old
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// func @clear_after {
+//   ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %k:llvm<i64>):
+//     %1:llvm<i1> = g.freeze %c
+//     %2:llvm<i64> = g.iconst [0]
+//     g.br %1
+//     > ^select.end %0, %k
+//     > ^select.false %0
+//   ^select.false(%3:state) no_edge_hoist:
+//     %old:llvm<i64>, %4:state = g.load [align=8] %p, %3
+//     g.br
+//     > ^select.end %4, %old
+//   ^select.end(%5:state, %v:llvm<i64>):
+//     %6:state = g.store [align=8] %2, %p, %5
+//     g.return
+//     > ^exit %6, %v
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @clear_first {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %k:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<i64> = g.iconst [0]
+    %3:state = g.store [align=8] %2, %p, %1
+    %flag:llvm<i64>, %4:state = g.load [align=8] %q, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %flag, %2
+    %v:llvm<i64> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %k, %old
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// func @clear_first {
+//   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %k:llvm<i64>):
+//     %old:llvm<i64>, %1:state = g.load [align=8] %p, %0
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:state = g.store [align=8] %2, %p, %1
+//     %flag:llvm<i64>, %4:state = g.load [align=8] %q, %3
+//     %c:llvm<i1> = g.icmp [pred=$g.ne] %flag, %2
+//     %v:llvm<i64> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %k, %old
+//     g.return
+//     > ^exit %4, %v
+//   ^exit(%5:state, %6:llvm<i64>):
+// }
+// ```
+func @volatile_arm {
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %k:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load [align=8, volatile=true] %p, %0
+    %v:llvm<i64> = g.select %c, %k, %old
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @volatile_arm {
+//   ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %k:llvm<i64>):
+//     %old:llvm<i64>, %1:state = g.load [align=8, volatile=true] %p, %0
+//     %v:llvm<i64> = g.select %c, %k, %old
+//     g.return
+//     > ^exit %1, %v
+//   ^exit(%2:state, %3:llvm<i64>):
+// }
+// ```

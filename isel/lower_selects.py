@@ -11,6 +11,16 @@ branch whatever its arms compute, as CodeGenPrepare makes one
 (`isFormingBranchFromSelectProfitable()`): a predicted branch takes the
 selected value off the path of the condition and of the other arm, which
 a conditional move keeps waiting for both.
+
+Where the policy asks for it (`load_arms`), a select whose arm is a load
+that only it reads becomes a branch too, the load moved into that arm, as
+LLVM's X86CmovConverter does with every CMOV that folded a load: the move
+would wait for the load on both paths, and the load runs on paths that do
+not need its value. The load must be neither volatile nor atomic, and
+nothing in front of the branch may be ordered after it. A select that
+reads or feeds another select keeps its move: a chain of them, such as a
+scalarized reduction, would become a branch per lane.
+
 Run before ABI materialization and scalar operation legalization.
 """
 
@@ -20,7 +30,7 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from ir.ir import Block, Operation, OpOperand
+from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel.generic_build import build, build_value
 from isel.generic_ops import BranchProperties
@@ -38,11 +48,19 @@ from mir.mifunction import (
     set_value_name,
 )
 from mir.mioperation import MIOperationProperties
-from mir.mistate import StateType, join_states, type_state
+from mir.mistate import (
+    STATE_JOIN,
+    StateType,
+    join_states,
+    state_operand,
+    state_result,
+    type_state,
+)
 from mir.traits import NO_CODE, UNSCHEDULED
 
 from . import generic_ops as ops
 from . import matchers as g
+from .unread_loads import unordered_load
 
 _SINKABLE = frozenset(
     (
@@ -82,6 +100,9 @@ class SelectLoweringPolicy:
     # `-predictable-branch-threshold`; None keeps profiled selects.
     predictable_percent: int | None = None
     max_predictable: int = 256
+    # Whether a select whose arm is a load only it reads becomes a branch
+    # with the load in that arm.
+    load_arms: bool = False
 
 
 @dataclass(slots=True)
@@ -210,6 +231,50 @@ def _dependent_operations(select: Operation) -> set[Operation]:
     return selected
 
 
+def _in_select_chain(select: Operation) -> bool:
+    """Whether `select` reads or feeds another select, as one lane of a
+    scalarized reduction does: a branch per lane would mispredict where the
+    moves only wait."""
+    return any(
+        g.matches(operand.value, ops.I_Select) for operand in select.operands[1:]
+    ) or any(
+        isinstance(use, OpOperand) and use.owner.name is ops.I_Select
+        for use in select.results[0].uses
+    )
+
+
+def _load_arm(select: Operation, arm: int, moved: set[Operation]) -> Operation | None:
+    """The load that `select`'s `arm` is, where it can go into that arm: in
+    the select's block, read by nothing else, neither volatile nor atomic,
+    and its state passed on only to what goes behind the merge (`moved`),
+    directly, through state joins of the block or over its edges."""
+    value = select.operands[arm].value
+    load = value.owner
+    if (
+        _in_select_chain(select)
+        or not isinstance(load, Operation)
+        or load.block is not select.block
+        or not unordered_load(load)
+        or len(value.uses) != 1
+    ):
+        return None
+    block = select.block
+    pending = [state_result(load)]
+    while pending:
+        for use in pending.pop().uses:
+            if isinstance(use, BlockEdgeOperand):
+                if use.owner.source is not block:
+                    return None
+                continue
+            assert isinstance(use, OpOperand)
+            user = use.owner
+            if user.block is block and user.name is STATE_JOIN:
+                pending.append(user.results[0])
+            elif user not in moved:
+                return None
+    return load
+
+
 def _predictable(select: Operation, percent: int | None) -> int | None:
     """The arm a profile all but never takes, 1 or 2, where the select's
     own weights give the other one more than `percent` of them."""
@@ -228,12 +293,18 @@ def _lower(
     select: Operation,
     slices: tuple[tuple[Operation, ...], ...],
     rare: int | None = None,
+    loads: tuple[Operation, ...] = (),
 ) -> None:
     """Make the diamond of `select`, an arm for each nonempty slice. With
     two empty ones the arm `rare` gets an empty block, so that the two
-    edges do not join the same blocks."""
+    edges do not join the same blocks. `loads` are loads of the slices
+    (`_load_arm()`): each reads its arm's state and passes on its own."""
     block = select.block
     moved = _dependent_operations(select)
+    for load in loads:
+        # Only the arm runs it: in front of the branch, and behind the merge
+        # on the other path, nothing waits for it.
+        replace_uses_with(state_result(load), state_operand(load).value)
     merge = _new_block(ctx, "end")
     result = merge.add_argument(select.results[0].type)
     for operation in tuple(block.operations):
@@ -286,7 +357,14 @@ def _lower(
         for instruction in instructions:
             move_operation(instruction, arm)
         build(arm, ops.I_Br, (), BranchProperties())
-        arm.add_successor(merge, (arm.arguments[0], value))
+        arm_state = arm.arguments[0]
+        for load in loads:
+            if load.block is arm:
+                # After everything in front of the branch, which it was
+                # either ordered after or independent of.
+                state_operand(load).set(arm_state)
+                arm_state = state_result(load)
+        arm.add_successor(merge, (arm_state, value))
     if not g.matches(condition, ops.I_Freeze):
         condition = build_value(
             block,
@@ -320,6 +398,13 @@ def _lower(
     ctx.function.blocks[position:position] = [*arms, merge]
 
 
+def _load_arms(select: Operation) -> tuple[Operation | None, ...]:
+    """`_load_arm()` of each arm, or () where neither is one."""
+    moved = _dependent_operations(select)
+    loads = (_load_arm(select, 1, moved), _load_arm(select, 2, moved))
+    return loads if any(loads) else ()
+
+
 def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
     """Make bounded, profitable diamonds while retaining SSA and explicit state."""
     if policy.max_diamonds <= 0 or policy.max_slice_size <= 0:
@@ -331,7 +416,9 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
         for edge in block.outs
     }
     remaining = max(policy.max_diamonds - len(joins), 0)
-    predictable = policy.max_predictable if policy.predictable_percent else 0
+    predictable = (
+        policy.max_predictable if policy.predictable_percent or policy.load_arms else 0
+    )
     if remaining <= 0 and predictable <= 0:
         return False
     if not any(op.name is ops.I_Select for block in function for op in block):
@@ -365,7 +452,18 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
         true_slice = _slice(select, 1, policy.max_slice_size)
         false_slice = _slice(select, 2, policy.max_slice_size)
         rare = _predictable(select, policy.predictable_percent)
-        if (
+        loads = _load_arms(select) if policy.load_arms and predictable else ()
+        if loads and g.value_type(select.results[0]) != IntegerType(1):
+            slices = tuple((load,) if load is not None else () for load in loads)
+            _lower(
+                ctx,
+                select,
+                (slices[0], slices[1]),
+                loads=tuple(load for load in loads if load is not None),
+            )
+            predictable -= 1
+            changed = True
+        elif (
             rare is not None
             and predictable
             and g.value_type(select.results[0]) != IntegerType(1)

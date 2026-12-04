@@ -213,9 +213,10 @@ first one with its flags live across it.
   "Profitability"); LLVM's model counts every load as an L1 hit.
 - **Memory operands.** LLVM's `x86-cmov-converter-force-mem-operand`
   converts every CMOV with a folded load, anywhere, moving the load behind
-  the branch. Our selection does not fold loads into CMOVs, so there are
-  none. The equivalent case, a CMOV fed by a load used only there, is not
-  converted yet; it is rare (sqlite3 has about twenty).
+  the branch. Our selection does not fold loads into CMOVs; the equivalent
+  case, a select of a load used only there, becomes a branch with the load
+  in its arm before selection, where the generic loads still say whether
+  they are volatile (doc/isel.md, select diamonds).
 - **Grouping** is by flags value after CSE, not by consecutive position.
 - **Latencies** are the approximate table above, not the scheduling model of
   the target CPU. The tablegen dump that `make generated` reads has those
@@ -224,8 +225,6 @@ first one with its flags live across it.
 
 ## Remaining work
 
-- Convert CMOVs fed by single-use loads, sinking the load into the side that
-  needs it, as LLVM's memory-operand path does.
 - Generated latencies, see above.
 - Selects of two constants, a larger part of the remaining cmov gap to llc
   than conversion, are arithmetic now (`isel/constant_selects.py`, see

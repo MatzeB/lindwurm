@@ -1020,6 +1020,26 @@ own, `max_predictable`, 256 per function. With two empty slices the rare
 arm gets an empty block, so that the two edges of the branch do not join
 the same pair of blocks.
 
+With `SelectLoweringPolicy.load_arms`, which x86 sets, a select whose arm
+is a load that nothing else reads becomes a branch as well, with the load
+moved into that arm; it shares the `max_predictable` budget. This is what
+LLVM's X86CmovConverter does with a CMOV that folded such a load
+(`x86-cmov-converter-force-mem-operand`, in every block): a conditional move
+waits for the load on both paths, and the load runs where its value is not
+wanted. libstdc++'s `push_back` shows the cost: after SimplifyCFG,
+`capacity()` reads the heap capacity, which shares its word with the local
+buffer, even for a local string, where the read waits for the byte stores
+of the previous call that it cannot be forwarded from. The load must be
+neither volatile nor atomic, in the select's block, and its state passed on
+only to what goes behind the merge: directly, through state joins of the
+block or over its edges. In front of the branch, the uses of its state then
+take its input state; in the arm, it reads the arm's state, after everything
+in front of the branch that it was ordered after or independent of, and the
+arm passes its state on. An `!unpredictable` select keeps its conditional
+move here too, and so does a select that reads or feeds another select: a
+chain of them, such as the scalarized extraction of a vector's last active
+lane, would become a branch per lane.
+
 Splitting follows SSA users. Every operation in the block that depends on the
 select result moves to a merge block, together with the original terminator
 and outgoing edges. Independent stateful operations following the select also

@@ -1,0 +1,212 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// A select whose arm is a load that only it reads becomes a branch with the
+// load in that arm (load_arm_select.ll; load_arm_select_check.ll runs them).
+// @push_back reads the heap capacity only on the heap path, as llc does;
+// @clear_first's load is ordered before a store that the condition waits
+// for, and @volatile_arm's is volatile: both keep their conditional moves.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @grow(ptr, i64)
+declare void @push_back(ptr, i8)
+declare i64 @either(i1, ptr, ptr)
+declare i64 @bump(i1, ptr, i64)
+declare i64 @clear_after(i1, ptr, i64)
+declare i64 @clear_first(ptr, ptr, i64)
+declare i64 @volatile_arm(i1, ptr, i64)
+}
+g = import generic
+func @push_back {
+  ^entry(%0:state, %s:llvm<ptr>, %c:llvm<i8>):
+    %data:llvm<ptr>, %1:state = g.load [align=8] %s, %0
+    %2:llvm<i64> = g.iconst [8]
+    %len.addr:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %2
+    %len:llvm<i64>, %3:state = g.load [align=8] %len.addr, %0
+    %4:llvm<i64> = g.iconst [16]
+    %local:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %4
+    %heap.cap:llvm<i64>, %5:state = g.load [align=8] %local, %0
+    %6:state = g.state_join %1:state, %3:state, %5:state
+    %7:llvm<i64> = g.iconst [1]
+    %new.len:llvm<i64> = g.add %len, %7
+    %is.local:llvm<i1> = g.icmp [pred=$g.eq] %data, %local
+    %8:llvm<i64> = g.iconst [15]
+    %cap:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %is.local, %8, %heap.cap
+    %full:llvm<i1> = g.icmp [pred=$g.ugt] %new.len, %cap
+    %grow:llvm<ptr> = g.global [@grow]
+    %9:llvm<i8> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %full
+    > ^grow %6
+    > ^store %6, %data
+  ^grow(%10:state):
+    %11:state = g.call [function_type=llvm<"void (ptr, i64)">] %grow, %s, %new.len, %10
+    %data2:llvm<ptr>, %12:state = g.load [align=8] %s, %11
+    g.br
+    > ^store %12, %data2
+  ^store(%13:state, %d:llvm<ptr>):
+    %slot:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %d, %len
+    %14:state = g.store [align=1] %c, %slot, %13
+    %15:state = g.store [align=8] %new.len, %len.addr, %14
+    %end:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %d, %new.len
+    %16:state = g.store [align=1] %9, %end, %15
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// push_back:
+// 	.cfi_startproc
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r14, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	(%rdi), %rax
+// 	movq	8(%rdi), %rbx
+// 	leaq	16(%rdi), %rcx
+// 	cmpq	%rcx, %rax
+// 	jne	.LBB0_2
+// 	movl	$15, %ecx
+// 	jmp	.LBB0_3
+// .LBB0_2:
+// 	movq	(%rcx), %rcx
+// .LBB0_3:
+// 	leaq	1(%rbx), %r14
+// 	cmpq	%rcx, %r14
+// 	jbe	.LBB0_5
+// 	movl	%esi, (%rsp)
+// 	movq	%r14, %rsi
+// 	movq	%rdi, 8(%rsp)
+// 	callq	grow@PLT
+// 	movq	8(%rsp), %rax
+// 	movq	(%rax), %rcx
+// 	movq	%rax, %rdi
+// 	movq	%rcx, %rax
+// 	movl	(%rsp), %esi
+// .LBB0_5:
+// 	movb	%sil, (%rax,%rbx)
+// 	movq	%r14, 8(%rdi)
+// 	movb	$0, 1(%rax,%rbx)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @either {
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %b:llvm<i64>, %2:state = g.load [align=8] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<i64> = g.select %c, %a, %b
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// either:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB1_2
+// 	movq	(%rdx), %rax
+// 	retq
+// .LBB1_2:
+// 	movq	(%rsi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bump {
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %k:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %v:llvm<i64> = g.select %c, %k, %old
+    %2:llvm<i64> = g.iconst [1]
+    %v1:llvm<i64> = g.add %v, %2
+    %3:state = g.store [align=8] %v1, %p, %1
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// bump:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB2_2
+// 	movq	(%rsi), %rax
+// 	leaq	1(%rax), %rcx
+// 	movq	%rcx, (%rsi)
+// 	retq
+// .LBB2_2:
+// 	leaq	1(%rdx), %rax
+// 	movq	%rax, (%rsi)
+// 	movq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @clear_after {
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %k:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<i64> = g.iconst [0]
+    %3:state = g.store [align=8] %2, %p, %1
+    %v:llvm<i64> = g.select %c, %k, %old
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// clear_after:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB3_2
+// 	movq	(%rsi), %rax
+// 	movq	$0, (%rsi)
+// 	retq
+// .LBB3_2:
+// 	movq	$0, (%rsi)
+// 	movq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @clear_first {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %k:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<i64> = g.iconst [0]
+    %3:state = g.store [align=8] %2, %p, %1
+    %flag:llvm<i64>, %4:state = g.load [align=8] %q, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %flag, %2
+    %v:llvm<i64> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %k, %old
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// clear_first:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movq	$0, (%rdi)
+// 	cmpq	$0, (%rsi)
+// 	cmovneq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_arm {
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>, %k:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load [align=8, volatile=true] %p, %0
+    %v:llvm<i64> = g.select %c, %k, %old
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// volatile_arm:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	movq	(%rsi), %rax
+// 	cmovneq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
