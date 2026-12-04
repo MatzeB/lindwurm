@@ -31,9 +31,10 @@ these accesses raise, where LLVM calls libatomic's `__atomic_*_16`.
 from __future__ import annotations
 
 from functools import partial
+from math import gcd
 
-from ir.ir import Block, Operation, OpOperand, Value
-from ir.mutate import invalidate_operation, replace_uses_with
+from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
+from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import matchers as g
 from isel.generic_build import (
     build_iconst,
@@ -42,7 +43,7 @@ from isel.generic_build import (
     build_values,
     function_of,
 )
-from isel.generic_ext_ops import I_ExtractInteger, I_JoinIntegers
+from isel.generic_ext_ops import I_ExtractInteger, I_JoinIntegers, I_PtrAdd
 from isel.generic_ops import (
     AtomicCmpXchgProperties,
     AtomicRMWProperties,
@@ -56,14 +57,17 @@ from isel.generic_ops import (
     I_Load,
     I_Store,
     IndicesProperties,
+    LLVMValueType,
     LoadProperties,
     StoreProperties,
+    piece_properties,
 )
 from isel.rewrite import RewriteContext, RewriteRule
 from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import IntegerType, StructType, VectorType, typ_i1
+from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
-from mir.mistate import state_operand, state_result, type_state
+from mir.mistate import input_state, state_operand, state_result, type_state
 
 from ..gen.features import X86Feature
 from ..generic_ops import I_CmpXchgPair
@@ -73,6 +77,7 @@ _I64 = IntegerType(64)
 _I128 = IntegerType(128)
 _HALVES = VectorType(_I64, 2)
 _PAIR = StructType((_I64, _I64, typ_i1))
+_CAS_RESULT = StructType((_I128, typ_i1))
 
 
 def atomic_widths(policy: X86Policy) -> frozenset[int]:
@@ -136,6 +141,105 @@ def _exchange(
     return old, _member(block, pair, 2), state
 
 
+def _store_cas_result(operation: Operation, parts: tuple[Value, Value]) -> None:
+    properties = operation.props(StoreProperties)
+    if properties.volatile or properties.ordering is not None:
+        raise ValueError("Cannot split a volatile or atomic cmpxchg result store")
+    block = operation.block
+    function = function_of(operation)
+    layout = function.data_layout
+    _, pointer = g.data_inputs(operation)
+    state = input_state(operation)
+    alignment = properties.align or layout.abi_alignment(_CAS_RESULT)
+    for value, offset in zip(
+        parts, layout.struct_layout(_CAS_RESULT).field_offsets, strict=True
+    ):
+        address = pointer
+        if offset:
+            address = build_value(
+                block,
+                I_PtrAdd,
+                g.value_type(pointer),
+                (pointer, build_iconst(function, _I64, offset)),
+                MIOperationProperties(),
+            )
+        (state,) = build_values(
+            block,
+            I_Store,
+            (type_state,),
+            (value, address, state),
+            piece_properties(I_Store, operation, align=gcd(alignment, offset)),
+        )
+    replace_uses_with(state_result(operation), state)
+    invalidate_operation(operation)
+
+
+def _replace_cas_readers(
+    value: Value, parts: tuple[Value, Value], old_arguments: set[Value] | None = None
+) -> None:
+    for use in tuple(value.uses):
+        if isinstance(use, BlockEdgeOperand):
+            if (
+                old_arguments is not None
+                and use.owner.dest.arguments[use.number] in old_arguments
+            ):
+                # The edge's aggregate argument will be removed once its
+                # scalar operands have been wired.
+                continue
+        elif isinstance(use, OpOperand):
+            reader = use.owner
+            if reader.name is I_ExtractValue:
+                (index,) = reader.props(IndicesProperties).indices
+                replace_uses_with(reader.results[0], parts[index])
+                invalidate_operation(reader)
+                continue
+            if reader.name is I_Store and use.number == 0:
+                _store_cas_result(reader, parts)
+                continue
+        raise ValueError("Unsupported use of a whole i128 cmpxchg result")
+
+
+def split_cmpxchg_arguments(function: MIFunction) -> bool:
+    """Give a PHI of a cmpxchg result separate old-value and success arguments."""
+    arguments = {
+        argument: (
+            block.add_argument(LLVMValueType(_I128)),
+            block.add_argument(LLVMValueType(typ_i1)),
+        )
+        for block in function.blocks[1:-1]
+        for argument in tuple(block.arguments[1:])
+        if g.value_type(argument) == _CAS_RESULT
+    }
+    if not arguments:
+        return False
+    for argument in arguments:
+        block = argument.owner
+        assert isinstance(block, Block)
+        for edge in block.ins:
+            incoming = edge.operands[argument.number].value
+            if incoming in arguments:
+                parts = arguments[incoming]
+            else:
+                parts = tuple(
+                    build_value(
+                        edge.source,
+                        I_ExtractValue,
+                        typ,
+                        (incoming,),
+                        IndicesProperties((index,)),
+                    )
+                    for index, typ in enumerate(_CAS_RESULT.contained_types)
+                )
+            for part in parts:
+                edge.add_operand(part)
+    old = set(arguments)
+    for argument, parts in arguments.items():
+        _replace_cas_readers(argument, parts, old)
+    for argument in arguments:
+        remove_block_argument(argument)
+    return True
+
+
 def lower_cmpxchg_pair(
     _ctx: RewriteContext, cmpxchg: Operation, policy: X86Policy
 ) -> bool:
@@ -146,14 +250,6 @@ def lower_cmpxchg_pair(
         return False
     properties = cmpxchg.props(AtomicCmpXchgProperties)
     _require(policy, properties.align, "cmpxchg")
-    readers = []
-    for use in cmpxchg.results[0].uses:
-        if not isinstance(use, OpOperand) or use.owner.name is not I_ExtractValue:
-            # Wide integers have no `insertvalue` to make the struct again.
-            raise ValueError(
-                "Unsupported cmpxchg of i128 read whole, not by extractvalue"
-            )
-        readers.append(use.owner)
     block = cmpxchg.block
     pointer, expected, new = g.data_inputs(cmpxchg)
     old, success, state = _exchange(
@@ -170,10 +266,7 @@ def lower_cmpxchg_pair(
             weak=properties.weak,
         ),
     )
-    for reader in readers:
-        (index,) = reader.props(IndicesProperties).indices
-        replace_uses_with(reader.results[0], old if index == 0 else success)
-        invalidate_operation(reader)
+    _replace_cas_readers(cmpxchg.results[0], (old, success))
     replace_uses_with(state_result(cmpxchg), state)
     invalidate_operation(cmpxchg)
     return True

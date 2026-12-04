@@ -1,0 +1,95 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @compare_and_copy(ptr, ptr, i128, i128, i1) #0
+declare void @compare_direct(ptr, ptr, i128, i128) #0
+attributes #0 = { "target-features"="+cx16" }
+}
+g = import generic
+func @compare_and_copy {
+  attributes "target-features"="+cx16"
+  ^entry(%0:state, %mem:llvm<ptr>, %out:llvm<ptr>, %expected:llvm<i128>, %new:llvm<i128>, %ordered:llvm<i1>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %ordered
+    > ^acquire %0
+    > ^relaxed %0
+  ^acquire(%1:state):
+    %strong:llvm<{ i128, i1 }>, %2:state = g.atomic_cmp_xchg [align=16, failure_ordering=$g.ordering.acquire, success_ordering=$g.ordering.acquire_release] %mem, %expected, %new, %1
+    g.br
+    > ^join %2, %strong
+  ^relaxed(%3:state):
+    %weak:llvm<{ i128, i1 }>, %4:state = g.atomic_cmp_xchg [align=16, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.monotonic, weak=true] %mem, %expected, %new, %3
+    g.br
+    > ^join %4, %weak
+  ^join(%5:state, %pair:llvm<{ i128, i1 }>):
+    %6:state = g.store [align=16] %pair, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// compare_and_copy:
+// 	.cfi_startproc
+// 	movq	8(%rsp), %rax
+// 	testb	$1, %al
+// 	je	.LBB0_2
+// 	movq	%rdx, %rax
+// 	movq	%rbx, %r10
+// 	.cfi_register %rbx, %r10
+// 	movq	%r8, %rbx
+// 	movq	%rcx, %r8
+// 	movq	%r9, %rcx
+// 	movq	%r8, %rdx
+// 	lock	cmpxchg16b	(%rdi)
+// 	sete	%cl
+// 	movzbl	%cl, %ecx
+// 	jmp	.LBB0_3
+// .LBB0_2:
+// 	.cfi_restore %rbx
+// 	movq	%rdx, %rax
+// 	movq	%rbx, %r10
+// 	.cfi_register %rbx, %r10
+// 	movq	%r8, %rbx
+// 	movq	%rcx, %r8
+// 	movq	%r9, %rcx
+// 	movq	%r8, %rdx
+// 	lock	cmpxchg16b	(%rdi)
+// 	sete	%cl
+// 	movzbl	%cl, %ecx
+// .LBB0_3:
+// 	movq	%rax, (%rsi)
+// 	movq	%rdx, 8(%rsi)
+// 	movb	%cl, 16(%rsi)
+// 	movq	%r10, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @compare_direct {
+  attributes "target-features"="+cx16"
+  ^entry(%0:state, %mem:llvm<ptr>, %out:llvm<ptr>, %expected:llvm<i128>, %new:llvm<i128>):
+    %pair:llvm<{ i128, i1 }>, %1:state = g.atomic_cmp_xchg [align=16, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.sequentially_consistent] %mem, %expected, %new, %0
+    %2:state = g.store [align=16] %pair, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// compare_direct:
+// 	.cfi_startproc
+// 	movq	%rdx, %rax
+// 	movq	%rbx, %r10
+// 	.cfi_register %rbx, %r10
+// 	movq	%r8, %rbx
+// 	movq	%rcx, %r8
+// 	movq	%r9, %rcx
+// 	movq	%r8, %rdx
+// 	lock	cmpxchg16b	(%rdi)
+// 	movq	%rax, (%rsi)
+// 	movq	%rdx, 8(%rsi)
+// 	sete	16(%rsi)
+// 	movq	%r10, %rbx
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -160,7 +160,11 @@ from x86.isel._isel_dynamic_stack import (
     lower_dynamic_allocas,
     save_stack_around_invokes,
 )
-from x86.isel.atomic_pairs import atomic_pair_rules, atomic_widths
+from x86.isel.atomic_pairs import (
+    atomic_pair_rules,
+    atomic_widths,
+    split_cmpxchg_arguments,
+)
 from x86.isel.atomic_rewrites import (
     R_ATOMIC_BIT_TEST,
     R_ATOMIC_FLAG_TEST,
@@ -1631,6 +1635,7 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     operations, so the lists are put into the definition order first."""
     sort_into_definition_order(function.blocks)
     changed = lower_dynamic_allocas(function)
+    changed |= split_cmpxchg_arguments(function)
     changed |= save_stack_around_invokes(
         function, 256 if X86Feature.FeatureAVX in policy.features else 128
     )
