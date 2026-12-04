@@ -107,18 +107,17 @@ fn use_block(cx: &Context, use_: OperandId) -> BlockId {
 /// Move into `block`, in front of its terminator. The order within a block is the scheduler's
 /// business.
 fn move_to(cx: &mut Context, operation: OperationId, block: BlockId) {
-    let operations: Vec<OperationId> = cx
-        .block(block)
-        .operations()
+    // The position before the terminators at the end, among the operations other than
+    // `operation`: counted from the end, not over a copy of a block that can be long.
+    let operations = cx.block(block).operations();
+    let others = operations.len() - usize::from(cx.operation(operation).block == Some(block));
+    let terminators = operations
         .iter()
-        .copied()
-        .filter(|&o| o != operation)
-        .collect();
-    let mut index = operations.len();
-    while index > 0 && cx.has_trait(operations[index - 1], &Trait::Terminator) {
-        index -= 1;
-    }
-    cx.move_operation(operation, block, index);
+        .rev()
+        .filter(|&&o| o != operation)
+        .take_while(|&&o| cx.has_trait(o, &Trait::Terminator))
+        .count();
+    cx.move_operation(operation, block, others - terminators);
 }
 
 fn defining_operations(cx: &Context, operation: OperationId) -> Vec<OperationId> {
@@ -220,26 +219,140 @@ fn common_dominator(uses: &[BlockId], tree: &DominatorTree<BlockId>) -> BlockId 
 
 /// The least frequent block from `early` down to `late`, which it dominates, preferring the
 /// latest on a tie.
-fn sink_below(
-    early: BlockId,
-    late: BlockId,
-    unspillable: bool,
-    tree: &DominatorTree<BlockId>,
-    frequencies: &BlockFrequencyInfo<BlockId>,
-) -> BlockId {
-    assert!(tree.dominates(early, late));
-    let mut best = late;
+fn sink_below(early: BlockId, late: BlockId, unspillable: bool, lowest: &LowestOnPath) -> BlockId {
+    assert!(lowest.tree.dominates(early, late));
     // Unspillable results stay with their pinned users.
-    if !unspillable {
+    if unspillable {
+        return late;
+    }
+    lowest.lowest(early, late)
+}
+
+/// The block of lowest frequency on the dominator tree path from a block up to one dominating
+/// it, the lowest one nearest the first on ties, as walking up and taking each block of strictly
+/// lower frequency finds it. The pass asks for many blocks of a large function: for each block
+/// and power of two, the block that many steps up and the lowest of the blocks from it to there
+/// are made on first use, and a query combines a logarithmic number of them.
+struct LowestOnPath<'a> {
+    tree: &'a DominatorTree<BlockId>,
+    frequencies: &'a BlockFrequencyInfo<BlockId>,
+    /// None where a frequency is NaN, which no order of comparisons of the walk reproduces.
+    levels: std::cell::OnceCell<Option<Lifting>>,
+}
+
+/// By the preorder numbers of the tree: `up[k][v]`, the ancestor 2^k steps above `v`, and
+/// `lowest[k][v]`, the lowest of the 2^k blocks from `v` upward (where there are that many).
+struct Lifting {
+    up: Vec<Vec<u32>>,
+    lowest: Vec<Vec<u32>>,
+    frequency: Vec<f64>,
+}
+
+const NONE: u32 = u32::MAX;
+
+impl<'a> LowestOnPath<'a> {
+    fn new(tree: &'a DominatorTree<BlockId>, frequencies: &'a BlockFrequencyInfo<BlockId>) -> Self {
+        Self {
+            tree,
+            frequencies,
+            levels: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn lowest(&self, early: BlockId, late: BlockId) -> BlockId {
+        let tree = self.tree;
+        let steps = tree.depth(late) - tree.depth(early);
+        // Short paths are walked: most of them, in most functions.
+        let lifting = if steps < 32 {
+            None
+        } else {
+            self.levels.get_or_init(|| self.lift()).as_ref()
+        };
+        let Some(lifting) = lifting else {
+            return self.walk(early, late);
+        };
+        let mut count = steps + 1;
+        let mut at = tree.node(late).pre as u32;
+        let mut best = at;
+        let mut level = 0;
+        while count > 0 {
+            if count & 1 == 1 {
+                let candidate = lifting.lowest[level][at as usize];
+                if lifting.frequency[candidate as usize] < lifting.frequency[best as usize] {
+                    best = candidate;
+                }
+                at = lifting.up[level][at as usize];
+            }
+            count >>= 1;
+            level += 1;
+        }
+        let best = tree.preorder[best as usize];
+        if cfg!(debug_assertions) {
+            assert_eq!(best, self.walk(early, late), "the lowest block on a path");
+        }
+        best
+    }
+
+    fn walk(&self, early: BlockId, late: BlockId) -> BlockId {
+        let mut best = late;
         let mut block = late;
         while block != early {
-            block = tree.immediate_dominator(block).expect("a dominator");
-            if frequencies.frequency(block) < frequencies.frequency(best) {
+            block = self.tree.immediate_dominator(block).expect("a dominator");
+            if self.frequencies.frequency(block) < self.frequencies.frequency(best) {
                 best = block;
             }
         }
+        best
     }
-    best
+
+    fn lift(&self) -> Option<Lifting> {
+        let tree = self.tree;
+        let frequency: Vec<f64> = tree
+            .preorder
+            .iter()
+            .map(|&b| self.frequencies.frequency(b))
+            .collect();
+        if frequency.iter().any(|f| f.is_nan()) {
+            return None;
+        }
+        let parent: Vec<u32> = tree
+            .preorder
+            .iter()
+            .map(|&b| {
+                tree.immediate_dominator(b)
+                    .map_or(NONE, |d| tree.node(d).pre as u32)
+            })
+            .collect();
+        let mut up = vec![parent];
+        let mut lowest = vec![(0..frequency.len() as u32).collect::<Vec<u32>>()];
+        while up.last().unwrap().iter().any(|&a| a != NONE) {
+            let (previous_up, previous_lowest) = (up.last().unwrap(), lowest.last().unwrap());
+            let mut next_up = vec![NONE; frequency.len()];
+            let mut next_lowest = vec![NONE; frequency.len()];
+            for v in 0..frequency.len() {
+                let middle = previous_up[v];
+                if middle == NONE {
+                    continue;
+                }
+                next_up[v] = previous_up[middle as usize];
+                let (near, far) = (previous_lowest[v], previous_lowest[middle as usize]);
+                if near != NONE && far != NONE {
+                    next_lowest[v] = if frequency[far as usize] < frequency[near as usize] {
+                        far
+                    } else {
+                        near
+                    };
+                }
+            }
+            up.push(next_up);
+            lowest.push(next_lowest);
+        }
+        Some(Lifting {
+            up,
+            lowest,
+            frequency,
+        })
+    }
 }
 
 /// Like `sink_below`, but of the blocks that tie for the lowest frequency the latest above the last
@@ -767,6 +880,7 @@ struct PlacementCse<'a> {
     policy: X86Cse,
     tree: &'a DominatorTree<BlockId>,
     frequencies: &'a BlockFrequencyInfo<BlockId>,
+    lowest: &'a LowestOnPath<'a>,
     registers: &'a Registers,
     parked: &'a HashSet<OperationId>,
     reconsider: Option<fn(&Context, OperationId) -> bool>,
@@ -826,13 +940,7 @@ impl PlacementCse<'_> {
                     self.lates.insert(operation, (late, unspillable));
                     self.blocks.insert(
                         operation,
-                        Some(sink_below(
-                            block,
-                            late,
-                            unspillable,
-                            self.tree,
-                            self.frequencies,
-                        )),
+                        Some(sink_below(block, late, unspillable, self.lowest)),
                     );
                 }
             }
@@ -959,8 +1067,7 @@ impl CsePolicy for PlacementCse<'_> {
                     existing_block,
                     late,
                     demands.iter().any(|d| d.1),
-                    self.tree,
-                    self.frequencies,
+                    self.lowest,
                 ))
             }
         };
@@ -1359,10 +1466,13 @@ fn place_demands(
 /// Move every operation down towards its uses, and out of loops. Where blocks tie, a long-latency
 /// operation (division, square root), or one computing from such an operation, does not sink past
 /// the last call before its use (`sink_before_calls`). An operation nothing uses is removed.
+// Python's parameters, and the table it walks instead.
+#[allow(clippy::too_many_arguments)]
 fn sink(
     cx: &mut Context,
     tree: &DominatorTree<BlockId>,
     frequencies: &BlockFrequencyInfo<BlockId>,
+    lowest: &LowestOnPath,
     registers: &Registers,
     demand_index: Option<&DemandPlacementIndex<BlockId>>,
     budget: &mut PlacementBudget,
@@ -1427,7 +1537,7 @@ fn sink(
                     chain_placed.insert(operation);
                     sink_before_calls(cx, early, late, late_calls, tree, frequencies)
                 } else {
-                    sink_below(early, late, unspillable, tree, frequencies)
+                    sink_below(early, late, unspillable, lowest)
                 };
                 if !unspillable && is_constant(cx, operation) {
                     let sites = constant_sites(cx, operation, tree, frequencies, &mut site_budget);
@@ -1577,12 +1687,14 @@ pub fn place_operations(
     );
     let probabilities = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &probabilities);
+    let lowest = LowestOnPath::new(&tree, &frequencies);
     let mut rounds = 0;
     loop {
         let mut policy = PlacementCse {
             policy: X86Cse,
             tree: &tree,
             frequencies: &frequencies,
+            lowest: &lowest,
             registers: &registers,
             parked: &parked,
             reconsider: Some(is_sign_extension),
@@ -1619,6 +1731,7 @@ pub fn place_operations(
         cx,
         &tree,
         &frequencies,
+        &lowest,
         &registers,
         index.as_ref(),
         &mut PlacementBudget::default(),

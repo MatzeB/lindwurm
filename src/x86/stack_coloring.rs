@@ -69,10 +69,16 @@ impl Bits {
         None
     }
     /// The bits `low..=high`.
+    /// Bits `low..=high`, set a word at a time.
     fn range(count: usize, low: usize, high: usize) -> Bits {
         let mut bits = Bits::new(count);
-        for index in low..=high {
-            bits.set(index);
+        let mut index = low;
+        while index <= high {
+            let (word, bit) = (index / 64, index % 64);
+            let last = (high - index).min(63 - bit);
+            // Bits `bit..=bit + last` of the word.
+            bits.0[word] |= (u64::MAX >> (63 - last)) << bit;
+            index += last + 1;
         }
         bits
     }
@@ -627,4 +633,28 @@ pub fn color_lifetime_regions(
         coloring.of.insert(*slot, color_index);
     }
     Ok(coloring)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bits;
+
+    #[test]
+    fn range_sets_the_bits_one_at_a_time_would() {
+        for count in [1, 63, 64, 65, 130, 200] {
+            for low in 0..count {
+                for high in low..count {
+                    let mut expected = Bits::new(count);
+                    for index in low..=high {
+                        expected.set(index);
+                    }
+                    assert_eq!(
+                        Bits::range(count, low, high).0,
+                        expected.0,
+                        "{low}..={high}"
+                    );
+                }
+            }
+        }
+    }
 }
