@@ -12,6 +12,8 @@ None if neither. `dominating_condition()` is getDomPredecessorCondition,
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from ir.ir import Operation, OperationName, Value
 from isel.generic_ops import (
     BuiltinCallProperties,
@@ -25,6 +27,7 @@ from isel.generic_ops import (
     I_Select,
     I_UDiv,
 )
+from llvm_ir.constants import Constant
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import IntegerType
 from mir.mistate import type_state
@@ -368,10 +371,166 @@ def implied_by_dominating_condition(
     return implied_comparison(ctx, value, predicate, left, right, is_true)
 
 
-def _assumptions(ctx: SimplifyContext) -> tuple[Operation, ...]:
-    """Index the result-less assume calls once in function order."""
+# The operations whose operands `_is_true_predicate()` looks through: what
+# relates two compared values other than their being the same.
+_RELATING = (I_Add, I_Or, I_And, I_LShr, I_UDiv)
+_RELATING_INTRINSICS = ("llvm.smax", "llvm.smin", "llvm.umax", "llvm.umin")
+
+
+def _relating_operands(term: Term) -> list[Value] | None:
+    """The operands of the operation defining `term` through which it can be
+    related to another value, None if it has no such operation."""
+    if isinstance(term, Constant):
+        return None
+    owner = term.owner
+    if owner.name in _RELATING:
+        assert isinstance(owner, Operation)
+        return [operand.value for operand in owner.operands]
+    found = intrinsic(term)
+    if found is not None and found[0] in _RELATING_INTRINSICS:
+        return list(found[1])
+    return None
+
+
+def _keys(term: Term) -> list[Value]:
+    """The values that relate `term` to a compared value of another
+    comparison, constants left out: itself and the operands of what defines
+    it (`_relating_operands()`)."""
+    if as_constant(term) is not None:
+        return []
+    keys = [term] if isinstance(term, Value) else []
+    keys.extend(
+        operand
+        for operand in _relating_operands(term) or ()
+        if as_constant(operand) is None
+    )
+    return keys
+
+
+@dataclass(slots=True)
+class AssumptionIndex:
+    """The result-less assume calls of a function, in function order, and
+    for each value what assumption compares it, so that a comparison looks
+    only at the assumptions that can imply something of it
+    (`implied_by_assumption()`).
+
+    A premise implies a conclusion only through compared values that are
+    the same, or related by `_is_true_predicate()` through the operands of
+    what defines one of them, and through two such relations at once if
+    only constants relate them. So an assumption is a candidate for a
+    comparison if one of its comparisons shares a non-constant key
+    (`_keys()`) with it; or always, if one of its comparisons is of two
+    constants, or compares a value whose relating operation has a constant
+    operand. For example `assume(icmp ult %n, 16)` is filed under `%n`
+    only, and `icmp ult %m, 16` does not look at it.
+
+    The keys are read from the MIR, which the simplification changes: it
+    calls `assumption_replaced()` with each value it replaces, and an
+    assumption whose keys were read through that value is filed again.
+    The assume calls themselves are never replaced."""
+
+    assumptions: tuple[Operation, ...]
+    # Per assumption, by its number: the keys it is filed under, and the
+    # values its keys were read through.
+    keys: list[list[Value]] = field(default_factory=list)
+    reads: list[list[Value]] = field(default_factory=list)
+    by_key: dict[Value, set[int]] = field(default_factory=dict)
+    always: set[int] = field(default_factory=set)
+    readers: dict[Value, set[int]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for number in range(len(self.assumptions)):
+            self.keys.append([])
+            self.reads.append([])
+            self._file(number)
+
+    def _file(self, number: int) -> None:
+        keys, reads = self.keys[number], self.reads[number]
+        always = False
+        for leaf in _premise_leaves(_condition(self.assumptions[number]), reads):
+            constants = 0
+            for operand in leaf:
+                reads.append(operand)
+                if as_constant(operand) is not None:
+                    constants += 1
+                    continue
+                relating = _relating_operands(operand)
+                if relating is not None:
+                    reads.extend(relating)
+                    always |= any(as_constant(value) is not None for value in relating)
+                keys.extend(_keys(operand))
+            always |= constants == 2
+        for key in keys:
+            self.by_key.setdefault(key, set()).add(number)
+        for value in reads:
+            self.readers.setdefault(value, set()).add(number)
+        if always:
+            self.always.add(number)
+
+    def replaced(self, value: Value) -> None:
+        """File again the assumptions whose keys were read through
+        `value`, which the simplification replaced."""
+        numbers = self.readers.pop(value, None)
+        if numbers is None:
+            return
+        for number in sorted(numbers):
+            for key in self.keys[number]:
+                filed = self.by_key.get(key)
+                if filed is not None:
+                    filed.discard(number)
+            for read in self.reads[number]:
+                readers = self.readers.get(read)
+                if readers is not None:
+                    readers.discard(number)
+            self.always.discard(number)
+            self.keys[number] = []
+            self.reads[number] = []
+            self._file(number)
+
+    def candidates(self, left: Term, right: Term) -> list[Operation]:
+        """The assumptions that may imply something of a comparison of
+        `left` and `right`, in function order."""
+        numbers = set(self.always)
+        for key in (*_keys(left), *_keys(right)):
+            numbers.update(self.by_key.get(key, ()))
+        return [self.assumptions[number] for number in sorted(numbers)]
+
+
+def _condition(assumption: Operation) -> Value:
+    """The condition of an assume call; the call may thread state or not."""
+    return next(
+        operand.value
+        for operand in assumption.operands
+        if operand.value.type is not type_state
+    )
+
+
+def _premise_leaves(
+    term: Term, reads: list[Value], depth: int = 0
+) -> list[tuple[Value, Value]]:
+    """The compared values of the comparisons `implied_comparison()` reaches
+    in `term` when it is true, and in `reads` the values it reads on the
+    way there."""
+    if depth >= MAX_DEPTH:
+        return []
+    if isinstance(term, Value):
+        reads.append(term)
+        owner = term.owner
+        if isinstance(owner, Operation) and owner.name is not I_ICmp:
+            reads.extend(operand.value for operand in owner.operands)
+    found = comparison(term)
+    if found is not None:
+        return [found[1:]]
+    parts = _logical(term, conjunction=True)
+    if parts is None:
+        return []
+    return [leaf for part in parts for leaf in _premise_leaves(part, reads, depth + 1)]
+
+
+def assumption_index(ctx: SimplifyContext) -> AssumptionIndex:
+    """Index the result-less assume calls once, in function order."""
     if ctx.assumptions is None:
-        ctx.assumptions = (
+        ctx.assumptions = AssumptionIndex(
             tuple(
                 operation
                 for block in ctx.function
@@ -385,6 +544,13 @@ def _assumptions(ctx: SimplifyContext) -> tuple[Operation, ...]:
             else ()
         )
     return ctx.assumptions
+
+
+def assumption_replaced(ctx: SimplifyContext, value: Value) -> None:
+    """Tell the assumption index, if there is one, that the simplification
+    replaced `value`."""
+    if ctx.assumptions is not None:
+        ctx.assumptions.replaced(value)
 
 
 def _valid_for_context(ctx: SimplifyContext, assumption: Operation) -> bool:
@@ -413,15 +579,10 @@ def implied_by_assumption(
     right` (simplifyICmpWithDominatingAssume)."""
     if as_constant(left) is not None and as_constant(right) is not None:
         return None
-    for assumption in _assumptions(ctx):
+    for assumption in assumption_index(ctx).candidates(left, right):
         if not _valid_for_context(ctx, assumption):
             continue
-        # The condition; the call may thread state or not.
-        condition = next(
-            operand.value
-            for operand in assumption.operands
-            if operand.value.type is not type_state
-        )
+        condition = _condition(assumption)
         result = implied_comparison(ctx, condition, predicate, left, right, True)
         if result is not None:
             return result

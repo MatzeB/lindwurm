@@ -55,6 +55,32 @@ assumption in its block precedes it; and the state of the current query
 (recursion budget, block, whether undef may be refined).
 `simplify_context()` makes one with `SIMPLIFY_RULES`.
 
+### Which assumptions a comparison looks at
+
+`implied_by_assumption()` tries the assumptions in function order and
+returns what the first one implies. A function can hold thousands of them
+(Folly's SharedMutexTest initializer has 2210, mostly `icmp ult %len, 16`
+from string bounds) and thousands of comparisons, so trying each assumption
+for each comparison made the simplification of that function quadratic.
+`AssumptionIndex` files each assumption under the values it compares and
+gives a comparison only the candidates, still in function order, so the
+first that implies something is the same one.
+
+The filing follows what isImpliedCondition can conclude. Two comparisons
+imply each other only through compared values that are the same, or that
+`_is_true_predicate()` relates through the operands of an `add`, `or`,
+`and`, `lshr`, `udiv` or min/max intrinsic that defines one of them. A
+premise's comparisons are reached through `and` and its select spelling.
+Constants are left out of the keys: `x <u 16` and `y <u 16` share only the
+constant, which tells nothing of `y`. Constants alone can relate both pairs
+of compared values only where the premise compares two constants or one of
+its compared values is such an operation with a constant operand; those
+assumptions are tried for every comparison.
+
+The keys are read from MIR the pass changes. The pass reports each value
+it replaces (`assumption_replaced()`), and an assumption whose keys were
+read through it is filed again from the current MIR.
+
 ## Modules
 
 `isel/generic_simplify.py` holds the rule table, the entry points,

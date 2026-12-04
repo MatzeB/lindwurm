@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from graph.dominance import DominatorTree, compute_dominator_tree
 from ir.ir import (
@@ -63,6 +64,9 @@ from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction, operation_function
 
+if TYPE_CHECKING:
+    from .conditions import AssumptionIndex
+
 # How deep LLVM's InstructionSimplify recurses from a public entry point.
 RECURSION_LIMIT = 3
 
@@ -101,8 +105,9 @@ class SimplifyContext:
     # assumptions that must come before it.
     position: Operation | None = field(default=None, repr=False)
     dominators: DominatorTree[Block] | None = field(default=None, repr=False)
-    # The result-less assume calls cannot be rewritten by this context.
-    assumptions: tuple[Operation, ...] | None = field(default=None, repr=False)
+    # The result-less assume calls, indexed by what they compare; this
+    # context cannot rewrite them (isel/simplify/conditions.py).
+    assumptions: AssumptionIndex | None = field(default=None, repr=False)
 
 
 def dominator_tree(ctx: SimplifyContext) -> DominatorTree[Block] | None:

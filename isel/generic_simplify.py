@@ -118,6 +118,7 @@ from .simplify import (
     select,
     vectors,
 )
+from .simplify.conditions import assumption_replaced
 from .simplify.context import (
     RECURSION_LIMIT,
     Simplified,
@@ -308,9 +309,11 @@ def _simplify_operation(
         simplified = materialize_constant(ctx, function, simplified, result_type)
     if calls.keeps_operation(operation):
         replace_uses_with(result, simplified)
+        assumption_replaced(ctx, result)
         return True
     for old in operation.results:
         replace_uses_with(old, states[0] if old.type is type_state else simplified)
+        assumption_replaced(ctx, old)
     invalidate_operation(operation)
     return True
 
@@ -360,6 +363,7 @@ def _simplify_phis(
         elif simplified.type != result_type:
             continue
         replace_uses_with(argument, simplified)
+        assumption_replaced(ctx, argument)
         remove_block_argument(argument)
         changed = True
     return changed
