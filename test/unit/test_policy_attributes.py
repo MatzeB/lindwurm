@@ -18,6 +18,10 @@ define noalias ptr @alloc(i64 %n) #0 {
   ret ptr null
 }
 
+define void @unsanitized() disable_sanitizer_instrumentation {
+  ret void
+}
+
 define void @guarded() #1 {
   ret void
 }
@@ -45,6 +49,10 @@ def function(name: str) -> Function:
 
 def test_allocsize_has_no_effect() -> None:
     check_attributes(function("alloc"))
+
+
+def test_disable_sanitizer_instrumentation_has_no_effect() -> None:
+    check_attributes(function("unsanitized"))
 
 
 @pytest.mark.parametrize("name", ["malloc", "free"])

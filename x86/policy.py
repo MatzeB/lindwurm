@@ -244,6 +244,9 @@ _NO_EFFECT = frozenset(
         "inlinehint",
         "optnone",
         "local_unnamed_addr",
+        # Sanitizer passes run before the backend, which introduces no
+        # sanitizer instrumentation of its own.
+        "disable_sanitizer_instrumentation",
         # What an allocator is and returns, for the optimizer
         # (doc/memory_disambiguation.md, "Allocation attributes"): the
         # size of the block, from C's alloc_size (jemalloc's je_malloc);
