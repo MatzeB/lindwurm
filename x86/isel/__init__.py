@@ -520,6 +520,7 @@ from ._isel_address import (
     latency_address_folds,
     match_address,
     protected_addresses,
+    selected_displacement_base,
     selected_stack_address,
 )
 from .divrem import division_pairs
@@ -7213,12 +7214,19 @@ def _isel_zext(ctx: X86ISel, llvm_zext: Operation) -> Value | Forward:
     return _isel_ext_impl(ctx, llvm_zext, op_r, op_m)
 
 
-def _isel_address(ctx: X86ISel, block: Block, source_value: Value) -> Value:
+def _isel_address(
+    ctx: X86ISel,
+    block: Block,
+    source_value: Value,
+    *,
+    open_shared: frozenset[Value] = frozenset(),
+) -> Value:
     address = match_address(
         source_value,
         ctx.data_layout,
         fold_root=True,
         protected=ctx.protected_addresses,
+        open_shared=open_shared,
         segment=False,
     )
     if address.base is source_value or address.index is source_value:
@@ -7235,7 +7243,12 @@ def _isel_ptradd(ctx: X86ISel, operation: Operation) -> Value:
         return result
     if (result := _isel_tls.select_tls_add(ctx, operation)) is not None:
         return result
-    return _isel_address(ctx, isel_parent(ctx, operation), g.result_value(operation))
+    return _isel_address(
+        ctx,
+        isel_parent(ctx, operation),
+        g.result_value(operation),
+        open_shared=selected_displacement_base(operation, ctx.latency_folds),
+    )
 
 
 def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:

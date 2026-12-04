@@ -799,6 +799,10 @@ participate in address matching.
   `movzbl 1(%r12,%rdi,4)`. This is what LLVM's block-local selection does
   without asking: a memory operand folds the add whatever its uses, and
   the value live out of the block is selected once more, as a LEA.
+  A same-block pointer select controlled by a comparison of that load
+  also qualifies. A constant pointer advance read by such a select
+  gets its own base, index, and displacement, so CMOV conversion can
+  sink each address into the branch arm that needs it.
   `X86OptimizeLEAs`, which reads addresses through an existing LEA, runs
   only where LLVM optimizes for size, under a profile in cold blocks.
   `--no-x86-isel-am-latency-folds` disables the rule.

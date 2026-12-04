@@ -1,0 +1,76 @@
+// RUN: --start-before=x86.isel.x86_select_instructions
+// Fold the compare of the midpoint and form each new bound on its own edge.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare ptr @bisect_midpoint(ptr, ptr, i32)
+}
+g = import generic
+x = import x86
+func @bisect_midpoint {
+  ^entry(%0:state, %begin:i64<ptr>[x.rdi], %end:i64<ptr>[x.rsi], %key:i32[x.rdx]):
+    %stop:i64 = g.ptrtoint %end
+    %start:i64 = g.ptrtoint %begin
+    %distance:i64 = g.sub %stop, %start
+    %1:i64 = g.iconst [64]
+    %nonempty:i32<i1> = g.icmp [pred=$g.ugt] %distance, %1
+    %2:i64 = g.iconst [3]
+    %3:i64 = g.iconst [4]
+    g.br [probabilities=(0x40000000, 0x40000000)] %nonempty
+    > ^bisect.preheader %0
+    > ^exit %0, %begin
+  ^bisect.preheader(%4:state):
+    g.br
+    > ^bisect %4, %begin, %end, %distance
+  ^bisect(%5:state, %first:i64<ptr>, %last:i64<ptr>, %bytes:i64):
+    %half:i64 = g.lshr %bytes, %2
+    %gep.prep.0:i64 = g.mul %half, %3
+    %midpoint:i64<ptr> = g.ptr_add %first, %gep.prep.0
+    %value:i32, %6:state = g.load [align=4] %midpoint, %5
+    %lower:i32<i1> = g.icmp [pred=$g.ult] %value, %key
+    %next_last:i64<ptr> = g.select %lower, %last, %midpoint
+    %last_int:i64 = g.ptrtoint %next_last
+    %advanced:i64<ptr> = g.ptr_add %midpoint, %3
+    %next_first:i64<ptr> = g.select %lower, %advanced, %first
+    %first_int:i64 = g.ptrtoint %next_first
+    %remaining:i64 = g.sub %last_int, %first_int
+    %more:i32<i1> = g.icmp [pred=$g.ugt] %remaining, %1
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^bisect %6, %next_first, %next_last, %remaining
+    > ^bisect.loopexit %6
+  ^bisect.loopexit(%7:state):
+    g.br
+    > ^exit %7, %next_first
+  ^exit(%8:state, %result:i64<ptr>):
+    g.return
+    > ^abi_exit %8, %result
+  ^abi_exit(%9:state, %10:i64<ptr>[x.rax]):
+}
+// ```output
+// bisect_midpoint:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	subq	%rdi, %rax
+// 	cmpq	$64, %rax
+// 	ja	.LBB0_3
+// 	jmp	.LBB0_5
+// 	.p2align	4
+// 	.p2align	6,,28
+// .LBB0_1:
+// 	leaq	(%rdi,%rax,4), %rsi
+// .LBB0_2:
+// 	movq	%rsi, %rax
+// 	subq	%rdi, %rax
+// 	cmpq	$64, %rax
+// 	jbe	.LBB0_5
+// .LBB0_3:
+// 	shrq	$3, %rax
+// 	cmpl	%edx, (%rdi,%rax,4)
+// 	jae	.LBB0_1
+// 	leaq	4(%rdi,%rax,4), %rdi
+// 	jmp	.LBB0_2
+// .LBB0_5:
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

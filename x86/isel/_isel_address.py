@@ -224,7 +224,7 @@ def latency_address_folds(
                 value
                 for value in candidates
                 if (value in protected or len(value.uses) > 1)
-                and _registers_elsewhere(value, block)
+                and _registers_elsewhere(value, operation)
                 and _inputs_stay_local(value, loop, loops)
             )
             if (
@@ -253,11 +253,29 @@ def _shared_sums(pointer: Value, block: Block) -> list[Value]:
     return sums
 
 
-def _registers_elsewhere(value: Value, block: Block) -> bool:
-    """Whether the pointer `value` of `block` is needed in a register only
+def select_compares_load(select: Operation, load: Operation) -> bool:
+    """Whether the select tests a direct integer comparison of the load."""
+    if (
+        select.name is not generic_ops.I_Select
+        or select.props(generic_ops.SelectProperties).unpredictable
+    ):
+        return False
+    condition = g.defining_op(select.operands[0].value)
+    return (
+        condition is not None
+        and condition.name is generic_ops.I_ICmp
+        and g.result_value(load) in g.data_inputs(condition)
+    )
+
+
+def _registers_elsewhere(value: Value, load: Operation) -> bool:
+    """Whether the pointer `value` is needed in a register only
     on its edges and in other blocks: there the LEA can run beside the
     loads. A register use in the block, such as a stored or compared
-    pointer, would turn an in-place ADD into a LEA and a copy."""
+    pointer, would turn an in-place ADD into a LEA and a copy. A select
+    controlled by this load's comparison can use an edge-local LEA when
+    CMOV conversion splits the block."""
+    block = load.block
     for use in value.uses:
         if not isinstance(use, OpOperand) or use.owner.block is not block:
             continue
@@ -268,14 +286,43 @@ def _registers_elsewhere(value: Value, block: Block) -> bool:
             or call_address_operand(user) == use.number
         ):
             continue
+        if use.number in (1, 2) and select_compares_load(user, load):
+            continue
         if not (
             user.name is I_PtrAdd
             and use.number == 0
             and g.int_constant(user.operands[1].value) is not None
-            and _registers_elsewhere(g.result_value(user), block)
+            and _registers_elsewhere(g.result_value(user), load)
         ):
             return False
     return True
+
+
+def selected_displacement_base(
+    operation: Operation, latency_folds: dict[Operation, frozenset[Value]]
+) -> frozenset[Value]:
+    """Open the base of a conditional pointer advance already folded into
+    its comparison. Independent LEAs let CMOV conversion sink each address
+    into the arm that needs it."""
+    base, offset = g.data_inputs(operation)
+    if not latency_folds or g.int_constant(offset) is None:
+        return frozenset()
+    result = g.result_value(operation)
+    for use in base.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        sums = latency_folds.get(use.owner)
+        if sums is None or base not in sums:
+            continue
+        if result.uses and all(
+            isinstance(reader, OpOperand)
+            and reader.owner.block is operation.block
+            and reader.number in (1, 2)
+            and select_compares_load(reader.owner, use.owner)
+            for reader in result.uses
+        ):
+            return frozenset((base,))
+    return frozenset()
 
 
 def _in_loop(block: Block, loop: Loop[Block], loops: LoopInfo[Block]) -> bool:
