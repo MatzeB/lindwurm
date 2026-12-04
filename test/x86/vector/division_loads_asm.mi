@@ -1,0 +1,631 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @sum_quotients(ptr, i64) #0
+declare i32 @sum_quotients_zen5(ptr, i64) #1
+declare i32 @llvm.vector.reduce.add.v16i32(<16 x i32>)
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+attributes #1 = { nounwind "target-cpu"="znver5" }
+}
+g = import generic
+func @sum_quotients {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %3:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %5:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %6:llvm<i64> = g.iconst [448]
+    %scevgep:llvm<ptr> = g.ptr_add %p, %6
+    %7:llvm<i64> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [-448]
+    %9:llvm<i64> = g.iconst [-384]
+    %10:llvm<i64> = g.iconst [-320]
+    %11:llvm<i64> = g.iconst [-256]
+    %12:llvm<i64> = g.iconst [-192]
+    %13:llvm<i64> = g.iconst [-128]
+    %14:llvm<i64> = g.iconst [-64]
+    %15:llvm<i64> = g.iconst [128]
+    %16:state = g.arbitrary_state
+    %17:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %18:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %19:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %20:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %21:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %22:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %23:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %24:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    g.br
+    > ^loop %0, %1, %2, %3, %4, %5
+  ^loop(%25:state, %i:llvm<i64>, %acc0:llvm<<16 x i32>>, %acc1:llvm<<16 x i32>>, %acc2:llvm<<16 x i32>>, %acc3:llvm<<16 x i32>>):
+    %lsr.shl7:llvm<i64> = g.shl %i, %7
+    %scevgep14:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl7
+    %scevgep15:llvm<ptr> = g.ptr_add %scevgep14, %8
+    %v0a:llvm<<16 x i32>>, %26:state = g.load [align=4] %scevgep15, %25
+    %lsr.shl6:llvm<i64> = g.shl %i, %7
+    %scevgep12:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl6
+    %scevgep13:llvm<ptr> = g.ptr_add %scevgep12, %9
+    %v0b:llvm<<16 x i32>>, %27:state = g.load [align=4] %scevgep13, %25
+    %lsr.shl5:llvm<i64> = g.shl %i, %7
+    %scevgep10:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl5
+    %scevgep11:llvm<ptr> = g.ptr_add %scevgep10, %10
+    %v1a:llvm<<16 x i32>>, %28:state = g.load [align=4] %scevgep11, %25
+    %lsr.shl4:llvm<i64> = g.shl %i, %7
+    %scevgep8:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl4
+    %scevgep9:llvm<ptr> = g.ptr_add %scevgep8, %11
+    %v1b:llvm<<16 x i32>>, %29:state = g.load [align=4] %scevgep9, %25
+    %lsr.shl3:llvm<i64> = g.shl %i, %7
+    %scevgep6:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl3
+    %scevgep7:llvm<ptr> = g.ptr_add %scevgep6, %12
+    %v2a:llvm<<16 x i32>>, %30:state = g.load [align=4] %scevgep7, %25
+    %lsr.shl2:llvm<i64> = g.shl %i, %7
+    %scevgep4:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl2
+    %scevgep5:llvm<ptr> = g.ptr_add %scevgep4, %13
+    %v2b:llvm<<16 x i32>>, %31:state = g.load [align=4] %scevgep5, %25
+    %lsr.shl1:llvm<i64> = g.shl %i, %7
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl1
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %14
+    %v3a:llvm<<16 x i32>>, %32:state = g.load [align=4] %scevgep3, %25
+    %lsr.shl:llvm<i64> = g.shl %i, %7
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
+    %v3b:llvm<<16 x i32>>, %33:state = g.load [align=4] %scevgep1, %25
+    %34:state = g.state_join %26:state, %27:state, %28:state, %29:state, %30:state, %31:state, %32:state, %33:state
+    %i.next:llvm<i64> = g.add %i, %15
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %q0a:llvm<<16 x i32>> = g.udiv %v0a, %17, %16
+    %t0a:llvm<<16 x i32>> = g.add %acc0, %q0a
+    %q2a:llvm<<16 x i32>> = g.udiv %v2a, %18, %16
+    %t2a:llvm<<16 x i32>> = g.add %t0a, %q2a
+    %q0b:llvm<<16 x i32>> = g.udiv %v0b, %19, %16
+    %t0b:llvm<<16 x i32>> = g.add %acc1, %q0b
+    %q2b:llvm<<16 x i32>> = g.udiv %v2b, %20, %16
+    %t2b:llvm<<16 x i32>> = g.add %t0b, %q2b
+    %q1a:llvm<<16 x i32>> = g.udiv %v1a, %21, %16
+    %t1a:llvm<<16 x i32>> = g.add %acc2, %q1a
+    %q3a:llvm<<16 x i32>> = g.udiv %v3a, %22, %16
+    %t3a:llvm<<16 x i32>> = g.add %t1a, %q3a
+    %q1b:llvm<<16 x i32>> = g.udiv %v1b, %23, %16
+    %t1b:llvm<<16 x i32>> = g.add %acc3, %q1b
+    %q3b:llvm<<16 x i32>> = g.udiv %v3b, %24, %16
+    %t3b:llvm<<16 x i32>> = g.add %t1b, %q3b
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %34, %i.next, %t2a, %t2b, %t3a, %t3b
+    > ^done %34
+  ^done(%35:state):
+    %r01:llvm<<16 x i32>> = g.add %t2a, %t2b
+    %r23:llvm<<16 x i32>> = g.add %t3a, %t3b
+    %r:llvm<<16 x i32>> = g.add %r01, %r23
+    %s:llvm<i32>, %36:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v16i32", function_type=llvm<"i32 (<16 x i32>)">] %r, %16
+    g.return
+    > ^exit %35, %s
+  ^exit(%37:state, %38:llvm<i32>):
+}
+// ```output
+// sum_quotients:
+// 	xorl	%eax, %eax
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
+// 	vmovups	.Lconst.sum_quotients.v256.4924924949249249492492494924924949249249492492494924924949249249(%rip), %ymm2
+// 	vxorps	%ymm3, %ymm3, %ymm3
+// 	vxorps	%ymm7, %ymm7, %ymm7
+// 	vxorps	%ymm4, %ymm4, %ymm4
+// 	vxorps	%ymm8, %ymm8, %ymm8
+// 	vxorps	%ymm5, %ymm5, %ymm5
+// 	vxorps	%ymm9, %ymm9, %ymm9
+// 	vxorps	%ymm6, %ymm6, %ymm6
+// 	.p2align	4
+// .LBB0_1:
+// 	vmovups	(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm3, %ymm3
+// 	vmovups	256(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm3, %ymm3
+// 	vmovups	64(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm4, %ymm4
+// 	vmovups	320(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm4, %ymm4
+// 	vmovups	128(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm5, %ymm5
+// 	vmovups	384(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm5, %ymm5
+// 	vmovups	192(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm6, %ymm6
+// 	vmovups	448(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm6, %ymm6
+// 	vmovups	32(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm7, %ymm7
+// 	vmovups	288(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm7, %ymm7
+// 	vmovups	96(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm8, %ymm8
+// 	vmovups	352(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm8, %ymm8
+// 	vmovups	160(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm9, %ymm9
+// 	vmovups	416(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm9, %ymm9
+// 	vmovups	224(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm0, %ymm0
+// 	vmovups	480(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm0, %ymm0
+// 	addq	$128, %rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB0_1
+// 	vpaddd	%ymm4, %ymm3, %ymm3
+// 	vpaddd	%ymm6, %ymm5, %ymm5
+// 	vpaddd	%ymm5, %ymm3, %ymm3
+// 	vpaddd	%ymm8, %ymm7, %ymm7
+// 	vpaddd	%ymm0, %ymm9, %ymm9
+// 	vpaddd	%ymm9, %ymm7, %ymm7
+// 	vpaddd	%ymm7, %ymm3, %ymm3
+// 	vextracti128	$1, %ymm3, %xmm0
+// 	vpaddd	%xmm0, %xmm3, %xmm0
+// 	vpsrldq	$8, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.sum_quotients.v256.4924924949249249492492494924924949249249492492494924924949249249:
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// ```
+func @sum_quotients_zen5 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %3:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %5:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %6:llvm<i64> = g.iconst [448]
+    %scevgep:llvm<ptr> = g.ptr_add %p, %6
+    %7:llvm<i64> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [-448]
+    %9:llvm<i64> = g.iconst [-384]
+    %10:llvm<i64> = g.iconst [-320]
+    %11:llvm<i64> = g.iconst [-256]
+    %12:llvm<i64> = g.iconst [-192]
+    %13:llvm<i64> = g.iconst [-128]
+    %14:llvm<i64> = g.iconst [-64]
+    %15:llvm<i64> = g.iconst [128]
+    %16:state = g.arbitrary_state
+    %17:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %18:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %19:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %20:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %21:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %22:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %23:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %24:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    g.br
+    > ^loop %0, %1, %2, %3, %4, %5
+  ^loop(%25:state, %i:llvm<i64>, %acc0:llvm<<16 x i32>>, %acc1:llvm<<16 x i32>>, %acc2:llvm<<16 x i32>>, %acc3:llvm<<16 x i32>>):
+    %lsr.shl7:llvm<i64> = g.shl %i, %7
+    %scevgep14:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl7
+    %scevgep15:llvm<ptr> = g.ptr_add %scevgep14, %8
+    %v0a:llvm<<16 x i32>>, %26:state = g.load [align=4] %scevgep15, %25
+    %lsr.shl6:llvm<i64> = g.shl %i, %7
+    %scevgep12:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl6
+    %scevgep13:llvm<ptr> = g.ptr_add %scevgep12, %9
+    %v0b:llvm<<16 x i32>>, %27:state = g.load [align=4] %scevgep13, %25
+    %lsr.shl5:llvm<i64> = g.shl %i, %7
+    %scevgep10:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl5
+    %scevgep11:llvm<ptr> = g.ptr_add %scevgep10, %10
+    %v1a:llvm<<16 x i32>>, %28:state = g.load [align=4] %scevgep11, %25
+    %lsr.shl4:llvm<i64> = g.shl %i, %7
+    %scevgep8:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl4
+    %scevgep9:llvm<ptr> = g.ptr_add %scevgep8, %11
+    %v1b:llvm<<16 x i32>>, %29:state = g.load [align=4] %scevgep9, %25
+    %lsr.shl3:llvm<i64> = g.shl %i, %7
+    %scevgep6:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl3
+    %scevgep7:llvm<ptr> = g.ptr_add %scevgep6, %12
+    %v2a:llvm<<16 x i32>>, %30:state = g.load [align=4] %scevgep7, %25
+    %lsr.shl2:llvm<i64> = g.shl %i, %7
+    %scevgep4:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl2
+    %scevgep5:llvm<ptr> = g.ptr_add %scevgep4, %13
+    %v2b:llvm<<16 x i32>>, %31:state = g.load [align=4] %scevgep5, %25
+    %lsr.shl1:llvm<i64> = g.shl %i, %7
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl1
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %14
+    %v3a:llvm<<16 x i32>>, %32:state = g.load [align=4] %scevgep3, %25
+    %lsr.shl:llvm<i64> = g.shl %i, %7
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
+    %v3b:llvm<<16 x i32>>, %33:state = g.load [align=4] %scevgep1, %25
+    %34:state = g.state_join %26:state, %27:state, %28:state, %29:state, %30:state, %31:state, %32:state, %33:state
+    %i.next:llvm<i64> = g.add %i, %15
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %q0a:llvm<<16 x i32>> = g.udiv %v0a, %17, %16
+    %t0a:llvm<<16 x i32>> = g.add %acc0, %q0a
+    %q2a:llvm<<16 x i32>> = g.udiv %v2a, %18, %16
+    %t2a:llvm<<16 x i32>> = g.add %t0a, %q2a
+    %q0b:llvm<<16 x i32>> = g.udiv %v0b, %19, %16
+    %t0b:llvm<<16 x i32>> = g.add %acc1, %q0b
+    %q2b:llvm<<16 x i32>> = g.udiv %v2b, %20, %16
+    %t2b:llvm<<16 x i32>> = g.add %t0b, %q2b
+    %q1a:llvm<<16 x i32>> = g.udiv %v1a, %21, %16
+    %t1a:llvm<<16 x i32>> = g.add %acc2, %q1a
+    %q3a:llvm<<16 x i32>> = g.udiv %v3a, %22, %16
+    %t3a:llvm<<16 x i32>> = g.add %t1a, %q3a
+    %q1b:llvm<<16 x i32>> = g.udiv %v1b, %23, %16
+    %t1b:llvm<<16 x i32>> = g.add %acc3, %q1b
+    %q3b:llvm<<16 x i32>> = g.udiv %v3b, %24, %16
+    %t3b:llvm<<16 x i32>> = g.add %t1b, %q3b
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %34, %i.next, %t2a, %t2b, %t3a, %t3b
+    > ^done %34
+  ^done(%35:state):
+    %r01:llvm<<16 x i32>> = g.add %t2a, %t2b
+    %r23:llvm<<16 x i32>> = g.add %t3a, %t3b
+    %r:llvm<<16 x i32>> = g.add %r01, %r23
+    %s:llvm<i32>, %36:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v16i32", function_type=llvm<"i32 (<16 x i32>)">] %r, %16
+    g.return
+    > ^exit %35, %s
+  ^exit(%37:state, %38:llvm<i32>):
+}
+// ```output
+// sum_quotients_zen5:
+// 	xorl	%eax, %eax
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
+// 	vmovups	.Lconst.sum_quotients_zen5.v256.4924924949249249492492494924924949249249492492494924924949249249(%rip), %ymm2
+// 	vxorps	%ymm3, %ymm3, %ymm3
+// 	vxorps	%ymm7, %ymm7, %ymm7
+// 	vxorps	%ymm4, %ymm4, %ymm4
+// 	vxorps	%ymm8, %ymm8, %ymm8
+// 	vxorps	%ymm5, %ymm5, %ymm5
+// 	vxorps	%ymm9, %ymm9, %ymm9
+// 	vxorps	%ymm6, %ymm6, %ymm6
+// 	.p2align	4
+// .LBB1_1:
+// 	vmovups	(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm3, %ymm3
+// 	vmovups	256(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm3, %ymm3
+// 	vmovups	64(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm4, %ymm4
+// 	vmovups	320(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm4, %ymm4
+// 	vmovups	128(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm5, %ymm5
+// 	vmovups	384(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm5, %ymm5
+// 	vmovups	192(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm6, %ymm6
+// 	vmovups	448(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm6, %ymm6
+// 	vmovups	32(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm7, %ymm7
+// 	vmovups	288(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm7, %ymm7
+// 	vmovups	96(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm8, %ymm8
+// 	vmovups	352(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm8, %ymm8
+// 	vmovups	160(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm9, %ymm9
+// 	vmovups	416(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm9, %ymm9
+// 	vmovups	224(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm0, %ymm0
+// 	vmovups	480(%rdi,%rax,4), %ymm10
+// 	vpsubd	%ymm1, %ymm10, %ymm11
+// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm10
+// 	vpsrlq	$32, %ymm10, %ymm10
+// 	vpshufd	$245, %ymm11, %ymm11
+// 	vpmuludq	%ymm2, %ymm11, %ymm11
+// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
+// 	vpsrld	$1, %ymm10, %ymm10
+// 	vpaddd	%ymm10, %ymm0, %ymm0
+// 	addq	$128, %rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB1_1
+// 	vpaddd	%ymm4, %ymm3, %ymm3
+// 	vpaddd	%ymm6, %ymm5, %ymm5
+// 	vpaddd	%ymm5, %ymm3, %ymm3
+// 	vpaddd	%ymm8, %ymm7, %ymm7
+// 	vpaddd	%ymm0, %ymm9, %ymm9
+// 	vpaddd	%ymm9, %ymm7, %ymm7
+// 	vpaddd	%ymm7, %ymm3, %ymm3
+// 	vextracti128	$1, %ymm3, %xmm0
+// 	vpaddd	%xmm0, %xmm3, %xmm0
+// 	vpsrldq	$8, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.sum_quotients_zen5.v256.4924924949249249492492494924924949249249492492494924924949249249:
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// ```

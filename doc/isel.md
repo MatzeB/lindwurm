@@ -2655,7 +2655,17 @@ MIR orders side effects with explicit state values rather than a fixed
 instruction order. `llvm_instruction_needs_state()` lists what takes part:
 calls (including intrinsics, whose pure ones just pass their state on), loads,
 stores, integer divisions and remainders (they may trap), `va_arg`, and atomic
-RMW/cmpxchg/fences (currently rejected explicitly by selection).
+RMW/cmpxchg/fences (currently rejected explicitly by selection). A division
+that cannot trap reads the arbitrary state and writes none
+(`_safe_division()` of isel/llvm2mir.py), as LLVM's
+`isSafeToSpeculativelyExecute()` would let it move: a constant divisor
+other than zero, and for a signed one other than -1 or with a dividend that
+is not the smallest, and for vectors a constant divisor of such lanes
+(nonzero, and not -1 when signed). A loop vectorized and unrolled around
+`x / 7` is the case: ordered, each step's division would hold the next
+step's loads behind the join of this step's, and after the division became
+a multiplication the next loads waited for all of them, which kept dozens
+of vectors live at once.
 
 - Every block has a leading block argument of `StateType`.
 - A stateful instruction consumes its planned input and produces a new state

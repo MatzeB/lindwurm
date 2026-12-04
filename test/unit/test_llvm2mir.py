@@ -360,6 +360,44 @@ def test_proven_safe_divisions_have_no_state_result() -> None:
     assert not any(op.name is ARBITRARY_STATE for op in serial)
 
 
+def test_vector_divisions_by_safe_constants_have_no_state_result() -> None:
+    # Every lane of the divisor a nonzero constant, and for signed division
+    # none -1, as LLVM's isSafeToSpeculativelyExecute(): the loads around a
+    # vectorized division by a constant are not ordered by it.
+    module = parse(
+        StringIO("""
+        define <4 x i32> @f(ptr %p, <4 x i32> %x) {
+          %v = load <4 x i32>, ptr %p
+          %a = udiv <4 x i32> %v, splat (i32 7)
+          %b = srem <4 x i32> %x, <i32 3, i32 -5, i32 7, i32 9>
+          %w = load <4 x i32>, ptr %p
+          %c = urem <4 x i32> %x, <i32 3, i32 0, i32 7, i32 9>
+          %d = sdiv <4 x i32> %x, <i32 3, i32 -1, i32 7, i32 9>
+          %e = udiv <4 x i32> %x, <i32 3, i32 poison, i32 7, i32 9>
+          %s = add <4 x i32> %a, %w
+          ret <4 x i32> %s
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0], safe_div_state=True)
+    block = function.entry()
+    arbitrary = next(op for op in block if op.name is ARBITRARY_STATE).results[0]
+    loads = [op for op in block if op.name is I_Load]
+    divisions = [op for op in block if op.name in (I_UDiv, I_URem, I_SDiv, I_SRem)]
+    assert len(divisions) == 5
+    for op in divisions[:2]:
+        assert len(op.results) == 1
+        assert op.operands[-1].value is arbitrary
+    for op in divisions[2:]:
+        assert len(op.results) == 2
+    # The second load reads the state the first read, not one after `%a`.
+    assert loads[1].operands[-1].value is loads[0].operands[-1].value
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+
 @pytest.mark.parametrize("transparent", [False, True])
 @pytest.mark.parametrize("stem", ["start", "end"])
 @pytest.mark.parametrize(

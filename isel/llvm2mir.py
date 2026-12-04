@@ -71,6 +71,7 @@ from llvm_ir.constants import (
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
+    ConstantVector,
     GetElementPtrConstantExpr,
     PoisonValue,
     PtrAddConstantExpr,
@@ -97,7 +98,7 @@ from llvm_ir.intrinsics import function_attributes
 from llvm_ir.metadata import MDTuple, ValueAsMetadata
 from llvm_ir.module import Module
 from llvm_ir.transform import block_labels, is_debug_instruction
-from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
+from llvm_ir.types import FunctionType, IntegerType, PointerType, VectorType, typ_void
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
 from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
@@ -513,10 +514,32 @@ def _safe_division(instruction: Instruction) -> bool:
             llvm_instructions.SDiv,
             llvm_instructions.SRem,
         ),
-    ) or not isinstance(instruction.type, IntegerType):
+    ):
         return False
     divisor = instruction.operands[llvm_instructions.BinOp.OP_rhs]
-    width = instruction.type.bits
+    typ = instruction.type
+    if isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType):
+        # Every lane a constant that cannot trap, as LLVM's
+        # isSafeToSpeculativelyExecute() takes a vector divisor: nonzero,
+        # and for a signed division not -1, whatever the dividend's lanes.
+        width = typ.element_type.bits
+        mask = (1 << width) - 1
+        unsigned = isinstance(
+            instruction, (llvm_instructions.UDiv, llvm_instructions.URem)
+        )
+        return (
+            isinstance(divisor, ConstantVector)
+            and len(divisor.operands) > 0
+            and all(
+                isinstance(lane, ConstantInt)
+                and lane.value & mask != 0
+                and (unsigned or lane.value & mask != mask)
+                for lane in divisor.operands
+            )
+        )
+    if not isinstance(typ, IntegerType):
+        return False
+    width = typ.bits
     if isinstance(divisor, ConstantInt):
         bits = divisor.value & ((1 << width) - 1)
         if bits == 0:
