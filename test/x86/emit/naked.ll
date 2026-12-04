@@ -21,4 +21,12 @@ define i32 @naked_constant() naked nounwind {
   ret i32 42
 }
 
+define signext i1 @naked_signed_bool() naked nounwind {
+  ret i1 true
+}
+
+define zeroext i8 @naked_unsigned_byte() naked nounwind {
+  ret i8 -1
+}
+
 attributes #0 = { naked nounwind "frame-pointer"="all" }

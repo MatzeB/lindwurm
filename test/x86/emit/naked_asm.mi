@@ -6,6 +6,8 @@ declare internal void @anchor() naked nounwind section ".text.naked.anchor"
 declare i64 @naked_add(i64) #0
 declare void @naked_return() naked nounwind
 declare i32 @naked_constant() naked nounwind
+declare signext i1 @naked_signed_bool() naked nounwind
+declare zeroext i8 @naked_unsigned_byte() naked nounwind
 attributes #0 = { naked nounwind "frame-pointer"="all" }
 }
 g = import generic
@@ -64,5 +66,31 @@ func @naked_constant {
 // ```output
 // naked_constant:
 // 	movl	$42, %eax
+// 	retq
+// ```
+func @naked_signed_bool {
+  attributes naked nounwind
+  ^entry(%0:state):
+    %1:llvm<i1> = g.iconst [1]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// naked_signed_bool:
+// 	movb	$-1, %al
+// 	retq
+// ```
+func @naked_unsigned_byte {
+  attributes naked nounwind
+  ^entry(%0:state):
+    %1:llvm<i8> = g.iconst [-1]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// naked_unsigned_byte:
+// 	movb	$-1, %al
 // 	retq
 // ```

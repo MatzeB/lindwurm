@@ -79,11 +79,11 @@ def _return_constant(function: MIFunction) -> str | None:
     if number is None or not isinstance(typ, IntegerType) or typ.bits > 64:
         raise InlineAsmError("naked function return requires an ABI register transfer")
     bits = typ.bits
-    attrs = {attr.name for attr in declaration.return_attributes}
-    if "zeroext" in attrs or bits == 1:
-        number &= (1 << bits) - 1
-    if "zeroext" in attrs or "signext" in attrs:
-        bits = max(32, bits)
+    # LLVM emits a narrow move in a naked return. A true i1 occupies
+    # either bit zero or the sign-extended byte, depending on the ABI.
+    if bits == 1 and number:
+        signed = any(attr.name == "signext" for attr in declaration.return_attributes)
+        number = -1 if signed else 1
     if number == 0:
         return "xorl\t%eax, %eax"
     if bits <= 8:
