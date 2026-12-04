@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections import Counter, deque
 from dataclasses import dataclass, field
 
-from ir.ir import Block, BlockEdgeOperand, Type, Value
+from ir.ir import Block, Type, Value
 from ir.mutate import remove_block_argument, replace_uses_with
 
 
