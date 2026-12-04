@@ -599,7 +599,7 @@ the call's arguments in order:
 
 | Constraint | Operand |
 |---|---|
-| `r`, `q`, `R`, `l`, `g` (integer, pointer) | a general-purpose register of the value's width |
+| `r`, `q`, `R`, `l`, `g` | a general-purpose register of the value's width, with bitwise transfers for float and double |
 | `x`, `v`, `Y` (`float`, `double`) | an XMM register |
 | `{eax}`, `a`, `b`, `c`, `d`, `S`, `D` | that register, as a fixed-register operand or result |
 | `0`-`9` | the output's register, tied; an output in memory shares its memory |
@@ -609,6 +609,10 @@ the call's arguments in order:
 | `p`, `ip` | an effective address with `${N:a}`. `ip` first tries the immediate form |
 | `={@ccc}` and other `={@cc…}` outputs | an integer 0 or 1 from the requested x86 condition |
 | `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
+
+Scalar float and double operands constrained to general-purpose registers
+cross between XMM and the integer register with MOVD or MOVQ. A tied input
+uses the output's assigned register class.
 
 An `i1` register input uses a byte register. LLVM can leave bits above
 the low bit unspecified. We choose zero for those bits, so wider

@@ -49,6 +49,12 @@ from mir.registers import Register, RegisterClass, get_recursive_sub_register
 from mir.symbol import SymbolName
 
 from .. import isel
+from ..gen.instructions import (
+    I_MOV64toPQIrr,
+    I_MOVDI2PDIrr,
+    I_MOVPDI2DIrr,
+    I_MOVPQIto64rr,
+)
 from ..gen.registers import CLS_GR64, CLS_VR128, X86SubReg
 from ..inline_asm import (
     I_INLINEASM,
@@ -112,7 +118,7 @@ def _full_register(register: Register) -> tuple[Register, X86SubReg | None]:
 def _register_class(constraint: Constraint, typ: Type) -> RegisterClass:
     if _vector(typ) and allows_vector(constraint):
         return CLS_VR128
-    if not _vector(typ) and allows_register(constraint):
+    if allows_register(constraint):
         return CLS_GR64
     raise InlineAsmError(
         f"inline asm constraint '{constraint.codes}' for a value of type {typ}"
@@ -176,7 +182,22 @@ def _register_input(
         value = isel._isel_zero_extended_to(ctx, operation.block, argument, 1, 64)
         adjust_register_operand(constraint)
         return add_mi_operand(operation, constraint, value)
+    if _vector(typ) and _uses_gpr(constraint):
+        op = I_MOVPDI2DIrr if typ is typ_float else I_MOVPQIto64rr
+        bits = isel._register_move(ctx, operation.block, op, argument)
+        return add_mi_operand(operation, constraint, bits)
     return isel._isel_reg_op_direct(ctx, operation, constraint, argument)
+
+
+def _uses_gpr(constraint: object) -> bool:
+    if isinstance(constraint, FixedRegisterOperand):
+        return constraint.expected_register in CLS_GR64
+    if isinstance(constraint, FixedRegisterResult):
+        return constraint.register in CLS_GR64
+    return (
+        isinstance(constraint, (RegisterClassOperand, RegisterClassResult))
+        and constraint.register_class is CLS_GR64
+    )
 
 
 def _symbolic_immediate(value: Value, bits: int) -> AsmOperand | None:
@@ -245,7 +266,11 @@ def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | Non
                 result_type.subregister_index = _SUB_REGISTERS.get(_bits(typ))
                 result = operation.add_result(result_type)
                 kind = AsmOperandKind.FLAG_OUTPUT
-            results.append(result)
+            if _vector(typ) and _uses_gpr(result.type):
+                op = I_MOVDI2PDIrr if typ is typ_float else I_MOV64toPQIrr
+                results.append(isel._register_move(ctx, block, op, result))
+            else:
+                results.append(result)
             entries.append(
                 AsmOperand(
                     kind, result.number, _bits(typ), condition=constraint.condition

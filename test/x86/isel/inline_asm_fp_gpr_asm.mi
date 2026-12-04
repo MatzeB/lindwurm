@@ -1,0 +1,61 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @asm_fp_input(double)
+declare double @asm_fp_output(i64)
+declare float @asm_fp_tied(float)
+}
+g = import generic
+func @asm_fp_input {
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<i64>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f76712024312c202430"), constraints=bytes("3d722c72"), function_type=llvm<"i64 (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// asm_fp_input:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	#APP
+// 	movq %rax, %rax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @asm_fp_output {
+  ^entry(%0:state, %bits:llvm<i64>):
+    %r:llvm<double>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f76712024312c202430"), constraints=bytes("3d7b7261787d2c72"), function_type=llvm<"double (i64)">] %bits, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// asm_fp_output:
+// 	.cfi_startproc
+// 	#APP
+// 	movq %rdi, %rax
+// 	#NO_APP
+// 	movq	%rax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @asm_fp_tied {
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.inline_asm_call [asm_string=bytes("786f726c202424312c202430"), constraints=bytes("3d722c30"), function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// asm_fp_tied:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	#APP
+// 	xorl $1, %eax
+// 	#NO_APP
+// 	movd	%eax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
