@@ -2,10 +2,11 @@
 //! `isel/guarded_loads.py`).
 //!
 //! [`sink_guarded_loads`] moves a load into a conditional branch's unique-entry successor when
-//! that successor dominates every data use. Only fixed global addresses are eligible: sinking a
-//! dynamic address can extend its live inputs and add spills or copies despite removing reads.
-//! The destination cannot be entered more often than the source, including when it precedes a
-//! nested loop. This never hoists a read onto a path that did not execute it.
+//! that successor dominates every data use. Only fixed addresses are eligible, a global's or a
+//! static stack object's plus a constant offset: sinking a dynamic address can extend its live
+//! inputs and add spills or copies despite removing reads. The destination cannot be entered more
+//! often than the source, including when it precedes a nested loop. This never hoists a read onto
+//! a path that did not execute it.
 //!
 //! The shared `load_unchanged_at` query proves its bytes survive the source's remaining effects.
 //! At the destination, ordinary reads stay parallel while the new read precedes every subsequent
@@ -117,6 +118,21 @@ fn all_uses_below(
     })
 }
 
+/// A global, or a static stack object: an alloca of a constant count in the entry block, which
+/// selection addresses from the frame.
+fn fixed<X>(cx: &RewriteContext<'_, X>, base: crate::ir::ValueId) -> bool {
+    use crate::isel::rewrite::matchers;
+    if matchers::matches(cx.context, base, &[GenericOp::Global]) {
+        return true;
+    }
+    matchers::matches(cx.context, base, &[GenericOp::Alloca])
+        && matchers::defining_op(cx.context, base).is_some_and(|owner| {
+            cx.context.operation(owner).block == cx.function.entry(cx.context)
+                && matchers::int_constant(cx.context, matchers::data_inputs(cx.context, owner)[0])
+                    .is_some()
+        })
+}
+
 /// Sink reads needed only below a guard; return whether any moved (Python `sink_guarded_loads`).
 pub fn sink_guarded_loads(cx: &mut RewriteContext<'_, ()>) -> bool {
     let function = cx.function;
@@ -146,18 +162,12 @@ pub fn sink_guarded_loads(cx: &mut RewriteContext<'_, ()>) -> bool {
             {
                 continue;
             }
-            // A fixed symbol+offset can be formed at the new read without carrying address
-            // inputs through the guard. Dynamic bases and indices need a separate
-            // pressure/profitability decision.
+            // A fixed symbol or stack object plus an offset can be formed at the new read without
+            // carrying address inputs through the guard. Dynamic bases and indices need a
+            // separate pressure/profitability decision.
             let pointer = crate::isel::rewrite::matchers::data_inputs(cx.context, load)[0];
             match crate::isel::memory_disambiguate::memory_address(cx, pointer) {
-                Some(address)
-                    if address.terms.is_empty()
-                        && crate::isel::rewrite::matchers::matches(
-                            cx.context,
-                            address.base,
-                            &[GenericOp::Global],
-                        ) => {}
+                Some(address) if address.terms.is_empty() && fixed(cx, address.base) => {}
                 _ => continue,
             }
             let data = cx.context.operation(load).results()[0];
