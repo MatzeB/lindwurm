@@ -26,6 +26,9 @@ const LOAD_LATENCY: i32 = 5;
 const GAIN_CYCLE_THRESHOLD: i32 = 4;
 /// Iterations of the loop whose critical path is estimated.
 const ITERATIONS: usize = 2;
+/// What a load whose address a CMOV of the loop chose adds to the critical path while the CMOV
+/// stays: an L2 hit instead of an L1 one.
+const CHASED_LOAD_LATENCY: i32 = 9;
 
 // Approximate instruction latencies (Python `x86/latency.py`), from the opcode-keyed tables
 // Python generates (`x86/llvmtables/instruction_groups.py`).
@@ -332,6 +335,8 @@ fn misprediction_share(group: &Group) -> f64 {
 struct Depths {
     operations: HashMap<OperationId, (i32, i32)>,
     arguments: HashMap<ValueId, (i32, i32)>,
+    /// The values that depend on a candidate CMOV's result, of this iteration or the one before.
+    chosen: HashSet<ValueId>,
 }
 
 impl Depths {
@@ -400,11 +405,43 @@ fn loop_block_order(cx: &Context, info: &LoopInfo<BlockId>, id: LoopId) -> Optio
 /// Depths of every operation over `ITERATIONS` iterations: each iteration's header arguments
 /// arriving over a back edge see the previous iteration's values. Also the loop depth, as is and
 /// optimized, after each iteration.
+/// The operand indices of `operation`'s memory addresses.
+fn address_operands(cx: &Context, operation: OperationId) -> Vec<usize> {
+    let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else {
+        return Vec::new();
+    };
+    properties
+        .machine
+        .iter()
+        .filter_map(|value| match value {
+            PropValue::Mem(address) => Some([address.base, address.index]),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|index| usize::try_from(index).ok())
+        .collect()
+}
+
+/// Whether `operation` loads from an address a CMOV chose.
+fn chases(cx: &Context, operation: OperationId, chosen: &HashSet<ValueId>) -> bool {
+    opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::MAY_LOAD))
+        && address_operands(cx, operation).into_iter().any(|index| {
+            cx.operand(cx.operation(operation).operands()[index])
+                .value
+                .is_some_and(|value| chosen.contains(&value))
+        })
+}
+
+/// Depths of every operation over `ITERATIONS` iterations: each iteration's header arguments
+/// arriving over a back edge see the previous iteration's values. Also returns the loop depth, as
+/// is and optimized, after each iteration. A load whose address a candidate CMOV chose adds
+/// `chased_latency` to the depth as is.
 fn compute_depths(
     cx: &Context,
     order: &[BlockId],
     groups: &[Group],
     p: &Positions,
+    chased_latency: i32,
 ) -> (Vec<Depths>, Vec<(i32, i32)>) {
     let header = order[0];
     let in_loop: HashSet<BlockId> = order.iter().copied().collect();
@@ -437,17 +474,27 @@ fn compute_depths(
                         .operand(cx.edge(edge).operands()[number])
                         .value
                         .expect("an edge value");
-                    let source = if block == header {
+                    let (source, chosen) = if block == header {
                         if iteration > 0 {
-                            per_iteration[iteration - 1].value(cx, incoming)
+                            let previous = &per_iteration[iteration - 1];
+                            (
+                                previous.value(cx, incoming),
+                                previous.chosen.contains(&incoming),
+                            )
                         } else {
-                            (0, 0)
+                            ((0, 0), false)
                         }
                     } else {
-                        depths.value(cx, incoming)
+                        (
+                            depths.value(cx, incoming),
+                            depths.chosen.contains(&incoming),
+                        )
                     };
                     depth = depth.max(source.0);
                     optimized = optimized.max(source.1);
+                    if chosen {
+                        depths.chosen.insert(argument);
+                    }
                 }
                 depths.arguments.insert(argument, (depth, optimized));
             }
@@ -473,11 +520,27 @@ fn compute_depths(
                     );
                 }
                 let latency = instruction_latency(cx, operation);
+                let chased = if chases(cx, operation, &depths.chosen) {
+                    chased_latency
+                } else {
+                    0
+                };
+                if cmovs.contains_key(&operation)
+                    || cx.operation(operation).operands().iter().any(|&operand| {
+                        cx.operand(operand).value.is_some_and(|value| {
+                            depths.chosen.contains(&value) && !is_state(cx, value)
+                        })
+                    })
+                {
+                    depths
+                        .chosen
+                        .extend(cx.operation(operation).results().iter().copied());
+                }
                 depths
                     .operations
-                    .insert(operation, (depth + latency, optimized + latency));
+                    .insert(operation, (depth + latency + chased, optimized + latency));
                 maximum = (
-                    maximum.0.max(depth + latency),
+                    maximum.0.max(depth + latency + chased),
                     maximum.1.max(optimized + latency),
                 );
             }
@@ -905,10 +968,14 @@ pub fn x86_convert_cmovs(cx: &mut Context, function: &MIFunction, enabled: bool)
         let Some(order) = loop_block_order(cx, &info, id) else {
             continue;
         };
-        let (per_iteration, loop_depths) = compute_depths(cx, &order, &groups, &p);
+        let (_, loop_depths) = compute_depths(cx, &order, &groups, &p, CHASED_LOAD_LATENCY);
         if !worth_converting_loop(&loop_depths) {
             continue;
         }
+        // Whether a group pays for its mispredictions is judged on L1 latencies: where the chase
+        // decided, the loop test has said so already, and a comparison that goes either way at
+        // random should keep its CMOV.
+        let (per_iteration, _) = compute_depths(cx, &order, &groups, &p, 0);
         let last = per_iteration.last().expect("an iteration");
         for group in groups {
             if worth_converting_group(cx, &group, last, &p) {
