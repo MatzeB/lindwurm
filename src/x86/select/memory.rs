@@ -529,7 +529,16 @@ impl Selector<'_> {
         }
         let value = matchers::result_value(self.cx, operation);
         let block = self.parent(operation);
-        let found = self.match_address(value, 64, true, false)?;
+        let open = super::latency_folds::selected_displacement_base(
+            self.cx,
+            operation,
+            &self.latency_folds,
+        );
+        let found = AddressEnv {
+            open_shared: Some(&open),
+            ..self.env()
+        }
+        .match_address(value, 64, true, false)?;
         if found.base == Some(value) || found.index == Some(value) {
             return Err("Address expression cannot be represented by a supported LEA".into());
         }

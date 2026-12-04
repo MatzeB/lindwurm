@@ -54,10 +54,30 @@ fn shared_sums(cx: &Context, mut pointer: ValueId, block: BlockId) -> Vec<ValueI
     sums
 }
 
-/// Whether the pointer `value` of `block` is needed in a register only on its edges and in other
-/// blocks: there the LEA can run beside the loads. A register use in the block, such as a stored
-/// or compared pointer, would turn an in-place ADD into a LEA and a copy.
-fn registers_elsewhere(cx: &Context, value: ValueId, block: BlockId) -> bool {
+/// Whether the select tests a direct integer comparison of the load.
+fn select_compares_load(cx: &Context, select: OperationId, load: OperationId) -> bool {
+    if opcode(cx, select) != Some(GenericOp::Select)
+        || matches!(
+            matchers::generic(cx, select),
+            crate::mir::generic::GenericProps::Select(s) if s.unpredictable
+        )
+    {
+        return false;
+    }
+    let condition = matchers::operand_value(cx, cx.operation(select).operands()[0]);
+    matchers::defining_op(cx, condition).is_some_and(|condition| {
+        opcode(cx, condition) == Some(GenericOp::Icmp)
+            && matchers::data_inputs(cx, condition).contains(&matchers::result_value(cx, load))
+    })
+}
+
+/// Whether the pointer `value` is needed in a register only on its edges and in other blocks
+/// than `load`'s: there the LEA can run beside the loads. A register use in the block, such as a
+/// stored or compared pointer, would turn an in-place ADD into a LEA and a copy. A select
+/// controlled by this load's comparison can use an edge-local LEA when CMOV conversion splits the
+/// block.
+fn registers_elsewhere(cx: &Context, value: ValueId, load: OperationId) -> bool {
+    let block = cx.operation(load).block.expect("a placed load");
     for &use_ in cx.value(value).uses() {
         let OperandOwner::Operation(user) = cx.operand(use_).owner else {
             continue;
@@ -73,16 +93,61 @@ fn registers_elsewhere(cx: &Context, value: ValueId, block: BlockId) -> bool {
         {
             continue;
         }
+        if (number == 1 || number == 2) && select_compares_load(cx, user, load) {
+            continue;
+        }
         let offset = || matchers::operand_value(cx, cx.operation(user).operands()[1]);
         if !(name == Some(GenericOp::PtrAdd)
             && number == 0
             && matchers::int_constant(cx, offset()).is_some()
-            && registers_elsewhere(cx, matchers::result_value(cx, user), block))
+            && registers_elsewhere(cx, matchers::result_value(cx, user), load))
         {
             return false;
         }
     }
     true
+}
+
+/// Open the base of a conditional pointer advance already folded into its comparison.
+/// Independent LEAs let CMOV conversion sink each address into the arm that needs it.
+pub(super) fn selected_displacement_base(
+    cx: &Context,
+    operation: OperationId,
+    latency_folds: &HashMap<OperationId, HashSet<ValueId>>,
+) -> HashSet<ValueId> {
+    let inputs = matchers::data_inputs(cx, operation);
+    let (base, offset) = (inputs[0], inputs[1]);
+    let mut open = HashSet::default();
+    if latency_folds.is_empty() || matchers::int_constant(cx, offset).is_none() {
+        return open;
+    }
+    let result = matchers::result_value(cx, operation);
+    let block = cx.operation(operation).block;
+    for &use_ in cx.value(base).uses() {
+        let OperandOwner::Operation(load) = cx.operand(use_).owner else {
+            continue;
+        };
+        if !latency_folds
+            .get(&load)
+            .is_some_and(|sums| sums.contains(&base))
+        {
+            continue;
+        }
+        let readers = cx.value(result).uses();
+        if !readers.is_empty()
+            && readers.iter().all(|&reader| {
+                let number = cx.operand(reader).number;
+                matches!(cx.operand(reader).owner, OperandOwner::Operation(user)
+                    if cx.operation(user).block == block
+                        && (number == 1 || number == 2)
+                        && select_compares_load(cx, user, load))
+            })
+        {
+            open.insert(base);
+            return open;
+        }
+    }
+    open
 }
 
 /// Whether `block` is in `loop_id` or a loop inside it.
@@ -309,7 +374,7 @@ impl Selector<'_> {
                     .into_iter()
                     .filter(|&value| {
                         (self.protected.contains(&value) || cx.value(value).uses().len() > 1)
-                            && registers_elsewhere(cx, value, block)
+                            && registers_elsewhere(cx, value, operation)
                             && inputs_stay_local(cx, value, loop_id, loops)
                     })
                     .collect();
