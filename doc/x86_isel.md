@@ -3478,8 +3478,9 @@ the frame. Frame layout therefore only pushes a register if the blocks the
 allocator stored it in run at least as often, in total, as the block the
 frame is set up in. A push costs about what a store does and a pop what a
 reload does; smaller encodings alone do not justify increasing execution
-frequency. Frame-pointer functions price setup at the entry, even when an
-ordinary shrink-wrapped save point would be colder. This test does not credit possible SUB/ADD elimination in advance.
+frequency. The block is the shrink-wrapping save point where there is
+one, with a frame pointer too (`setup_block()`). This test does not credit
+possible SUB/ADD elimination in advance.
 A function that needs its frame at entry but borrows a callee-saved register
 only on a conditional path keeps that register's spills (`cold` and `half`
 in `test/x86/frame_layout/push_pop.ll`).
@@ -3519,8 +3520,8 @@ and the frame is the same size. Seen the other way round, the SUB moves
 down past the register operations in front of these stores.
 
 `setup_stores()` in x86/frame.py finds them, scanning the setup block
-(`setup_block()`: the entry with a frame pointer, else the shrink-wrapping
-save point) from its top. A store qualifies if it writes a whole register
+(`setup_block()`: the shrink-wrapping save point, or the entry where
+there is none or the frame pointer has to undo dynamic allocations) from its top. A store qualifies if it writes a whole register
 to offset 0 of an 8-byte object of its own (not an ABI area) that no
 earlier store in the scan wrote, and its state result is unused, as a
 spill's is. The scan passes over the stores into callee-saved slots that
@@ -3601,9 +3602,17 @@ which leaves no argument where every edge brings the same value. The base
 case of a recursion, `n < 2` in fib, then returns without touching the
 stack.
 
-The frame stays at the entry with a frame pointer, whose record has to be
-set up first, and when a flags value is read outside the block defining it,
-since the moved SUB or ADD could clobber it on the way.
+A frame pointer moves with the frame: the save point pushes the record
+first and copies RSP into RBP, and every teardown pops it last. Outside
+the blocks the setup dominates RBP holds the caller's value or the value a
+teardown popped, a second variable for the same SSA update, so an edge
+into a block that framed and frameless paths share hands on the popped
+RBP. Folly's rapidhash, with `"frame-pointer"="all"`, then hashes up to 16
+bytes without touching the stack, as llc's code does. Only a function
+with both a frame pointer and dynamic allocations keeps the setup at the
+entry (`may_shrink_wrap()`), since its teardown recovers RSP from RBP.
+The frame also stays at the entry when a flags value is read outside the
+block defining it, since the moved SUB or ADD could clobber it on the way.
 Split edge blocks can forward state without having a state argument. In that
 case setup retains its original readiness input, while its block anchors its
 execution. Teardown edges must carry state so the restored state can be threaded.

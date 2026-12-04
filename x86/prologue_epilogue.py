@@ -8,7 +8,10 @@ torn down before every return or tail call the setup reaches, and on the edges
 leaving the blocks it dominates towards blocks that are also reached without a
 frame; such a block gets the stack pointer as a block argument.
 
-With a frame pointer, setup first pushes RBP and copies RSP into RBP.
+With a frame pointer, setup first pushes RBP and copies RSP into RBP,
+wherever the frame is set up; outside the blocks the setup dominates, RBP
+holds the caller's value, or the value its teardown pops. A function with
+dynamic stack allocations sets its frame up at the entry.
 It then pushes the callee-saved registers frame layout chose and subtracts
 whatever else the frame needs; tearing down adds that back and pops
 them in reverse, the pops defining the values the returns and edges hand on.
@@ -29,6 +32,7 @@ from ir.ir import (
     INVALID_BLOCK,
     Block,
     BlockEdgeOperand,
+    Operand,
     Operation,
     OpOperand,
     Value,
@@ -75,6 +79,7 @@ from .frame import (
     PUSH_SIZE,
     dominated,
     flags_live_into,
+    may_shrink_wrap,
     save_point,
     setup_stores,
     spill_slots,
@@ -330,12 +335,7 @@ def _setup_frame_pointer(
     any other pushes or local allocation. Return RSP, RBP and state."""
     function = before.block.parent
     assert isinstance(function, MIFunction)
-    caller_rbp = next(
-        (arg for arg in function.entry().arguments if assigned_register(arg) is R_RBP),
-        None,
-    )
-    if caller_rbp is None:
-        caller_rbp = function.entry().add_argument(FixedRegisterResult(R_RBP))
+    caller_rbp = _entry_register(function, R_RBP)
     old_uses = list(caller_rbp.uses)
     stack_pointer, state = _push(before, caller_rbp, stack_pointer, state)
     setup = Operation(I_MOV64rr, INVALID_BLOCK, I_MOV64rr.properties_type())
@@ -491,6 +491,7 @@ def _shrink_wrapped_frame(
     pushes: Sequence[CalleeSave],
     saved: Sequence[Value],
     stores: Sequence[Operation] = (),
+    frame_pointer: bool = False,
 ) -> None:
     """Set the frame up at the top of `save`, pushing `saved` and `stores`,
     and tear it down where control leaves the blocks `save` dominates.
@@ -501,7 +502,9 @@ def _shrink_wrapped_frame(
     holding different values, and SSA names each (Braun et al., simple and
     efficient SSA construction, over the one variable). A pop on such an edge
     hands its value on in place of the one it overwrites, which `save_point()`
-    made sure the edge passes as an operand.
+    made sure the edge passes as an operand. With `frame_pointer`, the setup
+    starts with the frame record and RBP is a second such variable: the
+    frame pointer inside, the caller's value or its pop outside.
     """
     size = function.frame_size
     dominators = compute_dominator_tree(
@@ -510,6 +513,11 @@ def _shrink_wrapped_frame(
     region = set(dominated(function, dominators, save))
     exit_block = function.exit()
     old_uses = list(entry_rsp.uses)
+    caller_rbp: Value | None = None
+    old_rbp_uses: list[Operand] = []
+    if frame_pointer:
+        caller_rbp = _entry_register(function, R_RBP)
+        old_rbp_uses = list(caller_rbp.uses)
 
     before = next(op for op in save.operations if not op.has_trait(UNSCHEDULED))
     # A split edge may forward memory state from its predecessor directly,
@@ -526,12 +534,20 @@ def _shrink_wrapped_frame(
     # Flags the save block reads from its predecessor, or that live across
     # an edge the teardown goes on, survive a LEA (doc/scheduling.md).
     flags_live_in = flags_live_into(function)
+    body_rbp: Value | None = None
+    stack_pointer = entry_rsp
+    allocation_size = size
+    if frame_pointer:
+        stack_pointer, body_rbp, incoming_state = _setup_frame_pointer(
+            before, stack_pointer, incoming_state
+        )
+        allocation_size -= PUSH_SIZE
     body_rsp, frame_state = _set_up(
         before,
-        entry_rsp,
+        stack_pointer,
         incoming_state,
         saved,
-        size,
+        allocation_size,
         pushes,
         save in flags_live_in,
         stores,
@@ -539,9 +555,14 @@ def _shrink_wrapped_frame(
     replace_uses_with(setup.results[0], frame_state)
     known = set(old_uses)
     setup_uses = [use for use in entry_rsp.uses if use not in known]
+    rsp = _RegisterValues(function, region, entry_rsp, body_rsp)
+    rbp = (
+        None
+        if caller_rbp is None or body_rbp is None
+        else _RegisterValues(function, region, caller_rbp, body_rbp)
+    )
 
     # Teardown on the edges into blocks that paths without a frame reach too.
-    at_end: dict[Block, Value] = {}
     for block in function.blocks:
         if block not in region:
             continue
@@ -558,65 +579,110 @@ def _shrink_wrapped_frame(
                 body_rsp,
                 state_operand.value,
                 pushes,
-                size,
+                allocation_size,
                 edge.dest in flags_live_in,
             )
+            if rbp is not None:
+                popped_rbp, restored, restored_state = _pop(
+                    block.terminator(), R_RBP, restored, restored_state
+                )
+                popped[R_RBP] = popped_rbp
+                rbp.at_end[block] = popped_rbp
             state_operand.set(restored_state)
             for operand in edge.operands:
                 for register, value in popped.items():
                     if overlaps(operand.value, register):
                         operand.set(value)
-            at_end[block] = restored
+            rsp.at_end[block] = restored
 
-    at_entry: dict[Block, Value] = {}
+    rsp.rename(old_uses)
+    # The setup itself is a new use, absent from old_uses. Paths reaching it
+    # may already carry RSP through block arguments (including loop phis).
+    # Reading the original entry value here would keep two SSA owners of
+    # the same physical register live across those arguments.
+    for use in setup_uses:
+        use.set(rsp.at_entry_of(save))
+    if rbp is not None:
+        assert caller_rbp is not None
+        # _setup_frame_pointer() pointed every earlier use to the frame
+        # pointer; outside the region they read the caller's value.
+        rbp.rename(old_rbp_uses)
+        for use in list(caller_rbp.uses):
+            if isinstance(use, OpOperand) and use.owner.block is save:
+                use.set(rbp.at_entry_of(save))
+    _resolve_frame_addresses(function, body_rsp, body_rbp)
+    _insert_epilogues(
+        function, body_rsp, frame_state, body_rbp, region.__contains__, pushes
+    )
 
-    def value_at_end(block: Block) -> Value:
-        restored = at_end.get(block)
+
+def _entry_register(function: MIFunction, register: Register) -> Value:
+    """The entry argument holding `register`, added if missing."""
+    entry = function.entry()
+    value = next(
+        (arg for arg in entry.arguments if assigned_register(arg) is register), None
+    )
+    if value is None:
+        value = entry.add_argument(FixedRegisterResult(register))
+    return value
+
+
+class _RegisterValues:
+    """The SSA values of one register around a shrink-wrapped frame: the
+    entry's value, `body` inside `region`, what a teardown leaves at the
+    end of a block (`at_end`), and block arguments where those meet."""
+
+    def __init__(
+        self, function: MIFunction, region: set[Block], entry: Value, body: Value
+    ) -> None:
+        self.function = function
+        self.region = region
+        self.entry = entry
+        self.body = body
+        self.at_end: dict[Block, Value] = {}
+        self.at_entry: dict[Block, Value] = {}
+
+    def at_end_of(self, block: Block) -> Value:
+        restored = self.at_end.get(block)
         if restored is not None:
             return restored
-        return body_rsp if block in region else value_at_entry(block)
+        return self.body if block in self.region else self.at_entry_of(block)
 
-    def value_at_entry(block: Block) -> Value:
-        known = at_entry.get(block)
+    def at_entry_of(self, block: Block) -> Value:
+        known = self.at_entry.get(block)
         if known is not None:
             return known
-        if block is function.entry():
-            return entry_rsp
+        if block is self.function.entry():
+            return self.entry
         if len(block.ins) == 1:
-            value = value_at_end(block.ins[0].source)
-            at_entry[block] = value
+            value = self.at_end_of(block.ins[0].source)
+            self.at_entry[block] = value
             return value
-        argument = block.add_argument(FixedRegisterResult(R_RSP))
-        at_entry[block] = argument
-        incoming = [value_at_end(edge.source) for edge in block.ins]
+        register = assigned_register(self.entry)
+        assert register is not None
+        argument = block.add_argument(FixedRegisterResult(register))
+        self.at_entry[block] = argument
+        incoming = [self.at_end_of(edge.source) for edge in block.ins]
         for edge, value in zip(block.ins, incoming, strict=True):
             edge.add_operand(value)
         others = {value for value in incoming if value is not argument}
         if len(others) == 1:
             # The same value on every edge: no argument needed after all.
             (value,) = others
-            _replace_argument(argument, value, at_entry)
+            _replace_argument(argument, value, self.at_entry)
             return value
         return argument
 
-    for use in old_uses:
-        if isinstance(use, BlockEdgeOperand):
-            use.set(value_at_end(use.owner.source))
-            continue
-        assert isinstance(use, OpOperand)
-        block = use.owner.block
-        use.set(body_rsp if block in region else value_at_entry(block))
-
-    # The setup itself is a new use, absent from old_uses. Paths reaching it
-    # may already carry RSP through block arguments (including loop phis).
-    # Reading the original entry value here would keep two SSA owners of
-    # the same physical register live across those arguments.
-    for use in setup_uses:
-        use.set(value_at_entry(save))
-    _resolve_frame_addresses(function, body_rsp)
-    _insert_epilogues(
-        function, body_rsp, frame_state, None, region.__contains__, pushes
-    )
+    def rename(self, uses: Sequence[Operand]) -> None:
+        """Point `uses`, which read the entry's value, to the value where
+        each is."""
+        for use in uses:
+            if isinstance(use, BlockEdgeOperand):
+                use.set(self.at_end_of(use.owner.source))
+                continue
+            assert isinstance(use, OpOperand)
+            block = use.owner.block
+            use.set(self.body if block in self.region else self.at_entry_of(block))
 
 
 def _replace_argument(
@@ -752,9 +818,9 @@ def x86_prologue_epilogue(
         (setup,) = setups
         state = setup.operands[0].value
         save = (
-            None
-            if not function.frame_size or use_frame_pointer
-            else save_point(function, setup, pushes)
+            save_point(function, setup, pushes)
+            if function.frame_size and may_shrink_wrap(function, policy)
+            else None
         )
         saved = _pushed_values(function, save, pushes)
         stores = _pushed_stores(function, setup, save, pushes)
@@ -764,7 +830,14 @@ def x86_prologue_epilogue(
         if save is not None:
             assert body_rsp is not None
             _shrink_wrapped_frame(
-                function, setup, save, body_rsp, pushes, saved, stores
+                function,
+                setup,
+                save,
+                body_rsp,
+                pushes,
+                saved,
+                stores,
+                use_frame_pointer,
             )
         elif function.frame_size:
             assert body_rsp is not None

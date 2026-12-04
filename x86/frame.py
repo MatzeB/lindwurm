@@ -208,9 +208,16 @@ def setup_block(
     pushes: Sequence[CalleeSave],
 ) -> Block:
     """The block prologue lowering sets a nonempty frame up in."""
-    if policy.has_frame_pointer:
+    if not may_shrink_wrap(function, policy):
         return function.entry()
     return save_point(function, setup, pushes) or function.entry()
+
+
+def may_shrink_wrap(function: MIFunction, policy: X86Policy) -> bool:
+    """Whether the frame may be set up elsewhere than at the entry
+    (`save_point()`): not with both a frame pointer and dynamic stack
+    allocations, whose teardown starts from RBP."""
+    return not (policy.has_frame_pointer and function.has_property(DYNAMIC_STACK))
 
 
 def _spill_pushes(
@@ -397,13 +404,7 @@ def _pushes(function: MIFunction, policy: X86Policy) -> list[CalleeSave]:
         return []
     setup_state = frame_setup(function)
     assert isinstance(setup_state.owner, Operation)
-    # Frame-pointer functions establish their record at entry, including
-    # dynamic-stack functions. Do not price their pushes at a colder save point.
-    at = (
-        function.entry()
-        if policy.has_frame_pointer
-        else save_point(function, setup_state.owner, saves) or function.entry()
-    )
+    at = setup_block(function, policy, setup_state.owner, saves)
     frequencies = _block_frequencies(function)
     setup_weight = frequencies.bounded_weight(at)
     return [

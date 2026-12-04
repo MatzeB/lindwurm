@@ -16,6 +16,7 @@ declare i64 @record_saved_tail(i64, ptr) "frame-pointer"="all" uwtable
 declare i64 @record_dynamic_tail(i64, i64, ptr) "frame-pointer"="all" uwtable
 declare i64 @record_wrapped(i1, ptr) uwtable
 declare i64 @record_cold(i1, ptr) "frame-pointer"="all" uwtable
+declare i64 @record_cold_join(i1, i64, ptr) "frame-pointer"="all" uwtable
 }
 g = import generic
 func @record_only {
@@ -41,11 +42,11 @@ func @record_only {
 func @record_call {
   attributes "frame-pointer"="all" uwtable
   ^entry(%0:state, %callback:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [1]
-    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %0
-    %next:llvm<i64> = g.add %r, %1
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %0
+    %2:llvm<i64> = g.iconst [1]
+    %next:llvm<i64> = g.add %r, %2
     g.return
-    > ^exit %2, %next
+    > ^exit %1, %next
   ^exit(%3:state, %4:llvm<i64>):
 }
 // ```output
@@ -129,8 +130,8 @@ func @record_loop_two {
   attributes "frame-pointer"="all" uwtable
   ^entry(%0:state, %a:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i64> = g.iconst [3]
     %record_step:llvm<ptr> = g.global [@record_step]
+    %2:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %1
   ^loop(%3:state, %i:llvm<i64>):
@@ -231,13 +232,13 @@ func @record_loop_three {
 func @record_dynamic {
   attributes "frame-pointer"="all" uwtable
   ^entry(%0:state, %n:llvm<i64>, %a:llvm<i64>, %b:llvm<i64>, %callback:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [47]
+    %1:llvm<i64> = g.iconst [63]
+    %size:llvm<i64> = g.and %n, %1
     %2:llvm<i64> = g.iconst [16]
-    %3:llvm<i64> = g.iconst [63]
-    %size:llvm<i64> = g.and %n, %3
     %count:llvm<i64> = g.add %size, %2
-    %buffer:llvm<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>] %count, %0
-    %5:state = g.store [align=16, volatile=true] %1, %buffer, %4
+    %buffer:llvm<ptr>, %3:state = g.alloca [align=16, allocated_type=llvm<i8>] %count, %0
+    %4:llvm<i64> = g.iconst [47]
+    %5:state = g.store [align=16, volatile=true] %4, %buffer, %3
     %r:llvm<i64>, %6:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %5
     %v:llvm<i64>, %7:state = g.load [align=16, volatile=true] %buffer, %6
     %s:llvm<i64> = g.add %r, %a
@@ -304,11 +305,11 @@ func @record_tail {
 func @record_saved_tail {
   attributes "frame-pointer"="all" uwtable
   ^entry(%0:state, %a:llvm<i64>, %callback:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [5]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %0
     %record_sum:llvm<ptr> = g.global [@record_sum]
-    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %0
     %s:llvm<i64> = g.add %r, %a
-    %t:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, i64)">, tail_kind=$g.tail_call.tail] %record_sum, %s, %1, %2
+    %2:llvm<i64> = g.iconst [5]
+    %t:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, i64)">, tail_kind=$g.tail_call.tail] %record_sum, %s, %2, %1
     g.return
     > ^exit %3, %t
   ^exit(%4:state, %5:llvm<i64>):
@@ -336,18 +337,18 @@ func @record_saved_tail {
 func @record_dynamic_tail {
   attributes "frame-pointer"="all" uwtable
   ^entry(%0:state, %n:llvm<i64>, %a:llvm<i64>, %callback:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [5]
-    %record_sum:llvm<ptr> = g.global [@record_sum]
+    %1:llvm<i64> = g.iconst [63]
+    %size:llvm<i64> = g.and %n, %1
     %2:llvm<i64> = g.iconst [16]
-    %3:llvm<i64> = g.iconst [63]
-    %size:llvm<i64> = g.and %n, %3
     %count:llvm<i64> = g.add %size, %2
-    %buffer:llvm<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>] %count, %0
-    %5:state = g.store [align=16, volatile=true] %a, %buffer, %4
-    %r:llvm<i64>, %6:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %5
-    %v:llvm<i64>, %7:state = g.load [align=16, volatile=true] %buffer, %6
+    %buffer:llvm<ptr>, %3:state = g.alloca [align=16, allocated_type=llvm<i8>] %count, %0
+    %4:state = g.store [align=16, volatile=true] %a, %buffer, %3
+    %r:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %4
+    %v:llvm<i64>, %6:state = g.load [align=16, volatile=true] %buffer, %5
+    %record_sum:llvm<ptr> = g.global [@record_sum]
     %s:llvm<i64> = g.add %r, %v
-    %t:llvm<i64>, %8:state = g.call [function_type=llvm<"i64 (i64, i64)">, tail_kind=$g.tail_call.tail] %record_sum, %s, %1, %7
+    %7:llvm<i64> = g.iconst [5]
+    %t:llvm<i64>, %8:state = g.call [function_type=llvm<"i64 (i64, i64)">, tail_kind=$g.tail_call.tail] %record_sum, %s, %7, %6
     g.return
     > ^exit %8, %t
   ^exit(%9:state, %10:llvm<i64>):
@@ -386,19 +387,19 @@ func @record_dynamic_tail {
 func @record_wrapped {
   attributes uwtable
   ^entry(%0:state, %take:llvm<i1>, %callback:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [7]
-    %2:llvm<i64> = g.iconst [1]
-    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6)] %take
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [7]
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %take
     > ^slow %0
     > ^fast %0
   ^slow(%3:state):
     %r:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %3
-    %next:llvm<i64> = g.add %r, %2
+    %next:llvm<i64> = g.add %r, %1
     g.return
     > ^exit %4, %next
   ^fast(%5:state):
     g.return
-    > ^exit %5, %1
+    > ^exit %5, %2
   ^exit(%6:state, %7:llvm<i64>):
 }
 // ```output
@@ -421,39 +422,78 @@ func @record_wrapped {
 func @record_cold {
   attributes "frame-pointer"="all" uwtable
   ^entry(%0:state, %take:llvm<i1>, %callback:llvm<ptr>):
-    %1:llvm<i64> = g.iconst [7]
-    %2:llvm<i64> = g.iconst [1]
-    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6)] %take
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [7]
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %take
     > ^slow %0
     > ^fast %0
   ^slow(%3:state):
     %r:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %3
-    %next:llvm<i64> = g.add %r, %2
+    %next:llvm<i64> = g.add %r, %1
     g.return
     > ^exit %4, %next
   ^fast(%5:state):
     g.return
-    > ^exit %5, %1
+    > ^exit %5, %2
   ^exit(%6:state, %7:llvm<i64>):
 }
 // ```output
 // record_cold:
 // 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB11_2
+// 	movl	$7, %eax
+// 	retq
+// .LBB11_2:
 // 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
 // 	movq	%rsp, %rbp
 // 	.cfi_def_cfa_register %rbp
-// 	testb	$1, %dil
-// 	jne	.LBB11_2
-// 	movl	$7, %eax
+// 	callq	*%rsi
+// 	incq	%rax
 // 	popq	%rbp
 // 	.cfi_def_cfa %rsp, 8
 // 	retq
-// .LBB11_2:
-// 	.cfi_def_cfa %rbp, 16
-// 	callq	*%rsi
-// 	incq	%rax
+// 	.cfi_endproc
+// ```
+func @record_cold_join {
+  attributes "frame-pointer"="all" uwtable
+  ^entry(%0:state, %take:llvm<i1>, %a:llvm<i64>, %callback:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [3]
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %take
+    > ^slow %0
+    > ^join %0, %a
+  ^slow(%2:state):
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %callback, %2
+    %s:llvm<i64> = g.add %r, %a
+    g.br
+    > ^join %3, %s
+  ^join(%4:state, %v:llvm<i64>):
+    %w:llvm<i64> = g.mul %v, %1
+    g.return
+    > ^exit %4, %w
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// record_cold_join:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB12_2
+// 	leaq	(%rsi,%rsi,2), %rax
+// 	retq
+// .LBB12_2:
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%rsi
+// 	pushq	%rax
+// 	callq	*%rdx
+// 	addq	-8(%rbp), %rax
+// 	leaq	(%rax,%rax,2), %rax
+// 	addq	$16, %rsp
 // 	popq	%rbp
 // 	.cfi_def_cfa %rsp, 8
 // 	retq

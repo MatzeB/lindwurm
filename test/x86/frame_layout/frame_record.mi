@@ -588,24 +588,23 @@ func @record_cold scheduled registers_assigned frame_layouted {
 // func @record_cold scheduled registers_assigned frame_layouted frame_lowered {
 //   attributes "frame-pointer"="all" uwtable
 //   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state, %11:x.rsp = x.PUSH64r %0:state, %3:x.rsp, %5:x.gr64
-//     %12:x.gr64[x.rbp], %13:state = x.MOV64rr %11:x.gr64, %10:state
-//     %14:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
-//     x.JCC_1 [$x.not_equal, probabilities=(0x0020bc3a, 0x7fdf43c6)] %14:x.eflags
+//     %10:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x0020bc3a, 0x7fdf43c6)] %10:x.eflags
 //     > ^slow %0
 //     > ^fast %0
-//   ^slow(%15:state):
-//     %16:state, %17:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %2:x.gr64, %13:state
+//   ^slow(%11:state):
+//     %12:state, %13:x.rsp = x.PUSH64r %11:state, %3:x.rsp, %5:x.gr64
+//     %14:x.gr64[x.rbp], %15:state = x.MOV64rr %13:x.gr64, %12:state
+//     %16:state, %17:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %2:x.gr64, %15:state
 //     %18:x.gr64[x.rax] = x.LEA64r [1(#0)] %17:x.gr64
-//     %19:state, %20:x.gr64[x.rbp], %21:x.rsp = x.POP64r %16:state, %11:x.rsp
+//     %19:state, %20:x.gr64[x.rbp], %21:x.rsp = x.POP64r %16:state, %13:x.rsp
 //     x.RET64 %19:state
 //     > ^exit %19, %18, %21, %4, %20, %6, %7, %8, %9
 //   ^fast(%22:state):
 //     %23:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [7]
-//     %24:state, %25:x.gr64[x.rbp], %26:x.rsp = x.POP64r %22:state, %11:x.rsp
-//     x.RET64 %24:state
-//     > ^exit %24, %23, %26, %4, %25, %6, %7, %8, %9
-//   ^exit(%27:state, %28:x.rax, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+//     x.RET64
+//     > ^exit %22, %23, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 //   frame {
 //     size=8
 //   }

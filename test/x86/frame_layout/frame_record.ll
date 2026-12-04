@@ -117,7 +117,8 @@ fast:
   ret i64 7
 }
 
-; Frame-pointer policy keeps the record at entry, including the fast return.
+; The record is shrink-wrapped as any frame: only the slow block pushes it,
+; and the fast return touches neither the stack nor RBP.
 define i64 @record_cold(i1 %take, ptr %callback)
     "frame-pointer"="all" uwtable {
   br i1 %take, label %slow, label %fast, !prof !0
@@ -127,6 +128,22 @@ slow:
   ret i64 %next
 fast:
   ret i64 7
+}
+
+; The slow path pops the record on its edge into the join, where RBP holds
+; the caller's value on both paths again.
+define i64 @record_cold_join(i1 %take, i64 %a, ptr %callback)
+    "frame-pointer"="all" uwtable {
+entry:
+  br i1 %take, label %slow, label %join, !prof !0
+slow:
+  %r = notail call i64 %callback()
+  %s = add i64 %r, %a
+  br label %join
+join:
+  %v = phi i64 [%s, %slow], [%a, %entry]
+  %w = mul i64 %v, 3
+  ret i64 %w
 }
 
 !0 = !{!"branch_weights", i32 1, i32 1000}

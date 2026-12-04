@@ -15,6 +15,7 @@ declare i64 @record_cold(i1, ptr)
 declare i64 @record_saved_tail(i64, ptr)
 declare i64 @record_dynamic_tail(i64, i64, ptr)
 declare i64 @record_wrapped(i1, ptr)
+declare i64 @record_cold_join(i1, i64, ptr)
 declare i32 @_Unwind_Backtrace(ptr, ptr)
 declare i32 @puts(ptr)
 
@@ -28,6 +29,8 @@ declare i32 @puts(ptr)
 @dynamic_tail_name = private constant [20 x i8] c"record_dynamic_tail\00"
 @wrapped_name = private constant [15 x i8] c"record_wrapped\00"
 @fast_name = private constant [12 x i8] c"record_fast\00"
+@join_name = private constant [17 x i8] c"record_cold_join\00"
+@join_fast_name = private constant [17 x i8] c"record_join_fast\00"
 
 @seen_depth = global i64 0, align 8
 @loop_two_name = private constant [16 x i8] c"record_loop_two\00"
@@ -122,5 +125,13 @@ define i32 @main() "frame-pointer"="all" uwtable {
   %s10 = add i32 %s9, %f11
   %s11 = add i32 %s10, %f12
   %s12 = add i32 %s11, %f13
-  ret i32 %s12
+  %join = call i64 @record_cold_join(i1 true, i64 5, ptr @depth)
+  %join_sum = add i64 %through, 5
+  %join_expected = mul i64 %join_sum, 3
+  %f14 = call i32 @check(ptr @join_name, i64 %join, i64 %join_expected)
+  %join_fast = call i64 @record_cold_join(i1 false, i64 5, ptr @depth)
+  %f15 = call i32 @check(ptr @join_fast_name, i64 %join_fast, i64 15)
+  %s13 = add i32 %s12, %f14
+  %s14 = add i32 %s13, %f15
+  ret i32 %s14
 }
