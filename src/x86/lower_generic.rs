@@ -286,6 +286,11 @@ fn struct_elements(ty: &LlvmType, fields: &[LlvmType], text: &str) -> Option<Vec
         .collect()
 }
 
+/// Whether a lane is a `ptrtoint` constant expression.
+fn is_pointer_integer(lane: &Const) -> bool {
+    matches!(lane, Const::Text(_, text) if text.starts_with("ptrtoint "))
+}
+
 fn flag_bits(flags: &[String]) -> u32 {
     (if flags.iter().any(|f| f == "nsw") {
         1
@@ -298,6 +303,62 @@ fn flag_bits(flags: &[String]) -> u32 {
     })
 }
 
+/// Expand a scalar constant cast or `add`, `sub`, `xor` into the operation computing it, in the
+/// block of the constant (Python's `expand_constant_expression` in isel/expand.py).
+fn expand_constant_expression(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> Option<ValueId> {
+    use GenericOp::*;
+    let value = cx.result(operation);
+    let ty = cx.value_type(value);
+    if matches!(ty, LlvmType::Vector { .. }) {
+        return None;
+    }
+    let text = constant_text(cx.context, value)?;
+    let expr = parse_constant_expr(&text)?;
+    // Python expands a constant `ptrtoaddr` as `ptrtoint` (isel/expand.py).
+    let casts: [(&str, GenericOp); 6] = [
+        ("inttoptr", Inttoptr),
+        ("ptrtoint", Ptrtoint),
+        ("ptrtoaddr", Ptrtoint),
+        ("bitcast", Bitcast),
+        ("addrspacecast", AddrSpaceCast),
+        ("trunc", Trunc),
+    ];
+    let binary: [(&str, GenericOp); 3] = [("add", Add), ("sub", Sub), ("xor", Xor)];
+    let op = casts
+        .iter()
+        .chain(binary.iter())
+        .find(|(name, _)| *name == expr.opcode)
+        .map(|&(_, op)| op)?;
+    let operands: Option<Vec<Const>> = expr
+        .operands
+        .iter()
+        .map(|(t, v)| operand_const(t, v))
+        .collect();
+    let operands: Vec<ValueId> = operands?
+        .iter()
+        .map(|c| build_constant(cx.context, cx.function, c))
+        .collect();
+    let flags = crate::mir::generic::Flags(flag_bits(&expr.flags));
+    let properties: GenericProps = if binary.iter().any(|&(_, binary)| binary == op) {
+        BinOp {
+            flags,
+            ..BinOp::new()
+        }
+        .into()
+    } else {
+        Cast {
+            flags,
+            ..Cast::new()
+        }
+        .into()
+    };
+    let block = cx.block_of(operation);
+    Some(cx.build_value(block, op, &ty, &operands, properties))
+}
+
 /// Expand a scalar constant expression into the operation computing it: casts, `add`, `sub`,
 /// `xor`, and a `getelementptr` as pointer additions or, with variable indices, a GEP. Children
 /// are constants again and are expanded in turn.
@@ -308,24 +369,37 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     let Some(text) = constant_text(cx.context, value) else {
         return false;
     };
+    if let Some(replacement) = expand_constant_expression(cx, operation) {
+        replace_pure(cx.context, operation, replacement);
+        return true;
+    }
     if let LlvmType::Vector {
         count,
         scalable: false,
         element,
     } = &ty
     {
-        // The lanes of a vector of pointers are scalar constants like any other.
-        if !matches!(**element, LlvmType::Pointer { .. }) {
-            return false;
-        }
-        let Some(lanes) = vector_lanes(&ty, *count as usize, element, &text)
-            .or_else(|| gep_lanes(*count as usize, element, &text))
-        else {
+        // Select symbolic lanes through scalar address lowering: the lanes of a vector of
+        // pointers, and the `ptrtoint` lanes of an integer vector. Expand casts before building
+        // insertions so simplification cannot rebuild the original vector constant from its
+        // unchanged constant operands.
+        let lanes = if matches!(**element, LlvmType::Pointer { .. }) {
+            vector_lanes(&ty, *count as usize, element, &text)
+                .or_else(|| gep_lanes(*count as usize, element, &text))
+        } else {
+            vector_lanes(&ty, *count as usize, element, &text)
+                .filter(|lanes| lanes.iter().any(is_pointer_integer))
+        };
+        let Some(lanes) = lanes else {
             return false;
         };
         let mut result = build_undef(cx.context, cx.function, &ty);
-        for (index, lane) in lanes.into_iter().enumerate() {
-            let lane = build_constant(cx.context, cx.function, &lane);
+        for (index, element) in lanes.into_iter().enumerate() {
+            let mut lane = build_constant(cx.context, cx.function, &element);
+            if is_pointer_integer(&element) {
+                let owner = matchers::defining_op(cx.context, lane).expect("a constant");
+                lane = expand_constant_expression(cx, owner).expect("an expanded cast");
+            }
             let position = build_iconst(cx.context, cx.function, LlvmType::Integer(32), index);
             let block = cx.block_of(operation);
             result = cx.build_value(block, InsertElement, &ty, &[result, lane, position], Plain);
@@ -376,45 +450,6 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     let Some(operands) = operands else {
         return false;
     };
-    // Python expands a constant `ptrtoaddr` as `ptrtoint` (isel/expand.py).
-    let casts: [(&str, GenericOp); 6] = [
-        ("inttoptr", Inttoptr),
-        ("ptrtoint", Ptrtoint),
-        ("ptrtoaddr", Ptrtoint),
-        ("bitcast", Bitcast),
-        ("addrspacecast", AddrSpaceCast),
-        ("trunc", Trunc),
-    ];
-    let binary: [(&str, GenericOp); 3] = [("add", Add), ("sub", Sub), ("xor", Xor)];
-    let op = casts
-        .iter()
-        .chain(binary.iter())
-        .find(|(name, _)| *name == expr.opcode)
-        .map(|&(_, op)| op);
-    if let Some(op) = op {
-        let operands: Vec<ValueId> = operands
-            .iter()
-            .map(|c| build_constant(cx.context, cx.function, c))
-            .collect();
-        let flags = crate::mir::generic::Flags(flag_bits(&expr.flags));
-        let properties: GenericProps = if binary.iter().any(|&(_, binary)| binary == op) {
-            BinOp {
-                flags,
-                ..BinOp::new()
-            }
-            .into()
-        } else {
-            Cast {
-                flags,
-                ..Cast::new()
-            }
-            .into()
-        };
-        let block = cx.block_of(operation);
-        let result = cx.build_value(block, op, &ty, &operands, properties);
-        replace_pure(cx.context, operation, result);
-        return true;
-    }
     if expr.opcode != "getelementptr" {
         return false;
     }
