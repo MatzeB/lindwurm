@@ -1085,9 +1085,8 @@ fn rule_lower_frem() -> RewriteRule<GenericExtra> {
 }
 
 /// Use compiler runtime helpers for i128 division and float conversions. Divisions keep their
-/// input/output state, including unused results. Pure conversions use an arbitrary state like
-/// frem: the helper introduces no source-visible memory effect and its data result orders its
-/// consumers.
+/// input/output state, including arbitrary state for safe divisions and real state for
+/// potentially trapping ones. Pure conversions use an arbitrary state like frem.
 fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let name = GenericOp::from_id(cx.context.opcode(operation)).expect("an operation");
     let ty = cx.value_type(cx.result(operation));
@@ -1136,7 +1135,8 @@ fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
         }
     };
     if division.is_some() {
-        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, None, false);
+        let unordered = reads_no_order(cx, operation);
+        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, None, unordered);
         replace_call(cx.context, operation, call);
     } else {
         let entry = cx.function.entry(cx.context).expect("an entry block");
