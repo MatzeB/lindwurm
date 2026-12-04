@@ -33,13 +33,15 @@
 
 use super::features::{FeatureAVX, FeatureCX16};
 use super::policy::X86Policy;
-use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
+use crate::hash::{HashMap, HashSet};
+use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::generic_build::{ResultType, build_iconst, build_poison, build_values};
 use crate::isel::generic_rewrite::GenericExtra;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::mir::generic::{
     AtomicCmpXchg, AtomicOrdering, AtomicRmw, Fence, GenericProps, Indices, Load, Plain, Store,
 };
+use crate::mir::generic::{Fields, piece_properties};
 use crate::mir::state::{input_state, state_result};
 use crate::mir::x86_ops::X86Op;
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -166,6 +168,203 @@ fn exchange(
     (old, success, state)
 }
 
+fn cas_result_fields() -> [LlvmType; 2] {
+    [i128_type(), LlvmType::Integer(1)]
+}
+
+fn cas_result_type() -> LlvmType {
+    LlvmType::Struct {
+        fields: cas_result_fields().to_vec(),
+        packed: false,
+    }
+}
+
+fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// Store a whole compare-exchange result at its field offsets.
+fn store_cas_result(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    parts: (ValueId, ValueId),
+) -> Result<(), String> {
+    let GenericProps::Store(properties) = matchers::generic(cx.context, operation).clone() else {
+        panic!("a store record");
+    };
+    if properties.volatile || properties.ordering.is_some() {
+        return Err("Cannot split a volatile or atomic cmpxchg result store".into());
+    }
+    let block = cx.block_of(operation);
+    let pointer = matchers::data_inputs(cx.context, operation)[1];
+    let mut state = input_state(cx.context, operation);
+    let cas_result = cas_result_type().to_llvm().expect("a data type");
+    let alignment = if properties.align != 0 {
+        properties.align as u64
+    } else {
+        cx.layout
+            .abi_alignment(&cas_result)
+            .map_err(|e| format!("{e:?}"))?
+    };
+    let offsets = cx
+        .layout
+        .struct_layout(&cas_result)
+        .map_err(|e| format!("{e:?}"))?
+        .field_offsets;
+    for (value, offset) in [parts.0, parts.1].into_iter().zip(offsets) {
+        let mut address = pointer;
+        if offset != 0 {
+            let pointer_type = cx.value_type(pointer);
+            let amount = build_iconst(cx.context, cx.function, i64_type(), offset);
+            address = cx.build_value(
+                block,
+                GenericOp::PtrAdd,
+                &pointer_type,
+                &[pointer, amount],
+                Plain,
+            );
+        }
+        let record = piece_properties(
+            cx.context,
+            GenericOp::Store,
+            operation,
+            Fields::new().align(gcd(alignment, offset) as i64),
+        )?;
+        state = build_values(
+            cx.context,
+            block,
+            GenericOp::Store,
+            [Type::State],
+            &[value, address, state],
+            record,
+        )[0];
+    }
+    let old = state_result(cx.context, operation);
+    cx.context.replace_uses_with(old, Some(state));
+    cx.context.invalidate_operation(operation);
+    Ok(())
+}
+
+/// Replace the readers of a whole compare-exchange result `value` with its `parts`: the
+/// extractions, and stores of it. An edge passing it to one of `old_arguments` is left for the
+/// caller.
+fn replace_cas_readers(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    value: ValueId,
+    parts: (ValueId, ValueId),
+    old_arguments: Option<&HashSet<ValueId>>,
+) -> Result<(), String> {
+    let uses = cx.context.value(value).uses().to_vec();
+    for use_ in uses {
+        let operand = cx.context.operand(use_);
+        let number = operand.number;
+        match operand.owner {
+            OperandOwner::Edge(edge) => {
+                if let Some(old) = old_arguments {
+                    let dest = cx.context.edge(edge).dest;
+                    if old.contains(&cx.context.block(dest).arguments()[number]) {
+                        // The edge's aggregate argument will be removed once its scalar
+                        // operands have been wired.
+                        continue;
+                    }
+                }
+            }
+            OperandOwner::Operation(reader) => {
+                if cx.context.opcode(reader) == GenericOp::ExtractValue.id() {
+                    let GenericProps::Indices(indices) = matchers::generic(cx.context, reader)
+                    else {
+                        panic!("an extractvalue's indices");
+                    };
+                    let [index] = indices.indices[..] else {
+                        panic!("an extractvalue of one index");
+                    };
+                    let result = cx.result(reader);
+                    let replacement = if index == 0 { parts.0 } else { parts.1 };
+                    cx.context.replace_uses_with(result, Some(replacement));
+                    cx.context.invalidate_operation(reader);
+                    continue;
+                }
+                if cx.context.opcode(reader) == GenericOp::Store.id() && number == 0 {
+                    store_cas_result(cx, reader, parts)?;
+                    continue;
+                }
+            }
+        }
+        return Err("Unsupported use of a whole i128 cmpxchg result".into());
+    }
+    Ok(())
+}
+
+/// Give a PHI of a cmpxchg result separate old-value and success arguments.
+pub fn split_cmpxchg_arguments(cx: &mut RewriteContext<'_, GenericExtra>) -> Result<bool, String> {
+    let cas_result = cas_result_type().result_type();
+    let blocks = cx.blocks();
+    let mut arguments: Vec<(ValueId, (ValueId, ValueId))> = Vec::new();
+    let inner = if blocks.len() >= 2 {
+        &blocks[1..blocks.len() - 1]
+    } else {
+        &[]
+    };
+    for &block in inner {
+        let existing = cx.context.block(block).arguments().to_vec();
+        for argument in existing.into_iter().skip(1) {
+            if cx.context.value(argument).ty == cas_result {
+                let [old, success] = cas_result_fields().map(|t| t.result_type());
+                let old = cx.context.add_argument(block, old);
+                let success = cx.context.add_argument(block, success);
+                arguments.push((argument, (old, success)));
+            }
+        }
+    }
+    if arguments.is_empty() {
+        return Ok(false);
+    }
+    let by_argument: HashMap<ValueId, (ValueId, ValueId)> = arguments.iter().copied().collect();
+    for &(argument, _) in &arguments {
+        let ValueProducer::Block(block) = cx.context.value(argument).owner else {
+            unreachable!("a block argument")
+        };
+        let number = cx.context.value(argument).number;
+        for edge in cx.context.block(block).incoming().to_vec() {
+            let operand = cx.context.edge(edge).operands()[number];
+            let incoming = matchers::operand_value(cx.context, operand);
+            let parts = match by_argument.get(&incoming) {
+                Some(&parts) => parts,
+                None => {
+                    let source = cx.context.edge(edge).source;
+                    let [old, success] = cas_result_fields();
+                    let old = cx.build_value(
+                        source,
+                        GenericOp::ExtractValue,
+                        &old,
+                        &[incoming],
+                        Indices::new(vec![0]),
+                    );
+                    let success = cx.build_value(
+                        source,
+                        GenericOp::ExtractValue,
+                        &success,
+                        &[incoming],
+                        Indices::new(vec![1]),
+                    );
+                    (old, success)
+                }
+            };
+            for part in [parts.0, parts.1] {
+                cx.context.add_operand(OperandOwner::Edge(edge), Some(part));
+            }
+        }
+    }
+    let old: HashSet<ValueId> = by_argument.keys().copied().collect();
+    for &(argument, parts) in &arguments {
+        replace_cas_readers(cx, argument, parts, Some(&old))?;
+    }
+    for &(argument, _) in &arguments {
+        cx.context.remove_block_argument(argument);
+    }
+    Ok(true)
+}
+
 /// A `cmpxchg` of i128 as `x86.cmpxchg_pair` of its halves.
 fn lower_cmpxchg_pair(
     cx: &mut RewriteContext<'_, GenericExtra>,
@@ -184,19 +383,6 @@ fn lower_cmpxchg_pair(
         panic!("a cmpxchg record");
     };
     require(cx16, properties.align, "cmpxchg");
-    let mut readers = Vec::new();
-    for &use_ in cx.context.value(result).uses() {
-        let reader = match cx.context.operand(use_).owner {
-            OperandOwner::Operation(reader)
-                if cx.context.opcode(reader) == GenericOp::ExtractValue.id() =>
-            {
-                reader
-            }
-            // Wide integers have no `insertvalue` to make the struct again.
-            _ => panic!("Unsupported cmpxchg of i128 read whole, not by extractvalue"),
-        };
-        readers.push(reader);
-    }
     let block = cx.block_of(cmpxchg);
     let inputs = matchers::data_inputs(cx.context, cmpxchg);
     let (pointer, expected, new) = (inputs[0], inputs[1], inputs[2]);
@@ -212,19 +398,7 @@ fn lower_cmpxchg_pair(
         (new_low, new_high),
         properties,
     );
-    for reader in readers {
-        let GenericProps::Indices(indices) = matchers::generic(cx.context, reader) else {
-            panic!("an extractvalue's indices");
-        };
-        let [index] = indices.indices[..] else {
-            panic!("an extractvalue of one index");
-        };
-        let reader_result = cx.result(reader);
-        let replacement = if index == 0 { old } else { success };
-        cx.context
-            .replace_uses_with(reader_result, Some(replacement));
-        cx.context.invalidate_operation(reader);
-    }
+    replace_cas_readers(cx, result, (old, success), None).unwrap_or_else(|e| panic!("{e}"));
     let cmpxchg_state = state_result(cx.context, cmpxchg);
     cx.context.replace_uses_with(cmpxchg_state, Some(state));
     cx.context.invalidate_operation(cmpxchg);

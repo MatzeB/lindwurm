@@ -2486,14 +2486,16 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     );
     crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
     lower_dynamic_allocas(&mut cx);
-    let saved = crate::x86::select::save_stack_around_invokes(
-        &mut cx,
-        if policy.features.contains(crate::x86::features::FeatureAVX) {
-            256
-        } else {
-            128
-        },
-    )?;
+    let split = crate::x86::atomic_pairs::split_cmpxchg_arguments(&mut cx)?;
+    let saved = split
+        | crate::x86::select::save_stack_around_invokes(
+            &mut cx,
+            if policy.features.contains(crate::x86::features::FeatureAVX) {
+                256
+            } else {
+                128
+            },
+        )?;
     fold_subtracted_constant_divisions(&mut cx);
     let mut changed = rewrite_generic_mir(&mut cx, &x86_rewrites(&policy))? | saved;
     // Preserve complete word idioms before choosing their free-width parts.
