@@ -37,11 +37,54 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
+    typ_i1,
     typ_x86_fp80,
 )
 from mir.mioperation import MIOperationName, MIOperationProperties
 
 _SATURATING = ("llvm.uadd.sat", "llvm.usub.sat", "llvm.sadd.sat", "llvm.ssub.sat")
+
+
+def expand_odd_bit_count(operation: Operation) -> Value | None:
+    """Promote ctlz/cttz to a supported width and preserve the zero case."""
+    props = operation.props(BuiltinCallProperties)
+    typ = props.function_type.return_type
+    widths = (8, 16, 32, 64, 128)
+    if not isinstance(typ, IntegerType) or typ.bits in widths or typ.bits > widths[-1]:
+        return None
+    stem = props.callee_name.rsplit(".", 1)[0]
+    arguments = g.call_arguments(operation)
+    if (
+        props.function_type != FunctionType(typ, (typ, typ_i1), False)
+        or len(arguments) != 2
+    ):
+        raise ValueError(f"Invalid signature for {props.callee_name}")
+    source, zero_poison = arguments
+    poison = g.int_constant(zero_poison)
+    if poison is None:
+        raise ValueError(f"{props.callee_name} requires an immediate zero-poison flag")
+    block = operation.block
+    function = function_of(block)
+    wide = IntegerType(next(bits for bits in widths if bits >= typ.bits))
+    operand = build_value(block, generic_ops.I_ZExt, wide, (source,), CastProperties())
+    leading = stem == "llvm.ctlz"
+    if not leading and not poison:
+        # The first bit above the input makes cttz(0) equal the old width.
+        operand = _binary(block, generic_ops.I_Or, operand, 1 << typ.bits, wide)
+        zero_poison = build_iconst(function, typ_i1, 1)
+    signature = FunctionType(wide, (wide, typ_i1), False)
+    callee = declare_function(function, f"{stem}.i{wide.bits}", signature)
+    counted = build_call(
+        block,
+        wide,
+        (build_constant(function, callee), operand, zero_poison),
+        build_call_properties(
+            generic_ops.I_Call, {"function_type": signature, "num_arguments": 2}
+        ),
+    ).results[0]
+    if leading:
+        counted = _binary(block, generic_ops.I_Sub, counted, wide.bits - typ.bits, wide)
+    return build_value(block, generic_ops.I_Trunc, typ, (counted,), CastProperties())
 
 
 def expand_odd_bitreverse(value: Operation) -> Value | None:

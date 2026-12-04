@@ -39,6 +39,7 @@ from isel.expand import (
     expand_integer_intrinsic,
     expand_is_fpclass,
     expand_minmax,
+    expand_odd_bit_count,
     expand_odd_bitreverse,
     expand_three_way_compare,
 )
@@ -451,6 +452,10 @@ R_EXPAND_I128_BIT_INTRINSIC = RewriteRule(
         "llvm.bswap.",
         "llvm.bitreverse.",
     ),
+)
+R_EXPAND_ODD_BIT_COUNT = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_odd_bit_count),
+    callee_prefixes=("llvm.ctlz.", "llvm.cttz."),
 )
 R_EXPAND_BITREVERSE = RewriteRule(
     partial(_expand_intrinsic, expand=expand_odd_bitreverse),
@@ -1534,6 +1539,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         ),
         R_LOWER_MINMAX,
         R_EXPAND_I128_BIT_INTRINSIC,
+        R_EXPAND_ODD_BIT_COUNT,
         RewriteRule(
             partial(_lower_ctpop, policy=policy), callee_prefixes=("llvm.ctpop.",)
         ),

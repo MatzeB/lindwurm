@@ -1633,6 +1633,10 @@ for one variable, which it does, where llc calls again.
   duplicated; x86 forwards these freezes to the already fixed MIR values.
   The new subtractions wrap so `INT_MIN` remains valid when abs's poison flag
   is false. Other forms use the generic abs expansion.
+- Odd-width scalar `ctlz` and `cttz` first zero-extend to a supported width.
+  The leading count subtracts the padding. A trailing count with defined
+  zero sets the first padding bit so a zero input counts the original width.
+
 - **Bit counts and byte swaps** (`x86/isel/_isel_intrinsics.py`) use LZCNT,
   TZCNT (BMI) and POPCNT where the policy's features have them, in LLVM's
   forms: `llvm.ctlz` is `lzcnt`, which counts the width for zero, of an `i8`
