@@ -112,6 +112,7 @@ def carry_loop_invariants(
     stand_in: Callable[[Value, RegisterClass], RegisterClassResult],
     rematerializable: Callable[[Value], bool],
     rematerialize: Callable[[Operation, Value], Value],
+    is_constant_pool_load: Callable[[Operation], bool],
     fold_constant: Callable[[Operation, int, Value], object | None] | None = None,
 ) -> tuple[dict[Value, CarriedValue], bool]:
     """Split chosen invariants at their loop headers. Return the new header
@@ -133,6 +134,9 @@ def carry_loop_invariants(
     definition at the end of the block that enters the loop instead, and the
     loop reads the clone. The clone can be rebuilt as well, and the original
     stays for the reads outside the loop, where dropping it costs nothing.
+    An inner loop leaves a constant-pool load defined outside its enclosing
+    loop in place, so entering the inner loop cannot repeat the load on
+    every outer round.
 
     With `fold_constant`, a rematerializable candidate the room leaves out
     has its reads in the loop take their memory form instead, where the
@@ -194,11 +198,25 @@ def carry_loop_invariants(
             for block in members
             for operation in block.operations
         )
+        enclosing = (
+            _members(loop.parent, cache)
+            if loop.parent is not None and loop.parent.depth > 0
+            else None
+        )
         candidates: list[tuple[float, int, Value]] = []
         for value in live_through:
             if value in outer or is_arbitrary(value):
                 continue
-            if calls and rematerializable(value):
+            recipe = rematerializable(value)
+            if (
+                recipe
+                and enclosing is not None
+                and isinstance(value.owner, Operation)
+                and value.owner.block not in enclosing
+                and is_constant_pool_load(value.owner)
+            ):
+                continue
+            if calls and recipe:
                 # The allocator keeps loop constants in registers the call
                 # does not clobber already. A clone made on the way in got
                 # one it does, and was rebuilt on every round
@@ -207,7 +225,7 @@ def carry_loop_invariants(
             if register_class(value) is None:
                 continue
             reads = _reads(value, members)
-            if rematerializable(value):
+            if recipe:
                 # A read in a fixed register gets a copy or its own clone
                 # either way.
                 reads = [use for use in reads if not _fixed(use)]

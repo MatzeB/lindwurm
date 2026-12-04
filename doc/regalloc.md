@@ -1629,8 +1629,12 @@ Reads in a fixed register do not count towards the choice: they need a copy
 or a clone of their own either way. Loops with a call are left to the
 allocator's handling of loop constants, which keeps them in registers the call
 does not clobber; a clone made on the way in got a clobbered one and was
-rebuilt on every round. Multiple-entry loops and loops that run no more often than their entry are skipped. The
-pressure is measured once, before any split, and bank-wide: fixed registers
+rebuilt on every round. Multiple-entry loops and loops that run no more
+often than their entry are skipped. An inner loop also leaves a constant
+pool load defined outside its enclosing loop at its definition. Rebuilding
+it on the inner entry can repeat the load on every round of the enclosing
+loop.
+The pressure is measured once, before any split, and bank-wide: fixed registers
 and subclasses can still make the allocator spill the argument inside the
 loop, which then costs a reload per read as it did before. Across a call in
 the loop the argument needs a callee-saved register; the count leaves room

@@ -1192,6 +1192,11 @@ def _constant_key(
     return address.symbol_or_stackaddress, address.offset, spec.size
 
 
+def is_constant_pool_load(operation: Operation) -> bool:
+    """Whether a whole rematerializable load reads a constant pool entry."""
+    return _pool_read(operation) is not None
+
+
 def constant_read(operation: Operation) -> tuple[object, int, int] | None:
     """What a whole load from the constant pool reads, as the key
     regalloc/check.py matches folded reads by; None for other operations."""

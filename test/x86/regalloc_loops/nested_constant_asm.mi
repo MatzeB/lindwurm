@@ -1,0 +1,84 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc
+// A pool vector stays outside both loops despite an inline asm on the outer latch.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i8> @nested_constant(ptr, i32, i64) "target-features"="+ssse3,+avx"
+}
+g = import generic
+x = import x86
+func @nested_constant scheduled {
+  attributes "target-features"="+ssse3,+avx"
+  constant_pool {
+    @const.nested_constant.v128.032c3818021f0c18110b050608041f11 = private unnamed_addr constant <2 x i64> <i64 1228080846851022609, i64 228619356855012376>, align 16
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.arbitrary_state
+    %12:state, %13:x.vr128 = x.VMOVUPSrm [@const.nested_constant.v128.032c3818021f0c18110b050608041f11@RIPREL] %11:state
+    %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %15:x.vr128 = x.V_SET0
+    x.JMP_1
+    > ^outer %0, %14, %15
+  ^exit.0(%16:state):
+    x.RET64
+    > ^exit %16, %24, %4, %5, %6, %7, %8, %9, %10
+  ^inner(%17:state, %18:x.gr64, %19:x.gr64, %20:x.vr128):
+    %21:state, %22:x.vr128 = x.VMOVUPSrm [(#1)] %17:state, %18:x.gr64
+    %23:x.vr128 = x.VPSHUFBrr %13:x.vr128, %22:x.vr128
+    %24:x.vr128 = x.VPADDBrr %23:x.vr128, %20:x.vr128
+    %25:x.gr64 = x.LEA64r [1(#0)] %19:x.gr64
+    %26:x.eflags = x.CMP64rr %25:x.gr64, %3:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %26:x.eflags
+    > ^inner_inner
+    > ^finish %21
+  ^inner_inner:
+    %27:x.gr64 = x.LEA64r [16(#0)] %18:x.gr64
+    x.JMP_1
+    > ^inner %21, %27, %25, %24
+  ^finish(%28:state):
+    %29:state = x.INLINEASM ["", (), 0x0] %28:state
+    %30:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %33:x.gr64
+    %31:x.eflags = x.CMP32rr %30:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %31:x.eflags
+    > ^finish_outer
+    > ^exit.0 %29
+  ^finish_outer:
+    x.JMP_1
+    > ^outer %29, %30, %24
+  ^outer(%32:state, %33:x.gr64, %34:x.vr128):
+    x.JMP_1
+    > ^inner %32, %1, %14, %34
+  ^exit(%35:state, %36:x.xmm0, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
+}
+// ```output
+// nested_constant:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.nested_constant.v128.032c3818021f0c18110b050608041f11(%rip), %xmm0
+// 	xorl	%eax, %eax
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	%rdi, %rcx
+// 	xorl	%r8d, %r8d
+// 	.p2align	4
+// .LBB0_2:
+// 	vmovups	(%rcx), %xmm2
+// 	vpshufb	%xmm2, %xmm0, %xmm2
+// 	vpaddb	%xmm1, %xmm2, %xmm1
+// 	incq	%r8
+// 	addq	$16, %rcx
+// 	cmpq	%rdx, %r8
+// 	jb	.LBB0_2
+// 	#APP
+// 	#NO_APP
+// 	incl	%eax
+// 	cmpl	%esi, %eax
+// 	jb	.LBB0_1
+// 	vmovaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.nested_constant.v128.032c3818021f0c18110b050608041f11:
+// 	.quad	1228080846851022609
+// 	.quad	228619356855012376
+// ```

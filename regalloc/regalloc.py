@@ -439,6 +439,8 @@ class RegAllocContext:
     fold_constant: Callable[
         [Operation, int, Value], tuple[MIOperation, dict[int, int]] | None
     ] = field(default=lambda *_: None)
+    # Pool reads should not move from before an outer loop to an inner entry.
+    is_constant_pool_load: Callable[[Operation], bool] = field(default=lambda _: False)
     # What an operation the hooks above inserted does with values: a copy, a
     # swap, a store into a spill slot or a load from one, as for
     # regalloc/check.py; None for anything else.
@@ -7343,6 +7345,7 @@ def allocate_registers(
             ctx.stand_in_type,
             _is_rematerializable,
             ctx.rematerialize,
+            ctx.is_constant_pool_load,
             ctx.fold_constant,
         )
         if changed:
