@@ -651,9 +651,9 @@ _I128_DIVISION: dict[OperationName, str] = {
 def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
     """Use compiler runtime helpers for i128 division and float conversions.
 
-    Divisions keep their input/output state, including unused results. Pure
-    conversions use an arbitrary state like frem: the helper introduces no
-    source-visible memory effect and its data result orders its consumers.
+    Divisions keep their input/output state, including arbitrary state for
+    safe divisions and real state for potentially trapping ones. Pure
+    conversions use an arbitrary state like frem.
     """
     function = ctx.function
     name = operation.name
@@ -685,7 +685,7 @@ def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
         helper,
         typ,
         arguments,
-        unordered=name not in _I128_DIVISION,
+        unordered=name not in _I128_DIVISION or _reads_no_order(operation),
     )
     if name in _I128_DIVISION:
         replace_call(operation, call)
