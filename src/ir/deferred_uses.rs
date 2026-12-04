@@ -8,7 +8,7 @@
 //! writes them back.
 //!
 //! [`finish`]: DeferredUses::finish
-use super::{Context, OperandId, ValueId};
+use super::{Context, OperandId, ValueId, ValueProducer};
 use crate::hash::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -114,4 +114,28 @@ impl DeferredUses {
             cx.set_use_list(value, uses);
         }
     }
+}
+
+/// Replace each block argument of `steps` by its value and remove it, in order (Python
+/// `ir/mutate.py`'s `replace_block_arguments`).
+///
+/// The result, use lists and their order included, is that of `cx.replace_uses_with(argument,
+/// Some(value))` and `cx.remove_block_argument(argument)` for each step in turn, with the use
+/// lists kept aside ([`DeferredUses`]): done one by one, a chain of arguments, each replaced by
+/// the next, moves the uses gathered so far again at every step. A step's value is a value of
+/// that time: it may be an argument replaced in a later step, but not one replaced before.
+pub fn replace_block_arguments<T, B>(cx: &mut Context<T, B>, steps: &[(ValueId, ValueId)]) {
+    let mut uses = DeferredUses::new();
+    for &(argument, value) in steps {
+        uses.replace(cx, argument, value);
+        let ValueProducer::Block(block) = cx.value(argument).owner else {
+            panic!("a block argument")
+        };
+        let number = cx.value(argument).number;
+        for &edge in cx.block(block).incoming() {
+            uses.remove(cx.edge(edge).operands()[number]);
+        }
+        cx.remove_block_argument(argument);
+    }
+    uses.finish(cx);
 }

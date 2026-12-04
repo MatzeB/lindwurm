@@ -1085,7 +1085,8 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
     //   uses, in the order of the last such use in its use list: the order in which Python
     //   pushes them, of which only the last push of each matters (an earlier one is popped
     //   after it, when the parameter has not changed since);
-    // - the use lists themselves are kept aside (`DeferredUses`) and written back at the end.
+    // - the replacements are made at the end (`replace_block_arguments`), with the use lists kept
+    //   aside.
     let mut incoming: HashMap<ValueId, HashMap<Option<ValueId>, usize>> = HashMap::default();
     let mut feeds: HashMap<ValueId, Vec<(ValueId, usize)>> = HashMap::default();
     for &parameter in &parameters {
@@ -1116,7 +1117,7 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         }
         feeds.insert(parameter, fed);
     }
-    let mut uses = crate::ir::deferred_uses::DeferredUses::new();
+    let mut steps: Vec<(ValueId, ValueId)> = Vec::new();
     // Parameters whose incoming values changed since they were last found to have several.
     // Popping one that did not change finds what it found before, and is skipped.
     let mut changed: HashSet<ValueId> = parameters.clone();
@@ -1163,19 +1164,11 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
             }
             into.retain(|&(other, _)| parameters.contains(&other) && other != parameter);
         }
-        uses.replace(env.cx, parameter, replacement);
-        let ValueProducer::Block(block) = env.cx.value(parameter).owner else {
-            panic!("a block parameter")
-        };
-        let number = env.cx.value(parameter).number;
-        for &edge in env.cx.block(block).incoming() {
-            uses.remove(env.cx.edge(edge).operands()[number]);
-        }
-        env.cx.remove_block_argument(parameter);
+        steps.push((parameter, replacement));
         parameters.remove(&parameter);
         incoming.remove(&parameter);
     }
-    uses.finish(env.cx);
+    crate::ir::deferred_uses::replace_block_arguments(env.cx, &steps);
 }
 
 /// Drop register obligations for spilled values not read inside a loop.

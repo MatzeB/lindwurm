@@ -263,3 +263,140 @@ fn operation_positions_survive_stale_hints() {
     assert_eq!(c.operation_index(ops[95]), 16);
     assert_eq!(c.operation_index(ops[0]), 0);
 }
+
+/// A small deterministic generator for the argument webs.
+struct Lcg(u64);
+impl Lcg {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as usize) % n
+    }
+}
+
+/// Blocks with arguments fed by each other, an outside value and themselves, and replacement
+/// steps for a chosen order of arguments (Python `ir/tests/test_mutate.py`'s `_argument_web`).
+/// A web: its context, region, values (the outside one first) and steps by value index.
+type ArgumentWeb = (
+    Context<&'static str>,
+    llparse::ir::RegionId,
+    Vec<llparse::ir::ValueId>,
+    Vec<(usize, usize)>,
+);
+
+fn argument_web(seed: u64) -> ArgumentWeb {
+    let mut rng = Lcg(seed);
+    let mut c = Context::<&str>::new();
+    let r = c.create_region(None);
+    let blocks: Vec<_> = (0..5)
+        .map(|i| c.add_block(r, format!("b{i}"), ()))
+        .collect();
+    let terminators: Vec<_> = blocks
+        .iter()
+        .map(|&b| c.add_operation(b, terminator(), ()))
+        .collect();
+    let outside = c.add_result(terminators[0], "t");
+    let mut values = vec![outside];
+    for &block in &blocks[1..] {
+        for _ in 0..3 {
+            values.push(c.add_argument(block, "t"));
+        }
+    }
+    let arguments = values.len() - 1;
+    for _ in 0..12 {
+        let source = blocks[rng.below(blocks.len())];
+        let dest = blocks[1 + rng.below(blocks.len() - 1)];
+        let count = c.block(dest).arguments().len();
+        let fed: Vec<_> = (0..count)
+            .map(|_| values[rng.below(values.len())])
+            .collect();
+        c.add_successor(source, dest, &fed);
+    }
+    for &operation in &terminators {
+        for _ in 0..2 {
+            let value = values[rng.below(values.len())];
+            c.add_operand(OperandOwner::Operation(operation), Some(value));
+        }
+    }
+    let mut candidates: Vec<usize> = (1..values.len()).collect();
+    let mut order = Vec::new();
+    for _ in 0..1 + rng.below(arguments) {
+        order.push(candidates.remove(rng.below(candidates.len())));
+    }
+    let mut steps = Vec::new();
+    for (position, &index) in order.iter().enumerate() {
+        let later: Vec<usize> = (0..values.len())
+            .filter(|i| !order[..=position].contains(i))
+            .collect();
+        steps.push((index, later[rng.below(later.len())]));
+    }
+    (c, r, values, steps)
+}
+
+/// Each value's uses, by their owners: (block, edge slot or none, operand number).
+fn use_lists(
+    c: &Context<&'static str>,
+    r: llparse::ir::RegionId,
+    values: &[llparse::ir::ValueId],
+) -> Vec<Vec<(usize, Option<usize>, usize)>> {
+    let number = |block| {
+        c.region(r)
+            .blocks()
+            .iter()
+            .position(|&b| b == block)
+            .unwrap()
+    };
+    values
+        .iter()
+        .map(|&value| {
+            c.value(value)
+                .uses()
+                .iter()
+                .map(|&use_| {
+                    let operand = c.operand(use_);
+                    assert_eq!(operand.value, Some(value));
+                    match operand.owner {
+                        OperandOwner::Edge(edge) => {
+                            let source = c.edge(edge).source;
+                            let out = c.block(source).outgoing().iter().position(|&e| e == edge);
+                            (number(source), out, operand.number)
+                        }
+                        OperandOwner::Operation(operation) => (
+                            number(c.operation(operation).block.unwrap()),
+                            None,
+                            operand.number,
+                        ),
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn replace_block_arguments_as_one_by_one() {
+    for seed in 0..40 {
+        let (mut c, r, values, steps) = argument_web(seed);
+        for &(argument, value) in &steps {
+            c.replace_uses_with(values[argument], Some(values[value]));
+            c.remove_block_argument(values[argument]);
+        }
+        let expected = use_lists(&c, r, &values);
+        let expected_numbers: Vec<usize> = values.iter().map(|&v| c.value(v).number).collect();
+        let (mut c, r2, values, steps) = argument_web(seed);
+        let pairs: Vec<_> = steps.iter().map(|&(a, v)| (values[a], values[v])).collect();
+        llparse::ir::deferred_uses::replace_block_arguments(&mut c, &pairs);
+        assert_eq!(use_lists(&c, r2, &values), expected, "seed {seed}");
+        let numbers: Vec<usize> = values.iter().map(|&v| c.value(v).number).collect();
+        assert_eq!(numbers, expected_numbers, "seed {seed}");
+        // The web is random: its definitions need not dominate their uses.
+        let options = VerifyOptions {
+            check_dominance: false,
+            ..VerifyOptions::default()
+        };
+        let errors = c.verify_region(r2, options);
+        assert!(errors.is_empty(), "seed {seed}: {errors:?}");
+    }
+}
