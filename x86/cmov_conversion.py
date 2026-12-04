@@ -25,7 +25,7 @@ weighs the sides and the mispredictions by them. A group with a CMOV of an
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import cast
 
 from graph.loops import Loop, compute_loopinfo
@@ -71,7 +71,14 @@ from .gen.instructions import (
 )
 from .gen.registers import R_EFLAGS, X86SubReg
 from .latency import MISPREDICTION_PENALTY, instruction_latency
-from .operands import CCODE, ConditionProperties, add_reg_op, select_hints
+from .operands import (
+    CCODE,
+    AddressProperties,
+    ConditionProperties,
+    add_reg_op,
+    select_hints,
+)
+from .traits import MAY_LOAD
 
 _CMOVS = (I_CMOV16rr, I_CMOV32rr, I_CMOV64rr)
 
@@ -95,6 +102,9 @@ assert all(
 GAIN_CYCLE_THRESHOLD = 4
 # Iterations of the loop whose critical path is estimated.
 _ITERATIONS = 2
+# What a load whose address a CMOV of the loop chose adds to the critical
+# path while the CMOV stays: an L2 hit instead of an L1 one.
+CHASED_LOAD_LATENCY = 9
 
 
 def _condition(cmov: Operation) -> CCODE:
@@ -282,6 +292,9 @@ class _Depths:
         default_factory=dict, repr=False
     )
     arguments: dict[Value, tuple[int, int]] = field(default_factory=dict, repr=False)
+    # The values that depend on a candidate CMOV's result, of this
+    # iteration or the one before.
+    chosen: set[Value] = field(default_factory=set, repr=False)
 
     def value(self, value: Value) -> tuple[int, int]:
         if isinstance(value.type, StateType):
@@ -320,13 +333,34 @@ def _loop_block_order(loop: Loop[Block]) -> list[Block] | None:
     return order if len(order) == len(blocks) else None
 
 
+def _address_operands(operation: Operation) -> list[int]:
+    """The operand indices of `operation`'s memory addresses."""
+    properties = operation.properties
+    return [
+        index
+        for item in fields(properties)  # ty: ignore[invalid-argument-type]
+        if isinstance(address := getattr(properties, item.name), AddressProperties)
+        for index in address.operand_indices()
+        if index >= 0
+    ]
+
+
+def _chases(operation: Operation, chosen: set[Value]) -> bool:
+    """Whether `operation` loads from an address a CMOV chose."""
+    return operation.has_trait(MAY_LOAD) and any(
+        operation.operands[index].value in chosen
+        for index in _address_operands(operation)
+    )
+
+
 def _compute_depths(
-    order: list[Block], groups: list[_Group]
+    order: list[Block], groups: list[_Group], chased_latency: int
 ) -> tuple[list[_Depths], list[tuple[int, int]]]:
     """Depths of every operation over `_ITERATIONS` iterations: each
     iteration's header arguments arriving over a back edge see the previous
     iteration's values. Also returns the loop depth, as is and optimized,
-    after each iteration."""
+    after each iteration. A load whose address a candidate CMOV chose adds
+    `chased_latency` to the depth as is."""
     header = order[0]
     loop_blocks = set(order)
     cmovs = {cmov: group for group in groups for cmov in group.cmovs}
@@ -347,10 +381,14 @@ def _compute_depths(
                     incoming = edge.operands[argument.number].value
                     if block is header:
                         source = previous.value(incoming) if previous else (0, 0)
+                        chosen = previous is not None and incoming in previous.chosen
                     else:
                         source = depths.value(incoming)
+                        chosen = incoming in depths.chosen
                     depth = max(depth, source[0])
                     optimized = max(optimized, source[1])
+                    if chosen:
+                        depths.chosen.add(argument)
                 depths.arguments[argument] = (depth, optimized)
             for operation in _block_order(list(block.operations)):
                 depth, optimized = 0, 0
@@ -366,12 +404,19 @@ def _compute_depths(
                         _true_share(cmovs[operation], operation),
                     )
                 latency = instruction_latency(operation)
+                chased = chased_latency if _chases(operation, depths.chosen) else 0
+                if operation in cmovs or any(
+                    operand.value in depths.chosen
+                    and not isinstance(operand.value.type, StateType)
+                    for operand in operation.operands
+                ):
+                    depths.chosen.update(operation.results)
                 depths.operations[operation] = (
-                    depth + latency,
+                    depth + latency + chased,
                     optimized + latency,
                 )
                 maximum = (
-                    max(maximum[0], depth + latency),
+                    max(maximum[0], depth + latency + chased),
                     max(maximum[1], optimized + latency),
                 )
         per_iteration.append(depths)
@@ -429,9 +474,13 @@ def _profitable_groups(loop: Loop[Block], groups: list[_Group]) -> list[_Group]:
     order = _loop_block_order(loop)
     if order is None:
         return []
-    per_iteration, loop_depths = _compute_depths(order, groups)
+    _, loop_depths = _compute_depths(order, groups, CHASED_LOAD_LATENCY)
     if not _worth_converting_loop(loop_depths):
         return []
+    # Whether a group pays for its mispredictions is judged on L1 latencies:
+    # where the chase decided, the loop test has said so already, and a
+    # comparison that goes either way at random should keep its CMOV.
+    per_iteration, _ = _compute_depths(order, groups, 0)
     return [
         group for group in groups if _worth_converting_group(group, per_iteration[-1])
     ]

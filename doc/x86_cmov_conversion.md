@@ -106,6 +106,22 @@ in doc/benchmark_log.md). Spill code that the extra blocks cause was
 measured there as well and cost nothing noticeable, so the model has no
 term for register pressure.
 
+A load whose address depends on a candidate CMOV of the loop, of this
+iteration or through the loop's arguments of the one before, counts 9 cycles
+more in the depth as it is: an L2 hit instead of an L1 one. The bisection of
+a search does this, each probe loading from the bounds the last comparison
+picked. With the CMOV, the next load cannot start before the previous load
+and comparison are done, so every cache miss lies on the critical path one
+after the other; with a branch, the processor issues the next probes on the
+prediction and their misses overlap. The optimized depth keeps the L1
+latency, and so does the test of each group against its mispredictions: the
+chase says whether the loop's critical path carries the gain, not that a
+comparison going either way at random should become a branch. LLVM converts
+folly's gallop bisection on its estimate alone, since its CMOV and address
+arithmetic latencies differ from ours by a cycle, and ours fell one cycle
+short of the loop test. The term makes the decision rest on the chain itself
+rather than on that cycle.
+
 In a profitable loop, a group converts when each of its CMOVs gains at least
 a quarter of a misprediction: the depth of its condition must exceed the
 optimized depth of its inputs by `penalty / 4`.
@@ -193,6 +209,8 @@ first one with its flags live across it.
 
 - **Loops that do not carry their critical path** keep their CMOVs (see
   "Profitability").
+- **Chased loads** count at L2 latency in the loop test (see
+  "Profitability"); LLVM's model counts every load as an L1 hit.
 - **Memory operands.** LLVM's `x86-cmov-converter-force-mem-operand`
   converts every CMOV with a folded load, anywhere, moving the load behind
   the branch. Our selection does not fold loads into CMOVs, so there are

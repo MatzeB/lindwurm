@@ -1,0 +1,85 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The bisection of folly's gallop search: the probe's comparison picks the
+// next bounds, and the next probe loads from them. As CMOVs every probe's
+// load waits for the one before; cmov conversion counts such a chased load
+// at L2 latency, so the loop's critical path carries the gain and the
+// group becomes a branch, as llc's does (chased_load_bisect.ll).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare ptr @gallop_bisect(ptr, ptr, i32)
+}
+g = import generic
+func @gallop_bisect {
+  ^entry(%0:state, %first:llvm<ptr>, %last:llvm<ptr>, %key:llvm<i32>):
+    %end:llvm<i64> = g.ptrtoint %last
+    %start:llvm<i64> = g.ptrtoint %first
+    %bytes:llvm<i64> = g.sub %end, %start
+    %1:llvm<i64> = g.iconst [2]
+    %count:llvm<i64> = g.ashr [flags=("exact")] %bytes, %1
+    %2:llvm<i64> = g.iconst [16]
+    %wide:llvm<i1> = g.icmp [pred=$g.sgt] %count, %2
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [4]
+    g.br [probabilities=(0x40000000, 0x40000000)] %wide
+    > ^loop.preheader %0
+    > ^done %0, %first
+  ^loop.preheader(%5:state):
+    g.br
+    > ^loop %5, %count, %first, %last
+  ^loop(%6:state, %n:llvm<i64>, %lo:llvm<ptr>, %hi:llvm<ptr>):
+    %half:llvm<i64> = g.lshr %n, %3
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nuw", "nsw")] %half, %4
+    %mid:llvm<ptr> = g.ptr_add %lo, %gep.prep.0
+    %probe:llvm<i32>, %7:state = g.load [align=4] %mid, %6
+    %less:llvm<i1> = g.icmp [pred=$g.ult] %probe, %key
+    %hi.next:llvm<ptr> = g.select %less, %hi, %mid
+    %hi.int:llvm<i64> = g.ptrtoint %hi.next
+    %after:llvm<ptr> = g.ptr_add %mid, %4
+    %lo.next:llvm<ptr> = g.select %less, %after, %lo
+    %lo.int:llvm<i64> = g.ptrtoint %lo.next
+    %span:llvm<i64> = g.sub %hi.int, %lo.int
+    %n.next:llvm<i64> = g.ashr [flags=("exact")] %span, %1
+    %again:llvm<i1> = g.icmp [pred=$g.sgt] %n.next, %2
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %7, %n.next, %lo.next, %hi.next
+    > ^loop.loopexit %7
+  ^loop.loopexit(%8:state):
+    g.br
+    > ^done %8, %lo.next
+  ^done(%9:state, %found:llvm<ptr>):
+    g.return
+    > ^exit %9, %found
+  ^exit(%10:state, %11:llvm<ptr>):
+}
+// ```output
+// gallop_bisect:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	subq	%rdi, %rax
+// 	sarq	$2, %rax
+// 	cmpq	$16, %rax
+// 	jg	.LBB0_3
+// 	jmp	.LBB0_5
+// 	.p2align	4
+// 	.p2align	6,,34
+// .LBB0_1:
+// 	movq	%rax, %rsi
+// .LBB0_2:
+// 	movq	%rsi, %rax
+// 	subq	%rdi, %rax
+// 	sarq	$2, %rax
+// 	cmpq	$16, %rax
+// 	jle	.LBB0_5
+// .LBB0_3:
+// 	shrq	$1, %rax
+// 	leaq	(%rdi,%rax,4), %rax
+// 	cmpl	%edx, (%rax)
+// 	jae	.LBB0_1
+// 	leaq	4(%rax), %rdi
+// 	jmp	.LBB0_2
+// .LBB0_5:
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
