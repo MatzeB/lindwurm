@@ -128,23 +128,20 @@ fn return_constant(module: &Module, index: usize) -> Result<Option<String>, Stri
     }
     let number = matchers::int_constant(cx, value).cloned();
     let ty = matchers::value_type(cx, value);
-    let (Some(mut number), LlvmType::Integer(mut bits)) = (number, ty) else {
+    let (Some(mut number), LlvmType::Integer(bits)) = (number, ty) else {
         return Err(TRANSFER.into());
     };
     if bits > 64 {
         return Err(TRANSFER.into());
     }
-    let has = |kind: AttributeKind| {
-        declaration
+    // LLVM emits a narrow move in a naked return. A true i1 occupies either bit zero or the
+    // sign-extended byte, depending on the ABI.
+    if bits == 1 && number != BigInt::from(0) {
+        let signed = declaration
             .return_attributes()
             .iter()
-            .any(|a| matches!(a, llvm_ir::Attribute::Flag(k) if *k == kind))
-    };
-    if has(AttributeKind::ZExt) || bits == 1 {
-        number &= (BigInt::from(1) << bits) - 1;
-    }
-    if has(AttributeKind::ZExt) || has(AttributeKind::SExt) {
-        bits = bits.max(32);
+            .any(|a| matches!(a, llvm_ir::Attribute::Flag(AttributeKind::SExt)));
+        number = BigInt::from(if signed { -1 } else { 1 });
     }
     let number = number.to_i128().ok_or(TRANSFER)?;
     Ok(Some(if number == 0 {
