@@ -3,8 +3,10 @@ target triple = "x86_64-unknown-linux-gnu"
 @normal_failure = private constant [13 x i8] c"frexp normal\00"
 @subnormal_failure = private constant [16 x i8] c"frexp subnormal\00"
 @zero_failure = private constant [11 x i8] c"frexp zero\00"
+@fp80_failure = private constant [11 x i8] c"frexp fp80\00"
 declare float @decompose_float(float, ptr)
 declare double @decompose_double(double, ptr)
+declare x86_fp80 @decompose_fp80(x86_fp80, ptr)
 declare i32 @puts(ptr)
 
 define i32 @check(i1 %ok, ptr %name) {
@@ -37,7 +39,14 @@ define i32 @main() {
   %ez = icmp eq i32 %ze, 0
   %both = and i1 %dz, %ez
   %r2 = call i32 @check(i1 %both, ptr @zero_failure)
+  %wide = call x86_fp80 @decompose_fp80(x86_fp80 0xK4001C000000000000000, ptr %exp)
+  %we = load i32, ptr %exp, align 4
+  %wf = fcmp oeq x86_fp80 %wide, 0xK3FFEC000000000000000
+  %wp = icmp eq i32 %we, 3
+  %wb = and i1 %wf, %wp
+  %r3 = call i32 @check(i1 %wb, ptr @fp80_failure)
   %r = add i32 %r0, %r1
-  %result = add i32 %r, %r2
+  %last = add i32 %r2, %r3
+  %result = add i32 %r, %last
   ret i32 %result
 }

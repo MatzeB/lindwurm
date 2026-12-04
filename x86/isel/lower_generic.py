@@ -858,6 +858,7 @@ _FLOAT_PAIR_LIBCALLS = {
     "llvm.modf.f64": ("modf", typ_double, typ_double),
     "llvm.frexp.f32.i32": ("frexpf", typ_float, IntegerType(32)),
     "llvm.frexp.f64.i32": ("frexp", typ_double, IntegerType(32)),
+    "llvm.frexp.f80.i32": ("frexpl", typ_x86_fp80, IntegerType(32)),
 }
 
 

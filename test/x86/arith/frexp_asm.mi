@@ -4,8 +4,10 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 data {
 declare { float, i32 } @llvm.frexp.f32.i32(float)
 declare { double, i32 } @llvm.frexp.f64.i32(double)
+declare { x86_fp80, i32 } @llvm.frexp.f80.i32(x86_fp80)
 declare float @decompose_float(float, ptr)
 declare double @decompose_double(double, ptr)
+declare x86_fp80 @decompose_fp80(x86_fp80, ptr)
 }
 g = import generic
 func @decompose_float {
@@ -60,6 +62,42 @@ func @decompose_double {
 // 	movq	16(%rsp), %rcx
 // 	movl	%eax, (%rcx)
 // 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @decompose_fp80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>, %exponent:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %parts:llvm<{ x86_fp80, i32 }>, %2:state = g.builtin_call [callee_name="llvm.frexp.f80.i32", function_type=llvm<"{ x86_fp80, i32 } (x86_fp80)">] %x, %1
+    %power:llvm<i32> = g.extract_value [indices=(1)] %parts
+    %3:state = g.store %power, %exponent, %0
+    %fraction:llvm<x86_fp80> = g.extract_value [indices=(0)] %parts
+    g.return
+    > ^exit %3, %fraction
+  ^exit(%4:state, %5:llvm<x86_fp80>):
+}
+// ```output
+// decompose_fp80:
+// 	.cfi_startproc
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	fldt	96(%rsp)
+// 	fld	%st(0)
+// 	fstpt	48(%rsp)
+// 	movups	48(%rsp), %xmm0
+// 	fstpt	(%rsp)
+// 	movq	%rdi, 24(%rsp)
+// 	leaq	16(%rsp), %rdi
+// 	callq	frexpl@PLT
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
+// 	movl	16(%rsp), %eax
+// 	movq	24(%rsp), %rcx
+// 	movl	%eax, (%rcx)
+// 	movups	%xmm0, 32(%rsp)
+// 	fldt	32(%rsp)
+// 	addq	$88, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
