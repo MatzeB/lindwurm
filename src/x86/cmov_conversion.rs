@@ -176,6 +176,15 @@ fn zero_extended(cx: &Context, value: ValueId) -> bool {
 }
 
 fn group_supported(cx: &Context, flags: ValueId, cmovs: &[OperationId], p: &Positions) -> bool {
+    if cmovs.iter().any(|&cmov| {
+        cx.operation(cmov)
+            .properties::<OperationProperties>()
+            .is_some_and(|properties| crate::x86::operands::unpredictable(&properties.machine))
+    }) {
+        // The source said the condition follows no pattern: a branch on it would be
+        // mispredicted half the time (LLVM skips these too).
+        return false;
+    }
     let first = condition(cx, cmovs[0]);
     if cmovs.iter().any(|&c| {
         let cond = condition(cx, c);

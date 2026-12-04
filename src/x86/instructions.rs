@@ -174,12 +174,18 @@ pub enum PropKind {
     /// A conditional move's select hint: whether the probabilities are the select's own `!prof`
     /// weights.
     Profiled,
+    /// A conditional move's select hint: whether the select was `!unpredictable`, which keeps it
+    /// a move.
+    Unpredictable,
 }
 impl PropKind {
     /// Whether the field is a select hint, which prints by name after the others and takes no
     /// part in equality (Python's `metadata={"hint": True}`).
     pub fn is_hint(self) -> bool {
-        matches!(self, Self::Probabilities | Self::Profiled)
+        matches!(
+            self,
+            Self::Probabilities | Self::Profiled | Self::Unpredictable
+        )
     }
 }
 

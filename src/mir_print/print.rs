@@ -153,7 +153,9 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
         },
         PropValue::Template(text) => quote_string(text),
         // Printed by name after the other fields (`attribute_texts`).
-        PropValue::Probabilities(_) | PropValue::Profiled(_) => String::new(),
+        PropValue::Probabilities(_) | PropValue::Profiled(_) | PropValue::Unpredictable(_) => {
+            String::new()
+        }
         PropValue::TrapSlots(slots) => slots
             .iter()
             .map(|(position, name)| format!("{position}: {}", quote_name(name)))
@@ -236,8 +238,12 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
                 .machine
                 .iter()
                 .filter(|v| {
-                    !matches!(v, PropValue::Probabilities(_) | PropValue::Profiled(_))
-                        && !matches!(v, PropValue::TrapSlots(slots) if slots.is_empty())
+                    !matches!(
+                        v,
+                        PropValue::Probabilities(_)
+                            | PropValue::Profiled(_)
+                            | PropValue::Unpredictable(_)
+                    ) && !matches!(v, PropValue::TrapSlots(slots) if slots.is_empty())
                 })
                 .map(|value| match numbered_jump_table(context, region, value) {
                     Some(numbered) => format_machine_value(&numbered),
@@ -260,6 +266,9 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
                 if profiled {
                     attrs.push("profiled=true".into());
                 }
+            }
+            if crate::x86::operands::unpredictable(&p.machine) {
+                attrs.push("unpredictable=true".into());
             }
             return attrs;
         }

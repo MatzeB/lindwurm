@@ -430,6 +430,7 @@ impl MachineBuilder {
                     | PropKind::TrapSlots
                     | PropKind::Probabilities
                     | PropKind::Profiled
+                    | PropKind::Unpredictable
             );
             if !optional && !given.contains(field.name) {
                 return Err(format!("missing property '{}'", field.name));

@@ -460,7 +460,7 @@ def instruction_operands(data, instance, omitted=None):
 def instruction_properties(instance):
     """The kinds of the properties fields in Python's order (`InOperandList` order, then the
     clobber mask): "int", "sym" (int or ConstantAddress), "cc", "call", ("address", kind), "clobbers", and a conditional move's
-    select hints, "probabilities" and "profiled"."""
+    select hints, "probabilities", "profiled" and "unpredictable"."""
     fields = []
     for arg, name in instance["InOperandList"]["args"]:
         kind = OPERAND_TYPES.get(arg["def"])
@@ -480,14 +480,20 @@ def instruction_properties(instance):
 
 
 # A conditional move keeps the select hints of the select it comes from (Python's
-# SELECT_HINTS): the probabilities and whether they are the select's own weights.
+# SELECT_HINTS): the probabilities, whether they are the select's own weights, and whether the
+# select was `!unpredictable`.
 SELECT_HINTS = frozenset(("CMOV16rr", "CMOV32rr", "CMOV64rr"))
-SELECT_HINT_FIELDS = (("probabilities", "probabilities"), ("profiled", "profiled"))
+SELECT_HINT_FIELDS = (
+    ("probabilities", "probabilities"),
+    ("profiled", "profiled"),
+    ("unpredictable", "unpredictable"),
+)
 
 
 PYTHON_PROPERTY_TYPES = {
     "int": "int", "sym": "int | ConstantAddress", "cc": "CCODE", "call": "ConstantAddress",
     "clobbers": "RegisterUnits", "probabilities": "tuple[int, ...] | None", "profiled": "bool",
+    "unpredictable": "bool",
 }
 PYTHON_ADDRESS_TYPES = {"plain": "AddressProperties", "norex": "NoRexAddress",
                         "xmm": "XMMIndexAddress", "ymm": "YMMIndexAddress"}
@@ -794,7 +800,8 @@ def instructions(supported, unsupported, evex, no_state=(), defined_here=()) -> 
                 "call": "PropKind::ConstantAddress", "clobbers": "PropKind::Clobbers",
                 "template": "PropKind::Template", "asm": "PropKind::Asm",
                 "trapslots": "PropKind::TrapSlots", "probabilities": "PropKind::Probabilities",
-                "profiled": "PropKind::Profiled"}[f]
+                "profiled": "PropKind::Profiled",
+                "unpredictable": "PropKind::Unpredictable"}[f]
 
     out.append("\n/// The kinds of the properties fields, in Python's order; shared between instructions.")
     out.append(f"pub static PROP_LAYOUTS: [&[PropField]; {len(layouts)}] = [")

@@ -577,6 +577,9 @@ fn structural_key(cx: &Context, operation: OperationId) -> Option<String> {
             *probabilities = None;
             *profiled = false;
         }
+        if let Some(unpredictable) = crate::x86::operands::unpredictable_mut(&mut p.machine) {
+            *unpredictable = false;
+        }
         p
     });
     Some(format!("{:?}|{:?}|{:?}", op.name, operands, properties))

@@ -1693,6 +1693,8 @@ impl Selector<'_> {
                 *probabilities = hints
                     .probabilities
                     .map(|p| p.iter().map(|&x| x as u32).collect());
+                *crate::x86::operands::unpredictable_mut(&mut properties.machine)
+                    .expect("a conditional move has select hints") = hints.unpredictable;
             }
             built.result("dst")
         };

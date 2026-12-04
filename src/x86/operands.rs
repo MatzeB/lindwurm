@@ -275,6 +275,9 @@ pub enum PropValue {
     Probabilities(Hint<Option<Vec<u32>>>),
     /// Whether the select hint's probabilities are the select's own `!prof` weights.
     Profiled(Hint<bool>),
+    /// Whether the select was `!unpredictable`: its condition follows no pattern a predictor
+    /// learns, so the move stays one.
+    Unpredictable(Hint<bool>),
 }
 
 /// A field that takes no part in equality (Python's `compare=False`): two values are always
@@ -400,6 +403,7 @@ impl PropValue {
             PropKind::TrapSlots => Self::TrapSlots(Vec::new()),
             PropKind::Probabilities => Self::Probabilities(Hint(None)),
             PropKind::Profiled => Self::Profiled(Hint(false)),
+            PropKind::Unpredictable => Self::Unpredictable(Hint(false)),
         }
     }
     /// Whether the value is one a field of `kind` can hold.
@@ -415,6 +419,7 @@ impl PropValue {
             (Self::TrapSlots(_), PropKind::TrapSlots) => true,
             (Self::Probabilities(_), PropKind::Probabilities) => true,
             (Self::Profiled(_), PropKind::Profiled) => true,
+            (Self::Unpredictable(_), PropKind::Unpredictable) => true,
             _ => false,
         }
     }
@@ -439,6 +444,22 @@ pub fn select_hints(machine: &[PropValue]) -> Option<(&Option<Vec<u32>>, bool)> 
         .iter()
         .any(|value| matches!(value, PropValue::Profiled(Hint(true))));
     Some((probabilities, profiled))
+}
+
+/// Whether a conditional move's select hints say its select was `!unpredictable`.
+pub fn unpredictable(machine: &[PropValue]) -> bool {
+    machine
+        .iter()
+        .any(|value| matches!(value, PropValue::Unpredictable(Hint(true))))
+}
+
+/// The `unpredictable` select hint of a conditional move to change; None for an instruction
+/// without select hints.
+pub fn unpredictable_mut(machine: &mut [PropValue]) -> Option<&mut bool> {
+    machine.iter_mut().find_map(|value| match value {
+        PropValue::Unpredictable(Hint(value)) => Some(value),
+        _ => None,
+    })
 }
 
 /// The select hints of a conditional move's properties to change; None for an instruction
@@ -494,6 +515,15 @@ mod tests {
             ]
         );
         assert_eq!(RET64.info().properties(), []);
+    }
+
+    #[test]
+    fn unpredictable_does_not_take_part_in_equality() {
+        let plain = default_properties(CMOV64rr.info().properties());
+        let mut hinted = plain.clone();
+        *unpredictable_mut(&mut hinted).expect("select hints") = true;
+        assert!(unpredictable(&hinted) && !unpredictable(&plain));
+        assert_eq!(plain, hinted);
     }
 
     #[test]

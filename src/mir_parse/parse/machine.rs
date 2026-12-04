@@ -55,21 +55,47 @@ impl Parser<'_> {
         }
         if self.eat(',') {
             if layout.iter().any(|field| field.kind.is_hint()) {
-                // A conditional move's select hints.
-                if !self.eat_word("probabilities") {
-                    return Err(self.error("expected 'probabilities=(...)' after the properties"));
+                // A conditional move's select hints: `probabilities=(...)` and optionally
+                // `profiled=true`, then optionally `unpredictable=true`.
+                let mut unpredictable = self.eat_word("unpredictable");
+                if !unpredictable {
+                    if !self.eat_word("probabilities") {
+                        return Err(self.error(
+                            "expected 'probabilities=(...)' or 'unpredictable=true' after the \
+                             properties",
+                        ));
+                    }
+                    self.expect('=')?;
+                    let probabilities = self.probability_tuple()?;
+                    if probabilities.len() != 2 {
+                        return Err(self.error("a conditional move's probabilities are two"));
+                    }
+                    let mut profiled = false;
+                    if self.eat(',') {
+                        if self.eat_word("profiled") {
+                            self.expect_true("profiled")?;
+                            profiled = true;
+                            unpredictable = self.eat(',');
+                        } else {
+                            unpredictable = true;
+                        }
+                        if unpredictable && !self.eat_word("unpredictable") {
+                            return Err(
+                                self.error("expected 'profiled=true' or 'unpredictable=true'")
+                            );
+                        }
+                    }
+                    let (hint, hint_profiled) =
+                        crate::x86::operands::select_hints_mut(&mut properties.machine)
+                            .expect("a layout with select hints");
+                    *hint = Some(probabilities);
+                    *hint_profiled = profiled;
                 }
-                self.expect('=')?;
-                let probabilities = self.probability_tuple()?;
-                if probabilities.len() != 2 {
-                    return Err(self.error("a conditional move's probabilities are two"));
+                if unpredictable {
+                    self.expect_true("unpredictable")?;
+                    *crate::x86::operands::unpredictable_mut(&mut properties.machine)
+                        .expect("a layout with select hints") = true;
                 }
-                let profiled = self.machine_profiled()?;
-                let (hint, hint_profiled) =
-                    crate::x86::operands::select_hints_mut(&mut properties.machine)
-                        .expect("a layout with select hints");
-                *hint = Some(probabilities);
-                *hint_profiled = profiled;
             } else {
                 successors = Some((
                     self.machine_probabilities(opcode)?,
@@ -79,6 +105,14 @@ impl Parser<'_> {
         }
         self.expect(']')?;
         Ok((properties, successors))
+    }
+    /// `=true` after the hint `name`.
+    fn expect_true(&mut self, name: &str) -> Result<()> {
+        self.expect('=')?;
+        if !self.eat_word("true") {
+            return Err(self.error(format!("expected '{name}=true'")));
+        }
+        Ok(())
     }
     /// `, profiled=true` after the probabilities: they are the branch's own profile weights.
     fn machine_profiled(&mut self) -> Result<bool> {
@@ -175,7 +209,7 @@ impl Parser<'_> {
                 }
                 PropValue::TrapSlots(slots)
             }
-            PropKind::Probabilities | PropKind::Profiled => {
+            PropKind::Probabilities | PropKind::Profiled | PropKind::Unpredictable => {
                 return Err(self.error("select hints are written by name"));
             }
         })
