@@ -8,6 +8,9 @@ use std::hash::Hash;
 pub struct OrderedMap<K, V> {
     entries: Vec<Option<(K, V)>>,
     index: HashMap<K, usize>,
+    /// No entry before this one is left: taking the first key again and again does not walk
+    /// over the removed ones each time.
+    head: usize,
 }
 
 impl<K, V> Default for OrderedMap<K, V> {
@@ -15,6 +18,7 @@ impl<K, V> Default for OrderedMap<K, V> {
         Self {
             entries: Vec::new(),
             index: HashMap::default(),
+            head: 0,
         }
     }
 }
@@ -53,6 +57,11 @@ impl<K: Copy + Eq + Hash, V> OrderedMap<K, V> {
     pub fn remove(&mut self, key: &K) -> Option<V> {
         let at = self.index.remove(key)?;
         let (_, value) = self.entries[at].take().expect("an entry");
+        if at == self.head {
+            while self.head < self.entries.len() && self.entries[self.head].is_none() {
+                self.head += 1;
+            }
+        }
         if self.entries.len() > 32 && self.entries.len() > 2 * self.index.len() {
             self.compact();
         }
@@ -68,6 +77,7 @@ impl<K: Copy + Eq + Hash, V> OrderedMap<K, V> {
             self.index.insert(*k, i);
         }
         self.entries = entries.into_iter().map(Some).collect();
+        self.head = 0;
     }
     pub fn get_or_insert_with(&mut self, key: K, make: impl FnOnce() -> V) -> &mut V {
         if !self.index.contains_key(&key) {
@@ -78,18 +88,25 @@ impl<K: Copy + Eq + Hash, V> OrderedMap<K, V> {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.index.clear();
+        self.head = 0;
     }
     pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
-        self.entries.iter().flatten().map(|(k, v)| (k, v))
+        self.entries[self.head..]
+            .iter()
+            .flatten()
+            .map(|(k, v)| (k, v))
     }
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&K, &mut V)> {
-        self.entries.iter_mut().flatten().map(|(k, v)| (&*k, v))
+        self.entries[self.head..]
+            .iter_mut()
+            .flatten()
+            .map(|(k, v)| (&*k, v))
     }
     pub fn keys(&self) -> impl Iterator<Item = K> + '_ {
-        self.entries.iter().flatten().map(|(k, _)| *k)
+        self.entries[self.head..].iter().flatten().map(|(k, _)| *k)
     }
     pub fn values(&self) -> impl Iterator<Item = &V> {
-        self.entries.iter().flatten().map(|(_, v)| v)
+        self.entries[self.head..].iter().flatten().map(|(_, v)| v)
     }
 }
 
@@ -154,5 +171,52 @@ impl<K: Copy + Eq + Hash> FromIterator<K> for OrderedSet<K> {
             set.insert(k);
         }
         set
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OrderedMap;
+
+    /// Insertions, removals and first-key takes against a list in insertion order.
+    #[test]
+    fn iteration_follows_insertion_order_through_removals() {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % bound
+        };
+        let mut map: OrderedMap<u64, u64> = OrderedMap::new();
+        let mut model: Vec<(u64, u64)> = Vec::new();
+        for step in 0..20_000 {
+            let key = next(200);
+            match next(4) {
+                0 | 1 => {
+                    map.insert(key, step);
+                    match model.iter_mut().find(|(k, _)| *k == key) {
+                        Some(entry) => entry.1 = step,
+                        None => model.push((key, step)),
+                    }
+                }
+                2 => {
+                    map.remove(&key);
+                    model.retain(|(k, _)| *k != key);
+                }
+                _ => {
+                    let first = map.keys().next();
+                    if let Some(first) = first {
+                        map.remove(&first);
+                        assert_eq!(model.remove(0).0, first);
+                    }
+                }
+            }
+            if step % 97 == 0 {
+                let entries: Vec<(u64, u64)> = map.iter().map(|(&k, &v)| (k, v)).collect();
+                assert_eq!(entries, model);
+                assert_eq!(map.len(), model.len());
+            }
+        }
     }
 }
