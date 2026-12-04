@@ -1724,6 +1724,76 @@ fn rule_split_odd_memory() -> RewriteRule<GenericExtra> {
         .on_operations(&[GenericOp::Load, GenericOp::Store])
 }
 
+/// Order atomic float accesses as bitwise integer accesses of the same width.
+fn integer_atomic_float(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let properties = matchers::generic(cx.context, operation).clone();
+    let ordered = match &properties {
+        GenericProps::Load(r) => r.ordering.is_some(),
+        GenericProps::Store(r) => r.ordering.is_some(),
+        _ => false,
+    };
+    if !ordered {
+        return false;
+    }
+    let load = cx.context.opcode(operation) == GenericOp::Load.id();
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let ty = cx.value_type(if load {
+        cx.result(operation)
+    } else {
+        inputs[0]
+    });
+    let carrier = match ty {
+        LlvmType::Float => LlvmType::Integer(32),
+        LlvmType::Double => LlvmType::Integer(64),
+        _ => return false,
+    };
+    let block = cx.block_of(operation);
+    let state = crate::mir::state::input_state(cx.context, operation);
+    let outgoing = if load {
+        let mut operands = inputs.clone();
+        operands.push(state);
+        let [bits, outgoing] = build_values(
+            cx.context,
+            block,
+            GenericOp::Load,
+            [(&carrier).result_type(), crate::mir::Type::State],
+            &operands,
+            properties,
+        )[..] else {
+            unreachable!("a load's value and state")
+        };
+        let value = cx.build_value(block, GenericOp::Bitcast, &ty, &[bits], Cast::new());
+        let result = cx.result(operation);
+        cx.context.replace_uses_with(result, Some(value));
+        outgoing
+    } else {
+        let (source, address) = (inputs[0], inputs[1]);
+        let bits = cx.build_value(block, GenericOp::Bitcast, &carrier, &[source], Cast::new());
+        build_values(
+            cx.context,
+            block,
+            GenericOp::Store,
+            [crate::mir::Type::State],
+            &[bits, address, state],
+            properties,
+        )[0]
+    };
+    let last = *cx
+        .context
+        .operation(operation)
+        .results()
+        .last()
+        .expect("a state result");
+    cx.context.replace_uses_with(last, Some(outgoing));
+    cx.context.invalidate_operation(operation);
+    true
+}
+
+fn rule_integer_atomic_float() -> RewriteRule<GenericExtra> {
+    RewriteRule::new("R_INTEGER_ATOMIC_FLOAT", integer_atomic_float)
+        .on_operations(&[GenericOp::Load, GenericOp::Store])
+}
+
 /// A `select` of structs selects member by member, as SelectionDAG splits it: an extractvalue of
 /// each side and a select for each member, the struct built again with insertvalue, which
 /// simplification folds into the extractvalues that read it.
@@ -2160,6 +2230,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     ]);
     rules.extend(crate::x86::atomic_pairs::atomic_pair_rules(policy));
     rules.extend([
+        rule_integer_atomic_float(),
         crate::x86::atomic_rewrites::rule_lower_atomic_bit_test_values(),
         rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
