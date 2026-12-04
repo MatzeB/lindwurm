@@ -53,3 +53,20 @@ def test_hints_do_not_take_part_in_equality() -> None:
     )
     assert plain == hinted
     assert hash(plain) == hash(hinted)
+
+
+def test_commuting_keeps_unpredictable() -> None:
+    cmov = _cmov()
+    hints = select_hints(cmov.properties)
+    assert hints is not None
+    hints.unpredictable = True
+    (commutation,) = can_commute(cmov)
+    commutation.commute(cmov)
+    assert hints.unpredictable
+
+
+def test_unpredictable_does_not_take_part_in_equality() -> None:
+    plain = I_CMOV64rr.properties_type(cond=CCODE.LESS)
+    hinted = I_CMOV64rr.properties_type(cond=CCODE.LESS, unpredictable=True)
+    assert plain == hinted
+    assert hash(plain) == hash(hinted)

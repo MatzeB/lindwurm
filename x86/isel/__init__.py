@@ -8607,6 +8607,7 @@ def _isel_select(ctx: X86ISel, llvm_select: Operation) -> Value:
             cond=ccode,
             probabilities=hints.probabilities,
             profiled=hints.profiled and hints.probabilities is not None,
+            unpredictable=hints.unpredictable,
         )
         operation = new_mi_operation(op, block, properties)
         add_reg_op(operation, op.OP_EFLAGS, eflags)

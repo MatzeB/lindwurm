@@ -54,7 +54,8 @@ FIELD_SPECS = {
 # Conditional moves keep what the select they come from knew of its
 # condition, for the branch cmov conversion may make of them
 # (x86/cmov_conversion.py): its probabilities, the moved-in value first,
-# and whether they are the select's own `!prof` weights. They are hints,
+# whether they are the select's own `!prof` weights, and whether the select
+# was `!unpredictable`, which keeps it a move. They are hints,
 # printed by name after the operands' fields, and two moves that differ in
 # them alone are equal.
 SELECT_HINTS = frozenset(("CMOV16rr", "CMOV32rr", "CMOV64rr"))
@@ -66,6 +67,11 @@ SELECT_HINT_PROPERTIES = (
     ),
     Property(
         "profiled",
+        "bool",
+        'field(default=False, compare=False, metadata={"hint": True})',
+    ),
+    Property(
+        "unpredictable",
         "bool",
         'field(default=False, compare=False, metadata={"hint": True})',
     ),

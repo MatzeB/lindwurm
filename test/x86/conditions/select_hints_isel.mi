@@ -2,6 +2,7 @@
 // A CMOV keeps what its select knew of the condition, for the branch cmov
 // conversion may make of it: @weighted's own `!prof` weights, marked
 // profiled; @estimated's static estimate, unmarked; @unknown has neither.
+// @unpredictable's `!unpredictable` goes with it as well.
 // The probabilities belong to the second source, the select's true value.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -57,6 +58,24 @@ func @unknown {
 //   ^entry(%0:state, %1:x.edi, %2:x.esi, %3:x.edx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
 //     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.above] %11:x.eflags, %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %12, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%13:state, %14:x.eax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @unpredictable {
+  ^entry(%0:state, %a:i32[x.edi], %b:i32[x.esi], %c:i32[x.edx]):
+    %1:i32<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %2:i32 = g.select [unpredictable=true] %1, %b, %c
+    g.return
+    > ^exit %0, %2
+  ^exit(%3:state, %4:i32[x.eax]):
+}
+// ```output
+// func @unpredictable {
+//   ^entry(%0:state, %1:x.edi, %2:x.esi, %3:x.edx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.above, unpredictable=true] %11:x.eflags, %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %12, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%13:state, %14:x.eax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):

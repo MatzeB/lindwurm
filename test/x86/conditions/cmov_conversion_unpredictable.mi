@@ -1,0 +1,161 @@
+// RUN: --run-pass=x86.cmov_conversion.x86_convert_cmovs
+// A CMOV of an `!unpredictable` select keeps its group branchless, whatever
+// the estimate says. @hop's group gains 5 cycles, more than the quarter of
+// a misprediction needed without a profile, and converts; @hop_unpredictable
+// keeps its CMOV, and so does @hop_biased_unpredictable, whose 90/10 weights
+// would otherwise convert it (cmov_conversion_odds.mi).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @hop(ptr, i64, i32)
+declare i64 @hop_unpredictable(ptr, i64, i32)
+declare i64 @hop_biased_unpredictable(ptr, i64, i32)
+}
+x = import x86
+func @hop {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %2, %11
+  ^exit.0(%12:state):
+    x.RET64
+    > ^exit %12, %20, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%13:state, %14:x.gr64, %15:x.gr64):
+    %16:state, %17:x.eflags = x.CMP32mr [(#2,#3,4)] %13:state, %3:x.gr64<sub_32bit>, %1:x.gr64, %15:x.gr64
+    %18:x.gr64 = x.LEA64r [2(#0)] %15:x.gr64
+    %19:x.gr64 = x.LEA64r [1(#0)] %15:x.gr64
+    %20:x.gr64 = x.CMOV64rr [$x.less] %17:x.eflags, %18:x.gr64, %19:x.gr64
+    %21:x.gr64, %22:x.eflags = x.ADD64ri32 [-1] %14:x.gr64
+    x.JCC_1 [$x.equal] %22:x.eflags
+    > ^exit.0 %16
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %16, %21, %20
+  ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+}
+// ```output
+// func @hop {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %2, %11
+//   ^exit.0(%12:state):
+//     x.RET64
+//     > ^exit %12, %21, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%13:state, %14:x.gr64, %15:x.gr64):
+//     %16:state, %17:x.eflags = x.CMP32mr [(#2,#3,4)] %13:state, %3:x.gr64<sub_32bit>, %1:x.gr64, %15:x.gr64
+//     x.JCC_1 [$x.less] %17:x.eflags
+//     > ^loop.cmov.true
+//     > ^loop.cmov.false
+//   ^loop.cmov.true:
+//     %18:x.gr64 = x.LEA64r [1(#0)] %15:x.gr64
+//     x.JMP_1
+//     > ^loop.cmov.end %16, %18
+//   ^loop.cmov.false:
+//     %19:x.gr64 = x.LEA64r [2(#0)] %15:x.gr64
+//     x.JMP_1
+//     > ^loop.cmov.end %16, %19
+//   ^loop.cmov.end(%20:state, %21:x.gr64):
+//     %22:x.gr64, %23:x.eflags = x.ADD64ri32 [-1] %14:x.gr64
+//     x.JCC_1 [$x.equal] %23:x.eflags
+//     > ^exit.0 %20
+//     > ^loop_loop
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %16, %22, %21
+//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+// }
+// ```
+func @hop_unpredictable {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %2, %11
+  ^exit.0(%12:state):
+    x.RET64
+    > ^exit %12, %20, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%13:state, %14:x.gr64, %15:x.gr64):
+    %16:state, %17:x.eflags = x.CMP32mr [(#2,#3,4)] %13:state, %3:x.gr64<sub_32bit>, %1:x.gr64, %15:x.gr64
+    %18:x.gr64 = x.LEA64r [2(#0)] %15:x.gr64
+    %19:x.gr64 = x.LEA64r [1(#0)] %15:x.gr64
+    %20:x.gr64 = x.CMOV64rr [$x.less, unpredictable=true] %17:x.eflags, %18:x.gr64, %19:x.gr64
+    %21:x.gr64, %22:x.eflags = x.ADD64ri32 [-1] %14:x.gr64
+    x.JCC_1 [$x.equal] %22:x.eflags
+    > ^exit.0 %16
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %16, %21, %20
+  ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+}
+// ```output
+// func @hop_unpredictable {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %2, %11
+//   ^exit.0(%12:state):
+//     x.RET64
+//     > ^exit %12, %20, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%13:state, %14:x.gr64, %15:x.gr64):
+//     %16:state, %17:x.eflags = x.CMP32mr [(#2,#3,4)] %13:state, %3:x.gr64<sub_32bit>, %1:x.gr64, %15:x.gr64
+//     %18:x.gr64 = x.LEA64r [2(#0)] %15:x.gr64
+//     %19:x.gr64 = x.LEA64r [1(#0)] %15:x.gr64
+//     %20:x.gr64 = x.CMOV64rr [$x.less, unpredictable=true] %17:x.eflags, %18:x.gr64, %19:x.gr64
+//     %21:x.gr64, %22:x.eflags = x.ADD64ri32 [-1] %14:x.gr64
+//     x.JCC_1 [$x.equal] %22:x.eflags
+//     > ^exit.0 %16
+//     > ^loop_loop
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %16, %21, %20
+//   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+// }
+// ```
+func @hop_biased_unpredictable profiled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %2, %11
+  ^exit.0(%12:state):
+    x.RET64
+    > ^exit %12, %20, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%13:state, %14:x.gr64, %15:x.gr64):
+    %16:state, %17:x.eflags = x.CMP32mr [(#2,#3,4)] %13:state, %3:x.gr64<sub_32bit>, %1:x.gr64, %15:x.gr64
+    %18:x.gr64 = x.LEA64r [2(#0)] %15:x.gr64
+    %19:x.gr64 = x.LEA64r [1(#0)] %15:x.gr64
+    %20:x.gr64 = x.CMOV64rr [$x.less, probabilities=(0x73333333, 0x0ccccccd), profiled=true, unpredictable=true] %17:x.eflags, %18:x.gr64, %19:x.gr64
+    %21:x.gr64, %22:x.eflags = x.ADD64ri32 [-1] %14:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %22:x.eflags
+    > ^exit.0 %16
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %16, %21, %20
+  ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+}
+// ```output
+// func @hop_biased_unpredictable profiled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %2, %11
+//   ^exit.0(%12:state):
+//     x.RET64
+//     > ^exit %12, %20, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%13:state, %14:x.gr64, %15:x.gr64):
+//     %16:state, %17:x.eflags = x.CMP32mr [(#2,#3,4)] %13:state, %3:x.gr64<sub_32bit>, %1:x.gr64, %15:x.gr64
+//     %18:x.gr64 = x.LEA64r [2(#0)] %15:x.gr64
+//     %19:x.gr64 = x.LEA64r [1(#0)] %15:x.gr64
+//     %20:x.gr64 = x.CMOV64rr [$x.less, probabilities=(0x73333333, 0x0ccccccd), profiled=true, unpredictable=true] %17:x.eflags, %18:x.gr64, %19:x.gr64
+//     %21:x.gr64, %22:x.eflags = x.ADD64ri32 [-1] %14:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %22:x.eflags
+//     > ^exit.0 %16
+//     > ^loop_loop
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %16, %21, %20
+//   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+// }
+// ```

@@ -125,6 +125,12 @@ branch (doc/isel.md) runs earlier, before any of this. Like LLVM, a CMOV whose
 result is only used as the address of a load keeps its group branchless: a
 tree search's next node is what a branch mispredicts.
 
+A CMOV made of an `!unpredictable` select (`__builtin_unpredictable` in C)
+keeps its group branchless whatever the estimate says, as LLVM skips such
+CMOVs: x86 selection copies the flag into the CMOV's select hints, printed
+`unpredictable=true`. A branch-free binary search over random keys is what
+it is written for; as a branch, it mispredicts every other probe.
+
 Latencies come from `x86/latency.py`, a short table in the spirit of
 LLVM's Skylake and Alder Lake P scheduling models: 5 cycles for a load, 3
 for an integer multiplication, 4 for floating-point arithmetic, more for
@@ -160,7 +166,8 @@ For a group in block `B` with condition `c`:
    and the probe path is `shr; cmp mem; jge` as in llc.
 
 The branch takes its probabilities from the CMOVs: x86 selection copies a
-select's probabilities and `profiled` mark onto its CMOV as hints (the
+select's probabilities, `profiled` mark and `unpredictable` flag onto its
+CMOV as hints (the
 probabilities of moving in the second source and of keeping the first;
 `SelectHintProperties` in `x86/operands.py`), and the branch gets those of
 the first member with the select's own weights, else of the first with an
@@ -191,8 +198,7 @@ first one with its flags live across it.
   the branch. Our selection does not fold loads into CMOVs, so there are
   none. The equivalent case, a CMOV fed by a load used only there, is not
   converted yet; it is rare (sqlite3 has about twenty).
-- **Grouping** is by flags value after CSE, not by consecutive position;
-  `!unpredictable` metadata is not visible on selected CMOVs yet.
+- **Grouping** is by flags value after CSE, not by consecutive position.
 - **Latencies** are the approximate table above, not the scheduling model of
   the target CPU. The tablegen dump that `make generated` reads has those
   models; generating per-CPU latencies from it would make this and later

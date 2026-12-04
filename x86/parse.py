@@ -458,14 +458,39 @@ def _parse_successor_probabilities(
 
 def _parse_select_hints(parse: Parser, properties: object) -> None:
     """A conditional move's select hints, `x86/print.py:format_select_hints()`
-    read back."""
+    read back: `probabilities=(...)` and optionally `profiled=true`, then
+    optionally `unpredictable=true`."""
     hints = select_hints(properties)
     assert hints is not None
-    probabilities, profiled = _parse_probabilities(parse)
-    if len(probabilities) != 2:
-        raise parse.fail("a conditional move's probabilities are two")
-    hints.probabilities = probabilities
-    hints.profiled = profiled
+    if not parse.maybe_name("unpredictable"):
+        if not parse.maybe_name("probabilities"):
+            raise parse.fail(
+                "expected 'probabilities=(...)' or 'unpredictable=true' after "
+                "the properties"
+            )
+        parse.expect(EQUAL)
+        probabilities = parse.successor_probabilities()
+        if len(probabilities) != 2:
+            raise parse.fail("a conditional move's probabilities are two")
+        hints.probabilities = probabilities
+        if not parse.maybe(COMMA):
+            return
+        if parse.maybe_name("profiled"):
+            _parse_true(parse, "profiled")
+            hints.profiled = True
+            if not parse.maybe(COMMA):
+                return
+        if not parse.maybe_name("unpredictable"):
+            raise parse.fail("expected 'profiled=true' or 'unpredictable=true'")
+    _parse_true(parse, "unpredictable")
+    hints.unpredictable = True
+
+
+def _parse_true(parse: Parser, name: str) -> None:
+    """`=true` after the hint `name`."""
+    parse.expect(EQUAL)
+    if not parse.maybe_name("true"):
+        raise parse.fail(f"expected '{name}=true'")
 
 
 def _parse_trap(parse: Parser) -> TrapProperties:

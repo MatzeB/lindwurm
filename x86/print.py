@@ -195,10 +195,16 @@ def format_select_hints(properties: object) -> str | None:
     """A conditional move's select hints (`SelectHintProperties`), in the
     spelling of a branch's successor probabilities; None without any."""
     hints = select_hints(properties)
-    if hints is None or hints.probabilities is None:
+    if hints is None:
         return None
-    text = format_probabilities(hints.probabilities)
-    return f"{text}, profiled=true" if hints.profiled else text
+    parts: list[str] = []
+    if hints.probabilities is not None:
+        parts.append(format_probabilities(hints.probabilities))
+        if hints.profiled:
+            parts.append("profiled=true")
+    if hints.unpredictable:
+        parts.append("unpredictable=true")
+    return ", ".join(parts) or None
 
 
 def print_context(out: TextIO) -> PrintContext:

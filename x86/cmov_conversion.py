@@ -18,7 +18,8 @@ Pure operations whose values only one side passes on move into that side.
 
 A CMOV's select hints (`SelectHintProperties`) give the branch its
 probabilities, and where they are the select's own weights, the decision
-weighs the sides and the mispredictions by them.
+weighs the sides and the mispredictions by them. A group with a CMOV of an
+`!unpredictable` select stays as it is.
 """
 
 from __future__ import annotations
@@ -172,7 +173,16 @@ def _zero_extended(value: Value) -> bool:
     )
 
 
+def _unpredictable(cmov: Operation) -> bool:
+    hints = select_hints(cmov.properties)
+    return hints is not None and hints.unpredictable
+
+
 def _group_supported(flags: Value, cmovs: list[Operation]) -> bool:
+    if any(_unpredictable(cmov) for cmov in cmovs):
+        # The source said the condition follows no pattern: a branch on it
+        # would be mispredicted half the time (LLVM skips these too).
+        return False
     first = _condition(cmovs[0])
     if any(_condition(cmov) not in (first, _negated(first)) for cmov in cmovs):
         return False

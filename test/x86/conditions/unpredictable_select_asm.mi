@@ -1,0 +1,76 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// folly's sorted_vector_branch_free_bounds: the probe comparison is
+// `__builtin_unpredictable`, so cmov conversion keeps the CMOV in the loop
+// instead of branching on random data (unpredictable_select.ll).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @lower_bound(ptr, i64, i32)
+}
+g = import generic
+func @lower_bound {
+  ^entry(%0:state, %base:llvm<ptr>, %n:llvm<i64>, %key:llvm<i32>):
+    %1:llvm<i64> = g.iconst [1]
+    %more:llvm<i1> = g.icmp [pred=$g.ugt] %n, %1
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %more
+    > ^loop.preheader %0
+    > ^done %0, %base
+  ^loop.preheader(%4:state):
+    g.br
+    > ^loop %4, %n, %base
+  ^loop(%5:state, %count:llvm<i64>, %first:llvm<ptr>):
+    %half:llvm<i64> = g.lshr %count, %1
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %half, %2
+    %middle:llvm<ptr> = g.ptr_add %first, %gep.prep.0
+    %probe:llvm<i32>, %6:state = g.load [align=4] %middle, %5
+    %rest:llvm<i64> = g.sub %count, %half
+    %again:llvm<i1> = g.icmp [pred=$g.ugt] %rest, %1
+    %less:llvm<i1> = g.icmp [pred=$g.ult] %probe, %key
+    %next:llvm<ptr> = g.select [unpredictable=true] %less, %middle, %first
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %6, %rest, %next
+    > ^loop.loopexit %6
+  ^loop.loopexit(%7:state):
+    g.br
+    > ^done %7, %next
+  ^done(%8:state, %found:llvm<ptr>):
+    %last:llvm<i32>, %9:state = g.load [align=4] %found, %8
+    %end:llvm<i64> = g.ptrtoint %found
+    %start:llvm<i64> = g.ptrtoint %base
+    %bytes:llvm<i64> = g.sub %end, %start
+    %index:llvm<i64> = g.ashr [flags=("exact")] %bytes, %3
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %last, %key
+    %step:llvm<i64> = g.zext %below
+    %result:llvm<i64> = g.add [flags=("nsw")] %index, %step
+    g.return
+    > ^exit %9, %result
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// lower_bound:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	cmpq	$1, %rsi
+// 	jbe	.LBB0_2
+// 	.p2align	5
+// .LBB0_1:
+// 	movq	%rsi, %rcx
+// 	shrq	$1, %rcx
+// 	subq	%rcx, %rsi
+// 	leaq	(%rax,%rcx,4), %rcx
+// 	cmpl	%edx, (%rcx)
+// 	cmovbq	%rcx, %rax
+// 	cmpq	$1, %rsi
+// 	ja	.LBB0_1
+// .LBB0_2:
+// 	movq	%rax, %rcx
+// 	subq	%rdi, %rcx
+// 	sarq	$2, %rcx
+// 	cmpl	%edx, (%rax)
+// 	movq	%rcx, %rax
+// 	adcq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

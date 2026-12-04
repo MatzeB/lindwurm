@@ -530,11 +530,14 @@ class SelectHintProperties(Protocol):
     taking its second source (the select's true value) and keeping its
     first, and whether they are the select's own `!prof` weights. They
     follow the sources, not the condition: negating the condition and
-    swapping the sources swaps them. Fields marked `hint` in the generated
+    swapping the sources swaps them. `unpredictable` is the select's
+    `!unpredictable`: its condition follows no pattern a predictor learns,
+    so the move stays one. Fields marked `hint` in the generated
     properties (x86/llvmtables/make_instruction_defs.py)."""
 
     probabilities: tuple[int, ...] | None
     profiled: bool
+    unpredictable: bool
 
 
 def select_hints(properties: object) -> SelectHintProperties | None:
