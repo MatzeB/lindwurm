@@ -714,6 +714,7 @@ pub(super) fn parse_module_tokens(
                         current_block = None;
                     }
                 }
+                let named = std::rc::Rc::new(named);
                 for value in &mut pending_metadata_values[metadata_start..] {
                     value.locals = Some(named.clone());
                 }

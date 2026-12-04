@@ -183,8 +183,11 @@ struct PendingInstruction {
     line: usize,
 }
 
+/// The local names of a function, shared by what refers to them until the module is complete.
+type Locals = std::rc::Rc<HashMap<ValueName, ValueId>>;
+
 struct PendingFunction {
-    named: HashMap<ValueName, ValueId>,
+    named: Locals,
     instructions: Vec<PendingInstruction>,
     debug_records: Vec<PendingDebugRecord>,
 }
@@ -206,7 +209,7 @@ enum ParsedUseListTarget {
 struct PendingUseListOrder {
     id: UseListOrderId,
     target: ParsedUseListTarget,
-    locals: Option<HashMap<ValueName, ValueId>>,
+    locals: Option<Locals>,
     line: usize,
 }
 
@@ -942,7 +945,7 @@ struct PendingMetadataValue {
     ty: Type,
     spelling: String,
     line: usize,
-    locals: Option<HashMap<ValueName, ValueId>>,
+    locals: Option<Locals>,
 }
 
 fn parse_metadata_node(
@@ -1123,7 +1126,7 @@ fn parse_metadata_value(
 fn resolve_metadata_operand(
     graph: &mut Module,
     globals: &HashMap<ValueName, ValueId>,
-    named: &HashMap<ValueName, ValueId>,
+    named: &Locals,
     scope: crate::llvm_ir::FunctionId,
     spelling: &str,
     line: usize,
