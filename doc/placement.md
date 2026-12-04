@@ -266,9 +266,16 @@ dependencies still have generic forms. It uses the block-local memory-state
 form produced by LLVM-to-MIR: control-flow edges carry state into successor
 block arguments.
 
-Eligibility is deliberately restricted to a fixed global symbol plus a
-constant offset. Such an address can be formed where the read moves, without
-carrying a dynamic base or index through the guard. Fewer reads alone do not
+Eligibility is deliberately restricted to a fixed address plus a constant
+offset: a global symbol, or a static stack object (an alloca of a constant
+count in the entry block, addressed from the frame). Such an address can be
+formed where the read moves, without carrying a dynamic base or index
+through the guard. Stack objects matter for libstdc++'s `std::string`:
+`capacity()` reads the 8-byte union word of the small-string buffer before
+testing `data == local_buf`, and only the heap side uses it. Read above the
+test, it overlaps the byte stores of the character and terminator just
+written into the buffer, and waits for a failed store forward every time
+(folly's fbstring benchmarks, llc sinks it as well). Fewer reads alone do not
 justify sinking: a longer address lifetime can introduce copies, saved
 registers, spills, and different branch/layout choices. Dynamic addresses need
 a separate profitability model before this pass may sink them.

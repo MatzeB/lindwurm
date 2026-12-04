@@ -1,0 +1,226 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @grow(ptr)
+declare void @assignment_fill(i64)
+declare i64 @stack_sunk(i64, i1)
+declare i64 @stack_store_after(i64, i8, i1)
+}
+g = import generic
+func @assignment_fill {
+  ^entry(%0:state, %n:llvm<i64>):
+    %1:llvm<i32> = g.iconst [1]
+    %s:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[32 x i8]>] %1
+    %2:llvm<i64> = g.iconst [16]
+    %buf:llvm<ptr> = g.ptr_add %s, %2
+    %3:state = g.store [align=8] %buf, %s, %0
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [8]
+    %len:llvm<ptr> = g.ptr_add %s, %5
+    %6:state = g.store [align=8] %4, %len, %3
+    %7:llvm<i8> = g.iconst [0]
+    %8:state = g.store [align=8] %7, %buf, %6
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %4
+    %grow:llvm<ptr> = g.global [@grow]
+    %9:llvm<i64> = g.iconst [1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %8
+    > ^loop.preheader %8
+  ^loop.preheader(%10:state):
+    g.br
+    > ^loop %10, %4
+  ^loop(%11:state, %i:llvm<i64>):
+    %p:llvm<ptr>, %12:state = g.load [align=8] %s, %11
+    %heapcap:llvm<i64>, %13:state = g.load [align=8] %buf, %11
+    %14:state = g.state_join %12:state, %13:state
+    %local:llvm<i1> = g.icmp [pred=$g.eq] %p, %buf
+    g.br [probabilities=(0x30000000, 0x50000000)] %local
+    > ^fast %14
+    > ^heap %14
+  ^heap(%15:state):
+    %fits:llvm<i1> = g.icmp [pred=$g.ne] %heapcap, %4
+    g.br [probabilities=(0x50000000, 0x30000000)] %fits
+    > ^fast %15
+    > ^slow %15
+  ^slow(%16:state):
+    %17:state = g.call [function_type=llvm<"void (ptr)">] %grow, %s, %16
+    g.br
+    > ^fast %17
+  ^fast(%18:state):
+    %d:llvm<ptr>, %19:state = g.load [align=8] %s, %18
+    %c:llvm<i8> = g.trunc %i
+    %20:state = g.store [align=1] %c, %d, %19
+    %21:state = g.store [align=8] %9, %len, %20
+    %d2:llvm<ptr>, %22:state = g.load [align=8] %s, %21
+    %end:llvm<ptr> = g.ptr_add %d2, %9
+    %23:state = g.store [align=1] %7, %end, %22
+    %24:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("722c7e7b6d656d6f72797d"), function_type=llvm<"void (ptr)">, side_effects=true] %s, %23
+    %i.next:llvm<i64> = g.add %i, %9
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %24
+    > ^loop %24, %i.next
+  ^loop.loopexit(%25:state):
+    g.br
+    > ^exit %25
+  ^exit(%26:state):
+    g.return
+    > ^abi_exit %26
+  ^abi_exit(%27:state):
+}
+// ```output
+// assignment_fill:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$64, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	leaq	16(%rsp), %rbx
+// 	movq	%rbx, (%rsp)
+// 	movq	$0, 8(%rsp)
+// 	movb	$0, (%rbx)
+// 	testq	%rdi, %rdi
+// 	je	.LBB0_7
+// 	movq	%r14, 32(%rsp)
+// 	.cfi_offset %r14, -48
+// 	movq	%rsp, %r14
+// 	movq	%r15, 40(%rsp)
+// 	.cfi_offset %r15, -40
+// 	movq	%r13, 48(%rsp)
+// 	.cfi_offset %r13, -32
+// 	xorl	%r15d, %r15d
+// 	movq	%rdi, %r13
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// .LBB0_2:
+// 	movq	(%rsp), %rax
+// 	movb	%r15b, (%rax)
+// 	movq	$1, 8(%rsp)
+// 	movq	(%rsp), %rax
+// 	movb	$0, 1(%rax)
+// 	#APP
+// 	#NO_APP
+// 	incq	%r15
+// 	cmpq	%r15, %r13
+// 	je	.LBB0_6
+// .LBB0_3:
+// 	cmpq	%rbx, (%rsp)
+// 	je	.LBB0_2
+// 	cmpq	$0, 16(%rsp)
+// 	jne	.LBB0_2
+// 	movq	%r14, %rdi
+// 	callq	grow@PLT
+// 	jmp	.LBB0_2
+// .LBB0_6:
+// 	movq	48(%rsp), %r13
+// 	movq	32(%rsp), %r14
+// 	movq	40(%rsp), %r15
+// 	addq	$64, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_7:
+// 	.cfi_def_cfa_offset 80
+// 	.cfi_restore %r15
+// 	.cfi_restore %r14
+// 	.cfi_restore %r13
+// 	addq	$64, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @stack_sunk {
+  ^entry(%0:state, %v:llvm<i64>, %use:llvm<i1>):
+    %1:llvm<i32> = g.iconst [1]
+    %s:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %1
+    %2:state = g.store [align=8] %v, %s, %0
+    %grow:llvm<ptr> = g.global [@grow]
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %grow, %s, %2
+    %w:llvm<i64>, %4:state = g.load [align=8] %s, %3
+    %5:llvm<i64> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %use
+    > ^yes %4
+    > ^no %4
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %w
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// stack_sunk:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rdi, 8(%rsp)
+// 	leaq	8(%rsp), %rdi
+// 	movl	%esi, (%rsp)
+// 	callq	grow@PLT
+// 	testb	$1, (%rsp)
+// 	jne	.LBB1_2
+// 	xorl	%eax, %eax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_2:
+// 	.cfi_def_cfa_offset 32
+// 	movq	8(%rsp), %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @stack_store_after {
+  ^entry(%0:state, %v:llvm<i64>, %c:llvm<i8>, %use:llvm<i1>):
+    %1:llvm<i32> = g.iconst [1]
+    %s:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %1
+    %2:state = g.store [align=8] %v, %s, %0
+    %grow:llvm<ptr> = g.global [@grow]
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %grow, %s, %2
+    %w:llvm<i64>, %4:state = g.load [align=8] %s, %3
+    %5:state = g.store [align=8] %c, %s, %4
+    g.br [probabilities=(0x40000000, 0x40000000)] %use
+    > ^yes %5
+    > ^no %5
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %w
+  ^no(%7:state):
+    %x:llvm<i64>, %8:state = g.load [align=8] %s, %7
+    g.return
+    > ^exit %8, %x
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// stack_store_after:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rdi, (%rsp)
+// 	movq	%rsp, %rdi
+// 	movl	%edx, 8(%rsp)
+// 	movl	%esi, 12(%rsp)
+// 	callq	grow@PLT
+// 	movq	(%rsp), %rax
+// 	movl	12(%rsp), %ecx
+// 	movb	%cl, (%rsp)
+// 	testb	$1, 8(%rsp)
+// 	jne	.LBB2_2
+// 	movq	(%rsp), %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_2:
+// 	.cfi_def_cfa_offset 32
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

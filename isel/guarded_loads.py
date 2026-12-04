@@ -1,9 +1,10 @@
 """Sink ordinary reads below rejecting guards before instruction selection.
 
 sink_guarded_loads() moves a load into a conditional branch's unique-entry
-successor when that successor dominates every data use. Only fixed global
-addresses are eligible: sinking a dynamic address can extend its live inputs
-and add spills or copies despite removing reads. The destination cannot
+successor when that successor dominates every data use. Only fixed
+addresses are eligible, a global's or a static stack object's plus a constant
+offset: sinking a dynamic address can extend its live inputs and add spills
+or copies despite removing reads. The destination cannot
 be entered more often than the source, including when it precedes a nested
 loop. This never hoists a read onto a path that did not execute it.
 
@@ -21,6 +22,7 @@ from ir.ir import (
     Block,
     BlockEdgeOperand,
     Operand,
+    Operation,
     OpOperand,
     Value,
     predecessor_blocks,
@@ -117,6 +119,20 @@ def _all_uses_below(
     return True
 
 
+def _fixed(base: Value, function: MIFunction) -> bool:
+    """A global, or a static stack object: an alloca of a constant count in
+    the entry block, which selection addresses from the frame."""
+    owner = base.owner
+    if owner.name is ops.I_Global:
+        return True
+    return (
+        owner.name is ops.I_Alloca
+        and isinstance(owner, Operation)
+        and owner.block is function.blocks[0]
+        and g.int_constant(g.data_inputs(owner)[0]) is not None
+    )
+
+
 def sink_guarded_loads(function: MIFunction, policy: DisambiguationPolicy) -> bool:
     """Sink reads needed only below a guard; return whether any moved."""
     tree = compute_dominator_tree(
@@ -134,14 +150,11 @@ def sink_guarded_loads(function: MIFunction, policy: DisambiguationPolicy) -> bo
             address = memory_address(
                 g.data_inputs(load)[0], function.data_layout, policy
             )
-            # A fixed symbol+offset can be formed at the new read without
-            # carrying address inputs through the guard. Dynamic bases and
-            # indices need a separate pressure/profitability decision.
-            if (
-                address is None
-                or address.terms
-                or address.base.owner.name is not ops.I_Global
-            ):
+            # A fixed symbol or stack object plus an offset can be formed at
+            # the new read without carrying address inputs through the
+            # guard. Dynamic bases and indices need a separate
+            # pressure/profitability decision.
+            if address is None or address.terms or not _fixed(address.base, function):
                 continue
             uses = load.results[0].uses
             if not uses:
