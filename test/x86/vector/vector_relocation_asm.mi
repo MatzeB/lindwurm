@@ -1,0 +1,49 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @callee()
+declare <2 x i64> @symbol_and_bits()
+declare <2 x i64> @bits_and_symbol()
+}
+g = import generic
+func @symbol_and_bits {
+  ^entry(%0:state):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 ptrtoint (ptr @callee to i64), i64 42>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// symbol_and_bits:
+// 	.cfi_startproc
+// 	movq	callee@GOTPCREL(%rip), %rax
+// 	movq	%rax, %xmm0
+// 	movl	$42, %eax
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bits_and_symbol {
+  ^entry(%0:state):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -7, i64 ptrtoint (ptr @callee to i64)>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// bits_and_symbol:
+// 	.cfi_startproc
+// 	movq	callee@GOTPCREL(%rip), %rax
+// 	movq	%rax, %xmm0
+// 	movups	.Lconst.bits_and_symbol.v128.0000000000000000fffffffffffffff9(%rip), %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.bits_and_symbol.v128.0000000000000000fffffffffffffff9:
+// 	.quad	18446744073709551609
+// 	.zero	8
+// ```

@@ -109,6 +109,8 @@ from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantArray,
     ConstantDataArray,
+    ConstantExpr,
+    ConstantExprOpcode,
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
@@ -501,22 +503,35 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
     if replacement is not None:
         replace_pure(operation, replacement)
         return True
-    if (
-        isinstance(typ, VectorType)
-        and isinstance(typ.element_type, PointerType)
-        and isinstance(constant, (ConstantVector, GetElementPtrConstantExpr))
+    if isinstance(typ, VectorType) and (
+        (
+            isinstance(typ.element_type, PointerType)
+            and isinstance(constant, (ConstantVector, GetElementPtrConstantExpr))
+        )
+        or (
+            isinstance(constant, ConstantVector)
+            and any(_is_pointer_integer(lane) for lane in constant.operands)
+        )
     ):
-        # The lanes of a GEP of a vector of indices, or of a vector base, are
-        # the GEPs of each lane's operands: scalar constants like any other.
+        # Select symbolic lanes through scalar address lowering. Expand casts
+        # before building insertions so simplification cannot rebuild the
+        # original vector constant from its unchanged constant operands.
         result = build_undef(function, typ)
         for index in range(typ.num_elements):
+            element = constant_lane(constant, index)
+            lane = build_constant(function, element)
+            if _is_pointer_integer(element):
+                assert isinstance(lane.owner, Operation)
+                expanded = expand_constant_expression(lane.owner)
+                assert expanded is not None
+                lane = expanded
             result = build_value(
                 operation.block,
                 ops.I_InsertElement,
                 typ,
                 (
                     result,
-                    build_constant(function, constant_lane(constant, index)),
+                    lane,
                     build_iconst(function, IntegerType(32), index),
                 ),
                 MIOperationProperties(),
@@ -578,6 +593,12 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
 
 
 R_LOWER_CONSTANT = RewriteRule(_lower_constant, operations=(ops.I_Constant,))
+
+
+def _is_pointer_integer(value: object) -> bool:
+    return (
+        isinstance(value, ConstantExpr) and value.opcode is ConstantExprOpcode.PTRTOINT
+    )
 
 
 def _aggregate_elements(constant: Constant) -> tuple[Constant, ...] | None:

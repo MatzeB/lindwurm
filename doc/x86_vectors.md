@@ -302,6 +302,9 @@ A vector of pointer constants that stays whole is built lane by lane:
 `ConstantVector` of symbols and a GEP constant expression with a vector
 result, of a vector of indices or a splat base, whose lanes are the scalar
 GEPs of each lane's operands (`constant_lane()` in isel/vector_legalize.py).
+Integer vector constants containing `ptrtoint` use the same insertions
+after expanding those casts. Scalar address selection supplies the
+relocation and the cast supplies the lane width.
 7zip's Alloc.c has `<4 x ptr>` ones as incoming values of a phi, which stay
 whole in a YMM register. Each lane costs an address computation and an
 insert; a constant-pool vector with relocations would be one load.
