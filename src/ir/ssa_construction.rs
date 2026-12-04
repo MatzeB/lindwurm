@@ -2,7 +2,7 @@
 //! Attach reads to IR operands before sealing, or read again afterwards to get the canonical ID.
 //! Never change a sealed block's predecessors or remove arguments externally during construction.
 use super::*;
-use crate::hash::{HashMap, HashSet};
+use crate::hash::HashMap;
 use std::collections::VecDeque;
 
 #[derive(Default, Debug)]
@@ -31,10 +31,10 @@ pub struct SSAConstruct {
     blocks: HashMap<BlockId, BlockValues>,
     pending: VecDeque<(ValueId, usize)>,
     simplify: VecDeque<ValueId>,
-    complete: HashSet<ValueId>,
     replacements: HashMap<ValueId, ValueId>,
     /// Per complete argument, its incoming values other than itself, with the number of edges
-    /// that pass each: what deciding whether it is trivial reads, instead of its edges.
+    /// that pass each: what deciding whether it is trivial reads, instead of its edges. Its keys
+    /// are the complete arguments.
     incoming: HashMap<ValueId, HashMap<ValueId, usize>>,
     /// Per value, the arguments its uses on edges set here feed, with the number of such uses,
     /// in the order of the first of them in its use list: the users a replacement looks at.
@@ -186,11 +186,10 @@ impl SSAConstruct {
                 }
             }
             self.incoming.insert(arg, counts);
-            self.complete.insert(arg);
             self.simplify.push_back(arg);
         }
         while let Some(arg) = self.simplify.pop_front() {
-            if !self.complete.contains(&arg) {
+            if !self.incoming.contains_key(&arg) {
                 continue;
             }
             let counts = &self.incoming[&arg];
@@ -210,7 +209,7 @@ impl SSAConstruct {
             let users: Vec<ValueId> = fed
                 .iter()
                 .map(|&(user, _)| user)
-                .filter(|user| self.complete.contains(user))
+                .filter(|user| self.incoming.contains_key(user))
                 .collect();
             for &(user, count) in &fed {
                 if let Some(counts) = self.incoming.get_mut(&user) {
@@ -241,7 +240,6 @@ impl SSAConstruct {
             context.remove_block_argument(arg);
             self.incoming.remove(&arg);
             self.replacements.insert(arg, same);
-            self.complete.remove(&arg);
             self.simplify.extend(users);
         }
     }
