@@ -570,9 +570,13 @@ attributes #0 = { "target-cpu"="raptorlake" "target-features"="+avx,+avx2,+bmi2,
         },
     )
     .unwrap();
-    assert!(!mir.contains("<<4 x i64>>, %20:state = g.load"), "{mir}");
     assert!(
-        mir.contains("%26:llvm<i64>, %27:state = g.load [align=16] %scevgep"),
+        !mir.lines()
+            .any(|line| line.contains("g.load") && line.contains("<4 x i64>")),
+        "{mir}"
+    );
+    assert!(
+        mir.contains("%27:llvm<i64>, %28:state = g.load [align=16] %scevgep"),
         "{mir}"
     );
 }

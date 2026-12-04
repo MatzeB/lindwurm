@@ -249,13 +249,37 @@ fn safe_division(llvm: &LlvmModule, instruction: InstructionId) -> bool {
     let Some(result) = data.result else {
         return false;
     };
-    let Ok(LlvmType::Integer(width)) = llvm.value(result).map(|v| v.ty.clone()) else {
+    let ty = llvm.value(result).map(|v| v.ty.clone());
+    let unsigned = matches!(data.opcode, Opcode::UDiv | Opcode::URem);
+    if let Ok(LlvmType::Vector { element, .. }) = &ty
+        && let LlvmType::Integer(width) = **element
+    {
+        // Every lane a constant that cannot trap, as LLVM's isSafeToSpeculativelyExecute() takes
+        // a vector divisor: nonzero, and for a signed division not -1, whatever the dividend's
+        // lanes.
+        let mask = (num_bigint::BigInt::from(1) << width) - 1;
+        let Some(divisor) = llvm.operand(data.operands()[1]).ok().and_then(|o| o.value) else {
+            return false;
+        };
+        let Some(crate::llvm_ir::Constant::Aggregate(lanes)) =
+            llvm.value(divisor).ok().and_then(|v| v.constant.as_ref())
+        else {
+            return false;
+        };
+        return !lanes.is_empty()
+            && lanes.iter().all(|&lane| {
+                constant_integer(llvm, lane).is_some_and(|value| {
+                    let bits = value & &mask;
+                    bits != num_bigint::BigInt::from(0) && (unsigned || bits != mask)
+                })
+            });
+    }
+    let Ok(LlvmType::Integer(width)) = ty else {
         return false;
     };
     if width == 0 {
         return false;
     }
-    let unsigned = matches!(data.opcode, Opcode::UDiv | Opcode::URem);
     let modulus = num_bigint::BigInt::from(1) << width;
     let masked = |v: num_bigint::BigInt| ((v % &modulus) + &modulus) % &modulus;
     if let Some(divisor) = constant_integer(llvm, data.operands()[1]) {
