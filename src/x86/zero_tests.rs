@@ -328,6 +328,12 @@ fn zero_test(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Test
         let ty = cx.value_type(source);
         let (_, element) = vector(&ty)?;
         if *element == LlvmType::Integer(1) {
+            if matchers::data_uses(cx.context, lhs).len() > 1 {
+                // Another user needs the mask's bits, as `cttz` finding the first lane does: the
+                // test is one more instruction on the mask, which a `ptest` would compute a second
+                // time.
+                return None;
+            }
             let question = if constant == Some(BigInt::from(0)) {
                 if equal { Question::None } else { Question::Any }
             } else if constant == Some(BigInt::from(-1)) {

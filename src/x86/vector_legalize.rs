@@ -27,6 +27,125 @@ use num_bigint::BigInt;
 /// Recover a scalar word from its bytes before wide vector legalization (Python
 /// `_serialized_scalar_bytes`).
 ///
+/// `bitcast (icmp ne a, b) to iN` as `xor (bitcast (icmp eq a, b)), -1` where nothing else reads
+/// the compare: the lanes' `pcmpeq` and `movmsk`, then one `xor` of the bits, where the mask would
+/// need an inversion of the whole vector first (x86 has no lane-wise `pcmpne` without AVX-512's
+/// mask registers, which selection does not use). The `xor` also sets the flags a test of the bits
+/// reads, as llc's code has it. For example, a search for the first byte outside a set
+/// (`find_first_not_of`) tests and counts the bits of one compare:
+///
+/// ```text
+/// %ne = icmp ne <16 x i8> %a, %b         %eq = icmp eq <16 x i8> %a, %b
+/// %m = bitcast <16 x i1> %ne to i16  ->  %e = bitcast <16 x i1> %eq to i16
+///                                        %m = xor i16 %e, -1
+/// ```
+fn inverted_mask_bits(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    use crate::mir::generic::{Compare, GenericProps, Predicate};
+    let source = matchers::data_inputs(cx.context, operation)[0];
+    let result = cx.result(operation);
+    let LlvmType::Integer(result_bits) = cx.value_type(result) else {
+        return false;
+    };
+    if !matchers::matches(cx.context, source, &[GenericOp::Icmp])
+        || cx.context.value(source).uses().len() != 1
+    {
+        return false;
+    }
+    let compare = matchers::defining_op(cx.context, source).expect("a compare");
+    if !matches!(matchers::generic(cx.context, compare), GenericProps::Compare(c) if c.pred == Predicate::Ne)
+    {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, compare);
+    let (a, b) = (inputs[0], inputs[1]);
+    let LlvmType::Vector {
+        count,
+        scalable,
+        element,
+    } = cx.value_type(a)
+    else {
+        return false;
+    };
+    let LlvmType::Integer(element_bits) = *element else {
+        return false;
+    };
+    if scalable
+        || ![8, 16, 32, 64].contains(&element_bits)
+        || count != u64::from(result_bits)
+        || (u64::from(element_bits) * count) % 128 != 0
+    {
+        return false;
+    }
+    let block = cx.block_of(operation);
+    let compare_type = cx.context.value(source).ty.clone();
+    let equal = cx.build_value(
+        block,
+        GenericOp::Icmp,
+        compare_type,
+        &[a, b],
+        Compare::new(Predicate::Eq),
+    );
+    let carrier = cx.context.value(result).ty.clone();
+    let bits = cx.build_value(
+        block,
+        GenericOp::Bitcast,
+        carrier.clone(),
+        &[equal],
+        Cast::new(),
+    );
+    // An equality test of the bits with a constant tests the compare's bits with the constant's
+    // inversion: `cmp` and a branch in the loop, the `xor` only where the bits are counted.
+    for use_ in cx.context.value(result).uses().to_vec() {
+        let crate::ir::OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
+            continue;
+        };
+        if cx.context.operation(user).block.is_none() {
+            continue;
+        }
+        let predicate = match matchers::generic(cx.context, user) {
+            GenericProps::Compare(c)
+                if cx.context.opcode(user) == GenericOp::Icmp.id()
+                    && matches!(c.pred, Predicate::Eq | Predicate::Ne) =>
+            {
+                c.pred
+            }
+            _ => continue,
+        };
+        let user_inputs = matchers::data_inputs(cx.context, user);
+        let (lhs, rhs) = (user_inputs[0], user_inputs[1]);
+        let other = if lhs == result { rhs } else { lhs };
+        let Some(constant) = matchers::int_constant(cx.context, other).cloned() else {
+            continue;
+        };
+        let user_block = cx.block_of(user);
+        let user_type = cx.context.value(cx.result(user)).ty.clone();
+        let inverted = build_iconst(cx.context, cx.function, carrier.clone(), -1 - constant);
+        let test = cx.build_value(
+            user_block,
+            GenericOp::Icmp,
+            user_type,
+            &[bits, inverted],
+            Compare::new(predicate),
+        );
+        replace_pure(cx.context, user, test);
+    }
+    if cx.context.value(result).uses().is_empty() {
+        cx.context.invalidate_operation(operation);
+    } else {
+        let all_ones = build_iconst(cx.context, cx.function, carrier.clone(), -1);
+        let inverted = cx.build_value(
+            block,
+            GenericOp::Xor,
+            carrier,
+            &[bits, all_ones],
+            BinOp::new(),
+        );
+        replace_pure(cx.context, operation, inverted);
+    }
+    cx.context.invalidate_operation(compare);
+    true
+}
+
 /// A splat shifted by consecutive byte positions and truncated to bytes is a bitcast of the
 /// scalar, byte-swapped for the reverse of native order. The function's DataLayout fixes which
 /// order needs the swap. The original splat and shifts stay for any other readers.
@@ -141,6 +260,15 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     )?;
     changed |= apply_rewrites(
         &rewrites_of(super::zero_tests::zero_test_rules(&policy.features)),
+        &mut cx,
+        false,
+    )?;
+    // After the zero tests, which take a mask's only test whole.
+    changed |= apply_rewrites(
+        &rewrites_of(vec![
+            RewriteRule::new("R_INVERTED_MASK_BITS", inverted_mask_bits)
+                .on_operations(&[GenericOp::Bitcast]),
+        ]),
         &mut cx,
         false,
     )?;
