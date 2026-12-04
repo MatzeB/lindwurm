@@ -7636,6 +7636,22 @@ def _divide_by_constant(
             add_reg_res(operation, I_SBB64ri32.RES_EFLAGS)
         high = high_multiply(operand, plan.magic, signed_multiply=False)
         return finish(shift_right(high, plan.shift, arithmetic=False, at=64))
+    if (plan.increment or plan.pre_shift) and ctx.policy.high_multiply_division:
+        # The magic number of 33 bits that needs neither: at the top of a
+        # 64-bit one, the high half of the product is the quotient, as
+        # LLVM's. One `mulx` where the increment or shift, `imul` and shift
+        # are three operations deep.
+        wide_plan = bounded_unsigned_division(
+            divisor, (1 << width) - 1 if largest is None else largest
+        )
+        assert wide_plan.shift <= 64 and wide_plan.magic < 1 << wide_plan.shift
+        return finish(
+            high_multiply(
+                extend_to_64(x),
+                wide_plan.magic << (64 - wide_plan.shift),
+                signed_multiply=False,
+            )
+        )
     # A 32-bit shift zero-extends its result as any 32-bit write does.
     if plan.pre_shift:
         operand = shift_right(x, plan.pre_shift, arithmetic=False, at=32)

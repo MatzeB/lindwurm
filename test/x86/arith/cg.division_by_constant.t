@@ -12,6 +12,17 @@ division_by_constant.mi; this runs every function against llc's results.
 
   $ cg_test.py -o division.s ${TESTDIR}/division_by_constant.ll
 
+The same functions tuned for Zen 5, where 32-bit divisors whose magic number
+needs 33 bits, or a shift in front, divide as the high half of a `mulx`
+(`high_multiply_division` in x86/policy.py):
+
+  $ sed -e 's/^\(define .*)\) {$/\1 #1 {/' -e 's/^attributes #0 = { /&"target-cpu"="znver5" /' ${TESTDIR}/division_by_constant.ll > zen.ll
+  $ echo 'attributes #1 = { "target-cpu"="znver5" }' >> zen.ll
+  $ cg_test.py -o zen.s zen.ll
+  $ grep -c mulx division.s zen.s
+  division.s:14
+  zen.s:82
+
 Reference numeric fingerprints from the existing llc oracle:
 
   $ cat > division.expected <<'EXPECTED'
@@ -758,5 +769,8 @@ Reference numeric fingerprints from the existing llc oracle:
   >   cg_test.py -o check.s ${TESTDIR}/division_by_constant_check.ll &&
   >   cc -w -o division division.s check.s 2> /dev/null &&
   >   ./division > division.actual &&
-  >   diff -u division.expected division.actual
+  >   diff -u division.expected division.actual &&
+  >   cc -w -o zen zen.s check.s 2> /dev/null &&
+  >   ./zen > zen.actual &&
+  >   diff -u division.expected zen.actual
   > fi

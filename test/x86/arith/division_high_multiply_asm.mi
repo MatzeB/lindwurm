@@ -1,0 +1,211 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @udiv7_zen5(i32) #0
+declare i32 @urem7_zen5(i32) #0
+declare i32 @udiv14_zen3(i32) #1
+declare i32 @udiv3_zen5(i32) #0
+declare i32 @udiv7_zen5_size(i32) #2
+declare i32 @udiv7_skylake(i32) #3
+declare i32 @udiv14_skylake(i32) #3
+declare i32 @udiv7_generic(i32) #4
+declare i32 @remainder_chain(ptr, i64, i32) #0
+attributes #0 = { nounwind "target-cpu"="znver5" }
+attributes #1 = { nounwind "target-cpu"="znver3" }
+attributes #2 = { nounwind optsize "target-cpu"="znver5" }
+attributes #3 = { nounwind "target-cpu"="skylake" }
+attributes #4 = { nounwind }
+}
+g = import generic
+func @udiv7_zen5 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv7_zen5:
+// 	movl	%edi, %edx
+// 	movabsq	$2635249153617166336, %rax
+// 	mulxq	%rax, %rax, %rax
+// 	retq
+// ```
+func @urem7_zen5 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// urem7_zen5:
+// 	movl	%edi, %edx
+// 	movabsq	$2635249153617166336, %rax
+// 	mulxq	%rax, %rdx, %rdx
+// 	leal	(%rdx,%rdx,2), %eax
+// 	leal	(%rdx,%rax,2), %edx
+// 	movl	%edi, %eax
+// 	subl	%edx, %eax
+// 	retq
+// ```
+func @udiv14_zen3 {
+  attributes nounwind "target-cpu"="znver3"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [14]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv14_zen3:
+// 	movl	%edi, %edx
+// 	movabsq	$1317624576808583168, %rax
+// 	mulxq	%rax, %rax, %rax
+// 	retq
+// ```
+func @udiv3_zen5 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [3]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv3_zen5:
+// 	movl	%edi, %eax
+// 	movl	$2863311531, %ecx
+// 	imulq	%rcx, %rax
+// 	shrq	$33, %rax
+// 	retq
+// ```
+func @udiv7_zen5_size {
+  attributes nounwind optsize "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv7_zen5_size:
+// 	movl	%edi, %edi
+// 	incq	%rdi
+// 	imulq	$1227133513, %rdi, %rax
+// 	shrq	$33, %rax
+// 	retq
+// ```
+func @udiv7_skylake {
+  attributes nounwind "target-cpu"="skylake"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv7_skylake:
+// 	movl	%edi, %edi
+// 	incq	%rdi
+// 	imulq	$1227133513, %rdi, %rax
+// 	shrq	$33, %rax
+// 	retq
+// ```
+func @udiv14_skylake {
+  attributes nounwind "target-cpu"="skylake"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [14]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv14_skylake:
+// 	movl	%edi, %eax
+// 	shrl	$1, %eax
+// 	movl	$2454267027, %ecx
+// 	imulq	%rcx, %rax
+// 	shrq	$34, %rax
+// 	retq
+// ```
+func @udiv7_generic {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv7_generic:
+// 	movl	%edi, %edi
+// 	incq	%rdi
+// 	imulq	$1227133513, %rdi, %rax
+// 	shrq	$33, %rax
+// 	retq
+// ```
+func @remainder_chain {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %start:llvm<i32>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [1]
+    %4:state = g.arbitrary_state
+    %5:llvm<i32> = g.iconst [7]
+    g.br
+    > ^loop %0, %1, %start
+  ^loop(%6:state, %i:llvm<i64>, %x:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %2
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i32>, %7:state = g.load [align=4] %scevgep, %6
+    %i.next:llvm<i64> = g.add %i, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %r:llvm<i32> = g.urem %x, %5, %4
+    %next:llvm<i32> = g.add %v, %r
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %7, %i.next, %next
+    > ^done %7
+  ^done(%8:state):
+    g.return
+    > ^exit %8, %next
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// remainder_chain:
+// 	movabsq	$2635249153617166336, %rcx
+// 	xorl	%r8d, %r8d
+// 	movl	%edx, %eax
+// 	.p2align	4
+// 	.p2align	6,,28
+// .LBB8_1:
+// 	movl	%eax, %edx
+// 	mulxq	%rcx, %rdx, %rdx
+// 	leal	(%rdx,%rdx,2), %r9d
+// 	leal	(%rdx,%r9,2), %edx
+// 	subl	%edx, %eax
+// 	addl	(%rdi,%r8,4), %eax
+// 	incq	%r8
+// 	cmpq	%rsi, %r8
+// 	jb	.LBB8_1
+// 	retq
+// ```

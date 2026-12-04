@@ -1503,6 +1503,18 @@ for one variable, which it does, where llc calls again.
   multiplication by `0x44b82fa09b5a53` and `shr $11`, where the increment
   would put `add $1; sbb $0` in front of the multiplication. On 32 bits the
   pre-shift zero-extends the dividend as well. Only odd divisors increment.
+  Where the tuning CPU's 64-bit `mulx` gives its high half as quickly as
+  `imul` its product, Zen 3 on (`high_multiply_division` of x86/policy.py),
+  a 32-bit dividend that would need the increment or the pre-shift is
+  multiplied by its 33-bit round-up magic number instead, placed at the top
+  of a 64-bit constant (`bounded_unsigned_division()` with the largest
+  32-bit dividend), so that the high half of `mulx` is the quotient: one
+  operation deep where `x + 1`, `imul` and the shift are three, as LLVM
+  does for every CPU. Folly's `x % 7` on a latency chain is a cycle shorter
+  per step on Zen 5. On Skylake the `mulx` is a cycle slower than `imul` and
+  two micro-ops, so the chain is as long and the throughput worse; it and
+  generic tuning keep the `imul` sequence, and so does a function optimized
+  for size, whose 10-byte constant would not pay.
   Powers of two are shifts. A signed division by `±2^k` adds `2^k - 1` to a
   negative dividend before the arithmetic shift: for 2 the sign bit, for
   `k` up to 31 a `lea` of the biased dividend that a `cmov` on the sign of a

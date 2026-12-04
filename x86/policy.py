@@ -98,6 +98,13 @@ class X86Policy:
     promote_imm16_compares: bool = True
     # Turn expensive integer-conditioned FP selects into conditional work.
     select_diamonds: bool = True
+    # Divide 32-bit values by a constant whose magic number needs 33 bits,
+    # or a shift in front, as the high half of a 64-bit `mulx` by that
+    # magic number at the top of a register, rather than `x + 1` (or
+    # `x >> k`), a 64-bit `imul` and a shift (doc/x86_isel.md, "Division by
+    # a constant"): where the high half is as quick as `imul` (tuning CPUs
+    # in _HIGH_MULTIPLY_DIVISION_CPUS) and BMI2 is there; not for size.
+    high_multiply_division: bool = False
     # Protect pointer computations needed as values from address-mode folding.
     isel_am_protect: bool = True
     # Fold shared pointer sums into latency-critical loads of their block in
@@ -315,6 +322,14 @@ def check_attributes(function: Function) -> None:
 # overrides the default for one CPU.
 _ALIGNMENT_BY_CPU: dict[str, tuple[int, int]] = {}
 _DEFAULT_ALIGNMENT = (16, 16)
+
+# Tuning CPUs whose 64-bit `mulx` delivers the high half as quickly as
+# `imul r64, imm` its product, so that dropping the increment and shift
+# around the `imul` shortens a division (`high_multiply_division`). Zen 3
+# on; Skylake's `mulx` is a cycle slower and two micro-ops, where the
+# `imul` form is as quick and takes fewer. LLVM uses the `mulx` form for
+# every CPU.
+_HIGH_MULTIPLY_DIVISION_CPUS = frozenset({"znver3", "znver4", "znver5", "znver6"})
 
 
 DEFAULT_POLICY = X86Policy()
@@ -552,6 +567,9 @@ def policy_from_attributes(
         promote_imm16_compares=not minimum_size
         and X86Feature.TuningFastImm16 not in features,
         select_diamonds=not optimize_for_size,
+        high_multiply_division=not optimize_for_size
+        and tune_cpu in _HIGH_MULTIPLY_DIVISION_CPUS
+        and X86Feature.FeatureBMI2 in features,
         isel_am_latency_folds=not optimize_for_size,
         jump_tables=jump_tables,
         tail_calls=tail_calls,
