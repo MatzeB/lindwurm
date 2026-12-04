@@ -14,7 +14,7 @@ use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::generic_build::build;
 use crate::mir::generic::GenericProps;
 use crate::mir::generic::{Branch, Plain};
-use crate::mir::state::{is_arbitrary, join_states};
+use crate::mir::state::{is_arbitrary, join_states, state_operand, state_result};
 use crate::mir::{Context, GenericOp, LlvmType, Type};
 use std::collections::VecDeque;
 
@@ -53,6 +53,9 @@ pub struct SelectLoweringPolicy<'a> {
     /// for a branch, LLVM's `-predictable-branch-threshold`; None keeps profiled selects.
     pub predictable_percent: Option<u64>,
     pub max_predictable: usize,
+    /// Whether a select whose arm is a load only it reads becomes a branch with the load in that
+    /// arm.
+    pub load_arms: bool,
 }
 
 impl<'a> SelectLoweringPolicy<'a> {
@@ -63,6 +66,7 @@ impl<'a> SelectLoweringPolicy<'a> {
             max_slice_size: 32,
             predictable_percent: None,
             max_predictable: 256,
+            load_arms: false,
         }
     }
 }
@@ -251,20 +255,109 @@ fn dependent_operations(context: &Context, select: OperationId) -> HashSet<Opera
     selected
 }
 
+/// Whether `select` reads or feeds another select, as one lane of a scalarized reduction does: a
+/// branch per lane would mispredict where the moves only wait.
+fn in_select_chain(context: &Context, select: OperationId) -> bool {
+    let is_select = |op: OperationId| context.opcode(op) == GenericOp::Select.id();
+    context.operation(select).operands()[1..]
+        .iter()
+        .any(|&operand| {
+            matches!(
+                context.value(matchers::operand_value(context, operand)).owner,
+                ValueProducer::Operation(op) if is_select(op)
+            )
+        })
+        || context
+            .value(context.operation(select).results()[0])
+            .uses()
+            .iter()
+            .any(|&use_| {
+                matches!(context.operand(use_).owner, OperandOwner::Operation(user) if is_select(user))
+            })
+}
+
+/// The load that `select`'s `arm` is, where it can go into that arm: in the select's block, read
+/// by nothing else, neither volatile nor atomic, and its state passed on only to what goes behind
+/// the merge (`moved`), directly, through state joins of the block or over its edges.
+fn load_arm(
+    context: &Context,
+    select: OperationId,
+    arm: usize,
+    moved: &HashSet<OperationId>,
+) -> Option<OperationId> {
+    let value = operand_value_at(context, select, arm);
+    let block = context.operation(select).block;
+    let ValueProducer::Operation(load) = context.value(value).owner else {
+        return None;
+    };
+    if in_select_chain(context, select)
+        || context.operation(load).block != block
+        || !crate::isel::unread_loads::unordered_load(context, load)
+        || context.value(value).uses().len() != 1
+    {
+        return None;
+    }
+    let mut pending = vec![state_result(context, load)];
+    while let Some(state) = pending.pop() {
+        for &use_ in context.value(state).uses() {
+            match context.operand(use_).owner {
+                OperandOwner::Edge(edge) => {
+                    if Some(context.edge(edge).source) != block {
+                        return None;
+                    }
+                }
+                OperandOwner::Operation(user) => {
+                    if context.operation(user).block == block
+                        && context.opcode(user) == GenericOp::StateJoin.id()
+                    {
+                        pending.push(context.operation(user).results()[0]);
+                    } else if !moved.contains(&user) {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    Some(load)
+}
+
+/// `load_arm()` of each arm, or None where neither is one.
+fn load_arms(context: &Context, select: OperationId) -> Option<[Option<OperationId>; 2]> {
+    let moved = dependent_operations(context, select);
+    let loads = [
+        load_arm(context, select, 1, &moved),
+        load_arm(context, select, 2, &moved),
+    ];
+    loads.iter().any(Option::is_some).then_some(loads)
+}
+
 fn move_to_end(context: &mut Context, operation: OperationId, block: BlockId) {
     crate::isel::rewrite::builder::move_to_block(context, operation, block);
 }
 
 /// Make the diamond of `select`, an arm for each nonempty slice. With two empty ones the arm
-/// `rare` gets an empty block, so that the two edges do not join the same blocks.
+/// `rare` gets an empty block, so that the two edges do not join the same blocks. `loads` are
+/// loads of the slices (`load_arm()`): each reads its arm's state and passes on its own.
 fn lower<X>(
     cx: &mut RewriteContext<'_, X>,
     select: OperationId,
     slices: [&[OperationId]; 2],
     rare: Option<usize>,
+    loads: &[OperationId],
 ) -> Result<(), String> {
     let block = cx.block_of(select);
     let moved = dependent_operations(cx.context, select);
+    for &load in loads {
+        // Only the arm runs it: in front of the branch, and behind the merge on the other path,
+        // nothing waits for it.
+        let result = state_result(cx.context, load);
+        let input = cx
+            .context
+            .operand(state_operand(cx.context, load))
+            .value
+            .expect("a state input");
+        cx.context.replace_uses_with(result, Some(input));
+    }
     let merge = cx.new_block("select.end");
     let select_result = cx.result(select);
     let result_type = cx.context.value(select_result).ty.clone();
@@ -343,7 +436,16 @@ fn lower<X>(
             move_to_end(cx.context, instruction, arm);
         }
         build(cx.context, arm, GenericOp::Br, &[], Branch::new());
-        let arm_state = cx.context.block(arm).arguments()[0];
+        let mut arm_state = cx.context.block(arm).arguments()[0];
+        for &load in loads {
+            if cx.context.operation(load).block == Some(arm) {
+                // After everything in front of the branch, which it was either ordered after or
+                // independent of.
+                let operand = state_operand(cx.context, load);
+                cx.context.set_operand(operand, Some(arm_state));
+                arm_state = state_result(cx.context, load);
+            }
+        }
         cx.context.add_successor(arm, merge, &[arm_state, value]);
     }
     if !matchers::matches(cx.context, condition, &[GenericOp::Freeze]) {
@@ -416,11 +518,12 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
         }
     }
     let mut remaining = policy.max_diamonds.saturating_sub(joins.len());
-    let mut predictable_left = if policy.predictable_percent.is_some_and(|p| p != 0) {
-        policy.max_predictable
-    } else {
-        0
-    };
+    let mut predictable_left =
+        if policy.predictable_percent.is_some_and(|p| p != 0) || policy.load_arms {
+            policy.max_predictable
+        } else {
+            0
+        };
     if remaining == 0 && predictable_left == 0 {
         return false;
     }
@@ -481,18 +584,31 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
         let true_slice = arm_slice(context, select, 1, policy.max_slice_size);
         let false_slice = arm_slice(context, select, 2, policy.max_slice_size);
         let rare = predictable(context, select, policy.predictable_percent);
-        if rare.is_some()
+        let loads = if policy.load_arms && predictable_left > 0 {
+            load_arms(context, select)
+        } else {
+            None
+        };
+        if let Some(loads) = loads
+            && matchers::value_type(context, result) != LlvmType::Integer(1)
+        {
+            let slices = loads.map(|load| load.into_iter().collect::<Vec<_>>());
+            let loads: Vec<OperationId> = loads.into_iter().flatten().collect();
+            lower(cx, select, [&slices[0], &slices[1]], None, &loads).expect("a diamond");
+            predictable_left -= 1;
+            changed = true;
+        } else if rare.is_some()
             && predictable_left > 0
             && matchers::value_type(context, result) != LlvmType::Integer(1)
         {
-            lower(cx, select, [&true_slice, &false_slice], rare).expect("a diamond");
+            lower(cx, select, [&true_slice, &false_slice], rare, &[]).expect("a diamond");
             predictable_left -= 1;
             changed = true;
         } else if remaining > 0
             && (!true_slice.is_empty() || !false_slice.is_empty())
             && (policy.profitable)(context, select, &true_slice, &false_slice)
         {
-            lower(cx, select, [&true_slice, &false_slice], None).expect("a diamond");
+            lower(cx, select, [&true_slice, &false_slice], None, &[]).expect("a diamond");
             remaining -= 1;
             changed = true;
         }

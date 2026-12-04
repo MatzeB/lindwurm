@@ -139,8 +139,10 @@ pub fn lower_x86_selects(module: &mut Module, function: usize) -> Result<bool, S
     let context = &mut contexts[function];
     let mut cx = RewriteContext::new(context, &functions[function], data, ());
     let mut policy = crate::isel::lower_selects::SelectLoweringPolicy::new(&profitable);
-    // The selects a profile predicts (LLVM's 99%).
+    // The selects a profile predicts (LLVM's 99%), and those of a load only the select reads
+    // (LLVM's x86-cmov-converter-force-mem-operand).
     policy.predictable_percent = Some(99);
+    policy.load_arms = true;
     Ok(crate::isel::lower_selects::lower_selects(&mut cx, &policy))
 }
 
