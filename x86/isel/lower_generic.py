@@ -853,28 +853,33 @@ def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
 R_LOWER_TYPE_ID = RewriteRule(_lower_type_id, callee_prefixes=("llvm.eh.typeid.for",))
 
 
-def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
-    """`llvm.modf` calls libm's `modf` (`modff` for float), which returns
-    the fractional part and stores the integral one through its pointer
-    argument: a slot of the frame, read back after the call. The pair is
-    built with insertvalue, which simplification folds into the
-    extractvalues that read it."""
+_FLOAT_PAIR_LIBCALLS = {
+    "llvm.modf.f32": ("modff", typ_float, typ_float),
+    "llvm.modf.f64": ("modf", typ_double, typ_double),
+    "llvm.frexp.f32.i32": ("frexpf", typ_float, IntegerType(32)),
+    "llvm.frexp.f64.i32": ("frexp", typ_double, IntegerType(32)),
+}
+
+
+def _lower_float_pair(ctx: RewriteContext, operation: Operation) -> bool:
+    """Return libm's result together with the value it wrote to its private slot."""
     block = operation.block
     function = ctx.function
-    typ = typ_double if callee_name(operation) == "llvm.modf.f64" else typ_float
+    symbol, typ, stored_type = _FLOAT_PAIR_LIBCALLS[callee_name(operation)]
     (argument,) = g.call_arguments(operation)
+    pair_type = g.call_properties(operation).function_type.return_type
+    if pair_type != StructType((typ, stored_type)) or g.value_type(argument) is not typ:
+        raise ValueError(f"Invalid signature for {callee_name(operation)}")
     entry = function.entry()
     slot = build_value(
         entry,
         ops.I_Alloca,
         PointerType(0),
         (build_iconst(function_of(entry), IntegerType(32), 1),),
-        AllocaProperties(allocated_type=typ, align=0),
+        AllocaProperties(allocated_type=stored_type, align=0),
     )
-    call = _build_runtime_call(
-        block, "modf" if typ is typ_double else "modff", typ, (argument, slot)
-    )
-    # The call writes the slot, which is its own: where `llvm.modf` orders
+    call = _build_runtime_call(block, symbol, typ, (argument, slot))
+    # The call writes the slot, which is its own: where the intrinsic orders
     # against nothing, call and load go in a chain of their own from the
     # block's state rather than from the arbitrary one, which a call that
     # writes memory may not read (isel/call_state.py).
@@ -883,19 +888,18 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
         state = block.arguments[0]
     call.add_operand(state)
     state = call.add_result(type_state)
-    integral, after = build_values(
+    stored, after = build_values(
         block,
         ops.I_Load,
-        (typ, type_state),
+        (stored_type, type_state),
         (slot, state),
         LoadProperties(
-            align=8 if typ is typ_double else 4,
+            align=function.data_layout.abi_alignment(stored_type),
             volatile=False,
             ordering=None,
             elementwise=False,
         ),
     )
-    pair_type = g.call_properties(operation).function_type.return_type
     pair = build_value(
         block,
         ops.I_InsertValue,
@@ -907,7 +911,7 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
         block,
         ops.I_InsertValue,
         pair_type,
-        (pair, integral),
+        (pair, stored),
         IndicesProperties(indices=(1,)),
     )
     for result in operation.results:
@@ -916,7 +920,7 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-R_LOWER_MODF = RewriteRule(_lower_modf, callees=("llvm.modf.f32", "llvm.modf.f64"))
+R_LOWER_FLOAT_PAIR = RewriteRule(_lower_float_pair, callees=tuple(_FLOAT_PAIR_LIBCALLS))
 
 
 # The widths `_with_overflow()` of x86/isel/_isel_intrinsics.py selects an
@@ -1568,7 +1572,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_LOWER_FLOAT_HELPERS,
         R_LOWER_RESUME,
         R_LOWER_TYPE_ID,
-        R_LOWER_MODF,
+        R_LOWER_FLOAT_PAIR,
         R_WIDEN_OVERFLOW_ARITHMETIC,
         R_LOWER_FREM,
         R_LOWER_FP80_BITCAST,

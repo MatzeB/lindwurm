@@ -1096,7 +1096,7 @@ ABI planning and scalar legalization, and with the lowering it does the
 generic rewrites (doc/isel.md). It expands integer
 min/max, three-way comparisons, saturating arithmetic, population count,
 absolute differences, byte funnel shifts, `is.fpclass` and unfused fmuladd.
-It also lowers memory/libm calls, `modf`, `eh.typeid.for` and unwind resume,
+It also lowers memory/libm calls, `modf`, `frexp`, `eh.typeid.for` and unwind resume,
 expands constant expressions and struct/pointer-vector constants, and rounds
 dynamic alloca sizes. A load or store of an integer of 3, 5, 6 or 7 bytes,
 which no instruction accesses, becomes power-of-two pieces in the state
@@ -1157,7 +1157,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_float_logic` | `I_BitCast` | float/double of an `and` or `or`, read only there, of two bitcasts from that type: `x86.float_and`/`float_or`, ANDPS/ORPS in XMM registers (the signed zeros of `float_minmax()`) |
 | `_lower_resume` | `I_Resume` | explicit exception/state replacement |
 | `_lower_type_id` | `llvm.eh.typeid.for` prefix | landing-pad type table and constant type info |
-| `_lower_modf` | exact `llvm.modf.f32`, `llvm.modf.f64` | fractional/integral pair, frame slot and state chain |
+| `_lower_float_pair` | f32/f64 `llvm.modf` and `llvm.frexp` with an i32 exponent | libm pair, frame slot and state chain |
 | `_widen_overflow_arithmetic` | `llvm.{s,u}{add,sub,mul}.with.overflow.` prefixes | scalar widths without an instruction whose flags report the overflow (not 8, 16, 32 or 64; `smul` of 8, `umul` of 8 and 16): the arithmetic in a wider type, overflow where extending the narrow result again differs |
 | `_lower_frem` | `I_FRem` | float, double or extended precision |
 | `_split_odd_memory` | `I_Load`, `I_Store` | odd integer accesses; volatile/atomic forms rejected |
@@ -2917,7 +2917,9 @@ this hook.
   of it expand before vector legalization, with integer `and`/`or`, and
   stay packed. `llvm.modf` calls `modf`
   or `modff` with a frame slot for the integral part, read back after the
-  call, and rebuilds its pair with `insertvalue` (`_lower_modf()`).
+  call, and rebuilds its pair with `insertvalue`. Scalar `llvm.frexp` with an
+  i32 exponent follows the same path with `frexp` or `frexpf`, and the
+  slot holds the exponent (`_lower_float_pair()`).
   A scalar `frem` calls `fmodf`, `fmod` or `fmodl` by type (`_lower_frem()`),
   which computes the same remainder, and a vector `frem` unrolls into them
   lane by lane. Like LLVM's libcall, which hangs off the entry chain, the

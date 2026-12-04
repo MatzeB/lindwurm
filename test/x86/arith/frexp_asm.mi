@@ -1,0 +1,66 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { float, i32 } @llvm.frexp.f32.i32(float)
+declare { double, i32 } @llvm.frexp.f64.i32(double)
+declare float @decompose_float(float, ptr)
+declare double @decompose_double(double, ptr)
+}
+g = import generic
+func @decompose_float {
+  ^entry(%0:state, %x:llvm<float>, %exponent:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %parts:llvm<{ float, i32 }>, %2:state = g.builtin_call [callee_name="llvm.frexp.f32.i32", function_type=llvm<"{ float, i32 } (float)">] %x, %1
+    %power:llvm<i32> = g.extract_value [indices=(1)] %parts
+    %3:state = g.store %power, %exponent, %0
+    %fraction:llvm<float> = g.extract_value [indices=(0)] %parts
+    g.return
+    > ^exit %3, %fraction
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// decompose_float:
+// 	.cfi_startproc
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rsp, %rdi
+// 	callq	frexpf@PLT
+// 	movl	(%rsp), %eax
+// 	movq	16(%rsp), %rcx
+// 	movl	%eax, (%rcx)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @decompose_double {
+  ^entry(%0:state, %x:llvm<double>, %exponent:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %parts:llvm<{ double, i32 }>, %2:state = g.builtin_call [callee_name="llvm.frexp.f64.i32", function_type=llvm<"{ double, i32 } (double)">] %x, %1
+    %power:llvm<i32> = g.extract_value [indices=(1)] %parts
+    %3:state = g.store %power, %exponent, %0
+    %fraction:llvm<double> = g.extract_value [indices=(0)] %parts
+    g.return
+    > ^exit %3, %fraction
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// decompose_double:
+// 	.cfi_startproc
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rsp, %rdi
+// 	callq	frexp@PLT
+// 	movl	(%rsp), %eax
+// 	movq	16(%rsp), %rcx
+// 	movl	%eax, (%rcx)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
