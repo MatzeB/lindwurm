@@ -64,7 +64,8 @@ corresponding MIR block argument. Edge construction looks up one input per
 phi and preserves the order of duplicate inputs from the same predecessor.
 Landing pads are collected in that same scan.
 The private pads on invoke edges are collected by destination and inserted
-before it in a single pass over the block order.
+before it in a single pass over the block order. Their labels remember the
+next free suffix to try for each repeated stem.
 
 Comparison simplification records the function's result-less `llvm.assume`
 calls once per context. The calls stay in function order. A query tests

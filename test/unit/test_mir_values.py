@@ -7,8 +7,9 @@ from io import StringIO
 
 import pytest
 
+from ir.ir import Block
 from llvm_print.print import format_name
-from mir.mifunction import get_value_name
+from mir.mifunction import MIFunction, get_value_name, set_value_name
 from mir_parse.parse import ParseError
 from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment
@@ -32,6 +33,13 @@ def test_named_values_use_llvm_quoting(name: str) -> None:
 }}
 """
     assert _print(source) == source
+
+
+def test_block_names_skip_reserved_suffixes_in_order() -> None:
+    function = MIFunction(None)
+    requests = ["pad.1", "pad", "pad", "pad.3", "pad", "pad", "pad"]
+    labels = [set_value_name(Block(parent=function), name) for name in requests]
+    assert labels == ["pad.1", "pad", "pad.0", "pad.3", "pad.2", "pad.4", "pad.5"]
 
 
 def test_numbering_follows_the_printed_order_of_a_forward_use() -> None:

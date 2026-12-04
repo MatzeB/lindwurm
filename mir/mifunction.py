@@ -317,6 +317,10 @@ class MIFunction(Region):
     # Block labels and SSA names occupy separate namespaces in MIR text, but
     # their spellings are stored together in value_names.
     block_names: set[str] = field(init=False, default_factory=set)
+    # Block labels stay reserved for the life of the function.
+    _block_name_suffixes: dict[str, int] = field(
+        init=False, default_factory=dict, repr=False
+    )
     # Keyed by the values and blocks themselves, which keeps them alive: a
     # key of `id()` would hand a deleted value's name to whatever is
     # allocated in its place.
@@ -404,13 +408,19 @@ def _get_function(value: Value | Block) -> MIFunction | None:
     return _block_function(value if isinstance(value, Block) else value_block(value))
 
 
-def _unique_name(names: set[str], name: str) -> str:
+def _unique_name(
+    names: set[str], name: str, suffixes: dict[str, int] | None = None
+) -> str:
     """Reserve `name`, adding a numeric suffix if it is taken already."""
     name_try = name
-    index = 0
-    while name_try in names:
+    if name in names:
+        index = 0 if suffixes is None else suffixes.get(name, 0)
         name_try = f"{name}.{index}"
-        index += 1
+        while name_try in names:
+            index += 1
+            name_try = f"{name}.{index}"
+        if suffixes is not None:
+            suffixes[name] = index + 1
     names.add(name_try)
     return name_try
 
@@ -418,8 +428,14 @@ def _unique_name(names: set[str], name: str) -> str:
 def set_value_name(value: Value | Block, name: str, *, numbered: bool = False) -> str:
     function = _get_function(value)
     assert function is not None
-    names = function.block_names if isinstance(value, Block) else function.names
-    name_try = name if numbered else _unique_name(names, name)
+    if numbered:
+        name_try = name
+    elif isinstance(value, Block):
+        name_try = _unique_name(
+            function.block_names, name, function._block_name_suffixes
+        )
+    else:
+        name_try = _unique_name(function.names, name)
     function.value_names[value] = name_try
     if isinstance(value, Value) and numbered:
         function.numbered_values.add(value)
