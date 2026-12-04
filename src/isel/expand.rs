@@ -62,6 +62,98 @@ fn int_bits(ty: &LlvmType) -> Option<u32> {
     }
 }
 
+/// Promote ctlz/cttz to a supported width and preserve the zero case.
+pub fn expand_odd_bit_count<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+) -> R<Option<ValueId>> {
+    let Some(info) = call_info(cx, operation) else {
+        return Ok(None);
+    };
+    let widths = [8u32, 16, 32, 64, 128];
+    let Some(bits) = int_bits(&info.result) else {
+        return Ok(None);
+    };
+    if widths.contains(&bits) || bits > 128 {
+        return Ok(None);
+    }
+    let stem = info
+        .name
+        .rsplit_once('.')
+        .map_or(info.name.as_str(), |(stem, _)| stem)
+        .to_string();
+    let boolean = LlvmType::Integer(1);
+    let expected = LlvmType::Function {
+        result: Box::new(info.result.clone()),
+        parameters: vec![info.result.clone(), boolean.clone()],
+        variadic: false,
+    };
+    let function_type =
+        match matchers::call_view(cx.context, operation).map(|view| view.function_type) {
+            Some(Type::Llvm(text)) => Some(LlvmType::from_mir_text(text)),
+            _ => None,
+        };
+    if function_type != Some(expected) || info.arguments.len() != 2 {
+        return Err(format!("Invalid signature for {}", info.name));
+    }
+    let (source, mut zero_poison) = (info.arguments[0], info.arguments[1]);
+    let Some(poison) = matchers::int_constant(cx.context, zero_poison).map(|v| *v != 0.into())
+    else {
+        return Err(format!(
+            "{} requires an immediate zero-poison flag",
+            info.name
+        ));
+    };
+    let width = widths.into_iter().find(|&w| w >= bits).unwrap();
+    let wide = LlvmType::Integer(width);
+    let mut operand = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Zext,
+        &wide,
+        &[source],
+        crate::mir::generic::Cast::new(),
+    );
+    let leading = stem == "llvm.ctlz";
+    if !leading && !poison {
+        // The first bit above the input makes cttz(0) equal the old width.
+        let sentinel = build_iconst(cx.context, cx.function, &wide, BigInt::from(1) << bits);
+        operand = binary(cx, operation, GenericOp::Or, operand, sentinel, &wide)?;
+        zero_poison = build_iconst(cx.context, cx.function, &boolean, 1);
+    }
+    let signature = LlvmType::Function {
+        result: Box::new(wide.clone()),
+        parameters: vec![wide.clone(), boolean],
+        variadic: false,
+    };
+    let callee_name = format!("{stem}.i{width}");
+    cx.declare_function(&callee_name, &signature);
+    let pointer = LlvmType::Pointer { address_space: 0 };
+    let constant = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Global(pointer, callee_name),
+    );
+    let properties = crate::isel::calls::build_call_properties(
+        GenericOp::Call,
+        Fields::new().function_type(&signature).num_arguments(2),
+        None,
+    )?;
+    let block = cx.block_of(operation);
+    let call = cx.build_call(block, &wide, &[constant, operand, zero_poison], properties)?;
+    let mut counted = cx.result(call);
+    if leading {
+        let padding = build_iconst(cx.context, cx.function, &wide, width - bits);
+        counted = binary(cx, operation, GenericOp::Sub, counted, padding, &wide)?;
+    }
+    Ok(Some(cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Trunc,
+        &info.result,
+        &[counted],
+        crate::mir::generic::Cast::new(),
+    )))
+}
+
 /// Reverse an odd-width scalar through the next supported byte width. Zero-extension puts the
 /// input in the low bits. Reversal moves it to the high bits, so shift right by the added width
 /// before truncation. Keep the widened intrinsic intact for target-specific bitreverse selection.

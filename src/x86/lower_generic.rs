@@ -2179,6 +2179,11 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             "llvm.bswap.",
             "llvm.bitreverse.",
         ]),
+        RewriteRule::new(
+            "R_EXPAND_ODD_BIT_COUNT",
+            expansion_rule(crate::isel::expand::expand_odd_bit_count),
+        )
+        .on_callee_prefixes(&["llvm.ctlz.", "llvm.cttz."]),
         RewriteRule::new("lower_ctpop", move |cx, op| lower_ctpop(cx, op, popcnt))
             .on_callee_prefixes(&["llvm.ctpop."]),
         RewriteRule::new("lower_deposit_extract", move |cx, op| {
