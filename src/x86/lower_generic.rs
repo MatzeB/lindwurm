@@ -1163,7 +1163,7 @@ fn rule_lower_i128_runtime() -> RewriteRule<GenericExtra> {
 
 /// The libm function of each floating-pair intrinsic, with the type of the value it returns and of
 /// the one it stores through its pointer argument.
-const FLOAT_PAIR_LIBCALLS: [(&str, &str, LlvmType, LlvmType); 4] = [
+const FLOAT_PAIR_LIBCALLS: [(&str, &str, LlvmType, LlvmType); 5] = [
     ("llvm.modf.f32", "modff", LlvmType::Float, LlvmType::Float),
     ("llvm.modf.f64", "modf", LlvmType::Double, LlvmType::Double),
     (
@@ -1178,11 +1178,17 @@ const FLOAT_PAIR_LIBCALLS: [(&str, &str, LlvmType, LlvmType); 4] = [
         LlvmType::Double,
         LlvmType::Integer(32),
     ),
+    (
+        "llvm.frexp.f80.i32",
+        "frexpl",
+        LlvmType::X86Fp80,
+        LlvmType::Integer(32),
+    ),
 ];
 
 /// Return libm's result together with the value it wrote to its private slot: `llvm.modf` calls
 /// `modf` (`modff` for float), which returns the fractional part and stores the integral one,
-/// `llvm.frexp` calls `frexp` (`frexpf`), which returns the fraction and stores the exponent. The
+/// `llvm.frexp` calls `frexp` (`frexpf`, `frexpl`), which returns the fraction and stores the exponent. The
 /// slot is in the frame, read back after the call. The pair is built with insertvalue, which
 /// simplification folds into the extractvalues that read it.
 fn lower_float_pair(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
