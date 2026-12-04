@@ -1167,6 +1167,8 @@ pub fn llvm2mir(
         transfer.state_out.insert(source, out);
     }
     // Edges.
+    // The pads of each landing block, put before it at the end.
+    let mut unwind_pads: HashMap<MirBlock, Vec<MirBlock>> = HashMap::default();
     for &source in &layout_blocks {
         let block = transfer.blocks[&source];
         let terminator = *llvm.block(source)?.instructions().last().unwrap();
@@ -1222,7 +1224,7 @@ pub fn llvm2mir(
                     ..BlockProperties::default()
                 },
             );
-            transfer.context.move_block_before(pad, landing);
+            unwind_pads.entry(landing).or_default().push(pad);
             let state = transfer.context.add_argument(pad, Type::State);
             let result = llvm
                 .instruction(landing_pad)?
@@ -1256,6 +1258,22 @@ pub fn llvm2mir(
             passed.push(exception);
             transfer.context.add_successor(pad, landing, &passed);
         }
+    }
+    if !unwind_pads.is_empty() {
+        // As with successive insertions before the destination, keep each destination's pads in
+        // the order its invokes were transferred.
+        let pads: HashSet<MirBlock> = unwind_pads.values().flatten().copied().collect();
+        let mut ordered = Vec::new();
+        for &block in mir_function.blocks(transfer.context) {
+            if pads.contains(&block) {
+                continue;
+            }
+            if let Some(before) = unwind_pads.get(&block) {
+                ordered.extend_from_slice(before);
+            }
+            ordered.push(block);
+        }
+        transfer.context.reorder_blocks(mir_function.body, ordered);
     }
     transfer_block_addresses(
         llvm,
