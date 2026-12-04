@@ -18,6 +18,7 @@ from isel.calls import build_call, build_call_properties
 from isel.extracted_lanes import R_LOAD_WORD_FOR_LANES
 from isel.generic_build import (
     build_constant,
+    build_iconst,
     build_poison,
     build_value,
     function_of,
@@ -1487,7 +1488,9 @@ def legalize_x86_vectors(
     (isel/extracted_lanes.py), a lane of a truncation read on its own is
     a narrow lane of the source (isel/truncated_lanes.py), whole-vector
     zero tests become
-    or-reductions compared with zero (x86/isel/zero_tests.py), complete
+    or-reductions compared with zero (x86/isel/zero_tests.py), the bits of
+    an `icmp ne` mask the inverted bits of `icmp eq`
+    (`R_INVERTED_MASK_BITS`), complete
     byte reconstructions become native-order loads (isel/loaded_bytes.py), wide
     integers bitcast from vectors pairs of i64, shuffle chains of constants and
     one scalar become one blend (isel/shuffle_chains.py), chains of byte
@@ -1508,6 +1511,8 @@ def legalize_x86_vectors(
         _run_rules(ctx, R_LOAD_WORD_FOR_LANES, R_EXTRACT_TRUNCATED_LANE) or expanded
     )
     expanded = _run_rules(ctx, *zero_test_rules(features)) or expanded
+    # After the zero tests, which take a mask's only test whole.
+    expanded = _run_rules(ctx, R_INVERTED_MASK_BITS) or expanded
     expanded = lower_wide_integer_bitcasts(function) or expanded
     # One scan: a word product reads the shuffles composed before it, and a
     # reduction the shuffles and products before it; the calls' keys are
@@ -1545,6 +1550,101 @@ def legalize_x86_vectors(
         legalize_vectors(function, vectors, parallel_loads=parallel_loads) or changed
     )
     return _run_rules(ctx, R_JOIN_MOVMSK_PAIRS) or changed or expanded
+
+
+def _inverted_mask_bits(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`bitcast (icmp ne a, b) to iN` as `xor (bitcast (icmp eq a, b)),
+    -1` where nothing else reads the compare: the lanes' `pcmpeq` and
+    `movmsk`, then one `xor` of the bits, where the mask would need an
+    inversion of the whole vector first (x86 has no lane-wise `pcmpne`
+    without AVX-512's mask registers, which selection does not use). The
+    `xor` also sets the flags a test of the bits reads, as llc's code has
+    it. For example, a search for the first byte outside a set
+    (`find_first_not_of`) tests and counts the bits of one compare:
+
+        %ne = icmp ne <16 x i8> %a, %b         %eq = icmp eq <16 x i8> %a, %b
+        %m = bitcast <16 x i1> %ne to i16  ->  %e = bitcast <16 x i1> %eq to i16
+                                               %m = xor i16 %e, -1
+    """
+    (source,) = g.data_inputs(operation)
+    result_type = g.value_type(operation.results[0])
+    if (
+        not isinstance(result_type, IntegerType)
+        or not g.matches(source, ops.I_ICmp)
+        or len(source.uses) != 1
+    ):
+        return False
+    compare = g.operation(source)
+    if compare.props(CompareProperties).pred is not Predicate.NE:
+        return False
+    a, b = g.data_inputs(compare)
+    typ = g.value_type(a)
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or not isinstance(typ.element_type, IntegerType)
+        or typ.element_type.bits not in (8, 16, 32, 64)
+        or typ.num_elements != result_type.bits
+        or typ.element_type.bits * typ.num_elements % 128
+    ):
+        return False
+    block = operation.block
+    equal = build_value(
+        block,
+        ops.I_ICmp,
+        source.type,  # ty: ignore[invalid-argument-type]
+        (a, b),
+        CompareProperties(pred=Predicate.EQ),
+    )
+    bits = build_value(
+        block,
+        ops.I_BitCast,
+        operation.results[0].type,  # ty: ignore[invalid-argument-type]
+        (equal,),
+        CastProperties(),
+    )
+    function = function_of(block)
+    carrier = operation.results[0].type
+    # An equality test of the bits with a constant tests the compare's
+    # bits with the constant's inversion: `cmp` and a branch in the loop,
+    # the `xor` only where the bits are counted.
+    for use in list(operation.results[0].uses):
+        if not isinstance(use, OpOperand):
+            continue
+        user = use.owner
+        if user.name is not ops.I_ICmp or user.props(CompareProperties).pred not in (
+            Predicate.EQ,
+            Predicate.NE,
+        ):
+            continue
+        lhs, rhs = g.data_inputs(user)
+        constant = g.int_constant(rhs if lhs is operation.results[0] else lhs)
+        if constant is None:
+            continue
+        test = build_value(
+            user.block,
+            ops.I_ICmp,
+            user.results[0].type,  # ty: ignore[invalid-argument-type]
+            (bits, build_iconst(function, carrier, -1 - constant)),  # ty: ignore[invalid-argument-type]
+            CompareProperties(pred=user.props(CompareProperties).pred),
+        )
+        replace_pure(user, test)
+    if operation.results[0].uses:
+        inverted = build_value(
+            block,
+            ops.I_Xor,
+            carrier,  # ty: ignore[invalid-argument-type]
+            (bits, build_iconst(function, carrier, -1)),  # ty: ignore[invalid-argument-type]
+            BinOpProperties(),
+        )
+        replace_pure(operation, inverted)
+    else:
+        invalidate_operation(operation)
+    invalidate_operation(compare)
+    return True
+
+
+R_INVERTED_MASK_BITS = RewriteRule(_inverted_mask_bits, operations=(ops.I_BitCast,))
 
 
 def _serialized_scalar_bytes(ctx: RewriteContext, operation: Operation) -> bool:

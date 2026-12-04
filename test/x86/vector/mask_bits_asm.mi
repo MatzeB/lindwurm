@@ -251,21 +251,18 @@ func @ne_24i32 {
 // ne_24i32:
 // 	vmovups	(%rdi), %ymm0
 // 	vpcmpeqd	(%rsi), %ymm0, %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vpcmpeqd	32(%rsi), %ymm1, %ymm1
-// 	vmovups	64(%rdi), %ymm2
-// 	vpcmpeqd	64(%rsi), %ymm2, %ymm2
-// 	vpcmpeqd	%ymm3, %ymm3, %ymm3
-// 	vxorps	%ymm3, %ymm0, %ymm0
-// 	vxorps	%ymm3, %ymm1, %ymm1
-// 	vxorps	%ymm3, %ymm2, %ymm2
 // 	vmovmskps	%ymm0, %eax
-// 	vmovmskps	%ymm1, %ecx
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	64(%rdi), %ymm1
+// 	vpcmpeqd	32(%rsi), %ymm0, %ymm0
+// 	vpcmpeqd	64(%rsi), %ymm1, %ymm1
+// 	vmovmskps	%ymm0, %ecx
 // 	shll	$8, %ecx
 // 	orl	%ecx, %eax
-// 	vmovmskps	%ymm2, %ecx
+// 	vmovmskps	%ymm1, %ecx
 // 	shll	$16, %ecx
 // 	orl	%ecx, %eax
+// 	notl	%eax
 // 	vzeroupper
 // 	retq
 // ```

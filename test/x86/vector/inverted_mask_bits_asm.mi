@@ -1,0 +1,188 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i8> @llvm.x86.ssse3.pshuf.b.128(<16 x i8>, <16 x i8>)
+declare i16 @llvm.cttz.i16(i16, i1)
+declare i4 @llvm.ctpop.i4(i4)
+declare i64 @first_outside(ptr, i64) #0
+declare i16 @ne_bits_16i8(ptr, ptr) #0
+declare i32 @ne_count_4i32(ptr, ptr) #0
+declare i32 @ne_bits_32i8(ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @first_outside {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 32, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 9, i8 10, i8 0, i8 0, i8 13, i8 0, i8 0>"]
+    %3:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15, i8 15>"]
+    %4:llvm<i16> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [16]
+    %6:state = g.arbitrary_state
+    %7:llvm<i1> = g.iconst [1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %0
+    > ^loop.preheader %0
+  ^loop.preheader(%8:state):
+    g.br
+    > ^loop %8, %1
+  ^loop(%9:state, %i:llvm<i64>):
+    %at:llvm<ptr> = g.ptr_add %p, %i
+    %bytes:llvm<<16 x i8>>, %10:state = g.load [align=1] %at, %9
+    %low:llvm<<16 x i8>> = g.and %bytes, %3
+    %entries:llvm<<16 x i8>>, %11:state = g.builtin_call [callee_name="llvm.x86.ssse3.pshuf.b.128", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %2, %low, %10
+    %outside:llvm<<16 x i1>> = g.icmp [pred=$g.ne] %entries, %bytes
+    %bits:llvm<i16> = g.bitcast %outside
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %bits, %4
+    g.br [probabilities=(0x7c000000, 0x04000000)] %none
+    > ^more %11
+    > ^found %11
+  ^more(%12:state):
+    %next:llvm<i64> = g.add %i, %5
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %end
+    > ^loop.loopexit %12
+    > ^loop %12, %next
+  ^found(%13:state):
+    %lane:llvm<i16>, %14:state = g.builtin_call [callee_name="llvm.cttz.i16", function_type=llvm<"i16 (i16, i1)">] %bits, %7, %6
+    %wide:llvm<i64> = g.zext %lane
+    %index:llvm<i64> = g.add %i, %wide
+    g.return
+    > ^exit %13, %index
+  ^loop.loopexit(%15:state):
+    g.br
+    > ^done %15
+  ^done(%16:state):
+    g.return
+    > ^exit %16, %n
+  ^exit(%17:state, %18:llvm<i64>):
+}
+// ```output
+// first_outside:
+// 	testq	%rsi, %rsi
+// 	je	.LBB0_4
+// 	xorl	%eax, %eax
+// 	vmovups	.Lconst.first_outside.v128.00000d00000a09000000000000000020(%rip), %xmm0
+// 	vmovups	.Lconst.first_outside.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	.p2align	4
+// 	.p2align	6,,47
+// .LBB0_2:
+// 	vmovups	(%rdi,%rax), %xmm2
+// 	vandps	%xmm1, %xmm2, %xmm3
+// 	vpshufb	%xmm3, %xmm0, %xmm3
+// 	vpcmpeqb	%xmm2, %xmm3, %xmm3
+// 	vpmovmskb	%xmm3, %ecx
+// 	cmpw	$65535, %cx
+// 	jne	.LBB0_5
+// 	addq	$16, %rax
+// 	cmpq	%rax, %rsi
+// 	jne	.LBB0_2
+// .LBB0_4:
+// 	movq	%rsi, %rax
+// 	retq
+// .LBB0_5:
+// 	notl	%ecx
+// 	tzcntl	%ecx, %ecx
+// 	movzwl	%cx, %ecx
+// 	addq	%rcx, %rax
+// 	retq
+// .section	.rodata
+// .Lconst.first_outside.v128.00000d00000a09000000000000000020:
+// 	.quad	32
+// 	.quad	14293651818752
+// .section	.rodata
+// .Lconst.first_outside.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ne_bits_16i8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %m:llvm<i16> = g.bitcast %c
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// ne_bits_16i8:
+// 	vmovups	(%rdi), %xmm0
+// 	vpcmpeqb	(%rsi), %xmm0, %xmm0
+// 	vpmovmskb	%xmm0, %eax
+// 	notl	%eax
+// 	retq
+// ```
+func @ne_count_4i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %m:llvm<i4> = g.bitcast %c
+    %4:llvm<i4> = g.iconst [-1]
+    %all:llvm<i1> = g.icmp [pred=$g.eq] %m, %4
+    %5:llvm<i32> = g.iconst [100]
+    %6:state = g.arbitrary_state
+    %count:llvm<i4>, %7:state = g.builtin_call [callee_name="llvm.ctpop.i4", function_type=llvm<"i4 (i4)">] %m, %6
+    %wide:llvm<i32> = g.zext %count
+    %result:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %all, %5, %wide
+    g.return
+    > ^exit %3, %result
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// ne_count_4i32:
+// 	vmovups	(%rdi), %xmm0
+// 	vpcmpeqd	(%rsi), %xmm0, %xmm0
+// 	vmovmskps	%xmm0, %eax
+// 	movl	%eax, %ecx
+// 	notl	%ecx
+// 	andl	$15, %ecx
+// 	movl	%ecx, %edx
+// 	andl	$85, %edx
+// 	shrl	$1, %ecx
+// 	andl	$85, %ecx
+// 	addl	%ecx, %edx
+// 	movl	%edx, %ecx
+// 	andl	$51, %ecx
+// 	shrl	$2, %edx
+// 	andl	$51, %edx
+// 	addl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	andl	$15, %edx
+// 	shrl	$4, %ecx
+// 	addl	%ecx, %edx
+// 	andl	$15, %edx
+// 	testl	%eax, %eax
+// 	movl	$100, %eax
+// 	cmovnel	%edx, %eax
+// 	retq
+// ```
+func @ne_bits_32i8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<32 x i8>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<32 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %m:llvm<i32> = g.bitcast %c
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// ne_bits_32i8:
+// 	vmovups	(%rdi), %ymm0
+// 	vpcmpeqb	(%rsi), %ymm0, %ymm0
+// 	vpmovmskb	%ymm0, %eax
+// 	notl	%eax
+// 	vzeroupper
+// 	retq
+// ```

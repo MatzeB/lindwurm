@@ -18,7 +18,9 @@ a multiple of 128 bits; instruction selection makes that a `ptest` of X
   reduction of the mask, again as call or as shuffle tree, or by the mask
   bitcast to an integer and compared with zero or all ones. X is `A ^ B`,
   or A where B is zero. Whether any lane is equal or all differ needs each
-  lane's result, and keeps the mask.
+  lane's result, and keeps the mask, as does a bitcast that another user
+  reads too, such as the `cttz` of a search: the test is then one compare
+  of bits it computes anyway.
 - any other mask made of compares by `or`, `and`, `xor`, `select` and
   `freeze`, as vectorized loops accumulate them, reduced to whether any
   lane is set: X is the mask sign-extended to the compare's lanes, which
@@ -267,6 +269,11 @@ def _zero_test(operation: Operation) -> tuple[Value, Value | None, bool] | None:
         if not isinstance(typ, VectorType):
             return None
         if typ.element_type == IntegerType(1):
+            if len(g.data_uses(lhs)) > 1:
+                # Another user needs the mask's bits, as `cttz` finding the
+                # first lane does: the test is one more instruction on the
+                # mask, which a `ptest` would compute a second time.
+                return None
             if constant == 0:
                 question = _NONE if equal else _ANY
             elif constant == -1:

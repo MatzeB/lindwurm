@@ -1411,6 +1411,25 @@ clang emits them and 403.gcc has them:
   `ptest` takes as two operands. Whether all lanes are set would need the
   carry flag of `ptest` against all ones; that keeps the mask.
 
+A mask bitcast to an integer that something else reads as well, as a
+search reads `cttz` of the bits that its loop tests against zero, stays a
+mask: the test is then one compare of the bits it has anyway, where a
+`ptest` would compute what the mask computes a second time. LLVM leaves
+such a test alike, as its combines take a compare of a mask's only use.
+
+The bits of an `icmp ne` mask that nothing else reads are the inverted
+bits of `icmp eq` (`R_INVERTED_MASK_BITS` in x86/isel/vector_legalize.py,
+after the zero tests): `pcmpeq` and `movmsk`, then a `not` of the bits in
+a general register, instead of an inversion of the whole vector against
+all ones before the `movmsk`, since x86 has no lane-wise `pcmpne` without
+AVX-512's mask registers, which selection does not use yet. An equality
+test of the bits with a constant becomes one of the `eq` bits with the
+inverted constant, so a loop that searches for the first lane that
+differs compares the bits with all ones and inverts them only where it
+counts them, as llc's code without mask registers does with `xorl
+$0xFFFF`. Folly's whitespace scan (`find_first_not_of` with a `pshufb`
+lookup) is such a loop.
+
 A reduction that legalization splits, of a 256-bit vector without AVX or a
 wider one, ors its pieces first and tests the last. Before the masks become
 integer lanes the compare and the shuffles are gone, so the mask lowering
