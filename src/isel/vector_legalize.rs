@@ -760,7 +760,14 @@ impl<'p> Legalizer<'p> {
                     let ValueProducer::Block(b) = cx.context.value(*a).owner else {
                         unreachable!()
                     };
-                    costs.push((0, if abi.contains(&Some(b)) { INFINITE } else { 0 }));
+                    let ty = cx.value_type(*a);
+                    if !abi.contains(&Some(b))
+                        && self.policy.type_action(&ty) == TypeAction::Scalarize
+                    {
+                        costs.push((INFINITE, 0));
+                    } else {
+                        costs.push((0, if abi.contains(&Some(b)) { INFINITE } else { 0 }));
+                    }
                 }
             }
         }
@@ -884,9 +891,11 @@ impl<'p> Legalizer<'p> {
         if !crowded.is_empty() {
             // Weighted by frequency, lanes that a loop's operations take without a conversion
             // every round win easily; more of them than registers would be spilled every round
-            // instead. Such loops keep their arguments whole.
+            // instead. Such loops keep their arguments whole when the type has a packed form.
             for n in crowded {
-                costs[n] = (costs[n].0, INFINITE);
+                if costs[n].0 < INFINITE {
+                    costs[n] = (costs[n].0, INFINITE);
+                }
             }
             lanes = crate::graph::min_cut::second_side(&costs, &pairs);
         }
