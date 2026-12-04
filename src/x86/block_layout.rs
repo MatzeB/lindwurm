@@ -1530,6 +1530,8 @@ fn remove_blocks(cx: &mut Context, blocks: &[BlockId]) -> Result<(), String> {
             }
         }
     }
+    // By region, out of each with one pass over its blocks.
+    let mut regions: HashMap<crate::ir::RegionId, HashSet<BlockId>> = HashMap::default();
     for &block in blocks {
         if !cx.block(block).incoming().is_empty() {
             return Err("layout_blocks: a removed block is still entered".into());
@@ -1537,7 +1539,13 @@ fn remove_blocks(cx: &mut Context, blocks: &[BlockId]) -> Result<(), String> {
         for operation in cx.block(block).operations().to_vec() {
             cx.invalidate_operation(operation);
         }
-        cx.remove_block(block);
+        regions
+            .entry(cx.block(block).parent)
+            .or_default()
+            .insert(block);
+    }
+    for (region, blocks) in regions {
+        cx.remove_blocks(region, &blocks);
     }
     Ok(())
 }

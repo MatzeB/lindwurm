@@ -46,6 +46,19 @@ fn split_edge_labelled(
     edge: crate::ir::EdgeId,
     taken: &mut crate::hash::HashSet<String>,
 ) -> BlockId {
+    let source = context.edge(edge).source;
+    let region = context.block(source).parent;
+    let block = split_edge_unplaced(context, edge, taken);
+    context.place_split_blocks(region, &[(source, block)]);
+    block
+}
+
+/// [`split_edge_labelled`], the new block left last ([`Context::place_split_blocks`]).
+fn split_edge_unplaced(
+    context: &mut Context,
+    edge: crate::ir::EdgeId,
+    taken: &mut crate::hash::HashSet<String>,
+) -> BlockId {
     let (source, target) = (context.edge(edge).source, context.edge(edge).dest);
     let stem = format!(
         "{}_{}",
@@ -61,7 +74,7 @@ fn split_edge_labelled(
     taken.insert(label.clone());
     let moves_address = context.block(target).properties.block_address.is_some()
         && is_block_address_branch(context, source);
-    let block = context.split_edge(edge, label, BlockProperties::default());
+    let block = context.split_edge_unplaced(edge, label, BlockProperties::default());
     crate::x86::regalloc::support::carry_edge_arbitrary(context, source, block);
     if moves_address {
         let address = context.block_properties_mut(target).block_address.take();
@@ -75,11 +88,20 @@ fn split_edge_labelled(
 /// run after the call's clobbers. The new blocks jump on.
 pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
     let mut blocks: Vec<BlockId> = Vec::new();
+    // (source, new block), placed at the end: one insertion into the block order per split is
+    // quadratic in a function with many.
+    let mut splits: Vec<(BlockId, BlockId)> = Vec::new();
     let mut taken = block_labels(context, function);
     for edge in context.critical_edges(function.body) {
-        blocks.push(split_edge_labelled(context, edge, &mut taken));
+        let source = context.edge(edge).source;
+        let block = split_edge_unplaced(context, edge, &mut taken);
+        splits.push((source, block));
+        blocks.push(block);
     }
-    for block in function.blocks(context).to_vec() {
+    // The new blocks have no terminator yet: none is an invoke.
+    let original = function.blocks(context).len() - splits.len();
+    let order = function.blocks(context).to_vec();
+    for &block in &order[..original] {
         let Some(&terminator) = context.block(block).operations().last() else {
             continue;
         };
@@ -92,10 +114,13 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
         if opcode.info().control_flow == ControlFlow::Invoke {
             let first = context.block(block).outgoing()[0];
             if !context.edge(first).operands().is_empty() {
-                blocks.push(split_edge_labelled(context, first, &mut taken));
+                let split = split_edge_unplaced(context, first, &mut taken);
+                splits.push((block, split));
+                blocks.push(split);
             }
         }
     }
+    context.place_split_blocks(function.body, &splits);
     for block in blocks {
         crate::x86::builder::MachineBuilder::new(JMP_1, block)
             .build(context)
@@ -343,6 +368,12 @@ pub(crate) fn copy_into(
 }
 
 pub(crate) fn remove_block(context: &mut Context, block: BlockId) {
+    empty_block(context, block);
+    context.remove_block(block);
+}
+
+/// What [`remove_block`] does before taking the block out of the order.
+fn empty_block(context: &mut Context, block: BlockId) {
     for edge in context.block(block).outgoing().to_vec() {
         context.remove_edge(edge);
     }
@@ -355,7 +386,6 @@ pub(crate) fn remove_block(context: &mut Context, block: BlockId) {
     for operation in operations {
         context.invalidate_operation(operation);
     }
-    context.remove_block(block);
 }
 
 /// What `duplicate_return_blocks` copies (the keyword arguments of Python's pass).
@@ -419,9 +449,12 @@ pub fn duplicate_return_blocks_with(
             crate::mir::branch_probability::mir_branch_probabilities(context, function, &loops);
         crate::graph::block_frequency::compute_block_frequencies(&loops, &probabilities)
     });
+    // Only the block at hand goes, and goes from the order at the end: a block left in the
+    // order may be empty and unconnected meanwhile.
+    let mut removed: crate::hash::HashSet<BlockId> = Default::default();
     for block in function.blocks(context).to_vec() {
         if block == entry
-            || !function.blocks(context).contains(&block)
+            || removed.contains(&block)
             || context.block(block).properties.landing_pad
             || shape(context, block) != Some(ControlFlow::Exit)
             || instruction_count(context, block) > limit
@@ -455,7 +488,9 @@ pub fn duplicate_return_blocks_with(
             copy_into(context, block, *predecessor, values);
         }
         if context.block(block).incoming().is_empty() {
-            remove_block(context, block);
+            empty_block(context, block);
+            removed.insert(block);
         }
     }
+    context.remove_blocks(function.body, &removed);
 }
