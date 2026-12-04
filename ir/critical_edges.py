@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from ir.ir import Block, BlockEdge, Region
 
 from .mutate import set_edge_source
@@ -31,15 +33,43 @@ def split_edge(region: Region, edge: BlockEdge) -> Block:
     the replacement edge in that slot.
     """
     source = edge.source
+    block = _split_edge(region, edge)
+    # Keep the trailing pseudo exit block last.
+    region.blocks.insert(region.blocks.index(source) + 1, block)
+    return block
+
+
+def split_edges(region: Region, edges: Iterable[BlockEdge]) -> list[Block]:
+    """Split existing edges in order, placing their blocks in one pass.
+
+    Each source's new blocks appear immediately after it, in reverse split
+    order just as with successive calls to split_edge().
+    """
+    inserted: dict[Block, list[Block]] = {}
+    result: list[Block] = []
+    for edge in edges:
+        source = edge.source
+        block = _split_edge(region, edge)
+        inserted.setdefault(source, []).append(block)
+        result.append(block)
+    if inserted:
+        ordered = []
+        for block in region.blocks:
+            ordered.append(block)
+            if split := inserted.get(block):
+                ordered.extend(reversed(split))
+        region.blocks[:] = ordered
+    return result
+
+
+def _split_edge(region: Region, edge: BlockEdge) -> Block:
+    source = edge.source
     target = edge.dest
     assert source.parent is region and target.parent is region
     assert edge in source.outs and edge in target.ins
     outgoing_index = source.outs.index(edge)
 
     new_block = Block(parent=region)
-    # Keep the trailing pseudo exit block last.
-    region.blocks.insert(region.blocks.index(source) + 1, new_block)
-
     set_edge_source(edge, new_block)
     source.insert_successor(outgoing_index, new_block)
     return new_block

@@ -46,6 +46,8 @@ def _choose_assembly(width: int) -> str:
     assert taken.source is not not_taken.source
     assert entry.outs[0].dest is taken.source
     assert entry.outs[1].dest is not_taken.source
+    assert function.blocks[1] is not_taken.source
+    assert function.blocks[2] is taken.source
     assert taken.operands[1].value is a
     assert not_taken.operands[1].value is b
     assert taken.source.terminator().name is I_JMP_1

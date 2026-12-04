@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from ir.critical_edges import critical_edges as ir_critical_edges
 from ir.critical_edges import split_edge as ir_split_edge
+from ir.critical_edges import split_edges as ir_split_edges
 from ir.ir import Block, BlockEdge
 
 from .arbitrary import carry_edge_arbitrary
@@ -13,10 +16,23 @@ def split_edge(function: MIFunction, edge: BlockEdge) -> Block:
     """`ir.critical_edges.split_edge()` with MIR block naming."""
     source, target = edge.source, edge.dest
     new_block = ir_split_edge(function, edge)
-    carry_edge_arbitrary(source, new_block)
-    move_block_address(source, target, new_block)
-    set_value_name(new_block, f"{get_value_name(source)}_{get_value_name(target)}")
+    _finish_split(source, target, new_block)
     return new_block
+
+
+def _finish_split(source: Block, target: Block, block: Block) -> None:
+    carry_edge_arbitrary(source, block)
+    move_block_address(source, target, block)
+    set_value_name(block, f"{get_value_name(source)}_{get_value_name(target)}")
+
+
+def split_edges(function: MIFunction, edges: Sequence[BlockEdge]) -> list[Block]:
+    """Split existing edges in one block-order pass, retaining MIR details."""
+    endpoints = [(edge.source, edge.dest) for edge in edges]
+    blocks = ir_split_edges(function, edges)
+    for (source, target), block in zip(endpoints, blocks, strict=True):
+        _finish_split(source, target, block)
+    return blocks
 
 
 def split_critical_edges(function: MIFunction) -> list[Block]:
@@ -30,4 +46,4 @@ def split_critical_edges(function: MIFunction) -> list[Block]:
     too once allocation has chosen their successor homes; the allocator uses
     `split_edge()` for those without changing the original edge's identity.
     """
-    return [split_edge(function, edge) for edge in ir_critical_edges(function)]
+    return split_edges(function, ir_critical_edges(function))

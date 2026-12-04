@@ -281,7 +281,9 @@ The surrounding passes and callee-save value model make allocation tractable:
   arguments before branching, and those copies collide. It runs before placement, so a value
   used on one edge only can sink into that edge's block. The algorithm is in
   `ir/critical_edges.py`; `mir/critical_edges.py` supplies block naming, and
-  callers add jump instructions to the returned blocks.
+  callers add jump instructions to the returned blocks. The pass splits
+  edges in discovery order and inserts the new blocks in a linear pass over
+  the function's block order.
   `split_edge()` is usable on a single edge. After allocation, conflicting
   transfers on noncritical edges also get a private block: even a destination
   with one predecessor can need registers its sibling still reads.

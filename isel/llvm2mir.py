@@ -639,7 +639,7 @@ def _add_landing_pad(
     landing: Block,
     landing_pad: LandingPad,
     edge_values: list[Value],
-) -> None:
+) -> Block:
     """The unwind edge of the invoke ending `block`, into a landing pad of
     its own: where the unwinder lands, with the block's state and the
     exception value as its arguments. The invoke's edge feeds the latter an
@@ -649,7 +649,6 @@ def _add_landing_pad(
     exception value behind them."""
     pad = Block(parent=function)
     set_value_name(pad, f"{get_value_name(landing)}.pad")
-    function.blocks.insert(function.blocks.index(landing), pad)
     set_landing_pad(pad, _landing_pad_actions(landing_pad))
     state = pad.add_argument(type_state)
     typ = LLVMValueType(landing_pad.type)
@@ -658,6 +657,7 @@ def _add_landing_pad(
     block.add_successor(pad, [edge_values[0], arbitrary])
     build(pad, ops.I_Br, (), ops.BranchProperties())
     pad.add_successor(landing, [state, *edge_values[1:], exception])
+    return pad
 
 
 def _destinations(terminator: Instruction) -> list[BasicBlock]:
@@ -1352,6 +1352,7 @@ def llvm2mir(
         )
 
     _transfer_block_addresses(llvm_function, function, blocks)
+    unwind_pads: dict[Block, list[Block]] = {}
     for source in llvm_function.basic_blocks:
         block = blocks[source]
         terminator = source.terminator()
@@ -1377,9 +1378,19 @@ def llvm2mir(
                 block.add_successor(blocks[destination], edge_values)
             else:
                 assert isinstance(terminator, Invoke)
-                _add_landing_pad(
-                    function, block, blocks[destination], landing_pad, edge_values
+                landing = blocks[destination]
+                pad = _add_landing_pad(
+                    function, block, landing, landing_pad, edge_values
                 )
+                unwind_pads.setdefault(landing, []).append(pad)
+    if unwind_pads:
+        # As with successive insertions before the destination, keep each
+        # destination's pads in the order its invokes were transferred.
+        ordered = []
+        for block in function.blocks:
+            ordered.extend(unwind_pads.get(block, ()))
+            ordered.append(block)
+        function.blocks[:] = ordered
     # The successors in the order of the IR's, which the edges keep.
     weighted: set[BasicBlock] = set()
     for source, probabilities in llvm_branch_probabilities(

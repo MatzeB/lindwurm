@@ -17,7 +17,14 @@ from typing import Literal, cast
 
 from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
 from graph.loops import LoopInfo, compute_loopinfo
-from ir.ir import Block, Operation, Value, predecessor_blocks, successor_blocks
+from ir.ir import (
+    Block,
+    BlockEdge,
+    Operation,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
 from ir_transform.placement import place_operations
 from ir_transform.reassociate import reassociate_scheduled
 from isel.cse import cse_constants
@@ -36,7 +43,7 @@ from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.transform import strip_definition
 from mir.arbitrary import localize_unallocated_arbitrary
 from mir.branch_probability import mir_branch_probabilities
-from mir.critical_edges import split_critical_edges, split_edge
+from mir.critical_edges import split_critical_edges, split_edges
 from mir.mifunction import REGISTERS_ASSIGNED, FunctionDebug, MIFunction
 from mir.mimodule import MIModule
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
@@ -119,7 +126,8 @@ from x86.vzeroupper import x86_insert_vzeroupper
 def x86_split_critical_edges(function: MIFunction) -> None:
     """Give edge transfers room, including after invoke clobbers."""
     blocks = split_critical_edges(function)
-    for block in tuple(function):
+    invoke_edges: list[BlockEdge] = []
+    for block in function:
         if not block.operations:
             continue
         name = block.terminator().name
@@ -132,7 +140,8 @@ def x86_split_critical_edges(function: MIFunction) -> None:
             # edge needs its own block even with a single predecessor, so a
             # copy into a caller-saved register runs after the call clobbers it.
             # An already split edge has no operands left on the invoke itself.
-            blocks.append(split_edge(function, block.outs[0]))
+            invoke_edges.append(block.outs[0])
+    blocks.extend(split_edges(function, invoke_edges))
     for block in blocks:
         make_jump(block)
 
