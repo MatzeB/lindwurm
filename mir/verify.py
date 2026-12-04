@@ -1086,7 +1086,11 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
                     with context_block_edge_operand(ctx, edge_operand):
                         value = edge_operand.value
                         check(value, block, len(block.operations))
-                        if index != 0 and _is_invoke_result(value):
+                        if (
+                            index != 0
+                            and _is_invoke_result(value)
+                            and value_block(value) is block
+                        ):
                             ctx.error(
                                 "An invoke's results exist only on its normal edge"
                             )

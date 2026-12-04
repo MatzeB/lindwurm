@@ -49,6 +49,27 @@ def test_selected_invoke_verifies() -> None:
     assert _errors(MIR) == []
 
 
+def test_invoke_result_on_second_edge_of_later_branch() -> None:
+    original = """  ^done(%v.14:state, %v.15:x.rax):
+    x.RET64
+    > ^exit %v.14, %v.15, %v.1, %v.2, %v.3, %v.4, %v.5, %v.6, %v.7
+"""
+    successors = """  ^done(%v.14:state, %v.15:x.rax):
+    %flags:x.eflags = x.TEST64rr %v.15:x.gr64, %v.15:x.gr64
+    x.JCC_1 [$x.not_equal] %flags:x.eflags
+    > ^ret %v.14, %v.15
+    > ^zero %v.14, %v.13
+  ^ret(%ret.state:state, %ret.value:x.rax):
+    x.RET64
+    > ^exit %ret.state, %ret.value, %v.1, %v.2, %v.3, %v.4, %v.5, %v.6, %v.7
+  ^zero(%zero.state:state, %zero.value:x.rax):
+    x.RET64
+    > ^exit %zero.state, %zero.value, %v.1, %v.2, %v.3, %v.4, %v.5, %v.6, %v.7
+"""
+    assert original in MIR
+    assert _errors(MIR.replace(original, successors)) == []
+
+
 @pytest.mark.parametrize(
     "old, new, message",
     [
