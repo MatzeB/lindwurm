@@ -156,7 +156,9 @@ own in the reader's block, which generic undef allows
   uninitialized register costs less than a zeroed one.
 - **Any other `freeze`** is forwarded to its operand. A machine register
   holds concrete bits, and x86 folds a load through a freeze into a memory
-  operand, whose bits are fixed as well (doc/x86_isel.md).
+  operand, whose bits are fixed as well (doc/x86_isel.md). Aggregate
+  freezes forward and cache the selected members together, so separate
+  extracts share the same member values.
 
 That is why the freezes of section 1 cost nothing: selection drops them,
 and x86 branches on a comparison's flags through a single-use freeze. A

@@ -135,6 +135,12 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     elif g.matches(source_value, generic_ops.I_Invoke):
         select_invoke(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]
+    elif g.matches(source_value, generic_ops.I_Freeze):
+        # As with a scalar freeze, each selected register already has
+        # concrete bits. Cache the parts so every extraction sees the same
+        # values, including any member made arbitrary.
+        (operand,) = g.data_inputs(g.operation(source_value))
+        parts = aggregate_parts(ctx, operand)
     elif g.matches(source_value, I_JoinIntegers):
         selected = []
         for operand in g.data_inputs(g.operation(source_value)):

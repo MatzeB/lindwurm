@@ -1,0 +1,32 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { i64, i64 } @make_pair(i64, i64)
+declare i64 @freeze_pair(i64, i64)
+}
+g = import generic
+func @freeze_pair {
+  ^entry(%0:state, %first:llvm<i64>, %second:llvm<i64>):
+    %make_pair:llvm<ptr> = g.global [@make_pair]
+    %pair:llvm<{ i64, i64 }>, %1:state = g.call [function_type=llvm<"{ i64, i64 } (i64, i64)">] %make_pair, %first, %second, %0
+    %stable:llvm<{ i64, i64 }> = g.freeze %pair
+    %a:llvm<i64> = g.extract_value [indices=(0)] %stable
+    %b:llvm<i64> = g.extract_value [indices=(1)] %stable
+    %result:llvm<i64> = g.sub %a, %b
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// freeze_pair:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	make_pair@PLT
+// 	subq	%rdx, %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
