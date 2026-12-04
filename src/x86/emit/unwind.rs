@@ -24,7 +24,8 @@ use crate::x86::access::operand_value;
 use crate::x86::callee_saves::{PUSH_ORDER, register_operand, register_result};
 use crate::x86::extension_analysis::{int_property, memory_property, opcode_of};
 use crate::x86::instructions::{
-    ADD64ri32, LEA64r, MOV64mr, MOV64rm, MOV64rr, OperandSpec, POP64r, PUSH64r, SUB64ri32, traits,
+    ADD64ri32, LEA64r, MOV64mr, MOV64rm, MOV64rr, OperandSpec, POP64r, PUSH64r, SUB64ri32,
+    XCHG64rr, traits,
 };
 use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::{CLS_GR64, R_RBP, R_RSP, Register};
@@ -366,6 +367,39 @@ fn copied(
     operation: OperationId,
     frame: &Frame,
     locations: &Locations,
+) -> Vec<Location> {
+    if opcode_of(cx, operation) == Some(XCHG64rr) {
+        // Parallel-copy resolution can exchange two full registers. Both old contents move, even
+        // though each operand is tied to its own overwritten physical register.
+        let mut copied = Vec::new();
+        for (source, destination) in [("src1", "dst2"), ("src2", "dst1")] {
+            let source = whole(
+                cx,
+                operand_value(cx, operation, register_operand(XCHG64rr, source)),
+            );
+            let destination = gr64(assigned_register(
+                cx,
+                cx.operation(operation).results()[register_result(XCHG64rr, destination)],
+            ));
+            if let (Some(source), Some(destination)) = (source, destination)
+                && locations.contains(&Location::Register(source))
+            {
+                copied.push(Location::Register(destination));
+            }
+        }
+        return copied;
+    }
+    copied_one(cx, operation, frame, locations)
+        .into_iter()
+        .collect()
+}
+
+/// [`copied`] of an instruction copying one register or slot.
+fn copied_one(
+    cx: &Context,
+    operation: OperationId,
+    frame: &Frame,
+    locations: &Locations,
 ) -> Option<Location> {
     let opcode = opcode_of(cx, operation)?;
     if opcode == MOV64rr {
@@ -423,7 +457,9 @@ fn step(cx: &Context, operation: OperationId, state: &State) -> State {
     let moves = state.locations.iter().any(|held| {
         held.iter()
             .any(|&l| !kept(l, &units, &ranges, after.rsp, call))
-            || copied(cx, operation, &frame, held).is_some_and(|new| !held.contains(&new))
+            || copied(cx, operation, &frame, held)
+                .iter()
+                .any(|new| !held.contains(new))
     });
     let locations = if !moves {
         std::rc::Rc::clone(&state.locations)
