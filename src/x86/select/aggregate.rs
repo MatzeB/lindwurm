@@ -66,6 +66,13 @@ impl Selector<'_> {
                 undefined.push(self.undef_part(member, block));
             }
             parts = undefined;
+        } else if matchers::matches(self.cx, source_value, &[GenericOp::Freeze]) {
+            // As with a scalar freeze, each selected register already has concrete bits. Cache
+            // the parts so every extraction sees the same values, including any member made
+            // arbitrary.
+            let freeze = matchers::defining_op(self.cx, source_value).expect("a freeze");
+            let inputs = matchers::data_inputs(self.cx, freeze);
+            parts = self.aggregate_parts(inputs[0])?;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::JoinIntegers]) {
             let join = matchers::defining_op(self.cx, source_value).expect("a join");
             let mut selected = Vec::new();
