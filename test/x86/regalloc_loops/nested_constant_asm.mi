@@ -61,6 +61,7 @@ func @nested_constant scheduled {
 // 	movq	%rdi, %rcx
 // 	xorl	%r8d, %r8d
 // 	.p2align	4
+// 	.p2align	6,,26
 // .LBB0_2:
 // 	vmovups	(%rcx), %xmm2
 // 	vpshufb	%xmm2, %xmm0, %xmm2
