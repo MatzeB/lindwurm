@@ -399,14 +399,7 @@ fn setup_frame_pointer(
     sp: ValueId,
     state: ValueId,
 ) -> (ValueId, ValueId, ValueId) {
-    let entry = function.entry(cx).expect("an entry block");
-    let existing = cx
-        .block(entry)
-        .arguments()
-        .iter()
-        .copied()
-        .find(|&a| assigned_register(cx, a) == Some(R_RBP));
-    let caller_rbp = existing.unwrap_or_else(|| cx.add_argument(entry, fixed(R_RBP)));
+    let caller_rbp = entry_register(cx, function, R_RBP);
     let old_uses: Vec<OperandId> = cx.value(caller_rbp).uses().to_vec();
     let (_, sp, state) = push(cx, before, caller_rbp, sp, state);
     let block = block_of(cx, before);
@@ -654,74 +647,129 @@ fn insert_epilogues(
 // ---------------------------------------------------------------------------------------------
 // Shrink-wrapping.
 
-/// The stack pointer at the ends and entries of blocks, as a variable with SSA construction
-/// (Braun et al., simple and efficient SSA construction).
-struct StackPointerValues<'a> {
-    cx: &'a mut Context,
-    entry: BlockId,
-    entry_rsp: ValueId,
-    body_rsp: ValueId,
+/// The entry argument holding `register`, added if missing.
+fn entry_register(cx: &mut Context, function: &MIFunction, register: Register) -> ValueId {
+    let entry = function.entry(cx).expect("an entry block");
+    let existing = cx
+        .block(entry)
+        .arguments()
+        .iter()
+        .copied()
+        .find(|&a| assigned_register(cx, a) == Some(register));
+    existing.unwrap_or_else(|| cx.add_argument(entry, fixed(register)))
+}
+
+/// The SSA values of one register around a shrink-wrapped frame: the entry's value, `body` inside
+/// `region`, what a teardown leaves at the end of a block (`at_end`), and block arguments where
+/// those meet (Braun et al., simple and efficient SSA construction).
+struct RegisterValues<'a> {
+    entry_block: BlockId,
+    register: Register,
+    entry: ValueId,
+    body: ValueId,
     region: &'a HashSet<BlockId>,
     at_end: HashMap<BlockId, ValueId>,
     at_entry: HashMap<BlockId, ValueId>,
 }
 
-impl StackPointerValues<'_> {
-    fn value_at_end(&mut self, block: BlockId) -> ValueId {
+impl<'a> RegisterValues<'a> {
+    fn new(
+        cx: &Context,
+        function: &MIFunction,
+        region: &'a HashSet<BlockId>,
+        entry: ValueId,
+        body: ValueId,
+    ) -> Self {
+        Self {
+            entry_block: function.entry(cx).expect("an entry block"),
+            register: assigned_register(cx, entry).expect("an assigned register"),
+            entry,
+            body,
+            region,
+            at_end: HashMap::default(),
+            at_entry: HashMap::default(),
+        }
+    }
+
+    fn at_end_of(&mut self, cx: &mut Context, block: BlockId) -> ValueId {
         if let Some(&restored) = self.at_end.get(&block) {
             return restored;
         }
         if self.region.contains(&block) {
-            self.body_rsp
+            self.body
         } else {
-            self.value_at_entry(block)
+            self.at_entry_of(cx, block)
         }
     }
 
-    fn value_at_entry(&mut self, block: BlockId) -> ValueId {
+    fn at_entry_of(&mut self, cx: &mut Context, block: BlockId) -> ValueId {
         if let Some(&known) = self.at_entry.get(&block) {
             return known;
         }
-        if block == self.entry {
-            return self.entry_rsp;
+        if block == self.entry_block {
+            return self.entry;
         }
-        let ins = self.cx.block(block).incoming().to_vec();
+        let ins = cx.block(block).incoming().to_vec();
         if ins.len() == 1 {
-            let source = self.cx.edge(ins[0]).source;
-            let value = self.value_at_end(source);
+            let source = cx.edge(ins[0]).source;
+            let value = self.at_end_of(cx, source);
             self.at_entry.insert(block, value);
             return value;
         }
-        let argument = self.cx.add_argument(block, fixed(R_RSP));
+        let argument = cx.add_argument(block, fixed(self.register));
         self.at_entry.insert(block, argument);
         let incoming: Vec<ValueId> = ins
             .iter()
-            .map(|&edge| self.value_at_end(self.cx.edge(edge).source))
+            .map(|&edge| {
+                let source = cx.edge(edge).source;
+                self.at_end_of(cx, source)
+            })
             .collect();
         for (&edge, &value) in ins.iter().zip(&incoming) {
-            self.cx.add_operand(OperandOwner::Edge(edge), Some(value));
+            cx.add_operand(OperandOwner::Edge(edge), Some(value));
         }
         let mut others = incoming.iter().copied().filter(|&value| value != argument);
         if let Some(value) = others.next()
             && others.all(|other| other == value)
         {
             // The same value on every edge: no argument needed after all.
-            self.replace_argument(argument, value);
+            self.replace_argument(cx, argument, value);
             return value;
         }
         argument
     }
 
-    fn replace_argument(&mut self, argument: ValueId, value: ValueId) {
-        for use_ in self.cx.value(argument).uses().to_vec() {
-            self.cx.set_operand(use_, Some(value));
+    fn replace_argument(&mut self, cx: &mut Context, argument: ValueId, value: ValueId) {
+        for use_ in cx.value(argument).uses().to_vec() {
+            cx.set_operand(use_, Some(value));
         }
         for known in self.at_entry.values_mut() {
             if *known == argument {
                 *known = value;
             }
         }
-        self.cx.remove_block_argument(argument);
+        cx.remove_block_argument(argument);
+    }
+
+    /// Point `uses`, which read the entry's value, to the value where each is.
+    fn rename(&mut self, cx: &mut Context, uses: &[OperandId]) {
+        for &use_ in uses {
+            let value = match cx.operand(use_).owner {
+                OperandOwner::Edge(edge) => {
+                    let source = cx.edge(edge).source;
+                    self.at_end_of(cx, source)
+                }
+                OperandOwner::Operation(owner) => {
+                    let block = block_of(cx, owner);
+                    if self.region.contains(&block) {
+                        self.body
+                    } else {
+                        self.at_entry_of(cx, block)
+                    }
+                }
+            };
+            cx.set_operand(use_, Some(value));
+        }
     }
 }
 
@@ -731,7 +779,9 @@ impl StackPointerValues<'_> {
 /// Inside those blocks the stack pointer is the one after the pushes and the SUB. Outside, it is
 /// the entry's, or where paths with and without a frame meet, a block argument the edges feed. A
 /// pop on such an edge hands its value on in place of the one it overwrites, which `save_point`
-/// made sure the edge passes as an operand.
+/// made sure the edge passes as an operand. With `frame_pointer`, the setup starts with the frame
+/// record and RBP is a second such variable: the frame pointer inside, the caller's value or its
+/// pop outside.
 // The parameters of Python's `_shrink_wrapped_frame`.
 #[allow(clippy::too_many_arguments)]
 fn shrink_wrapped_frame(
@@ -743,6 +793,7 @@ fn shrink_wrapped_frame(
     pushes: &mut [CalleeSave],
     saved: &[ValueId],
     stores: &[OperationId],
+    frame_pointer: bool,
 ) -> Result<()> {
     let size = function.frame_size as i64;
     let entry = function.entry(cx).ok_or("a function without blocks")?;
@@ -751,6 +802,13 @@ fn shrink_wrapped_frame(
     let region: HashSet<BlockId> = region_blocks.iter().copied().collect();
     let exit_block = function.exit(cx).ok_or("a function without blocks")?;
     let old_uses: Vec<OperandId> = cx.value(entry_rsp).uses().to_vec();
+    let mut caller_rbp = None;
+    let mut old_rbp_uses: Vec<OperandId> = Vec::new();
+    if frame_pointer {
+        let value = entry_register(cx, function, R_RBP);
+        old_rbp_uses = cx.value(value).uses().to_vec();
+        caller_rbp = Some(value);
+    }
 
     let before = cx
         .block(save)
@@ -762,7 +820,7 @@ fn shrink_wrapped_frame(
     // A split edge may forward memory state from its predecessor directly, leaving only register
     // arguments. Frame setup is anchored at this block's top and can retain the original readiness
     // input in that case.
-    let incoming_state = match cx
+    let mut incoming_state = match cx
         .block(save)
         .arguments()
         .iter()
@@ -775,14 +833,25 @@ fn shrink_wrapped_frame(
     // Flags the save block reads from its predecessor, or that live across an edge the teardown
     // goes on, survive a LEA.
     let flags_live_in = flags_live_into(cx, function);
+    let mut body_rbp = None;
+    let mut stack_pointer = entry_rsp;
+    let mut allocation_size = size;
+    if frame_pointer {
+        let (sp, rbp, state) =
+            setup_frame_pointer(cx, function, before, stack_pointer, incoming_state);
+        stack_pointer = sp;
+        body_rbp = Some(rbp);
+        incoming_state = state;
+        allocation_size -= PUSH_SIZE;
+    }
     let (body_rsp, frame_state) = set_up(
         cx,
         function,
         before,
-        entry_rsp,
+        stack_pointer,
         incoming_state,
         saved,
-        size,
+        allocation_size,
         pushes,
         flags_live_in.contains(&save),
         stores,
@@ -797,9 +866,15 @@ fn shrink_wrapped_frame(
         .copied()
         .filter(|u| !known.contains(u))
         .collect();
+    let mut rsp = RegisterValues::new(cx, function, &region, entry_rsp, body_rsp);
+    let mut rbp = match (caller_rbp, body_rbp) {
+        (Some(caller), Some(body)) => {
+            Some(RegisterValues::new(cx, function, &region, caller, body))
+        }
+        _ => None,
+    };
 
     // Teardown on the edges into blocks that paths without a frame reach too.
-    let mut at_end: HashMap<BlockId, ValueId> = HashMap::default();
     let blocks = function.blocks(cx).to_vec();
     for &block in &blocks {
         if !region.contains(&block) {
@@ -822,15 +897,22 @@ fn shrink_wrapped_frame(
                 .terminator()
                 .ok_or("a block without a terminator")?;
             let state = value_of_operand(cx, state_operand);
-            let (restored, restored_state, popped) = tear_down(
+            let (mut restored, mut restored_state, mut popped) = tear_down(
                 cx,
                 terminator,
                 body_rsp,
                 state,
                 pushes,
-                size,
+                allocation_size,
                 flags_live_in.contains(&dest),
             );
+            if let Some(rbp) = &mut rbp {
+                let (_, popped_rbp, sp, state) =
+                    pop(cx, terminator, R_RBP, restored, restored_state);
+                (restored, restored_state) = (sp, state);
+                popped.push((R_RBP, popped_rbp));
+                rbp.at_end.insert(block, popped_rbp);
+            }
             cx.set_operand(state_operand, Some(restored_state));
             for operand in cx.edge(edge).operands().to_vec() {
                 for &(register, value) in &popped {
@@ -839,52 +921,38 @@ fn shrink_wrapped_frame(
                     }
                 }
             }
-            at_end.insert(block, restored);
+            rsp.at_end.insert(block, restored);
         }
     }
 
-    let mut values = StackPointerValues {
-        cx: &mut *cx,
-        entry,
-        entry_rsp,
-        body_rsp,
-        region: &region,
-        at_end,
-        at_entry: HashMap::default(),
-    };
-    for use_ in old_uses {
-        match values.cx.operand(use_).owner {
-            OperandOwner::Edge(edge) => {
-                let source = values.cx.edge(edge).source;
-                let value = values.value_at_end(source);
-                values.cx.set_operand(use_, Some(value));
-            }
-            OperandOwner::Operation(owner) => {
-                let block = block_of(values.cx, owner);
-                let value = if region.contains(&block) {
-                    body_rsp
-                } else {
-                    values.value_at_entry(block)
-                };
-                values.cx.set_operand(use_, Some(value));
-            }
-        }
-    }
-
+    rsp.rename(cx, &old_uses);
     // The setup itself is a new use, absent from old_uses. Paths reaching it may already carry
     // RSP through block arguments (including loop phis). Reading the original entry value here
     // would keep two SSA owners of the same physical register live across those arguments.
     for use_ in setup_uses {
-        let value = values.value_at_entry(save);
-        values.cx.set_operand(use_, Some(value));
+        let value = rsp.at_entry_of(cx, save);
+        cx.set_operand(use_, Some(value));
     }
-    resolve_frame_addresses(cx, function, body_rsp, None)?;
+    if let (Some(rbp), Some(caller_rbp)) = (&mut rbp, caller_rbp) {
+        // setup_frame_pointer() pointed every earlier use to the frame pointer; outside the
+        // region they read the caller's value.
+        rbp.rename(cx, &old_rbp_uses);
+        for use_ in cx.value(caller_rbp).uses().to_vec() {
+            if let OperandOwner::Operation(owner) = cx.operand(use_).owner
+                && cx.operation(owner).block == Some(save)
+            {
+                let value = rbp.at_entry_of(cx, save);
+                cx.set_operand(use_, Some(value));
+            }
+        }
+    }
+    resolve_frame_addresses(cx, function, body_rsp, body_rbp)?;
     insert_epilogues(
         cx,
         function,
         body_rsp,
         frame_state,
-        None,
+        body_rbp,
         Some(&region),
         pushes,
     )
@@ -1066,10 +1134,10 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
     }
     if let Some(&setup) = setups.first() {
         let state = operand_value(cx, setup, 0);
-        let save = if frame_size == 0 || use_frame_pointer {
-            None
-        } else {
+        let save = if frame_size != 0 && crate::x86::frame::may_shrink_wrap(cx, function, policy) {
             save_point(cx, function, setup, &pushes)?
+        } else {
+            None
         };
         let saved = pushed_values(cx, function, save, &pushes)?;
         let stores = pushed_stores(cx, function, setup, save, &pushes)?;
@@ -1086,6 +1154,7 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
                 &mut pushes,
                 &saved,
                 &stores,
+                use_frame_pointer,
             )?;
         } else if frame_size != 0 {
             let rsp = body_rsp.ok_or("no stack pointer")?;

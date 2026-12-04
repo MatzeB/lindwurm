@@ -298,14 +298,7 @@ fn pushes(
     }
     let setup_state = frame_setup(cx, function);
     let setup = crate::x86::access::owner_of(cx, setup_state).expect("an operation result");
-    // Frame-pointer functions establish their record at entry, including dynamic-stack functions.
-    // Do not price their pushes at a colder save point.
-    let at = if frame_pointer {
-        function.entry(cx)
-    } else {
-        save_point(cx, function, setup, &saves).or_else(|| function.entry(cx))
-    }
-    .expect("an entry block");
+    let at = setup_block(cx, function, policy, setup, &saves);
     let frequencies = block_frequencies(cx, function);
     let setup_weight = bounded_weight(&frequencies, at);
     saves
@@ -709,10 +702,19 @@ pub fn setup_block(
     pushes: &[CalleeSave],
 ) -> BlockId {
     let entry = function.entry(cx).expect("an entry block");
-    if policy.decide_frame_pointer(cx, function) == FramePointerKind::All {
+    if !may_shrink_wrap(cx, function, policy) {
         return entry;
     }
     save_point(cx, function, setup, pushes).unwrap_or(entry)
+}
+
+/// Whether the frame may be set up elsewhere than at the entry ([`save_point`]): not with both a
+/// frame pointer and dynamic stack allocations, whose teardown starts from RBP.
+pub fn may_shrink_wrap(cx: &Context, function: &MIFunction, policy: &X86Policy) -> bool {
+    !(policy.decide_frame_pointer(cx, function) == FramePointerKind::All
+        && function
+            .properties
+            .contains(&FunctionProperty::DynamicStack))
 }
 
 /// The slots frame setup pushes a store into ([`setup_stores`]), in push order.
