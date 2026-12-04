@@ -1,0 +1,40 @@
+// RUN: --run-pass=x86.emit.x86_emit_function
+// A parallel copy exchanges callee-saved registers. Unwinding through the
+// call must restore both originals from their exchanged locations.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @observe_exchange()
+declare void @unwind_exchange()
+}
+g = import generic
+x = import x86
+func @unwind_exchange scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:x.gr64[x.rbx], %9:x.gr64[x.r14] = x.XCHG64rr %2:x.gr64, %6:x.gr64
+    %10:x.gr64 = g.arbitrary [x.gr64]
+    %11:state, %12:x.rsp = x.PUSH64r %0:state, %1:x.rsp, %10:x.gr64
+    %13:state = x.CALL64pcrel32 [@observe_exchange@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state
+    %14:state, %15:x.gr64[x.rcx], %16:x.rsp = x.POP64r %13:state, %12:x.rsp
+    %17:x.gr64[x.rbx], %18:x.gr64[x.r14] = x.XCHG64rr %8:x.gr64, %9:x.gr64
+    x.RET64
+    > ^exit %14, %16, %17, %3, %4, %5, %18, %7
+  ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+}
+// ```output
+// unwind_exchange:
+// 	.cfi_startproc
+// 	xchgq	%r14, %rbx
+// 	.cfi_register %r14, %rbx
+// 	.cfi_register %rbx, %r14
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	observe_exchange@PLT
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	xchgq	%r14, %rbx
+// 	.cfi_restore %r14
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```

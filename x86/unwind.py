@@ -63,6 +63,7 @@ from .gen.instructions import (
     I_POP64r,
     I_PUSH64r,
     I_SUB64ri32,
+    I_XCHG64rr,
 )
 from .gen.registers import CLS_GR64, R_RBP, R_RSP
 from .operands import AddressOperand, AddressProperties, ImmediateSource2Properties
@@ -327,6 +328,22 @@ def _copied(
         destination = _register(assigned_register(operation.results[0]))
         if source in locations and destination is not None:
             return {destination}
+    elif name is I_XCHG64rr:
+        # Parallel-copy resolution can exchange two full registers. Both
+        # old contents move, even though each operand is tied to its own
+        # overwritten physical register.
+        copied: set[Location] = set()
+        for source_spec, destination_spec in (
+            (I_XCHG64rr.OP_src1, I_XCHG64rr.RES_dst2),
+            (I_XCHG64rr.OP_src2, I_XCHG64rr.RES_dst1),
+        ):
+            source = _whole(operand_value(operation, source_spec))
+            destination = _register(
+                assigned_register(result(operation, destination_spec))
+            )
+            if source in locations and destination is not None:
+                copied.add(destination)
+        return copied
     elif name is I_PUSH64r:
         if _whole(operand_value(operation, I_PUSH64r.OP_reg)) in locations and (
             frame.rsp is not None
