@@ -2983,6 +2983,29 @@ impl Module {
         self.set_instruction_metadata(instruction, metadata)
     }
 
+    /// [`Self::attach_instruction_metadata`] of an attachment `source` has: where `source` is in
+    /// the function of `instruction`, the node's scope is not walked again, as it was for
+    /// `source` (with debug information, that walk reaches the whole compile unit).
+    pub fn attach_instruction_metadata_of(
+        &mut self,
+        instruction: InstructionId,
+        source: InstructionId,
+        attachment: &MetadataAttachment,
+    ) -> Result<(), IrError> {
+        let function = self.block(self.instruction(instruction)?.parent)?.parent;
+        let source = self.instruction(source)?;
+        if self.block(source.parent)?.parent != function || !source.metadata.contains(attachment) {
+            return self.attach_instruction_metadata(
+                instruction,
+                attachment.kind.clone(),
+                attachment.node,
+            );
+        }
+        let mut metadata = self.instruction(instruction)?.metadata.clone();
+        metadata.push(attachment.clone());
+        self.set_instruction_metadata_scoped(instruction, metadata)
+    }
+
     pub fn source_filename(&self) -> Option<&[u8]> {
         self.source_filename.as_deref()
     }

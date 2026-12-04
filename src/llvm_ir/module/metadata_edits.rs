@@ -41,8 +41,27 @@ impl Module {
         instruction: InstructionId,
         metadata: Vec<MetadataAttachment>,
     ) -> Result<(), IrError> {
+        self.set_instruction_metadata_checking(instruction, metadata, true)
+    }
+
+    /// [`Self::set_instruction_metadata`] of attachments whose scopes are known to fit the
+    /// function of `instruction`: dev builds check them still.
+    pub(crate) fn set_instruction_metadata_scoped(
+        &mut self,
+        instruction: InstructionId,
+        metadata: Vec<MetadataAttachment>,
+    ) -> Result<(), IrError> {
+        self.set_instruction_metadata_checking(instruction, metadata, cfg!(debug_assertions))
+    }
+
+    fn set_instruction_metadata_checking(
+        &mut self,
+        instruction: InstructionId,
+        metadata: Vec<MetadataAttachment>,
+        scopes: bool,
+    ) -> Result<(), IrError> {
         let function = self.block(self.instruction(instruction)?.parent)?.parent;
-        self.check_instruction_metadata_for_function(function, &metadata)?;
+        self.check_instruction_metadata_in(function, &metadata, scopes)?;
         self.check_instruction_metadata_contracts(self.instruction(instruction)?, &metadata, true)?;
         if self.instruction(instruction)?.metadata() == metadata {
             return Ok(());
@@ -84,6 +103,16 @@ impl Module {
         function: FunctionId,
         metadata: &[MetadataAttachment],
     ) -> Result<(), IrError> {
+        self.check_instruction_metadata_in(function, metadata, true)
+    }
+
+    /// The attachments' kinds and node classes, and with `scopes` their local values' function.
+    fn check_instruction_metadata_in(
+        &self,
+        function: FunctionId,
+        metadata: &[MetadataAttachment],
+        scopes: bool,
+    ) -> Result<(), IrError> {
         self.function(function)?;
         let mut kinds = HashSet::default();
         for attachment in metadata {
@@ -91,7 +120,9 @@ impl Module {
                 return Err(IrError::InvalidMetadata);
             }
             self.check_metadata_node_class(attachment.node, true)?;
-            self.check_metadata_attachment_scope(attachment.node, Some(function))?;
+            if scopes {
+                self.check_metadata_attachment_scope(attachment.node, Some(function))?;
+            }
         }
         Ok(())
     }

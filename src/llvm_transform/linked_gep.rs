@@ -426,7 +426,7 @@ fn emit(
         values,
     )?;
     for attachment in debug {
-        module.attach_instruction_metadata(id, attachment.kind.clone(), attachment.node)?;
+        module.attach_instruction_metadata_of(id, anchor, attachment)?;
     }
     module.instruction(id)?.result.ok_or(IrError::BrokenLink)
 }
