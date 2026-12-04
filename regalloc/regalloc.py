@@ -577,7 +577,11 @@ class RegAllocContext:
         default_factory=dict, repr=False
     )
     call_positions: dict[Operation, int] = field(default_factory=dict, repr=False)
-    # The blocks reachable from each block, as bits by `block_indices`.
+    # The blocks with a call, or with a call in a block reachable from them.
+    calls_ahead: set[Block] = field(default_factory=set, repr=False)
+    # Under call-exchange and call-exchange-bytes only, which read them
+    # (_later_call_reloads()): the blocks reachable from each block, as bits
+    # by `block_indices`. They take memory quadratic in the blocks.
     reachable: dict[Block, int] = field(default_factory=dict, repr=False)
     block_indices: dict[Block, int] = field(default_factory=dict, repr=False)
     dominators: DominatorTree[Block] | None = field(default=None, repr=False)
@@ -2060,7 +2064,7 @@ def _later_call_reloads(
         _origin(ctx, value), ()
     ):
         if (block is state.block and index >= position) or (
-            reachable >> ctx.block_indices[block] & 1
+            reachable and reachable >> ctx.block_indices[block] & 1
         ):
             total += in_register if local else weight
     return total
@@ -2070,7 +2074,8 @@ def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
     """For the exchange at calls: record, for every value, the calls it
     lives across and is read after before any other call, on some path,
     which a spilled value would be reloaded after. Edge operands are reads
-    at the end of their block."""
+    at the end of their block. Also note the blocks a call follows, found
+    back from the calls."""
     blocks = list(function.blocks)
     entries: dict[Block, tuple[set[Value], dict[Value, float]]] = {
         block: (set(), {}) for block in blocks
@@ -2093,6 +2098,27 @@ def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
             break
     for block in blocks:
         _reads_before_call(ctx, block, entries, ctx.call_reloads)
+    calls_ahead = {operation.block for operation in ctx.call_positions}
+    pending = list(calls_ahead)
+    while pending:
+        for edge in pending.pop().ins:
+            if edge.source not in calls_ahead:
+                calls_ahead.add(edge.source)
+                pending.append(edge.source)
+    ctx.calls_ahead = calls_ahead
+    if {"call-exchange", "call-exchange-bytes"} & ctx.experiments:
+        _reachable_blocks(ctx, blocks, order)
+    ctx.dominators = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
+
+
+def _reachable_blocks(
+    ctx: RegAllocContext, blocks: list[Block], order: list[Block]
+) -> None:
+    """Fill `ctx.reachable`, for `_later_call_reloads()` under the
+    call-exchange experiments: a set as large as the function for each
+    block, iterated to a fixed point in postorder `order`."""
     ctx.block_indices = {block: index for index, block in enumerate(blocks)}
     reachable = dict.fromkeys(blocks, 0)
     changed = True
@@ -2106,9 +2132,6 @@ def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
                 reachable[block] = bits
                 changed = True
     ctx.reachable = reachable
-    ctx.dominators = compute_dominator_tree(
-        function.entry(), predecessor_blocks, successor_blocks
-    )
 
 
 # Rounds of _call_reloads() at most, for the reload weights around loops.
@@ -4596,7 +4619,7 @@ def _exchanged_on_entry(
         or len(allocated) < 2
         or ctx.flow.loops.node2loop[block].depth > 0
         or not _waits_for_return(value)
-        or not _call_ahead(ctx, block)
+        or block not in ctx.calls_ahead
     ):
         return False
     in_memory = in_register = 0.0
@@ -4609,15 +4632,6 @@ def _exchanged_on_entry(
         elif value in incoming.in_memory:
             in_memory += _edge_weight(ctx, edge)
     return in_memory > 0.0 and in_register <= in_memory
-
-
-def _call_ahead(ctx: RegAllocContext, block: Block) -> bool:
-    """Whether `block` or a block reachable from it has a call."""
-    reachable = ctx.reachable[block] | 1 << ctx.block_indices[block]
-    return any(
-        reachable >> ctx.block_indices[operation.block] & 1
-        for operation in ctx.call_positions
-    )
 
 
 def _lost_before_use(

@@ -942,10 +942,14 @@ register (target hook `folds_reload`), so a read on a path that seldom
 follows the call counts little. Calls of later blocks do not count: not
 every path through the call runs them. `_call_reloads()` finds those calls
 and reads once per function with a backward pass over the reads before a
-call, edge operands included, and records reachability and the dominator
-tree for the pricing. The exchange costs the copy at this
-block's weight, and the entry value's save and restore at the weight of the
-block the save lands in, its store only if the value has no valid slot yet.
+call, edge operands included, and records the dominator tree for the
+pricing, and the blocks that a call follows, by one walk back from the
+blocks with calls, for the joins below. The experiments that count later
+blocks' calls also get, for each block, the set of blocks reachable from
+it: quadratic in time and memory, so only for them. The exchange costs the
+copy at this block's weight, and the entry value's save and restore at the
+weight of the block the save lands in, its store only if the value has no
+valid slot yet.
 `_save_block()` takes that block as the nearest common dominator of this
 block and the entry value's other spill points, and above the outermost loop
 around it, since stores go above their points and shrink-wrapping keeps the
