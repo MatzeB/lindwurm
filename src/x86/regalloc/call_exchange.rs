@@ -192,28 +192,11 @@ pub fn call_reloads(env: &mut Env) {
     // with them).
     let has = |name: &str| env.ctx.experiments.iter().any(|e| e == name);
     let wanted = has("call-exchange") || has("call-exchange-bytes") || cfg!(debug_assertions);
-    let bound = cx.block_bound();
-    let mut reachable: IdMap<BlockId, IdSet<BlockId>> = blocks
-        .iter()
-        .filter(|_| wanted)
-        .map(|&b| (b, IdSet::with_bound(bound)))
-        .collect();
-    let mut changed = wanted;
-    while changed {
-        changed = false;
-        for &block in &order {
-            let mut bits = reachable[&block].clone();
-            for &edge in cx.block(block).outgoing() {
-                let dest = cx.edge(edge).dest;
-                bits.insert(dest);
-                bits.union_with(&reachable[&dest]);
-            }
-            if bits.len() != reachable[&block].len() {
-                reachable.insert(block, bits);
-                changed = true;
-            }
-        }
-    }
+    let reachable = if wanted {
+        reachable_blocks(cx, &blocks, &order)
+    } else {
+        IdMap::default()
+    };
     let dominators = compute_dominator_tree(
         entry,
         |b| cx.predecessors_iter(b),
@@ -245,6 +228,38 @@ const CALL_RELOAD_ROUNDS: usize = 16;
 /// The values read before any call, and for those with a read that needs the value in a
 /// register, how often a reload for it would run.
 type Reads = (HashSet<ValueId>, HashMap<ValueId, f64>);
+
+/// The blocks reachable from each block, for `later_call_reloads` under the call-exchange
+/// experiments (Python `_reachable_blocks`): a set as large as the function for each block,
+/// iterated to a fixed point in postorder `order`.
+fn reachable_blocks(
+    cx: &Context,
+    blocks: &[BlockId],
+    order: &[BlockId],
+) -> IdMap<BlockId, IdSet<BlockId>> {
+    let bound = cx.block_bound();
+    let mut reachable: IdMap<BlockId, IdSet<BlockId>> = blocks
+        .iter()
+        .map(|&b| (b, IdSet::with_bound(bound)))
+        .collect();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &block in order {
+            let mut bits = reachable[&block].clone();
+            for &edge in cx.block(block).outgoing() {
+                let dest = cx.edge(edge).dest;
+                bits.insert(dest);
+                bits.union_with(&reachable[&dest]);
+            }
+            if bits.len() != reachable[&block].len() {
+                reachable.insert(block, bits);
+                changed = true;
+            }
+        }
+    }
+    reachable
+}
 
 /// The values read in `block`, or in a block after it, before any call, from the block's start,
 /// and for those with a read that needs the value in a register, how often a reload for it would
@@ -351,7 +366,7 @@ pub fn exchanged_on_entry(
         || allocated.len() < 2
         || flow.loops.loops[flow.loops.node_to_loop[&block].0].depth > 0
         || !waits_for_return(cx, value)
-        || !call_ahead(ctx, block)
+        || !ctx.calls_ahead.contains(&block)
     {
         return false;
     }
@@ -369,9 +384,4 @@ pub fn exchanged_on_entry(
         }
     }
     in_memory > 0.0 && in_register <= in_memory
-}
-
-/// Whether `block` or a block reachable from it has a call.
-fn call_ahead(ctx: &RegAllocContext, block: BlockId) -> bool {
-    ctx.calls_ahead.contains(&block)
 }
