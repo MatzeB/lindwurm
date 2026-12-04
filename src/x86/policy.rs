@@ -22,6 +22,11 @@ pub struct X86Policy {
     pub optimize_for_size: bool,
     /// Turn expensive integer-conditioned FP selects into conditional work; off for size.
     pub select_diamonds: bool,
+    /// Divide 32-bit values by a constant whose magic number needs 33 bits, or a shift in front,
+    /// as the high half of a 64-bit `mulx` by that magic number at the top of a register, rather
+    /// than `x + 1` (or `x >> k`), a 64-bit `imul` and a shift: where the high half is as quick as
+    /// `imul` (tuning CPUs in [`HIGH_MULTIPLY_DIVISION_CPUS`]) and BMI2 is there; not for size.
+    pub high_multiply_division: bool,
     /// Jump tables for switches; `"no-jump-tables"="true"` turns them off.
     pub jump_tables: bool,
     /// The share of a jump table's range that must be cases, as LLVM's
@@ -373,12 +378,16 @@ impl X86Policy {
         };
         let features = subtarget_features(&target_cpu, &tune_cpu, &feature_string)?;
         let features_fast_imm16 = features.contains(super::gen_tables::features::TuningFastImm16);
+        let high_multiply_division = !optsize
+            && HIGH_MULTIPLY_DIVISION_CPUS.contains(&tune_cpu.as_str())
+            && features.contains(super::gen_tables::features::FeatureBMI2);
         Ok(Self {
             features,
             expand_memcmp: !minsize,
             tail_calls,
             optimize_for_size: optsize,
             select_diamonds: !optsize,
+            high_multiply_division,
             jump_tables,
             jump_table_density: if optsize { 0.4 } else { 0.1 },
             object_format: ObjectFormat::Elf,
@@ -412,6 +421,12 @@ impl X86Policy {
         })
     }
 }
+
+/// Tuning CPUs whose 64-bit `mulx` delivers the high half as quickly as `imul r64, imm` its
+/// product, so that dropping the increment and shift around the `imul` shortens a division
+/// (`high_multiply_division`). Zen 3 on; Skylake's `mulx` is a cycle slower and two micro-ops,
+/// where the `imul` form is as quick and takes fewer. LLVM uses the `mulx` form for every CPU.
+const HIGH_MULTIPLY_DIVISION_CPUS: [&str; 4] = ["znver3", "znver4", "znver5", "znver6"];
 
 /// (function, loop) alignment in bytes the tuning CPU prefers; none have an entry yet.
 fn alignment_by_cpu(_tune_cpu: &str) -> Option<(usize, usize)> {

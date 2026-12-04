@@ -543,6 +543,21 @@ impl Selector<'_> {
             let shifted = s.shift_right(high, plan.shift, false, 64)?;
             finish!(shifted);
         }
+        if (plan.increment || plan.pre_shift != 0) && s.selector.policy.high_multiply_division {
+            // The magic number of 33 bits that needs neither: at the top of a 64-bit one, the
+            // high half of the product is the quotient, as LLVM's. One `mulx` where the increment
+            // or shift, `imul` and shift are three operations deep.
+            let bound = largest.unwrap_or((1u128 << width) - 1);
+            let wide_plan = magic::bounded_unsigned_division(&big(divisor), &BigInt::from(bound));
+            assert!(
+                wide_plan.shift <= 64 && wide_plan.magic < BigInt::from(1) << wide_plan.shift,
+                "a magic number at the top of 64 bits"
+            );
+            let operand = s.extend_to_64(x, false)?;
+            let magic = to_i128(&(&wide_plan.magic << (64 - wide_plan.shift)));
+            let high = s.high_multiply(operand, magic, false)?;
+            finish!(high);
+        }
         // A 32-bit shift zero-extends its result as any 32-bit write does.
         let mut operand = if plan.pre_shift != 0 {
             s.shift_right(x, plan.pre_shift, false, 32)?
