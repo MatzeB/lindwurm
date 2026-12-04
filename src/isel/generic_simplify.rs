@@ -429,6 +429,7 @@ fn simplify_operation<X>(
     };
     if keeps {
         cx.context.replace_uses_with(result, Some(simplified));
+        assumption_replaced(cx, pass, result);
         return Ok(true);
     }
     for old in cx.context.operation(operation).results().to_vec() {
@@ -438,9 +439,16 @@ fn simplify_operation<X>(
             simplified
         };
         cx.context.replace_uses_with(old, Some(new));
+        assumption_replaced(cx, pass, old);
     }
     cx.context.invalidate_operation(operation);
     Ok(true)
+}
+
+/// Tell the pass's assumption index that `value` was replaced (Python `assumption_replaced`).
+fn assumption_replaced<X>(cx: &RewriteContext<'_, X>, pass: &Pass<'_, X>, value: ValueId) {
+    let sx = pass.env.context(cx, &pass.state);
+    super::simplify::conditions::assumption_replaced(&sx, value);
 }
 
 /// Replace the PHIs (data arguments fed by edges) of `block` that simplify, and remove them.
@@ -499,6 +507,7 @@ fn simplify_phis<X>(
             }
         };
         cx.context.replace_uses_with(argument, Some(simplified));
+        assumption_replaced(cx, pass, argument);
         cx.context.remove_block_argument(argument);
         changed = true;
     }

@@ -135,8 +135,9 @@ pub struct Sx<'a> {
 #[derive(Default)]
 pub struct SimplifyState {
     pub dominators: RefCell<Option<Rc<DominatorTree<BlockId>>>>,
-    /// The result-less assume calls, which this context cannot rewrite (`conditions.rs`).
-    pub assumptions: RefCell<Option<Rc<[OperationId]>>>,
+    /// The result-less assume calls, indexed by what they compare; this context cannot rewrite
+    /// them (`conditions.rs`).
+    pub assumptions: RefCell<Option<super::conditions::AssumptionIndex>>,
     constants: RefCell<HashMap<OperationId, Option<C>>>,
     /// The constants of all other operations, for [`same`] alone: a constant read there is
     /// compared and dropped, so sharing one cannot be seen.

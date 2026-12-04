@@ -14,12 +14,12 @@ use super::context::{
     scalar, splat, term_type,
 };
 use super::predicates::{implied_by_matching, inverse, is_signed, swapped, true_when_equal};
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperationId, ValueId};
 use crate::mir::generic::{GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::{One, Zero};
-use std::rc::Rc;
 
 pub const MAX_DEPTH: usize = 6;
 
@@ -392,15 +392,221 @@ pub fn implied_by_dominating_condition(
     implied_comparison(sx, &Term::Value(value), predicate, left, right, is_true, 0)
 }
 
-/// Index the result-less assume calls once in function order.
-fn assumptions(sx: &Sx<'_>) -> Rc<[OperationId]> {
+/// The operations whose operands [`is_true_predicate`] looks through: what relates two compared
+/// values other than their being the same.
+const RELATING: [GenericOp; 5] = [
+    GenericOp::Add,
+    GenericOp::Or,
+    GenericOp::And,
+    GenericOp::Lshr,
+    GenericOp::Udiv,
+];
+const RELATING_INTRINSICS: [&str; 4] = ["llvm.smax", "llvm.smin", "llvm.umax", "llvm.umin"];
+
+/// The operands of the operation defining `term` through which it can be related to another
+/// value, None if it has no such operation (Python `_relating_operands`).
+fn relating_operands(sx: &Sx<'_>, term: &Term) -> Option<Vec<ValueId>> {
+    let Term::Value(value) = term else {
+        return None;
+    };
+    if let Some(owner) = sx.op(*value)
+        && RELATING.iter().any(|name| sx.opcode(owner) == name.id())
+    {
+        return Some(sx.operands(owner));
+    }
+    let (base, arguments) = intrinsic(sx, term)?;
+    RELATING_INTRINSICS
+        .contains(&base.as_str())
+        .then_some(arguments)
+}
+
+/// The values that relate `term` to a compared value of another comparison, constants left
+/// out: itself and the operands of what defines it ([`relating_operands`]; Python `_keys`).
+fn keys(sx: &Sx<'_>, term: &Term) -> Vec<ValueId> {
+    if as_constant(sx, term).is_some() {
+        return Vec::new();
+    }
+    let mut keys: Vec<ValueId> = term.value().into_iter().collect();
+    keys.extend(
+        relating_operands(sx, term)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|&operand| as_constant(sx, &Term::Value(operand)).is_none()),
+    );
+    keys
+}
+
+/// The result-less assume calls of a function, in function order, and for each value what
+/// assumption compares it, so that a comparison looks only at the assumptions that can imply
+/// something of it ([`implied_by_assumption`]; Python `AssumptionIndex`).
+///
+/// A premise implies a conclusion only through compared values that are the same, or related by
+/// [`is_true_predicate`] through the operands of what defines one of them, and through two such
+/// relations at once if only constants relate them. So an assumption is a candidate for a
+/// comparison if one of its comparisons shares a non-constant key ([`keys`]) with it; or always,
+/// if one of its comparisons is of two constants, or compares a value whose relating operation
+/// has a constant operand. For example `assume(icmp ult %n, 16)` is filed under `%n` only, and
+/// `icmp ult %m, 16` does not look at it.
+///
+/// The keys are read from the MIR, which the simplification changes: it calls
+/// [`assumption_replaced`] with each value it replaces, and an assumption whose keys were read
+/// through that value is filed again. The assume calls themselves are never replaced.
+#[derive(Debug, Default)]
+pub struct AssumptionIndex {
+    assumptions: Vec<OperationId>,
+    /// Per assumption, by its number: the keys it is filed under, and the values its keys were
+    /// read through.
+    keys: Vec<Vec<ValueId>>,
+    reads: Vec<Vec<ValueId>>,
+    by_key: HashMap<ValueId, HashSet<usize>>,
+    always: HashSet<usize>,
+    readers: HashMap<ValueId, HashSet<usize>>,
+}
+
+impl AssumptionIndex {
+    fn new(sx: &Sx<'_>, assumptions: Vec<OperationId>) -> Self {
+        let count = assumptions.len();
+        let mut index = Self {
+            assumptions,
+            keys: vec![Vec::new(); count],
+            reads: vec![Vec::new(); count],
+            ..Self::default()
+        };
+        for number in 0..count {
+            index.file(sx, number);
+        }
+        index
+    }
+
+    fn file(&mut self, sx: &Sx<'_>, number: usize) {
+        let mut keys = Vec::new();
+        let mut reads = Vec::new();
+        let mut always = false;
+        let condition = Term::Value(condition(sx, self.assumptions[number]));
+        for leaf in premise_leaves(sx, &condition, &mut reads, 0) {
+            let mut constants = 0;
+            for operand in [leaf.0, leaf.1] {
+                reads.extend(operand.value());
+                if as_constant(sx, &operand).is_some() {
+                    constants += 1;
+                    continue;
+                }
+                if let Some(relating) = relating_operands(sx, &operand) {
+                    always |= relating
+                        .iter()
+                        .any(|&value| as_constant(sx, &Term::Value(value)).is_some());
+                    reads.extend(relating);
+                }
+                keys.extend(self::keys(sx, &operand));
+            }
+            always |= constants == 2;
+        }
+        for &key in &keys {
+            self.by_key.entry(key).or_default().insert(number);
+        }
+        for &value in &reads {
+            self.readers.entry(value).or_default().insert(number);
+        }
+        if always {
+            self.always.insert(number);
+        }
+        self.keys[number] = keys;
+        self.reads[number] = reads;
+    }
+
+    /// File again the assumptions whose keys were read through `value`, which the
+    /// simplification replaced.
+    fn replaced(&mut self, sx: &Sx<'_>, value: ValueId) {
+        let Some(numbers) = self.readers.remove(&value) else {
+            return;
+        };
+        let mut numbers: Vec<usize> = numbers.into_iter().collect();
+        numbers.sort_unstable();
+        for number in numbers {
+            for key in std::mem::take(&mut self.keys[number]) {
+                if let Some(filed) = self.by_key.get_mut(&key) {
+                    filed.remove(&number);
+                }
+            }
+            for read in std::mem::take(&mut self.reads[number]) {
+                if let Some(readers) = self.readers.get_mut(&read) {
+                    readers.remove(&number);
+                }
+            }
+            self.always.remove(&number);
+            self.file(sx, number);
+        }
+    }
+
+    /// The assumptions that may imply something of a comparison of `left` and `right`, in
+    /// function order.
+    fn candidates(&self, sx: &Sx<'_>, left: &Term, right: &Term) -> Vec<OperationId> {
+        let mut numbers: HashSet<usize> = self.always.clone();
+        for key in keys(sx, left).into_iter().chain(keys(sx, right)) {
+            if let Some(filed) = self.by_key.get(&key) {
+                numbers.extend(filed);
+            }
+        }
+        let mut numbers: Vec<usize> = numbers.into_iter().collect();
+        numbers.sort_unstable();
+        numbers
+            .into_iter()
+            .map(|number| self.assumptions[number])
+            .collect()
+    }
+}
+
+/// The condition of an assume call; the call may thread state or not.
+fn condition(sx: &Sx<'_>, assumption: OperationId) -> ValueId {
+    sx.operands(assumption)
+        .into_iter()
+        .find(|&v| !sx.is_state(v))
+        .expect("StopIteration: an assumption without a condition")
+}
+
+/// The compared values of the comparisons [`implied_comparison`] reaches in `term` when it is
+/// true, and in `reads` the values it reads on the way there (Python `_premise_leaves`).
+fn premise_leaves(
+    sx: &Sx<'_>,
+    term: &Term,
+    reads: &mut Vec<ValueId>,
+    depth: usize,
+) -> Vec<(Term, Term)> {
+    if depth >= MAX_DEPTH {
+        return Vec::new();
+    }
+    if let Term::Value(value) = term {
+        reads.push(*value);
+        if let Some(owner) = sx.op(*value)
+            && sx.opcode(owner) != GenericOp::Icmp.id()
+        {
+            reads.extend(sx.operands(owner));
+        }
+    }
+    if let Some((_, left, right)) = comparison(sx, term, GenericOp::Icmp) {
+        return vec![(left, right)];
+    }
+    let Some((first, second)) = logical(sx, term, true) else {
+        return Vec::new();
+    };
+    let mut leaves = premise_leaves(sx, &first, reads, depth + 1);
+    leaves.extend(premise_leaves(sx, &second, reads, depth + 1));
+    leaves
+}
+
+/// The candidates of the assumption index of the context's function for a comparison of `left`
+/// and `right`, and in dev builds all of its assumptions; the index is made on first use, of the
+/// result-less assume calls in function order (Python `assumption_index`).
+fn assumption_candidates(
+    sx: &Sx<'_>,
+    left: &Term,
+    right: &Term,
+) -> (Vec<OperationId>, Vec<OperationId>) {
     let mut cached = sx.state.assumptions.borrow_mut();
-    cached
-        .get_or_insert_with(|| {
-            let Some(function) = sx.function else {
-                return Rc::from([]);
-            };
-            function
+    let index = cached.get_or_insert_with(|| {
+        let assumptions = match sx.function {
+            None => Vec::new(),
+            Some(function) => function
                 .blocks(sx.mir)
                 .iter()
                 .flat_map(|&block| sx.mir.block(block).operations().iter().copied())
@@ -413,9 +619,23 @@ fn assumptions(sx: &Sx<'_>) -> Rc<[OperationId]> {
                                 if intrinsic_base(&record.callee_name) == "llvm.assume"
                         )
                 })
-                .collect()
-        })
-        .clone()
+                .collect(),
+        };
+        AssumptionIndex::new(sx, assumptions)
+    });
+    let all = if cfg!(debug_assertions) {
+        index.assumptions.clone()
+    } else {
+        Vec::new()
+    };
+    (index.candidates(sx, left, right), all)
+}
+
+/// Tell the assumption index, if there is one, that the simplification replaced `value`.
+pub fn assumption_replaced(sx: &Sx<'_>, value: ValueId) {
+    if let Some(index) = sx.state.assumptions.borrow_mut().as_mut() {
+        index.replaced(sx, value);
+    }
 }
 
 /// LLVM's isValidAssumeForContext, as far as the MIR knows positions: the assumption comes
@@ -465,18 +685,34 @@ pub fn implied_by_assumption(
     if as_constant(sx, left).is_some() && as_constant(sx, right).is_some() {
         return None;
     }
-    for &assumption in assumptions(sx).iter() {
+    let (candidates, all) = assumption_candidates(sx, left, right);
+    let result = first_implied(sx, &candidates, predicate, left, right);
+    if cfg!(debug_assertions) {
+        // Dev builds: an assumption the index leaves out implies nothing first.
+        assert_eq!(
+            result,
+            first_implied(sx, &all, predicate, left, right),
+            "an assumption the index left out implies a comparison"
+        );
+    }
+    result
+}
+
+/// What the first of `assumptions` that is valid here and implies something of `icmp predicate
+/// left, right` implies.
+fn first_implied(
+    sx: &Sx<'_>,
+    assumptions: &[OperationId],
+    predicate: Predicate,
+    left: &Term,
+    right: &Term,
+) -> Option<bool> {
+    for &assumption in assumptions {
         if !valid_for_context(sx, assumption) {
             continue;
         }
-        // The condition; the call may thread state or not.
-        let condition = sx
-            .operands(assumption)
-            .into_iter()
-            .find(|&v| !sx.is_state(v))
-            .expect("StopIteration: an assumption without a condition");
-        let result =
-            implied_comparison(sx, &Term::Value(condition), predicate, left, right, true, 0);
+        let condition = Term::Value(condition(sx, assumption));
+        let result = implied_comparison(sx, &condition, predicate, left, right, true, 0);
         if result.is_some() {
             return result;
         }
