@@ -1900,6 +1900,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
             &|cx, v, class| stand_in_type(cx, moves, v, class),
             &|cx, v| is_rematerializable(cx, v),
             &mut |cx, before, v| hooks::rematerialize(cx, before, v),
+            &|cx, operation| hooks::is_constant_pool_load(cx, operation),
             Some(&|cx, operation, index, v| {
                 hooks::fold_constant(cx, function, operation, index, v).is_some()
             }),

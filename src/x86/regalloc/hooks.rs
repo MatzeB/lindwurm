@@ -1017,6 +1017,11 @@ pub fn fold_reload_or_trap(
     fold_reload(cx, function, operation, index, slot, dying, living_on)
 }
 
+/// Whether a whole rematerializable load reads a constant pool entry.
+pub fn is_constant_pool_load(cx: &Context, operation: OperationId) -> bool {
+    pool_read(cx, operation).is_some()
+}
+
 /// The address, access size in bits and ARBITRARY state of a whole load from the constant pool,
 /// scalar or vector; none for any other operation (Python `_pool_read`).
 fn pool_read(cx: &Context, load: OperationId) -> Option<(ConstantAddress, i16, ValueId)> {

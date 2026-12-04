@@ -5,13 +5,15 @@
 //! Public API:
 //! - `CarriedValue { value, loop_id }` (Python `CarriedValue.value` / `.loop`)
 //! - `carry_loop_invariants(cx, function, &pressure, &loop_info, &frequencies, register_class,
-//!   stand_in, rematerializable, rematerialize) -> (OrderedMap<ValueId, CarriedValue>, bool)`
+//!   stand_in, rematerializable, rematerialize, is_constant_pool_load, fold_constant)
+//!   -> (OrderedMap<ValueId, CarriedValue>, bool)`
 //!   with `pressure` from `support::compute_register_pressure` (all blocks, or at least
 //!   all loop blocks), and the callbacks
 //!   `register_class: &dyn Fn(&Context, ValueId) -> Option<RegisterClass>`,
 //!   `stand_in: &dyn Fn(&Context, ValueId, RegisterClass) -> Type` (type of the header argument),
 //!   `rematerializable: &dyn Fn(&Context, ValueId) -> bool`,
-//!   `rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId`.
+//!   `rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId`,
+//!   `is_constant_pool_load: &dyn Fn(&Context, OperationId) -> bool`.
 //!   The returned map is keyed by the new header argument.
 
 use super::ordered::OrderedMap;
@@ -119,6 +121,7 @@ pub fn carry_loop_invariants(
     stand_in: &dyn Fn(&Context, ValueId, RegisterClass) -> Type,
     rematerializable: &dyn Fn(&Context, ValueId) -> bool,
     rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId,
+    is_constant_pool_load: &dyn Fn(&Context, OperationId) -> bool,
     fold_constant: Option<&dyn Fn(&mut Context, OperationId, usize, ValueId) -> bool>,
 ) -> (OrderedMap<ValueId, CarriedValue>, bool) {
     let banks = &pressure.banks;
@@ -191,12 +194,30 @@ pub fn carry_loop_invariants(
                 .iter()
                 .any(|&o| cx.has_trait(o, &Trait::Clobbers))
         });
+        // An inner loop leaves a constant-pool load defined outside its enclosing loop in place,
+        // so entering the inner loop cannot repeat the load on every outer round.
+        let enclosing = loop_info.loops[id.0]
+            .parent
+            .filter(|&parent| loop_info.loops[parent.0].depth > 0)
+            .map(|parent| members(loop_info, parent, &mut cache));
         let mut candidates: Vec<(f64, usize, ValueId)> = Vec::new();
         for &value in &live_through {
             if outer.contains(&value) || is_arbitrary(cx, value) {
                 continue;
             }
-            if calls && rematerializable(cx, value) {
+            let recipe = rematerializable(cx, value);
+            if recipe
+                && let Some(enclosing) = &enclosing
+                && let ValueProducer::Operation(owner) = cx.value(value).owner
+                && !cx
+                    .operation(owner)
+                    .block
+                    .is_some_and(|block| enclosing.contains(&block))
+                && is_constant_pool_load(cx, owner)
+            {
+                continue;
+            }
+            if calls && recipe {
                 // The allocator keeps loop constants in registers the call does not clobber
                 // already.
                 continue;
@@ -205,7 +226,7 @@ pub fn carry_loop_invariants(
                 continue;
             }
             let mut value_reads = reads(cx, value, &loop_members);
-            if rematerializable(cx, value) {
+            if recipe {
                 // A read in a fixed register gets a copy or its own clone either way.
                 value_reads.retain(|&u| !fixed(cx, u));
             }
