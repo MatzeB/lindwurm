@@ -357,6 +357,17 @@ def operand_sub_register(bits: int, modifier: str | None) -> X86SubReg | None:
     return sub_register
 
 
+def format_immediate(value: int, modifier: str | None) -> str:
+    """Render an integer operand in an AT&T inline-assembly template."""
+    if modifier in ("a", "c", "P"):
+        return str(value)
+    if modifier == "n":
+        return str(-value)
+    if modifier is not None:
+        raise InlineAsmError(f"inline asm modifier {modifier} of an immediate")
+    return f"${value}"
+
+
 def format_inline_asm(
     template: str,
     operand: Callable[[int, str | None], str],

@@ -49,6 +49,9 @@ BASELINE_FEATURES = CPUS["x86-64"][0]
 
 @dataclass(slots=True, frozen=True)
 class X86Policy:
+    # Naked bodies go from generic MIR directly to assembly, without ABI
+    # materialization, frame construction, or compiler-generated CFI.
+    naked: bool = False
     # The `"frame-pointer"` attribute as the IR spells it.
     frame_pointer_attribute: FramePointerKind = FramePointerKind.NONE
     # What the function does: UNDECIDED until the end of instruction
@@ -206,6 +209,7 @@ _HANDLED = frozenset(
         "no-jump-tables",
         # Unwind tables (doc/x86_unwind.md), whichever kind it asks for.
         "uwtable",
+        "naked",
         # The floating-point environment may change: llvm.set.rounding is
         # selected, and llvm2mir refuses the operations that assume the
         # default environment in such a function (doc/x86_isel.md).
@@ -389,6 +393,7 @@ POLICY_ATTRIBUTES = frozenset(
         "optsize",
         "minsize",
         "uwtable",
+        "naked",
         "nounwind",
         "no-jump-tables",
         "disable-tail-calls",
@@ -469,6 +474,7 @@ def policy_from_attributes(
     jump_tables = True
     tail_calls = True
     uwtable = False
+    naked = False
     nounwind = False
     for attribute in attributes:
         if attribute.name == "frame-pointer":
@@ -493,6 +499,8 @@ def policy_from_attributes(
             minimum_size = minimum_size or attribute.name == "minsize"
         elif attribute.name == "uwtable" and not attribute.is_string:
             uwtable = True
+        elif attribute.name == "naked" and not attribute.is_string:
+            naked = True
         elif attribute.name == "nounwind" and not attribute.is_string:
             nounwind = True
         elif attribute.name == "no-jump-tables":
@@ -519,6 +527,7 @@ def policy_from_attributes(
     # A function made on its own, as by some unit tests, has no module.
     triple = module.target_triple if module is not None else b""
     return X86Policy(
+        naked=naked,
         object_format=recommended_object_format(triple),
         shared_library=module is not None
         and bool(module.module_flag("PIC Level"))
@@ -527,7 +536,7 @@ def policy_from_attributes(
         tls_descriptors=_is_fuchsia(triple),
         rtlib_use_got=module is not None and bool(module.module_flag("RtLibUseGOT")),
         frame_pointer_attribute=frame_pointer,
-        unwind_table=uwtable or not nounwind or personality,
+        unwind_table=not naked and (uwtable or not nounwind or personality),
         # As X86ISelDAGToDAG and X86FixupLEAs: size wins over speed here.
         use_inc_dec=optimize_for_size or X86Feature.TuningSlowIncDec not in features,
         target_cpu=target_cpu,

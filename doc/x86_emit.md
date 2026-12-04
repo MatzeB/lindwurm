@@ -52,6 +52,22 @@ backend is x86-64-only. An explicit option such as
 target triple makes `cg_test.py` emit Mach-O syntax, and clang's integrated
 assembler produces the Mach-O object file.
 
+## Naked functions
+
+A naked function transfers directly from LLVM to generic MIR, then emits its
+body without ABI materialization, a stack frame, register allocation, or
+CFI. The LLVM input must have one block of inline asm calls ending in
+`unreachable` or `ret`. The backend rejects IR uses of formal arguments
+and inline asm operands that need register allocation or memory setup.
+Assembly can name the incoming ABI registers directly and can use
+integer immediate template operands. The body's state chain orders its
+asm statements. `unreachable` emits no instruction. `ret` emits a bare
+`retq`, with a move for an integer or null-pointer constant result.
+
+The normal symbol, linkage, alignment and size directives apply. On ELF
+the emitter honors the naked function's explicit section and COMDAT,
+including linker anchors whose only IR instruction is `unreachable`.
+
 ## Function alignment
 
 A function starts at `.p2align` of the alignment `function_alignment()`

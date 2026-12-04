@@ -46,6 +46,7 @@ from debuginfo.verify import dump_object
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
+from isel.llvm2mir import llvm2mir
 from isel.memory_disambiguate import DISAMBIGUATION_CHOICES
 from isel.metadata import MetadataValueIndex
 from isel.rewrite_debug import (
@@ -117,6 +118,7 @@ from x86.gen.features import X86Feature
 from x86.isel.abi_phases import plan_x86_abi
 from x86.isel.legalize import prune_constant_pool
 from x86.lsda import ModuleExceptions, exception_table_notes
+from x86.naked import check_naked_body
 from x86.parse import parse_mir
 from x86.passes import (
     PLACE_FOLDS,
@@ -410,6 +412,8 @@ def cg_function(
     policy = configured_policy(
         ctx, replace(x86_policy(llvm_function), object_format=ctx.object_format)
     )
+    if policy.naked:
+        check_naked_body(llvm_function)
     module = _mir_module(ctx, llvm_function.parent)
     state = StageContext(
         ctx,
@@ -495,6 +499,12 @@ def _run_stages(
 ) -> bool:
     """Run `stages`, and verify what a merged pass ended them with; write
     the IR and return False if the pipeline stopped."""
+    if state.policy.naked:
+        stages = tuple(
+            stage
+            for stage in stages
+            if stage.function is llvm2mir or stage.function is x86_emit_function
+        )
     last_index = 0
     try:
         for current_index, stage in enumerate(stages):
@@ -556,6 +566,7 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
         object_format=ctx.object_format,
         visibility=declaration.visibility,
         avx=X86Feature.FeatureAVX in policy.features,
+        naked=policy.naked,
         rtlib_use_got=policy.rtlib_use_got,
         unwind_table=policy.unwind_table,
         module_exceptions=ctx.module_exceptions,

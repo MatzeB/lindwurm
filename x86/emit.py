@@ -103,6 +103,7 @@ from .inline_asm import (
     AsmOperandKind,
     InlineAsmError,
     InlineAsmProperties,
+    format_immediate,
     format_inline_asm,
     operand_sub_register,
 )
@@ -117,6 +118,7 @@ from .lsda import (
     write_lsda,
     write_module_exception_data,
 )
+from .naked import naked_body
 from .operands import (
     CCODE,
     CCODE_ASMNAME,
@@ -1018,13 +1020,7 @@ def _inline_asm_operand(
             raise InlineAsmError(f"inline asm modifier {modifier} of a symbol")
         return f"${text}"
     if entry.kind is AsmOperandKind.IMMEDIATE:
-        if modifier in ("a", "c", "P"):
-            return f"{entry.index:d}"
-        if modifier == "n":
-            return f"{-entry.index:d}"
-        if modifier is not None:
-            raise InlineAsmError(f"inline asm modifier {modifier} of an immediate")
-        return f"${entry.index:d}"
+        return format_immediate(entry.index, modifier)
     register = _inline_asm_register(operation, entry)
     if entry.kind is AsmOperandKind.ADDRESS:
         if modifier != "a":
@@ -1317,6 +1313,7 @@ def x86_emit_function(
     object_format: ObjectFormat = ObjectFormat.ELF,
     visibility: Visibility = Visibility.DEFAULT,
     avx: bool = False,
+    naked: bool = False,
     rtlib_use_got: bool = False,
     unwind_table: bool = False,
     module_exceptions: ModuleExceptions | None = None,
@@ -1343,14 +1340,15 @@ def x86_emit_function(
     declares a non-executable stack. Module writers may pass `footer=False`
     and emit one footer after all functions and globals instead.
 
-    Requires SCHEDULED, REGISTERS_ASSIGNED, and BLOCKS_LAYOUTED. Cost analysis
-    belongs before emission; prologue/epilogue instructions must already be
-    lowered. This function only writes assembly.
+    Requires SCHEDULED, REGISTERS_ASSIGNED, and BLOCKS_LAYOUTED for ordinary
+    functions. Naked functions instead contain verified generic MIR and
+    have no frame or CFI.
     """
     format = _assembly_format(object_format)
-    assert function.has_property(SCHEDULED)
-    assert function.has_property(REGISTERS_ASSIGNED)
-    assert function.has_property(BLOCKS_LAYOUTED)
+    if not naked:
+        assert function.has_property(SCHEDULED)
+        assert function.has_property(REGISTERS_ASSIGNED)
+        assert function.has_property(BLOCKS_LAYOUTED)
 
     if symbol_names is None:
         symbol_names = {}
@@ -1358,17 +1356,39 @@ def x86_emit_function(
     text_section = ".text"
     table_section = format.constant_section
     lsda_section = format.lsda_section
-    if comdat is not None and format.comdat_groups:
+    group = (
+        f"{_quoted(comdat)},comdat"
+        if comdat is not None and format.comdat_groups
+        else None
+    )
+    if group is not None:
         stem = name.removeprefix("\x01")
-        group = f"{_quoted(comdat)},comdat"
         text_section = f'.section\t{_quoted(".text." + stem)},"axG",@progbits,{group}'
         table_section = f'.section\t{_quoted(".rodata." + stem)},"aG",@progbits,{group}'
         lsda_section = (
             f'.section\t{_quoted(".gcc_except_table." + stem)},"aG",@progbits,{group}'
         )
+    if (
+        naked
+        and (declaration := function.declaration) is not None
+        and declaration.section is not None
+    ):
+        section = declaration.section.decode(errors="surrogateescape")
+        if object_format is not ObjectFormat.ELF:
+            raise InlineAsmError("a custom section on a non-ELF naked function")
+        suffix = '"ax",@progbits' if group is None else f'"axG",@progbits,{group}'
+        text_section = f".section\t{_quoted(section)},{suffix}"
     _begin_function(
         out, emitted_name, linkage, alignment, format, visibility, text_section
     )
+    if naked:
+        out.writelines(f"\t{line}\n" for line in naked_body(function, function_number))
+        end_label = format.private_label(f"func_end{function_number}")
+        out.write(f"{end_label}:\n")
+        out.write(format.function_size.format(name=emitted_name, end_label=end_label))
+        if footer:
+            out.write(format.module_footer)
+        return
     lsda = lsda_plan(function) if unwind_table else None
     function_begin = format.private_label(f"func_begin{function_number}")
     subprogram = (
