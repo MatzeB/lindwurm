@@ -1129,16 +1129,6 @@ impl Selector<'_> {
                     if self.cx.operation(user).block == self.cx.operation(icmp).block));
 
         if compare_zero {
-            if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
-                && let Some(flags) = self.divisibility_flags(block, icmp, lhs, bits)?
-            {
-                let condition = if ccode == CondCode::EQUAL {
-                    CondCode::BELOW_EQUAL
-                } else {
-                    CondCode::ABOVE
-                };
-                return Ok((condition, flags));
-            }
             // Against zero, `test` and `cmp` leave the same flags, with OF clear.
             if ccode == CondCode::LESS {
                 ccode = CondCode::SIGN;
@@ -1274,7 +1264,10 @@ impl Selector<'_> {
 
         if bits == 16
             && self.policy.promote_imm16_compares
-            && let Some(flags) = self.promoted_compare(block, lhs, rhs, ccode, fold_loads)?
+            && let Some(flags) = {
+                let immediate = self.immediate(rhs, 16);
+                self.promoted_compare(block, lhs, immediate, ccode, fold_loads)?
+            }
         {
             return Ok((ccode, flags));
         }

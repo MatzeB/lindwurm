@@ -123,6 +123,13 @@ impl Selector<'_> {
             // Out of reach of the sign-extended 32-bit immediate.
             return Ok(None);
         }
+        if bits == 16
+            && self.policy.promote_imm16_compares
+            && let Some(flags) =
+                self.promoted_compare(block, lhs, Some(next_constant), CondCode::BELOW, fold_loads)?
+        {
+            return Ok(Some((flags, carry)));
+        }
         let matched = if fold_loads {
             self.match_load_address_operand(lhs, &super::fold::Fold::default())?
         } else {

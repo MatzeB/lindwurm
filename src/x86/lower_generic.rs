@@ -2346,6 +2346,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_fold_constant_select(),
         crate::isel::generic_rewrite::rule_equality_conjunction(),
         crate::isel::generic_rewrite::rule_narrow_demanded_remainder(),
+        crate::isel::divisibility::rule_divisibility_test(),
         crate::isel::generic_rewrite::rule_load_vector_as_integer(),
         crate::isel::generic_rewrite::rule_select_float_constant_bits(),
         crate::isel::generic_rewrite::rule_store_float_constant_bits(),

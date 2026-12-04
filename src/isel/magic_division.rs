@@ -203,7 +203,17 @@ pub struct DivisibilityTest {
     pub limit: BigInt,
 }
 
-pub fn divisibility_test(d: &BigInt, width: u32, signed: bool) -> DivisibilityTest {
+/// A modular inverse and range test for divisibility by nonzero `d`, or, unsigned, for a
+/// remainder of `0 <= remainder < d`. An unsigned remainder `r` is `x - r` divisible where
+/// `x >= r`: the bias subtracts `r * inverse`, and the quotients of `x - r` go up to
+/// `(MAX - r) / d`. Where `x < r`, `x - r` wraps to above `MAX - r`, so a multiple there has a
+/// quotient beyond that limit.
+pub fn divisibility_test(
+    d: &BigInt,
+    width: u32,
+    signed: bool,
+    remainder: &BigInt,
+) -> DivisibilityTest {
     let magnitude = d.abs();
     assert!(
         magnitude > BigInt::one()
@@ -215,6 +225,7 @@ pub fn divisibility_test(d: &BigInt, width: u32, signed: bool) -> DivisibilityTe
         .expect("nonzero") as u32;
     let inverse = mod_inverse(&(&magnitude >> rotate), &(BigInt::one() << width));
     if signed {
+        assert!(remainder.is_zero());
         let half = BigInt::one() << (width - 1);
         let low = &half / &magnitude;
         let high = (&half - 1) / &magnitude;
@@ -225,11 +236,13 @@ pub fn divisibility_test(d: &BigInt, width: u32, signed: bool) -> DivisibilityTe
             limit: low + high,
         };
     }
+    assert!(!remainder.is_negative() && *remainder < magnitude);
+    let mask = (BigInt::one() << width) - 1;
     DivisibilityTest {
+        bias: (-remainder * &inverse) & &mask,
         inverse,
-        bias: BigInt::zero(),
         rotate,
-        limit: ((BigInt::one() << width) - 1) / magnitude,
+        limit: (mask - remainder) / magnitude,
     }
 }
 
@@ -275,7 +288,38 @@ mod tests {
         let exact = exact_division(&big(12), 32);
         assert_eq!(exact.shift, 2);
         assert_eq!((&exact.inverse * 3) % (BigInt::one() << 32), BigInt::one());
-        let test = divisibility_test(&big(5), 32, false);
+        let test = divisibility_test(&big(5), 32, false, &BigInt::zero());
         assert_eq!(test.limit, big(0xFFFF_FFFFi128 / 5));
+    }
+
+    #[test]
+    fn unsigned_remainder_all_values() {
+        for width in [3u32, 4, 5, 8] {
+            let modulus = 1i128 << width;
+            let mask = modulus - 1;
+            for divisor in 3..modulus {
+                if divisor.count_ones() == 1 {
+                    continue;
+                }
+                for remainder in 0..divisor {
+                    let plan = divisibility_test(&big(divisor), width, false, &big(remainder));
+                    let (inverse, bias, limit) = (
+                        i128::try_from(&plan.inverse).unwrap(),
+                        i128::try_from(&plan.bias).unwrap(),
+                        i128::try_from(&plan.limit).unwrap(),
+                    );
+                    for value in 0..modulus {
+                        let product = (value * inverse + bias) & mask;
+                        let rotated =
+                            ((product >> plan.rotate) | (product << (width - plan.rotate))) & mask;
+                        assert_eq!(
+                            rotated <= limit,
+                            value % divisor == remainder,
+                            "{value} % {divisor} == {remainder} at {width} bits"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
