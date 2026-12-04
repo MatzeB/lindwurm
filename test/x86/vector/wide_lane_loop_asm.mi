@@ -1,0 +1,159 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i128 @llvm.vector.reduce.add.v4i128(<4 x i128>)
+declare i128 @accumulate(ptr, ptr, i64)
+}
+g = import generic
+func @accumulate {
+  ^entry(%0:state, %left:llvm<ptr>, %right:llvm<ptr>, %count:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<<4 x i128>> = g.constant [constant="<4 x i128> zeroinitializer"]
+    %3:llvm<<4 x i128>> = g.constant [constant="<4 x i128> zeroinitializer"]
+    %4:llvm<i64> = g.iconst [-1]
+    %5:llvm<i64> = g.iconst [32]
+    %6:state = g.arbitrary_state
+    g.br
+    > ^loop %0, %1, %count, %2, %3
+  ^loop(%7:state, %lsr.iv1:llvm<i64>, %lsr.iv:llvm<i64>, %a:llvm<<4 x i128>>, %b:llvm<<4 x i128>>):
+    %scevgep1:llvm<ptr> = g.ptr_add %left, %lsr.iv1
+    %lv:llvm<<4 x i64>>, %8:state = g.load [align=8] %scevgep1, %7
+    %scevgep:llvm<ptr> = g.ptr_add %right, %lsr.iv1
+    %rv:llvm<<4 x i64>>, %9:state = g.load [align=8] %scevgep, %7
+    %10:state = g.state_join %8:state, %9:state
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %1
+    %lsr.iv.next1:llvm<i64> = g.add %lsr.iv1, %5
+    %lw:llvm<<4 x i128>> = g.zext %lv
+    %a.next:llvm<<4 x i128>> = g.add %a, %lw
+    %rw:llvm<<4 x i128>> = g.zext %rv
+    %b.next:llvm<<4 x i128>> = g.add %b, %rw
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %10
+    > ^loop %10, %lsr.iv.next1, %lsr.iv.next, %a.next, %b.next
+  ^exit(%11:state):
+    %sum:llvm<<4 x i128>> = g.add %a.next, %b.next
+    %reduced:llvm<i128>, %12:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i128", function_type=llvm<"i128 (<4 x i128>)">] %sum, %6
+    g.return
+    > ^abi_exit %11, %reduced
+  ^abi_exit(%13:state, %14:llvm<i128>):
+}
+// ```output
+// accumulate:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 72
+// 	xorl	%eax, %eax
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 80
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 88
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 96
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 104
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 112
+// 	xorl	%ecx, %ecx
+// 	xorl	%r15d, %r15d
+// 	xorl	%r14d, %r14d
+// 	xorl	%edx, %edx
+// 	xorl	%r10d, %r10d
+// 	xorl	%r11d, %r11d
+// 	xorl	%r8d, %r8d
+// 	xorl	%r9d, %r9d
+// 	xorl	%ebp, %ebp
+// 	xorl	%ebx, %ebx
+// 	xorl	%r13d, %r13d
+// 	xorl	%r12d, %r12d
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// .LBB0_1:
+// 	addq	$32, %rcx
+// 	movq	%rdi, (%rsp)
+// 	movq	%rsi, 16(%rsp)
+// 	movq	48(%rsp), %rsi
+// 	movq	40(%rsp), %rdi
+// .LBB0_2:
+// 	addq	24(%rdi,%rcx), %r8
+// 	adcq	$0, %r9
+// 	addq	16(%rdi,%rcx), %r10
+// 	adcq	$0, %r11
+// 	addq	8(%rdi,%rcx), %rax
+// 	adcq	$0, %rdx
+// 	addq	(%rdi,%rcx), %r15
+// 	adcq	$0, %r14
+// 	addq	24(%rsi,%rcx), %r13
+// 	adcq	$0, %r12
+// 	addq	16(%rsi,%rcx), %rbp
+// 	adcq	$0, %rbx
+// 	movq	32(%rsp), %rdi
+// 	addq	8(%rsi,%rcx), %rdi
+// 	movq	24(%rsp), %rsi
+// 	adcq	$0, %rsi
+// 	movq	%rsi, 24(%rsp)
+// 	movq	16(%rsp), %rsi
+// 	movq	%rdi, 32(%rsp)
+// 	movq	48(%rsp), %rdi
+// 	addq	(%rdi,%rcx), %rsi
+// 	movq	8(%rsp), %rdi
+// 	adcq	$0, %rdi
+// 	movq	%rdi, 8(%rsp)
+// 	movq	(%rsp), %rdi
+// 	decq	%rdi
+// 	jne	.LBB0_1
+// 	addq	%r13, %r8
+// 	adcq	%r12, %r9
+// 	addq	%rsi, %r15
+// 	movq	8(%rsp), %rcx
+// 	adcq	%rcx, %r14
+// 	addq	32(%rsp), %rax
+// 	movq	24(%rsp), %rcx
+// 	adcq	%rcx, %rdx
+// 	addq	%r15, %rax
+// 	adcq	%rdx, %r14
+// 	addq	%rbp, %r10
+// 	adcq	%rbx, %r11
+// 	addq	%r10, %rax
+// 	movq	%r14, %rdx
+// 	adcq	%r11, %rdx
+// 	addq	%r8, %rax
+// 	adcq	%r9, %rdx
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

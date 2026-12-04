@@ -322,8 +322,10 @@ as they have lanes. Adobe-C++/simple_types_constant_folding sums sixteen
 quotients in four `<4 x i64>` vectors: as sixteen scalars they were spilled
 on every round. So where the vector arguments of one loop header that the
 cut takes apart have more lanes of one kind, integer or floating point,
-than the policy's `carried_lanes()`, the cut runs again with those
-arguments whole (`_crowded_headers()`). x86 allows half the registers the
+than the policy's `carried_lanes()`, the cut runs again with the arguments
+that have a packed type kept whole (`_crowded_headers()`). Types that
+require scalarization, such as vectors of i128 lanes, keep their scalar
+block arguments through both cuts. x86 allows half the registers the
 lanes take: seven integer lanes, eight floating-point lanes, sixteen with
 AVX-512's 32 XMM registers.
 

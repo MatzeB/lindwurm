@@ -2968,7 +2968,15 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
                 )
             )
         else:
-            costs.append((0, INFINITE if node.owner in abi else 0))
+            typ = g.value_type(node)
+            assert isinstance(typ, VectorType)
+            if (
+                node.owner not in abi
+                and ctx.policy.type_action(typ, ctx.layout) is TypeAction.SCALARIZE
+            ):
+                costs.append((INFINITE, 0))
+            else:
+                costs.append((0, INFINITE if node.owner in abi else 0))
     pairs: list[tuple[int, int, int]] = []
     for n, node in enumerate(nodes):
         # A conversion runs where the reader is: an operation's block, or
@@ -3024,9 +3032,10 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
         # without a conversion every round win easily; more of them than
         # registers would be spilled every round instead
         # (Adobe-C++/simple_types_constant_folding's sixteen sums). Such
-        # loops keep their arguments whole.
+        # loops keep their arguments whole when the type has a packed form.
         for n in crowded:
-            costs[n] = (costs[n][0], INFINITE)
+            if costs[n][0] < INFINITE:
+                costs[n] = (costs[n][0], INFINITE)
         lanes = second_side(costs, pairs)
     # An operation that can go neither way goes lane by lane, where
     # `_run()` reports why it cannot.
