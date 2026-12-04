@@ -1161,18 +1161,54 @@ fn rule_lower_i128_runtime() -> RewriteRule<GenericExtra> {
     ])
 }
 
-/// `llvm.modf` calls libm's `modf` (`modff` for float), which returns the fractional part and
-/// stores the integral one through its pointer argument: a slot of the frame, read back after the
-/// call. The pair is built with insertvalue, which simplification folds into the extractvalues
-/// that read it.
-fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    let double = cx.callee_name(operation).as_deref() == Some("llvm.modf.f64");
-    let ty = if double {
-        LlvmType::Double
-    } else {
-        LlvmType::Float
-    };
+/// The libm function of each floating-pair intrinsic, with the type of the value it returns and of
+/// the one it stores through its pointer argument.
+const FLOAT_PAIR_LIBCALLS: [(&str, &str, LlvmType, LlvmType); 4] = [
+    ("llvm.modf.f32", "modff", LlvmType::Float, LlvmType::Float),
+    ("llvm.modf.f64", "modf", LlvmType::Double, LlvmType::Double),
+    (
+        "llvm.frexp.f32.i32",
+        "frexpf",
+        LlvmType::Float,
+        LlvmType::Integer(32),
+    ),
+    (
+        "llvm.frexp.f64.i32",
+        "frexp",
+        LlvmType::Double,
+        LlvmType::Integer(32),
+    ),
+];
+
+/// Return libm's result together with the value it wrote to its private slot: `llvm.modf` calls
+/// `modf` (`modff` for float), which returns the fractional part and stores the integral one,
+/// `llvm.frexp` calls `frexp` (`frexpf`), which returns the fraction and stores the exponent. The
+/// slot is in the frame, read back after the call. The pair is built with insertvalue, which
+/// simplification folds into the extractvalues that read it.
+fn lower_float_pair(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let (_, symbol, ty, stored_type) = FLOAT_PAIR_LIBCALLS
+        .iter()
+        .find(|(callee, ..)| *callee == name)
+        .expect("a floating-pair intrinsic")
+        .clone();
     let argument = cx.call_arguments(operation)[0];
+    let pair_type = match matchers::call_view(cx.context, operation).map(|view| view.function_type)
+    {
+        Some(crate::mir::Type::Llvm(text)) => match LlvmType::from_mir_text(text) {
+            LlvmType::Function { result, .. } => Some(*result),
+            _ => None,
+        },
+        _ => None,
+    };
+    let expected = LlvmType::Struct {
+        fields: vec![ty.clone(), stored_type.clone()],
+        packed: false,
+    };
+    if pair_type.as_ref() != Some(&expected) || cx.value_type(argument) != ty {
+        panic!("Invalid signature for {name}");
+    }
+    let pair_type = expected;
     let entry = cx.function.entry(cx.context).expect("an entry block");
     let pointer = LlvmType::Pointer { address_space: 0 };
     let one = build_iconst(cx.context, cx.function, LlvmType::Integer(32), 1);
@@ -1182,23 +1218,22 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
         GenericOp::Alloca,
         [&pointer],
         &[one],
-        crate::mir::generic::Alloca::new((&ty).result_type()),
+        crate::mir::generic::Alloca::new((&stored_type).result_type()),
     )[..] else {
         unreachable!("an alloca's address")
     };
-    // The call writes the slot, which is its own: where `llvm.modf` orders against nothing, call
-    // and load go in a chain of their own from the block's state rather than from the arbitrary
-    // one, which a call that writes memory may not read (`isel::call_state`).
+    // The call writes the slot, which is its own: where the intrinsic orders against nothing,
+    // call and load go in a chain of their own from the block's state rather than from the
+    // arbitrary one, which a call that writes memory may not read (`isel::call_state`).
     let mut input = crate::mir::state::input_state(cx.context, operation);
     if crate::mir::state::is_arbitrary(cx.context, input) {
         let block = cx.block_of(operation);
         input = cx.context.block(block).arguments()[0];
     }
-    let name = if double { "modf" } else { "modff" };
     let call = emit_runtime_call(
         cx,
         operation,
-        name,
+        symbol,
         &ty,
         &[argument, slot_value],
         Some(input),
@@ -1211,16 +1246,18 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
         cx.context,
         block,
         GenericOp::Load,
-        [(&ty).result_type(), crate::mir::Type::State],
+        [(&stored_type).result_type(), crate::mir::Type::State],
         &[slot_value, state],
         Load {
-            align: if double { 8 } else { 4 },
+            align: cx
+                .layout
+                .abi_alignment(&stored_type.to_llvm().expect("a data type"))
+                .expect("an alignment") as i64,
             ..Load::new()
         },
     )[..] else {
         unreachable!("a load's value and state")
     };
-    let pair_type = cx.value_type(cx.result(operation));
     let poison = build_poison(cx.context, cx.function, &pair_type);
     let pair = cx.build_value(
         block,
@@ -1249,8 +1286,12 @@ fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId)
     true
 }
 
-fn rule_lower_modf() -> RewriteRule<GenericExtra> {
-    RewriteRule::new("R_LOWER_MODF", lower_modf).on_callees(&["llvm.modf.f32", "llvm.modf.f64"])
+fn rule_lower_float_pair() -> RewriteRule<GenericExtra> {
+    let callees: Vec<&str> = FLOAT_PAIR_LIBCALLS
+        .iter()
+        .map(|(callee, ..)| *callee)
+        .collect();
+    RewriteRule::new("R_LOWER_FLOAT_PAIR", lower_float_pair).on_callees(&callees)
 }
 
 /// The widths `with_overflow()` of `select/intrinsics.rs` selects an instruction for, whose flags
@@ -2242,7 +2283,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         RewriteRule::new("R_LOWER_TYPE_ID", lower_type_id)
             .on_callee_prefixes(&["llvm.eh.typeid.for"]),
         rule_lower_resume(),
-        rule_lower_modf(),
+        rule_lower_float_pair(),
         rule_widen_overflow_arithmetic(),
         rule_lower_frem(),
         rule_lower_fp80_bitcast(),
