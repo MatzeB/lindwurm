@@ -1,0 +1,110 @@
+"""Split lane-independent ZMM intrinsics into two YMM operations."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from functools import partial
+
+from ir.ir import Block, Operation, Value
+from ir.mutate import replace_uses_with
+from isel import matchers as g
+from isel.generic_build import build_constant, build_poison, build_value, build_values
+from isel.generic_ops import BuiltinCallProperties, I_BuiltinCall, I_ShuffleVector
+from isel.rewrite import RewriteContext, RewriteRule
+from isel.rewrite_utils import replace_pure
+from llvm_ir.constants import ConstantInt, ConstantVector
+from llvm_ir.types import FunctionType, IntegerType, VectorType
+from mir.mioperation import MIOperationProperties
+from mir.mistate import optional_input_state, state_result, type_state
+from x86.gen.features import X86Feature
+from x86.policy import X86Policy
+
+# Intrinsics with N vector operands and an immediate unchanged by the split.
+_WIDE_INTRINSICS = {
+    "llvm.x86.pclmulqdq.512": (64, 2, 8, X86Feature.FeatureVPCLMULQDQ, "vpclmulqdq"),
+    "llvm.x86.avx512.pternlog.d.512": (32, 3, 32, X86Feature.FeatureVLX, "avx512vl"),
+    "llvm.x86.avx512.pternlog.q.512": (64, 3, 32, X86Feature.FeatureVLX, "avx512vl"),
+}
+
+
+def _shuffle(
+    ctx: RewriteContext,
+    block: Block,
+    sources: tuple[Value, Value],
+    typ: VectorType,
+    start: int,
+) -> Value:
+    i32 = IntegerType(32)
+    count = typ.num_elements
+    mask = build_constant(
+        ctx.function,
+        ConstantVector(
+            VectorType(i32, count),
+            [ConstantInt(i32, i) for i in range(start, start + count)],
+        ),
+    )
+    return build_value(
+        block, I_ShuffleVector, typ, (*sources, mask), MIOperationProperties()
+    )
+
+
+def _split_intrinsic(
+    features: X86Feature, ctx: RewriteContext, call: Operation
+) -> bool:
+    props = call.props(BuiltinCallProperties)
+    name = props.callee_name
+    bits, arity, imm_bits, feature, spelling = _WIDE_INTRINSICS[name]
+    lanes = 512 // bits
+    wide = VectorType(IntegerType(bits), lanes)
+    half = VectorType(wide.element_type, lanes // 2)
+    imm = IntegerType(imm_bits)
+    arguments = g.call_arguments(call)
+    if (
+        props.function_type != FunctionType(wide, (wide,) * arity + (imm,), False)
+        or len(arguments) != arity + 1
+        or g.int_constant(arguments[-1]) is None
+        or props.bundles
+    ):
+        raise ValueError(f"Invalid vector intrinsic: {name}")
+    if X86Feature.FeatureAVX512 | feature not in features:
+        raise ValueError(f"{name} split lowering requires avx512f and {spelling}")
+    *vectors, selector = arguments
+    block = call.block
+    poison = build_poison(ctx.function, wide)
+    state = optional_input_state(call)
+    properties = replace(
+        props,
+        callee_name=name.removesuffix(".512") + ".256",
+        function_type=FunctionType(half, (half,) * arity + (imm,), False),
+    )
+
+    halves = []
+    for start in (0, half.num_elements):
+        pieces = tuple(
+            _shuffle(ctx, block, (vector, poison), half, start) for vector in vectors
+        )
+        if state is None:
+            piece = build_value(
+                block, I_BuiltinCall, half, (*pieces, selector), properties
+            )
+        else:
+            piece, state = build_values(
+                block,
+                I_BuiltinCall,
+                (half, type_state),
+                (*pieces, selector, state),
+                properties,
+            )
+        halves.append(piece)
+    low, high = halves
+    combined = _shuffle(ctx, block, (low, high), wide, 0)
+    if state is not None:
+        replace_uses_with(state_result(call), state)
+    replace_pure(call, combined)
+    return True
+
+
+def split_wide_intrinsic_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
+    return RewriteRule(
+        partial(_split_intrinsic, policy.features), callees=tuple(_WIDE_INTRINSICS)
+    )

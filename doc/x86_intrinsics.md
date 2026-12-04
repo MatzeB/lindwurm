@@ -92,8 +92,10 @@ groups address reported inputs.
 - PCLMULQDQ and VPTERNLOG have register/memory and immediate forms at 128
   and 256 bits. Their selectors permute the immediate when they move an
   operand into the memory position. LLVM also simplifies undemanded
-  PCLMUL lanes and recognizes special VPTERNLOG truth tables. The 512-bit
-  calls are distinct missing entries.
+  PCLMUL lanes and recognizes special VPTERNLOG truth tables. At 512 bits,
+  the lane-independent calls split into two 256-bit calls before vector
+  legalization. The split preserves the immediate and state order, and
+  VPTERNLOG needs AVX-512VL for the YMM forms.
 
 - The 24 cache, fence, wait and vector-state calls are one instruction
   each in `x86/isel/_isel_cache_state.py`, in the state chain with the
@@ -787,10 +789,10 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.pshuf.b.512` | `<64 x i8> (<64 x i8>, <64 x i8>)` | `none` | — | D, IC | Missing |
 | `llvm.x86.avx512.pternlog.d.128` | `<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>, i32)` | `none` | 3 | D, IC | Incomplete |
 | `llvm.x86.avx512.pternlog.d.256` | `<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>, i32)` | `none` | 3 | D, IC | Incomplete |
-| `llvm.x86.avx512.pternlog.d.512` | `<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>, i32)` | `none` | 3 | D, IC | Missing |
+| `llvm.x86.avx512.pternlog.d.512` | `<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>, i32)` | `none` | 3 | D, IC | Incomplete |
 | `llvm.x86.avx512.pternlog.q.128` | `<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>, i32)` | `none` | 3 | D, IC | Incomplete |
 | `llvm.x86.avx512.pternlog.q.256` | `<4 x i64> (<4 x i64>, <4 x i64>, <4 x i64>, i32)` | `none` | 3 | D, IC | Incomplete |
-| `llvm.x86.avx512.pternlog.q.512` | `<8 x i64> (<8 x i64>, <8 x i64>, <8 x i64>, i32)` | `none` | 3 | D, IC | Missing |
+| `llvm.x86.avx512.pternlog.q.512` | `<8 x i64> (<8 x i64>, <8 x i64>, <8 x i64>, i32)` | `none` | 3 | D, IC | Incomplete |
 | `llvm.x86.avx512.vbmacor.v16hi` | `<16 x i16> (<16 x i16>, <16 x i16>, <16 x i16>)` | `none` | — | D | Missing |
 | `llvm.x86.avx512.vbmacor.v32hi` | `<32 x i16> (<32 x i16>, <32 x i16>, <32 x i16>)` | `none` | — | D | Missing |
 | `llvm.x86.avx512.vbmacxor.v16hi` | `<16 x i16> (<16 x i16>, <16 x i16>, <16 x i16>)` | `none` | — | D | Missing |
@@ -996,7 +998,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.loadiwkey` | `void (<2 x i64>, <2 x i64>, <2 x i64>, i32)` | `unknown` | — | defines EFLAGS | Missing |
 | `llvm.x86.pclmulqdq` | `<2 x i64> (<2 x i64>, <2 x i64>, i8)` | `none` | 2 | D, IC | Incomplete |
 | `llvm.x86.pclmulqdq.256` | `<4 x i64> (<4 x i64>, <4 x i64>, i8)` | `none` | 2 | D, IC | Incomplete |
-| `llvm.x86.pclmulqdq.512` | `<8 x i64> (<8 x i64>, <8 x i64>, i8)` | `none` | 2 | D, IC | Missing |
+| `llvm.x86.pclmulqdq.512` | `<8 x i64> (<8 x i64>, <8 x i64>, i8)` | `none` | 2 | D, IC | Incomplete |
 | `llvm.x86.sha1msg1` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Missing |
 | `llvm.x86.sha1msg2` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Missing |
 | `llvm.x86.sha1nexte` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Missing |

@@ -425,8 +425,8 @@ family tables to track later work.
     by scalar, immediate and per-lane count. LLVM's overshift behavior
     differs from an unchecked generic shift. Finish each pack, SAD and
     related arithmetic family with signedness and saturation checks.
-13. **Cryptography.** Complete 512-bit AES and PCLMUL after legal ZMM
-    support. Audit round-key broadcast folding separately. SHA, GFNI,
+13. **Cryptography.** Add 512-bit AES and native ZMM PCLMUL forms.
+    Audit round-key broadcast folding separately. SHA, GFNI,
     SM3 and SM4 can proceed one family at a time. Key Locker needs fixed
     registers, flag or status results, and separate memory handling.
 14. **Floating-point compare and min/max.** Group CMP and FPCLASS by

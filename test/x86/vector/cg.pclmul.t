@@ -14,7 +14,7 @@ each for a CPU that has it, with all four qword selections and folded loads.
   > fi
 
 Without the feature LLVM's patterns require there is no instruction, and
-512-bit vectors are YMM pieces at most, which a target intrinsic cannot be.
+the split form of 512-bit VPCLMULQDQ needs its original target features.
 
   $ clmul() {
   >   printf 'define void @f(ptr %%r, ptr %%p) #0 {\n' > "$1.ll"
@@ -29,5 +29,5 @@ Without the feature LLVM's patterns require there is no instruction, and
   ValueError: llvm.x86.pclmulqdq requires the pclmul target feature
   $ clmul llvm.x86.pclmulqdq.256 4 +avx2,+pclmul
   ValueError: llvm.x86.pclmulqdq.256 requires the vpclmulqdq target feature
-  $ clmul llvm.x86.pclmulqdq.512 8 +avx512f,+avx512vl,+vpclmulqdq
-  ValueError: Target intrinsic llvm.x86.pclmulqdq.512 takes illegal type <8 x i64>
+  $ clmul llvm.x86.pclmulqdq.512 8 +avx512f
+  ValueError: llvm.x86.pclmulqdq.512 split lowering requires avx512f and vpclmulqdq

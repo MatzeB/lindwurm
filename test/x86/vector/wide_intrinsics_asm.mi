@@ -1,0 +1,97 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i64> @llvm.x86.pclmulqdq.512(<8 x i64>, <8 x i64>, i8 immarg)
+declare <8 x i64> @llvm.x86.avx512.pternlog.q.512(<8 x i64>, <8 x i64>, <8 x i64>, i32 immarg)
+declare <16 x i32> @llvm.x86.avx512.pternlog.d.512(<16 x i32>, <16 x i32>, <16 x i32>, i32 immarg)
+declare void @wide_pclmul(ptr, ptr, ptr) #0
+declare void @wide_pternlog_q(ptr, ptr, ptr, ptr) #0
+declare void @wide_pternlog_d(ptr, ptr, ptr, ptr) #0
+attributes #0 = { "target-features"="+avx512f,+avx512vl,+vpclmulqdq" }
+}
+g = import generic
+func @wide_pclmul {
+  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq"
+  ^entry(%0:state, %out:llvm<ptr>, %left:llvm<ptr>, %right:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %left, %0
+    %b:llvm<<8 x i64>>, %2:state = g.load [align=1] %right, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i8> = g.iconst [1]
+    %r:llvm<<8 x i64>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, i8)">] %a, %b, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// wide_pclmul:
+// 	.cfi_startproc
+// 	vmovups	32(%rsi), %ymm0
+// 	vpclmulqdq	$1, 32(%rdx), %ymm0, %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpclmulqdq	$1, (%rdx), %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_pternlog_q {
+  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq"
+  ^entry(%0:state, %out:llvm<ptr>, %first:llvm<ptr>, %second:llvm<ptr>, %third:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %first, %0
+    %b:llvm<<8 x i64>>, %2:state = g.load [align=1] %second, %0
+    %c:llvm<<8 x i64>>, %3:state = g.load [align=1] %third, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:llvm<i32> = g.iconst [202]
+    %r:llvm<<8 x i64>>, %6:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.pternlog.q.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, <8 x i64>, i32)">] %a, %b, %c, %5, %4
+    %7:state = g.store [align=1] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// wide_pternlog_q:
+// 	.cfi_startproc
+// 	vmovups	32(%rsi), %ymm0
+// 	vmovups	32(%rdx), %ymm1
+// 	vpternlogq	$202, 32(%rcx), %ymm1, %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vmovups	(%rdx), %ymm2
+// 	vpternlogq	$202, (%rcx), %ymm2, %ymm1
+// 	vmovups	%ymm1, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_pternlog_d {
+  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq"
+  ^entry(%0:state, %out:llvm<ptr>, %first:llvm<ptr>, %second:llvm<ptr>, %third:llvm<ptr>):
+    %a:llvm<<16 x i32>>, %1:state = g.load [align=1] %first, %0
+    %b:llvm<<16 x i32>>, %2:state = g.load [align=1] %second, %0
+    %c:llvm<<16 x i32>>, %3:state = g.load [align=1] %third, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:llvm<i32> = g.iconst [202]
+    %r:llvm<<16 x i32>>, %6:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.pternlog.d.512", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>, i32)">] %a, %b, %c, %5, %4
+    %7:state = g.store [align=1] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// wide_pternlog_d:
+// 	.cfi_startproc
+// 	vmovups	32(%rsi), %ymm0
+// 	vmovups	32(%rdx), %ymm1
+// 	vpternlogd	$202, 32(%rcx), %ymm1, %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vmovups	(%rdx), %ymm2
+// 	vpternlogd	$202, (%rcx), %ymm2, %ymm1
+// 	vmovups	%ymm1, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
