@@ -116,11 +116,11 @@ fn later_call_reloads(
     local: bool,
 ) -> f64 {
     let position = ctx.call_positions[&before];
-    let reachable = &ctx.reachable[&state.block];
     let mut total = 0.0;
     if let Some(reloads) = ctx.call_reloads.get(&origin(ctx, value)) {
         for &(block, index, weight, in_register) in reloads {
-            if (block == state.block && index >= position) || (!local && reachable.contains(&block))
+            if (block == state.block && index >= position)
+                || (!local && ctx.reachable[&state.block].contains(&block))
             {
                 total += if local { in_register } else { weight };
             }
@@ -174,13 +174,31 @@ pub fn call_reloads(env: &mut Env) {
             Some((&mut reloads, &mut positions)),
         );
     }
-    // Python's bit masks by block index: the blocks are numbered within the function.
+    // The blocks with a call, and those a call follows on some path: back from the calls.
+    let mut calls_ahead: HashSet<BlockId> = positions.keys().map(|&o| block_of(cx, o)).collect();
+    let mut pending: Vec<BlockId> = calls_ahead.iter().copied().collect();
+    let mut followed: HashSet<BlockId> = HashSet::default();
+    while let Some(block) = pending.pop() {
+        for &edge in cx.block(block).incoming() {
+            let source = cx.edge(edge).source;
+            if followed.insert(source) {
+                pending.push(source);
+            }
+        }
+    }
+    calls_ahead.extend(followed);
+    // Python's bit masks by block index: the blocks are numbered within the function. Only
+    // `later_call_reloads` beyond the block at hand reads them (dev builds check `calls_ahead`
+    // with them).
+    let has = |name: &str| env.ctx.experiments.iter().any(|e| e == name);
+    let wanted = has("call-exchange") || has("call-exchange-bytes") || cfg!(debug_assertions);
     let bound = cx.block_bound();
     let mut reachable: IdMap<BlockId, IdSet<BlockId>> = blocks
         .iter()
+        .filter(|_| wanted)
         .map(|&b| (b, IdSet::with_bound(bound)))
         .collect();
-    let mut changed = true;
+    let mut changed = wanted;
     while changed {
         changed = false;
         for &block in &order {
@@ -201,9 +219,23 @@ pub fn call_reloads(env: &mut Env) {
         |b| cx.predecessors_iter(b),
         |b| cx.successors_iter(b),
     );
+    if wanted {
+        for &block in &blocks {
+            let ahead = positions.keys().any(|&operation| {
+                let b = block_of(cx, operation);
+                b == block || reachable[&block].contains(&b)
+            });
+            debug_assert_eq!(
+                ahead,
+                calls_ahead.contains(&block),
+                "calls ahead of a block"
+            );
+        }
+    }
     env.ctx.call_reloads = reloads;
     env.ctx.call_positions = positions;
     env.ctx.reachable = reachable;
+    env.ctx.calls_ahead = calls_ahead;
     env.ctx.dominators = Some(dominators);
 }
 
@@ -319,7 +351,7 @@ pub fn exchanged_on_entry(
         || allocated.len() < 2
         || flow.loops.loops[flow.loops.node_to_loop[&block].0].depth > 0
         || !waits_for_return(cx, value)
-        || !call_ahead(cx, ctx, block)
+        || !call_ahead(ctx, block)
     {
         return false;
     }
@@ -340,10 +372,6 @@ pub fn exchanged_on_entry(
 }
 
 /// Whether `block` or a block reachable from it has a call.
-fn call_ahead(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> bool {
-    let reachable = &ctx.reachable[&block];
-    ctx.call_positions.keys().any(|&operation| {
-        let b = block_of(cx, operation);
-        b == block || reachable.contains(&b)
-    })
+fn call_ahead(ctx: &RegAllocContext, block: BlockId) -> bool {
+    ctx.calls_ahead.contains(&block)
 }

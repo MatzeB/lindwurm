@@ -219,8 +219,11 @@ pub struct RegAllocContext {
     /// Under call-exchange: per value, the calls after which it is reloaded: block, index,
     /// weight, and how often a reload for a read that needs the value in a register runs after.
     pub call_reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>>,
-    /// Under call-exchange: the blocks reachable from each block.
+    /// Under the call-exchange experiments that count later calls: the blocks reachable from
+    /// each block (a set as large as the function for each block, so made for them only).
     pub reachable: crate::ir::IdMap<BlockId, crate::ir::IdSet<BlockId>>,
+    /// Under call-exchange: the blocks with a call or from which one is reachable.
+    pub calls_ahead: HashSet<BlockId>,
     pub dominators: Option<crate::graph::dominance::DominatorTree<BlockId>>,
     /// For joins without a call ahead: the blocks from which a call or a loop is reachable, made when
     /// first asked for (`reaches_call_or_loop`).
@@ -285,6 +288,7 @@ impl RegAllocContext {
             call_positions: HashMap::default(),
             call_reloads: OrderedMap::new(),
             reachable: crate::ir::IdMap::default(),
+            calls_ahead: HashSet::default(),
             dominators: None,
             reaching_calls: std::cell::RefCell::new(None),
             dispatch_reads: Default::default(),
