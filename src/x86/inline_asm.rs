@@ -202,3 +202,13 @@ impl Constraint {
         self.codes.chars().any(|c| IMMEDIATE_CODES.contains(c))
     }
 }
+
+/// Render an integer operand in an AT&T inline-assembly template.
+pub fn format_immediate(value: i128, modifier: Option<&str>) -> Result<String, String> {
+    match modifier {
+        Some("a" | "c" | "P") => Ok(format!("{value}")),
+        Some("n") => Ok(format!("{}", -value)),
+        Some(m) => Err(format!("inline asm modifier {m} of an immediate")),
+        None => Ok(format!("${value}")),
+    }
+}

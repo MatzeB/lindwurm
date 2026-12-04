@@ -860,7 +860,7 @@ fn kept_attributes(
     function: FunctionId,
     all: bool,
 ) -> Result<Option<String>, Error> {
-    const KEPT: [&str; 11] = [
+    const KEPT: [&str; 12] = [
         "frame-pointer",
         "target-cpu",
         "tune-cpu",
@@ -868,6 +868,7 @@ fn kept_attributes(
         "optsize",
         "minsize",
         "uwtable",
+        "naked",
         "nounwind",
         "no-jump-tables",
         "disable-tail-calls",

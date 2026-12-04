@@ -98,10 +98,13 @@ pub struct CfiRows {
     pub after: HashMap<OperationId, Vec<CfiDirective>>,
 }
 
-/// Whether the function has unwind tables (Python `X86Policy.unwind_table`): `uwtable`, no
-/// `nounwind`, or a personality.
+/// Whether the function has unwind tables (Python `X86Policy.unwind_table`): not naked, and
+/// `uwtable`, no `nounwind`, or a personality.
 pub fn has_unwind_table(function: &MIFunction) -> bool {
     let attributes = function.attributes.as_deref().unwrap_or("");
+    if crate::x86::naked::is_naked(function) {
+        return false;
+    }
     attributes
         .split_whitespace()
         .any(|a| a.starts_with("uwtable"))

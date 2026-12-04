@@ -588,7 +588,7 @@ fn operand_sub_register(bits: u32, modifier: Option<&str>) -> Res<Option<SubRegI
 }
 
 /// The lines of the expanded template, AT&T variants chosen; `operand(N, modifier)` renders `$N`.
-fn format_inline_asm(
+pub(crate) fn format_inline_asm(
     template: &str,
     operand: &mut dyn FnMut(usize, Option<&str>) -> Res<String>,
     unique_id: usize,
@@ -1467,12 +1467,7 @@ fn inline_asm_operand(
         };
     }
     if entry.kind == AsmOperandKind::Immediate {
-        return match modifier {
-            Some("a" | "c" | "P") => Ok(format!("{}", entry.index)),
-            Some("n") => Ok(format!("{}", -entry.index)),
-            Some(m) => Err(format!("inline asm modifier {m} of an immediate")),
-            None => Ok(format!("${}", entry.index)),
-        };
+        return crate::x86::inline_asm::format_immediate(i128::from(entry.index), modifier);
     }
     let mut register = inline_asm_register(cx, operation, entry)?;
     if entry.kind == AsmOperandKind::Address {
@@ -1549,6 +1544,17 @@ fn declaration(module: &Module, name: &str) -> (Linkage, Visibility, Option<Stri
     result
 }
 
+/// The section the module's declaration of function `name` names, if any.
+fn declared_section(module: &Module, name: &str) -> Option<String> {
+    let data = module.data.as_ref()?;
+    let value = data.value(data.named_global(name.as_bytes())?).ok()?;
+    let crate::llvm_ir::ValueKind::Function(id) = value.kind else {
+        return None;
+    };
+    let section = data.function(id).ok()?.properties().section.as_ref()?;
+    Some(String::from_utf8_lossy(section).into_owned())
+}
+
 /// The `Template` property `name` of an instruction.
 pub fn property_template(
     cx: &Context,
@@ -1585,12 +1591,14 @@ pub fn emit_function_text(
     let cx = &module.contexts[index];
     let function = &module.functions[index];
     let format = assembly_format(policy.object_format)?;
+    // Naked functions contain verified generic MIR and have no frame or CFI.
+    let naked = crate::x86::naked::is_naked(function);
     for property in [
         FunctionProperty::Scheduled,
         FunctionProperty::RegistersAssigned,
         FunctionProperty::BlocksLayouted,
     ] {
-        if !function.properties.contains(&property) {
+        if !naked && !function.properties.contains(&property) {
             return Err(format!("x86_emit_function needs {}", property.keyword()));
         }
     }
@@ -1606,9 +1614,12 @@ pub fn emit_function_text(
     let mut text_section = ".text".to_string();
     let mut table_section = format.constant_section.to_string();
     let mut lsda_section = format.lsda_section.to_string();
-    if let Some(comdat) = comdat.as_deref().filter(|_| format.comdat_groups) {
+    let group = comdat
+        .as_deref()
+        .filter(|_| format.comdat_groups)
+        .map(|comdat| format!("{},comdat", quoted(comdat)));
+    if let Some(group) = &group {
         let stem = name.strip_prefix('\x01').unwrap_or(name);
-        let group = format!("{},comdat", quoted(comdat));
         text_section = format!(
             ".section\t{},\"axG\",@progbits,{group}",
             quoted(&format!(".text.{stem}"))
@@ -1622,6 +1633,16 @@ pub fn emit_function_text(
             quoted(&format!(".gcc_except_table.{stem}"))
         );
     }
+    if naked && let Some(section) = declared_section(module, name) {
+        if policy.object_format != crate::x86::policy::ObjectFormat::Elf {
+            return Err("a custom section on a non-ELF naked function".into());
+        }
+        let suffix = match &group {
+            None => "\"ax\",@progbits".to_string(),
+            Some(group) => format!("\"axG\",@progbits,{group}"),
+        };
+        text_section = format!(".section\t{},{suffix}", quoted(&section));
+    }
     let mut out = String::new();
     begin_function(
         &mut out,
@@ -1632,6 +1653,21 @@ pub fn emit_function_text(
         visibility,
         &text_section,
     );
+    if naked {
+        for line in crate::x86::naked::naked_body(module, index, number)? {
+            out.push('\t');
+            out.push_str(&line);
+            out.push('\n');
+        }
+        let end_label = format.private_label(&format!("func_end{number}"));
+        out.push_str(&format!("{end_label}:\n"));
+        out.push_str(&fill_function_size(
+            format.function_size,
+            &emitted_name,
+            &end_label,
+        ));
+        return Ok(out);
+    }
     let unwind_table = has_unwind_table(function);
     let lsda = if unwind_table {
         lsda_plan(cx, function)

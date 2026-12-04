@@ -33,6 +33,7 @@ pub mod late_combine;
 pub mod legalize;
 pub mod loop_alignment;
 pub mod lower_generic;
+pub mod naked;
 pub mod operands;
 pub mod passes;
 pub mod placement;

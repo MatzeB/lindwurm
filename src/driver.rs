@@ -448,11 +448,26 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     // Python compiles function by function: when it writes the first data block, the functions
     // to come still have their `llvm.dbg.*` calls, whose callees that block declares.
     let mut debug_callees = Vec::new();
+    // A naked function runs no stage but the transfer and emission; its body is checked before
+    // any LLVM operation can be simplified away.
+    let naked: crate::hash::HashSet<_> = targets
+        .iter()
+        .copied()
+        .filter(|&f| crate::x86::naked::is_naked_function(&llvm, f))
+        .collect();
+    for &function in &targets {
+        if naked.contains(&function) {
+            crate::x86::naked::check_naked_body(&llvm, function).map_err(DriverError)?;
+        }
+    }
     if last >= 1 {
         for (position, &function) in targets.iter().enumerate() {
             if position > 0 {
                 debug_callees
                     .extend(crate::isel::debug_records::debug_callees(&llvm, function).ctx()?);
+            }
+            if naked.contains(&function) {
+                continue;
             }
             let debug = timing::time(STAGES[0], || {
                 crate::isel::debug_records::detach_debug_records(&mut llvm, function)
@@ -463,6 +478,9 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     }
     if last >= 2 {
         for &function in &targets {
+            if naked.contains(&function) {
+                continue;
+            }
             // A function without loops needs no LLVM preparation.
             // (Loops through an indirect branch are not found by the loop analysis here.)
             let indirect = llvm.function(function).ctx()?.blocks().iter().any(|&b| {
@@ -826,7 +844,18 @@ fn run_stages(
     index: usize,
     overrides: &crate::x86::policy::PolicyOverrides,
 ) -> Result<()> {
+    // Naked bodies go from generic MIR directly to assembly, without ABI materialization, frame
+    // construction, or compiler-generated CFI.
+    let naked = crate::x86::naked::is_naked(&module.functions[index]);
     for stage in stages {
+        if naked
+            && !matches!(
+                STAGES[stage],
+                "isel.llvm2mir.llvm2mir" | "x86.emit.x86_emit_function"
+            )
+        {
+            continue;
+        }
         timing::time(STAGES[stage], || run_stage(stage, module, index, overrides))?;
         if !verify_between_passes() {
             continue;
