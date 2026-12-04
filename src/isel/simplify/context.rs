@@ -138,6 +138,9 @@ pub struct SimplifyState {
     /// The result-less assume calls, which this context cannot rewrite (`conditions.rs`).
     pub assumptions: RefCell<Option<Rc<[OperationId]>>>,
     constants: RefCell<HashMap<OperationId, Option<C>>>,
+    /// The constants of all other operations, for [`same`] alone: a constant read there is
+    /// compared and dropped, so sharing one cannot be seen.
+    compared: RefCell<HashMap<OperationId, Option<C>>>,
     types: RefCell<HashMap<ValueId, Option<LlvmType>>>,
     /// The initializers of globals read for load folding, read once (`load.rs`): for the module,
     /// where the state shares them ([`Self::sharing`]).
@@ -169,6 +172,7 @@ impl SimplifyState {
     /// Forget the constants and types read, once operations may have changed.
     pub fn forget(&self) {
         self.constants.borrow_mut().clear();
+        self.compared.borrow_mut().clear();
         self.types.borrow_mut().clear();
     }
 }
@@ -723,10 +727,24 @@ pub fn same(sx: &Sx<'_>, first: &Term, second: &Term) -> bool {
     if first.is(second) {
         return true;
     }
-    match (as_constant(sx, first), as_constant(sx, second)) {
+    match (compared_constant(sx, first), compared_constant(sx, second)) {
         (Some(left), Some(right)) => same_constant(&left, &right),
         _ => false,
     }
+}
+
+/// [`as_constant`] for [`same`], reading each operation once.
+fn compared_constant(sx: &Sx<'_>, term: &Term) -> Option<C> {
+    let Term::Value(value) = term else {
+        return as_constant(sx, term);
+    };
+    let op = sx.op(*value)?;
+    if let Some(known) = sx.state.compared.borrow().get(&op) {
+        return known.clone();
+    }
+    let constant = constant_value(sx, *value);
+    sx.state.compared.borrow_mut().insert(op, constant.clone());
+    constant
 }
 
 /// X if `term` is `xor X, AllOne`, in either operand order. Poison lanes may stand in for all
