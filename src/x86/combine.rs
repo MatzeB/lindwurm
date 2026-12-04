@@ -380,29 +380,59 @@ fn combine_compared_lea(cx: &mut Context, operation: OperationId) -> bool {
     let wide = opcode == LEA64r;
     let compare = if wide { CMP64ri32 } else { CMP32ri };
     let source = operand_value(cx, operation, 0);
-    for &use_ in cx.value(source).uses().to_vec().iter() {
-        let OperandOwner::Operation(comparison) = cx.operand(use_).owner else {
-            continue;
-        };
+    let block = cx.operation(operation).block.expect("a placed instruction");
+    // The immediate of a comparison of `source` with the negated offset in this block, whose
+    // flags are read.
+    let matching = |comparison: OperationId| -> Option<i128> {
         if opcode_of(cx, comparison) != Some(compare)
-            || cx.operation(comparison).block != cx.operation(operation).block
+            || cx.operation(comparison).block != Some(block)
             || !has_uses(cx, result(cx, comparison, 0))
         {
-            continue;
+            return None;
         }
-        let Some(immediate) = int_property(cx, comparison, "src2") else {
-            continue;
-        };
+        let immediate = int_property(cx, comparison, "src2")?;
         if wide {
             // A 64-bit CMP sign-extends its 32-bit encoded immediate.
             let signed = (immediate + (1 << 31)).rem_euclid(1 << 32) - (1 << 31);
             if i128::from(constant.offset) != -signed {
-                continue;
+                return None;
             }
         } else if (i128::from(constant.offset) + immediate) & ((1 << 32) - 1) != 0 {
-            continue;
+            return None;
         }
-        let block = cx.operation(operation).block.expect("a placed instruction");
+        Some(immediate)
+    };
+    // The first use of `source` by such a comparison. Only the comparison decides, so where the
+    // block is the shorter list and holds at most one, it decides without the uses, which are
+    // many for a value that many offsets are taken from.
+    let found = if cx.block(block).operations().len() < cx.value(source).uses().len() {
+        let mut found = cx
+            .block(block)
+            .operations()
+            .iter()
+            .filter(|&&o| {
+                cx.operation(o)
+                    .operands()
+                    .iter()
+                    .any(|&u| cx.operand(u).value == Some(source))
+            })
+            .filter_map(|&o| matching(o));
+        match (found.next(), found.next()) {
+            (first, None) => Some(first),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let found = found.unwrap_or_else(|| {
+        cx.value(source).uses().iter().find_map(|&use_| {
+            let OperandOwner::Operation(comparison) = cx.operand(use_).owner else {
+                return None;
+            };
+            matching(comparison)
+        })
+    });
+    if let Some(immediate) = found {
         let built = MachineBuilder::new(if wide { SUB64ri32 } else { SUB32ri }, block)
             .imm("src2", immediate)
             .reg("src1", Input::Now(source))
