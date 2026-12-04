@@ -46,6 +46,42 @@ of the pinned core was busy. Unless an entry says otherwise:
   flake, lock and references.
 
 
+
+## 2026-12-04 14:53 UTC — Folly loss and win cases with PGO+ThinLTO (1e330ac2)
+
+On Ryzen 9 9950X CPUs 2 and 10, Python Lindwurm and LLVM 23.1.0 llc both
+passed all 737 plain-mode C++ compile actions, 338 executable links and
+14 smoke tests. The profile-use round covered nine benchmark executables.
+Both backends linked all nine from matching pre-link bitcode and matching
+textual IR after ThinLTO, excluding the temporary module-name comment.
+All 740 native objects from the candidate's ThinLTO backend carried its
+ELF marker. Profile data was shared and included the measured cases.
+The compilerbench suite used `d17b33b` for the builds, with the runner
+capture fix at `c9c9c3a`. Both used `-O3 -g0 -march=native` and PIC.
+
+| Case | Plain Lindwurm/llc | PGO+ThinLTO Lindwurm/llc |
+| --- | ---: | ---: |
+| JSON whitespace shuffle | 1.083 | 0.865 |
+| Gallop tail16 | 1.074 | 0.591 |
+| RapidHash k=13 | 1.200 | 0.998 |
+| Literal u32 division throughput | 2.218 | 2.204 |
+| Literal u32 remainder latency | 1.144 | 1.143 |
+| FBString push-back | 0.913 | 1.071 |
+| ToAscii array_10(1) | 0.630 | 1.138 |
+| ToAscii size_idivs_16(4) | 1.000 | 1.419 |
+
+The entries are medians of paired Folly best-of times, with three pairs
+per core and mode. ToAscii size_idivs_16(4) spanned 0.800–1.248 in plain
+mode and 1.053–1.431 with profile use. The two JSON zero-byte cases had
+at least one configuration at Folly's subtractive timer floor and are
+excluded from the comparison of modes. RangeFind used two screening
+pairs per size. Its 64-byte case remained at 1.067 in both modes, while
+128 and 256 bytes went from 0.966 and 0.989 to 1.358 and 1.178.
+
+The profile-use measurement includes ThinLTO and the switch to LLD for
+the final link. Full results, sample ranges and binary and profile
+identities are in `~/bench_reports_keep/folly_pgo/report.md`.
+
 ## 2026-12-04 09:37 UTC — Folly public loss cases (cf2491ae)
 
 Python Lindwurm `cf2491ae` vs llc 23.1.0, compilerbench `8c32333`,
