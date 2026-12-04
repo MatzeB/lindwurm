@@ -15,7 +15,9 @@ use crate::mir::generic::GenericOp;
 use crate::mir::{ClassConstraint, DataValue, FixedRegister, LlvmType, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::inline_asm::{Constraint, parse_constraints};
-use crate::x86::instructions::INLINEASM;
+use crate::x86::instructions::{
+    INLINEASM, MOV64toPQIrr, MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode,
+};
 use crate::x86::operands::{AsmOperand, AsmOperandKind, AsmOperands, PropValue};
 use crate::x86::registers::{
     CLS_GR64, CLS_VR128, Register, RegisterClass, SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit,
@@ -76,13 +78,30 @@ fn register_class(constraint: &Constraint, ty: &LlvmType) -> Result<RegisterClas
     if is_vector(ty) && constraint.allows_vector() {
         return Ok(CLS_VR128);
     }
-    if !is_vector(ty) && constraint.allows_register() {
+    if constraint.allows_register() {
         return Ok(CLS_GR64);
     }
     Err(format!(
         "inline asm constraint '{}' for a value of type {ty}",
         constraint.codes
     ))
+}
+
+/// An input made once the operation exists ([`Selector::register_input`]).
+enum Deferred {
+    /// An `i1`, zero-extended to the whole register.
+    Boolean(ValueId),
+    /// A float or double in a general-purpose register, moved there by the opcode.
+    Move(Opcode, ValueId),
+}
+
+/// Whether a register constraint is a general-purpose register or their class.
+fn uses_gpr(constraint: &Type) -> bool {
+    match constraint {
+        Type::Register(fixed) => CLS_GR64.contains(fixed.register),
+        Type::Class(class) => class.class == CLS_GR64,
+        _ => false,
+    }
 }
 
 fn result_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
@@ -116,16 +135,27 @@ fn operand_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
 }
 
 impl Selector<'_> {
-    /// A register input: an `i1` is zero-extended to the whole register, which the caller does
-    /// once the operation exists (`boolean_inputs`, Python's `_register_input`).
+    /// A register input: an `i1` is zero-extended to the whole register, and a float or double in
+    /// a general-purpose register is moved there bitwise, which the caller does once the
+    /// operation exists (`deferred`, Python's `_register_input`).
     fn register_input(
         &self,
         argument: ValueId,
         ty: &LlvmType,
-        boolean_inputs: &mut Vec<ValueId>,
+        constraint: &Type,
+        deferred: &mut Vec<Deferred>,
     ) -> Input {
         if *ty == LlvmType::Integer(1) {
-            boolean_inputs.push(argument);
+            deferred.push(Deferred::Boolean(argument));
+            return Input::Empty;
+        }
+        if is_vector(ty) && uses_gpr(constraint) {
+            let opcode = if *ty == LlvmType::Float {
+                MOVPDI2DIrr
+            } else {
+                MOVPQIto64rr
+            };
+            deferred.push(Deferred::Move(opcode, argument));
             return Input::Empty;
         }
         self.input_of(argument)
@@ -271,7 +301,8 @@ impl Selector<'_> {
         let mut operand_count = 0i64;
         let mut outputs = output_types.iter();
         let mut inputs = arguments.iter().copied().enumerate();
-        let mut boolean_inputs: Vec<ValueId> = Vec::new();
+        let mut deferred: Vec<Deferred> = Vec::new();
+        let mut output_moves: Vec<(usize, Opcode)> = Vec::new();
         for constraint in &constraints.operands {
             if constraint.output && !constraint.indirect {
                 let ty = outputs.next().ok_or("fewer output types than outputs")?;
@@ -285,6 +316,14 @@ impl Selector<'_> {
                     result.subregister = width_sub_register(bits_of(ty)?);
                     (Type::Class(result), AsmOperandKind::FlagOutput)
                 };
+                if is_vector(ty) && uses_gpr(&constraint_type) {
+                    let opcode = if *ty == LlvmType::Float {
+                        MOVDI2PDIrr
+                    } else {
+                        MOV64toPQIrr
+                    };
+                    output_moves.push((result_types.len(), opcode));
+                }
                 result_types.push(constraint_type.clone());
                 let index = result_types.len() as i64;
                 builder = builder.extra_result(&format!("asm{index}"), constraint_type);
@@ -329,10 +368,9 @@ impl Selector<'_> {
                             }
                             _ => return Err("an output without a register constraint".into()),
                         };
-                        builder = builder.extra_operand(
-                            operand_type,
-                            self.register_input(argument, &ty, &mut boolean_inputs),
-                        );
+                        let input =
+                            self.register_input(argument, &ty, &operand_type, &mut deferred);
+                        builder = builder.extra_operand(operand_type, input);
                         entries.push(AsmOperand::new(
                             AsmOperandKind::Operand,
                             operand_count,
@@ -385,10 +423,8 @@ impl Selector<'_> {
             }
             let constraint_type = operand_constraint(constraint, &ty)?;
             operand_count += 1;
-            builder = builder.extra_operand(
-                constraint_type,
-                self.register_input(argument, &ty, &mut boolean_inputs),
-            );
+            let input = self.register_input(argument, &ty, &constraint_type, &mut deferred);
+            builder = builder.extra_operand(constraint_type, input);
             entries.push(AsmOperand::new(
                 AsmOperandKind::Operand,
                 operand_count,
@@ -397,15 +433,23 @@ impl Selector<'_> {
         }
         builder = builder.value("asm", PropValue::Asm(AsmOperands { entries, ties }));
         let built = self.build(builder)?;
-        // Python zero-extends an `i1` input as it adds the operand, after making the operation.
-        for (&operand, argument) in built.empty.iter().zip(boolean_inputs) {
-            let value = self.zero_extended_to(block, argument, 1, 64)?;
+        let mut results: Vec<ValueId> = self.cx.operation(built.op).results()[1..].to_vec();
+        // Python moves a float output out of its general-purpose register as it adds the result.
+        for (index, opcode) in output_moves {
+            results[index] = self.register_move(block, opcode, results[index])?;
+        }
+        // Python zero-extends an `i1` input, or moves a float into a general-purpose register, as
+        // it adds the operand, after making the operation.
+        for (&operand, input) in built.empty.iter().zip(deferred) {
+            let value = match input {
+                Deferred::Boolean(argument) => self.zero_extended_to(block, argument, 1, 64)?,
+                Deferred::Move(opcode, argument) => self.register_move(block, opcode, argument)?,
+            };
             self.cx.set_operand(operand, Some(value));
         }
 
         let state = Selected::Value(built.state().expect("an inline asm's state"));
         self.map_state(call, state);
-        let results: Vec<ValueId> = self.cx.operation(built.op).results()[1..].to_vec();
         if results.len() > 1 {
             let source = matchers::result_value(self.cx, call);
             self.aggregate_parts.insert(source, results);
