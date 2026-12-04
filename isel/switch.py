@@ -734,6 +734,26 @@ class _Planner:
             or (len(comparisons) == 3 and total >= 6)
         )
 
+    def suited_bit_tests(
+        self, cases: tuple[_Case, ...], indexed: list[_Choice]
+    ) -> _Choice | None:
+        """The bit tests among `indexed` where `prefers_bit_tests()` holds
+        for `cases`: LLVM's findBitTestClusters() forms them whatever the
+        case weights, before comparison chains and trees are built. The
+        estimated time weighs each comparison by how often it runs, not by
+        how well it predicts. A chain of data-dependent branches for a
+        character class (`c == ' ' || c == '\\t' || ...`) looks cheaper
+        when its cases are the hot loop-continue edge, yet mispredicts on
+        every mixed input, where one range check and one `bt` do not."""
+        if not cases:
+            return None
+        index = Index(self.bits, cases[0].value, cases[-1].value - cases[0].value + 1)
+        if not self.prefers_bit_tests(self.clusters(cases), index):
+            return None
+        return next(
+            (choice for choice in indexed if isinstance(choice.node, BitTests)), None
+        )
+
     def indexed_candidates(
         self,
         cases: tuple[_Case, ...],
@@ -775,11 +795,18 @@ class _Planner:
                 )
             )
         if policy.allow_bit_tests and index.size <= policy.word_bits:
+            bits_index, bits_check, bits_guard = index, check, guard_cost
+            if check.required and index.base > 0 and cases[-1].value < policy.word_bits:
+                # As LLVM's lowering of bit tests: where every case fits a
+                # word from zero, the mask is shifted by the value itself
+                # and the range check compares it, without the subtraction.
+                bits_index = Index(self.bits, 0, cases[-1].value + 1)
+                bits_check = self.check(bits_index, domain)
             masks: dict[Action, int] = {}
             weights: dict[Action, float] = {}
             for case in cases:
                 masks[case.action] = masks.get(case.action, 0) | (
-                    1 << (case.value - index.base)
+                    1 << (case.value - bits_index.base)
                 )
                 weights[case.action] = weights.get(case.action, 0.0) + case.weight
             comparisons: dict[Action, int] = {}
@@ -794,7 +821,9 @@ class _Planner:
             ):
                 ordered = sorted(masks, key=lambda action: -weights[action])
                 in_range = _Domain(
-                    index.base, index.base + index.size - 1, domain.excluded
+                    bits_index.base,
+                    bits_index.base + bits_index.size - 1,
+                    domain.excluded,
                 )
                 exhaustive = isinstance(
                     self.default, Unreachable
@@ -811,13 +840,13 @@ class _Planner:
                 choices.append(
                     _Choice(
                         BitTests(
-                            index,
+                            bits_index,
                             tuple((masks[a], a) for a in ordered),
                             self.default,
-                            check,
+                            bits_check,
                             exhaustive,
                         ),
-                        guard_cost + cost,
+                        bits_guard + cost,
                         guard_size + 2 * len(tested),
                     )
                 )
@@ -1050,18 +1079,20 @@ class _Planner:
             return best
         self.remaining -= 1
         runs = self.runs(cases)
+        indexed = self.indexed_candidates(cases, domain)
+        suited = self.suited_bit_tests(cases, indexed)
+        if suited is not None:
+            self.cache[key] = suited
+            return suited
         if root and 1 < len(runs) <= self.policy.max_chain_clusters:
             # LLVM splits a switch only above three clusters; fewer are
             # compared one after another. Parts of a larger switch keep the
             # search, as LLVM's clustering into tables comes first.
-            choices = [
-                self.chain(runs, domain),
-                *self.indexed_candidates(cases, domain),
-            ]
+            choices = [self.chain(runs, domain), *indexed]
             best = min(choices, key=lambda choice: choice.score(self.policy))
             self.cache[key] = best
             return best
-        choices = [best, *self.indexed_candidates(cases, domain)]
+        choices = [best, *indexed]
         if peel and self.policy.max_peel_cases:
             choices.extend(self.peeled(cases, domain))
         if len(cases) > 1:

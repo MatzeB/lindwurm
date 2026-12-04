@@ -1,0 +1,115 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @first_not_space(i64, ptr)
+declare i1 @in_set_high(i8)
+}
+g = import generic
+func @first_not_space {
+  ^entry(%0:state, %n:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i8> = g.iconst [32]
+    %3:llvm<i8> = g.iconst [13]
+    %4:llvm<i8> = g.iconst [10]
+    %5:llvm<i8> = g.iconst [9]
+    %6:llvm<i64> = g.iconst [1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0, %1
+    > ^loop.preheader %0
+  ^loop.preheader(%7:state):
+    g.br
+    > ^loop %7, %1
+  ^loop(%8:state, %i:llvm<i64>):
+    %at:llvm<ptr> = g.ptr_add %p, %i
+    %c:llvm<i8>, %9:state = g.load [align=1] %at, %8
+    g.switch [probabilities=(0x010624dd, 0x1fbe76c9, 0x1fbe76c9, 0x1fbe76c9, 0x1fbe76c9)] %c, %2, %3, %4, %5
+    > ^loop.loop.loopexit_crit_edge %9
+    > ^latch %9
+    > ^latch %9
+    > ^latch %9
+    > ^latch %9
+  ^latch(%10:state):
+    %next:llvm<i64> = g.add %i, %6
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^latch.loop.loopexit_crit_edge %10
+    > ^loop %10, %next
+  ^loop.loop.loopexit_crit_edge(%11:state):
+    g.br
+    > ^loop.loopexit %11, %i
+  ^latch.loop.loopexit_crit_edge(%12:state):
+    g.br
+    > ^loop.loopexit %12, %n
+  ^loop.loopexit(%13:state, %r.merge:llvm<i64>):
+    g.br
+    > ^exit %13, %r.merge
+  ^exit(%14:state, %r:llvm<i64>):
+    g.return
+    > ^abi_exit %14, %r
+  ^abi_exit(%15:state, %16:llvm<i64>):
+}
+// ```output
+// first_not_space:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movabsq	$4294977024, %rcx
+// 	testq	%rdi, %rdi
+// 	jne	.LBB0_2
+// 	retq
+// 	.p2align	5
+// .LBB0_2:
+// 	movzbl	(%rsi,%rax), %edx
+// 	cmpb	$32, %dl
+// 	ja	.LBB0_6
+// 	btq	%rdx, %rcx
+// 	jae	.LBB0_6
+// 	incq	%rax
+// 	cmpq	%rax, %rdi
+// 	jne	.LBB0_2
+// 	movq	%rdi, %rax
+// 	retq
+// .LBB0_6:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @in_set_high {
+  ^entry(%0:state, %c:llvm<i8>):
+    %1:llvm<i8> = g.iconst [100]
+    %2:llvm<i8> = g.iconst [109]
+    %3:llvm<i8> = g.iconst [110]
+    %4:llvm<i8> = g.iconst [104]
+    %5:llvm<i1> = g.iconst [1]
+    %6:llvm<i1> = g.iconst [0]
+    g.switch [probabilities=(0x1999999a, 0x1999999a, 0x1999999a, 0x1999999a, 0x1999999a)] %c, %1, %2, %3, %4
+    > ^no %0
+    > ^yes %0
+    > ^yes %0
+    > ^yes %0
+    > ^yes %0
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^exit(%9:state, %10:llvm<i1>):
+}
+// ```output
+// in_set_high:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	subl	$100, %edi
+// 	cmpl	$10, %edi
+// 	ja	.LBB1_3
+// 	movl	$1553, %eax
+// 	btl	%edi, %eax
+// 	jae	.LBB1_3
+// 	movl	$1, %eax
+// 	retq
+// .LBB1_3:
+// 	xorl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

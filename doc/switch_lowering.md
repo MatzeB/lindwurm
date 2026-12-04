@@ -81,9 +81,17 @@ Rechecked against the local LLVM source at `f7e8e3d0bf7c` on 2026-10-05:
   a range as two. At least one destination must reach the target's minimum
   comparison count (two for x86), and one, two or three destinations need at
   least three, five or six comparisons respectively. Our `prefers_bit_tests`
-  uses this rule to reserve suitable regions from jump tables. Bit tests
-  otherwise compete with comparisons by estimated cost, but only the first
-  part of the rule is a condition for a candidate
+  uses this rule to reserve suitable regions from jump tables, and where
+  it holds for the cases of a subproblem, bit tests are taken without
+  weighing them against comparisons (`suited_bit_tests()`), as LLVM's
+  `findBitTestClusters()` forms them before any chain or tree. The
+  estimated time weighs a comparison by how often it runs, not by how
+  well it predicts: for folly's `find_first_not_of(" \r\n\t")` the cases
+  are the scanning loop's continue edge, the comparisons the hot side, and
+  the chain of three data-dependent branches looked cheaper than a range
+  check and a `bt`, yet mispredicted on every mixed input. Where the rule
+  does not hold, bit tests compete with comparisons by estimated cost, but
+  only the first part of the rule is a condition for a candidate
   (`min_bit_test_comparisons`): a mask of one value tests what an equality
   comparison tests, and needs the index and the mask in a register besides.
   x86 prices a bit test like a comparison, so without this condition masks
@@ -98,9 +106,10 @@ Rechecked against the local LLVM source at `f7e8e3d0bf7c` on 2026-10-05:
   subtree. It need not find every region LLVM's dynamic programming finds.
 - Both order destination masks by descending summed case weight. LLVM breaks
   ties by descending population count, then ascending mask; our stable ties
-  follow the first signed case. LLVM may zero-base a positive cluster fitting
-  a word to avoid subtraction, adding default holes below its first case. We
-  retain the minimum case as the base. These are remaining cost refinements.
+  follow the first signed case, a remaining cost refinement. Both zero-base
+  a positive cluster fitting a word to avoid the subtraction, adding default
+  holes below its first case, where the range check is needed anyway; the
+  check then compares the value itself (`cmpb $32; ja; bt`).
 - Both guard reachable out-of-range inputs and omit a final mask test only
   when the remaining input domain is exhausted. Our path bounds and exclusions
   can additionally prove checks redundant, and undefined holes may contribute
@@ -204,8 +213,9 @@ constants are not uniqued in our LLVM model.
    `SelectionDAGBuilder::visitSwitch` lowers such a work item. When the
    default is unreachable, the last cluster takes what is left without a
    comparison, as `lowerWorkItem()` folds it (`FallthroughUnreachable`);
-   counting that comparison made the chain look dearer than it is. Tables and
-   bit tests still compete. Parts of a larger switch keep the search below,
+   counting that comparison made the chain look dearer than it is. Tables
+   still compete; bit tests win where `isSuitableForBitTests()` holds, as
+   above. Parts of a larger switch keep the search below,
    since LLVM forms its table clusters before that rule applies.
 6. Use memoized, bounded recursive search to compare splitting these regions
    against indexed strategies and the peeling alternatives from step 3.
