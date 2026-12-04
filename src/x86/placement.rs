@@ -217,23 +217,12 @@ fn common_dominator(uses: &[BlockId], tree: &DominatorTree<BlockId>) -> BlockId 
     late
 }
 
-/// The least frequent block from `early` down to `late`, which it dominates, preferring the
-/// latest on a tie.
-fn sink_below(early: BlockId, late: BlockId, unspillable: bool, lowest: &LowestOnPath) -> BlockId {
-    assert!(lowest.tree.dominates(early, late));
-    // Unspillable results stay with their pinned users.
-    if unspillable {
-        return late;
-    }
-    lowest.lowest(early, late)
-}
-
 /// The block of lowest frequency on the dominator tree path from a block up to one dominating
 /// it, the lowest one nearest the first on ties, as walking up and taking each block of strictly
 /// lower frequency finds it. The pass asks for many blocks of a large function: for each block
 /// and power of two, the block that many steps up and the lowest of the blocks from it to there
 /// are made on first use, and a query combines a logarithmic number of them.
-struct LowestOnPath<'a> {
+struct DominatorPathMinimum<'a> {
     tree: &'a DominatorTree<BlockId>,
     frequencies: &'a BlockFrequencyInfo<BlockId>,
     /// None where a frequency is NaN, which no order of comparisons of the walk reproduces.
@@ -250,13 +239,24 @@ struct Lifting {
 
 const NONE: u32 = u32::MAX;
 
-impl<'a> LowestOnPath<'a> {
+impl<'a> DominatorPathMinimum<'a> {
     fn new(tree: &'a DominatorTree<BlockId>, frequencies: &'a BlockFrequencyInfo<BlockId>) -> Self {
         Self {
             tree,
             frequencies,
             levels: std::cell::OnceCell::new(),
         }
+    }
+
+    /// The least frequent block from `early` down to `late`, which it dominates, preferring the
+    /// latest on a tie (Python `_DominatorPathMinimum.sink_below`).
+    fn sink_below(&self, early: BlockId, late: BlockId, unspillable: bool) -> BlockId {
+        assert!(self.tree.dominates(early, late));
+        // Unspillable results stay with their pinned users.
+        if unspillable {
+            return late;
+        }
+        self.lowest(early, late)
     }
 
     fn lowest(&self, early: BlockId, late: BlockId) -> BlockId {
@@ -880,7 +880,7 @@ struct PlacementCse<'a> {
     policy: X86Cse,
     tree: &'a DominatorTree<BlockId>,
     frequencies: &'a BlockFrequencyInfo<BlockId>,
-    lowest: &'a LowestOnPath<'a>,
+    path_minimum: &'a DominatorPathMinimum<'a>,
     registers: &'a Registers,
     parked: &'a HashSet<OperationId>,
     reconsider: Option<fn(&Context, OperationId) -> bool>,
@@ -940,7 +940,7 @@ impl PlacementCse<'_> {
                     self.lates.insert(operation, (late, unspillable));
                     self.blocks.insert(
                         operation,
-                        Some(sink_below(block, late, unspillable, self.lowest)),
+                        Some(self.path_minimum.sink_below(block, late, unspillable)),
                     );
                 }
             }
@@ -1063,11 +1063,10 @@ impl CsePolicy for PlacementCse<'_> {
                     late = self.tree.nearest_common_dominator(late, block);
                 }
                 let existing_block = cx.operation(existing).block.expect("placed");
-                Some(sink_below(
+                Some(self.path_minimum.sink_below(
                     existing_block,
                     late,
                     demands.iter().any(|d| d.1),
-                    self.lowest,
                 ))
             }
         };
@@ -1472,7 +1471,7 @@ fn sink(
     cx: &mut Context,
     tree: &DominatorTree<BlockId>,
     frequencies: &BlockFrequencyInfo<BlockId>,
-    lowest: &LowestOnPath,
+    path_minimum: &DominatorPathMinimum,
     registers: &Registers,
     demand_index: Option<&DemandPlacementIndex<BlockId>>,
     budget: &mut PlacementBudget,
@@ -1537,7 +1536,7 @@ fn sink(
                     chain_placed.insert(operation);
                     sink_before_calls(cx, early, late, late_calls, tree, frequencies)
                 } else {
-                    sink_below(early, late, unspillable, lowest)
+                    path_minimum.sink_below(early, late, unspillable)
                 };
                 if !unspillable && is_constant(cx, operation) {
                     let sites = constant_sites(cx, operation, tree, frequencies, &mut site_budget);
@@ -1687,14 +1686,14 @@ pub fn place_operations(
     );
     let probabilities = mir_branch_probabilities(cx, function, &loops);
     let frequencies = compute_block_frequencies(&loops, &probabilities);
-    let lowest = LowestOnPath::new(&tree, &frequencies);
+    let path_minimum = DominatorPathMinimum::new(&tree, &frequencies);
     let mut rounds = 0;
     loop {
         let mut policy = PlacementCse {
             policy: X86Cse,
             tree: &tree,
             frequencies: &frequencies,
-            lowest: &lowest,
+            path_minimum: &path_minimum,
             registers: &registers,
             parked: &parked,
             reconsider: Some(is_sign_extension),
@@ -1731,7 +1730,7 @@ pub fn place_operations(
         cx,
         &tree,
         &frequencies,
-        &lowest,
+        &path_minimum,
         &registers,
         index.as_ref(),
         &mut PlacementBudget::default(),
