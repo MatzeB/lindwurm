@@ -259,6 +259,71 @@ impl Selector<'_> {
         None
     }
 
+    /// The shift in (x << s) + x for a multiply on a serial mixing chain (Python
+    /// `_serial_multiply_shift`).
+    fn serial_multiply_shift(
+        &mut self,
+        operation: OperationId,
+        bits: u32,
+        factor: i128,
+    ) -> Option<u32> {
+        if !self.policy.split_serial_multiply
+            || bits != 32
+            || !(16 < factor && factor < 1 << 31)
+            || (factor - 1) & (factor - 2) != 0
+        {
+            return None;
+        }
+        let cx = &*self.cx;
+        let block = cx.operation(operation).block;
+        let product = cx.operation(operation).results()[0];
+        let &[first, second] = cx.value(product).uses() else {
+            return None;
+        };
+        let (OperandOwner::Operation(mut shift), OperandOwner::Operation(mut mixed)) =
+            (cx.operand(first).owner, cx.operand(second).owner)
+        else {
+            return None;
+        };
+        if cx.opcode(shift) == GenericOp::Xor.id() {
+            std::mem::swap(&mut shift, &mut mixed);
+        }
+        let shifted = cx.operation(shift).results().first().copied();
+        if !(cx.opcode(shift) == GenericOp::Shl.id() || cx.opcode(shift) == GenericOp::Lshr.id())
+            || cx.opcode(mixed) != GenericOp::Xor.id()
+            || cx.operation(shift).block != block
+            || cx.operation(mixed).block != block
+            || cx.operand(cx.operation(shift).operands()[0]).value != Some(product)
+            || matchers::int_constant(
+                cx,
+                matchers::operand_value(cx, cx.operation(shift).operands()[1]),
+            )
+            .is_none()
+            || !cx
+                .operation(mixed)
+                .operands()
+                .iter()
+                .any(|&o| cx.operand(o).value == shifted)
+            || shifted.is_none_or(|v| cx.value(v).uses().len() != 1)
+        {
+            return None;
+        }
+        let mixed_result = cx.operation(mixed).results()[0];
+        let &[next] = cx.value(mixed_result).uses() else {
+            return None;
+        };
+        let OperandOwner::Operation(user) = cx.operand(next).owner else {
+            return None;
+        };
+        if cx.opcode(user) != GenericOp::Mul.id() || cx.operation(user).block != block {
+            return None;
+        }
+        let block = block?;
+        let loops = &self.source_loops().info;
+        let loop_id = loops.node_to_loop.get(&block).copied()?;
+        (loops.loops[loop_id.0].depth != 0).then(|| (factor - 1).trailing_zeros())
+    }
+
     // Rules.
 
     /// `imul`, which has a three-address form for a constant factor; a small factor is cheaper as
@@ -286,6 +351,26 @@ impl Selector<'_> {
         if let Some(value) = factor.as_mut() {
             *value &= (1i128 << bits) - 1;
             let value = *value;
+            // Two dependent ALU ops can beat one multiply on a serial chain. Keep the compact
+            // multiply for independent work and for size.
+            if let Some(mix_shift) = self.serial_multiply_shift(operation, bits, value)
+                && let Some(source) = self.select_value_now(lhs)?
+                && !crate::mir::state::is_arbitrary(self.cx, source)
+            {
+                let scaled = self
+                    .build(
+                        MachineBuilder::new(SHL32ri, block)
+                            .reg("src1", Input::Now(source))
+                            .imm("src2", i128::from(mix_shift)),
+                    )?
+                    .result("dst");
+                let combined = self.build(
+                    MachineBuilder::new(ADD32rr, block)
+                        .reg("src1", Input::Now(scaled))
+                        .reg("src2", Input::Now(source)),
+                )?;
+                return Ok(Selected::Value(combined.result("dst")));
+            }
             if matches!(value, 2 | 3 | 5 | 9) && (bits == 32 || bits == 64) {
                 // lea (%r,%r,{1,2,4,8}): no flags, no tie, short encoding.
                 if let Some(lea) = self.arithmetic_lea(operation)? {

@@ -27,6 +27,8 @@ pub struct X86Policy {
     /// than `x + 1` (or `x >> k`), a 64-bit `imul` and a shift: where the high half is as quick as
     /// `imul` (tuning CPUs in [`HIGH_MULTIPLY_DIVISION_CPUS`]) and BMI2 is there; not for size.
     pub high_multiply_division: bool,
+    /// Lower shift/add factors on serial multiply/xorshift loop chains.
+    pub split_serial_multiply: bool,
     /// Call through a loaded pointer with the load folded in, `call *mem`; off where that slows
     /// the loads and stores of stack slots around it (tuning CPUs in
     /// [`REGISTER_CALL_TARGET_CPUS`]), unless for size.
@@ -392,6 +394,7 @@ impl X86Policy {
             optimize_for_size: optsize,
             select_diamonds: !optsize,
             high_multiply_division,
+            split_serial_multiply: !optsize && tune_cpu == "znver5",
             fold_call_target_loads: optsize
                 || !REGISTER_CALL_TARGET_CPUS.contains(&tune_cpu.as_str()),
             jump_tables,
