@@ -248,6 +248,65 @@ pub(crate) fn can_fall_through(cx: &Context, block: BlockId, index: usize) -> bo
     }
 }
 
+/// The header of `id`, its first member.
+fn loop_header(a: &Analysis, id: LoopId) -> BlockId {
+    match a.loops.loops[id.0].members[0] {
+        Member::Node(block) => block,
+        Member::Loop(_) => panic!("a loop's first member is its header block"),
+    }
+}
+
+/// Whether `edge` leaves the header of a loop for a latch that would rather go above it
+/// (`latch_wants_top()`), and the latch already leads back to the header (Python
+/// `_header_waits`). Linked, the edge closes the ring and takes the header's fall-through from the
+/// loop's other member; rotation then cuts one of the ring's links again, and the other member
+/// keeps none.
+fn header_waits(
+    a: &Analysis,
+    edge: &Edge,
+    next_block: &HashMap<BlockId, BlockId>,
+    successors: &dyn Fn(BlockId) -> Vec<BlockId>,
+) -> bool {
+    let id = a.loop_of(edge.target);
+    let header = loop_header(a, id);
+    if a.forward.get(&header).copied().unwrap_or(header) != edge.source {
+        return false;
+    }
+    if !latch_wants_top(a, edge.target, id, successors) {
+        return false;
+    }
+    let mut block = Some(edge.target);
+    while let Some(current) = block {
+        if current == edge.source {
+            return true;
+        }
+        block = next_block.get(&current).copied();
+    }
+    false
+}
+
+/// Whether `block` is a latch of loop `id` that the header branches to, besides another block of
+/// the loop (Python `_latch_wants_top`): the latch then competes with that block for the header's
+/// fall-through, and above the header it leaves the fall-through to the other block. A loop of
+/// one block has no other member to put above it.
+fn latch_wants_top(
+    a: &Analysis,
+    block: BlockId,
+    id: LoopId,
+    successors: &dyn Fn(BlockId) -> Vec<BlockId>,
+) -> bool {
+    let header = loop_header(a, id);
+    let header = a.forward.get(&header).copied().unwrap_or(header);
+    if block == header || !successors(block).contains(&header) {
+        return false;
+    }
+    let targets = successors(header);
+    targets.contains(&block)
+        && targets
+            .iter()
+            .any(|&target| target != block && a.ancestors(Some(a.loop_of(target))).contains(&id))
+}
+
 fn cmp_f64(a: f64, b: f64) -> Ordering {
     a.partial_cmp(&b).unwrap_or(Ordering::Equal)
 }
@@ -1805,6 +1864,20 @@ pub fn layout_blocks(
 
     // Run 2: loop exits, hottest loop first, one per loop.
     let mut has_exit: HashSet<LoopId> = HashSet::default();
+    // Loops around a call of the function itself keep the greedy cut (step 6), which needs the
+    // latch's exit.
+    let mut called: HashSet<LoopId> = HashSet::default();
+    for &block in &blocks {
+        if cx
+            .block(block)
+            .operations()
+            .iter()
+            .any(|&o| calls_itself(cx, &function.name, o))
+        {
+            called.extend(a.ancestors(Some(a.loop_of(block))));
+        }
+    }
+    let all_successors = |block: BlockId| successors(block, false);
     let mut exits: Vec<usize> = active
         .iter()
         .copied()
@@ -1823,6 +1896,15 @@ pub fn layout_blocks(
         if has_exit.contains(&source_loop) {
             continue;
         }
+        // A latch the header branches to keeps its slot for the back edge: rotation lets the loop
+        // fall out of the latch anyway, by cutting the ring in front of the header, and if the
+        // header's other successor is the better fall-through, the latch belongs above the
+        // header. Loops that are not rotated keep the exit.
+        if !called.contains(&source_loop)
+            && latch_wants_top(&a, edge.source, source_loop, &all_successors)
+        {
+            continue;
+        }
         next_block.insert(edge.source, edge.target);
         prev_block.insert(edge.target, edge.source);
         // Every loop the edge leaves has its exit now.
@@ -1838,8 +1920,22 @@ pub fn layout_blocks(
         }
     }
 
-    // Run 3: everything else.
+    // Run 3: everything else. A header's edge that would close its loop into a ring waits while
+    // the header has another successor in the loop (`header_waits()`).
+    let mut waiting: Vec<usize> = Vec::new();
     for &i in &active {
+        let edge = &edges[i];
+        if !is_free(edge, &next_block, &prev_block) {
+            continue;
+        }
+        if header_waits(&a, edge, &next_block, &all_successors) {
+            waiting.push(i);
+        } else {
+            next_block.insert(edge.source, edge.target);
+            prev_block.insert(edge.target, edge.source);
+        }
+    }
+    for i in waiting {
         let edge = &edges[i];
         if is_free(edge, &next_block, &prev_block) {
             next_block.insert(edge.source, edge.target);
