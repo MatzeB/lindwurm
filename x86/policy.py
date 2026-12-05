@@ -105,6 +105,8 @@ class X86Policy:
     # a constant"): where the high half is as quick as `imul` (tuning CPUs
     # in _HIGH_MULTIPLY_DIVISION_CPUS) and BMI2 is there; not for size.
     high_multiply_division: bool = False
+    # Lower shift/add factors on serial multiply/xorshift loop chains.
+    split_serial_multiply: bool = False
     # Call through a loaded pointer with the load folded in, `call *mem`;
     # off where that slows the loads and stores of stack slots around it
     # (tuning CPUs in _REGISTER_CALL_TARGET_CPUS), unless for size.
@@ -584,6 +586,7 @@ def policy_from_attributes(
         high_multiply_division=not optimize_for_size
         and tune_cpu in _HIGH_MULTIPLY_DIVISION_CPUS
         and X86Feature.FeatureBMI2 in features,
+        split_serial_multiply=not optimize_for_size and tune_cpu == "znver5",
         fold_call_target_loads=optimize_for_size
         or tune_cpu not in _REGISTER_CALL_TARGET_CPUS,
         isel_am_latency_folds=not optimize_for_size,

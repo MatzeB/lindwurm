@@ -1,0 +1,124 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @serial_mix(i32, i32) #0
+declare i32 @serial_mix_small(i32, i32) #1
+declare i32 @single_mix(i32) #0
+attributes #0 = { "target-cpu"="x86-64" "tune-cpu"="znver5" }
+attributes #1 = { optsize "target-cpu"="x86-64" "tune-cpu"="znver5" }
+}
+g = import generic
+func @serial_mix {
+  attributes "target-cpu"="x86-64" "tune-cpu"="znver5"
+  ^entry(%0:state, %seed:llvm<i32>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [1025]
+    %4:llvm<i32> = g.iconst [13]
+    %5:llvm<i32> = g.iconst [24575]
+    g.br
+    > ^loop %0, %seed, %1
+  ^loop(%6:state, %x:llvm<i32>, %i:llvm<i32>):
+    %inc:llvm<i32> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %inc, %n
+    %product:llvm<i32> = g.mul %x, %3
+    %high:llvm<i32> = g.lshr %product, %4
+    %mixed:llvm<i32> = g.xor %product, %high
+    %next:llvm<i32> = g.mul %mixed, %5
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %6
+    > ^loop %6, %next, %inc
+  ^exit(%7:state):
+    g.return
+    > ^abi_exit %7, %next
+  ^abi_exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// serial_mix:
+// 	.cfi_startproc
+// 	xorl	%ecx, %ecx
+// 	movl	%edi, %eax
+// 	.p2align	4
+// 	.p2align	6,,25
+// .LBB0_1:
+// 	movl	%eax, %edx
+// 	shll	$10, %edx
+// 	addl	%eax, %edx
+// 	movl	%edx, %eax
+// 	shrl	$13, %eax
+// 	xorl	%eax, %edx
+// 	imull	$24575, %edx, %eax
+// 	incl	%ecx
+// 	cmpl	%esi, %ecx
+// 	jb	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @serial_mix_small {
+  attributes optsize "target-cpu"="x86-64" "tune-cpu"="znver5"
+  ^entry(%0:state, %seed:llvm<i32>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [1025]
+    %4:llvm<i32> = g.iconst [13]
+    %5:llvm<i32> = g.iconst [24575]
+    g.br
+    > ^loop %0, %seed, %1
+  ^loop(%6:state, %x:llvm<i32>, %i:llvm<i32>):
+    %inc:llvm<i32> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %inc, %n
+    %product:llvm<i32> = g.mul %x, %3
+    %high:llvm<i32> = g.lshr %product, %4
+    %mixed:llvm<i32> = g.xor %product, %high
+    %next:llvm<i32> = g.mul %mixed, %5
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %6
+    > ^loop %6, %next, %inc
+  ^exit(%7:state):
+    g.return
+    > ^abi_exit %7, %next
+  ^abi_exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// serial_mix_small:
+// 	.cfi_startproc
+// 	xorl	%ecx, %ecx
+// 	movl	%edi, %eax
+// .LBB1_1:
+// 	imull	$1025, %eax, %eax
+// 	movl	%eax, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %eax
+// 	imull	$24575, %eax, %eax
+// 	incl	%ecx
+// 	cmpl	%esi, %ecx
+// 	jb	.LBB1_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @single_mix {
+  attributes "target-cpu"="x86-64" "tune-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1025]
+    %product:llvm<i32> = g.mul %x, %1
+    %2:llvm<i32> = g.iconst [13]
+    %high:llvm<i32> = g.lshr %product, %2
+    %mixed:llvm<i32> = g.xor %product, %high
+    %3:llvm<i32> = g.iconst [24575]
+    %next:llvm<i32> = g.mul %mixed, %3
+    g.return
+    > ^exit %0, %next
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// single_mix:
+// 	.cfi_startproc
+// 	imull	$1025, %edi, %edi
+// 	movl	%edi, %eax
+// 	shrl	$13, %eax
+// 	xorl	%eax, %edi
+// 	imull	$24575, %edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

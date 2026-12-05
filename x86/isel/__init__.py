@@ -6645,6 +6645,52 @@ def _full_product_low(ctx: X86ISel, llvm_mul: Operation) -> Value | None:
     return None
 
 
+def _serial_multiply_shift(
+    ctx: X86ISel, operation: Operation, bits: int, factor: int
+) -> int | None:
+    """The shift in (x << s) + x for a multiply on a serial mixing chain."""
+    if (
+        not ctx.policy.split_serial_multiply
+        or bits != 32
+        or not 16 < factor < 1 << 31
+        or not is_power_of_two(factor - 1)
+    ):
+        return None
+    product = operation.results[0]
+    uses = product.uses
+    if len(uses) != 2:
+        return None
+    first, second = uses
+    if not isinstance(first, OpOperand) or not isinstance(second, OpOperand):
+        return None
+    shift, mixed = first.owner, second.owner
+    if shift.name is generic_ops.I_Xor:
+        shift, mixed = mixed, shift
+    if (
+        shift.name not in (generic_ops.I_Shl, generic_ops.I_LShr)
+        or mixed.name is not generic_ops.I_Xor
+        or shift.block is not operation.block
+        or mixed.block is not operation.block
+        or shift.operands[0].value is not product
+        or g.int_constant(shift.operands[1].value) is None
+        or not any(arg.value is shift.results[0] for arg in mixed.operands)
+        or len(shift.results[0].uses) != 1
+    ):
+        return None
+    next_uses = mixed.results[0].uses
+    if len(next_uses) != 1:
+        return None
+    use = next_uses[0]
+    if (
+        not isinstance(use, OpOperand)
+        or use.owner.name is not generic_ops.I_Mul
+        or use.owner.block is not operation.block
+    ):
+        return None
+    loop = _source_loops(ctx).node2loop.get(operation.block)
+    return (factor - 1).bit_length() - 1 if loop is not None and loop.depth else None
+
+
 def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
     """`imul`, which has a three-address form for a constant factor. A small
     factor is cheaper as an address computation or a shift.
@@ -6673,6 +6719,28 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
     factor = _match_immediate_simple(rhs)
     if factor is not None:
         factor &= (1 << bits) - 1
+        # Two dependent ALU ops can beat one multiply on a serial chain.
+        # Keep the compact multiply for independent work and for size.
+        mix_shift = _serial_multiply_shift(ctx, llvm_mul, bits, factor)
+        if (
+            mix_shift is not None
+            and (source := _isel_value_now(ctx, lhs)) is not None
+            and not is_arbitrary(source)
+        ):
+            shift_op = I_SHL32ri
+            shift = new_mi_operation(
+                shift_op, block, shift_op.properties_type(src2=mix_shift)
+            )
+            add_reg_op(shift, shift_op.OP_src1, source)
+            scaled = add_reg_res(shift, shift_op.RES_dst)
+            add_reg_res(shift, shift_op.RES_EFLAGS)
+            add_op = I_ADD32rr
+            combine = new_mi_operation(add_op, block)
+            add_reg_op(combine, add_op.OP_src1, scaled)
+            add_reg_op(combine, add_op.OP_src2, source)
+            result = add_reg_res(combine, add_op.RES_dst)
+            add_reg_res(combine, add_op.RES_EFLAGS)
+            return result
         if factor in (2, 3, 5, 9) and bits in (32, 64):
             # lea (%r,%r,{1,2,4,8}): no flags, no tie, short encoding.
             lea = _isel_arithmetic_lea(ctx, llvm_mul)

@@ -3116,6 +3116,11 @@ ADD/SUB. Used ADD/SUB flags permit conversion only when every consumer is a
 known condition that ignores carry. Disabling the policy leaves ADD/SUB forms;
 instruction selection itself no longer forms INC/DEC.
 
+For Zen 5, a 32-bit multiply by `1 + 2**s` can use a shift and add when
+its two uses feed a local shift/XOR, and that result feeds another
+multiply in the same loop block. This shortens a serial dependency.
+Size-optimized functions and products with independent users keep IMUL.
+
 A multiplication by a constant 1 + f * 2**s, f a LEA factor (3, 5, 9) and
 2**s an index scale (2, 4, 8), becomes two LEAs: `imul $19, %x, %r` is
 `lea (x,x,8), r; lea (x,r,2), r`. That is 7, 11, 13, 19, 21, 37, 41 and 73,
