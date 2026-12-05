@@ -3857,6 +3857,18 @@ def _isel_condition(
         )
     ):
         llvm_conv = g.input_value(llvm_conv, 0)
+    if (
+        g.value_type(llvm_conv) == LLVMIntegerType(1)
+        and (comparison := _complement(llvm_conv, 1)) is not None
+        and g.matches(comparison, generic_ops.I_ICmp, generic_ops.I_FCmp)
+        and g.value_block(comparison) is g.value_block(llvm_conv)
+        and isel_parent(ctx, g.operation(comparison)) is block
+    ):
+        # Keep a private inverted comparison on flags. A split condition
+        # can leave this XOR in front of a branch, even when the original
+        # comparison alone would select directly to a Jcc.
+        condition, flags = _isel_condition(ctx, comparison, block)
+        return negate_ccode(condition), flags
     if g.matches(llvm_conv, I_BitTest):
         return CCODE.BELOW, _isel_switch.bit_test_flags(
             ctx, g.operation(llvm_conv), block

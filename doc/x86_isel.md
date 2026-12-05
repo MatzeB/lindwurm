@@ -2286,7 +2286,10 @@ This is shared by direct `icmp` instructions and expanded min/max intrinsics.
 
 An `icmp` used by a `br` or `select` is selected where they need its flags
 (`_isel_condition()`), and each use selects it anew, with CSE merging the
-copies. Used as a value it is `setcc` + `movzx`, 0 or 1 in the whole
+copies. A private `xor i1` with true on a comparison in the same block
+negates its flag condition, including the parity test for floating-point
+comparisons. A negation used as data still has a Boolean result.
+Used as a value an `icmp` is `setcc` + `movzx`, 0 or 1 in the whole
 register, so a `zext` of it is free. `_isel_icmp_flags()` picks the
 instruction by the shape of the comparison, the first match winning:
 

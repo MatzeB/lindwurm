@@ -1,0 +1,109 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @ordered_le(double, double, i32)
+declare i32 @unordered_ne(double, double, i32)
+declare i32 @shared_negation(i64, i64, ptr, i32)
+}
+g = import generic
+func @ordered_le {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %value:llvm<i32>):
+    %cmp:llvm<i1> = g.fcmp [pred=$g.ugt] %a, %b
+    %1:llvm<i1> = g.iconst [1]
+    %negated:llvm<i1> = g.xor %cmp, %1
+    %2:llvm<i32> = g.iconst [3]
+    %3:llvm<i32> = g.iconst [9]
+    g.br [probabilities=(0x40000000, 0x40000000)] %negated
+    > ^below %0
+    > ^above %0
+  ^below(%4:state):
+    %l:llvm<i32> = g.add %value, %2
+    g.return
+    > ^exit %4, %l
+  ^above(%5:state):
+    %r:llvm<i32> = g.xor %value, %3
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// ordered_le:
+// 	.cfi_startproc
+// 	ucomisd	%xmm0, %xmm1
+// 	jae	.LBB0_2
+// 	movl	%edi, %eax
+// 	xorl	$9, %eax
+// 	retq
+// .LBB0_2:
+// 	leal	3(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unordered_ne {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %value:llvm<i32>):
+    %1:llvm<i1> = g.iconst [1]
+    %cmp:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %b
+    %negated:llvm<i1> = g.xor %1, %cmp
+    %2:llvm<i32> = g.iconst [3]
+    %l:llvm<i32> = g.add %value, %2
+    %3:llvm<i32> = g.iconst [9]
+    %r:llvm<i32> = g.xor %value, %3
+    %result:llvm<i32> = g.select %negated, %l, %r
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// unordered_ne:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	xorl	$9, %eax
+// 	ucomisd	%xmm1, %xmm0
+// 	leal	3(%rdi), %edi
+// 	cmovnel	%edi, %eax
+// 	cmovpl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shared_negation {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %out:llvm<ptr>, %value:llvm<i32>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %1:llvm<i1> = g.iconst [1]
+    %negated:llvm<i1> = g.xor %cmp, %1
+    %2:state = g.store [align=1] %negated, %out, %0
+    %3:llvm<i32> = g.iconst [3]
+    %4:llvm<i32> = g.iconst [9]
+    g.br [probabilities=(0x40000000, 0x40000000)] %negated
+    > ^at_least %2
+    > ^below %2
+  ^at_least(%5:state):
+    %l:llvm<i32> = g.add %value, %3
+    g.return
+    > ^exit %5, %l
+  ^below(%6:state):
+    %r:llvm<i32> = g.xor %value, %4
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// shared_negation:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpq	%rsi, %rdi
+// 	setb	%al
+// 	xorl	$1, %eax
+// 	movl	%eax, %esi
+// 	andl	$1, %esi
+// 	movb	%sil, (%rdx)
+// 	testb	%al, %al
+// 	jne	.LBB2_2
+// 	movl	%ecx, %eax
+// 	xorl	$9, %eax
+// 	retq
+// .LBB2_2:
+// 	leal	3(%rcx), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
