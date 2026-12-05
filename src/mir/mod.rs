@@ -10,6 +10,7 @@ pub mod output_blocks;
 pub mod state;
 mod verify;
 mod verify_machine;
+pub mod verify_registers;
 pub mod x86_instructions;
 pub mod x86_ops;
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};

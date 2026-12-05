@@ -19,6 +19,7 @@ mod rewrite;
 mod rewrite_passes;
 mod simplify_cram;
 mod structor_comdat;
+mod verify_registers;
 mod x86_builder;
 mod x86_builder_corpus;
 mod x86_flag_rematerialization;

@@ -474,6 +474,9 @@ impl MIFunction {
         {
             self.unspillable_lifetime_errors(c, unspillable, &mut errors);
         }
+        if registers_assigned && errors.is_empty() {
+            self.register_lifetime_errors(c, &mut errors);
+        }
         errors
     }
 }

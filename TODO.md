@@ -49,6 +49,8 @@ thread-local, so the rule renames such a `g.global` to `g.thread_local`, which P
   `FRAME_LOWERED` and what they require), landing pads (`_check_landing_pad`, the landing-pad edges in
   `_check_control_flow`), `_check_register_definitions` and the dominance of register definitions
   (`_check_dominance`). Frame slots in addresses are checked by name only, jump tables by number only.
+  The register lifetimes of `mir/verify_registers.py` (`check_register_lifetimes`: overlaps, clobbers
+  and early clobbers) are ported, in `mir/verify_registers.rs`.
 - [ ] Loop-tree verification from `graph/loops.py` (`verify_loop_tree`; Python's pipeline does not call it).
 - [ ] The rest of LLVM's semantic checks in the LLVM IR verifier: structural types, sizedness, SSA/CFG and
   many per-opcode rules are checked, but not every instruction, constant, attribute placement and
