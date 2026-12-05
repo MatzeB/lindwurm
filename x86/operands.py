@@ -50,7 +50,9 @@ from mir.symbol import SymbolName
 
 from .gen.registers import (
     CLS_FR32,
+    CLS_FR32X,
     CLS_FR64,
+    CLS_FR64X,
     CLS_GR8,
     CLS_GR8_NOREX,
     CLS_GR16,
@@ -60,6 +62,7 @@ from .gen.registers import (
     CLS_GR64_ABCD,
     CLS_GR64_NOREX,
     CLS_VR128,
+    CLS_VR128X,
     CLS_VR256,
     X86SubReg,
 )
@@ -335,11 +338,20 @@ class CallTargetOperand(MIOperandSpec):
     pass
 
 
+# LLVM's scalar FP classes use the same whole XMM registers as vector values.
+_SCALAR_XMM_CLASSES = {
+    CLS_FR32: CLS_VR128,
+    CLS_FR64: CLS_VR128,
+    CLS_FR32X: CLS_VR128X,
+    CLS_FR64X: CLS_VR128X,
+}
+
+
 def adjust_register_operand(type: OperandConstraintType) -> None:
     if isinstance(type, RegisterClassOperand):
         register_class = type.register_class
-        if register_class in (CLS_FR32, CLS_FR64):
-            type.register_class = CLS_VR128
+        if (xmm_class := _SCALAR_XMM_CLASSES.get(register_class)) is not None:
+            type.register_class = xmm_class
         elif register_class is CLS_GR32:
             type.register_class = CLS_GR64
             type.subregister_index = X86SubReg.sub_32bit
@@ -400,8 +412,10 @@ def add_reg_res_direct(
     tied_to: int | None = None,
 ) -> Value:
     if isinstance(constraint, RegisterClassResult):
-        if constraint.register_class in (CLS_FR32, CLS_FR64):
-            constraint.register_class = CLS_VR128
+        if (
+            xmm_class := _SCALAR_XMM_CLASSES.get(constraint.register_class)
+        ) is not None:
+            constraint.register_class = xmm_class
         elif constraint.register_class in (CLS_GR8, CLS_GR16):
             constraint.subregister_index = (
                 X86SubReg.sub_8bit

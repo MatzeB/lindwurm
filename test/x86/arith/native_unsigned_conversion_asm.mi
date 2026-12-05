@@ -2,6 +2,7 @@
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
+declare void @clobber_scalar_args(float, double)
 declare float @u32_f32_reg(i32) #0
 declare float @u32_f32_mem(ptr) #0
 declare double @u32_f64_reg(i32) #0
@@ -12,8 +13,11 @@ declare double @u64_f64_reg(i64) #0
 declare double @u64_f64_mem(ptr) #0
 declare double @u64_f64_fallback(i64) #1
 declare double @u64_f64_nneg(i64) #0
+declare void @preserve_unsigned_conversions(ptr, i32, ptr, ptr) #0
+declare double @u32_f64_across_call_vl(i32) #2
 attributes #0 = { "target-cpu"="x86-64" "target-features"="+avx512f" }
 attributes #1 = { "target-cpu"="x86-64" }
+attributes #2 = { "target-cpu"="x86-64" "target-features"="+avx512f,+avx512vl" }
 }
 g = import generic
 func @u32_f32_reg {
@@ -180,6 +184,72 @@ func @u64_f64_nneg {
 // u64_f64_nneg:
 // 	.cfi_startproc
 // 	vcvtsi2sd	%rdi, %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @preserve_unsigned_conversions {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %input:llvm<ptr>, %x:llvm<i32>, %outf:llvm<ptr>, %outd:llvm<ptr>):
+    %v:llvm<i64>, %1:state = g.load [align=8] %input, %0
+    %clobber_scalar_args:llvm<ptr> = g.global [@clobber_scalar_args]
+    %f:llvm<float> = g.uitofp %v
+    %d:llvm<double> = g.uitofp %x
+    %2:state = g.call [function_type=llvm<"void (float, double)">] %clobber_scalar_args, %f, %d, %1
+    %3:state = g.store [align=4] %f, %outf, %2
+    %4:state = g.store [align=8] %d, %outd, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// preserve_unsigned_conversions:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	vcvtusi2sd	%esi, %xmm15, %xmm0
+// 	vcvtusi2ssq	(%rdi), %xmm15, %xmm1
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vmovaps	%xmm1, %xmm0
+// 	vmovups	%xmm1, 32(%rsp)
+// 	vmovups	16(%rsp), %xmm1
+// 	movq	%rcx, (%rsp)
+// 	movq	%rdx, 8(%rsp)
+// 	callq	clobber_scalar_args@PLT
+// 	vmovups	32(%rsp), %xmm0
+// 	movq	8(%rsp), %rax
+// 	vmovss	%xmm0, (%rax)
+// 	vmovups	16(%rsp), %xmm0
+// 	movq	(%rsp), %rax
+// 	vmovsd	%xmm0, (%rax)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @u32_f64_across_call_vl {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f,+avx512vl"
+  ^entry(%0:state, %x:llvm<i32>):
+    %clobber_scalar_args:llvm<ptr> = g.global [@clobber_scalar_args]
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %d:llvm<double> = g.uitofp %x
+    %2:state = g.call [function_type=llvm<"void (float, double)">] %clobber_scalar_args, %1, %d, %0
+    g.return
+    > ^exit %2, %d
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// u32_f64_across_call_vl:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	vcvtusi2sd	%edi, %xmm15, %xmm0
+// 	vmovups	%xmm0, (%rsp)
+// 	vmovaps	%xmm0, %xmm1
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	callq	clobber_scalar_args@PLT
+// 	vmovups	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
 // ```

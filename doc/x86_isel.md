@@ -66,7 +66,10 @@ i64. The fact must cover the sign bit of the LLVM input, not merely the
 unspecified upper bits of a physical register. AVX-512F targets can convert
 unrestricted unsigned i32 and i64 with scalar EVEX conversions, including
 folded loads of the exact input width. The upper SIMD lanes are unused,
-and the false-dependency pass chooses the merge register. Other targets
+and the false-dependency pass chooses the merge register. The scalar EVEX
+constraints use the allocator's whole XMM register model. Without AVX-512VL
+the result stays in the low XMM bank, where the full-width spill and reload
+can use VEX moves. Other targets
 widen unsigned i32 to signed i64. On those targets unsigned i64 to float uses the
 rounded-half sequence (convert `(x >> 1) | (x & 1)`, double it, select by
 the sign); to double it takes LLVM's five instructions instead of that

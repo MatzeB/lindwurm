@@ -9,7 +9,13 @@ declare float @u64_f32_reg(i64)
 declare float @u64_f32_mem(ptr)
 declare double @u64_f64_reg(i64)
 declare double @u64_f64_mem(ptr)
+declare void @preserve_unsigned_conversions(ptr, i32, ptr, ptr)
 declare i32 @puts(ptr)
+
+define void @clobber_scalar_args(float %f, double %d) {
+  call void asm sideeffect "xorps %xmm0, %xmm0\0A\09xorps %xmm1, %xmm1", "~{xmm0},~{xmm1}"()
+  ret void
+}
 
 define i32 @check(i1 %ok, ptr %name) {
   br i1 %ok, label %pass, label %fail
@@ -40,6 +46,8 @@ pass:
 @case13 = private constant [20 x i8] c"u64_f64_reg case 13\00"
 @case14 = private constant [20 x i8] c"u64_f64_mem case 14\00"
 @case15 = private constant [20 x i8] c"u64_f64_mem case 15\00"
+@case16 = private constant [18 x i8] c"float across call\00"
+@case17 = private constant [19 x i8] c"double across call\00"
 
 define i32 @main() {
   %result0 = call float @u32_f32_reg(i32 4294967295)
@@ -122,5 +130,16 @@ define i32 @main() {
   %ok15 = icmp eq i64 %bits15, 4845873199050653698
   %failed15 = call i32 @check(i1 %ok15, ptr @case15)
   %sum15 = add i32 %sum14, %failed15
-  ret i32 %sum15
+  %outf = alloca float, align 4
+  %outd = alloca double, align 8
+  call void @preserve_unsigned_conversions(ptr @input2, i32 4294967295, ptr %outf, ptr %outd)
+  %bits16 = load i32, ptr %outf, align 4
+  %ok16 = icmp eq i32 %bits16, 1602224128
+  %failed16 = call i32 @check(i1 %ok16, ptr @case16)
+  %sum16 = add i32 %sum15, %failed16
+  %bits17 = load i64, ptr %outd, align 8
+  %ok17 = icmp eq i64 %bits17, 4751297606873776128
+  %failed17 = call i32 @check(i1 %ok17, ptr @case17)
+  %sum17 = add i32 %sum16, %failed17
+  ret i32 %sum17
 }

@@ -4985,19 +4985,28 @@ def _isel_native_unsigned_to_fp(
     register, memory = _EVEX_UNSIGNED_TO_FP[bits, width]
     block = isel_parent(ctx, instruction)
     match = _match_load_address_operand(ctx, source, hoist_consumer=instruction)
-    if match is not None:
+    if (
+        match is not None
+        and (match[0].props(MemoryAccessProperties).memory_bits or bits) == bits
+    ):
         load, address = match
-        if (load.props(MemoryAccessProperties).memory_bits or bits) == bits:
-            conversion = new_mi_operation(memory, block)
-            _isel_state_op(ctx, conversion, memory.OP_state, _state_input(ctx, load))
-            add_reg_op(conversion, memory.OP_src1, isel_undef_value(CLS_VR128X, block))
-            _isel_address_op(ctx, conversion, memory.OP_src, address)
-            isel_map_state(ctx, load, add_state_res(conversion, memory.RES_state))
-            return add_reg_res(conversion, memory.RES_dst)
-    conversion = new_mi_operation(register, block)
-    add_reg_op(conversion, register.OP_src1, isel_undef_value(CLS_VR128X, block))
-    _isel_reg_op(ctx, conversion, register.OP_src, source)
-    return add_reg_res(conversion, register.RES_dst)
+        conversion = new_mi_operation(memory, block)
+        _isel_state_op(ctx, conversion, memory.OP_state, _state_input(ctx, load))
+        add_reg_op(conversion, memory.OP_src1, isel_undef_value(CLS_VR128X, block))
+        _isel_address_op(ctx, conversion, memory.OP_src, address)
+        isel_map_state(ctx, load, add_state_res(conversion, memory.RES_state))
+        result = add_reg_res(conversion, memory.RES_dst)
+    else:
+        conversion = new_mi_operation(register, block)
+        add_reg_op(conversion, register.OP_src1, isel_undef_value(CLS_VR128X, block))
+        _isel_reg_op(ctx, conversion, register.OP_src, source)
+        result = add_reg_res(conversion, register.RES_dst)
+    if X86Feature.FeatureVLX not in ctx.policy.features:
+        # Saving the whole XMM value above xmm15 needs EVEX moves with VL.
+        constraint = result.type
+        assert isinstance(constraint, RegisterClassResult)
+        constraint.register_class = CLS_VR128
+    return result
 
 
 def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
