@@ -343,6 +343,15 @@ fn block_events(
         for (reader, register) in fixed_reads {
             clobber(&mut events, &live, position, register.units(), Some(reader));
         }
+        for &result in cx.operation(operation).results() {
+            // Written before the reads: no input of the operation can stay in it, so they learn
+            // to avoid it before their use.
+            if let Type::Register(fixed) = &cx.value(result).ty
+                && fixed.early_clobber
+            {
+                clobber(&mut events, &live, position, fixed.register.units(), None);
+            }
+        }
     }
     // Stable order at equal positions (descending, ties in insertion order).
     events.sort_by_key(|e| std::cmp::Reverse(e.position));
