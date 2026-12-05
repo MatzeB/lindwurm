@@ -47,6 +47,84 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 22:32 UTC — ZMM gate and re-gate
+
+The native ZMM work (main `d6272f45`..`02fb19d4`) against base
+`08d19251`, in two steps. The gate measured `3716e46b` (code of main
+`2ad7daf5`). The re-gate measured `82bf108d` (code of `02fb19d4`): that
+gate plus scalar scatter stores under Zen tuning (entry below) and
+claude_2's widening of XMM lanes into ZMM through a YMM register on
+Zen 5. Clang 23.1.0, `-O3 -march=native` on a Ryzen 9 9950X (Zen 5).
+Only workloads whose assembly differs were measured. Instruction counts
+by DynamoRIO; cycles by `--offsets 2 -r 3 --cpu 2`, the catalog's
+untimed programs by `perf stat -e cycles:u` on CPU 2, interleaved.
+folly's own CRC32, div_u32 and F14 benchmarks ran with one unit
+recompiled per checkout and relinked into the folly build.
+
+Gate, geomean over the changed workloads (PGO+ThinLTO / plain):
+
+| Suite | Changed | Ir | Cycles |
+|---|---:|---:|---:|
+| default set (126) | 61 / 62 | −10.7% / −10.8% | +1.3% / +1.1% |
+| default, untimed, by hand | 50 | | −2.1% / −2.1% |
+| folly | 15 / 15 | −2.8% / −1.5% | −2.0% / −0.2% |
+| zstd | 4 / 4 | −0.02% / −0.34% | −0.03% / −0.18% |
+| openssl | 22 / 22 | −0.07% / −0.07% | +0.14% / −0.01% |
+| spec2006-redist | 21 / 21 | −2.4% / −1.8% | +0.68% / +1.30% |
+
+The cycle losses came from the new `vpscatterqq`/`vpscatterqd`, which
+Zen 5 runs slowly: fewer instructions, more cycles. 462.libquantum
+`quantum_sigma_x` +15.6% / +15.3%, ary2 +34% / +35%, lists +8.8% /
++8.9%, oourafft +7.8% / +5.5%, gramschmidt +5.2% / +5.7%. F14
+`a[128]` iteration at 11264 elements lost 14-31% through a new
+`vmovdqu8`/`vpermt2b` path.
+
+Re-gate, against base / against the gate, cycles PGO+ThinLTO / plain:
+
+| Workload | Against base | Against the gate |
+|---|---:|---:|
+| Shootout-C++/ary2 | 0.0% / +0.6% | −27.6% / −27.5% |
+| Shootout/lists | 0.0% / −0.7% | −7.6% / −8.5% |
+| gramschmidt | 0.0% / 0.0% | −5.3% / −5.0% |
+| Misc/oourafft | +0.2% / −0.4% | −6.8% / −6.8% |
+| 462.libquantum train | 0.0% / 0.0% | −13.3% / −13.2% |
+| 445.gobmk train, 8 inputs | −1.1..−2.2% / −0.3..+0.5% | |
+
+Here 0.0% means less than 0.2%. ary2, lists and gramschmidt execute
+exactly base's instructions again. 445.gobmk gives back most of the
+gate's instruction savings (`train.blunder` −2.3% → −1.3%,
+`test.capture` −13% → −0.4% against base) but is faster than base on
+every PGO+ThinLTO train input.
+
+What the ZMM work keeps, cycles against base: Misc/dt −49.9% / −49.9%,
+jacobi-1d −28.1% / −28.5%, heat-3d −15.5% / −15.3%, jacobi-2d −6.9% /
+−3.7%, fdtd-2d −2.2% / −2.4%, folly iobuf −9.7% / −1.9%. folly CRC32
+at 256 KiB takes 0.50× base's time, CRC32C 0.75×; div_u32 is unchanged.
+F14 `a[1]` iteration takes 0.36-0.57× at 352 elements and 0.26-0.41×
+for `uint64_t` at 11264; `a[128]` 0.98× at 352.
+
+Re-gate geomeans over the workloads whose assembly differs from the
+gate's, against base:
+
+| Suite | Changed | Ir PGO / plain | Cycles PGO / plain |
+|---|---:|---:|---:|
+| zstd | 4 | −0.01% / −0.06% | +0.08% / +0.89% |
+| openssl | 22 | −0.03% / −0.04% | +0.21% / +0.06% |
+| spec2006-redist | 21 | −0.59% / −0.31% | −1.19% / +0.06% |
+
+Left over:
+
+- F14 `a[128]` at 11264: four of six key-type cases take 0.82-0.84×
+  base's time, `std::string` Iter 1.29× and `uint64_t` SparseIter 1.20×,
+  steady over five runs. A relink by claude_2 whose unit differs only
+  in the frame of `pointerChase` is fast in all six (0.72-0.87×), so
+  these two are taken for code placement.
+- openssl sha512 and hmac-sha512 +2.4% / +1.4%; they execute exactly
+  base's instructions, so this is placement too.
+- zstd plain `test` +2.0%, `train` +1.1%; PGO+ThinLTO is flat.
+- Linpack +2.0% / +1.8% against base at −10.5% instructions, the same
+  in the gate.
+
 ## 2026-12-05 19:03 UTC — Scalar scatter stores under Zen tuning
 
 Base `3716e46b` (ZMM gate), Zen 5, LLVM 23.1.0, native IR.
