@@ -47,6 +47,38 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 02:18 UTC — Folly narrow division and formatter controls
+
+Plain Folly on Zen 5, using the retained native LLVM 23.1.0 images
+(Lindwurm `5b9945af`, frontend `-O3 -g0`). Three alternating pairs
+per core on CPUs 2 and 10. Values are median ratios of Folly best-of
+elapsed time to llc. The narrow division candidate `b0fd518b` rebuilds
+the division benchmark TU from the same IR.
+
+| Case | Retained / llc | Native division / llc |
+|---|---:|---:|
+| natural_tput_rem_u16 | 1.692 | 1.023 |
+| natural_tput_div_u16 | 1.659 | 1.015 |
+| natural_tput_divisor_of_u16 | 1.662 | 1.063 |
+| natural_tput_rem_u8 | 1.652 | 0.996 |
+| natural_tput_div_u8 | 1.638 | 0.988 |
+
+Shifts of the original division object left the result near 1.69 for
+word remainder. A fixed-layout DIV width edit reached 1.004. The full
+rebuild raised Ir from 622,580 to 647,177 for word remainder and from
+622,691 to 655,335 for word quotient, over 65,534 profiled iterations.
+Byte remainder fell from 622,565 to 589,820. The runtime-prepared
+64-bit reciprocal case remains at 1.640.
+
+Shifting the same formatter object brought the two-digit format case from
+1.552 to 1.000 with the same instruction stream. The radix threshold case
+moved from 1.250 to 1.154 at the best sampled location. The short fill
+case moved from 1.490 to 1.324 with placement alone and to 1.003
+[0.999, 1.185] with a fixed-address tail jump edit. That edit drops Ir
+from 1,703,895 to 1,638,340. The extracted Folly helper emits the same
+tail transfer with the compiler change. The timed fill image was the
+assembly control.
+
 ## 2026-12-05 01:42 UTC — Folly CRC and short hashing controls
 
 Plain Folly, Python Lindwurm `5b9945af` and `18ac1791` against LLVM 23.1.0
