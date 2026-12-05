@@ -141,6 +141,9 @@ pub struct Selector<'a> {
     /// Selecting 512-bit vectors: they take their EVEX forms of ZMM registers (`zmm_form()`);
     /// `ymm` is off then.
     pub zmm: bool,
+    /// The mask register of each compare of 512-bit vectors, which the readers of its mask share
+    /// (`zmm::compare_into_mask()`).
+    pub mask_registers: HashMap<OperationId, ValueId>,
     /// Lines of the constant pool the selection made.
     pool_entries: Vec<String>,
     divrem_pairs: HashMap<OperationId, divrem::DivisionPair>,
@@ -452,6 +455,7 @@ impl<'a> Selector<'a> {
             standing,
             ymm: false,
             zmm: false,
+            mask_registers: HashMap::default(),
             pool_entries: Vec::new(),
             divrem_pairs,
             aggregate_parts: HashMap::default(),

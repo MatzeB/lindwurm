@@ -46,12 +46,10 @@ pub struct X86MaskTarget {
     pub features: Features,
 }
 
-impl MaskTarget for X86MaskTarget {
-    fn compare_width<X>(&self, cx: &RewriteContext<'_, X>, compare: OperationId) -> Option<u32> {
-        compare_width(cx, &self.features, compare)
-    }
-
-    fn movmsk(&self, width: u32) -> Option<(&'static str, LlvmType)> {
+impl X86MaskTarget {
+    /// The `movmsk` intrinsic of 128-bit masks of `width`-bit lanes and the vector type it takes
+    /// (Python's `_MOVMSKS`).
+    pub fn movmsk_of(width: u32) -> Option<(&'static str, LlvmType)> {
         let vector = |count, element| LlvmType::Vector {
             count,
             scalable: false,
@@ -67,4 +65,52 @@ impl MaskTarget for X86MaskTarget {
             _ => None,
         }
     }
+}
+
+impl MaskTarget for X86MaskTarget {
+    fn compare_width<X>(&self, cx: &RewriteContext<'_, X>, compare: OperationId) -> Option<u32> {
+        compare_width(cx, &self.features, compare)
+    }
+
+    fn movmsk(&self, width: u32) -> Option<(&'static str, LlvmType)> {
+        Self::movmsk_of(width)
+    }
+
+    /// `vpmovq2m`, `vpmovd2m` or `vpmovb2m` and a `kmov` for a mask of 512 bits where ZMM
+    /// registers may be used: its graph decides that only later, and
+    /// `narrow_target_intrinsics()` takes it apart into the `movmsk` of the pieces where it does
+    /// not take them.
+    fn whole_movmsk(&self, ty: &LlvmType) -> Option<(&'static str, u32)> {
+        let LlvmType::Vector { count, element, .. } = ty else {
+            return None;
+        };
+        let LlvmType::Integer(width) = **element else {
+            return None;
+        };
+        if !super::vector_policy::zmm_registers(&self.features) || u64::from(width) * count != 512 {
+            return None;
+        }
+        MASK_BITS
+            .iter()
+            .find(|&&(_, lane, _)| lane == width)
+            .map(|&(name, _, bits)| (name, bits))
+    }
+}
+
+/// The intrinsics that take the sign bits of a 512-bit vector of integer lanes, `vpmov*2m` into a
+/// mask register and `kmov` from it: the name, the lane width and the bits of the integer they
+/// return (Python's `MASK_BITS`). Mask lowering takes them for the whole mask where ZMM registers
+/// may be used (`X86MaskTarget::whole_movmsk()`).
+pub const MASK_BITS: [(&str, u32, u32); 3] = [
+    ("llvm.x86.avx512.cvtq2mask.512", 64, 8),
+    ("llvm.x86.avx512.cvtd2mask.512", 32, 16),
+    ("llvm.x86.avx512.cvtb2mask.512", 8, 64),
+];
+
+/// The lane width and result bits of the `MASK_BITS` intrinsic `name`.
+pub fn mask_bits(name: &str) -> Option<(u32, u32)> {
+    MASK_BITS
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|&(_, width, bits)| (width, bits))
 }

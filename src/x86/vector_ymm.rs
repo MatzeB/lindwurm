@@ -260,6 +260,9 @@ pub(super) fn ymm_operation(
             // One of ZMM registers becomes two of YMM ones (`narrow_target_intrinsics()`).
             return lanes == 8 || lanes == 16;
         }
+        if super::vector_masks::mask_bits(&target).is_some() {
+            return true; // The `movmsk` of its pieces.
+        }
         if target.starts_with("llvm.x86.") {
             // An AVX2 intrinsic of 256 bits is its YMM instruction.
             return target.starts_with("llvm.x86.avx2.") || target.ends_with(".256");

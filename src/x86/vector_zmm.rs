@@ -3,17 +3,21 @@
 //! `x86/isel/vector_legalize.py`).
 use super::features::Features;
 use super::integer_multiply::{narrow_word_intrinsic, pmadd_lanes};
-use super::vector_actions::{X86VectorLegalization, native_intrinsic};
+use super::vector_actions::{X86VectorLegalization, mask_compare, native_intrinsic};
+use super::vector_masks::{X86MaskTarget, mask_bits};
 use super::vector_policy::{
-    X86VectorPolicy, element_bits, lane_only, legal_bits, zero_lane_insert, zmm_halves,
-    zmm_registers,
+    X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_halves, zmm_registers,
 };
 use super::vector_ymm::{cost, vector_types, ymm_operation};
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::{Const, build_constant, build_iconst, build_poison};
+use crate::isel::masked_memory::{MaskedKind, masked_kind};
+use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::isel::vector_components::is_constant_operation;
+use crate::isel::vector_intrinsics::builtin_with;
 use crate::isel::vector_legalize::{VectorPolicy, lane_intrinsic, rejects};
-use crate::mir::generic::GenericProps;
+use crate::mir::generic::{GenericProps, Plain};
 use crate::mir::{GenericOp, LlvmType};
 
 /// Lane-wise operations whose AVX-512 form works on ZMM registers lane by lane (and the
@@ -93,25 +97,8 @@ fn zmm_conversion(cx: &RewriteContext<'_, ()>, operation: OperationId, name: Gen
     }
 }
 
-/// Whether `operation` puts a scalar into lane 0 of an undefined vector of 512 bits that only
-/// splats of that lane read: the start of a splat, which selection takes the scalar of
-/// (`vpbroadcast`).
-fn zmm_broadcast_source(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
-    if cx.context.opcode(operation) != GenericOp::InsertElement.id() {
-        return false;
-    }
-    let inputs = matchers::data_inputs(cx.context, operation);
-    matchers::is_undef_or_poison(cx.context, inputs[0])
-        && matchers::int_constant(cx.context, inputs[2]).is_some_and(|i| *i == 0.into())
-        && matchers::data_uses(cx.context, cx.result(operation))
-            .iter()
-            .all(|&use_| match cx.context.operand(use_).owner {
-                crate::ir::OperandOwner::Operation(owner) => zmm_broadcast(cx, owner),
-                _ => false,
-            })
-}
-
-/// Whether `operation` repeats lane 0 of such an insert in all lanes of a 512-bit vector.
+/// Whether `operation` repeats lane 0 of an insert into an undefined vector in all lanes of a
+/// 512-bit vector.
 fn zmm_broadcast(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
     if cx.context.opcode(operation) != GenericOp::ShuffleVector.id() {
         return false;
@@ -160,11 +147,30 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         let ty = cx.value_type(cx.result(operation));
         return vector(&ty).is_some() && [16, 32, 64].contains(&element_bits(&ty));
     }
+    if matches!(name, GenericOp::Icmp | GenericOp::Fcmp) {
+        // Into a mask register, the mask's lanes from there (`vpmovm2*`).
+        return mask_compare(cx, operation, features);
+    }
+    let first = cx
+        .context
+        .operation(operation)
+        .operands()
+        .first()
+        .and_then(|&o| cx.context.operand(o).value);
+    if name == GenericOp::Sext
+        && first
+            .and_then(|v| matchers::defining_op(cx.context, v))
+            .is_some_and(|source| mask_compare(cx, source, features))
+    {
+        return true;
+    }
     if ZMM_CONVERSIONS.contains(&name) {
         return zmm_conversion(cx, operation, name);
     }
-    if name == GenericOp::InsertElement {
-        return zmm_broadcast_source(cx, operation) || zero_lane_insert(cx.context, operation);
+    if matches!(name, GenericOp::ExtractElement | GenericOp::InsertElement) {
+        // At a constant index from or into the 128 bits that hold the lane, at a variable one
+        // through a stack slot (`OperationAction::Stack`).
+        return true;
     }
     if name == GenericOp::ShuffleVector {
         return zmm_broadcast(cx, operation) || zmm_halves(cx.context, operation).is_some();
@@ -184,9 +190,20 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
             && (name == GenericOp::Bitcast || element_bits(&result) == element_bits(&source));
     }
     if name == GenericOp::BuiltinCall {
+        if matches!(
+            masked_kind(cx, operation),
+            Some(MaskedKind::Load | MaskedKind::Store)
+        ) {
+            // Under a mask register as write mask; the policy keeps those of 32- and 64-bit lanes
+            // (`masked_memory_legality()`).
+            return true;
+        }
         let target = cx.callee_name(operation).unwrap_or_default();
         if let Some(lanes) = pmadd_lanes(&target) {
             return lanes == 16;
+        }
+        if mask_bits(&target).is_some() {
+            return true;
         }
         if target.starts_with("llvm.vector.reduce.") {
             // The upper half onto the lower one, then as for 256 bits.
@@ -320,14 +337,154 @@ pub fn narrow_target_intrinsics(
             .max()
             .expect("a legal dword vector");
         for operation in component {
-            if cx.context.opcode(operation) == GenericOp::BuiltinCall.id()
-                && cx
-                    .callee_name(operation)
-                    .is_some_and(|name| pmadd_lanes(&name).is_some())
-            {
+            if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
+                continue;
+            }
+            let name = cx.callee_name(operation).unwrap_or_default();
+            if pmadd_lanes(&name).is_some() {
                 changed |= narrow_word_intrinsic(cx, operation, widest);
+            } else if mask_bits(&name).is_some() && widest < 16 {
+                narrow_mask_bits(cx, operation);
+                changed = true;
             }
         }
     }
     changed
+}
+
+/// The `movmsk` of the 128 bits of the mask `mask` of `width`-bit lanes from lane `first` on, an
+/// `i32`.
+fn chunk_bits(
+    cx: &mut RewriteContext<'_, ()>,
+    anchor: OperationId,
+    mask: ValueId,
+    width: u32,
+    first: u64,
+) -> ValueId {
+    let (movmsk, operand_type) = X86MaskTarget::movmsk_of(width).expect("a movmsk");
+    let per_chunk = u64::from(128 / width);
+    let indices: Vec<String> = (0..per_chunk)
+        .map(|i| format!("i32 {}", first + i))
+        .collect();
+    let chunk_type = LlvmType::Vector {
+        count: per_chunk,
+        scalable: false,
+        element: Box::new(LlvmType::Integer(width)),
+    };
+    let poison = build_poison(cx.context, cx.function, &cx.value_type(mask));
+    let lanes = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(
+            LlvmType::Vector {
+                count: per_chunk,
+                scalable: false,
+                element: Box::new(LlvmType::Integer(32)),
+            },
+            format!("<{}>", indices.join(", ")),
+        ),
+    );
+    let block = cx.block_of(anchor);
+    let mut chunk = cx.build_value(
+        block,
+        GenericOp::ShuffleVector,
+        &chunk_type,
+        &[mask, poison, lanes],
+        Plain,
+    );
+    if cx.value_type(chunk) != operand_type {
+        chunk = cx.build_value(
+            block,
+            GenericOp::Bitcast,
+            &operand_type,
+            &[chunk],
+            crate::mir::generic::Cast::new(),
+        );
+    }
+    builtin_with(
+        cx,
+        anchor,
+        movmsk,
+        &LlvmType::Integer(32),
+        vec![chunk],
+        true,
+    )
+}
+
+/// The sign bits of a 512-bit mask (`MASK_BITS`) from the `movmsk` of each 128-bit chunk, as
+/// mask lowering takes them (`sign_bits()` in `isel/vector_masks.rs`), for a graph without ZMM
+/// pieces: each pair joined in 32 bits first, `movmsk(lo) | movmsk(hi) << lanes`, which
+/// `R_JOIN_MOVMSK_PAIRS` makes one `movmsk` of 256 bits where the graph has YMM pieces, then the
+/// pairs shifted into place.
+fn narrow_mask_bits(cx: &mut RewriteContext<'_, ()>, operation: OperationId) {
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let (width, bits) = mask_bits(&name).expect("a MASK_BITS intrinsic");
+    let mask = cx.call_arguments(operation)[0];
+    let block = cx.block_of(operation);
+    let per_chunk = u64::from(128 / width);
+    let i32 = LlvmType::Integer(32);
+    let result_type = LlvmType::Integer(bits);
+    let mut result: Option<ValueId> = None;
+    for (pair, first) in (0..u64::from(512 / width))
+        .step_by(2 * per_chunk as usize)
+        .enumerate()
+    {
+        let upper = chunk_bits(cx, operation, mask, width, first + per_chunk);
+        let amount = build_iconst(cx.context, cx.function, &i32, per_chunk as i128);
+        let high = cx.build_value(
+            block,
+            GenericOp::Shl,
+            &i32,
+            &[upper, amount],
+            crate::mir::generic::BinOp::new(),
+        );
+        let lower = chunk_bits(cx, operation, mask, width, first);
+        let mut part = cx.build_value(
+            block,
+            GenericOp::Or,
+            &i32,
+            &[lower, high],
+            crate::mir::generic::BinOp::new(),
+        );
+        if bits != 32 {
+            let op = if bits > 32 {
+                GenericOp::Zext
+            } else {
+                GenericOp::Trunc
+            };
+            part = cx.build_value(
+                block,
+                op,
+                &result_type,
+                &[part],
+                crate::mir::generic::Cast::new(),
+            );
+        }
+        if pair > 0 {
+            let shift = build_iconst(
+                cx.context,
+                cx.function,
+                &result_type,
+                (2 * per_chunk * pair as u64) as i128,
+            );
+            part = cx.build_value(
+                block,
+                GenericOp::Shl,
+                &result_type,
+                &[part, shift],
+                crate::mir::generic::BinOp::new(),
+            );
+        }
+        result = Some(match result {
+            None => part,
+            Some(result) => cx.build_value(
+                block,
+                GenericOp::Or,
+                &result_type,
+                &[result, part],
+                crate::mir::generic::BinOp::new(),
+            ),
+        });
+    }
+    replace_pure(cx.context, operation, result.expect("a part"));
 }

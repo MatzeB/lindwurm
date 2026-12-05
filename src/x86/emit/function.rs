@@ -80,25 +80,41 @@ fn avx_pseudo_template(opcode: Opcode) -> Option<&'static str> {
     })
 }
 
-/// The first variant of every `{att|intel}` group (Python `_att_asmstring`).
+/// The AT&T variant of `template`, the first of each `{...|...}` (Python's `_att_asmstring`), as
+/// LLVM's `FlattenAsmStringVariants()` takes it: a brace after `$` or `\` opens no variants, and
+/// braces nest within them, so that a masked instruction's `${dst} {${mask}}` keeps its literal
+/// braces.
 fn att_asmstring(template: &str) -> String {
     if !template.contains('{') {
         return template.to_string();
     }
+    let bytes = template.as_bytes();
     let mut result = String::with_capacity(template.len());
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        match rest[open..].find('}') {
-            Some(close) => {
-                result.push_str(&rest[..open]);
-                let group = &rest[open + 1..open + close];
-                result.push_str(group.split('|').next().unwrap_or(""));
-                rest = &rest[open + close + 1..];
+    let mut rest = 0;
+    while rest < bytes.len() {
+        let start = (rest..bytes.len())
+            .find(|&i| bytes[i] == b'{' && (i == rest || !matches!(bytes[i - 1], b'$' | b'\\')));
+        let Some(start) = start else {
+            result.push_str(&template[rest..]);
+            break;
+        };
+        result.push_str(&template[rest..start]);
+        let (mut depth, mut end) = (1, start + 1);
+        while end < bytes.len() {
+            if bytes[end] == b'}' && bytes[end - 1] != b'\\' {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            } else if bytes[end] == b'{' {
+                depth += 1;
             }
-            None => break,
+            end += 1;
         }
+        let group = &template[start + 1..end.min(bytes.len())];
+        result.push_str(group.split('|').next().unwrap_or(""));
+        rest = end + 1;
     }
-    result.push_str(rest);
     result
 }
 
@@ -1112,6 +1128,7 @@ impl<'a> Emitter<'a> {
                     ));
                 }
             };
+            asmstring = asmstring.replace(&format!("${{{name}}}"), &text);
             asmstring = asmstring.replace(&format!("${name}"), &text);
         }
         if matches!(opcode, X87_EXPR32 | X87_EXPR64 | X87_EXPR80) || planned {

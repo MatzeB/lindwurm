@@ -44,8 +44,10 @@ use crate::x86::operands::{
 };
 use crate::x86::placement::{can_invert_ccode_uses, is_frame_ready};
 use crate::x86::registers::{
-    CLS_GR64, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, CLS_VR512, R_EFLAGS, Register,
-    RegisterClass, SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
+    CLS_GR64, CLS_VK1, CLS_VK1WM, CLS_VK2, CLS_VK2WM, CLS_VK4, CLS_VK4WM, CLS_VK8, CLS_VK8WM,
+    CLS_VK16, CLS_VK16WM, CLS_VK32, CLS_VK32WM, CLS_VK64, CLS_VK64WM, CLS_VR128, CLS_VR128X,
+    CLS_VR256, CLS_VR256X, CLS_VR512, CLS_VR512_0_15, R_EFLAGS, Register, RegisterClass,
+    SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
 };
 
 use super::class_constraints::subclass_of;
@@ -343,6 +345,23 @@ pub fn can_commute(cx: &Context, operation: OperationId) -> Vec<CommutationInfo>
 // ---------------------------------------------------------------------------------------------
 // Register classes of values.
 
+/// The classes of AVX-512's mask registers k0 to k7, by the lanes they hold, and those of k1 to
+/// k7, which can be write masks.
+const MASK_CLASSES: [RegisterClass; 14] = [
+    CLS_VK1, CLS_VK2, CLS_VK4, CLS_VK8, CLS_VK16, CLS_VK32, CLS_VK64, CLS_VK1WM, CLS_VK2WM,
+    CLS_VK4WM, CLS_VK8WM, CLS_VK16WM, CLS_VK32WM, CLS_VK64WM,
+];
+
+/// Whether `value` is in a mask register, which `kmovq` copies, spills to eight bytes and
+/// reloads whatever lanes it holds.
+pub fn is_mask(cx: &Context, value: ValueId) -> bool {
+    match &cx.value(value).ty {
+        Type::Register(fixed) => CLS_VK64.contains(fixed.register),
+        Type::Class(constraint) => MASK_CLASSES.contains(&constraint.class),
+        _ => false,
+    }
+}
+
 /// The bytes of the vector register holding `value`: 16 for an XMM, 32 for a YMM, 64 for a ZMM,
 /// 0 for a general purpose register.
 pub fn vector_bytes(cx: &Context, value: ValueId) -> u32 {
@@ -360,11 +379,15 @@ pub fn vector_bytes(cx: &Context, value: ValueId) -> u32 {
         }
         Type::Class(constraint) => {
             let class = constraint.class;
+            if MASK_CLASSES.contains(&class) {
+                return 0;
+            }
             assert!(
                 MOVED_CLASSES.contains(&class) || class.members().all(|r| CLS_GR64.contains(r)),
-                "a register class a move supports"
+                "a register class a move supports: {}",
+                class.name()
             );
-            if class == CLS_VR512 {
+            if class == CLS_VR512 || class == CLS_VR512_0_15 {
                 64
             } else if class == CLS_VR256 || class == CLS_VR256X {
                 32
@@ -381,8 +404,14 @@ pub fn vector_bytes(cx: &Context, value: ValueId) -> u32 {
 /// The classes of the values `make_copy()`, `spill()` and `reload()` move; those of xmm16 to
 /// xmm31 under AVX-512 (`evex.rs`) move with VEX opcodes in those classes, which take their EVEX
 /// forms where a register needs it. ZMM values move with the EVEX opcodes of all 32.
-const MOVED_CLASSES: [RegisterClass; 6] = [
-    CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR128X, CLS_VR256X, CLS_VR512,
+const MOVED_CLASSES: [RegisterClass; 7] = [
+    CLS_GR64,
+    CLS_VR128,
+    CLS_VR256,
+    CLS_VR128X,
+    CLS_VR256X,
+    CLS_VR512,
+    CLS_VR512_0_15,
 ];
 
 /// The class of `value` if it reaches xmm16 to xmm31.
@@ -437,13 +466,16 @@ pub fn copy_register_class(cx: &Context, value: ValueId) -> Option<RegisterClass
     match &cx.value(value).ty {
         Type::Class(constraint) => {
             let class = constraint.class;
-            if MOVED_CLASSES.contains(&class) || class.members().all(|r| CLS_GR64.contains(r)) {
+            if MOVED_CLASSES.contains(&class)
+                || MASK_CLASSES.contains(&class)
+                || class.members().all(|r| CLS_GR64.contains(r))
+            {
                 Some(class)
             } else {
                 None
             }
         }
-        Type::Register(fixed) => [CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR512]
+        Type::Register(fixed) => [CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR512, CLS_VK64]
             .into_iter()
             .find(|class| class.contains(fixed.register)),
         _ => None,
@@ -500,6 +532,9 @@ pub fn make_copy(
     narrow: bool,
     register_class: Option<RegisterClass>,
 ) -> ValueId {
+    if is_mask(cx, value) {
+        return copy_mask(cx, before, value, register_class);
+    }
     if let Some(class) = register_class
         && vector_bytes(cx, value) == 32
         && class
@@ -539,6 +574,32 @@ pub fn make_copy(
         && class != constraint.class
         && subclass_of(class, constraint.class)
     {
+        constraint.class = class;
+        cx.set_value_type(result, Type::Class(constraint));
+    }
+    result
+}
+
+/// `kmovq` of the mask register of `value`, in front of `before`, into one of its class or of
+/// `register_class`.
+fn copy_mask(
+    cx: &mut Context,
+    before: OperationId,
+    value: ValueId,
+    register_class: Option<RegisterClass>,
+) -> ValueId {
+    let class = register_class.unwrap_or(match &cx.value(value).ty {
+        Type::Class(constraint) => constraint.class,
+        _ => CLS_VK64,
+    });
+    let block = block_of(cx, before);
+    let built = MachineBuilder::new(KMOVQkk, block)
+        .before(before)
+        .reg("src", Input::Now(value))
+        .build(cx)
+        .expect("a mask copy");
+    let result = built.result("dst");
+    if let Type::Class(mut constraint) = cx.value(result).ty.clone() {
         constraint.class = class;
         cx.set_value_type(result, Type::Class(constraint));
     }
@@ -595,7 +656,11 @@ pub fn swap(
     second: ValueId,
     narrow: bool,
 ) -> Option<(ValueId, ValueId)> {
-    if vector_bytes(cx, first) != 0 || vector_bytes(cx, second) != 0 {
+    if is_mask(cx, first)
+        || is_mask(cx, second)
+        || vector_bytes(cx, first) != 0
+        || vector_bytes(cx, second) != 0
+    {
         return None;
     }
     let opcode = if narrow || (is_narrow(cx, first) && is_narrow(cx, second)) {
@@ -930,9 +995,13 @@ pub fn spill(
             VMOVUPSmr
         };
     }
+    let mask = is_mask(cx, value);
+    if mask {
+        opcode = KMOVQmk;
+    }
     assert_eq!(
         opcode == MOV32mr || opcode == MOV64mr,
-        vector_bytes(cx, value) == 0
+        vector_bytes(cx, value) == 0 && !mask
     );
     let block = block_of(cx, before);
     let built = MachineBuilder::new(opcode, block)
@@ -986,6 +1055,10 @@ pub fn reload(
             VMOVUPSrm
         };
     }
+    let mask = register_class.filter(|class| MASK_CLASSES.contains(class));
+    if mask.is_some() {
+        opcode = KMOVQkm;
+    }
     let frame_state = frame_setup(cx, function);
     let block = block_of(cx, before);
     let built = MachineBuilder::new(opcode, block)
@@ -1002,7 +1075,7 @@ pub fn reload(
         .without_frame_state()
         .build(cx)
         .expect("a reload");
-    widen_moved(cx, built.op, extended);
+    widen_moved(cx, built.op, extended.or(mask));
     built.result("dst")
 }
 
@@ -1688,6 +1761,8 @@ pub fn classify_transfer(
         || opcode == MOVAPSrr
         || opcode == VMOVAPSrr
         || opcode == VMOVAPSYrr
+        || opcode == VMOVAPSZrr
+        || opcode == KMOVQkk
     {
         return Some(Transfer::Move {
             pairs: vec![(
@@ -1718,6 +1793,8 @@ pub fn classify_transfer(
         || opcode == MOVUPSmr
         || opcode == VMOVUPSmr
         || opcode == VMOVUPSYmr
+        || opcode == VMOVUPSZmr
+        || opcode == KMOVQmk
     {
         let slot = spill_slot(cx, operation, "dst", slots)?;
         return Some(Transfer::SlotStore {
@@ -1731,6 +1808,8 @@ pub fn classify_transfer(
         || opcode == MOVUPSrm
         || opcode == VMOVUPSrm
         || opcode == VMOVUPSYrm
+        || opcode == VMOVUPSZrm
+        || opcode == KMOVQkm
     {
         let slot = spill_slot(cx, operation, "src", slots)?;
         return Some(Transfer::SlotLoad {

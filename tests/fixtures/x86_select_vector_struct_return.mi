@@ -11,7 +11,7 @@ func @first {
   attributes "target-cpu"="raptorlake" "target-features"="+avx,+avx2,+sse4.2"
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
     %8:state = g.frame_setup %0:state
-    %9:state, %10:x.xmm0, %11:x.xmm1 = x.CALL64pcrel32 [@pair@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %8:state
+    %9:state, %10:x.xmm0, %11:x.xmm1 = x.CALL64pcrel32 [@pair@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %8:state
     %12:x.vr128 = x.VADDPSrr %10:x.vr128, %11:x.vr128
     x.RET64
     > ^exit %9, %12, %1, %2, %3, %4, %5, %6, %7
