@@ -1,0 +1,185 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @u32_f32_reg(i32) #0
+declare float @u32_f32_mem(ptr) #0
+declare double @u32_f64_reg(i32) #0
+declare double @u32_f64_mem(ptr) #0
+declare float @u64_f32_reg(i64) #0
+declare float @u64_f32_mem(ptr) #0
+declare double @u64_f64_reg(i64) #0
+declare double @u64_f64_mem(ptr) #0
+declare double @u64_f64_fallback(i64) #1
+declare double @u64_f64_nneg(i64) #0
+attributes #0 = { "target-cpu"="x86-64" "target-features"="+avx512f" }
+attributes #1 = { "target-cpu"="x86-64" }
+}
+g = import generic
+func @u32_f32_reg {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %x:llvm<i32>):
+    %f:llvm<float> = g.uitofp %x
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// u32_f32_reg:
+// 	.cfi_startproc
+// 	vcvtusi2ss	%edi, %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @u32_f32_mem {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %f:llvm<float> = g.uitofp %x
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// u32_f32_mem:
+// 	.cfi_startproc
+// 	vcvtusi2ssl	(%rdi), %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @u32_f64_reg {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %x:llvm<i32>):
+    %f:llvm<double> = g.uitofp %x
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// u32_f64_reg:
+// 	.cfi_startproc
+// 	vcvtusi2sd	%edi, %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @u32_f64_mem {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %f:llvm<double> = g.uitofp %x
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// u32_f64_mem:
+// 	.cfi_startproc
+// 	vcvtusi2sdl	(%rdi), %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @u64_f32_reg {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %x:llvm<i64>):
+    %f:llvm<float> = g.uitofp %x
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// u64_f32_reg:
+// 	.cfi_startproc
+// 	vcvtusi2ss	%rdi, %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @u64_f32_mem {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %f:llvm<float> = g.uitofp %x
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// u64_f32_mem:
+// 	.cfi_startproc
+// 	vcvtusi2ssq	(%rdi), %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @u64_f64_reg {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %x:llvm<i64>):
+    %f:llvm<double> = g.uitofp %x
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// u64_f64_reg:
+// 	.cfi_startproc
+// 	vcvtusi2sd	%rdi, %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @u64_f64_mem {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %f:llvm<double> = g.uitofp %x
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// u64_f64_mem:
+// 	.cfi_startproc
+// 	vcvtusi2sdq	(%rdi), %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @u64_f64_fallback {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %x:llvm<i64>):
+    %f:llvm<double> = g.uitofp %x
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// u64_f64_fallback:
+// 	.cfi_startproc
+// 	movq	%rdi, %xmm0
+// 	punpckldq	.Lconst.u64_f64_fallback.v128.00000000000000004530000043300000(%rip), %xmm0
+// 	subpd	.Lconst.u64_f64_fallback.v128.45300000000000004330000000000000(%rip), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	shufpd	$1, %xmm0, %xmm1
+// 	addsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.u64_f64_fallback.v128.00000000000000004530000043300000:
+// 	.quad	4985484788626358272
+// 	.zero	8
+// .section	.rodata
+// .Lconst.u64_f64_fallback.v128.45300000000000004330000000000000:
+// 	.quad	4841369599423283200
+// 	.quad	4985484787499139072
+// ```
+func @u64_f64_nneg {
+  attributes "target-cpu"="x86-64" "target-features"="+avx512f"
+  ^entry(%0:state, %x:llvm<i64>):
+    %f:llvm<double> = g.uitofp [flags=("nneg")] %x
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// u64_f64_nneg:
+// 	.cfi_startproc
+// 	vcvtsi2sd	%rdi, %xmm15, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

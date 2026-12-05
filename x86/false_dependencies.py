@@ -84,6 +84,14 @@ _UNDEF_SOURCE_INSTRUCTIONS = frozenset(
         *VEX_INT_CONVERSIONS.values(),
         *VEX_INT_MEMORY_CONVERSIONS.values(),
         *VEX_FP_UNARY.values(),
+        ins.I_VCVTUSI2SDZrr,
+        ins.I_VCVTUSI2SDZrm,
+        ins.I_VCVTUSI2SSZrr,
+        ins.I_VCVTUSI2SSZrm,
+        ins.I_VCVTUSI642SDZrr,
+        ins.I_VCVTUSI642SDZrm,
+        ins.I_VCVTUSI642SSZrr,
+        ins.I_VCVTUSI642SSZrm,
     )
 )
 

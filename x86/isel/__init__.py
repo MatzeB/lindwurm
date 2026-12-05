@@ -444,6 +444,7 @@ from ..gen.registers import (
     CLS_GR64,
     CLS_GR64_TC,
     CLS_VR128,
+    CLS_VR128X,
     CLS_VR256,
     R_CL,
     R_RAX,
@@ -4957,6 +4958,36 @@ def _isel_fp_round_trip(ctx: X86ISel, instruction: Operation) -> Value | None:
     return _register_move(ctx, block, from_op, lanes)
 
 
+_EVEX_UNSIGNED_TO_FP = {
+    (32, 32): (x86_instructions.I_VCVTUSI2SSZrr, x86_instructions.I_VCVTUSI2SSZrm),
+    (32, 64): (x86_instructions.I_VCVTUSI2SDZrr, x86_instructions.I_VCVTUSI2SDZrm),
+    (64, 32): (x86_instructions.I_VCVTUSI642SSZrr, x86_instructions.I_VCVTUSI642SSZrm),
+    (64, 64): (x86_instructions.I_VCVTUSI642SDZrr, x86_instructions.I_VCVTUSI642SDZrm),
+}
+
+
+def _isel_native_unsigned_to_fp(
+    ctx: X86ISel, instruction: Operation, source: Value, bits: int, width: int
+) -> Value:
+    """AVX-512F scalar unsigned conversion, with an unused SIMD merge source."""
+    register, memory = _EVEX_UNSIGNED_TO_FP[bits, width]
+    block = isel_parent(ctx, instruction)
+    match = _match_load_address_operand(ctx, source, hoist_consumer=instruction)
+    if match is not None:
+        load, address = match
+        if (load.props(MemoryAccessProperties).memory_bits or bits) == bits:
+            conversion = new_mi_operation(memory, block)
+            _isel_state_op(ctx, conversion, memory.OP_state, _state_input(ctx, load))
+            add_reg_op(conversion, memory.OP_src1, isel_undef_value(CLS_VR128X, block))
+            _isel_address_op(ctx, conversion, memory.OP_src, address)
+            isel_map_state(ctx, load, add_state_res(conversion, memory.RES_state))
+            return add_reg_res(conversion, memory.RES_dst)
+    conversion = new_mi_operation(register, block)
+    add_reg_op(conversion, register.OP_src1, isel_undef_value(CLS_VR128X, block))
+    _isel_reg_op(ctx, conversion, register.OP_src, source)
+    return add_reg_res(conversion, register.RES_dst)
+
+
 def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, instruction)) is not None:
         assert isinstance(result, Value)
@@ -5020,6 +5051,10 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         ):
             # nneg makes a negative input poison. Otherwise, known zero bits
             # (for example a zext source) can prove the signed conversion safe.
+            if X86Feature.FeatureAVX512 in ctx.policy.features:
+                return _isel_native_unsigned_to_fp(
+                    ctx, instruction, source, source_type.bits, width
+                )
             if wide:
                 return _isel_u64_to_fp(ctx, instruction)
             # A 32-bit copy zeroes the upper half, making u32 a positive i64.

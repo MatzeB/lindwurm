@@ -427,6 +427,12 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
     evex_fp += [
         f"VCVT{kind}Z256rr" for kind in ("TPS2UDQ", "TPD2UDQ", "UDQ2PS", "UDQ2PD")
     ]
+    evex_fp += [
+        f"VCVT{source}2{dest}Z{form}"
+        for source in ("USI", "USI64")
+        for dest in ("SS", "SD")
+        for form in ("rr", "rm")
+    ]
     vex_fp = ["V" + name for name in scalar_fp + packed_fp if not name.startswith("V")]
     # The 256-bit VEX forms: a Y in front of the operand kinds.
     ymm_fp = [

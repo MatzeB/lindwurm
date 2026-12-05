@@ -63,8 +63,11 @@ inputs are poison, so the signed and unsigned interpretations agree on every
 defined input. The same shortcut applies when known extension facts prove the
 sign bit zero, including a zero-extended i32 converted to floating point from
 i64. The fact must cover the sign bit of the LLVM input, not merely the
-unspecified upper bits of a physical register. Unrestricted unsigned i32
-still widens to signed i64. Unrestricted unsigned i64 to float keeps the
+unspecified upper bits of a physical register. AVX-512F targets can convert
+unrestricted unsigned i32 and i64 with scalar EVEX conversions, including
+folded loads of the exact input width. The upper SIMD lanes are unused,
+and the false-dependency pass chooses the merge register. Other targets
+widen unsigned i32 to signed i64. On those targets unsigned i64 to float uses the
 rounded-half sequence (convert `(x >> 1) | (x & 1)`, double it, select by
 the sign); to double it takes LLVM's five instructions instead of that
 sequence's thirteen: `movq` the value into a vector, `punpckldq` its halves
