@@ -2553,12 +2553,16 @@ def _lane_bound_masks(
     lane matches, needs the packed compare even when the first-set-lane
     reader is cold. A packed-capable compare is not a lane-only reader:
     its result mask has not been promoted yet, so rejects() alone would
-    mistake the pending mask legalization for forced unrolling."""
+    mistake the pending mask legalization for forced unrolling. Keep the
+    masks of target-legal masked loads: scalarizing their data users
+    does not require a branch per lane for the load itself."""
     layout = function.data_layout
     excluded: set[Value] = set()
     lane_bound: set[Operation] = set()
     for block in function:
         for operation in block:
+            if masked_kind(operation) is MaskedKind.LOAD:
+                continue
             masks = [v for v in g.data_inputs(operation) if _is_mask_vector(v)]
             results = [r for r in operation.results if r.type is not type_state]
             if not masks or not results or any(_is_mask_vector(r) for r in results):

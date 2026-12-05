@@ -266,64 +266,36 @@ func @load_divided_v4i32 {
 // ```output
 // load_divided_v4i32:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	movl	(%rsi), %ecx
-// 	movl	4(%rsi), %r8d
-// 	movl	8(%rsi), %r9d
-// 	movl	12(%rsi), %esi
-// 	xorl	%eax, %eax
-// 	xorl	%r10d, %r10d
-// 	testl	%ecx, %ecx
-// 	je	.LBB7_2
-// 	movl	(%rdi), %r10d
-// .LBB7_2:
-// 	xorl	%r11d, %r11d
-// 	testl	%r8d, %r8d
-// 	je	.LBB7_4
-// 	movl	4(%rdi), %r11d
-// .LBB7_4:
-// 	testl	%r9d, %r9d
-// 	je	.LBB7_6
-// 	movq	%rbx, 8(%rsp)
-// 	.cfi_offset %rbx, -24
-// 	movl	8(%rdi), %ebx
-// 	movl	%ebx, (%rsp)
-// 	movq	8(%rsp), %rbx
-// 	jmp	.LBB7_7
-// .LBB7_6:
-// 	.cfi_restore %rbx
-// 	movl	%eax, (%rsp)
-// .LBB7_7:
-// 	testl	%esi, %esi
-// 	je	.LBB7_9
-// 	movl	12(%rdi), %edi
-// 	jmp	.LBB7_10
-// .LBB7_9:
-// 	xorl	%edi, %edi
-// .LBB7_10:
-// 	movl	%r10d, %eax
-// 	movq	%rdx, %r10
+// 	vmovups	(%rsi), %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpcmpeqd	%xmm1, %xmm0, %xmm1
+// 	vpcmpeqd	%xmm2, %xmm2, %xmm2
+// 	vxorps	%xmm2, %xmm1, %xmm1
+// 	vpmaskmovd	(%rdi), %xmm1, %xmm1
+// 	vmovd	%xmm1, %eax
+// 	movq	%rdx, %rcx
 // 	xorl	%edx, %edx
-// 	divl	%ecx
-// 	movl	%eax, %ecx
-// 	movl	%r11d, %eax
+// 	vmovd	%xmm0, %esi
+// 	divl	%esi
+// 	movl	%eax, %esi
+// 	vpextrd	$1, %xmm1, %eax
+// 	vpextrd	$1, %xmm0, %edi
+// 	xorl	%edx, %edx
+// 	divl	%edi
+// 	movl	%eax, %edi
+// 	vpextrd	$2, %xmm1, %eax
+// 	vpextrd	$2, %xmm0, %r8d
 // 	xorl	%edx, %edx
 // 	divl	%r8d
 // 	movl	%eax, %r8d
-// 	movl	(%rsp), %eax
+// 	vpextrd	$3, %xmm1, %eax
+// 	vpextrd	$3, %xmm0, %r9d
 // 	xorl	%edx, %edx
 // 	divl	%r9d
-// 	movl	%eax, %r9d
-// 	movl	%edi, %eax
-// 	xorl	%edx, %edx
-// 	divl	%esi
-// 	movl	%ecx, (%r10)
-// 	movl	%r8d, 4(%r10)
-// 	movl	%r9d, 8(%r10)
-// 	movl	%eax, 12(%r10)
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	movl	%esi, (%rcx)
+// 	movl	%edi, 4(%rcx)
+// 	movl	%r8d, 8(%rcx)
+// 	movl	%eax, 12(%rcx)
 // 	retq
 // 	.cfi_endproc
 // ```
