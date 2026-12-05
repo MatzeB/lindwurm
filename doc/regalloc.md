@@ -204,7 +204,15 @@ rematerializable values, such as the constants of a phi that placement
 hoisted out of its loop and the loop entry dropped, has no incoming register
 either, but takes a free one: each edge recreates its constant there as
 cheaply as it would for a store into a slot, which the join would then have
-to reload. Live-ins inherit the complete
+to reload. The experiment `join-displaces-live-in` treats an argument
+the same way when no edge brings it in a register but it is read before
+the loop around it is left: the start index of a vector loop's remainder
+loop, zero on the edge that skips the vector loop and the spilled trip
+count on the other. In memory, both edges store it into its slot and the
+remainder loop reloads it at once. It takes a free register, or else the
+register of a value living through the join whose next read comes later,
+as at a loop entry (`_displaced_live_in()`), and the edges reload or
+recreate it there. Live-ins inherit the complete
 incoming location bundle with the greatest combined edge frequency. Before
 committing these choices, joins reject rarely used values that would create
 likely spill/reload work, as described below.
@@ -1818,7 +1826,9 @@ of a dispatch by its nearest reader ("Choosing locations").
 ("Stores into a filled slot"), and `store-on-edges` stores a value an edge
 brings in its register into a block that has it in memory on that edge,
 rather than leaving the store to deferred placement ("Shared phi spill
-slots"). `join-hint-any-edge` withholds a loop header's register from the
+slots"). `join-displaces-live-in` gives a join argument read before its loop is
+left a register although no edge brings it in one ("Choosing
+locations"). `join-hint-any-edge` withholds a loop header's register from the
 join in front of it wherever another argument arrives in it on any edge
 ("Choosing locations"). `entry-admits-unread` gives an argument a loop
 header does not read a register while one is free, also where the
