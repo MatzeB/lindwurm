@@ -237,7 +237,9 @@ fn flow_of(cx: &Context, block: BlockId) -> ControlFlow {
         .flow
 }
 
-fn can_fall_through(cx: &Context, block: BlockId, index: usize) -> bool {
+/// Whether the successor `index` of `block`, placed right after it, can be entered without a
+/// transfer (Python `ControlFlowShape.can_fall_through`).
+pub(crate) fn can_fall_through(cx: &Context, block: BlockId, index: usize) -> bool {
     match flow_of(cx, block) {
         ControlFlow::Jump | ControlFlow::Conditional => true,
         ControlFlow::ConditionalFixed => index == 1,

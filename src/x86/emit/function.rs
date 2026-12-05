@@ -1360,20 +1360,51 @@ impl<'a> Emitter<'a> {
         } else {
             (String::new(), text)
         };
-        let label = self.block_labels.get(&layout[start]).map(String::as_str);
-        let size = crate::x86::instruction_length::estimated_length(cycle_text(&body, label));
+        let first = layout[start];
+        let mut label = self.block_labels.get(&first).cloned();
+        let mut body = body;
+        let size =
+            crate::x86::instruction_length::estimated_length(cycle_text(&body, label.as_deref()));
         if let Some(size) = size
             && (alignment as usize) < size
             && size <= FETCH_LINE * LINE_RUN_LINES
         {
             let skip = (size - 1) % FETCH_LINE;
             if skip != 0 {
+                let previous = start.checked_sub(1).map(|i| layout[i]);
+                if previous.is_none_or(|previous| self.falls_into_line_run(previous, first)) {
+                    // Preserve the alignment, but skip all its padding on the entry edge. The
+                    // rest of the loop already branches here.
+                    let label = label.get_or_insert_with(|| {
+                        let name = self
+                            .format
+                            .private_label(&format!("BB{}_{start}", self.function_number));
+                        body = format!("{name}:\n{body}");
+                        name
+                    });
+                    self.out.push_str(&format!("\tjmp\t{label}\n"));
+                }
                 head.push_str(&format!("\t.p2align\t{},,{skip}\n", FETCH_LINE.ilog2()));
             }
         }
         self.out.push_str(&head);
         self.out.push_str(&body);
         Ok(())
+    }
+
+    /// Whether `source` enters `dest`, placed right after it, without a jump (Python
+    /// `_falls_into_line_run`): an x87 bridge edge goes elsewhere first.
+    fn falls_into_line_run(&self, source: BlockId, dest: BlockId) -> bool {
+        self.cx
+            .block(source)
+            .outgoing()
+            .iter()
+            .enumerate()
+            .any(|(index, &edge)| {
+                self.cx.edge(edge).dest == dest
+                    && !self.bridges.iter().any(|(e, _)| *e == edge)
+                    && crate::x86::block_layout::can_fall_through(self.cx, source, index)
+            })
     }
 
     fn emit_block(&mut self, block: BlockId, next_block: Option<BlockId>) -> Res<()> {
