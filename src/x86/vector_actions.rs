@@ -298,7 +298,7 @@ pub(super) fn mask_compare(
         })
 }
 
-fn splat_divisor(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<BigInt> {
+pub(super) fn splat_divisor(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<BigInt> {
     let divisor = matchers::data_inputs(cx.context, operation)[1];
     let lanes = constant_lanes(cx, divisor)?;
     (lanes.iter().all(|l| *l == lanes[0]) && lanes[0] != BigInt::from(0)).then(|| lanes[0].clone())
@@ -338,7 +338,7 @@ pub(super) const PACKED_LANEWISE: [GenericOp; 27] = [
     GenericOp::Inttoptr,
     GenericOp::Bitcast,
 ];
-const DIVISIONS: [GenericOp; 4] = [
+pub(super) const DIVISIONS: [GenericOp; 4] = [
     GenericOp::Udiv,
     GenericOp::Sdiv,
     GenericOp::Urem,

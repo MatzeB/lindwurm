@@ -8,7 +8,7 @@
 use super::features::{
     FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVLX, Features, TuningPrefer256Bit,
 };
-use crate::ir::OperationId;
+use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{Context, GenericOp, LlvmType};
 
@@ -121,6 +121,110 @@ pub fn zmm_subvector(context: &Context, operation: OperationId) -> Option<ZmmSub
     }
     if width * mask.len() <= 128 && first % part + mask.len() <= part {
         return Some(ZmmSubvector::From(first));
+    }
+    None
+}
+
+/// The lane width of a shuffle that moves the word, dword or qword lanes of one 512-bit vector
+/// anywhere within it: `vpermw`, `vpermd` or `vpermq` with a vector of lane indices. None for any
+/// other operation.
+pub fn zmm_permute(context: &Context, operation: OperationId) -> Option<u32> {
+    if context.opcode(operation) != GenericOp::ShuffleVector.id() {
+        return None;
+    }
+    let inputs = matchers::data_inputs(context, operation);
+    let source = matchers::value_type(context, inputs[0]);
+    let result = context.operation(operation).results()[0];
+    let mask = matchers::vector_mask(context, result)?;
+    let LlvmType::Vector { count: lanes, .. } = &source else {
+        return None;
+    };
+    let lanes = *lanes as usize;
+    let width = element_bits(&source);
+    if width as usize * lanes != 512 || mask.len() != lanes || ![16, 32, 64].contains(&width) {
+        return None;
+    }
+    if !matchers::is_undef_or_poison(context, inputs[1])
+        && mask.iter().any(|lane| lane.is_some_and(|l| l >= lanes))
+    {
+        return None;
+    }
+    Some(width)
+}
+
+/// Whether lane `index` of the vector constant `value` is zero or undefined (Python's
+/// `_zero_lane()`).
+fn zero_lane(context: &Context, value: ValueId, index: usize) -> bool {
+    if matchers::is_zeroinitializer(context, value) {
+        return true;
+    }
+    let Some((ty, text)) = matchers::vector_constant_lane(context, value, index) else {
+        return false;
+    };
+    if text == "undef" || text == "poison" {
+        return true;
+    }
+    if ty.starts_with('i') {
+        return text == "0";
+    }
+    if let Some(hex) = text.strip_prefix("0x") {
+        // `0xK`, `0xL`, `0xM`, `0xH` and `0xR` name the formats beside double.
+        let digits = hex.trim_start_matches(['K', 'L', 'M', 'H', 'R']);
+        return digits.chars().all(|c| c == '0');
+    }
+    !text.starts_with('-') && text.parse::<f64>().is_ok_and(|v| v == 0.0)
+}
+
+/// Whether `value` is a constant vector with its lanes written out, or `zeroinitializer`
+/// (Python's `ConstantVector` and `ConstantAggregateZero`).
+fn lane_constant(context: &Context, value: ValueId) -> bool {
+    matchers::is_zeroinitializer(context, value)
+        || matchers::vector_constant_lane(context, value, 0).is_some()
+}
+
+/// The bits, 128 or 256, of a 512-bit vector that a shuffle keeps in place while it takes zeros
+/// for the other lanes from a constant, as `vmovdqa` of its XMM or YMM register zeroes the ZMM
+/// register above it; None for any other operation. For example
+///
+/// ```text
+/// shufflevector <16 x i32> %v, <16 x i32> zeroinitializer,
+///               <16 x i32> <0, 1, 2, 3, 16, 16, ...>
+/// ```
+///
+/// keeps 128 bits.
+pub fn zmm_zero_upper(context: &Context, operation: OperationId) -> Option<u32> {
+    if context.opcode(operation) != GenericOp::ShuffleVector.id() {
+        return None;
+    }
+    let inputs = matchers::data_inputs(context, operation);
+    let (a, b) = (inputs[0], inputs[1]);
+    let source = matchers::value_type(context, a);
+    let result = context.operation(operation).results()[0];
+    let mask = matchers::vector_mask(context, result)?;
+    let LlvmType::Vector { count: lanes, .. } = &source else {
+        return None;
+    };
+    let lanes = *lanes as usize;
+    let width = element_bits(&source) as usize;
+    if width * lanes != 512 || mask.len() != lanes {
+        return None;
+    }
+    let undefined = matchers::is_undef_or_poison(context, b);
+    if !undefined && !lane_constant(context, b) {
+        return None;
+    }
+    for bits in [128, 256] {
+        let kept = bits / width;
+        if mask[..kept]
+            .iter()
+            .enumerate()
+            .all(|(i, lane)| lane.is_none_or(|l| l == i))
+            && mask[kept..].iter().all(|lane| {
+                lane.is_none_or(|l| l >= lanes && (undefined || zero_lane(context, b, l - lanes)))
+            })
+        {
+            return Some(bits as u32);
+        }
     }
     None
 }
@@ -276,6 +380,30 @@ impl X86VectorPolicy {
         } else {
             TypeAction::Widen
         }
+    }
+}
+
+/// Carry-less multiplication of a qword of each operand per 128-bit lane, by vector width:
+/// PCLMULQDQ, and VPCLMULQDQ's YMM and ZMM forms. Those of 512 bits stay whole where vector
+/// legalization gives their graph ZMM pieces, and are split into YMM halves otherwise
+/// (`x86/wide_intrinsics.rs`); Python's `CARRYLESS_MULTIPLY`.
+pub fn carryless_multiply_bits(name: &str) -> Option<u32> {
+    match name {
+        "llvm.x86.pclmulqdq" => Some(128),
+        "llvm.x86.pclmulqdq.256" => Some(256),
+        "llvm.x86.pclmulqdq.512" => Some(512),
+        _ => None,
+    }
+}
+
+/// AVX-512's ternary logic of three vectors under an 8-bit truth table, by vector width:
+/// VPTERNLOGD and VPTERNLOGQ with VL, the same bits unmasked (Python's `TERNARY_LOGIC`).
+pub fn ternary_logic_bits(name: &str) -> Option<u32> {
+    match name {
+        "llvm.x86.avx512.pternlog.d.128" | "llvm.x86.avx512.pternlog.q.128" => Some(128),
+        "llvm.x86.avx512.pternlog.d.256" | "llvm.x86.avx512.pternlog.q.256" => Some(256),
+        "llvm.x86.avx512.pternlog.d.512" | "llvm.x86.avx512.pternlog.q.512" => Some(512),
+        _ => None,
     }
 }
 

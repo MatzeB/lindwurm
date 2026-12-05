@@ -1,5 +1,11 @@
 //! Split lane-independent ZMM intrinsics into two YMM operations (Python
 //! `x86/isel/wide_intrinsics.py`).
+//!
+//! `llvm.x86.pclmulqdq.512` and `llvm.x86.avx512.pternlog.{d,q}.512` become two `.256` calls on
+//! the halves of their operands, whose results a shuffle joins: on a target without ZMM registers
+//! in vector legalization (`zmm_registers()`) before legalization (`split_wide_intrinsic_rule()`),
+//! and on one with them for a graph that takes narrower pieces (`narrow_target_intrinsics()` in
+//! `x86/vector_zmm.rs`), which calls `split_wide_intrinsic()`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,7 +22,7 @@ use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 
 /// Intrinsics with N vector operands and an immediate unchanged by the split: lane bits, vector
 /// operands, immediate bits, and the feature of the YMM form and its spelling.
-const WIDE_INTRINSICS: [(&str, u32, usize, u32, Feature, &str); 3] = [
+pub const WIDE_INTRINSICS: [(&str, u32, usize, u32, Feature, &str); 3] = [
     (
         "llvm.x86.pclmulqdq.512",
         64,
@@ -86,12 +92,36 @@ fn shuffle(
     )
 }
 
+/// Whether `name` is one of `WIDE_INTRINSICS`.
+pub fn is_wide_intrinsic(name: &str) -> bool {
+    WIDE_INTRINSICS.iter().any(|(n, ..)| *n == name)
+}
+
 fn split_intrinsic(
     features: &Features,
     refused: &RefCell<Option<String>>,
     cx: &mut RewriteContext<'_, ()>,
     call: OperationId,
 ) -> bool {
+    if super::vector_policy::zmm_registers(features) {
+        // Kept whole, or split by vector legalization where their graph takes narrower pieces.
+        return false;
+    }
+    match split_wide_intrinsic(cx, features, call) {
+        Ok(()) => true,
+        Err(message) => {
+            refused.borrow_mut().get_or_insert(message);
+            false
+        }
+    }
+}
+
+/// Replace the 512-bit `call` of `WIDE_INTRINSICS` by two of 256 bits.
+pub fn split_wide_intrinsic(
+    cx: &mut RewriteContext<'_, ()>,
+    features: &Features,
+    call: OperationId,
+) -> Result<(), String> {
     let name = cx.callee_name(call).unwrap_or_default();
     let &(_, bits, arity, imm_bits, feature, spelling) = WIDE_INTRINSICS
         .iter()
@@ -119,16 +149,12 @@ fn split_intrinsic(
         || matchers::int_constant(cx.context, arguments[arity]).is_none()
         || !view.bundles.is_empty()
     {
-        refused
-            .borrow_mut()
-            .get_or_insert(format!("Invalid vector intrinsic: {name}"));
-        return false;
+        return Err(format!("Invalid vector intrinsic: {name}"));
     }
     if !features.contains(FeatureAVX512) || !features.contains(feature) {
-        refused.borrow_mut().get_or_insert(format!(
+        return Err(format!(
             "{name} split lowering requires avx512f and {spelling}"
         ));
-        return false;
     }
     let (vectors, selector) = (&arguments[..arity], arguments[arity]);
     let block = cx.block_of(call);
@@ -168,7 +194,7 @@ fn split_intrinsic(
         cx.context.replace_uses_with(old, Some(state));
     }
     replace_pure(cx.context, call, combined);
-    true
+    Ok(())
 }
 
 /// The rule splitting the ZMM forms (Python `split_wide_intrinsic_rule`); a refusal leaves its

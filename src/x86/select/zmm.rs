@@ -12,16 +12,17 @@ use crate::mir::generic::{GenericProps, Predicate};
 use crate::mir::{ClassConstraint, GenericOp, LlvmType, OperationProperties, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
-use crate::x86::registers::{CLS_VR256X, CLS_VR512};
+use crate::x86::registers::{CLS_VR256X, CLS_VR512, CLS_VR512_0_15, sub_xmm, sub_ymm};
 use crate::x86::vector_masks::mask_bits;
-use crate::x86::vector_policy::{ZmmSubvector, zmm_subvector};
+use crate::x86::vector_policy::{ZmmSubvector, zmm_permute, zmm_subvector, zmm_zero_upper};
 
 impl Selector<'_> {
     /// The shuffles of 512-bit vectors that vector legalization lets through (`zmm_operation()`
     /// in `x86/vector_zmm.rs`): broadcasts of a scalar, two 256-bit vectors joined
     /// (`vinserti64x4 $1`, the lower one read as the ZMM register around it), a 256-bit half
-    /// taken out (`vextracti64x4`), and lanes within one 128-bit part (`vextracti32x4` and a
-    /// byte shift within the part).
+    /// taken out (`vextracti64x4`), lanes within one 128-bit part (`vextracti32x4` and a byte
+    /// shift within the part), the low 128 or 256 bits kept with zeros above (`zmm_zero_upper()`)
+    /// and the lanes of one vector moved anywhere in it (`zmm_permute()`).
     pub(super) fn zmm_shuffle(
         &mut self,
         block: BlockId,
@@ -38,7 +39,20 @@ impl Selector<'_> {
         {
             return Ok(Selected::Value(self.broadcast_zmm(block, a, &ty)?));
         }
-        let first = match zmm_subvector(self.cx, instruction) {
+        if let Some(kept) = zmm_zero_upper(self.cx, instruction) {
+            return Ok(Selected::Value(self.zero_upper_zmm(block, a, kept)?));
+        }
+        let subvector = zmm_subvector(self.cx, instruction);
+        if subvector.is_none()
+            && let Some(width) = zmm_permute(self.cx, instruction)
+        {
+            let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+            let floating = !matches!(element, LlvmType::Integer(_));
+            return Ok(Selected::Value(
+                self.permute_zmm(block, a, mask, width, floating)?,
+            ));
+        }
+        let first = match subvector {
             Some(ZmmSubvector::Join) => {
                 let (first, second) = (self.vector_input(a), self.vector_input(b));
                 let built = self.build(
@@ -86,6 +100,75 @@ impl Selector<'_> {
         let shifted = self.shift_bytes(block, quarter, (first % part * width / 8) as u32, false);
         (self.ymm, self.zmm) = outer;
         Ok(Selected::Value(shifted?))
+    }
+
+    /// The `width`-bit lanes of the 512-bit `value` in the order `mask` names, undefined lanes in
+    /// place: `vpermw`, `vpermd` or `vpermq` with the lane indices from a constant, `vpermps` or
+    /// `vpermpd` for floating-point lanes.
+    fn permute_zmm(
+        &mut self,
+        block: BlockId,
+        value: ValueId,
+        mask: &[Option<usize>],
+        width: u32,
+        floating: bool,
+    ) -> Result<ValueId> {
+        let lanes = 512 / width as usize;
+        let mut words = [0u128; 4];
+        for (k, lane) in mask.iter().enumerate() {
+            let index = (lane.unwrap_or(k) % lanes) as u128;
+            let bit = width as usize * k;
+            words[bit / 128] |= index << (bit % 128);
+        }
+        let indices = self.constant_words(&words, 512)?;
+        let opcode = if floating {
+            if width == 32 { VPERMPSZrr } else { VPERMPDZrr }
+        } else {
+            match width {
+                16 => VPERMWZrr,
+                32 => VPERMDZrr,
+                _ => VPERMQZrr,
+            }
+        };
+        let input = self.vector_input(value);
+        Ok(self
+            .build(
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", Input::Now(indices))
+                    .reg("src2", input),
+            )?
+            .result("dst"))
+    }
+
+    /// The low `kept` bits (128 or 256) of the 512-bit `value`, zeros above: `vmovdqa` of its XMM
+    /// or YMM register, a VEX move that zeroes the ZMM register above it, put into a zeroed ZMM
+    /// register (`vinserti32x4 $0`, which x86_combine removes, or `vinserti64x4 $0`).
+    fn zero_upper_zmm(&mut self, block: BlockId, value: ValueId, kept: u32) -> Result<ValueId> {
+        let opcode = if kept == 128 { VMOVDQArr } else { VMOVDQAYrr };
+        let input = self.vector_input(value);
+        let built = self.build(MachineBuilder::new(opcode, block).reg("src", input))?;
+        // A VEX instruction reads the low part of one of zmm0 to zmm15.
+        let mut constraint = ClassConstraint::new(CLS_VR512_0_15);
+        constraint.subregister = Some(if kept == 128 { sub_xmm } else { sub_ymm });
+        self.cx
+            .properties_mut::<OperationProperties>(built.op)
+            .expect("MIR properties")
+            .operand_constraints[0] = Some(Type::Class(constraint));
+        let low = built.result("dst");
+        let insert = if kept == 128 {
+            VINSERTI32X4Zrri
+        } else {
+            VINSERTI64X4Zrri
+        };
+        let zero = self.constant_bits(0, 0, 512)?;
+        Ok(self
+            .build(
+                MachineBuilder::new(insert, block)
+                    .reg("src1", Input::Now(zero))
+                    .reg("src2", Input::Now(low))
+                    .imm("src3", 0),
+            )?
+            .result("dst"))
     }
 
     /// The lower or upper 256 bits of the 512-bit `value`, `vextracti64x4`.

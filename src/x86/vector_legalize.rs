@@ -340,7 +340,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
             features: policy.features.clone(),
             policy: X86VectorPolicy::default(),
         },
-    );
+    )?;
     // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
     changed |= expand_vector_operations(&mut cx, &policy.features);
     let operations: Vec<_> = cx

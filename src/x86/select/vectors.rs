@@ -20,6 +20,7 @@ use crate::x86::gen_tables::folds::{
 };
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
+use crate::x86::vector_policy::{carryless_multiply_bits, ternary_logic_bits};
 
 const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (ADDPDrr, ADDPDrm),
@@ -2935,7 +2936,8 @@ impl Selector<'_> {
 
     /// The high halves of `x * magic` in dword lanes: `pmuludq` (`pmuldq`) of the even lanes and
     /// of the odd ones moved down, the high dwords of the products put back together. Without
-    /// SSE4.1 a signed high half is the unsigned one corrected for negative factors.
+    /// SSE4.1 a signed high half is the unsigned one corrected for negative factors. ZMM registers
+    /// have no `pblendw`: one `vpermt2d` takes the high dwords of both products, as llc's.
     fn multiply_high_dwords(
         &mut self,
         block: crate::ir::BlockId,
@@ -2949,7 +2951,23 @@ impl Selector<'_> {
         let even = self.vector_binary(block, opcode, x, factor)?;
         let shuffled = self.vector_unary(block, PSHUFDri, "src1", x, Some(0xF5))?;
         let odd = self.vector_binary(block, opcode, shuffled, factor)?;
-        let high = if sse41 {
+        let high = if self.zmm {
+            // Lane 2i from the even products' dword 2i + 1, lane 2i + 1 from the odd ones'
+            // (indices from 16 name the second table).
+            let mut words = [0u128; 4];
+            for k in 0..16u32 {
+                let index = u128::from(k | 1 | if k & 1 != 0 { 16 } else { 0 });
+                words[(k / 4) as usize] |= index << (32 * (k % 4));
+            }
+            let indices = self.constant_words(&words, 512)?;
+            self.build(
+                MachineBuilder::new(VPERMT2DZrr, block)
+                    .reg("src1", Input::Now(even))
+                    .reg("src2", Input::Now(indices))
+                    .reg("src3", Input::Now(odd)),
+            )?
+            .result("dst")
+        } else if sse41 {
             let even = self.vector_unary(block, PSRLQri, "src1", even, Some(32))?;
             self.vector_binary_imm(block, PBLENDWrri, even, odd, 0xCC)?
         } else {
@@ -3099,6 +3117,12 @@ impl Selector<'_> {
                     dividend = self.vector_binary(block, add, dividend, ones)?;
                 } else if width == 16 {
                     dividend = self.vector_binary(block, PADDUSWrr, dividend, ones)?;
+                } else if self.zmm {
+                    // A compare of ZMM registers makes a mask register: min(x, 2^32 - 2) + 1
+                    // instead.
+                    let bound = self.splat(-2, 32)?;
+                    let clamped = self.vector_binary(block, PMINUDrr, dividend, bound)?;
+                    dividend = self.vector_binary(block, add, clamped, ones)?;
                 } else {
                     let all = self.bits128(u128::MAX)?;
                     let largest = self.vector_binary(block, PCMPEQDrr, dividend, all)?;
@@ -4445,7 +4469,7 @@ impl Selector<'_> {
         Ok(Some(Selected::Value(built.result("dst"))))
     }
 
-    /// `llvm.x86.pclmulqdq(a, b, imm)` and `.256`: in each 128-bit lane the carry-less product of
+    /// `llvm.x86.pclmulqdq(a, b, imm)`, `.256` and `.512`: in each 128-bit lane the carry-less product of
     /// the qword of `a` that bit 0 of `imm` selects and that of `b` bit 4 selects. PCLMULQDQ needs
     /// the `pclmul` feature, the YMM form `vpclmulqdq`, as LLVM's patterns do. A load of either
     /// operand that only the call reads is the memory operand, the first with the selector's
@@ -4476,6 +4500,14 @@ impl Selector<'_> {
         };
         if !self.policy.features.contains(feature) {
             return Err(format!("{name} requires the {spelling} target feature"));
+        }
+        if bits == 512
+            && !self
+                .policy
+                .features
+                .contains(crate::x86::features::FeatureAVX512)
+        {
+            return Err(format!("{name} requires the avx512f target feature"));
         }
         let modulus = num_bigint::BigInt::from(256);
         let mut immediate =
@@ -4602,10 +4634,11 @@ impl Selector<'_> {
         Ok(built.result("dst"))
     }
 
-    /// `llvm.x86.avx512.pternlog.{d,q}.{128,256}(a, b, c, imm)`: each bit of the result is bit
-    /// `a << 2 | b << 1 | c` of `imm`, VPTERNLOG with AVX-512F and VL as in LLVM. A load only the
-    /// call reads is the memory operand, the third: one of `a` or `b` takes its place, the truth
-    /// table permuted to match, as LLVM's patterns do.
+    /// `llvm.x86.avx512.pternlog.{d,q}.{128,256,512}(a, b, c, imm)`: each bit of the result is
+    /// bit `a << 2 | b << 1 | c` of `imm`, VPTERNLOG with AVX-512F and VL as in LLVM. A load only
+    /// the call reads is the memory operand, the third: one of `a` or `b` takes its place, the
+    /// truth table permuted to match, as LLVM's patterns do. Those of 512 bits only in a graph of
+    /// ZMM pieces (`x86/wide_intrinsics.rs` splits the others).
     fn ternary_logic_intrinsic(
         &mut self,
         call: OperationId,
@@ -4639,8 +4672,10 @@ impl Selector<'_> {
         let (register, memory) = match (parts[parts.len() - 2], bits) {
             ("d", 128) => (VPTERNLOGDZ128rri, VPTERNLOGDZ128rmi),
             ("q", 128) => (VPTERNLOGQZ128rri, VPTERNLOGQZ128rmi),
-            ("d", _) => (VPTERNLOGDZ256rri, VPTERNLOGDZ256rmi),
-            _ => (VPTERNLOGQZ256rri, VPTERNLOGQZ256rmi),
+            ("d", 256) => (VPTERNLOGDZ256rri, VPTERNLOGDZ256rmi),
+            ("q", 256) => (VPTERNLOGQZ256rri, VPTERNLOGQZ256rmi),
+            ("d", _) => (VPTERNLOGDZrri, VPTERNLOGDZrmi),
+            _ => (VPTERNLOGQZrri, VPTERNLOGQZrmi),
         };
         let mut matched = None;
         // The third operand as it is, else the second or the first in its place.
@@ -4719,27 +4754,6 @@ impl Selector<'_> {
             return Ok((rhs, Some((load, address))));
         }
         Ok((lhs, matched))
-    }
-}
-
-#[allow(non_camel_case_types)]
-
-/// Carry-less multiplication of a qword of each operand per 128-bit lane, by vector width:
-/// PCLMULQDQ, and VPCLMULQDQ's YMM form. There is no 512-bit form.
-fn carryless_multiply_bits(name: &str) -> Option<u32> {
-    match name {
-        "llvm.x86.pclmulqdq" => Some(128),
-        "llvm.x86.pclmulqdq.256" => Some(256),
-        _ => None,
-    }
-}
-
-/// AVX-512's ternary logic of three vectors under an 8-bit truth table, by vector width.
-fn ternary_logic_bits(name: &str) -> Option<u32> {
-    match name {
-        "llvm.x86.avx512.pternlog.d.128" | "llvm.x86.avx512.pternlog.q.128" => Some(128),
-        "llvm.x86.avx512.pternlog.d.256" | "llvm.x86.avx512.pternlog.q.256" => Some(256),
-        _ => None,
     }
 }
 
