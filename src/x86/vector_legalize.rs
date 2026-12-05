@@ -1423,6 +1423,13 @@ fn lane_bound_masks(
     let mut lane_bound: HashSet<OperationId> = HashSet::default();
     for block in cx.blocks() {
         for &operation in cx.context.block(block).operations() {
+            // The masks of target-legal masked loads stay: scalarizing their data users does not
+            // need a branch per lane for the load itself.
+            if crate::isel::masked_memory::masked_kind(cx, operation)
+                == Some(crate::isel::masked_memory::MaskedKind::Load)
+            {
+                continue;
+            }
             let masks: Vec<ValueId> = matchers::data_inputs(cx.context, operation)
                 .into_iter()
                 .filter(|&v| is_mask_vector(cx, v))
