@@ -8,10 +8,10 @@ from __future__ import annotations
 from io import StringIO
 
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationName, RegisterClassResult, WriteRegister
+from mir.mioperation import RegisterClassResult, WriteRegister
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import parse_mir_fragment
-from x86.gen import instructions as insn
+from x86.isel._isel_gather import _FORMS
 
 # The pass-through and the index are one value, as the zeros of a gather
 # through a broadcast address are.
@@ -40,14 +40,9 @@ def _errors(function: MIFunction) -> str:
     return "\n".join(context.errors)
 
 
-def test_every_gather_writes_its_results_early() -> None:
-    gathers = [
-        opcode
-        for name in dir(insn)
-        if name.startswith("I_V") and "GATHER" in name
-        if isinstance(opcode := getattr(insn, name), MIOperationName)
-    ]
-    assert len(gathers) == 16
+def test_every_avx2_gather_writes_its_results_early() -> None:
+    gathers = tuple(_FORMS.values())
+    assert len(set(gathers)) == 16
     for opcode in gathers:
         results = [
             spec for spec in opcode.operands_results if isinstance(spec, WriteRegister)
