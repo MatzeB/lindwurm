@@ -71,6 +71,14 @@ const UNDEF_SOURCE_INSTRUCTIONS: &[Opcode] = &[
     VCVTSD2SSrr,
     VROUNDSSri,
     VROUNDSDri,
+    VCVTUSI2SDZrr,
+    VCVTUSI2SDZrm,
+    VCVTUSI2SSZrr,
+    VCVTUSI2SSZrm,
+    VCVTUSI642SDZrr,
+    VCVTUSI642SDZrm,
+    VCVTUSI642SSZrr,
+    VCVTUSI642SSZrm,
 ];
 
 fn units_of(cx: &Context, value: ValueId) -> RegisterUnits {

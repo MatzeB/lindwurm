@@ -7,10 +7,10 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::FeatureAVX;
+use crate::x86::features::{FeatureAVX, FeatureAVX512};
 use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
-use crate::x86::registers::CLS_VR128;
+use crate::x86::registers::{CLS_VR128, CLS_VR128X};
 
 impl Selector<'_> {
     fn float_width(ty: &LlvmType) -> Result<u32> {
@@ -257,6 +257,14 @@ impl Selector<'_> {
                     {
                         // nneg makes a negative input poison. Otherwise, known zero bits can
                         // prove the signed conversion safe.
+                        if self.policy.features.contains(FeatureAVX512) {
+                            return Ok(Selected::Value(self.native_unsigned_to_fp(
+                                instruction,
+                                source,
+                                bits,
+                                width,
+                            )?));
+                        }
                         if wide {
                             return Ok(Selected::Value(self.u64_to_fp(
                                 instruction,
@@ -359,5 +367,57 @@ impl Selector<'_> {
             }
         }
         Ok(Selected::Value(self.register_move(block, opcode, operand)?))
+    }
+
+    /// AVX-512F scalar unsigned conversion, with an unused SIMD merge source (Python
+    /// `_isel_native_unsigned_to_fp`).
+    fn native_unsigned_to_fp(
+        &mut self,
+        instruction: OperationId,
+        source: ValueId,
+        bits: u32,
+        width: u32,
+    ) -> Result<ValueId> {
+        let (register, memory) = match (bits, width) {
+            (32, 32) => (VCVTUSI2SSZrr, VCVTUSI2SSZrm),
+            (32, 64) => (VCVTUSI2SDZrr, VCVTUSI2SDZrm),
+            (64, 32) => (VCVTUSI642SSZrr, VCVTUSI642SSZrm),
+            _ => (VCVTUSI642SDZrr, VCVTUSI642SDZrm),
+        };
+        let block = self.parent(instruction);
+        let fold = Fold {
+            hoist_consumer: Some(instruction),
+            ..Fold::default()
+        };
+        if let Some((load, address)) = self.match_load_address_operand(source, &fold)? {
+            let memory_bits = match matchers::generic(self.cx, load) {
+                GenericProps::Load(l) => l.memory_bits.map_or(bits, |m| m as u32),
+                _ => bits,
+            };
+            if memory_bits == bits {
+                let state = self.state_input(load);
+                let builder = MachineBuilder::new(memory, block)
+                    .state(Input::Later(state))
+                    .reg("src1", Input::Empty);
+                let builder = self.with_address(builder, "src", &address, false)?;
+                let built = self.build(builder)?;
+                let undefined = self.undef_value(CLS_VR128X, block);
+                self.cx.set_operand(built.empty[0], Some(undefined));
+                self.map_state(
+                    load,
+                    Selected::Value(built.state().expect("the memory form's state")),
+                );
+                return Ok(built.result("dst"));
+            }
+        }
+        let input = self.input_of(source);
+        let built = self.build(
+            MachineBuilder::new(register, block)
+                .reg("src1", Input::Empty)
+                .reg("src", input),
+        )?;
+        let undefined = self.undef_value(CLS_VR128X, block);
+        self.cx.set_operand(built.empty[0], Some(undefined));
+        Ok(built.result("dst"))
     }
 }
