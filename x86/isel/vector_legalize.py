@@ -106,6 +106,7 @@ from x86.isel.vector import (
     element_bits,
     lane_only,
     require_vector_features,
+    zmm_permute,
     zmm_registers,
     zmm_subvector,
     zmm_zero_upper,
@@ -863,6 +864,15 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
         # The others the policy unrolls (`_unroll()`).
         typ = g.value_type(operation.results[0])
         return isinstance(typ, VectorType) and element_bits(typ) in (16, 32, 64)
+    if name in _DIVISIONS:
+        # Multiply-high sequences of word and dword lanes by one divisor in
+        # all of them (`select_constant_divrem()`); the others unroll.
+        typ = g.value_type(operation.results[0])
+        return (
+            isinstance(typ, VectorType)
+            and element_bits(typ) in (16, 32)
+            and _splat_divisor(operation) is not None
+        )
     if name in (ops.I_ICmp, ops.I_FCmp):
         # Into a mask register, the mask's lanes from there (`vpmovm2*`).
         return _mask_compare(operation, features)
@@ -888,6 +898,7 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             _zmm_broadcast(operation)
             or zmm_subvector(operation) is not None
             or zmm_zero_upper(operation) is not None
+            or zmm_permute(operation) is not None
         )
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
         # Between vectors of qword lanes or of any lanes: the same register.

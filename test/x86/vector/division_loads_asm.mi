@@ -415,217 +415,144 @@ func @sum_quotients_zen5 {
 // ```output
 // sum_quotients_zen5:
 // 	xorl	%eax, %eax
-// 	vxorps	%ymm0, %ymm0, %ymm0
-// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
-// 	vmovups	.Lconst.sum_quotients_zen5.v256.4924924949249249492492494924924949249249492492494924924949249249(%rip), %ymm2
-// 	vxorps	%ymm3, %ymm3, %ymm3
-// 	vxorps	%ymm7, %ymm7, %ymm7
-// 	vxorps	%ymm4, %ymm4, %ymm4
-// 	vxorps	%ymm8, %ymm8, %ymm8
-// 	vxorps	%ymm5, %ymm5, %ymm5
-// 	vxorps	%ymm9, %ymm9, %ymm9
-// 	vxorps	%ymm6, %ymm6, %ymm6
+// 	vpxord	%zmm0, %zmm0, %zmm0
+// 	vmovups	.Lconst.sum_quotients_zen5.v512.49249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249(%rip), %zmm1
+// 	vmovups	.Lconst.sum_quotients_zen5.v512.fffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffe(%rip), %zmm2
+// 	vmovups	.Lconst.sum_quotients_zen5.v512.00000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001(%rip), %zmm3
+// 	vmovups	.Lconst.sum_quotients_zen5.v512.0000001f0000000f0000001d0000000d0000001b0000000b00000019000000090000001700000007000000150000000500000013000000030000001100000001(%rip), %zmm4
+// 	vpxord	%zmm5, %zmm5, %zmm5
+// 	vpxord	%zmm6, %zmm6, %zmm6
+// 	vpxord	%zmm7, %zmm7, %zmm7
 // 	.p2align	4
 // .LBB1_1:
-// 	vmovups	(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm3, %ymm3
-// 	vmovups	256(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm3, %ymm3
-// 	vmovups	64(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm4, %ymm4
-// 	vmovups	320(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm4, %ymm4
-// 	vmovups	128(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm5, %ymm5
-// 	vmovups	384(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm5, %ymm5
-// 	vmovups	192(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm6, %ymm6
-// 	vmovups	448(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm6, %ymm6
-// 	vmovups	32(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm7, %ymm7
-// 	vmovups	288(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm7, %ymm7
-// 	vmovups	96(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm8, %ymm8
-// 	vmovups	352(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm8, %ymm8
-// 	vmovups	160(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm9, %ymm9
-// 	vmovups	416(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm9, %ymm9
-// 	vmovups	224(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm0, %ymm0
-// 	vmovups	480(%rdi,%rax,4), %ymm10
-// 	vpsubd	%ymm1, %ymm10, %ymm11
-// 	vpcmpeqd	%ymm1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm10
-// 	vpsrlq	$32, %ymm10, %ymm10
-// 	vpshufd	$245, %ymm11, %ymm11
-// 	vpmuludq	%ymm2, %ymm11, %ymm11
-// 	vpblendw	$204, %ymm11, %ymm10, %ymm10
-// 	vpsrld	$1, %ymm10, %ymm10
-// 	vpaddd	%ymm10, %ymm0, %ymm0
+// 	vmovups	(%rdi,%rax,4), %zmm8
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm5, %zmm5
+// 	vmovups	256(%rdi,%rax,4), %zmm8
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm5, %zmm5
+// 	vmovups	64(%rdi,%rax,4), %zmm8
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm6, %zmm6
+// 	vmovups	320(%rdi,%rax,4), %zmm8
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm6, %zmm6
+// 	vmovups	128(%rdi,%rax,4), %zmm8
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm7, %zmm7
+// 	vmovups	384(%rdi,%rax,4), %zmm8
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm7, %zmm7
+// 	vmovups	192(%rdi,%rax,4), %zmm8
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm0, %zmm0
+// 	vmovups	448(%rdi,%rax,4), %zmm8
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm0, %zmm0
 // 	addq	$128, %rax
 // 	cmpq	%rsi, %rax
 // 	jb	.LBB1_1
-// 	vpaddd	%ymm4, %ymm3, %ymm3
-// 	vpaddd	%ymm6, %ymm5, %ymm5
-// 	vpaddd	%ymm5, %ymm3, %ymm3
-// 	vpaddd	%ymm8, %ymm7, %ymm7
-// 	vpaddd	%ymm0, %ymm9, %ymm9
-// 	vpaddd	%ymm9, %ymm7, %ymm7
-// 	vpaddd	%ymm7, %ymm3, %ymm3
-// 	vextracti128	$1, %ymm3, %xmm0
-// 	vpaddd	%xmm0, %xmm3, %xmm0
-// 	vpsrldq	$8, %xmm0, %xmm1
-// 	vpaddd	%xmm1, %xmm0, %xmm0
-// 	vpsrldq	$4, %xmm0, %xmm1
-// 	vpaddd	%xmm1, %xmm0, %xmm0
-// 	vmovd	%xmm0, %eax
+// 	vpaddd	%zmm6, %zmm5, %zmm5
+// 	vpaddd	%zmm0, %zmm7, %zmm7
+// 	vpaddd	%zmm7, %zmm5, %zmm5
+// 	vextracti64x4	$0, %zmm5, %ymm0
+// 	vextracti64x4	$1, %zmm5, %ymm1
+// 	vpaddd	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm1
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm1
+// 	vpsrldq	$4, %xmm1, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm1
+// 	vmovd	%xmm1, %eax
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.sum_quotients_zen5.v256.4924924949249249492492494924924949249249492492494924924949249249:
+// .Lconst.sum_quotients_zen5.v512.00000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// .section	.rodata
+// .Lconst.sum_quotients_zen5.v512.fffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffe:
+// 	.quad	18446744069414584318
+// 	.quad	18446744069414584318
+// 	.quad	18446744069414584318
+// 	.quad	18446744069414584318
+// 	.quad	18446744069414584318
+// 	.quad	18446744069414584318
+// 	.quad	18446744069414584318
+// 	.quad	18446744069414584318
+// .section	.rodata
+// .Lconst.sum_quotients_zen5.v512.49249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249:
 // 	.quad	5270498307387724361
 // 	.quad	5270498307387724361
 // 	.quad	5270498307387724361
 // 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// .section	.rodata
+// .Lconst.sum_quotients_zen5.v512.0000001f0000000f0000001d0000000d0000001b0000000b00000019000000090000001700000007000000150000000500000013000000030000001100000001:
+// 	.quad	73014444033
+// 	.quad	81604378627
+// 	.quad	90194313221
+// 	.quad	98784247815
+// 	.quad	107374182409
+// 	.quad	115964117003
+// 	.quad	124554051597
+// 	.quad	133143986191
 // ```

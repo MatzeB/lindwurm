@@ -58,8 +58,8 @@ define void @accumulate(ptr %p, i32 %x, ptr %out) #0 {
   ret void
 }
 
-; A graph with a shuffle that has no ZMM selection: the product of 16 lanes
-; becomes two of YMM registers.
+; A graph with a shuffle across the halves of one vector: the product of 16
+; lanes and the `vpermd` in ZMM registers.
 define void @dot_reversed(ptr %t, ptr %w, ptr %out) #0 {
   %a = load <32 x i16>, ptr %t, align 2
   %b = load <32 x i16>, ptr %w, align 2

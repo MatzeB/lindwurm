@@ -110,8 +110,9 @@ define void @conditional_copy(ptr %p, ptr %q, ptr %out) #0 {
   ret void
 }
 
-; A graph with a shuffle across the halves keeps YMM pieces: the bits of
-; its mask come from the `movmsk` of each.
+; A shuffle across the halves of one vector (`vpermpd`) before the
+; compare: the graph stays in ZMM registers and its mask in a mask
+; register.
 define i8 @reversed_bits(ptr %p, ptr %q) #0 {
   %a = load <8 x double>, ptr %p, align 8
   %b = load <8 x double>, ptr %q, align 8

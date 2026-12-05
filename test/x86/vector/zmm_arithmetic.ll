@@ -85,8 +85,8 @@ define void @fma_chain_prefer256(ptr %a, ptr %b, ptr %c, ptr %d, ptr %out) #1 {
   ret void
 }
 
-; A shuffle across the halves has no ZMM selection yet: its graph keeps
-; YMM pieces.
+; A shuffle that moves lanes across the halves of one vector: `vpermpd`
+; with the lane indices from a constant.
 define void @reversed(ptr %a, ptr %b, ptr %out) #0 {
   %va = load <8 x double>, ptr %a, align 8
   %vb = load <8 x double>, ptr %b, align 8

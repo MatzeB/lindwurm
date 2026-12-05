@@ -182,19 +182,19 @@ func @dot_reversed {
 }
 // ```output
 // dot_reversed:
-// 	vmovups	32(%rsi), %ymm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpmaddwd	32(%rdi), %ymm0, %ymm0
-// 	vpmaddwd	(%rdi), %ymm1, %ymm1
-// 	vmovups	.Lconst.dot_reversed.v256.0000000000000001000000020000000300000004000000050000000600000007(%rip), %ymm2
-// 	vpermd	%ymm0, %ymm2, %ymm0
-// 	vmovups	%ymm0, (%rdx)
-// 	vpermd	%ymm1, %ymm2, %ymm2
-// 	vmovups	%ymm2, 32(%rdx)
+// 	vmovups	(%rsi), %zmm0
+// 	vpmaddwd	(%rdi), %zmm0, %zmm0
+// 	vmovups	.Lconst.dot_reversed.v512.000000000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f(%rip), %zmm1
+// 	vpermd	%zmm0, %zmm1, %zmm1
+// 	vmovups	%zmm1, (%rdx)
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.dot_reversed.v256.0000000000000001000000020000000300000004000000050000000600000007:
+// .Lconst.dot_reversed.v512.000000000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f:
+// 	.quad	60129542159
+// 	.quad	51539607565
+// 	.quad	42949672971
+// 	.quad	34359738377
 // 	.quad	25769803783
 // 	.quad	17179869189
 // 	.quad	8589934595

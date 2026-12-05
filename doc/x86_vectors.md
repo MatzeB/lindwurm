@@ -995,8 +995,14 @@ lane 0 of an undefined vector that only splats read: `vpbroadcastd %ebp,
 memory), a scalar put into lane 0 of zeros, the shuffles that join two
 256-bit vectors or take one apart, those that keep the low 128 or 256 bits
 and take zeros for the rest (`vmovdqa` of the XMM or YMM register, which
-zeroes the ZMM register above it, `zmm_zero_upper()`), and the 512-bit
-`pclmulqdq` and `pternlog` intrinsics. Anything else on a 512-bit vector, a
+zeroes the ZMM register above it, `zmm_zero_upper()`), those that move the
+word, dword or qword lanes of one vector anywhere in it (`vpermw`,
+`vpermd`, `vpermq` with a constant of lane indices, `zmm_permute()`), the
+divisions of word and dword lanes by one constant (the multiply-high
+sequences, with one `vpermt2d` for SSE4.1's `psrlq` and `pblendw` and
+`vpminud` and an add for the saturating increment's compare, which would
+make a mask register), and the 512-bit `pclmulqdq` and `pternlog`
+intrinsics. Anything else on a 512-bit vector, a
 gather or a shuffle across the halves, keeps the graph on YMM pieces.
 
 Selection works on such an operation with `X86ISel.zmm` set, from the

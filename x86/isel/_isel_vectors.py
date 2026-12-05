@@ -78,6 +78,7 @@ from x86.isel.vector import (
     lane_index,
     vector_bits,
     zero_lane_insert,
+    zmm_permute,
     zmm_subvector,
     zmm_zero_upper,
 )
@@ -1754,8 +1755,10 @@ def _zmm_shuffle(
     """The shuffles of 512-bit vectors that vector legalization lets
     through (`_zmm_operation()` in x86/isel/vector_legalize.py): broadcasts
     of a scalar, two 256-bit vectors joined (`vinserti64x4 $1`, the lower
-    one read as the ZMM register around it), and a 256-bit half taken out
-    (`vextracti64x4`)."""
+    one read as the ZMM register around it), a 256-bit half taken out
+    (`vextracti64x4`), the low 128 or 256 bits kept with zeros above
+    (`zmm_zero_upper()`) and the lanes of one vector moved anywhere in it
+    (`zmm_permute()`)."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     if (
@@ -1768,6 +1771,9 @@ def _zmm_shuffle(
     if kept is not None:
         return _zero_upper_zmm(ctx, block, a, kept)
     first = zmm_subvector(instruction)
+    if first is None and (width := zmm_permute(instruction)) is not None:
+        floating = not isinstance(typ.element_type, IntegerType)
+        return _permute_zmm(ctx, block, a, mask, width, floating=floating)
     if first == ZMM_JOIN:
         op = ins.I_VINSERTI64X4Zrri
         operation = new_mi_operation(op, block, op.properties_type(src3=1))
@@ -1802,6 +1808,38 @@ def _zmm_shuffle(
         return _shift(ctx, block, quarter, first % part * width // 8)
     finally:
         ctx.ymm, ctx.zmm = outer
+
+
+def _permute_zmm(
+    ctx: X86ISel,
+    block: Block,
+    value: Value,
+    mask: tuple[int | None, ...],
+    width: int,
+    *,
+    floating: bool,
+) -> Value:
+    """The `width`-bit lanes of the 512-bit `value` in the order `mask`
+    names, undefined lanes in place: `vpermw`, `vpermd` or `vpermq` with
+    the lane indices from a constant, `vpermps` or `vpermpd` for
+    floating-point lanes."""
+    lanes = 512 // width
+    indices = constant_bits(
+        ctx,
+        sum(
+            ((k if lane is None else lane) % lanes) << (width * k)
+            for k, lane in enumerate(mask)
+        ),
+        512,
+    )
+    if floating:
+        op = ins.I_VPERMPSZrr if width == 32 else ins.I_VPERMPDZrr
+    else:
+        op = {16: ins.I_VPERMWZrr, 32: ins.I_VPERMDZrr, 64: ins.I_VPERMQZrr}[width]
+    operation = new_mi_operation(op, block)
+    add_reg_op(operation, op.OP_src1, indices)
+    _reg_op(ctx, operation, op.OP_src2, value)
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _zero_upper_zmm(ctx: X86ISel, block: Block, value: Value, kept: int) -> Value:
@@ -3077,13 +3115,24 @@ def _multiply_high_dwords(
     of the even lanes and of the odd ones moved down, the high dwords of the
     products put back together. Without SSE4.1 a signed high half is the
     unsigned one corrected for negative factors:
-    `mulhs(x, m) = mulhu(x, m) - (x < 0 ? m : 0) - (m < 0 ? x : 0)`."""
+    `mulhs(x, m) = mulhu(x, m) - (x < 0 ? m : 0) - (m < 0 ? x : 0)`. ZMM
+    registers have no `pblendw`: one `vpermt2d` takes the high dwords of
+    both products, as llc's."""
     sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
     factor = _splat(ctx, magic, 32)
     op = ins.I_PMULDQrr if signed and sse41 else ins.I_PMULUDQrr
     even = _binary(ctx, block, op, x, factor)
     odd = _binary(ctx, block, op, _unary(ctx, block, ins.I_PSHUFDri, x, 0xF5), factor)
-    if sse41:
+    if ctx.zmm:
+        # Lane 2i from the even products' dword 2i + 1, lane 2i + 1 from
+        # the odd ones' (indices from 16 name the second table).
+        indices = sum((k | 1 | (16 if k & 1 else 0)) << (32 * k) for k in range(16))
+        permute = new_mi_operation(ins.I_VPERMT2DZrr, block)
+        add_reg_op(permute, ins.I_VPERMT2DZrr.OP_src1, even)
+        add_reg_op(permute, ins.I_VPERMT2DZrr.OP_src2, constant_bits(ctx, indices, 512))
+        add_reg_op(permute, ins.I_VPERMT2DZrr.OP_src3, odd)
+        high = add_reg_res(permute, ins.I_VPERMT2DZrr.RES_dst)
+    elif sse41:
         even = _unary(ctx, block, ins.I_PSRLQri, even, 32)
         high = _binary(ctx, block, ins.I_PBLENDWrri, even, odd, 0xCC)
     else:
@@ -3215,6 +3264,16 @@ def _divide_lanes(
                 dividend = _binary(ctx, block, add, dividend, ones)
             elif width == 16:
                 dividend = _binary(ctx, block, ins.I_PADDUSWrr, dividend, ones)
+            elif ctx.zmm:
+                # A compare of ZMM registers makes a mask register:
+                # min(x, 2^32 - 2) + 1 instead.
+                dividend = _binary(
+                    ctx,
+                    block,
+                    add,
+                    _binary(ctx, block, ins.I_PMINUDrr, dividend, _splat(ctx, -2, 32)),
+                    ones,
+                )
             else:
                 all_ones = _bits(ctx, -1)
                 largest = _binary(ctx, block, ins.I_PCMPEQDrr, dividend, all_ones)

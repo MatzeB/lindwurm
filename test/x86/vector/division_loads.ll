@@ -5,7 +5,8 @@ target triple = "x86_64-unknown-linux-gnu"
 ; loads two vectors and divides them by a constant. The divisions cannot trap,
 ; so the loads of later steps wait for nothing but their address, and a step
 ; is computed while the next loads: no vector is spilled. The same with
-; AVX-512's 32 registers (znver5), where the vectors stay in YMM pieces.
+; AVX-512 (znver5) in ZMM registers, the halves of the products put
+; together by `vpermt2d`.
 define i32 @sum_quotients(ptr %p, i64 %n) #0 {
 entry:
   br label %loop
