@@ -22,7 +22,7 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ext_ops import GatherProperties, I_PtrAdd
+from isel.generic_ext_ops import GatherProperties, I_PtrAdd, ScatterProperties
 from isel.isel import (
     isel_map_state,
     isel_map_value,
@@ -38,6 +38,7 @@ from llvm_ir.constants import (
 from llvm_ir.instructions import FLAG_NSW
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_i1
 from mir.mioperation import (
+    MIOperandSpec,
     MIOperationName,
     RegisterClassOperand,
     add_mi_operand,
@@ -244,7 +245,34 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
         # first where it lives on.
         isel._isel_reg_op(ctx, operation, op.OP_mask, mask)
 
-    name = op.OP_src2.name
+    _indexed_address(ctx, operation, op.OP_src2, base, index, scale, displacement)
+
+    state = add_state_res(operation, op.RES_state)
+    isel_map_state(ctx, gather, state)
+    value = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_mask_wb)
+    isel_map_value(ctx, gather, value)
+    return state, value
+
+
+def _copy(ctx: X86ISel, block: object, value: Value, bits: int) -> Value:
+    op = ins.I_VMOVAPSYrr if bits == 256 else ins.I_MOVAPSrr
+    operation = new_mi_operation(op, block)  # ty: ignore[invalid-argument-type]
+    isel._isel_reg_op(ctx, operation, op.OP_src, value)
+    return add_reg_res(operation, op.RES_dst)
+
+
+def _indexed_address(
+    ctx: X86ISel,
+    operation: Operation,
+    spec: MIOperandSpec,
+    base: Value,
+    index: Value,
+    scale: int,
+    displacement: int = 0,
+) -> None:
+    """The VSIB base, displacement and packed indices of an indexed access."""
+    name = spec.name
     assert name is not None
     properties = getattr(operation.properties, name)
     assert isinstance(properties, AddressProperties)
@@ -267,16 +295,40 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
     properties.index = operand.number
     isel_set_or_enqueue(ctx, operand, index)
 
-    state = add_state_res(operation, op.RES_state)
-    isel_map_state(ctx, gather, state)
-    value = add_reg_res(operation, op.RES_dst)
-    add_reg_res(operation, op.RES_mask_wb)
-    isel_map_value(ctx, gather, value)
-    return state, value
+
+_SCATTERS = {
+    (2, 32): ins.I_VPSCATTERQDZ128mr,
+    (4, 32): ins.I_VPSCATTERQDZ256mr,
+    (8, 32): ins.I_VPSCATTERQDZmr,
+    (2, 64): ins.I_VPSCATTERQQZ128mr,
+    (4, 64): ins.I_VPSCATTERQQZ256mr,
+    (8, 64): ins.I_VPSCATTERQQZmr,
+}
 
 
-def _copy(ctx: X86ISel, block: object, value: Value, bits: int) -> Value:
-    op = ins.I_VMOVAPSYrr if bits == 256 else ins.I_MOVAPSrr
-    operation = new_mi_operation(op, block)  # ty: ignore[invalid-argument-type]
-    isel._isel_reg_op(ctx, operation, op.OP_src, value)
-    return add_reg_res(operation, op.RES_dst)
+def select_scatter(ctx: X86ISel, scatter: Operation) -> Value:
+    base, index, source = g.data_inputs(scatter)
+    typ = g.value_type(source)
+    assert isinstance(typ, VectorType)
+    lanes = typ.num_elements
+    bits = ctx.data_layout.size_in_bits(typ.element_type)
+    opcode = _SCATTERS[lanes, bits]
+    block = isel_parent(ctx, scatter)
+    props = scatter.props(ScatterProperties)
+    if props.mask == (1 << lanes) - 1:
+        ones = new_mi_operation(ins.I_KSET1W, block)
+        mask = add_reg_res(ones, ins.I_KSET1W.RES_dst)
+    else:
+        constant = isel._isel_int_constant(ctx, props.mask, 32)
+        mask = isel._register_move(ctx, block, ins.I_KMOVWkr, constant)
+    operation = new_mi_operation(opcode, block)
+    isel._isel_state_op(
+        ctx, operation, opcode.OP_state, isel._state_input(ctx, scatter)
+    )
+    add_reg_op(operation, opcode.OP_mask, mask)
+    isel._isel_reg_op(ctx, operation, opcode.OP_src, source)
+    _indexed_address(ctx, operation, opcode.OP_dst, base, index, props.scale)
+    state = add_state_res(operation, opcode.RES_state)
+    add_reg_res(operation, opcode.RES_mask_wb)
+    isel_map_state(ctx, scatter, state)
+    return state

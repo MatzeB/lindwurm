@@ -54,7 +54,14 @@ from isel.generic_build import (
     build_values,
     function_of,
 )
-from isel.generic_ext_ops import I_Gather, I_PtrAdd, I_SExtInReg, I_ZExtInReg
+from isel.generic_ext_ops import (
+    I_Gather,
+    I_PtrAdd,
+    I_Scatter,
+    I_SExtInReg,
+    I_ZExtInReg,
+    ScatterProperties,
+)
 from isel.generic_ops import (
     BinOpProperties,
     BuiltinCallProperties,
@@ -108,7 +115,13 @@ from mir.arbitrary import is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import join_states, optional_input_state, state_result, type_state
+from mir.mistate import (
+    input_state,
+    join_states,
+    optional_input_state,
+    state_result,
+    type_state,
+)
 
 from .rewrite_utils import declare_function
 from .vector_saturation import (
@@ -548,8 +561,10 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
                 return "Cannot index lanes narrower than a byte at a variable index"
     elif name is ops.I_ShuffleVector:
         assert g.vector_mask(operation.results[0]) is not None
-    elif (lanes and name in _LANEWISE | {ops.I_GetElementPtr}) or (
-        not lanes and _piece_rewritable(ctx, operation)
+    elif (
+        (lanes and name in _LANEWISE | {ops.I_GetElementPtr})
+        or (not lanes and _piece_rewritable(ctx, operation))
+        or name is I_Scatter
     ):
         pass
     elif lanes and name is I_Gather:
@@ -2288,11 +2303,65 @@ def _fold_sources(
     return result
 
 
+def _scatter_parts(ctx: Context, operation: Operation, lanes: bool) -> None:
+    base, index, stored = g.data_inputs(operation)
+    index_type, data_type = g.value_type(index), g.value_type(stored)
+    assert isinstance(index_type, VectorType) and isinstance(data_type, VectorType)
+    props = operation.props(ScatterProperties)
+    count = 1 if lanes else chunk_lanes(ctx.policy, ctx.layout, [index_type, data_type])
+    state = input_state(operation)
+    for first in range(0, data_type.num_elements, count):
+        mask = (props.mask >> first) & ((1 << count) - 1)
+        if not mask:
+            continue
+        if lanes:
+            offset = _get_lane(ctx, operation, index, first)
+            if props.scale != 1:
+                offset = build_value(
+                    operation.block,
+                    ops.I_Mul,
+                    IntegerType(64),
+                    (offset, _integer(operation, props.scale, 64)),
+                    BinOpProperties(),
+                )
+            pointer = build_value(
+                operation.block,
+                I_PtrAdd,
+                g.value_type(base),
+                (base, offset),
+                MIOperationProperties(),
+            )
+            (state,) = build_values(
+                operation.block,
+                ops.I_Store,
+                (type_state,),
+                (_get_lane(ctx, operation, stored, first), pointer, state),
+                StoreProperties(align=props.align),
+            )
+        else:
+            (state,) = build_values(
+                operation.block,
+                I_Scatter,
+                (type_state,),
+                (
+                    base,
+                    _subvector(ctx, operation, index, first, count),
+                    _subvector(ctx, operation, stored, first, count),
+                    state,
+                ),
+                ScatterProperties(scale=props.scale, align=props.align, mask=mask),
+            )
+        _record_split_state(ctx, operation, state)
+
+
 def _rewrite(ctx: Context, operation: Operation) -> None:
     name = operation.name
     inputs = g.data_inputs(operation)
     lanes = operation in ctx.unrolled
     result: Value
+    if name is I_Scatter:
+        _scatter_parts(ctx, operation, lanes)
+        return
     if masked_kind(operation) is MaskedKind.STORE:
         assert not lanes
         *_, vector_type = masked_parts(operation)
@@ -3577,6 +3646,7 @@ _PIECE_OPERATIONS = frozenset(
         ops.I_ShuffleVector,
         ops.I_BitCast,
         I_Gather,
+        I_Scatter,
         *(_LANEWISE - {ops.I_ICmp, ops.I_FCmp, ops.I_Select}),
     )
 )

@@ -45,6 +45,7 @@ from isel.generic_ext_ops import (
     I_Gather,
     I_JumpTable,
     I_PtrAdd,
+    I_Scatter,
     I_SExtInReg,
     I_UMulHigh,
     I_ZExtInReg,
@@ -9243,6 +9244,7 @@ STATE_RULES: dict[OperationName, StateRule] = {
     generic_ops.I_Unreachable: _isel_unreachable,
     generic_ops.I_Load: _isel_load_state,
     I_Gather: _isel_gather_state,
+    I_Scatter: _isel_gather.select_scatter,
     generic_ops.I_Store: _isel_store,
 }
 

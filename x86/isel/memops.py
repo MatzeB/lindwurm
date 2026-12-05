@@ -106,7 +106,9 @@ def masked_memory_legality(policy: X86Policy) -> MaskedMemoryLegality:
 def _legal_masked(features: X86Feature, access: MaskedAccess) -> bool:
     if access.kind in (MaskedKind.LOAD, MaskedKind.STORE):
         return _legal_masked_load_store(features, access)
-    return _legal_gather_scatter(features, access)
+    if access.kind is MaskedKind.SCATTER:
+        return _legal_scatter(features, access.typ)
+    return _legal_gather(features, access)
 
 
 def has_narrow_masked_moves(features: X86Feature) -> bool:
@@ -142,13 +144,32 @@ def _legal_masked_load_store(features: X86Feature, access: MaskedAccess) -> bool
     return size >= 128 and size & (size - 1) == 0
 
 
-def _legal_gather_scatter(features: X86Feature, access: MaskedAccess) -> bool:
+def _legal_scatter(features: X86Feature, typ: VectorType) -> bool:
+    """Qword-index scatters. Every piece is selectable even after splitting."""
+    # The shared opmask copy/spill support uses KMOVQ (AVX-512BW).
+    required = X86Feature.FeatureAVX512 | X86Feature.FeatureBWI | X86Feature.FeatureVLX
+    if (
+        required not in features
+        or X86Feature.TuningPreferNoScatter in features
+        or typ.scalable
+        or typ.num_elements < 2
+    ):
+        return False
+    if typ.num_elements & (typ.num_elements - 1):
+        return False
+    element = typ.element_type
+    return element in (typ_float, typ_double, PointerType(0)) or (
+        isinstance(element, IntegerType) and element.bits in (32, 64)
+    )
+
+
+def _legal_gather(features: X86Feature, access: MaskedAccess) -> bool:
     """AVX2's gathers, as LLVM's `isLegalMaskedGather()` keeps them: on a
     CPU with fast gathers, or AVX-512 for at least an XMM of data, without
     explicit gather avoidance,
     for float, double, i32, i64 and pointer lanes, a power of two and more
-    than one (doc/x86_vectors.md, "Gathers"). Scatters need AVX-512, and
-    selection has none of its forms; CPUs with AVX-512 take AVX2's."""
+    than one (doc/x86_vectors.md, "Gathers"). CPUs with AVX-512
+    still take the AVX2 gather forms here."""
     if (
         access.kind is not MaskedKind.GATHER
         or X86Feature.FeatureAVX2 not in features

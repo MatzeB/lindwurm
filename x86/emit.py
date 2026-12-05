@@ -74,6 +74,7 @@ from .gen.instructions import (
     I_AVX512_512_SET0,
     I_AVX512_512_SETALLONES,
     I_AVX_SET0,
+    I_KSET1W,
     I_V_SET0,
     I_V_SETALLONES,
     I_MOV32r0,
@@ -817,6 +818,7 @@ _TERNLOG_ONES = "vpternlogd\t{$255, $dst, $dst, $dst|$dst, $dst, $dst, 255}"
 # Pseudo instructions LLVM expands after allocation, which have no assembly
 # string of their own; those of `_AVX_PSEUDO_ASMSTRINGS` differ with AVX.
 _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
+    I_KSET1W: "kxnorw\t$dst, $dst, $dst",
     I_MOV32r0: "xor{l}\t{$dst, $dst|$dst, $dst}",
     I_SETB_C32r: "sbb{l}\t{$dst, $dst|$dst, $dst}",
     I_SETB_C64r: "sbb{q}\t{$dst, $dst|$dst, $dst}",

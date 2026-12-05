@@ -1,4 +1,4 @@
-"""Gathers a target keeps: `llvm.masked.gather` as `g.gather`.
+"""Indexed memory a target keeps. Gathers: `llvm.masked.gather` as `g.gather`.
 
 `form_gather()` replaces a call of `llvm.masked.gather` that the target's
 legality hook keeps (`rewrite_masked_memory()`) with the generic operation
@@ -50,7 +50,13 @@ from isel.generic_build import (
     build_values,
     function_of,
 )
-from isel.generic_ext_ops import GatherProperties, I_Gather, I_PtrAdd
+from isel.generic_ext_ops import (
+    GatherProperties,
+    I_Gather,
+    I_PtrAdd,
+    I_Scatter,
+    ScatterProperties,
+)
 from isel.generic_ops import BinOpProperties, CastProperties, GetElementPtrProperties
 from llvm_ir.constants import (
     Constant,
@@ -418,5 +424,35 @@ def form_gather(
     )
     replace_uses_with(call.results[0], value)
     replace_uses_with(state_result(call), new_state)
+    invalidate_operation(call)
+    _remove_unread(pointers)
+
+
+def form_scatter(
+    call: Operation,
+    layout: DataLayout,
+    pointers: Value,
+    align: int,
+    active: list[bool],
+    stored: Value,
+) -> None:
+    """Decompose a constant-mask scatter like a gather, with qword indices."""
+    builder = _Builder(call)
+    address = _decompose(pointers, layout, 64, builder)
+    base = _base(builder, address, 64)
+    index, scale = _index(builder, address, len(active), 64)
+    index_type = g.value_type(index)
+    assert isinstance(index_type, VectorType)
+    if index_type.element_type != IntegerType(64):
+        index = _extended(builder, index, 64)
+    mask = sum(1 << lane for lane, bit in enumerate(active) if bit)
+    (state,) = build_values(
+        call.block,
+        I_Scatter,
+        (type_state,),
+        (base, index, stored, input_state(call)),
+        ScatterProperties(scale=scale, align=align, mask=mask),
+    )
+    replace_uses_with(state_result(call), state)
     invalidate_operation(call)
     _remove_unread(pointers)

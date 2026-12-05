@@ -1147,11 +1147,10 @@ The lanes must be float, double, i32, i64 or pointers, and there must be more th
 one; we also require a power of two of them. ScalarizeMaskedMemIntrin
 expands every other gather, as we do. The target answers this through the
 legality hook of `rewrite_masked_memory()` (`MaskedAccess`, x86's
-`_legal_gather_scatter()` in `x86/isel/memops.py`), with these rules.
+`_legal_gather()` in `x86/isel/memops.py`), with these rules.
 
 The gather selector uses AVX2 forms and their vector masks on AVX-512
-CPUs too. Scatters and AVX-512 gather forms would need their `k` mask
-registers and masked EVEX operand modeling.
+CPUs too.
 
 ### The generic form
 
@@ -1436,7 +1435,23 @@ Operations on legal types are legal where selection has a packed form
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
 | masked loads and stores | with AVX, legal on a power of two of whole XMM registers of 32- or 64-bit lanes (`vmaskmov*`), split into the pieces' width; with VBMI in ZMM pieces, wide byte loads under a constant mask that shuffles read gathered by `vmovdqu8` and `vpermt2b`; the rest expanded before legalization | short ones widened, as LLVM does |
 | gathers | with fast AVX2 gathers, kept as `g.gather` and split; otherwise expanded before legalization (`rewrite_masked_memory()`) | |
-| scatters | expanded before legalization | |
+| scatters | AVX-512 constant masks with qword indices | variable masks and narrower indices |
+
+### Constant-mask scatters
+
+Legal constant-mask scatters with several active lanes become `g.scatter`
+with a scalar base, a packed qword index, the stored vector and a state
+operand. They share gather's address decomposition and use a bitset in the
+operation's properties. Vector legalization splits matching lanes of the
+data and index, shifts the mask for each piece, and chains the stores from
+low to high lanes. A graph that must scalarize makes stores in that same
+order.
+
+Selection uses `vpscatterqd` or `vpscatterqq` on targets with AVX-512F, BW
+and VL. The vector index is part of a VSIB address. The hardware clears the
+mask, so the opcode ties the mask input to its write-back result. Repeated
+and overlapping addresses retain the store order required by LLVM. BW is
+needed for the allocator's mask copies and spills.
 
 ## Validation and future quality work
 

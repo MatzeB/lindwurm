@@ -12,7 +12,12 @@ from __future__ import annotations
 from ir.ir import Operation
 from ir.verify import VerifyContext
 from isel.extensions import ExtensionKind
-from isel.generic_ext_ops import FMAProperties, GatherProperties, I_ExtractInteger
+from isel.generic_ext_ops import (
+    FMAProperties,
+    GatherProperties,
+    I_ExtractInteger,
+    ScatterProperties,
+)
 from isel.generic_ops import (
     BINOP_ALLOWED_FLAGS,
     COMPARE_ALLOWED_FLAGS,
@@ -116,6 +121,11 @@ def check_generic_properties(ctx: VerifyContext, operation: Operation) -> bool:
             8,
         ):
             ctx.error("Gather scale must be 1, 2, 4 or 8")
+
+    if isinstance(properties, ScatterProperties) and (
+        type(properties.mask) is not int or properties.mask <= 0
+    ):
+        ctx.error("Scatter mask must be a positive integer")
 
     if isinstance(properties, AtomicAccessProperties):
         _check_atomic_access(ctx, properties)

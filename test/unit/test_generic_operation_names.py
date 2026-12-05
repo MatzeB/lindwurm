@@ -18,10 +18,12 @@ from isel.generic_ext_ops import (
     I_JoinIntegers,
     I_JumpTable,
     I_PtrAdd,
+    I_Scatter,
     I_SExtInReg,
     I_SubBorrow,
     I_UMulHigh,
     I_ZExtInReg,
+    ScatterProperties,
 )
 from isel.generic_ops import BuiltinCallProperties
 from isel.llvm2mir import LLVM_TO_GENERIC
@@ -145,6 +147,7 @@ def test_generic_operation_property_types() -> None:
         g.I_Select: g.SelectProperties,
         g.I_FNeg: g.FNegProperties,
         I_Gather: GatherProperties,
+        I_Scatter: ScatterProperties,
         g.I_AtomicCmpXchg: g.AtomicCmpXchgProperties,
         g.I_AtomicRMW: g.AtomicRMWProperties,
         g.I_Fence: g.FenceProperties,

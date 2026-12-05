@@ -1,0 +1,79 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @llvm.masked.scatter.v16i32.v16p0(<16 x i32>, <16 x ptr>, <16 x i1>)
+declare void @llvm.masked.scatter.v4i64.v4p0(<4 x i64>, <4 x ptr>, <4 x i1>)
+declare void @scatter_dwords(ptr, ptr, ptr) #0
+declare void @scatter_qwords(ptr, ptr) #0
+attributes #0 = { "target-cpu"="x86-64-v4" }
+}
+g = import generic
+func @scatter_dwords {
+  attributes "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %base:llvm<ptr>, %offsets:llvm<ptr>, %data:llvm<ptr>):
+    %index:llvm<<16 x i64>>, %1:state = g.load [align=8] %offsets, %0
+    %value:llvm<<16 x i32>>, %2:state = g.load [align=4] %data, %0
+    %3:state = g.state_join %1:state, %2:state
+    %pointers:llvm<<16 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %index
+    %4:llvm<<16 x i1>> = g.constant [constant="<16 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %5:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=4, is_string=false)), ()), callee_name="llvm.masked.scatter.v16i32.v16p0", function_type=llvm<"void (<16 x i32>, <16 x ptr>, <16 x i1>)">] %value, %pointers, %4, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// scatter_dwords:
+// 	.cfi_startproc
+// 	kxnorw	%k1, %k1, %k1
+// 	vmovups	(%rdx), %ymm0
+// 	vmovups	32(%rdx), %ymm1
+// 	vmovups	(%rsi), %ymm2
+// 	vmovups	32(%rsi), %ymm3
+// 	vmovups	64(%rsi), %ymm4
+// 	vmovups	96(%rsi), %ymm5
+// 	vextracti128	$0, %ymm0, %xmm6
+// 	kxnorw	%k2, %k2, %k2
+// 	vpscatterqd	%xmm6, (%rdi,%ymm2,4) {%k2}
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	kxnorw	%k2, %k2, %k2
+// 	vpscatterqd	%xmm0, (%rdi,%ymm3,4) {%k2}
+// 	vextracti128	$0, %ymm1, %xmm0
+// 	kxnorw	%k2, %k2, %k2
+// 	vpscatterqd	%xmm0, (%rdi,%ymm4,4) {%k2}
+// 	vextracti128	$1, %ymm1, %xmm0
+// 	vpscatterqd	%xmm0, (%rdi,%ymm5,4) {%k1}
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scatter_qwords {
+  attributes "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %base:llvm<ptr>, %offsets:llvm<ptr>):
+    %index:llvm<<4 x i64>>, %1:state = g.load [align=8] %offsets, %0
+    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 7, i64 999, i64 13, i64 42>"]
+    %pointers:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<i8>] %base, %index
+    %3:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 true>"]
+    %4:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=8, is_string=false)), ()), callee_name="llvm.masked.scatter.v4i64.v4p0", function_type=llvm<"void (<4 x i64>, <4 x ptr>, <4 x i1>)">] %2, %pointers, %3, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// scatter_qwords:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	movl	$13, %eax
+// 	kmovw	%eax, %k1
+// 	vmovups	.Lconst.scatter_qwords.v256.000000000000002a000000000000000d00000000000003e70000000000000007(%rip), %ymm1
+// 	vpscatterqq	%ymm1, (%rdi,%ymm0) {%k1}
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.scatter_qwords.v256.000000000000002a000000000000000d00000000000003e70000000000000007:
+// 	.quad	7
+// 	.quad	999
+// 	.quad	13
+// 	.quad	42
+// ```

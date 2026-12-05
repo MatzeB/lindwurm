@@ -49,6 +49,9 @@ FIELD_SPECS = {
     "NoRexAddress": "field(init=False, default_factory=NoRexAddress)",
     "XMMIndexAddress": "field(init=False, default_factory=XMMIndexAddress)",
     "YMMIndexAddress": "field(init=False, default_factory=YMMIndexAddress)",
+    "EVEXXMMIndexAddress": "field(init=False, default_factory=EVEXXMMIndexAddress)",
+    "EVEXYMMIndexAddress": "field(init=False, default_factory=EVEXYMMIndexAddress)",
+    "ZMMIndexAddress": "field(init=False, default_factory=ZMMIndexAddress)",
 }
 
 # Conditional moves keep what the select they come from knew of its
@@ -166,6 +169,24 @@ OPERAND_TYPES = {
     ),
     "vy64mem": OperandType(
         "AddressOperand", "64", "YMMIndexAddress", variable_operands=True
+    ),
+    "vx32xmem": OperandType(
+        "AddressOperand", "32", "EVEXXMMIndexAddress", variable_operands=True
+    ),
+    "vx64xmem": OperandType(
+        "AddressOperand", "64", "EVEXXMMIndexAddress", variable_operands=True
+    ),
+    "vy32xmem": OperandType(
+        "AddressOperand", "32", "EVEXYMMIndexAddress", variable_operands=True
+    ),
+    "vy64xmem": OperandType(
+        "AddressOperand", "64", "EVEXYMMIndexAddress", variable_operands=True
+    ),
+    "vz32mem": OperandType(
+        "AddressOperand", "32", "ZMMIndexAddress", variable_operands=True
+    ),
+    "vz64mem": OperandType(
+        "AddressOperand", "64", "ZMMIndexAddress", variable_operands=True
     ),
 }
 
@@ -643,7 +664,18 @@ class OperandInfo:
 SAME_CONSTRAINT = re.compile(
     r"\$(?P<src>[a-zA-Z_][a-zA-Z0-9_]*) = \$(?P<dst>[a-zA-Z_][a-zA-Z0-9_]*)"
 )
-VSIB_MEMORY = ("vx32mem", "vx64mem", "vy32mem", "vy64mem")
+VSIB_MEMORY = (
+    "vx32mem",
+    "vx64mem",
+    "vy32mem",
+    "vy64mem",
+    "vx32xmem",
+    "vx64xmem",
+    "vy32xmem",
+    "vy64xmem",
+    "vz32mem",
+    "vz64mem",
+)
 EARLY_CLOBBER = re.compile(r"@earlyclobber \$(?P<name>[a-zA-Z_][a-zA-Z0-9_]*)")
 
 
@@ -1096,6 +1128,9 @@ from x86.operands import (
     ImmediateOperand,
     ConstantAddress,
     NoRexAddress,
+    EVEXXMMIndexAddress,
+    EVEXYMMIndexAddress,
+    ZMMIndexAddress,
     XMMIndexAddress,
     YMMIndexAddress,
 )

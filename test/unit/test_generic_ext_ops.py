@@ -26,6 +26,7 @@ EXTENSIONS = {
     "I_BitTest": "bit_test",
     "I_JumpTable": "jump_table",
     "I_Gather": "gather",
+    "I_Scatter": "scatter",
     "I_PtrAdd": "ptr_add",
     "I_FMA": "fma",
 }

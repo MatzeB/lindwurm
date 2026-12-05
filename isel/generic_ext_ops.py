@@ -36,6 +36,13 @@ class GatherProperties(MIOperationProperties):
 
 
 @dataclass(slots=True)
+class ScatterProperties(GatherProperties):
+    """Constant active lanes, in order from the least significant bit."""
+
+    mask: int = 0
+
+
+@dataclass(slots=True)
 class FMAProperties(MIOperationProperties):
     """Signs of the product and addend, applied before the single rounding."""
 
@@ -66,6 +73,8 @@ I_PtrAdd = _name("ptr_add")
 # A masked gather the target selects as it is (isel/gather.py): lane i loads
 # from `base + sext(index[i]) * scale` where the mask is set.
 I_Gather = _name("gather", properties_type=GatherProperties, state=(4, 1))
+# A masked scatter with a constant mask: base, index, stored value, state.
+I_Scatter = _name("scatter", properties_type=ScatterProperties, state=(3, 0))
 
 
 # Little-endian integer parts, retained at CFG and calling-convention boundaries.

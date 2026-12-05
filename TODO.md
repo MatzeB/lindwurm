@@ -520,10 +520,8 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   `x86/isel/vector_legalize.py`); a few graphs come out longer with YMM
   registers than with 128-bit pieces (JM/ldecod's `erc_api`, football's
   `common`). 256-bit types with AVX alone are not used.
-- Scatters are stored lane by lane on every target; llc keeps them with
-  AVX-512, and on 462.libquantum's train input executes 1.76G instructions
-  to llpc's 6.3G on EPYC Genoa (benchmark log, 2026-11-11 09:06). Gathers
-  have AVX2's forms; `vpscatter*` is not selected.
+- AVX-512F/BW/VL selects scatters with constant masks and qword indices.
+  Generalize to variable masks and dword indices (see item 25).
 - The lane decision in loops (`_decide()`, `_crowded_headers()`): the cut
   prices a vector kept whole at one per piece and an extract at the
   policy's cost, and sees neither the registers the lanes take nor what
@@ -2157,15 +2155,15 @@ independent restores fold after allocation. Admission still needs to account
 for copies introduced by ties as well as SSA liveness. See doc/regalloc.md.
 
 **25. AVX-512 forms and expanded-mask compile time.**
-`x86/isel/memops.py:_legal_gather_scatter()` selects no scatter forms;
-`isel/masked_memory.py:rewrite_masked_memory()` expands them lane by lane.
+`x86/isel/memops.py:_legal_scatter()` handles constant masks with qword
+indices. Retain variable masks and choose signed dword index forms where
+address analysis can prove they fit.
 ZMM pieces (doc/x86_vectors.md, "ZMM registers") cover lane-wise
 arithmetic, memory, conversions, splats, reductions, PMADDWD and compares
 into mask registers, and masked loads and stores of 32- and 64-bit lanes
 under them; a graph with a gather or a shuffle across the 256-bit halves of
-a 512-bit vector keeps YMM pieces: those need EVEX gathers and
-`vpermt2*`/`vshufi64x2` plans, and masked accesses of byte and word lanes
-(`vmovdqu8/16` under a mask) still expand. Logic of masks (`and` of two compares) goes through their lanes,
+a 512-bit vector keeps YMM pieces where it lacks EVEX gathers or the
+necessary shuffle plans. Logic of masks (`and` of two compares) goes through their lanes,
 `vpmovm2*` and `vpand`, where `kandb` would do; a mask that an edge passes
 on is its lanes, which the block after it turns back into a mask register
 (`vpmovq2m`); the compare of a 256-bit or narrower vector still makes

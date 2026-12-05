@@ -23,7 +23,7 @@ from isel.generic_build import (
     build_value,
     function_of,
 )
-from isel.generic_ext_ops import I_Gather
+from isel.generic_ext_ops import I_Gather, I_Scatter
 from isel.generic_ops import (
     BinOpProperties,
     BuiltinCallProperties,
@@ -650,7 +650,7 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     lane-wise intrinsics, masked loads and stores, lane inserts and
     extracts)."""
     name = operation.name
-    if name in _YMM_LANEWISE or name is I_Gather:
+    if name in _YMM_LANEWISE or name in (I_Gather, I_Scatter):
         return True
     if name in (ops.I_ICmp, ops.I_FCmp):
         return _mask_compare(operation, features)
@@ -862,6 +862,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     operation means the same with it (`zmm_form()` in
     x86/isel/_isel_vectors.py)."""
     name = operation.name
+    if name is I_Scatter:
+        return True
     if name in _ZMM_LANEWISE:
         return not (
             name in (ops.I_Load, ops.I_Store)
@@ -1226,9 +1228,8 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     def _unroll(self, operation: Operation, layout: DataLayout) -> bool:
         if operation.name in _CONSTANTS:
             return False
-        if operation.name is I_Gather:
-            # A form for every chunk of legal pieces (doc/x86_vectors.md,
-            # "Gathers"); its mask is a constant.
+        if operation.name in (I_Gather, I_Scatter):
+            # Their indexed memory forms cover the chunks of legal pieces.
             return False
         # A compare whose mask its sign extensions read, and those
         # extensions: one packed compare (isel/vector_masks.py).

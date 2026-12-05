@@ -69,11 +69,14 @@ from .operands import (
     CCODE,
     AddressProperties,
     ConstantAddress,
+    EVEXXMMIndexAddress,
+    EVEXYMMIndexAddress,
     NoRexAddress,
     RelocationType,
     Segment,
     XMMIndexAddress,
     YMMIndexAddress,
+    ZMMIndexAddress,
     select_hints,
 )
 from .setcc import I_SETCC32r
@@ -408,6 +411,12 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             return _parse_address(parse)
         case "NoRexAddress":
             return _parse_address(parse, NoRexAddress)
+        case "EVEXXMMIndexAddress":
+            return _parse_address(parse, EVEXXMMIndexAddress)
+        case "EVEXYMMIndexAddress":
+            return _parse_address(parse, EVEXYMMIndexAddress)
+        case "ZMMIndexAddress":
+            return _parse_address(parse, ZMMIndexAddress)
         case "XMMIndexAddress":
             return _parse_address(parse, XMMIndexAddress)
         case "YMMIndexAddress":

@@ -64,6 +64,8 @@ from .gen.registers import (
     CLS_VR128,
     CLS_VR128X,
     CLS_VR256,
+    CLS_VR256X,
+    CLS_VR512,
     X86SubReg,
 )
 
@@ -195,6 +197,30 @@ class YMMIndexAddress(AddressProperties):
 
     def index_class(self) -> RegisterClass:
         return CLS_VR256
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class EVEXXMMIndexAddress(AddressProperties):
+    """A VSIB address with its indices in an EVEX XMM register."""
+
+    def index_class(self) -> RegisterClass:
+        return CLS_VR128X
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class EVEXYMMIndexAddress(AddressProperties):
+    """A VSIB address with its indices in an EVEX YMM register."""
+
+    def index_class(self) -> RegisterClass:
+        return CLS_VR256X
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class ZMMIndexAddress(AddressProperties):
+    """A VSIB address with its indices in an EVEX ZMM register."""
+
+    def index_class(self) -> RegisterClass:
+        return CLS_VR512
 
 
 class CCODE(Enum):

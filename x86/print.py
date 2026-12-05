@@ -113,7 +113,13 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
             assert isinstance(value, int)
             return hex(value)
         case (
-            "AddressProperties" | "NoRexAddress" | "XMMIndexAddress" | "YMMIndexAddress"
+            "AddressProperties"
+            | "NoRexAddress"
+            | "XMMIndexAddress"
+            | "YMMIndexAddress"
+            | "EVEXXMMIndexAddress"
+            | "EVEXYMMIndexAddress"
+            | "ZMMIndexAddress"
         ):
             assert isinstance(value, AddressProperties)
             return _address_str(value, function)

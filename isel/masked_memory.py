@@ -57,7 +57,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name, callee_properties
-from isel.gather import form_gather
+from isel.gather import form_gather, form_scatter
 from isel.generic_build import (
     build,
     build_constant,
@@ -545,7 +545,24 @@ def rewrite_masked_memory(
     mask = constant_mask(lanes.mask)
     # The plain vector access, or none at all: neither needs the target.
     plain = mask is not None and (not any(mask) or (all(mask) and not lanes.scattered))
-    if not plain and legal(MaskedAccess(kind, lanes.typ, lanes.align)):
+    if (
+        not plain
+        and kind is MaskedKind.SCATTER
+        and mask is not None
+        and sum(mask) > 1
+        and g.value_type(lanes.pointer)
+        == VectorType(PointerType(0), lanes.typ.num_elements)
+        and layout.index_size_bits(0) == 64
+        and legal(MaskedAccess(kind, lanes.typ, lanes.align))
+    ):
+        assert lanes.stored is not None
+        form_scatter(call, layout, lanes.pointer, lanes.align, mask, lanes.stored)
+        return True
+    if (
+        kind is not MaskedKind.SCATTER
+        and not plain
+        and legal(MaskedAccess(kind, lanes.typ, lanes.align))
+    ):
         if kind is not MaskedKind.GATHER or mask is None:
             return False
         if any(mask):
