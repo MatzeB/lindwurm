@@ -2736,7 +2736,11 @@ this hook.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),
   `call *mem` for a folded load or a GOT call under `-fno-plt`, `call *reg`
   otherwise. Stack arguments are stored into the outgoing area before the
-  call, on the state chain. Folding
+  call, on the state chain. Calls using the fixed outgoing area in one
+  block are ordered by their data and state dependencies. Selection
+  connects each call's result state to the next setup where their existing
+  states are independent, so a pure or read-only call's arguments stay in
+  place until the call consumes them. Folding
   the callee load contracts its state dependencies: sibling loads precede both
   those stores and the call, and the consumed load output is excluded from the
   incoming join. See [state DAG integration](x86_state_dag.md). A variadic call sets `al` to the number of vector registers used by all

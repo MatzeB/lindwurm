@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from graph.loops import Loop, LoopInfo
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel.calling_convention import StackBlock
 from isel.isel import ISelContext
 from mir.mistack import StackObject
@@ -87,6 +87,10 @@ class X86ISel(ISelContext):
     # The selected operations that read or write RSP, by the source
     # operation they come from, as `StackAccess` pairs in program order.
     stack_accesses: dict[Operation, list[tuple[Operation, bool]]] = field(
+        default_factory=dict, repr=False
+    )
+    # State into the first setup access of calls using the fixed outgoing area.
+    stack_argument_starts: dict[Operation, OpOperand] = field(
         default_factory=dict, repr=False
     )
     # The condition and flags of each integer comparison that several users

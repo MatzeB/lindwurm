@@ -127,6 +127,7 @@ from mir.arbitrary import (
 )
 from mir.block_address import constant_block_address_symbol
 from mir.dead_arguments import remove_unused_block_arguments
+from mir.definition_order import definition_order
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
     DYNAMIC_STACK,
@@ -170,6 +171,7 @@ from mir.mistack import StackObject, frame_setup
 from mir.mistate import (
     STATE_JOIN,
     input_state,
+    join_states,
     optional_input_state,
     state_result,
     type_state,
@@ -1605,6 +1607,7 @@ class _MemoryAccess:
     anchor: Operation
     state: Value | None = None
     optional_input_state: Value | None = field(default=None, repr=False)
+    first_state: OpOperand | None = field(default=None, init=False, repr=False)
 
     def address(
         self,
@@ -1645,6 +1648,7 @@ class _MemoryAccess:
                 if self.optional_input_state is not None
                 else _state_input(self.ctx, self.anchor),
             )
+            self.first_state = operation.operands[0]
         else:
             add_state_op(operation, op.OP_state, self.state)
         return operation
@@ -2606,6 +2610,8 @@ def _isel_call(
         op = fp80_call.opcode(op, x87_results)
         properties = fp80_call.properties(op, properties)
     operation = new_mi_operation(op, block, properties)
+    if stack_access.first_state is not None and not tail and area_pointer is None:
+        ctx.stack_argument_starts[operation] = stack_access.first_state
     if stack_access.state is not None:
         add_state_op(operation, op.OP_state, stack_access.state)
     else:
@@ -9178,5 +9184,47 @@ def _select_function(ctx: X86ISel) -> MIFunction:
             break
 
     _isel_dynamic_stack.thread_stack_pointer(ctx)
+    _order_outgoing_stack_arguments(ctx.stack_argument_starts)
     discard_unused_lifetimes(stack_addresses(ctx.function))
     return ctx.function
+
+
+def _order_outgoing_stack_arguments(starts: dict[Operation, OpOperand]) -> None:
+    """Serialize calls using the fixed outgoing argument area.
+
+    Even a call with no source-level effects reads that area. Its stores
+    and the call are already a state chain; the next call's chain must
+    start after it. Definition order respects calls used as arguments to
+    other calls even when their memory states are independent.
+    """
+    if len(starts) < 2:
+        return
+    counts: dict[Block, int] = {}
+    for call in starts:
+        counts[call.block] = counts.get(call.block, 0) + 1
+    blocks = [block for block, count in counts.items() if count > 1]
+    for block, operations in definition_order(blocks).items():
+        completed: dict[Value, int] = {}
+        previous: Value | None = None
+        calls = 0
+        for operation in operations:
+            # A state inherits the latest call it already waits for, if any.
+            rank = max(
+                (completed.get(o.value, 0) for o in operation.operands), default=0
+            )
+            incoming = starts.get(operation)
+            if incoming is not None:
+                if previous is not None and completed.get(incoming.value, 0) < calls:
+                    states = (
+                        (previous,)
+                        if is_arbitrary(incoming.value)
+                        else (incoming.value, previous)
+                    )
+                    incoming.set(join_states(block, states))
+                calls += 1
+                previous = state_result(operation)
+                completed[previous] = calls
+            elif rank:
+                for result in operation.results:
+                    if result.type is type_state:
+                        completed[result] = rank
