@@ -1,7 +1,7 @@
 //! Arguments passed in memory: `byval` blocks and the `sret` pointer (Python's
 //! `memory_arguments`, `sret_index`, `_copy_byval`).
 use super::{Result, Selector};
-use crate::ir::ValueId;
+use crate::ir::{OperationId, ValueId};
 use crate::llvm_ir::{Attribute, AttributeKind};
 use crate::x86::abi::Location;
 use crate::x86::builder::{Address, Input, MachineBuilder};
@@ -194,7 +194,7 @@ impl Selector<'_> {
     /// the call's state chain, as LLVM's CreateCopyOfByValArgument does. Blocks of up to 32 bytes
     /// move in quadwords, longer ones in XMM registers first.
     /// `destination` replaces the outgoing block, for a tail call's temporary copy and the
-    /// incoming block it fills.
+    /// incoming block it fills. Also returns the first operation in the state chain, if any.
     #[allow(clippy::too_many_arguments)] // Python's parameters
     pub(super) fn copy_byval(
         &mut self,
@@ -205,7 +205,8 @@ impl Selector<'_> {
         area: Option<ValueId>,
         source_alignment: u64,
         destination: Option<usize>,
-    ) -> Result<ValueId> {
+    ) -> Result<(ValueId, Option<OperationId>)> {
+        let mut first = None;
         let Location::Block {
             offset,
             size,
@@ -280,6 +281,7 @@ impl Selector<'_> {
                 // The count is made after the instruction, as Python does.
                 let count = self.int_constant(&num_bigint::BigInt::from(done / 8), 64)?;
                 self.cx.set_operand(copy.empty[0], Some(count));
+                first.get_or_insert(copy.op);
                 state = copy.state().expect("a copy's state");
             }
             let gcd = |a: u64, b: u64| -> u64 {
@@ -336,6 +338,7 @@ impl Selector<'_> {
                 ),
             };
             let loaded = self.build(builder)?;
+            first.get_or_insert(loaded.op);
             state = loaded.state().expect("a load's state");
             let (address, frame) = self.block_destination(area, slot, base + at)?;
             let mut builder = MachineBuilder::new(store, block)
@@ -348,7 +351,7 @@ impl Selector<'_> {
             let stored = self.build(builder)?;
             state = stored.state().expect("a store's state");
         }
-        Ok(state)
+        Ok((state, first))
     }
 
     /// `offset` into the frame slot of an outgoing block, or into a call area. A frame slot needs

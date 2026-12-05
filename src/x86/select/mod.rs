@@ -169,6 +169,9 @@ pub struct Selector<'a> {
     stack_state_chains: HashMap<OperationId, Vec<OperationId>>,
     /// The reads and writes of RSP of each of them, in program order.
     stack_accesses: HashMap<OperationId, Vec<dynamic_stack::StackAccess>>,
+    /// The state operand of the first argument store of each call using the fixed outgoing
+    /// area, in selection order (`calls::order_outgoing_stack_arguments`).
+    stack_argument_starts: Vec<(OperationId, OperandId)>,
     /// Whether the function is variadic, and what its `va_start` fills the `va_list` with.
     pub variadic: bool,
     /// Whether a parameter of the function is passed by value in memory.
@@ -463,6 +466,7 @@ impl<'a> Selector<'a> {
             callee_saves,
             stack_state_chains: HashMap::default(),
             stack_accesses: HashMap::default(),
+            stack_argument_starts: Vec::new(),
             variadic: false,
             own_byval: false,
             fp80_scratch: None,
@@ -479,6 +483,7 @@ impl<'a> Selector<'a> {
 
     fn finish(mut self) -> Result<MIFunction> {
         self.thread_stack_pointer();
+        self.order_outgoing_stack_arguments();
         self.discard_unused_lifetimes();
         crate::mir::dead_code::remove_unused_block_arguments(self.cx, &self.function);
         if !self.pool_entries.is_empty() {

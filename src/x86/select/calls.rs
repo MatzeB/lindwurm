@@ -7,7 +7,7 @@ use super::fold::Fold;
 use super::memory_arguments::ByvalSource;
 use super::{Result, Selected, Selector};
 use crate::hash::HashMap;
-use crate::ir::{OperationId, ValueId};
+use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{FixedRegister, GenericOp, LlvmType, Type};
 use crate::x86::abi::Location;
@@ -340,6 +340,9 @@ impl Selector<'_> {
             HashMap::default()
         };
         // Arguments on the stack are stored first, in a chain of states the call then follows.
+        // The first of them, whose state operand orders the call behind the one before it
+        // (Python `_MemoryAccess.first_state`).
+        let mut first_store: Option<OperationId> = None;
         for (index, ((argument, location), ty)) in arguments
             .iter()
             .zip(&convention.argument_locations)
@@ -367,6 +370,7 @@ impl Selector<'_> {
                     .address("mem", address);
                 let builder = self.with_scratch(builder, false);
                 let store = self.build(builder)?;
+                first_store.get_or_insert(store.op);
                 state_input = store.state().expect("a store's state");
                 continue;
             }
@@ -386,6 +390,7 @@ impl Selector<'_> {
                     builder = builder.frame_state(frame);
                 }
                 let store = self.build(builder)?;
+                first_store.get_or_insert(store.op);
                 state_input = store.state().expect("a store's state");
                 continue;
             }
@@ -405,21 +410,24 @@ impl Selector<'_> {
                     ),
                 };
                 let destination = self.incoming_slot(*offset, *size, *align);
-                state_input = self.copy_byval(
-                    block,
-                    state_input,
-                    source,
-                    location,
-                    None,
-                    alignment,
-                    Some(destination),
-                )?;
+                state_input = self
+                    .copy_byval(
+                        block,
+                        state_input,
+                        source,
+                        location,
+                        None,
+                        alignment,
+                        Some(destination),
+                    )?
+                    .0;
                 continue;
             }
             if let Location::Block { .. } = location {
                 let number = argument_numbers[index].ok_or("a byval argument of parts")?;
                 let source_alignment = self.byval_source_alignment(call, number)?;
-                state_input = self.copy_byval(
+                let first;
+                (state_input, first) = self.copy_byval(
                     block,
                     state_input,
                     ByvalSource::Value(*argument),
@@ -428,6 +436,9 @@ impl Selector<'_> {
                     source_alignment,
                     None,
                 )?;
+                if let Some(first) = first {
+                    first_store.get_or_insert(first);
+                }
                 continue;
             }
             let Location::Stack(offset) = location else {
@@ -454,6 +465,7 @@ impl Selector<'_> {
                 builder = builder.frame_state(frame);
             }
             let store = self.build(builder)?;
+            first_store.get_or_insert(store.op);
             state_input = store.state().expect("a store's state");
         }
         let mut clobbers = self.call_clobbers();
@@ -702,6 +714,13 @@ impl Selector<'_> {
             builder = builder.extra_result("return", constraint);
         }
         let built = self.build(builder)?;
+        if let Some(first) = first_store
+            && !tail
+            && area.is_none()
+        {
+            let operand = self.cx.operation(first).operands()[0];
+            self.stack_argument_starts.push((built.op, operand));
+        }
         let mut empties = built.empty.iter();
         for source in tail_copies {
             let copy = self.tail_call_register(block, source)?;
@@ -753,7 +772,7 @@ impl Selector<'_> {
         self.map_state(call, state);
         let mut value = None;
         if let Some(parts) = loaded_parts {
-            let block = self.parent(call);
+            let block = self.cx.operation(call).block.expect("a placed call");
             let limbs = self.from_abi_parts(&result, parts, block)?;
             self.aggregate_parts
                 .insert(matchers::result_value(self.cx, call), limbs);
@@ -761,7 +780,7 @@ impl Selector<'_> {
             let returned: Vec<ValueId> = (0..convention.return_values.len())
                 .map(|i| built.result(&format!("return{i}")))
                 .collect();
-            let block = self.parent(call);
+            let block = self.cx.operation(call).block.expect("a placed call");
             let limbs = self.from_abi_parts(&result, returned, block)?;
             self.aggregate_parts
                 .insert(matchers::result_value(self.cx, call), limbs);
@@ -873,15 +892,17 @@ impl Selector<'_> {
             let temporary = self.argument_slot(None, None);
             self.slots[temporary].size = *size as u64;
             self.slots[temporary].alignment = (*align as u64).min(16);
-            *state = self.copy_byval(
-                block,
-                *state,
-                ByvalSource::Value(arguments[position]),
-                location,
-                None,
-                alignment,
-                Some(temporary),
-            )?;
+            *state = self
+                .copy_byval(
+                    block,
+                    *state,
+                    ByvalSource::Value(arguments[position]),
+                    location,
+                    None,
+                    alignment,
+                    Some(temporary),
+                )?
+                .0;
             temporaries.insert(position, temporary);
         }
         Ok(temporaries)
@@ -997,4 +1018,77 @@ pub(crate) fn decided_call_convention(
         variadic,
     )
     .map_err(|reason| format!("this call's calling convention is not planned yet [{reason}]"))
+}
+
+impl Selector<'_> {
+    /// Serialize calls using the fixed outgoing argument area (Python
+    /// `_order_outgoing_stack_arguments`).
+    ///
+    /// Even a call with no source-level effects reads that area. Its stores and the call are
+    /// already a state chain; the next call's chain must start after it. Definition order
+    /// respects calls used as arguments to other calls even when their memory states are
+    /// independent.
+    pub(super) fn order_outgoing_stack_arguments(&mut self) {
+        if self.stack_argument_starts.len() < 2 {
+            return;
+        }
+        let starts: HashMap<OperationId, crate::ir::OperandId> =
+            self.stack_argument_starts.iter().copied().collect();
+        let mut counts: Vec<(BlockId, usize)> = Vec::new();
+        for &(call, _) in &self.stack_argument_starts {
+            let block = self.cx.operation(call).block.expect("a placed call");
+            match counts.iter_mut().find(|(b, _)| *b == block) {
+                Some((_, count)) => *count += 1,
+                None => counts.push((block, 1)),
+            }
+        }
+        let blocks: Vec<BlockId> = counts
+            .into_iter()
+            .filter(|&(_, count)| count > 1)
+            .map(|(block, _)| block)
+            .collect();
+        let mut order = crate::mir::definition_order::definition_order(self.cx, &blocks);
+        for block in blocks {
+            let operations = order.remove(&block).expect("a block's order");
+            let mut completed: HashMap<ValueId, usize> = HashMap::default();
+            let mut previous: Option<ValueId> = None;
+            let mut calls = 0;
+            for operation in operations {
+                // A state inherits the latest call it already waits for, if any.
+                let rank = self
+                    .cx
+                    .operation(operation)
+                    .operands()
+                    .iter()
+                    .filter_map(|&o| self.cx.operand(o).value)
+                    .map(|v| completed.get(&v).copied().unwrap_or(0))
+                    .max()
+                    .unwrap_or(0);
+                if let Some(&incoming) = starts.get(&operation) {
+                    let value = self.cx.operand(incoming).value.expect("a set state");
+                    if let Some(previous) = previous
+                        && completed.get(&value).copied().unwrap_or(0) < calls
+                    {
+                        let states = if crate::mir::state::is_arbitrary(self.cx, value) {
+                            vec![previous]
+                        } else {
+                            vec![value, previous]
+                        };
+                        let joined = crate::mir::state::join_states(self.cx, block, &states, None);
+                        self.cx.set_operand(incoming, Some(joined));
+                    }
+                    calls += 1;
+                    let result = crate::mir::state::state_result(self.cx, operation);
+                    previous = Some(result);
+                    completed.insert(result, calls);
+                } else if rank != 0 {
+                    for &result in self.cx.operation(operation).results() {
+                        if self.cx.value(result).ty == Type::State {
+                            completed.insert(result, rank);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
