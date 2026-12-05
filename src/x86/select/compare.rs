@@ -1295,11 +1295,67 @@ impl Selector<'_> {
         {
             return Ok((ccode, flags));
         }
+        if bits == 64
+            && (ccode == CondCode::BELOW || ccode == CondCode::ABOVE_EQUAL)
+            && let [user] = users[..]
+            && let OperandOwner::Operation(user) = self.cx.operand(user).owner
+            && self.cx.opcode(user) == GenericOp::Br.id()
+            && self.cx.operation(user).block == self.cx.operation(icmp).block
+            && let Some(flags) = self.shifted_threshold(block, lhs, rhs)?
+        {
+            return Ok((ccode, flags));
+        }
         let operands = self.match_flag_operands(lhs, rhs, bits, fold_loads, false)?;
         Ok((
             ccode,
             self.emit_flag_operation(block, false, bits, operands)?,
         ))
+    }
+
+    /// For a strict unsigned threshold C divisible by 2**s, compare x >> s against C >> s (Python
+    /// `_isel_shifted_threshold`). Bits below s cannot change which side of the threshold x is
+    /// on. Keep the immediate form instead of materializing a large constant, as LLVM does for
+    /// aligned radix thresholds.
+    fn shifted_threshold(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        threshold: ValueId,
+    ) -> Result<Option<ValueId>> {
+        let Some(constant) = matchers::int_constant(self.cx, threshold).cloned() else {
+            return Ok(None);
+        };
+        if self.compare_immediate(threshold, 64).is_some()
+            || self.cx.value(threshold).uses().len() != 1
+        {
+            return Ok(None);
+        }
+        let unsigned: num_bigint::BigInt = constant & ((num_bigint::BigInt::from(1) << 64) - 1);
+        let unsigned = num_traits::ToPrimitive::to_u64(&unsigned).expect("64 bits");
+        let shift = unsigned.trailing_zeros();
+        let scaled = unsigned >> shift;
+        if scaled >= 1 << 31
+            || self
+                .match_load_address_operand(value, &super::fold::Fold::default())?
+                .is_some()
+        {
+            // A register shift would lose an otherwise folded memory compare.
+            return Ok(None);
+        }
+        let input = self.input_of(value);
+        let shifted = self
+            .build(
+                MachineBuilder::new(SHR64ri, block)
+                    .reg("src1", input)
+                    .imm("src2", i128::from(shift)),
+            )?
+            .result("dst");
+        let compare = self.build(
+            MachineBuilder::new(flag_opcode(false, 64, "ri")?, block)
+                .reg("src1", Input::Now(shifted))
+                .imm("src2", i128::from(scaled)),
+        )?;
+        Ok(Some(compare.result("eflags")))
     }
 
     // Conditions, branches and booleans.
