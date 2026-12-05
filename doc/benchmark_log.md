@@ -47,6 +47,46 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 03:10 UTC — Folly aligned Gallop, partial loads and TDigest
+
+Plain native Zen 5 Folly with LLVM 23.1.0. The affected benchmark TUs
+were rebuilt at `5fe3890d`, and timed in six pairs across CPUs 2 and
+10. Gallop and the partial-load controls use perf event slopes over
+four and twenty million fixed requests to bypass Folly's global
+baseline subtraction.
+
+| Case | llc cycles/request | Lindwurm cycles/request | Paired ratio |
+|---|---:|---:|---:|
+| Gallop default aligned 100k | 2.010 | 4.500 | 2.235 |
+| Gallop tail16 aligned 100k | 2.015 | 4.495 | 2.230 |
+| Gallop tail32 aligned 100k | 2.110 | 4.503 | 2.162 |
+| Gallop no-tail aligned 100k | 3.505 | 4.642 | 1.321 |
+| Gallop default stride one 100k | 3.994 | 4.401 | 1.085 |
+| Switch partial load | 2.483 | 3.513 | 1.414 |
+| memcpy partial load | 17.872 | 18.375 | 1.028 |
+
+Aligned Gallop is stride zero. Both default paths probe the same two
+elements and the accumulator is zero. The full round's 3.401× was
+baseline-subtracted. Default Gallop uses 20.0 and 21.5 instructions
+per request, respectively. Inverting two hot conditional branches at
+fixed addresses stays at 4.50 cycles. Skipping four runs of executed
+padding gives 3.63 cycles alone and 3.59 with both edits.
+
+The partial switch uses fewer instructions than llc (13.625 vs 16)
+and has almost no measured branch misses. Four placement-only relinks
+stay at 1.41–1.51×. Hoisting two zero inputs and retargeting three
+switch entries raises Ir to 14.875 per request and reduces branches
+from 3 to 2.625. At three tested positions the combined edit reaches
+1.155–1.181×. It regresses at the fourth, from 1.534× to 1.604×.
+The padding and dispatch controls did not become default policy.
+
+The relinked TDigest two-way merge with `eb1897be` folds the private
+comparison inversion into its branch. Over 2,046 profiled iterations
+Ir is 226,700,288, down from 233,902,002 (llc 219,191,747).
+Folly best-of medians are 1.077× to 1.066× llc, with one candidate
+outlier at 1.980×. The six-pair median against the previous Lindwurm
+image is 0.992×. The larger merge has no resolved timing effect.
+
 ## 2026-12-05 02:46 UTC — Folly unsigned conversion and serial mixing
 
 Native Zen 5 plain Folly, LLVM 23.1.0. Six paired Folly best-of elapsed
