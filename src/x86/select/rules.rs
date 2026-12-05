@@ -192,6 +192,7 @@ impl Selector<'_> {
             GenericOp::BuiltinCall => self.select_builtin_state(instruction),
             GenericOp::Call => self.select_call_state(instruction),
             GenericOp::Gather => Ok(self.select_gather(instruction)?.0),
+            GenericOp::Scatter => self.select_scatter(instruction),
             GenericOp::Unreachable => self.select_unreachable(instruction),
             GenericOp::AtomicRmw => Ok(self.select_atomic_rmw(instruction)?.0),
             GenericOp::AtomicCmpXchg => self.select_cmpxchg(instruction),

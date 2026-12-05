@@ -516,7 +516,8 @@ impl<'p> Legalizer<'p> {
             }
             GenericOp::ShuffleVector => {}
             op if (lanes && (is_lanewise(op) || op == GenericOp::Gep))
-                || (!lanes && self.piece_rewritable(cx, operation)) => {}
+                || (!lanes && self.piece_rewritable(cx, operation))
+                || op == GenericOp::Scatter => {}
             GenericOp::Gather if lanes => return Some("Cannot unroll a gather".into()),
             GenericOp::BuiltinCall if lanes => {
                 let target = cx.callee_name(operation).unwrap_or_default();
@@ -612,7 +613,8 @@ impl<'p> Legalizer<'p> {
             | GenericOp::ExtractElement
             | GenericOp::InsertElement
             | GenericOp::ShuffleVector
-            | GenericOp::Gather => true,
+            | GenericOp::Gather
+            | GenericOp::Scatter => true,
             op => {
                 is_lanewise(op)
                     && !matches!(op, GenericOp::Icmp | GenericOp::Fcmp | GenericOp::Select)
@@ -2751,10 +2753,94 @@ impl Legalizer<'_> {
     }
 
     /// Rewrite `operation` to the parts its readers take.
+    /// The stores of a constant-mask scatter, lane by lane, or its scatters of the chunks of
+    /// legal pieces with an active lane, in order (Python's `_scatter_parts`).
+    fn scatter_parts(&mut self, cx: Cx<'_, '_>, operation: OperationId, lanes: bool) {
+        let inputs = matchers::data_inputs(cx.context, operation);
+        let (base, index, stored) = (inputs[0], inputs[1], inputs[2]);
+        let (index_type, data_type) = (cx.value_type(index), cx.value_type(stored));
+        let GenericProps::Scatter(props) = matchers::generic(cx.context, operation).clone() else {
+            panic!("a scatter")
+        };
+        let count = if lanes {
+            1
+        } else {
+            [&index_type, &data_type]
+                .iter()
+                .map(|t| lanes_of_vector(&self.policy.pieces(t)[0]))
+                .min()
+                .unwrap()
+        };
+        let mut state = Self::input_state(cx, operation).expect("a scatter state");
+        let mut first = 0;
+        while first < lanes_of_vector(&data_type) {
+            let mask = (props.mask >> first) & ((1i64 << count) - 1);
+            if mask != 0 {
+                let block = cx.block_of(operation);
+                state = if lanes {
+                    let mut offset = self.get_lane(cx, operation, index, first as i64);
+                    if props.scale != 1 {
+                        let scale = integer(cx, operation, i128::from(props.scale), 64);
+                        offset = cx.build_value(
+                            block,
+                            GenericOp::Mul,
+                            LlvmType::Integer(64),
+                            &[offset, scale],
+                            crate::mir::generic::generic_properties(GenericOp::Mul, Fields::new())
+                                .expect("a well-formed record"),
+                        );
+                    }
+                    let base_type = cx.value_type(base);
+                    let pointer = cx.build_value(
+                        block,
+                        GenericOp::PtrAdd,
+                        &base_type,
+                        &[base, offset],
+                        crate::mir::generic::generic_properties(GenericOp::PtrAdd, Fields::new())
+                            .expect("a well-formed record"),
+                    );
+                    let value = self.get_lane(cx, operation, stored, first as i64);
+                    crate::isel::generic_build::build_values(
+                        cx.context,
+                        block,
+                        GenericOp::Store,
+                        [Type::State],
+                        &[value, pointer, state],
+                        crate::mir::generic::generic_properties(
+                            GenericOp::Store,
+                            Fields::new().align(props.align),
+                        )
+                        .expect("a well-formed record"),
+                    )[0]
+                } else {
+                    let index_part = self.subvector(cx, operation, index, first, count);
+                    let stored_part = self.subvector(cx, operation, stored, first, count);
+                    crate::isel::generic_build::build_values(
+                        cx.context,
+                        block,
+                        GenericOp::Scatter,
+                        [Type::State],
+                        &[base, index_part, stored_part, state],
+                        crate::mir::generic::Scatter {
+                            mask,
+                            ..props.clone()
+                        },
+                    )[0]
+                };
+                self.record_split_state(operation, state);
+            }
+            first += count;
+        }
+    }
+
     fn rewrite(&mut self, cx: Cx<'_, '_>, operation: OperationId) {
         let name = GenericOp::from_id(cx.context.opcode(operation)).expect("a generic operation");
         let inputs = matchers::data_inputs(cx.context, operation);
         let lanes = self.unrolled.contains(&operation);
+        if name == GenericOp::Scatter {
+            self.scatter_parts(cx, operation, lanes);
+            return;
+        }
         if name == GenericOp::BuiltinCall
             && super::masked_memory::masked_kind(cx, operation)
                 == Some(super::masked_memory::MaskedKind::Store)

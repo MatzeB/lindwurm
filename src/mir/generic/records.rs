@@ -444,6 +444,20 @@ impl Gather {
         Self { scale, align: 0 }
     }
 }
+record!(Scatter {
+    scale: i64,
+    align: i64 = 0,
+    mask: i64 = 0,
+});
+impl Scatter {
+    pub fn new(scale: i64) -> Self {
+        Self {
+            scale,
+            align: 0,
+            mask: 0,
+        }
+    }
+}
 record!(FMA {
     negate_product: bool = false,
     negate_addend: bool = false,
@@ -499,6 +513,7 @@ generic_props! {
         AtomicRmw,
         Fence,
         Gather,
+        Scatter,
         FMA,
         Arbitrary,
     ],

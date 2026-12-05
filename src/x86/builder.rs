@@ -582,6 +582,9 @@ impl MachineBuilder {
                     AddressKind::NoRex => (CLS_GR64_NOREX, CLS_GR64_NOREX),
                     AddressKind::XmmIndex => (CLS_GR64, CLS_VR128),
                     AddressKind::YmmIndex => (CLS_GR64, CLS_VR256),
+                    AddressKind::EvexXmmIndex => (CLS_GR64, CLS_VR128X),
+                    AddressKind::EvexYmmIndex => (CLS_GR64, CLS_VR256X),
+                    AddressKind::ZmmIndex => (CLS_GR64, CLS_VR512),
                 };
                 for (value, class, is_base) in [
                     (given.base, base_class, true),

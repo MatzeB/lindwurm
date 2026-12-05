@@ -8,7 +8,8 @@
 use super::features::{
     Feature, FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureSSE1, FeatureSSE2,
     FeatureSSE3, FeatureSSSE3, FeatureVLX, Features, TuningAllowLight256Bit, TuningFastGather,
-    TuningPrefer128Bit, TuningPreferNoGather, TuningSlowUAMem16, TuningSlowUAMem32,
+    TuningPrefer128Bit, TuningPreferNoGather, TuningPreferNoScatter, TuningSlowUAMem16,
+    TuningSlowUAMem32,
 };
 use super::policy::X86Policy;
 use crate::isel::lower_memops::{
@@ -148,11 +149,38 @@ fn legal_masked_load_store(features: &Features, access: &MaskedAccess) -> bool {
     size >= 128 && size & (size - 1) == 0
 }
 
+/// Qword-index scatters. Every piece is selectable even after splitting.
+fn legal_scatter(features: &Features, ty: &LlvmType) -> bool {
+    // The shared opmask copy/spill support uses KMOVQ (AVX-512BW).
+    if !(features.contains(FeatureAVX512)
+        && features.contains(FeatureBWI)
+        && features.contains(FeatureVLX))
+        || features.contains(TuningPreferNoScatter)
+    {
+        return false;
+    }
+    let LlvmType::Vector {
+        count,
+        scalable,
+        element,
+    } = ty
+    else {
+        return false;
+    };
+    if *scalable || *count < 2 || count & (count - 1) != 0 {
+        return false;
+    }
+    matches!(
+        **element,
+        LlvmType::Float | LlvmType::Double | LlvmType::Pointer { address_space: 0 }
+    ) || matches!(**element, LlvmType::Integer(bits) if bits == 32 || bits == 64)
+}
+
 /// AVX2's gathers, as LLVM's `isLegalMaskedGather()` keeps them: on a CPU with fast gathers, or
 /// AVX-512 for at least a YMM of data, without explicit gather avoidance, for float, double, i32,
-/// i64 and pointer lanes, a power of two and more than one. Scatters need AVX-512, and selection
-/// has none of its forms; CPUs with AVX-512 take AVX2's.
-fn legal_gather_scatter(features: &Features, access: &MaskedAccess) -> bool {
+/// i64 and pointer lanes, a power of two and more than one. CPUs with AVX-512 still take the AVX2
+/// gather forms here.
+fn legal_gather(features: &Features, access: &MaskedAccess) -> bool {
     if access.kind != MaskedKind::Gather
         || !features.contains(FeatureAVX2)
         || !(features.contains(TuningFastGather) || features.contains(FeatureAVX512))
@@ -189,7 +217,8 @@ pub fn masked_memory_legality(policy: &X86Policy) -> impl Fn(&MaskedAccess) -> b
     let features = policy.features.clone();
     move |access| match access.kind {
         MaskedKind::Load | MaskedKind::Store => legal_masked_load_store(&features, access),
-        _ => legal_gather_scatter(&features, access),
+        MaskedKind::Scatter => legal_scatter(&features, &access.ty),
+        MaskedKind::Gather => legal_gather(&features, access),
     }
 }
 

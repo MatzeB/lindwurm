@@ -79,6 +79,12 @@ pub enum AddressKind {
     XmmIndex,
     /// A VSIB address with a vector of indices in a YMM register.
     YmmIndex,
+    /// A VSIB address with its indices in an EVEX XMM register (xmm0 to xmm31).
+    EvexXmmIndex,
+    /// A VSIB address with its indices in an EVEX YMM register.
+    EvexYmmIndex,
+    /// A VSIB address with its indices in a ZMM register.
+    ZmmIndex,
 }
 
 /// One operand or result of an instruction. Names are the TableGen operand names; the empty name

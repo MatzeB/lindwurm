@@ -325,12 +325,16 @@ def operand_types():
         "lea64mem": mem(64), "lea64_32mem": mem(64), "anymem": mem(-1),
         "vx32mem": mem(32, "xmm"), "vx64mem": mem(64, "xmm"),
         "vy32mem": mem(32, "ymm"), "vy64mem": mem(64, "ymm"),
+        "vx32xmem": mem(32, "evexxmm"), "vx64xmem": mem(64, "evexxmm"),
+        "vy32xmem": mem(32, "evexymm"), "vy64xmem": mem(64, "evexymm"),
+        "vz32mem": mem(32, "zmm"), "vz64mem": mem(64, "zmm"),
     }
 
 
 OPERAND_TYPES = operand_types()
 SYMBOLIC_IMMEDIATES = {"MOV32ri", "MOV64ri", "MOV64ri32"}
-VSIB_MEMORY = ("vx32mem", "vx64mem", "vy32mem", "vy64mem")
+VSIB_MEMORY = ("vx32mem", "vx64mem", "vy32mem", "vy64mem", "vx32xmem", "vx64xmem", "vy32xmem",
+               "vy64xmem", "vz32mem", "vz64mem")
 
 import re  # noqa: E402
 
@@ -504,7 +508,9 @@ PYTHON_PROPERTY_TYPES = {
     "unpredictable": "bool",
 }
 PYTHON_ADDRESS_TYPES = {"plain": "AddressProperties", "norex": "NoRexAddress",
-                        "xmm": "XMMIndexAddress", "ymm": "YMMIndexAddress"}
+                        "xmm": "XMMIndexAddress", "ymm": "YMMIndexAddress",
+                        "evexxmm": "EVEXXMMIndexAddress", "evexymm": "EVEXYMMIndexAddress",
+                        "zmm": "ZMMIndexAddress"}
 
 
 def spec_to_python(spec) -> str:
@@ -726,7 +732,8 @@ def check_instructions_against_python(data, py, supported, unsupported) -> None:
     ctor = {"imm": "ImmediateOperand", "address": "AddressOperand", "br": "BranchTargetOperand",
             "call": "CallTargetOperand", "cc": "CCodeOperand"}
     kinds = {"plain": "AddressProperties", "norex": "NoRexAddress", "xmm": "XMMIndexAddress",
-             "ymm": "YMMIndexAddress"}
+             "ymm": "YMMIndexAddress", "evexxmm": "EVEXXMMIndexAddress",
+             "evexymm": "EVEXYMMIndexAddress", "zmm": "ZMMIndexAddress"}
     assert set(OPERAND_TYPES) == set(py.OPERAND_TYPES)
     for key, mine in OPERAND_TYPES.items():
         theirs = py.OPERAND_TYPES[key]
@@ -785,7 +792,8 @@ def rust_spec(spec) -> str:
     if kind == "address":
         if spec[3] == "plain":
             return f"spec::mem({rust_str(spec[1])}, {spec[2]})"
-        kinds = {"norex": "NoRex", "xmm": "XmmIndex", "ymm": "YmmIndex"}
+        kinds = {"norex": "NoRex", "xmm": "XmmIndex", "ymm": "YmmIndex",
+                 "evexxmm": "EvexXmmIndex", "evexymm": "EvexYmmIndex", "zmm": "ZmmIndex"}
         return f"spec::mem_kind({rust_str(spec[1])}, {spec[2]}, AddressKind::{kinds[spec[3]]})"
     if kind == "br":
         return f"spec::br({rust_str(spec[1])}, {spec[2]})"
@@ -823,7 +831,10 @@ def instructions(supported, unsupported, evex, no_state=(), defined_here=()) -> 
     def rust_prop(f):
         if isinstance(f, tuple):
             return "PropKind::Address(AddressKind::" + {"plain": "Plain", "norex": "NoRex",
-                                                        "xmm": "XmmIndex", "ymm": "YmmIndex"}[f[1]] + ")"
+                                                        "xmm": "XmmIndex", "ymm": "YmmIndex",
+                                                        "evexxmm": "EvexXmmIndex",
+                                                        "evexymm": "EvexYmmIndex",
+                                                        "zmm": "ZmmIndex"}[f[1]] + ")"
         return {"int": "PropKind::Int", "sym": "PropKind::IntOrAddress", "cc": "PropKind::CondCode",
                 "call": "PropKind::ConstantAddress", "clobbers": "PropKind::Clobbers",
                 "template": "PropKind::Template", "asm": "PropKind::Asm",

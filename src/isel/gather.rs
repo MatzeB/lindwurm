@@ -711,3 +711,49 @@ pub fn form_gather<X>(
     remove_unread(cx, pointers);
     Ok(())
 }
+
+/// Decompose a constant-mask scatter like a gather, with qword indices: the stores of the lanes
+/// `active` names, as `g.scatter` with the mask's bits from lane 0.
+pub fn form_scatter<X>(
+    cx: &mut RewriteContext<'_, X>,
+    call: OperationId,
+    pointers: ValueId,
+    align: i64,
+    active: &[bool],
+    stored: ValueId,
+) -> R<()> {
+    let emitter = Emitter { call };
+    let address = decompose(cx, pointers, 64)?;
+    let base = base_of(cx, &emitter, &address, 64)?;
+    let (mut index, scale) = index_of(cx, &emitter, &address, active.len() as u64, 64)?;
+    let LlvmType::Vector { element, .. } = cx.value_type(index) else {
+        return Err("a vector of indices".into());
+    };
+    if *element != LlvmType::Integer(64) {
+        index = extended(cx, &emitter, index, 64)?;
+    }
+    let mask = active
+        .iter()
+        .enumerate()
+        .filter(|&(_, &bit)| bit)
+        .fold(0i64, |mask, (lane, _)| mask | (1 << lane));
+    let state = input_state(cx.context, call);
+    let block = cx.block_of(call);
+    let results = build_values(
+        cx.context,
+        block,
+        GenericOp::Scatter,
+        [crate::mir::Type::State],
+        &[base, index, stored, state],
+        crate::mir::generic::Scatter {
+            align,
+            mask,
+            ..crate::mir::generic::Scatter::new(scale as i64)
+        },
+    );
+    let old_state = state_result(cx.context, call);
+    cx.context.replace_uses_with(old_state, Some(results[0]));
+    cx.context.invalidate_operation(call);
+    remove_unread(cx, pointers);
+    Ok(())
+}

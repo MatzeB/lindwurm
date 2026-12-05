@@ -212,7 +212,10 @@ pub(super) fn ymm_operation(
     let Some(name) = GenericOp::from_id(opcode) else {
         return false;
     };
-    if YMM_LANEWISE.contains(&name) || is_constant_operation(opcode) || name == GenericOp::Gather {
+    if YMM_LANEWISE.contains(&name)
+        || is_constant_operation(opcode)
+        || matches!(name, GenericOp::Gather | GenericOp::Scatter)
+    {
         return true;
     }
     if matches!(name, GenericOp::Icmp | GenericOp::Fcmp) {

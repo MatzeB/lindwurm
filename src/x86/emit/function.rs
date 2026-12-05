@@ -37,6 +37,7 @@ const TERNLOG_ONES: &str = "vpternlogd\t{$255, $dst, $dst, $dst|$dst, $dst, $dst
 /// The templates of the pseudo instructions that have none of their own.
 fn pseudo_template(opcode: Opcode) -> Option<&'static str> {
     Some(match opcode {
+        KSET1W => "kxnorw\t$dst, $dst, $dst",
         MOV32r0 => "xor{l}\t{$dst, $dst|$dst, $dst}",
         SETB_C32r => "sbb{l}\t{$dst, $dst|$dst, $dst}",
         SETB_C64r => "sbb{q}\t{$dst, $dst|$dst, $dst}",

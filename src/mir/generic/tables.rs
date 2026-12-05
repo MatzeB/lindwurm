@@ -88,6 +88,7 @@ pub enum GenericOp {
     BitTest,
     PtrAdd,
     Gather,
+    Scatter,
     JoinIntegers,
     ExtractInteger,
     UmulHigh,
@@ -101,7 +102,7 @@ pub enum GenericOp {
     LoopInfinite,
     FrameSetup,
 }
-pub const GENERIC_OP_COUNT: usize = 94;
+pub const GENERIC_OP_COUNT: usize = 95;
 
 /// Which record of `GenericProps` an opcode carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +131,7 @@ pub enum PropsKind {
     BuiltinCall,
     InlineAsmCall,
     Gather,
+    Scatter,
     FMA,
     Arbitrary,
 }
@@ -1183,6 +1185,17 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[(false, 4), (true, 1)],
+        trailing_state: None,
+    },
+    GenericInfo {
+        op: GenericOp::Scatter,
+        spelling: "scatter",
+        traits: &[],
+        props: PropsKind::Scatter,
+        control_flow: ControlFlow::None,
+        allowed_flags: 0,
+        predicates: PredicateSet::None,
+        state_slots: &[(false, 3), (true, 0)],
         trailing_state: None,
     },
     GenericInfo {

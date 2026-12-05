@@ -169,6 +169,111 @@ impl Selector<'_> {
         self.register_move(block, opcode, value)
     }
 
+    /// The VSIB address of an indexed access (Python's `_indexed_address`): its base register,
+    /// if any, and its displacement, with the base and the packed indices left empty for
+    /// [`Self::fill_indexed_address`] to set or enqueue last, as Python does.
+    fn indexed_address(
+        &mut self,
+        base: ValueId,
+        scale: i64,
+        mut displacement: i64,
+    ) -> Result<(Address, Option<ValueId>)> {
+        let mut base_match = self.gather_base(base)?;
+        if let Some(found) = base_match.clone() {
+            let offset = found.address.as_ref().map_or(0, |a| a.offset);
+            if (-(1i64 << 31)..1i64 << 31).contains(&(displacement + offset)) {
+                displacement += offset;
+            } else {
+                base_match = Some(super::address::AddressMatch {
+                    address: None,
+                    base: Some(base),
+                    index: None,
+                    scale: 0,
+                    segment: None,
+                });
+            }
+        }
+        let base_register = base_match.and_then(|m| m.base);
+        let address = Address {
+            constant: (displacement != 0).then(|| ConstantAddress::offset(displacement)),
+            base: base_register.map(|_| Input::Empty),
+            index: Some(Input::Empty),
+            scale: (scale as u32).trailing_zeros() as u8,
+            segment: None,
+        };
+        Ok((address, base_register))
+    }
+
+    /// Set or enqueue the base, then the index, of an address of [`Self::indexed_address`] in
+    /// its empty operands.
+    fn fill_indexed_address(
+        &mut self,
+        empty: &[crate::ir::OperandId],
+        base_register: Option<ValueId>,
+        index: ValueId,
+    ) {
+        let mut next = 0;
+        if let Some(register) = base_register {
+            self.set_or_enqueue(empty[next], register);
+            next += 1;
+        }
+        self.set_or_enqueue(empty[next], index);
+    }
+
+    /// The state of a constant-mask `g.scatter`: `vpscatterq*` under a fresh mask register, which
+    /// the instruction clears.
+    pub(super) fn select_scatter(&mut self, scatter: OperationId) -> Result<Selected> {
+        let inputs = matchers::data_inputs(self.cx, scatter);
+        let (base, index, source) = (inputs[0], inputs[1], inputs[2]);
+        let LlvmType::Vector {
+            count: lanes,
+            element,
+            ..
+        } = matchers::value_type(self.cx, source)
+        else {
+            return Err("a scatter of a non-vector".into());
+        };
+        let bits = match *element {
+            LlvmType::Float => 32,
+            LlvmType::Double | LlvmType::Pointer { .. } => 64,
+            LlvmType::Integer(bits) => bits,
+            ref other => return Err(format!("Unsupported scatter element {other:?}")),
+        };
+        let opcode = match (lanes, bits) {
+            (2, 32) => VPSCATTERQDZ128mr,
+            (4, 32) => VPSCATTERQDZ256mr,
+            (8, 32) => VPSCATTERQDZmr,
+            (2, 64) => VPSCATTERQQZ128mr,
+            (4, 64) => VPSCATTERQQZ256mr,
+            (8, 64) => VPSCATTERQQZmr,
+            _ => return Err(format!("no scatter of {lanes} lanes of {bits} bits")),
+        };
+        let block = self.parent(scatter);
+        let GenericProps::Scatter(props) = matchers::generic(self.cx, scatter).clone() else {
+            return Err("a scatter without its record".into());
+        };
+        let mask = if props.mask == (1i64 << lanes) - 1 {
+            self.build(MachineBuilder::new(KSET1W, block))?
+                .result("dst")
+        } else {
+            let constant = self.int_constant(&props.mask.into(), 32)?;
+            self.register_move(block, KMOVWkr, constant)?
+        };
+        let state_input = self.state_input(scatter);
+        let (address, base_register) = self.indexed_address(base, props.scale, 0)?;
+        let builder = MachineBuilder::new(opcode, block)
+            .state(Input::Later(state_input))
+            .reg("mask", Input::Now(mask))
+            .reg("src", Input::Empty)
+            .address("dst", address);
+        let built = self.build(builder)?;
+        self.set_or_enqueue(built.empty[0], source);
+        self.fill_indexed_address(&built.empty[1..], base_register, index);
+        let state = Selected::Value(built.state().expect("a scatter's state"));
+        self.map_state(scatter, state);
+        Ok(state)
+    }
+
     /// The state and value of `gather`.
     pub(super) fn select_gather(&mut self, gather: OperationId) -> Result<(Selected, ValueId)> {
         let result = matchers::result_value(self.cx, gather);
@@ -237,32 +342,7 @@ impl Selector<'_> {
             .state(Input::Later(state_input))
             .reg("src1", Input::Empty)
             .reg("mask", Input::Empty);
-        let base_match = self.gather_base(base)?;
-        let mut base_match = base_match;
-        if let Some(found) = base_match.clone() {
-            let offset = found.address.as_ref().map_or(0, |a| a.offset);
-            if (-(1i64 << 31)..1i64 << 31).contains(&(displacement + offset)) {
-                displacement += offset;
-            } else {
-                base_match = Some(super::address::AddressMatch {
-                    address: None,
-                    base: Some(base),
-                    index: None,
-                    scale: 0,
-                    segment: None,
-                });
-            }
-        }
-        let base_register = base_match.and_then(|m| m.base);
-        // The base and the index are set or enqueued last, as Python does.
-        let mut address = Address {
-            constant: (displacement != 0).then(|| ConstantAddress::offset(displacement)),
-            base: base_register.map(|_| Input::Empty),
-            index: Some(Input::Empty),
-            scale: scale.trailing_zeros() as u8,
-            segment: None,
-        };
-        address.scale = (scale as u32).trailing_zeros() as u8;
+        let (address, base_register) = self.indexed_address(base, scale, displacement)?;
         builder = builder.address("src2", address);
         let built = self.build(builder)?;
         // The destination starts as the pass-through value; where no lane keeps it, a zeroing
@@ -316,13 +396,7 @@ impl Selector<'_> {
         if let Some(mask_value) = mask_value {
             self.cx.set_operand(built.empty[1], Some(mask_value));
         }
-        // The base, then the index.
-        let mut next = 2;
-        if let Some(register) = base_register {
-            self.set_or_enqueue(built.empty[next], register);
-            next += 1;
-        }
-        self.set_or_enqueue(built.empty[next], index);
+        self.fill_indexed_address(&built.empty[2..], base_register, index);
         let state = Selected::Value(built.state().expect("a gather's state"));
         self.map_state(gather, state);
         let value = built.result("dst");

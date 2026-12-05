@@ -136,6 +136,9 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
     let Some(name) = GenericOp::from_id(opcode) else {
         return false;
     };
+    if name == GenericOp::Scatter {
+        return true;
+    }
     if ZMM_LANEWISE.contains(&name) {
         return !match matchers::generic(cx.context, operation) {
             GenericProps::Load(access) => access.ordering.is_some(),

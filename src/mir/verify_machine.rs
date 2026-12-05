@@ -6,7 +6,8 @@ use crate::ir::VerifyError;
 use crate::x86::instructions::{AddressKind, Constraint, ControlFlow, Opcode, OperandSpec, traits};
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue};
 use crate::x86::registers::{
-    CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR256, Register, RegisterUnits, SubRegIndex,
+    CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, CLS_VR512, Register,
+    RegisterUnits, SubRegIndex,
 };
 
 pub(super) struct MachineCheck<'a> {
@@ -392,6 +393,9 @@ impl MachineCheck<'_> {
                         AddressKind::NoRex => (CLS_GR64_NOREX, CLS_GR64_NOREX),
                         AddressKind::XmmIndex => (CLS_GR64, CLS_VR128),
                         AddressKind::YmmIndex => (CLS_GR64, CLS_VR256),
+                        AddressKind::EvexXmmIndex => (CLS_GR64, CLS_VR128X),
+                        AddressKind::EvexYmmIndex => (CLS_GR64, CLS_VR256X),
+                        AddressKind::ZmmIndex => (CLS_GR64, CLS_VR512),
                     };
                     for (index, class) in [(address.base, base_class), (address.index, index_class)]
                     {

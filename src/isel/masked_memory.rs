@@ -22,7 +22,7 @@
 //!
 //! (Constant vector lanes are read from integer, pointer and zero constants; others are
 //! extracted. `lower_masked_memory_masks` waits for vector legalization.)
-use super::gather::form_gather;
+use super::gather::{form_gather, form_scatter};
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
@@ -635,13 +635,29 @@ fn rewrite_masked_memory<X>(
     let plain = mask
         .as_ref()
         .is_some_and(|m| !m.iter().any(|&b| b) || (m.iter().all(|&b| b) && !lanes.scattered));
+    let access = MaskedAccess {
+        kind,
+        ty: lanes.ty.clone(),
+        align: lanes.align as u64,
+    };
     if !plain
-        && legal(&MaskedAccess {
-            kind,
-            ty: lanes.ty.clone(),
-            align: lanes.align as u64,
-        })
+        && kind == MaskedKind::Scatter
+        && let Some(active) = &mask
+        && active.iter().filter(|&&b| b).count() > 1
+        && cx.value_type(lanes.pointer)
+            == (LlvmType::Vector {
+                count: active.len() as u64,
+                scalable: false,
+                element: Box::new(LlvmType::Pointer { address_space: 0 }),
+            })
+        && cx.layout.index_size_bits(0).ok() == Some(64)
+        && legal(&access)
     {
+        let stored = lanes.stored.expect("a stored value");
+        form_scatter(cx, call, lanes.pointer, lanes.align, active, stored).expect("a scatter");
+        return true;
+    }
+    if kind != MaskedKind::Scatter && !plain && legal(&access) {
         let Some(mask) = &mask else {
             return false;
         };

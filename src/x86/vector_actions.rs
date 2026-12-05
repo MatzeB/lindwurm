@@ -421,7 +421,8 @@ impl X86VectorLegalization {
         let Some(name) = GenericOp::from_id(opcode) else {
             return false;
         };
-        if is_constant_operation(opcode) || name == GenericOp::Gather {
+        if is_constant_operation(opcode) || matches!(name, GenericOp::Gather | GenericOp::Scatter) {
+            // Their indexed memory forms cover the chunks of legal pieces.
             return false;
         }
         // A compare whose mask its sign extensions read, and those extensions: one packed compare.
