@@ -47,6 +47,60 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 09:20 UTC — Before/after round for the Folly work
+
+Base `25e4df41` (main before the Folly work) against main after it,
+suite by suite. Fixes found by the round landed between suites, so the
+candidate moved: `c785e0d1` first, `c713e11a` (branch-bounded divide
+operands), `9febc99b` (fixed early clobbers in guarded divides),
+`aae6e137` (gobmk PGO+ThinLTO build) and `3d17941c` (no divide operand
+in the early-clobbered RDX). Clang 23.1.0, `-O3 -march=native` on a
+Ryzen 9 9950X (Zen 5). Instruction counts by DynamoRIO; cycles by
+`--offsets 2 -r 3 --cpu 2`, the catalog's untimed programs by
+`perf stat -e cycles:u` on CPU 2, interleaved.
+
+| Suite | Candidate | Ir plain | Ir PGO | Bytes plain | Bytes PGO |
+|---|---|---:|---:|---:|---:|
+| default set (126) | `3d17941c` | +0.28% | +0.20% | +0.46% | +0.33% |
+| zstd | `3d17941c` | −0.05% | −0.09% | +0.24% | +0.16% |
+| zlib | `3d17941c` | −0.09% | 0.00% | +0.16% | +0.17% |
+| bzip2 | `3d17941c` | −1.25% | −0.78% | +0.60% | +0.22% |
+| xz | `9febc99b` | −0.27% | 0.00% | +0.21% | −0.05% |
+| openssl | `9febc99b` | +0.01% | −0.13% | +0.22% | +0.14% |
+| spec2006-redist | `3d17941c` | +0.21% | +0.22% | +0.06% | +0.19% |
+| cpython | `9febc99b` | +0.03% | +0.10% | +0.12% | +0.14% |
+
+Base fails to build 445.gobmk with PGO+ThinLTO (recursion depth in
+shrink-wrapping, fixed by `aae6e137`), so the spec PGO geomean covers
+the other six workloads. Against `llc -O3`, gobmk PGO+ThinLTO at
+`aae6e137` executes 6.3% more instructions (geomean of 20 workloads,
+3.9% to 16.2%), mostly in `matchpat_loop`, `approxlib`,
+`value_territory` and `do_compute_influence`.
+
+Cycles at `3d17941c`, cand/base:
+
+| Workload | Plain | PGO |
+|---|---:|---:|
+| Shootout/methcall | −11.4% | +0.3% |
+| Shootout-C++/methcall | −4.3% | |
+| Misc/richards_benchmark | −5.7% | −2.6% |
+| Adobe-C++/simple_types_loop_invariant | −8.5% | −8.5% |
+| Shootout/sieve | +1.7% | −2.4% |
+| Shootout/hash | −0.9% | −1.5% |
+| Shootout-C++/hash | +2.7% | 0.0% |
+| Shootout-C++/hash2 | +4.2% | +5.2% |
+| BenchmarkGame/puzzle | +2.0% | −2.5% |
+| 403.gcc train.integrate | +0.05% | +0.8% |
+| zlib (4 workloads) | −0.39% | +0.19% |
+| bzip2 (3 workloads) | | +0.05% |
+
+zstd at `c713e11a` measured +0.51% plain and −0.47% PGO. The losses
+left are the guarded 64-bit divides of hash tables (hash2, gcc's GC
+marking): their operands hash wider than 32 bits, so the guard is a
+compare and a branch more per divide. `llc` guards the same divides on
+this CPU; `simple_types_loop_invariant` gains from the same guard.
+puzzle runs about 100M cycles and moves with placement.
+
 ## 2026-12-05 08:59 UTC — Gobmk loop-header residency controls
 
 SPEC CPU2006 redist `445.gobmk` `train.blunder`, LLVM 23.1.0
