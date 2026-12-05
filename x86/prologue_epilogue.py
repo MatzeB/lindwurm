@@ -635,43 +635,60 @@ class _RegisterValues:
     def __init__(
         self, function: MIFunction, region: set[Block], entry: Value, body: Value
     ) -> None:
-        self.function = function
         self.region = region
-        self.entry = entry
+        register = assigned_register(entry)
+        assert register is not None
+        self.register = register
         self.body = body
         self.at_end: dict[Block, Value] = {}
-        self.at_entry: dict[Block, Value] = {}
+        self.at_entry = {function.entry(): entry}
 
-    def at_end_of(self, block: Block) -> Value:
+    def _known_end(self, block: Block) -> Value | None:
         restored = self.at_end.get(block)
         if restored is not None:
             return restored
-        return self.body if block in self.region else self.at_entry_of(block)
+        return self.body if block in self.region else self.at_entry.get(block)
+
+    def at_end_of(self, block: Block) -> Value:
+        known = self._known_end(block)
+        return known if known is not None else self.at_entry_of(block)
 
     def at_entry_of(self, block: Block) -> Value:
         known = self.at_entry.get(block)
         if known is not None:
             return known
-        if block is self.function.entry():
-            return self.entry
-        if len(block.ins) == 1:
-            value = self.at_end_of(block.ins[0].source)
-            self.at_entry[block] = value
-            return value
-        register = assigned_register(self.entry)
-        assert register is not None
-        argument = block.add_argument(FixedRegisterResult(register))
-        self.at_entry[block] = argument
-        incoming = [self.at_end_of(edge.source) for edge in block.ins]
-        for edge, value in zip(block.ins, incoming, strict=True):
-            edge.add_operand(value)
-        others = {value for value in incoming if value is not argument}
-        if len(others) == 1:
-            # The same value on every edge: no argument needed after all.
-            (value,) = others
-            _replace_argument(argument, value, self.at_entry)
-            return value
-        return argument
+
+        # Visit predecessors in edge order. A join publishes its argument
+        # before the walk follows its edges, so a backedge can read it.
+        pending: list[tuple[Block, list[Value]]] = [(block, [])]
+        while pending:
+            current, incoming = pending[-1]
+            edges = current.ins
+            if len(edges) != 1 and current not in self.at_entry:
+                self.at_entry[current] = current.add_argument(
+                    FixedRegisterResult(self.register)
+                )
+            if len(incoming) < len(edges):
+                source = edges[len(incoming)].source
+                value = self._known_end(source)
+                if value is None:
+                    pending.append((source, []))
+                else:
+                    incoming.append(value)
+                continue
+            pending.pop()
+            if len(edges) == 1:
+                self.at_entry[current] = incoming[0]
+            else:
+                argument = self.at_entry[current]
+                for edge, value in zip(edges, incoming, strict=True):
+                    edge.add_operand(value)
+                others = {value for value in incoming if value is not argument}
+                if len(others) == 1:
+                    # Every non-self edge brings the same value.
+                    (value,) = others
+                    _replace_argument(argument, value, self.at_entry)
+        return self.at_entry[block]
 
     def rename(self, uses: Sequence[Operand]) -> None:
         """Point `uses`, which read the entry's value, to the value where

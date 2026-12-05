@@ -3676,7 +3676,9 @@ setup dominates, and on each edge from them to a block that paths without a
 frame reach as well. Such a block gets the stack pointer as a block
 argument, since RSP holds a different SSA value on each kind of path; the
 update is Braun et al.'s simple SSA construction, over that one variable,
-which leaves no argument where every edge brings the same value. The base
+which leaves no argument where every edge brings the same value. The
+predecessor walk uses an explicit stack and exposes a join argument before
+visiting its incoming edges so a loop backedge can refer to it. The base
 case of a recursion, `n < 2` in fib, then returns without touching the
 stack.
 

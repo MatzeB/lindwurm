@@ -493,3 +493,42 @@ exit: ret i32 42
     assert prologues[0].block is not function.entry()
     assert isinstance(prologues[0].operands[0].value.owner, Block)
     assert prologues[0].operands[0].value.owner is not function.entry()
+
+
+def test_shrink_wrap_after_many_unframed_joins() -> None:
+    source = [
+        "declare void @g()",
+        "define i32 @f(ptr %p, i1 %which) {",
+        "entry: br label %test0",
+    ]
+    for i in range(600):
+        source.extend(
+            (
+                f"test{i}: br i1 %which, label %left{i}, label %right{i}",
+                f"left{i}: store volatile i32 1, ptr %p",
+                f"br label %test{i + 1}",
+                f"right{i}: store volatile i32 2, ptr %p",
+                f"br label %test{i + 1}",
+            )
+        )
+    source.extend(
+        (
+            "test600: br i1 %which, label %cold, label %exit",
+            "cold: call void @g()",
+            "call void @g()",
+            "br label %exit",
+            "exit: ret i32 42",
+            "}",
+        )
+    )
+    function = _laid_out("\n".join(source))
+    x86_prologue_epilogue(function)
+    _verify(function)
+    (prologue,) = [
+        op
+        for block in function.blocks
+        for op in block.operations
+        if op.name is I_SUB64ri32
+    ]
+    assert prologue.block is not function.entry()
+    assert prologue.operands[0].value.owner is function.entry()
