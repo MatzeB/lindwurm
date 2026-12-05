@@ -1927,10 +1927,18 @@ impl Selector<'_> {
             let wide = element_bits(element)? == 64;
             let floating = matches!(element, LlvmType::Float | LlvmType::Double);
             let address = self.match_address(pointer, 64, false, true)?;
-            if vector_bits(&ty)? == 512 {
-                let width = element_bits(element)?;
-                return self
-                    .masked_memory_zmm(block, call, &address, stored, mask, passthru, width);
+            let width = element_bits(element)?;
+            let (count, _) = vector_shape(&ty).ok_or("not a vector")?;
+            let size = u64::from(width) * count;
+            if size == 512 || matches!(width, 8 | 16) {
+                return self.masked_memory_evex(
+                    block,
+                    call,
+                    &address,
+                    (stored, mask, passthru),
+                    width,
+                    size as u32,
+                );
             }
             let integer = !floating && self.policy.features.contains(FeatureAVX2);
             let (load_form, store_form) = masked_move_forms(integer, wide);

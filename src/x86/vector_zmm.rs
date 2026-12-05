@@ -370,8 +370,11 @@ pub fn narrow_target_intrinsics(
             } else if is_wide_intrinsic(&name) && widest < 16 {
                 split_wide_intrinsic(cx, &policy.features, operation)?;
                 changed = true;
-            } else if widest < 16 && narrow_masked(cx, operation) {
-                // Of byte or word lanes only in ZMM pieces (vmovdqu8/16).
+            } else if widest < 16
+                && narrow_masked(cx, operation)
+                && !super::call_rewrites::has_narrow_masked_moves(&policy.features)
+            {
+                // These specialized constant masks need ZMM without VL.
                 crate::isel::masked_memory::expand_constant_masked(cx, operation)?;
                 changed = true;
             }
@@ -380,8 +383,8 @@ pub fn narrow_target_intrinsics(
     Ok(changed)
 }
 
-/// A masked load or store of byte or word lanes, which only ZMM pieces have instructions for:
-/// `x86/masked_byte_gather.rs` makes them.
+/// A byte or word masked access, including the constant masks formed by
+/// `x86/masked_byte_gather.rs`.
 fn narrow_masked(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
     if !matches!(
         masked_kind(cx, operation),

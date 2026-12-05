@@ -406,8 +406,6 @@ fn width_index(width: u32) -> Result<usize> {
 
 /// `vpmovm2*`: each lane all ones where its bit of the mask register is set.
 const MASK_TO_LANES: [Opcode; 4] = [VPMOVM2BZrk, VPMOVM2WZrk, VPMOVM2DZrk, VPMOVM2QZrk];
-/// `vpmov*2m`: the sign bit of each lane into a mask register.
-const LANES_TO_MASK: [Opcode; 4] = [VPMOVB2MZkr, VPMOVW2MZkr, VPMOVD2MZkr, VPMOVQ2MZkr];
 
 impl Selector<'_> {
     /// A lane of a 512-bit vector, from the 128 bits that hold it (`vextracti32x4`).
@@ -639,7 +637,7 @@ impl Selector<'_> {
         Ok(built.result("dst"))
     }
 
-    /// The mask register with the sign bit of each lane of the 512-bit vector `value`: that of
+    /// The mask register with the sign bit of each lane of the vector `value`: that of
     /// the compare whose mask `value` is, made in the mask register directly, a constant's bits
     /// through a general register (`kmov`), else `vpmov*2m` of it.
     pub(super) fn mask_register(&mut self, block: BlockId, value: ValueId) -> Result<ValueId> {
@@ -665,10 +663,12 @@ impl Selector<'_> {
         }
         let ty = matchers::value_type(self.cx, value);
         let source_type = matchers::value_type(self.cx, source);
-        let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+        let (count, element) = vector_shape(&ty).ok_or("not a vector")?;
         let width = element_bits(element)?;
+        let size = u64::from(width) * count;
         let (_, source_element) = vector_shape(&source_type).ok_or("not a vector")?;
-        if matchers::matches(self.cx, source, &[GenericOp::Sext])
+        if size == 512
+            && matchers::matches(self.cx, source, &[GenericOp::Sext])
             && element_bits(source_element)? == width
         {
             let input = matchers::input_value(self.cx, source, 0);
@@ -681,7 +681,24 @@ impl Selector<'_> {
                 return self.compare_into_mask(compare);
             }
         }
-        self.register_move(block, LANES_TO_MASK[width_index(width)?], value)
+        let mut value = value;
+        if size == 64 {
+            // The masked move still names an XMM. Keep the unused upper lanes inactive even when
+            // the vector register holding the input has unspecified bits above its low qword.
+            value = self.register_move(block, VMOVZPQILo2PQIrr, value)?;
+        }
+        let opcode = match (width, size.max(128)) {
+            (8, 128) => VPMOVB2MZ128kr,
+            (8, 256) => VPMOVB2MZ256kr,
+            (8, 512) => VPMOVB2MZkr,
+            (16, 128) => VPMOVW2MZ128kr,
+            (16, 256) => VPMOVW2MZ256kr,
+            (16, 512) => VPMOVW2MZkr,
+            (32, 512) => VPMOVD2MZkr,
+            (64, 512) => VPMOVQ2MZkr,
+            _ => return Err(format!("no mask of {size} bits of {width}-bit lanes")),
+        };
+        self.register_move(block, opcode, value)
     }
 
     /// The sign bits of the lanes of constant `value`, lane 0 in bit 0; none where `value` is not
@@ -757,27 +774,34 @@ impl Selector<'_> {
         Ok(Some(built.result("eflags")))
     }
 
-    /// A masked load or store of 512 bits: `vmovups`/`vmovupd`, for byte and word lanes
+    /// A masked load or store under EVEX: `vmovups`/`vmovupd`, for byte and word lanes
     /// `vmovdqu8`/`vmovdqu16`, under the mask register of the mask (`mask_register()`) as write mask, which leaves the memory of inactive lanes alone
     /// and does not fault on it, as `vmaskmov*` of 256 bits; a load zeroes those lanes, or keeps
     /// the pass-through's where it has one that is neither zero nor undefined.
-    #[allow(clippy::too_many_arguments)] // Python's parameters.
-    pub(super) fn masked_memory_zmm(
+    pub(super) fn masked_memory_evex(
         &mut self,
         block: BlockId,
         call: OperationId,
         address: &AddressMatch,
-        stored: Option<ValueId>,
-        mask: ValueId,
-        passthru: Option<ValueId>,
+        (stored, mask, passthru): (Option<ValueId>, ValueId, Option<ValueId>),
         width: u32,
+        size: u32,
     ) -> Result<(Selected, Option<ValueId>)> {
-        // Store, merging load, zeroing load.
-        let (store, merge, zero) = match width {
-            8 => (VMOVDQU8Zmrk, VMOVDQU8Zrmk, VMOVDQU8Zrmkz),
-            16 => (VMOVDQU16Zmrk, VMOVDQU16Zrmk, VMOVDQU16Zrmkz),
-            32 => (VMOVUPSZmrk, VMOVUPSZrmk, VMOVUPSZrmkz),
-            _ => (VMOVUPDZmrk, VMOVUPDZrmk, VMOVUPDZrmkz),
+        // Store, merging load, zeroing load by lane and register width.
+        let (store, merge, zero) = match (width, size.max(128)) {
+            (8, 128) => (VMOVDQU8Z128mrk, VMOVDQU8Z128rmk, VMOVDQU8Z128rmkz),
+            (8, 256) => (VMOVDQU8Z256mrk, VMOVDQU8Z256rmk, VMOVDQU8Z256rmkz),
+            (8, 512) => (VMOVDQU8Zmrk, VMOVDQU8Zrmk, VMOVDQU8Zrmkz),
+            (16, 128) => (VMOVDQU16Z128mrk, VMOVDQU16Z128rmk, VMOVDQU16Z128rmkz),
+            (16, 256) => (VMOVDQU16Z256mrk, VMOVDQU16Z256rmk, VMOVDQU16Z256rmkz),
+            (16, 512) => (VMOVDQU16Zmrk, VMOVDQU16Zrmk, VMOVDQU16Zrmkz),
+            (32, 512) => (VMOVUPSZmrk, VMOVUPSZrmk, VMOVUPSZrmkz),
+            (64, 512) => (VMOVUPDZmrk, VMOVUPDZrmk, VMOVUPDZrmkz),
+            _ => {
+                return Err(format!(
+                    "no EVEX masked move of {size} bits of {width}-bit lanes"
+                ));
+            }
         };
         let register = self.mask_register(block, mask)?;
         let state = self.state_input(call);

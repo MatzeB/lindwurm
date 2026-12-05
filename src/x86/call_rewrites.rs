@@ -6,9 +6,9 @@
 //! order, each with its own call snapshot and registry, sharing one context and so one
 //! block-name allocator.
 use super::features::{
-    Feature, FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureSSE1, FeatureSSE2, FeatureSSE3,
-    FeatureSSSE3, Features, TuningAllowLight256Bit, TuningFastGather, TuningPrefer128Bit,
-    TuningPreferNoGather, TuningSlowUAMem16, TuningSlowUAMem32,
+    Feature, FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureSSE1, FeatureSSE2,
+    FeatureSSE3, FeatureSSSE3, FeatureVLX, Features, TuningAllowLight256Bit, TuningFastGather,
+    TuningPrefer128Bit, TuningPreferNoGather, TuningSlowUAMem16, TuningSlowUAMem32,
 };
 use super::policy::X86Policy;
 use crate::isel::lower_memops::{
@@ -115,11 +115,18 @@ pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
     }
 }
 
+/// Whether EVEX byte and word masked moves are available in XMM and YMM registers.
+pub fn has_narrow_masked_moves(features: &Features) -> bool {
+    [FeatureAVX512, FeatureBWI, FeatureVLX]
+        .iter()
+        .all(|&feature| features.contains(feature))
+}
+
 /// `vmaskmovps`/`vmaskmovpd` with AVX, `vpmaskmovd`/`vpmaskmovq` with AVX2, for whole XMM or YMM
 /// registers of 32- or 64-bit integer or floating-point lanes, as `X86TTIImpl::isLegalMaskedLoad`
 /// allows them without AVX-512. Vector legalization splits a wider vector of a power of two of
 /// such registers into them, and a 256-bit vector into two halves where its graph keeps to XMM
-/// registers. Shorter vectors, which LLVM widens, still expand.
+/// registers. AVX-512BW and VL also keep byte and word accesses.
 fn legal_masked_load_store(features: &Features, access: &MaskedAccess) -> bool {
     if !features.contains(FeatureAVX) {
         return false;
@@ -127,6 +134,10 @@ fn legal_masked_load_store(features: &Features, access: &MaskedAccess) -> bool {
     let LlvmType::Vector { count, element, .. } = &access.ty else {
         return false;
     };
+    if let LlvmType::Integer(bits @ (8 | 16)) = **element {
+        let size = u64::from(bits) * count;
+        return has_narrow_masked_moves(features) && size >= 64 && size & (size - 1) == 0;
+    }
     let bits = match **element {
         LlvmType::Float => 32,
         LlvmType::Double => 64,
