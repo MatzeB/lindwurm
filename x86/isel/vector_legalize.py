@@ -108,6 +108,7 @@ from x86.isel.vector import (
     require_vector_features,
     zmm_registers,
     zmm_subvector,
+    zmm_zero_upper,
 )
 from x86.isel.vector_shifts import (
     funnel_shift_form,
@@ -115,6 +116,7 @@ from x86.isel.vector_shifts import (
     uniform_shift_opcode,
     variable_shift_opcode,
 )
+from x86.isel.wide_intrinsics import WIDE_INTRINSICS, split_wide_intrinsic
 from x86.isel.ymm_shuffle import Plan, lane_splat, plan_shuffle
 from x86.isel.ymm_shuffle import cost as shuffle_cost
 from x86.isel.zero_tests import zero_test_rules
@@ -882,7 +884,11 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
         # variable one through a stack slot.
         return True
     if name is ops.I_ShuffleVector:
-        return _zmm_broadcast(operation) or zmm_subvector(operation) is not None
+        return (
+            _zmm_broadcast(operation)
+            or zmm_subvector(operation) is not None
+            or zmm_zero_upper(operation) is not None
+        )
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
         # Between vectors of qword lanes or of any lanes: the same register.
         return all(
@@ -903,6 +909,10 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             return PMADD_INTRINSICS[target] == 16
         if target in MASK_BITS:
             return True
+        if target in CARRYLESS_MULTIPLY:
+            return CARRYLESS_MULTIPLY[target] == 512
+        if target in TERNARY_LOGIC:
+            return TERNARY_LOGIC[target] == 512
         if target.startswith("llvm.vector.reduce."):
             # The upper half onto the lower one, then as for 256 bits.
             return target.split(".")[3] in ("add", "and", "or", "xor") and all(
@@ -1571,8 +1581,10 @@ def narrow_target_intrinsics(
     legalization gives its graph into intrinsics of their width
     (`narrow_word_intrinsic()`): `word_product_rule()` makes the widest
     form the target has, and a graph with an operation that has no form of
-    that width takes narrower pieces. A target intrinsic is otherwise legal
-    or an error."""
+    that width takes narrower pieces. The same for the sign bits of a
+    512-bit mask (`_narrow_mask_bits()`) and the 512-bit PCLMUL and ternary
+    logic of a graph without ZMM pieces (`split_wide_intrinsic()`). A
+    target intrinsic is otherwise legal or an error."""
     layout = function.data_layout
     changed = False
     for component, arguments in vector_components(function):
@@ -1591,6 +1603,9 @@ def narrow_target_intrinsics(
                 changed |= narrow_word_intrinsic(operation, widest)
             elif name in MASK_BITS and widest < 16:
                 _narrow_mask_bits(operation)
+                changed = True
+            elif name in WIDE_INTRINSICS and widest < 16:
+                split_wide_intrinsic(function, policy.features, operation)
                 changed = True
     return changed
 

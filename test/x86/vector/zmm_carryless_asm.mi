@@ -1,0 +1,108 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// 512-bit carry-less multiplication and ternary logic; the input and what
+// it shows are described in zmm_carryless.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i64> @llvm.x86.pclmulqdq.512(<8 x i64>, <8 x i64>, i8)
+declare <8 x i64> @llvm.x86.avx512.pternlog.q.512(<8 x i64>, <8 x i64>, <8 x i64>, i32)
+declare void @fold_step(ptr, ptr, ptr, ptr) #0
+declare void @fold_step_ymm(ptr, ptr, ptr, ptr) #1
+declare void @first_block(ptr, ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="znver4" "min-legal-vector-width"="512" }
+attributes #1 = { nounwind "target-cpu"="icelake-server" "min-legal-vector-width"="512" }
+}
+g = import generic
+func @fold_step {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %sp:llvm<ptr>, %kp:llvm<ptr>, %p:llvm<ptr>, %out:llvm<ptr>):
+    %state:llvm<<8 x i64>>, %1:state = g.load [align=64] %sp, %0
+    %k:llvm<<8 x i64>>, %2:state = g.load [align=64] %kp, %0
+    %next:llvm<<8 x i64>>, %3:state = g.load [align=64] %p, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:llvm<i8> = g.iconst [0]
+    %lo:llvm<<8 x i64>>, %6:state = g.builtin_call [callee_name="llvm.x86.pclmulqdq.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, i8)">] %state, %k, %5, %4
+    %7:llvm<i8> = g.iconst [17]
+    %hi:llvm<<8 x i64>>, %8:state = g.builtin_call [callee_name="llvm.x86.pclmulqdq.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, i8)">] %state, %k, %7, %6
+    %9:llvm<i32> = g.iconst [150]
+    %r:llvm<<8 x i64>>, %10:state = g.builtin_call [callee_name="llvm.x86.avx512.pternlog.q.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, <8 x i64>, i32)">] %lo, %hi, %next, %9, %8
+    %11:state = g.store [align=64] %r, %out, %10
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// fold_step:
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpclmulqdq	$0, %zmm1, %zmm0, %zmm2
+// 	vpclmulqdq	$17, %zmm1, %zmm0, %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vpternlogq	$150, %zmm1, %zmm0, %zmm2
+// 	vmovups	%zmm2, (%rcx)
+// 	vzeroupper
+// 	retq
+// ```
+func @fold_step_ymm {
+  attributes nounwind "target-cpu"="icelake-server"
+  ^entry(%0:state, %sp:llvm<ptr>, %kp:llvm<ptr>, %p:llvm<ptr>, %out:llvm<ptr>):
+    %state:llvm<<8 x i64>>, %1:state = g.load [align=64] %sp, %0
+    %k:llvm<<8 x i64>>, %2:state = g.load [align=64] %kp, %0
+    %next:llvm<<8 x i64>>, %3:state = g.load [align=64] %p, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:llvm<i8> = g.iconst [0]
+    %lo:llvm<<8 x i64>>, %6:state = g.builtin_call [callee_name="llvm.x86.pclmulqdq.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, i8)">] %state, %k, %5, %4
+    %7:llvm<i8> = g.iconst [17]
+    %hi:llvm<<8 x i64>>, %8:state = g.builtin_call [callee_name="llvm.x86.pclmulqdq.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, i8)">] %state, %k, %7, %6
+    %9:llvm<i32> = g.iconst [150]
+    %r:llvm<<8 x i64>>, %10:state = g.builtin_call [callee_name="llvm.x86.avx512.pternlog.q.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, <8 x i64>, i32)">] %lo, %hi, %next, %9, %8
+    %11:state = g.store [align=64] %r, %out, %10
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// fold_step_ymm:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpclmulqdq	$0, %ymm1, %ymm0, %ymm2
+// 	vpclmulqdq	$17, %ymm1, %ymm0, %ymm0
+// 	vmovups	(%rdx), %ymm1
+// 	vpternlogq	$150, %ymm1, %ymm0, %ymm2
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	32(%rdx), %ymm3
+// 	vmovups	%ymm2, (%rcx)
+// 	vpclmulqdq	$0, %ymm1, %ymm0, %ymm2
+// 	vpclmulqdq	$17, %ymm1, %ymm0, %ymm0
+// 	vpternlogq	$150, %ymm3, %ymm0, %ymm2
+// 	vmovups	%ymm2, 32(%rcx)
+// 	vzeroupper
+// 	retq
+// ```
+func @first_block {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %vp:llvm<ptr>, %kp:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<16 x i32>>, %1:state = g.load [align=64] %vp, %0
+    %k:llvm<<8 x i64>>, %2:state = g.load [align=64] %kp, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 poison, i32 poison, i32 poison, i32 poison, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0>"]
+    %5:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 20, i32 21, i32 22, i32 23, i32 24, i32 25, i32 26, i32 27, i32 28, i32 29, i32 30, i32 31>"]
+    %low:llvm<<16 x i32>> = g.shuffle_vector %v, %4, %5
+    %q:llvm<<8 x i64>> = g.bitcast %low
+    %6:llvm<i8> = g.iconst [0]
+    %r:llvm<<8 x i64>>, %7:state = g.builtin_call [callee_name="llvm.x86.pclmulqdq.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, i8)">] %q, %k, %6, %3
+    %8:state = g.store [align=64] %r, %out, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// first_block:
+// 	vmovups	(%rdi), %zmm0
+// 	vmovdqa	%xmm0, %xmm0
+// 	vpclmulqdq	$0, (%rsi), %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// ```

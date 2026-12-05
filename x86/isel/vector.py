@@ -115,6 +115,62 @@ def zmm_subvector(operation: Operation) -> int | None:
     return None
 
 
+def _zero_lane(constant: object, index: int) -> bool:
+    """Whether lane `index` of the vector constant `constant` is zero or
+    undefined."""
+    if isinstance(constant, ConstantAggregateZero):
+        return True
+    if not isinstance(constant, ConstantVector):
+        return False
+    lane = constant.operands[index]
+    return (
+        isinstance(lane, UndefValue)
+        or (isinstance(lane, ConstantInt) and lane.value == 0)
+        or (isinstance(lane, ConstantFP) and lane.bits == 0)
+    )
+
+
+def zmm_zero_upper(operation: Operation) -> int | None:
+    """The bits, 128 or 256, of a 512-bit vector that a shuffle keeps in
+    place while it takes zeros for the other lanes from a constant, as
+    `vmovdqa` of its XMM or YMM register zeroes the ZMM register above it;
+    None for any other operation. For example
+
+        shufflevector <16 x i32> %v, <16 x i32> zeroinitializer,
+                      <16 x i32> <0, 1, 2, 3, 16, 16, ...>
+
+    keeps 128 bits."""
+    if operation.name is not ops.I_ShuffleVector:
+        return None
+    a, b = g.data_inputs(operation)[:2]
+    source = g.value_type(a)
+    mask = g.vector_mask(operation.results[0])
+    if (
+        mask is None
+        or not isinstance(source, VectorType)
+        or vector_bits(source) != 512
+        or len(mask) != source.num_elements
+    ):
+        return None
+    lanes = source.num_elements
+    width = element_bits(source)
+    undefined = g.is_undef_or_poison(b)
+    constant = None if undefined else g.payload(b)
+    if not undefined and not isinstance(
+        constant, (ConstantAggregateZero, ConstantVector)
+    ):
+        return None
+    for bits in (128, 256):
+        kept = bits // width
+        if all(lane is None or lane == i for i, lane in enumerate(mask[:kept])) and all(
+            lane is None
+            or (lane >= lanes and (undefined or _zero_lane(constant, lane - lanes)))
+            for lane in mask[kept:]
+        ):
+            return bits
+    return None
+
+
 # The intrinsics that take the sign bits of a 512-bit vector of integer
 # lanes, `vpmov*2m` into a mask register and `kmov` from it, by name: the
 # lane width and the integer they return. Mask lowering takes them for the
@@ -126,11 +182,13 @@ MASK_BITS: dict[str, tuple[int, int]] = {
 }
 
 
-# vector width: PCLMULQDQ, and VPCLMULQDQ's YMM form. There is no 512-bit
-# form: vectors of 512 bits are YMM pieces at most.
+# vector width: PCLMULQDQ, and VPCLMULQDQ's YMM and ZMM forms. Those of 512
+# bits stay whole where vector legalization gives their graph ZMM pieces,
+# and are split into YMM halves otherwise (x86/isel/wide_intrinsics.py).
 CARRYLESS_MULTIPLY: dict[str, int] = {
     "llvm.x86.pclmulqdq": 128,
     "llvm.x86.pclmulqdq.256": 256,
+    "llvm.x86.pclmulqdq.512": 512,
 }
 
 # vector width: VPTERNLOGD and VPTERNLOGQ with VL, the same bits unmasked.
@@ -139,6 +197,8 @@ TERNARY_LOGIC: dict[str, int] = {
     "llvm.x86.avx512.pternlog.q.128": 128,
     "llvm.x86.avx512.pternlog.d.256": 256,
     "llvm.x86.avx512.pternlog.q.256": 256,
+    "llvm.x86.avx512.pternlog.d.512": 512,
+    "llvm.x86.avx512.pternlog.q.512": 512,
 }
 
 

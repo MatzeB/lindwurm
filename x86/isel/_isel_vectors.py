@@ -58,7 +58,14 @@ from mir.symbol import SymbolName
 from x86 import isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
-from x86.gen.registers import CLS_VR128, CLS_VR256, CLS_VR256X, CLS_VR512, X86SubReg
+from x86.gen.registers import (
+    CLS_VR128,
+    CLS_VR256,
+    CLS_VR256X,
+    CLS_VR512,
+    CLS_VR512_0_15,
+    X86SubReg,
+)
 from x86.isel.isel_context import X86ISel
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
@@ -72,6 +79,7 @@ from x86.isel.vector import (
     vector_bits,
     zero_lane_insert,
     zmm_subvector,
+    zmm_zero_upper,
 )
 
 from ..instruction_lists import PACKED_MEMORY_FORMS, ROUNDING_IMMEDIATES
@@ -1756,6 +1764,9 @@ def _zmm_shuffle(
         and g.int_constant(g.input_value(a, 2)) == 0
     ):
         return _broadcast_zmm(ctx, block, a, typ)
+    kept = zmm_zero_upper(instruction)
+    if kept is not None:
+        return _zero_upper_zmm(ctx, block, a, kept)
     first = zmm_subvector(instruction)
     if first == ZMM_JOIN:
         op = ins.I_VINSERTI64X4Zrri
@@ -1791,6 +1802,29 @@ def _zmm_shuffle(
         return _shift(ctx, block, quarter, first % part * width // 8)
     finally:
         ctx.ymm, ctx.zmm = outer
+
+
+def _zero_upper_zmm(ctx: X86ISel, block: Block, value: Value, kept: int) -> Value:
+    """The low `kept` bits (128 or 256) of the 512-bit `value`, zeros above:
+    `vmovdqa` of its XMM or YMM register, a VEX move that zeroes the ZMM
+    register above it, put into a zeroed ZMM register (`vinserti32x4 $0`,
+    which x86_combine removes, or `vinserti64x4 $0`)."""
+    move = ins.I_VMOVDQArr if kept == 128 else ins.I_VMOVDQAYrr
+    operation = new_mi_operation(move, block)
+    _reg_op(ctx, operation, move.OP_src, value)
+    # A VEX instruction reads the low part of one of zmm0 to zmm15.
+    constraint = operand_constraints(operation)[0]
+    assert isinstance(constraint, RegisterClassOperand)
+    constraint.register_class = CLS_VR512_0_15
+    constraint.subregister_index = (
+        X86SubReg.sub_xmm if kept == 128 else X86SubReg.sub_ymm
+    )
+    low = add_reg_res(operation, move.RES_dst)
+    op = ins.I_VINSERTI32X4Zrri if kept == 128 else ins.I_VINSERTI64X4Zrri
+    insert = new_mi_operation(op, block, op.properties_type(src3=0))
+    add_reg_op(insert, op.OP_src1, constant_bits(ctx, 0, 512))
+    add_reg_op(insert, op.OP_src2, low)
+    return add_reg_res(insert, op.RES_dst)
 
 
 def _extract_zmm_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Value:
@@ -3342,7 +3376,7 @@ def _commuted_selector(immediate: int) -> int:
 
 
 def _carryless_multiply(ctx: X86ISel, call: Operation, name: str) -> Value:
-    """`llvm.x86.pclmulqdq(a, b, imm)` and `.256`: in each 128-bit lane the
+    """`llvm.x86.pclmulqdq(a, b, imm)`, `.256` and `.512`: in each 128-bit lane the
     carry-less product of the qword of `a` that bit 0 of `imm` selects and
     that of `b` bit 4 selects. PCLMULQDQ needs the `pclmul` feature, the YMM
     form `vpclmulqdq`, as LLVM's patterns do; AVX functions get the VEX form
@@ -3367,6 +3401,8 @@ def _carryless_multiply(ctx: X86ISel, call: Operation, name: str) -> Value:
     )
     if feature not in ctx.policy.features:
         raise ValueError(f"{name} requires the {spelling} target feature")
+    if bits == 512 and X86Feature.FeatureAVX512 not in ctx.policy.features:
+        raise ValueError(f"{name} requires the avx512f target feature")
     immediate &= 0xFF
     block = isel_parent(ctx, call)
     # LLVM's x86 intrinsics are not `speculatable`: the call stays in the
@@ -3454,6 +3490,8 @@ _TERNARY_LOGIC_FORMS = {
     ("q", 128): (ins.I_VPTERNLOGQZ128rri, ins.I_VPTERNLOGQZ128rmi),
     ("d", 256): (ins.I_VPTERNLOGDZ256rri, ins.I_VPTERNLOGDZ256rmi),
     ("q", 256): (ins.I_VPTERNLOGQZ256rri, ins.I_VPTERNLOGQZ256rmi),
+    ("d", 512): (ins.I_VPTERNLOGDZrri, ins.I_VPTERNLOGDZrmi),
+    ("q", 512): (ins.I_VPTERNLOGQZrri, ins.I_VPTERNLOGQZrmi),
 }
 
 
@@ -3473,11 +3511,12 @@ def _permuted_table(table: int, order: tuple[int, int, int]) -> int:
 
 
 def _ternary_logic_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
-    """`llvm.x86.avx512.pternlog.{d,q}.{128,256}(a, b, c, imm)`: each bit of
+    """`llvm.x86.avx512.pternlog.{d,q}.{128,256,512}(a, b, c, imm)`: each bit of
     the result is bit `a << 2 | b << 1 | c` of `imm`, VPTERNLOG with
     AVX-512F and VL as in LLVM. A load only the call reads is the memory
     operand, the third: one of `a` or `b` takes its place, the truth table
-    permuted to match, as LLVM's patterns do. 512 bits are no legal type."""
+    permuted to match, as LLVM's patterns do. Those of 512 bits only in a
+    graph of ZMM pieces (x86/isel/wide_intrinsics.py splits the others)."""
     bits = TERNARY_LOGIC[name]
     *operands, selector = g.call_arguments(call)
     table = g.int_constant(selector)
