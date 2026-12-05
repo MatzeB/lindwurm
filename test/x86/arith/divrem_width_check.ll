@@ -6,6 +6,8 @@ target triple = "x86_64-unknown-linux-gnu"
 declare i64 @narrow_pair(i32, i32, ptr)
 declare i64 @guarded_pair(i64, i32, ptr)
 declare i64 @wide_divisor(i32, i64, ptr)
+declare i64 @guarded_wide(i64, i64, ptr)
+declare i64 @guarded_signed(i64, i64, ptr)
 declare i64 @masked_pair(i64, i64, ptr)
 declare i64 @digit_loop(i64, i8, ptr)
 declare i32 @puts(ptr)
@@ -141,6 +143,126 @@ define i32 @main() {
   %ro19 = icmp eq i64 %r19, 0
   %ok19 = and i1 %qo19, %ro19
   call void @check(i1 %ok19)
+  %g0q = call i64 @guarded_wide(i64 0, i64 1, ptr @out)
+  %g0r = load i64, ptr @out
+  %g0qo = icmp eq i64 %g0q, 0
+  %g0ro = icmp eq i64 %g0r, 0
+  %g0ok = and i1 %g0qo, %g0ro
+  call void @check(i1 %g0ok)
+  %g1q = call i64 @guarded_wide(i64 5, i64 7, ptr @out)
+  %g1r = load i64, ptr @out
+  %g1qo = icmp eq i64 %g1q, 0
+  %g1ro = icmp eq i64 %g1r, 5
+  %g1ok = and i1 %g1qo, %g1ro
+  call void @check(i1 %g1ok)
+  %g2q = call i64 @guarded_wide(i64 7, i64 5, ptr @out)
+  %g2r = load i64, ptr @out
+  %g2qo = icmp eq i64 %g2q, 1
+  %g2ro = icmp eq i64 %g2r, 2
+  %g2ok = and i1 %g2qo, %g2ro
+  call void @check(i1 %g2ok)
+  %g3q = call i64 @guarded_wide(i64 4294967295, i64 1, ptr @out)
+  %g3r = load i64, ptr @out
+  %g3qo = icmp eq i64 %g3q, 4294967295
+  %g3ro = icmp eq i64 %g3r, 0
+  %g3ok = and i1 %g3qo, %g3ro
+  call void @check(i1 %g3ok)
+  %g4q = call i64 @guarded_wide(i64 4294967295, i64 4294967295, ptr @out)
+  %g4r = load i64, ptr @out
+  %g4qo = icmp eq i64 %g4q, 1
+  %g4ro = icmp eq i64 %g4r, 0
+  %g4ok = and i1 %g4qo, %g4ro
+  call void @check(i1 %g4ok)
+  %g5q = call i64 @guarded_wide(i64 4294967296, i64 3, ptr @out)
+  %g5r = load i64, ptr @out
+  %g5qo = icmp eq i64 %g5q, 1431655765
+  %g5ro = icmp eq i64 %g5r, 1
+  %g5ok = and i1 %g5qo, %g5ro
+  call void @check(i1 %g5ok)
+  %g6q = call i64 @guarded_wide(i64 10, i64 4294967296, ptr @out)
+  %g6r = load i64, ptr @out
+  %g6qo = icmp eq i64 %g6q, 0
+  %g6ro = icmp eq i64 %g6r, 10
+  %g6ok = and i1 %g6qo, %g6ro
+  call void @check(i1 %g6ok)
+  %g7q = call i64 @guarded_wide(i64 -1, i64 4294967295, ptr @out)
+  %g7r = load i64, ptr @out
+  %g7qo = icmp eq i64 %g7q, 4294967297
+  %g7ro = icmp eq i64 %g7r, 0
+  %g7ok = and i1 %g7qo, %g7ro
+  call void @check(i1 %g7ok)
+  %g8q = call i64 @guarded_wide(i64 -9223372036854775808, i64 4294967297, ptr @out)
+  %g8r = load i64, ptr @out
+  %g8qo = icmp eq i64 %g8q, 2147483647
+  %g8ro = icmp eq i64 %g8r, 2147483649
+  %g8ok = and i1 %g8qo, %g8ro
+  call void @check(i1 %g8ok)
+  %g9q = call i64 @guarded_wide(i64 4294967295, i64 -9223372036854775808, ptr @out)
+  %g9r = load i64, ptr @out
+  %g9qo = icmp eq i64 %g9q, 0
+  %g9ro = icmp eq i64 %g9r, 4294967295
+  %g9ok = and i1 %g9qo, %g9ro
+  call void @check(i1 %g9ok)
+  %g10q = call i64 @guarded_signed(i64 7, i64 2, ptr @out)
+  %g10r = load i64, ptr @out
+  %g10qo = icmp eq i64 %g10q, 3
+  %g10ro = icmp eq i64 %g10r, 1
+  %g10ok = and i1 %g10qo, %g10ro
+  call void @check(i1 %g10ok)
+  %g11q = call i64 @guarded_signed(i64 -7, i64 2, ptr @out)
+  %g11r = load i64, ptr @out
+  %g11qo = icmp eq i64 %g11q, -3
+  %g11ro = icmp eq i64 %g11r, -1
+  %g11ok = and i1 %g11qo, %g11ro
+  call void @check(i1 %g11ok)
+  %g12q = call i64 @guarded_signed(i64 7, i64 -2, ptr @out)
+  %g12r = load i64, ptr @out
+  %g12qo = icmp eq i64 %g12q, -3
+  %g12ro = icmp eq i64 %g12r, 1
+  %g12ok = and i1 %g12qo, %g12ro
+  call void @check(i1 %g12ok)
+  %g13q = call i64 @guarded_signed(i64 -7, i64 -2, ptr @out)
+  %g13r = load i64, ptr @out
+  %g13qo = icmp eq i64 %g13q, 3
+  %g13ro = icmp eq i64 %g13r, -1
+  %g13ok = and i1 %g13qo, %g13ro
+  call void @check(i1 %g13ok)
+  %g14q = call i64 @guarded_signed(i64 4294967295, i64 2, ptr @out)
+  %g14r = load i64, ptr @out
+  %g14qo = icmp eq i64 %g14q, 2147483647
+  %g14ro = icmp eq i64 %g14r, 1
+  %g14ok = and i1 %g14qo, %g14ro
+  call void @check(i1 %g14ok)
+  %g15q = call i64 @guarded_signed(i64 2147483648, i64 2147483647, ptr @out)
+  %g15r = load i64, ptr @out
+  %g15qo = icmp eq i64 %g15q, 1
+  %g15ro = icmp eq i64 %g15r, 1
+  %g15ok = and i1 %g15qo, %g15ro
+  call void @check(i1 %g15ok)
+  %g16q = call i64 @guarded_signed(i64 1099511627776, i64 3, ptr @out)
+  %g16r = load i64, ptr @out
+  %g16qo = icmp eq i64 %g16q, 366503875925
+  %g16ro = icmp eq i64 %g16r, 1
+  %g16ok = and i1 %g16qo, %g16ro
+  call void @check(i1 %g16ok)
+  %g17q = call i64 @guarded_signed(i64 -9223372036854775808, i64 7, ptr @out)
+  %g17r = load i64, ptr @out
+  %g17qo = icmp eq i64 %g17q, -1317624576693539401
+  %g17ro = icmp eq i64 %g17r, -1
+  %g17ok = and i1 %g17qo, %g17ro
+  call void @check(i1 %g17ok)
+  %g18q = call i64 @guarded_signed(i64 -1, i64 4294967295, ptr @out)
+  %g18r = load i64, ptr @out
+  %g18qo = icmp eq i64 %g18q, 0
+  %g18ro = icmp eq i64 %g18r, -1
+  %g18ok = and i1 %g18qo, %g18ro
+  call void @check(i1 %g18ok)
+  %g19q = call i64 @guarded_signed(i64 5, i64 -9223372036854775808, ptr @out)
+  %g19r = load i64, ptr @out
+  %g19qo = icmp eq i64 %g19q, 0
+  %g19ro = icmp eq i64 %g19r, 5
+  %g19ok = and i1 %g19qo, %g19ro
+  call void @check(i1 %g19ok)
   %length = call i64 @digit_loop(i64 -1, i8 10, ptr @digits)
   %lenok = icmp eq i64 %length, 20
   call void @check(i1 %lenok)

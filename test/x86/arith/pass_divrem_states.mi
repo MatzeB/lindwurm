@@ -23,7 +23,7 @@ func @shared_state {
 // func @shared_state {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %11:state, %12:x.rax, %13:x.rdx, %14:x.eflags = x.DIV64r %0:state, %1:x.rax, %10:x.rdx, %2:x.gr64
+//     %11:state, %12:x.rax, %13:x.rdx, %14:x.eflags = x.DIV64r_GUARDED %0:state, %1:x.rax, %10:x.rdx, %2:x.gr64
 //     %15:state = g.state_join %11:state, %11:state
 //     %16:x.gr64, %17:x.eflags = x.XOR64rr %12:x.gr64, %13:x.gr64
 //     x.RET64
@@ -44,9 +44,9 @@ func @reverse_state_order {
 // func @reverse_state_order {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %11:state, %12:x.rax, %13:x.rdx, %14:x.eflags = x.DIV64r %0:state, %1:x.rax, %10:x.rdx, %2:x.gr64
+//     %11:state, %12:x.rax, %13:x.rdx, %14:x.eflags = x.DIV64r_GUARDED %0:state, %1:x.rax, %10:x.rdx, %2:x.gr64
 //     %15:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %16:state, %17:x.rax, %18:x.rdx, %19:x.eflags = x.DIV64r %11:state, %1:x.rax, %15:x.rdx, %2:x.gr64
+//     %16:state, %17:x.rax, %18:x.rdx, %19:x.eflags = x.DIV64r_GUARDED %11:state, %1:x.rax, %15:x.rdx, %2:x.gr64
 //     %20:x.gr64, %21:x.eflags = x.XOR64rr %17:x.gr64, %13:x.gr64
 //     x.RET64
 //     > ^exit %16, %20, %3, %4, %5, %6, %7, %8, %9

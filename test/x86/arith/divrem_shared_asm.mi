@@ -29,7 +29,16 @@ func @unsigned_pair {
 // 	.cfi_startproc
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	xorq	%rdx, %rax
 // 	retq
 // 	.cfi_endproc
@@ -46,9 +55,18 @@ func @signed_pair {
 // ```output
 // signed_pair:
 // 	.cfi_startproc
+// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
 // 	cqto
 // 	idivq	%rsi
+// 2:
 // 	xorq	%rdx, %rax
 // 	retq
 // 	.cfi_endproc
@@ -134,7 +152,16 @@ func @safe_pair {
 // 	orq	$1, %rsi
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	xorq	%rdx, %rax
 // 	retq
 // 	.cfi_endproc
@@ -155,7 +182,16 @@ func @load_pair {
 // 	movq	(%rsi), %rsi
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	xorq	%rdx, %rax
 // 	retq
 // 	.cfi_endproc
@@ -176,12 +212,30 @@ func @store_barrier {
 // 	movq	%rdx, %rcx
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	movq	%rax, (%rcx)
 // 	movq	%rax, %rcx
 // 	movq	%rdi, %rax
 // 	xorl	%edx, %edx
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	movq	%rcx, %rax
 // 	xorq	%rdx, %rax
 // 	retq
@@ -201,11 +255,29 @@ func @mixed_signs {
 // 	.cfi_startproc
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	movq	%rax, %rcx
 // 	movq	%rdi, %rax
+// 	xorl	%edx, %edx
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
 // 	cqto
 // 	idivq	%rsi
+// 2:
 // 	movq	%rcx, %rax
 // 	xorq	%rdx, %rax
 // 	retq
@@ -226,11 +298,29 @@ func @different_operands {
 // 	movq	%rdx, %rcx
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	movq	%rax, %rsi
 // 	movq	%rdi, %rax
 // 	xorl	%edx, %edx
+// 	movq	%rax, %rdx
+// 	orq	%rcx, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%ecx
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rcx
+// 2:
 // 	movq	%rsi, %rax
 // 	xorq	%rdx, %rax
 // 	retq
@@ -258,7 +348,16 @@ func @different_blocks {
 // 	movl	%edx, %ecx
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	testb	$1, %cl
 // 	jne	.LBB10_2
 // 	retq
@@ -266,7 +365,16 @@ func @different_blocks {
 // 	movq	%rax, %rcx
 // 	movq	%rdi, %rax
 // 	xorl	%edx, %edx
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	movq	%rcx, %rax
 // 	xorq	%rdx, %rax
 // 	retq

@@ -4,18 +4,26 @@ import ctypes
 import platform
 import shutil
 import subprocess
+from dataclasses import replace
 from io import StringIO
 
 import pytest
 
 from cg_test import CGContext, cg_function
+from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import I_DIV32r, I_DIV64r, I_IDIV32r, I_IDIV64r, I_MOV32mi
 from x86.isel.lowering import lower_to_x86
-from x86.policy import x86_policy
+from x86.policy import X86Policy, x86_policy
 
 OPCODES = ("sdiv", "udiv", "srem", "urem")
+
+
+def _plain_divisions(function: Function) -> X86Policy:
+    """The function's policy with 64-bit divides left unguarded, so that a
+    divisor load can fold into DIV64m and IDIV64m (doc/x86_isel.md)."""
+    return replace(x86_policy(function), guard_wide_divisions=False)
 
 
 def _source() -> str:
@@ -245,7 +253,7 @@ def test_divide_selected_once_and_threads_state(
     )
     assert module is not None
     llvm_function = module.functions[0]
-    function = lower_to_x86(llvm_function, x86_policy(llvm_function))
+    function = lower_to_x86(llvm_function, _plain_divisions(llvm_function))
     verify = MIVerifyContext()
     check_function(verify, function)
     assert not verify.errors
@@ -274,7 +282,7 @@ def test_unsupported_wide_division(opcode: str) -> None:
     assert module is not None
     with pytest.raises(ValueError, match=f"wide integer operation {opcode} on i256"):
         llvm_function = module.functions[0]
-        lower_to_x86(llvm_function, x86_policy(llvm_function))
+        lower_to_x86(llvm_function, _plain_divisions(llvm_function))
 
 
 @pytest.mark.parametrize("opcode", OPCODES)
@@ -315,7 +323,7 @@ def test_memory_divisor_selection(opcode: str, bits: int, case: str) -> None:
     )
     assert module is not None
     function = module.functions[0]
-    selected = lower_to_x86(function, x86_policy(function))
+    selected = lower_to_x86(function, _plain_divisions(function))
     verify = MIVerifyContext()
     check_function(verify, selected)
     assert not verify.errors

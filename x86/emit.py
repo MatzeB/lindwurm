@@ -64,7 +64,7 @@ from mir.traits import NO_CODE
 from passes.version import IDENT
 
 from . import fp80_expression, fp80_regions
-from .division import I_DIV64r_FAST32
+from .division import GUARDED_DIVISIONS
 from .gen.instructions import (
     I_AVX2_SETALLONES,
     I_AVX512_128_SET0,
@@ -949,7 +949,7 @@ def _emit_operation(
                 asmstring = asmstring.replace(
                     f"$input{index}", _operand_register(operation, index)
                 )
-    if operation_name is I_DIV64r_FAST32:
+    if operation_name in GUARDED_DIVISIONS:
         # One modeled full-width divisor is read through both register views.
         asmstring = asmstring.replace(
             "$divisor32",

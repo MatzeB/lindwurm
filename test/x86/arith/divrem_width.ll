@@ -26,6 +26,20 @@ define i64 @wide_divisor(i32 %a, i64 %b, ptr %out) {
   ret i64 %q
 }
 
+define i64 @guarded_wide(i64 %a, i64 %b, ptr %out) {
+  %q = udiv i64 %a, %b
+  %r = urem i64 %a, %b
+  store i64 %r, ptr %out
+  ret i64 %q
+}
+
+define i64 @guarded_signed(i64 %a, i64 %b, ptr %out) {
+  %q = sdiv i64 %a, %b
+  %r = srem i64 %a, %b
+  store i64 %r, ptr %out
+  ret i64 %q
+}
+
 define i64 @masked_pair(i64 %a, i64 %b, ptr %out) {
   %x = and i64 %a, 4294967295
   %y = and i64 %b, 255

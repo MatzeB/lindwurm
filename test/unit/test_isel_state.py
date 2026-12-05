@@ -6,6 +6,7 @@ import ctypes
 import platform
 import shutil
 import subprocess
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from typing import Literal
@@ -36,7 +37,13 @@ from x86.gen.instructions import (
 )
 from x86.isel.lowering import lower_to_x86
 from x86.passes import x86_split_critical_edges
-from x86.policy import x86_policy
+from x86.policy import X86Policy, x86_policy
+
+
+def _plain_divisions(function: Function) -> X86Policy:
+    """The function's policy with 64-bit divides left unguarded, so that a
+    divisor load can fold into DIV64m and IDIV64m (doc/x86_isel.md)."""
+    return replace(x86_policy(function), guard_wide_divisions=False)
 
 
 def _llvm(source: str) -> Function:
@@ -49,7 +56,10 @@ def _select(source: str, *, parallel: bool = True) -> MIFunction:
     function = _llvm(source)
     # Unread loads stand for independent memory accesses here.
     result = lower_to_x86(
-        function, x86_policy(function), parallel_loads=parallel, remove_unread=False
+        function,
+        _plain_divisions(function),
+        parallel_loads=parallel,
+        remove_unread=False,
     )
     context = MIVerifyContext()
     check_function(context, result)

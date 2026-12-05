@@ -78,7 +78,14 @@ func @wide_divisor {
 // 	movl	%edi, %eax
 // 	movq	%rdx, %rcx
 // 	xorl	%edx, %edx
-// 	divq	%rsi
+// 	cmpq	%rsi, %rax
+// 	jb	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	movl	%eax, %edx
+// 	xorl	%eax, %eax
+// 2:
 // 	movq	%rdx, (%rcx)
 // 	retq
 // 	.cfi_endproc

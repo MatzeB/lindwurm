@@ -64,6 +64,11 @@ class X86Policy:
     # Late combining may form INC/DEC; not on CPUs where they are slower than
     # ADD/SUB (TuningSlowIncDec), unless the function is optimized for size.
     use_inc_dec: bool = True
+    # A 64-bit divide of operands not known to fit 32 bits tests at run time
+    # whether they do and divides with DIV32 then (x86/division.py), as
+    # LLVM's BypassSlowDivision does on CPUs with TuningSlowDivide64, unless
+    # the function is optimized for size.
+    guard_wide_divisions: bool = False
     # The `target-cpu` the function is compiled for and the `tune-cpu` it is
     # tuned for, and the subtarget features that result, as LLVM computes them
     # (subtarget_features()): ISA features and tuning flags in one set.
@@ -570,6 +575,8 @@ def policy_from_attributes(
         unwind_table=not naked and (uwtable or not nounwind or personality),
         # As X86ISelDAGToDAG and X86FixupLEAs: size wins over speed here.
         use_inc_dec=optimize_for_size or X86Feature.TuningSlowIncDec not in features,
+        guard_wide_divisions=not optimize_for_size
+        and X86Feature.TuningSlowDivide64 in features,
         target_cpu=target_cpu,
         tune_cpu=tune_cpu,
         features=features,

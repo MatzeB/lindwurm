@@ -180,7 +180,12 @@ from mir.mistate import StateType as StateType
 from mir.registers import Register, RegisterClass, assigned_register
 from mir.symbol import SymbolName
 from x86 import fp80_call
-from x86.division import I_DIV64r_FAST32
+from x86.division import (
+    I_DIV64r_FAST32,
+    I_DIV64r_GUARDED,
+    I_DIV64r_SHORT_DIVIDEND,
+    I_IDIV64r_GUARDED,
+)
 from x86.isel.abi_phases import ABIPlan, call_argument_attributes
 from x86.isel.legalize import (
     EXTENDING_LOAD_FORMS,
@@ -7879,6 +7884,39 @@ def _divide_by_constant(
     return finish(shift_right(product, 32 + plan.shift, arithmetic=False, at=64))
 
 
+def _likely_wide(value: Value, visited: set[Value]) -> bool:
+    """Whether `value` looks like a hash, which seldom fits 32 bits: an XOR,
+    a multiplication by a constant wider than 32 bits, or a block argument
+    fed only by such values. A guarded divide would almost always take its
+    wide path and only add the test; LLVM's BypassSlowDivision does not
+    guard these (isHashLikeValue()), and it gives up after 16 arguments."""
+    owner = value.owner
+    if isinstance(owner, Block):
+        # Without incoming edges, a parameter or what the unwinder passes.
+        if not owner.ins or is_landing_pad(owner):
+            return False
+        if value in visited:
+            return True
+        if len(visited) >= 16:
+            return False
+        visited.add(value)
+        return all(
+            g.matches(incoming, generic_ops.I_UndefValue)
+            or g.matches(incoming, generic_ops.I_PoisonValue)
+            or _likely_wide(incoming, visited)
+            for incoming in (edge.operands[value.number].value for edge in owner.ins)
+        )
+    if g.matches(value, generic_ops.I_Xor):
+        return True
+    if g.matches(value, generic_ops.I_Mul):
+        assert isinstance(owner, Operation)
+        for operand in owner.operands:
+            constant = g.int_constant(operand.value)
+            if constant is not None:
+                return (constant if constant >= 0 else ~constant).bit_length() >= 32
+    return False
+
+
 def _isel_divrem(
     ctx: X86ISel,
     instruction: Operation,
@@ -7995,17 +8033,31 @@ def _isel_divrem(
 
     lhs, rhs = g.data_inputs(instruction)
     narrow = not signed and bits in (8, 16)
-    fast32 = False
+    guarded: MIOperationName | None = None
+    dividend_fits = unsigned_upper_bound(lhs) < 1 << 32
     if bits == 64 and not signed and unsigned_upper_bound(rhs) < 1 << 32:
-        if unsigned_upper_bound(lhs) < 1 << 32:
+        if dividend_fits:
             bits = 32
         else:
-            fast32 = True
+            guarded = I_DIV64r_FAST32
+    elif (
+        bits == 64
+        and ctx.policy.guard_wide_divisions
+        and not _likely_wide(lhs, set())
+        and not _likely_wide(rhs, set())
+    ):
+        if signed:
+            guarded = I_IDIV64r_GUARDED
+        elif dividend_fits:
+            guarded = I_DIV64r_SHORT_DIVIDEND
+        else:
+            guarded = I_DIV64r_GUARDED
     # Fold only an exact-width divisor load. Promoting an odd or signed
     # narrow divisor to the wider form would otherwise over-read its storage.
+    # A guarded divide tests its divisor in a register.
     match = (
         _match_load_address_operand(ctx, rhs)
-        if bits == typ.bits and (narrow or bits in (32, 64)) and not fast32
+        if bits == typ.bits and (narrow or bits in (32, 64)) and guarded is None
         else None
     )
     state_input = _state_input(ctx, instruction)
@@ -8020,7 +8072,7 @@ def _isel_divrem(
         lhs = extend_operand(lhs)
     if match is None and not narrow:
         rhs = extend_operand(rhs)
-    if signed:
+    if signed and guarded is None:
         extend = I_CDQ if bits <= 32 else I_CQO
         operation = new_mi_operation(extend, block)
         operand = extend.OP_EAX if bits <= 32 else extend.OP_RAX
@@ -8039,7 +8091,7 @@ def _isel_divrem(
     else:
         # MOV32 zeroes the whole register, including RDX's upper half for DIV64.
         high_value = _isel_int_constant(ctx, 0, 32)
-        op = I_DIV32r if bits <= 32 else I_DIV64r_FAST32 if fast32 else I_DIV64r
+        op = I_DIV32r if bits <= 32 else guarded or I_DIV64r
     if match is not None:
         if narrow:
             op = x86_instructions.I_DIV8m if bits == 8 else x86_instructions.I_DIV16m

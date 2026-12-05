@@ -25,7 +25,16 @@ func @memory_pair {
 // 	movq	%rdx, %rcx
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
 // 	divq	%rsi
+// 2:
 // 	addq	%rdx, (%rcx)
 // 	xorq	%rdx, %rax
 // 	retq
@@ -43,10 +52,19 @@ func @memory_signed {
 // ```output
 // memory_signed:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
 // 	movq	%rdx, %rcx
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
 // 	cqto
 // 	idivq	%rsi
+// 2:
 // 	movq	%rax, (%rcx)
 // 	movq	%rdx, %rax
 // 	retq
@@ -68,9 +86,19 @@ func @changed_divisor {
 // ```output
 // changed_divisor:
 // 	.cfi_startproc
+// 	movq	(%rsi), %rcx
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
-// 	divq	(%rsi)
+// 	movq	%rax, %rdx
+// 	orq	%rcx, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%ecx
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
+// 	divq	%rcx
+// 2:
 // 	movq	$3, (%rsi)
 // 	movabsq	$12297829382473034411, %rcx
 // 	movq	%rax, %rsi

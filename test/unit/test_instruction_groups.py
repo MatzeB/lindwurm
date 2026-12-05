@@ -5,7 +5,12 @@ from __future__ import annotations
 import builtins
 
 from ir.ir import Operation
-from x86.division import I_DIV64r_FAST32
+from x86.division import (
+    I_DIV64r_FAST32,
+    I_DIV64r_GUARDED,
+    I_DIV64r_SHORT_DIVIDEND,
+    I_IDIV64r_GUARDED,
+)
 from x86.frozendict_compat import frozendict
 from x86.gen.instructions import (
     CARRY_FLAG_USERS,
@@ -56,6 +61,9 @@ def test_latency_keeps_load_and_manual_pseudo_estimates() -> None:
         (I_VMOVUPSYrm, 6),
         (I_MULSSrm, 9),
         (I_DIV64r_FAST32, 25),
+        (I_DIV64r_GUARDED, 25),
+        (I_DIV64r_SHORT_DIVIDEND, 25),
+        (I_IDIV64r_GUARDED, 25),
     ):
         assert instruction_latency(Operation(name=opcode)) == expected
 

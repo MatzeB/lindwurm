@@ -1,0 +1,189 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Captured from guarded_division.ll: a 64-bit divide whose operands are not
+// known to fit 32 bits tests them and divides with DIV32 if they do
+// (x86/division.py); the dividend alone known to fit is compared with the
+// divisor instead. Hashes, size optimization and a CPU without slow 64-bit
+// divides keep the plain DIV64.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @urem_any(i64, i64)
+declare i64 @udiv_short_dividend(i32, i64)
+declare i64 @srem_any(i64, i64)
+declare i64 @urem_hash(i64, i64)
+declare i64 @urem_hash_loop(i64, i64, i64)
+declare i64 @urem_optsize(i64, i64) optsize
+declare i64 @urem_goldmont(i64, i64) "tune-cpu"="goldmont"
+}
+g = import generic
+func @urem_any {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.urem %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// urem_any:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 2:
+// 	movq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @udiv_short_dividend {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i64>):
+    %x:llvm<i64> = g.zext %a
+    %q:llvm<i64>, %1:state = g.udiv %x, %b, %0
+    g.return
+    > ^exit %1, %q
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// udiv_short_dividend:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	xorl	%edx, %edx
+// 	cmpq	%rsi, %rax
+// 	jb	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	movl	%eax, %edx
+// 	xorl	%eax, %eax
+// 2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @srem_any {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.srem %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// srem_any:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	cqto
+// 	idivq	%rsi
+// 2:
+// 	movq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @urem_hash {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-7046029254386353131]
+    %h:llvm<i64> = g.mul %a, %1
+    %r:llvm<i64>, %2:state = g.urem %h, %b, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// urem_hash:
+// 	.cfi_startproc
+// 	movabsq	$11400714819323198485, %rax
+// 	imulq	%rdi, %rax
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 	movq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @urem_hash_loop {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-7046029254386353131]
+    %start:llvm<i64> = g.mul %a, %1
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [0]
+    g.br
+    > ^loop %0, %n, %start
+  ^loop(%4:state, %lsr.iv:llvm<i64>, %h:llvm<i64>):
+    %r:llvm<i64>, %5:state = g.urem %h, %b, %4
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
+    %next:llvm<i64> = g.xor %h, %r
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %5
+    > ^loop %5, %lsr.iv.next, %next
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %next
+  ^abi_exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// urem_hash_loop:
+// 	.cfi_startproc
+// 	movabsq	$11400714819323198485, %rax
+// 	imulq	%rax, %rdi
+// 	movq	%rdx, %rcx
+// 	.p2align	5
+// .LBB4_1:
+// 	movq	%rdi, %rax
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 	xorq	%rdx, %rdi
+// 	decq	%rcx
+// 	jne	.LBB4_1
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @urem_optsize {
+  attributes optsize
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.urem %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// urem_optsize:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divq	%rsi
+// 	movq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @urem_goldmont {
+  attributes "tune-cpu"="goldmont"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.urem %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// urem_goldmont:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divq	%rsi
+// 	movq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

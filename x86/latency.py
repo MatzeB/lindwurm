@@ -19,7 +19,7 @@ from ir.ir import Operation
 from mir.mioperation import is_mi_operation
 from mir.traits import NO_CODE
 
-from .division import I_DIV64r_FAST32
+from .division import GUARDED_DIVISIONS
 from .gen.instructions import INSTRUCTION_LATENCIES, LATENCY_SCALAR_MOVES
 from .traits import MAY_LOAD
 
@@ -35,8 +35,8 @@ def instruction_latency(operation: Operation) -> int:
     if name in LATENCY_SCALAR_MOVES and operation.has_trait(MAY_LOAD):
         # A plain load, or a load with extension.
         return LOAD_LATENCY
-    # The hand-defined guarded DIV pseudo keeps the native DIV estimate.
-    latency = 25 if name is I_DIV64r_FAST32 else INSTRUCTION_LATENCIES.get(name, 1)
+    # The hand-defined guarded DIV pseudos keep the native DIV estimate.
+    latency = 25 if name in GUARDED_DIVISIONS else INSTRUCTION_LATENCIES.get(name, 1)
     if operation.has_trait(MAY_LOAD):
         latency += LOAD_LATENCY
     return latency

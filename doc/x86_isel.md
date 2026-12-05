@@ -1496,7 +1496,19 @@ for one variable, which it does, where llc calls again.
   essential: an arbitrary i64 divisor must never be truncated. The pseudo
   retains the native fixed-register inputs, outputs, state and flag clobber;
   its explicit RDX input excludes an overlapping live divisor while the
-  width test uses RDX as scratch. A narrowed logical i64 divisor load stays
+  width test uses RDX as scratch.
+  Where neither bound is proven, `guard_wide_divisions` of the policy (LLVM's
+  `TuningSlowDivide64`, off when optimizing for size) selects pseudos of the
+  same contract that test at run time, as LLVM's BypassSlowDivision does: the
+  upper halves of both operands, or for a dividend proven to fit, whether the
+  divisor exceeds it, which gives quotient 0 and the dividend as remainder
+  without a divide. A signed divide takes DIV32 for operands that fit 32
+  bits unsigned, which are non-negative, and CQO and IDIV64 otherwise.
+  Operands that look like hashes (`_likely_wide()`: XOR, multiplication by
+  a constant wider than 32 bits, block arguments fed only by such values)
+  keep the plain divide, since they seldom fit. The test needs the divisor
+  in a register, so a guarded divide does not fold its load, as with LLVM,
+  whose guard is in place before selection. A narrowed logical i64 divisor load stays
   separate, so its access width and state are preserved.
   Before selection, `x86/isel/divrem.py` pairs a quotient and remainder of
   the same SSA operands, logical width and signedness in one block. They
