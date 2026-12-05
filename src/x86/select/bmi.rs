@@ -12,7 +12,7 @@ use crate::x86::instructions::*;
 
 impl Selector<'_> {
     /// `y` if `value` is `xor y, -1` at `bits` and nothing else reads it.
-    fn complement(&self, value: ValueId, bits: u32) -> Option<ValueId> {
+    pub(super) fn complement(&self, value: ValueId, bits: u32) -> Option<ValueId> {
         if !matchers::matches(self.cx, value, &[GenericOp::Xor])
             || self.cx.value(value).uses().len() != 1
         {

@@ -1455,6 +1455,23 @@ impl Selector<'_> {
                 value = inner;
             }
         }
+        let value_block = |cx: &crate::mir::Context, value: ValueId| match cx.value(value).owner {
+            ValueProducer::Operation(op) => cx.operation(op).block,
+            ValueProducer::Block(block) => Some(block),
+        };
+        if matchers::value_type(self.cx, value) == LlvmType::Integer(1)
+            && let Some(comparison) = self.complement(value, 1)
+            && matchers::matches(self.cx, comparison, &[GenericOp::Icmp, GenericOp::Fcmp])
+            && value_block(self.cx, comparison) == value_block(self.cx, value)
+            && let Some(compare) = matchers::defining_op(self.cx, comparison)
+            && self.parent(compare) == block
+        {
+            // Keep a private inverted comparison on flags. A split condition can leave this XOR
+            // in front of a branch, even when the original comparison alone would select directly
+            // to a Jcc.
+            let (condition, flags) = self.condition(comparison, block)?;
+            return Ok((CondCode(condition.0 ^ CondCode::NEGATED), flags));
+        }
         if matchers::matches(self.cx, value, &[GenericOp::BitTest]) {
             let test = matchers::defining_op(self.cx, value).expect("a bit test");
             return Ok((CondCode::BELOW, self.bit_test_flags(test, block)?));
