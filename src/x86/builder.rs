@@ -30,8 +30,11 @@ pub fn operand_constraint(constraint: Constraint) -> Type {
     match constraint {
         Constraint::Class(class) => {
             let mut result = ClassConstraint::new(class);
+            // LLVM's scalar FP classes use the same whole XMM registers as vector values.
             if class == CLS_FR32 || class == CLS_FR64 {
                 result.class = CLS_VR128;
+            } else if class == CLS_FR32X || class == CLS_FR64X {
+                result.class = CLS_VR128X;
             } else if let Some(sub) = narrow_class(class) {
                 result.class = CLS_GR64;
                 result.subregister = Some(sub);

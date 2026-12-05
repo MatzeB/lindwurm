@@ -5,9 +5,9 @@ use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericOp, GenericProps, LlvmType};
+use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::{FeatureAVX, FeatureAVX512};
+use crate::x86::features::{FeatureAVX, FeatureAVX512, FeatureVLX};
 use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
 use crate::x86::registers::{CLS_VR128, CLS_VR128X};
@@ -389,35 +389,49 @@ impl Selector<'_> {
             hoist_consumer: Some(instruction),
             ..Fold::default()
         };
-        if let Some((load, address)) = self.match_load_address_operand(source, &fold)? {
-            let memory_bits = match matchers::generic(self.cx, load) {
-                GenericProps::Load(l) => l.memory_bits.map_or(bits, |m| m as u32),
-                _ => bits,
+        let matched = self
+            .match_load_address_operand(source, &fold)?
+            .filter(|(load, _)| {
+                let memory_bits = match matchers::generic(self.cx, *load) {
+                    GenericProps::Load(l) => l.memory_bits.map_or(bits, |m| m as u32),
+                    _ => bits,
+                };
+                memory_bits == bits
+            });
+        let result = if let Some((load, address)) = matched {
+            let state = self.state_input(load);
+            let builder = MachineBuilder::new(memory, block)
+                .state(Input::Later(state))
+                .reg("src1", Input::Empty);
+            let builder = self.with_address(builder, "src", &address, false)?;
+            let built = self.build(builder)?;
+            let undefined = self.undef_value(CLS_VR128X, block);
+            self.cx.set_operand(built.empty[0], Some(undefined));
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
+            built.result("dst")
+        } else {
+            let input = self.input_of(source);
+            let built = self.build(
+                MachineBuilder::new(register, block)
+                    .reg("src1", Input::Empty)
+                    .reg("src", input),
+            )?;
+            let undefined = self.undef_value(CLS_VR128X, block);
+            self.cx.set_operand(built.empty[0], Some(undefined));
+            built.result("dst")
+        };
+        if !self.policy.features.contains(FeatureVLX) {
+            // Saving the whole XMM value above xmm15 needs EVEX moves with VL.
+            let mut ty = self.cx.value(result).ty.clone();
+            let Type::Class(class) = &mut ty else {
+                unreachable!("a register class result")
             };
-            if memory_bits == bits {
-                let state = self.state_input(load);
-                let builder = MachineBuilder::new(memory, block)
-                    .state(Input::Later(state))
-                    .reg("src1", Input::Empty);
-                let builder = self.with_address(builder, "src", &address, false)?;
-                let built = self.build(builder)?;
-                let undefined = self.undef_value(CLS_VR128X, block);
-                self.cx.set_operand(built.empty[0], Some(undefined));
-                self.map_state(
-                    load,
-                    Selected::Value(built.state().expect("the memory form's state")),
-                );
-                return Ok(built.result("dst"));
-            }
+            class.class = CLS_VR128;
+            self.cx.set_value_type(result, ty);
         }
-        let input = self.input_of(source);
-        let built = self.build(
-            MachineBuilder::new(register, block)
-                .reg("src1", Input::Empty)
-                .reg("src", input),
-        )?;
-        let undefined = self.undef_value(CLS_VR128X, block);
-        self.cx.set_operand(built.empty[0], Some(undefined));
-        Ok(built.result("dst"))
+        Ok(result)
     }
 }
