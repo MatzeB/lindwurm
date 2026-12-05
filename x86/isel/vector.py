@@ -127,7 +127,7 @@ def zmm_permute(operation: Operation) -> int | None:
     if (
         mask is None
         or not isinstance(source, VectorType)
-        or vector_bits(source) != 512
+        or element_bits(source) * source.num_elements != 512
         or len(mask) != source.num_elements
         or element_bits(source) not in (16, 32, 64)
     ):
@@ -173,7 +173,7 @@ def zmm_zero_upper(operation: Operation) -> int | None:
     if (
         mask is None
         or not isinstance(source, VectorType)
-        or vector_bits(source) != 512
+        or element_bits(source) * source.num_elements != 512
         or len(mask) != source.num_elements
     ):
         return None

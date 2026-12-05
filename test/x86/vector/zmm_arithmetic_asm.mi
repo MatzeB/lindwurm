@@ -16,6 +16,7 @@ declare void @from_scalars(i64, i64, i64, ptr, ptr) #0
 declare void @bit_select(ptr, ptr, ptr, ptr) #0
 declare void @start_across_call(ptr, i32, ptr) #0
 declare void @byte_quarters(ptr, ptr) #0
+declare void @reversed_wide(ptr, ptr) #0
 attributes #0 = { nounwind "target-cpu"="znver4" }
 attributes #1 = { nounwind "target-cpu"="skylake-avx512" }
 }
@@ -62,20 +63,18 @@ func @integers {
     %qp:llvm<<8 x i64>> = g.mul %qa, %qb
     %qx:llvm<<8 x i64>> = g.xor %qp, %qa
     %qo:llvm<<8 x i64>> = g.or %qx, %qb
-    %6:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1>"]
-    %qn:llvm<<8 x i64>> = g.and %qo, %6
-    %7:llvm<i64> = g.iconst [64]
-    %out1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
-    %8:state = g.store [align=8] %qn, %out1, %5
+    %6:llvm<i64> = g.iconst [64]
+    %out1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %6
+    %7:state = g.store [align=8] %qo, %out1, %5
     %wa:llvm<<32 x i16>> = g.bitcast %a
     %wb:llvm<<32 x i16>> = g.bitcast %b
     %wp:llvm<<32 x i16>> = g.mul %wa, %wb
-    %9:llvm<i64> = g.iconst [128]
-    %out2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %9
-    %10:state = g.store [align=2] %wp, %out2, %8
+    %8:llvm<i64> = g.iconst [128]
+    %out2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %8
+    %9:state = g.store [align=2] %wp, %out2, %7
     g.return
-    > ^exit %10
-  ^exit(%11:state):
+    > ^exit %9
+  ^exit(%10:state):
 }
 // ```output
 // integers:
@@ -384,4 +383,40 @@ func @byte_quarters {
 // 	vmovups	%zmm0, 192(%rsi)
 // 	vzeroupper
 // 	retq
+// ```
+func @reversed_wide {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<32 x i32>>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<<32 x i32>> = g.poison
+    %3:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 31, i32 30, i32 29, i32 28, i32 27, i32 26, i32 25, i32 24, i32 23, i32 22, i32 21, i32 20, i32 19, i32 18, i32 17, i32 16, i32 15, i32 14, i32 13, i32 12, i32 11, i32 10, i32 9, i32 8, i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
+    %r:llvm<<32 x i32>> = g.shuffle_vector %v, %2, %3
+    %4:state = g.store [align=4] %r, %out, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// reversed_wide:
+// 	vmovups	96(%rdi), %ymm0
+// 	vmovups	.Lconst.reversed_wide.v256.0000000000000001000000020000000300000004000000050000000600000007(%rip), %ymm1
+// 	vpermd	%ymm0, %ymm1, %ymm0
+// 	vmovups	64(%rdi), %ymm2
+// 	vmovups	32(%rdi), %ymm3
+// 	vmovups	(%rdi), %ymm4
+// 	vmovups	%ymm0, (%rsi)
+// 	vpermd	%ymm2, %ymm1, %ymm2
+// 	vmovups	%ymm2, 32(%rsi)
+// 	vpermd	%ymm3, %ymm1, %ymm3
+// 	vmovups	%ymm3, 64(%rsi)
+// 	vpermd	%ymm4, %ymm1, %ymm1
+// 	vmovups	%ymm1, 96(%rsi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.reversed_wide.v256.0000000000000001000000020000000300000004000000050000000600000007:
+// 	.quad	25769803783
+// 	.quad	17179869189
+// 	.quad	8589934595
+// 	.quad	1
 // ```
