@@ -3,13 +3,21 @@
 //! constants, `zext`, and `add`, `mul` and `shl` where the bounds of their operands rule out
 //! wrapping; `select` and block arguments take the largest bound of their inputs. A cycle, and
 //! anything else, is unbounded. The walk is limited in depth.
+//!
+//! `dominated_upper_bound(value, block)` sharpens that bound inside `block` by the unsigned
+//! comparisons of `value` with a constant that the branches on its single-predecessor chain took
+//! on the way there: a block reached only through the true edge of `icmp ult %d, 4097` gets 4096
+//! for `%d`.
 use crate::hash::HashSet;
-use crate::ir::{ValueId, ValueProducer};
+use crate::ir::{BlockId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
+use crate::mir::generic::{GenericProps, Predicate};
 use crate::mir::{Context, GenericOp, LlvmType};
 use num_traits::ToPrimitive;
 
 const DEPTH: u32 = 12;
+/// Single-predecessor steps `dominated_upper_bound()` walks back.
+const CHAIN: usize = 8;
 
 fn unsigned_constant(context: &Context, value: ValueId) -> Option<u128> {
     let constant = matchers::int_constant(context, value)?;
@@ -27,6 +35,94 @@ pub fn unsigned_upper_bound(context: &Context, value: ValueId) -> u128 {
         return u128::MAX;
     };
     bound(context, value, bits, DEPTH, &mut HashSet::default())
+}
+
+/// [`unsigned_upper_bound`], sharpened by the unsigned comparisons with a constant that the
+/// branches on `block`'s single-predecessor chain (up to [`CHAIN`] steps) took on the way there.
+pub fn dominated_upper_bound(context: &Context, value: ValueId, mut block: BlockId) -> u128 {
+    let mut bound = unsigned_upper_bound(context, value);
+    for _ in 0..CHAIN {
+        let incoming = context.block(block).incoming();
+        if incoming.len() != 1 {
+            break;
+        }
+        let edge = incoming[0];
+        let source = context.edge(edge).source;
+        let outgoing = context.block(source).outgoing();
+        if let Some(branch) = context.block(source).terminator()
+            && context.opcode(branch) == GenericOp::Br.id()
+            && outgoing.len() == 2
+        {
+            let (true_edge, false_edge) = (outgoing[0], outgoing[1]);
+            if context.edge(true_edge).dest != context.edge(false_edge).dest {
+                let condition =
+                    matchers::operand_value(context, context.operation(branch).operands()[0]);
+                if let Some(limit) = branch_limit(context, condition, value, edge == true_edge) {
+                    bound = bound.min(limit);
+                }
+            }
+        }
+        block = source;
+    }
+    bound
+}
+
+/// The largest `value` with which `condition` has the outcome `taken`, if `condition` compares
+/// `value` unsigned with a constant.
+fn branch_limit(
+    context: &Context,
+    condition: ValueId,
+    value: ValueId,
+    taken: bool,
+) -> Option<u128> {
+    if !matchers::matches(context, condition, &[GenericOp::Icmp]) {
+        return None;
+    }
+    let compare = matchers::defining_op(context, condition)?;
+    let GenericProps::Compare(properties) = matchers::generic(context, compare) else {
+        return None;
+    };
+    let mut predicate = Some(properties.pred);
+    let operands = context.operation(compare).operands();
+    let mut first = matchers::operand_value(context, operands[0]);
+    let mut second = matchers::operand_value(context, operands[1]);
+    if second == value && first != value {
+        std::mem::swap(&mut first, &mut second);
+        predicate = predicate.and_then(swapped);
+    }
+    let mut predicate = predicate?;
+    if first != value {
+        return None;
+    }
+    let constant = unsigned_constant(context, second)?;
+    if !taken {
+        predicate = inverse(predicate)?;
+    }
+    match predicate {
+        Predicate::Ult => constant.checked_sub(1),
+        Predicate::Ule => Some(constant),
+        _ => None,
+    }
+}
+
+fn swapped(predicate: Predicate) -> Option<Predicate> {
+    Some(match predicate {
+        Predicate::Ult => Predicate::Ugt,
+        Predicate::Ugt => Predicate::Ult,
+        Predicate::Ule => Predicate::Uge,
+        Predicate::Uge => Predicate::Ule,
+        _ => return None,
+    })
+}
+
+fn inverse(predicate: Predicate) -> Option<Predicate> {
+    Some(match predicate {
+        Predicate::Ult => Predicate::Uge,
+        Predicate::Uge => Predicate::Ult,
+        Predicate::Ule => Predicate::Ugt,
+        Predicate::Ugt => Predicate::Ule,
+        _ => return None,
+    })
 }
 
 fn bound(

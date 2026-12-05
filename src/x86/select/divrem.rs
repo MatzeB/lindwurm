@@ -6,7 +6,7 @@ use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperationId, ValueId, ValueProducer};
-use crate::isel::generic_analysis::bounds::unsigned_upper_bound;
+use crate::isel::generic_analysis::bounds::dominated_upper_bound;
 use crate::isel::rewrite::matchers;
 use crate::mir::{FixedRegister, GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Input, MachineBuilder};
@@ -830,8 +830,14 @@ impl Selector<'_> {
         }
         let narrow_unsigned = !signed && (bits == 8 || bits == 16);
         let mut guarded: Option<Opcode> = None;
-        let dividend_fits = unsigned_upper_bound(self.cx, lhs) < 1u128 << 32;
-        if bits == 64 && !signed && unsigned_upper_bound(self.cx, rhs) < 1u128 << 32 {
+        let source_block = self
+            .cx
+            .operation(instruction)
+            .block
+            .expect("a placed division");
+        let dividend_fits = dominated_upper_bound(self.cx, lhs, source_block) < 1u128 << 32;
+        if bits == 64 && !signed && dominated_upper_bound(self.cx, rhs, source_block) < 1u128 << 32
+        {
             if dividend_fits {
                 bits = 32;
             } else {
