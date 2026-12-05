@@ -170,31 +170,30 @@ func @decode_cold {
 // 	xorl	%eax, %eax
 // 	movq	%rcx, %r8
 // 	xorl	%r9d, %r9d
-// 	jmp	.LBB1_4
+// 	jmp	.LBB1_3
 // .LBB1_1:
+// 	movzwl	2(%r10), %r10d
+// 	movw	%r10w, (%r8,%r9,2)
+// 	.p2align	4
+// .LBB1_2:
+// 	movzbl	(%rsi,%r9), %ecx
+// 	addq	%rcx, %rax
+// 	incq	%r9
+// 	cmpq	%r9, %rdx
+// 	je	.LBB1_6
+// .LBB1_3:
+// 	cmpq	$12345, %rax
+// 	jne	.LBB1_2
 // 	movq	%rax, %rcx
 // 	andl	$511, %ecx
 // 	leaq	(%rdi,%rcx,4), %r10
 // 	movzbl	1(%r10), %ecx
 // 	shrq	%cl, %rax
 // 	cmpb	$0, (%r10)
-// 	je	.LBB1_3
-// 	movq	%r10, (%r8)
-// 	jmp	.LBB1_5
-// .LBB1_3:
-// 	movzwl	2(%r10), %r10d
-// 	movw	%r10w, (%r8,%r9,2)
-// 	jmp	.LBB1_5
-// 	.p2align	4
-// .LBB1_4:
-// 	cmpq	$12345, %rax
 // 	je	.LBB1_1
-// .LBB1_5:
-// 	movzbl	(%rsi,%r9), %ecx
-// 	addq	%rcx, %rax
-// 	incq	%r9
-// 	cmpq	%r9, %rdx
-// 	jne	.LBB1_4
+// 	movq	%r10, (%r8)
+// 	jmp	.LBB1_2
+// .LBB1_6:
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -421,17 +421,20 @@ def test_hot_innermost_loop_in_a_row_is_a_line_run() -> None:
 
 
 def test_side_path_behind_the_cycle_is_left_out_of_the_line_run() -> None:
+    # The test is not the header's: a header branching to the latch and to
+    # a side path would put the latch above itself.
     function = _function(
         {
             "entry": ("loop",),
-            "loop": ("side", "rest"),
+            "loop": ("test",),
+            "test": ("side", "rest"),
             "side": ("rest",),
             "rest": ("loop", "done"),
             "done": (),
         }
     )
     for block in function.blocks:
-        if get_value_name(block) == "loop":
+        if get_value_name(block) == "test":
             set_successor_probabilities(block, probabilities_from_weights((1, 30)))
         if get_value_name(block) == "rest":
             set_successor_probabilities(block, probabilities_from_weights((30, 1)))
@@ -439,13 +442,14 @@ def test_side_path_behind_the_cycle_is_left_out_of_the_line_run() -> None:
     assert [get_value_name(block) for block in function.blocks[:-1]] == [
         "entry",
         "loop",
+        "test",
         "rest",
         "side",
         "done",
     ]
     # The side path follows the cycle and jumps back into its middle: the
     # run ends with `rest`, whose back edge closes the cycle.
-    assert _line_runs(function) == {"loop": 2}
+    assert _line_runs(function) == {"loop": 3}
 
 
 def test_loop_with_a_call_is_no_line_run() -> None:

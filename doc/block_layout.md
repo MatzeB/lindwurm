@@ -161,7 +161,22 @@ and loop compaction keep ordinary conditional regions and loops together.
       exit for every loop it leaves on the way out. This is a preference,
       not a guarantee that every loop gets a fall-through exit; the other
       linking runs can also choose exits.
-   3. *Everything else*, most frequent first. Here a conditional branch may
+      It also skips the exit of a latch that the header branches to besides
+      another member of the loop. Linked here, that exit would leave the
+      latch falling out of the loop, and the header would fall into the
+      latch rather than into the other member: in a byte search whose
+      header tests a range and branches to a bit test for bytes inside it,
+      such a byte would take three branches. Left to the next run, the
+      latch links to the header, the header to the other member, and the
+      latch goes above the header, as LLVM's `findBestLoopTop()` puts it;
+      rotation can still cut the ring in front of the header and let the
+      latch fall out of the loop. A loop around a call of the function
+      itself keeps the exit, since it is not rotated.
+   3. *Everything else*, most frequent first. The header's edge to such a
+      latch waits while the latch leads back to the header: linked, it
+      would close the ring and take the header's fall-through from its
+      other successor, and rotation would cut one of the ring's links
+      again anyway. Here a conditional branch may
       fall through into either target if it can be inverted. On a tie the
       not-taken target wins, so
       a branch keeps the sense it was selected with unless the frequencies say

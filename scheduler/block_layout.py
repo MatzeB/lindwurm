@@ -1285,6 +1285,13 @@ def layout_blocks(
 
     # Run 2: loop exits, hottest loop first, one per loop.
     has_exit: set[Loop[Block]] = set()
+    # Loops around a call of the function itself keep the greedy cut (step
+    # 6), which needs the latch's exit.
+    called: set[Loop[Block]] = set()
+    if recursive_call is not None:
+        for block in blocks:
+            if any(recursive_call(operation) for operation in block.operations):
+                called.update(_ancestors(loops.node2loop[block]))
     exits = [edge for edge in edges if edge.exit_penalty < 0]
     exits.sort(key=lambda edge: (edge.exit_penalty, *by_frequency(edge)))
     for edge in exits:
@@ -1292,6 +1299,15 @@ def layout_blocks(
             continue
         source_loop = loops.node2loop[edge.source]
         if source_loop in has_exit:
+            continue
+        # A latch the header branches to keeps its slot for the back edge:
+        # rotation lets the loop fall out of the latch anyway, by cutting
+        # the ring in front of the header, and if the header's other
+        # successor is the better fall-through, the latch belongs above the
+        # header. Loops that are not rotated keep the exit.
+        if source_loop not in called and _latch_wants_top(
+            edge.source, source_loop, loops, forward, successors
+        ):
             continue
         link(edge)
         # Every loop the edge leaves has its exit now.
@@ -1301,8 +1317,18 @@ def layout_blocks(
                 break
             has_exit.add(loop)
 
-    # Run 3: everything else.
+    # Run 3: everything else. A header's edge that would close its loop
+    # into a ring waits while the header has another successor in the loop
+    # (`_header_waits()`).
+    waiting: list[_Edge] = []
     for edge in edges:
+        if not is_free(edge):
+            continue
+        if _header_waits(edge, next_block, loops, forward, successors):
+            waiting.append(edge)
+        else:
+            link(edge)
+    for edge in waiting:
         if is_free(edge):
             link(edge)
 
@@ -1402,6 +1428,57 @@ def layout_blocks(
         line_runs,
     )
     function.add_property(BLOCKS_LAYOUTED)
+
+
+def _header_waits(
+    edge: _Edge,
+    next_block: dict[Block, Block],
+    loops: LoopInfo[Block],
+    forward: dict[Block, Block],
+    successors: Callable[[Block], list[Block]],
+) -> bool:
+    """Whether `edge` leaves the header of a loop for a latch that would
+    rather go above it (`_latch_wants_top()`), and the latch already leads
+    back to the header. Linked, the edge closes the ring and takes the
+    header's fall-through from the loop's other member; rotation then
+    cuts one of the ring's links again, and the other member keeps none."""
+    loop = loops.node2loop[edge.target]
+    header = loop.members[0]
+    assert isinstance(header, Block)
+    if forward.get(header, header) is not edge.source:
+        return False
+    if not _latch_wants_top(edge.target, loop, loops, forward, successors):
+        return False
+    block: Block | None = edge.target
+    while block is not None:
+        if block is edge.source:
+            return True
+        block = next_block.get(block)
+    return False
+
+
+def _latch_wants_top(
+    block: Block,
+    loop: Loop[Block],
+    loops: LoopInfo[Block],
+    forward: dict[Block, Block],
+    successors: Callable[[Block], list[Block]],
+) -> bool:
+    """Whether `block` is a latch of `loop` that the header branches to,
+    besides another block of the loop: the latch then competes with that
+    block for the header's fall-through, and above the header it leaves
+    the fall-through to the other block. A loop of one block has no other
+    member to put above it."""
+    header = loop.members[0]
+    assert isinstance(header, Block)
+    header = forward.get(header, header)
+    if block is header or header not in successors(block):
+        return False
+    targets = successors(header)
+    return block in targets and any(
+        target is not block and loop in _ancestors(loops.node2loop[target])
+        for target in targets
+    )
 
 
 def _only_tests(block: Block) -> bool:

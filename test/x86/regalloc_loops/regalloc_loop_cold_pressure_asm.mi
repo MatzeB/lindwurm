@@ -153,14 +153,23 @@ func @loop_cold_pressure {
 // 	.cfi_def_cfa_offset 80
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	jmp	.LBB0_5
+// 	jmp	.LBB0_2
+// 	.p2align	4
 // .LBB0_1:
+// 	addq	%rdx, %rax
+// 	incq	%rcx
+// 	cmpq	%rcx, %rsi
+// 	je	.LBB0_7
+// .LBB0_2:
+// 	movq	(%rdi,%rcx,8), %rdx
+// 	cmpq	$12345, %rdx
+// 	jne	.LBB0_1
 // 	cmpq	$1, (%rdi)
-// 	jne	.LBB0_6
+// 	jne	.LBB0_1
 // 	cmpq	$2, 8(%rdi)
-// 	jne	.LBB0_6
+// 	jne	.LBB0_1
 // 	cmpq	$3, 16(%rdi)
-// 	jne	.LBB0_6
+// 	jne	.LBB0_1
 // 	movq	88(%rdi), %r8
 // 	movq	(%rdi), %r9
 // 	movq	8(%rdi), %r10
@@ -207,23 +216,14 @@ func @loop_cold_pressure {
 // 	movq	32(%rsp), %r13
 // 	movq	8(%rsp), %r14
 // 	movq	16(%rsp), %r15
-// 	jmp	.LBB0_6
-// 	.p2align	4
-// .LBB0_5:
+// 	jmp	.LBB0_1
+// .LBB0_7:
 // 	.cfi_restore %rbp
 // 	.cfi_restore %r15
 // 	.cfi_restore %r14
 // 	.cfi_restore %r13
 // 	.cfi_restore %r12
 // 	.cfi_restore %rbx
-// 	movq	(%rdi,%rcx,8), %rdx
-// 	cmpq	$12345, %rdx
-// 	je	.LBB0_1
-// .LBB0_6:
-// 	addq	%rdx, %rax
-// 	incq	%rcx
-// 	cmpq	%rcx, %rsi
-// 	jne	.LBB0_5
 // 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq

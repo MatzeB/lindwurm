@@ -1,0 +1,95 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Captured from latch_above_header.ll: the switch of a byte search becomes
+// a range test and a bit test, and every byte inside the range runs both.
+// The latch keeps its slot for the back edge and goes above the header, so
+// that the header falls into the bit test and a byte inside the range takes
+// one branch, the bit test's back to the latch (doc/block_layout.md, "The
+// algorithm").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @find_first_of8(ptr, ptr)
+}
+g = import generic
+func @find_first_of8 {
+  ^entry(%0:state, %begin:llvm<ptr>, %end:llvm<ptr>):
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %begin, %end
+    %1:llvm<i8> = g.iconst [48]
+    %2:llvm<i8> = g.iconst [49]
+    %3:llvm<i8> = g.iconst [50]
+    %4:llvm<i8> = g.iconst [51]
+    %5:llvm<i8> = g.iconst [52]
+    %6:llvm<i8> = g.iconst [53]
+    %7:llvm<i8> = g.iconst [54]
+    %8:llvm<i8> = g.iconst [98]
+    %9:llvm<i64> = g.iconst [1]
+    %10:llvm<i64> = g.iconst [-1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^none %0
+    > ^loop.preheader %0
+  ^loop.preheader(%11:state):
+    g.br
+    > ^loop %11, %begin
+  ^loop(%12:state, %p:llvm<ptr>):
+    %c:llvm<i8>, %13:state = g.load [align=1] %p, %12
+    g.switch [probabilities=(0x65be5be6, 0x03483483, 0x03483483, 0x03483483, 0x03483483, 0x03483483, 0x03483483, 0x03483483, 0x03483483)] %c, %1, %2, %3, %4, %5, %6, %7, %8
+    > ^latch %13
+    > ^loop.found_crit_edge %13
+    > ^loop.found_crit_edge %13
+    > ^loop.found_crit_edge %13
+    > ^loop.found_crit_edge %13
+    > ^loop.found_crit_edge %13
+    > ^loop.found_crit_edge %13
+    > ^loop.found_crit_edge %13
+    > ^loop.found_crit_edge %13
+  ^latch(%14:state):
+    %next:llvm<ptr> = g.ptr_add %p, %9
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %end
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %14
+    > ^loop %14, %next
+  ^loop.found_crit_edge(%15:state):
+    g.br
+    > ^found %15
+  ^found(%16:state):
+    %pi:llvm<i64> = g.ptrtoint %p
+    %bi:llvm<i64> = g.ptrtoint %begin
+    %d:llvm<i64> = g.sub %pi, %bi
+    g.return
+    > ^exit %16, %d
+  ^loop.loopexit(%17:state):
+    g.br
+    > ^none %17
+  ^none(%18:state):
+    g.return
+    > ^exit %18, %10
+  ^exit(%19:state, %20:llvm<i64>):
+}
+// ```output
+// find_first_of8:
+// 	.cfi_startproc
+// 	movabsq	$1125899906842751, %rax
+// 	movq	%rdi, %rcx
+// 	cmpq	%rsi, %rdi
+// 	jne	.LBB0_3
+// .LBB0_1:
+// 	movq	$-1, %rax
+// 	retq
+// 	.p2align	4
+// 	.p2align	6,,28
+// .LBB0_2:
+// 	incq	%rcx
+// 	cmpq	%rsi, %rcx
+// 	je	.LBB0_1
+// .LBB0_3:
+// 	movzbl	(%rcx), %edx
+// 	subl	$48, %edx
+// 	cmpl	$50, %edx
+// 	ja	.LBB0_2
+// 	btq	%rdx, %rax
+// 	jae	.LBB0_2
+// 	movq	%rcx, %rax
+// 	subq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -85,27 +85,8 @@ func @sieve_count scheduled {
 // 	xorl	%eax, %eax
 // 	movl	$2, %ecx
 // 	cmpq	$2, %rsi
-// 	ja	.LBB0_4
-// 	jmp	.LBB0_6
-// 	.p2align	5
+// 	ja	.LBB0_5
 // .LBB0_1:
-// 	addq	%rcx, %r8
-// 	cmpq	%rsi, %r8
-// 	jb	.LBB0_1
-// .LBB0_2:
-// 	incl	%eax
-// .LBB0_3:
-// 	incq	%rcx
-// 	cmpq	%rsi, %rcx
-// 	je	.LBB0_6
-// .LBB0_4:
-// 	cmpl	$0, (%rdi,%rcx,4)
-// 	je	.LBB0_3
-// 	leaq	(%rcx,%rcx), %r8
-// 	cmpq	%rsi, %r8
-// 	jb	.LBB0_1
-// 	jmp	.LBB0_2
-// .LBB0_6:
 // 	movl	%eax, (%rsp)
 // 	movq	%rdx, 8(%rsp)
 // 	callq	observe@PLT
@@ -115,5 +96,24 @@ func @sieve_count scheduled {
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
+// 	.p2align	5
+// .LBB0_2:
+// 	.cfi_def_cfa_offset 32
+// 	addq	%rcx, %r8
+// 	cmpq	%rsi, %r8
+// 	jb	.LBB0_2
+// .LBB0_3:
+// 	incl	%eax
+// .LBB0_4:
+// 	incq	%rcx
+// 	cmpq	%rsi, %rcx
+// 	je	.LBB0_1
+// .LBB0_5:
+// 	cmpl	$0, (%rdi,%rcx,4)
+// 	je	.LBB0_4
+// 	leaq	(%rcx,%rcx), %r8
+// 	cmpq	%rsi, %r8
+// 	jb	.LBB0_2
+// 	jmp	.LBB0_3
 // 	.cfi_endproc
 // ```

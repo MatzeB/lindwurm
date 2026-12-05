@@ -65,29 +65,29 @@ func @union_scan {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	movl	$1, %ecx
+// 	jmp	.LBB0_5
+// 	.p2align	5
 // .LBB0_1:
-// 	movslq	%edx, %rdx
-// 	jmp	.LBB0_2
-// 	.p2align	4
-// 	.p2align	6,,17
-// .LBB0_2:
-// 	cmpb	$0, (%rdi,%rax)
-// 	jne	.LBB0_4
-// .LBB0_3:
 // 	incq	%rax
 // 	cmpq	%rdx, %rax
-// 	jl	.LBB0_2
-// 	jmp	.LBB0_7
-// .LBB0_4:
+// 	jge	.LBB0_7
+// .LBB0_2:
+// 	cmpb	$0, (%rdi,%rax)
+// 	je	.LBB0_1
 // 	cmpb	$0, (%rsi,%rax)
-// 	jne	.LBB0_3
+// 	jne	.LBB0_1
 // 	movb	$1, (%rsi,%rax)
 // 	incq	%rax
 // 	movq	size@GOTPCREL(%rip), %rcx
 // 	movslq	(%rcx), %rdx
 // 	xorl	%ecx, %ecx
 // 	cmpq	%rdx, %rax
-// 	jl	.LBB0_1
+// 	jge	.LBB0_6
+// 	.p2align	4
+// .LBB0_5:
+// 	movslq	%edx, %rdx
+// 	jmp	.LBB0_2
+// .LBB0_6:
 // 	xorl	%eax, %eax
 // 	retq
 // .LBB0_7:
