@@ -3441,7 +3441,9 @@ def _select_icmp_flags(
        since `test` cannot take memory twice.
     4. A word equal/not-equal to a private extracted bit: `bt` then `sbb $0`
        sets ZF without materializing the bit (`_isel_bit_equality()`).
-    5. Anything else: `cmp`.
+    5. An unsigned branch on an aligned large threshold: shift the register
+       and compare with the scaled immediate.
+    6. Anything else: `cmp`.
 
     A load is folded only when the flags stay in the comparison's block:
     when a `setcc` right there turns them into a value (`local_flags`), or
@@ -3632,10 +3634,52 @@ def _select_icmp_flags(
         flags := _isel_subset_test(ctx, block, llvm_icmp, lhs, rhs, bits)
     ):
         return ccode, flags
+    if (
+        bits == 64
+        and ccode in (CCODE.BELOW, CCODE.ABOVE_EQUAL)
+        and len(users) == 1
+        and isinstance(users[0], OpOperand)
+        and users[0].owner.name is generic_ops.I_Br
+        and users[0].owner.block is llvm_icmp.block
+        and (flags := _isel_shifted_threshold(ctx, block, lhs, rhs)) is not None
+    ):
+        return ccode, flags
     operands = _match_flag_operands(
         ctx, lhs, rhs, bits, fold_loads=fold_loads, commutative=False
     )
     return ccode, _emit_flag_operation(ctx, block, _CMP_FORMS, bits, operands)
+
+
+def _isel_shifted_threshold(
+    ctx: X86ISel, block: Block, value: Value, threshold: Value
+) -> Value | None:
+    """For a strict unsigned threshold C divisible by 2**s, compare
+    x >> s against C >> s. Bits below s cannot change which side of the
+    threshold x is on. Keep the immediate form instead of materializing
+    a large constant, as LLVM does for aligned radix thresholds.
+    """
+    constant = g.int_constant(threshold)
+    if (
+        constant is None
+        or _match_compare_immediate(threshold, 64) is not None
+        or len(threshold.uses) != 1
+    ):
+        return None
+    unsigned = constant & ((1 << 64) - 1)
+    shift = (unsigned & -unsigned).bit_length() - 1
+    scaled = unsigned >> shift
+    if scaled >= 1 << 31 or _match_load_address_operand(ctx, value) is not None:
+        # A register shift would lose an otherwise folded memory compare.
+        return None
+    op = I_SHR64ri
+    shr = new_mi_operation(op, block, op.properties_type(src2=shift))
+    _isel_reg_op(ctx, shr, op.OP_src1, value)
+    shifted = add_reg_res(shr, op.RES_dst)
+    add_reg_res(shr, op.RES_EFLAGS)
+    op = _CMP_FORMS[64]["ri"]
+    compare = new_mi_operation(op, block, op.properties_type(src2=scaled))
+    add_reg_op(compare, op.OP_src1, shifted)
+    return add_reg_res(compare, op.RES_EFLAGS)
 
 
 def _half_load(value: Value) -> Operation | None:

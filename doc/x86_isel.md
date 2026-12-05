@@ -2314,7 +2314,13 @@ instruction by the shape of the comparison, the first match winning:
    inherit the register form's modulo-count behavior. The subtraction's
    tied destination preserves a still-live comparison word with an ordinary
    copy. Only its equality flags are used here.
-6. Anything else: `cmp`.
+6. A local unsigned branch comparing a register with a large aligned
+   threshold: shift the register and compare against the smaller
+   immediate. For `x < C` and its complement, the low bits below
+   the alignment of `C` cannot affect the result. Keep ordinary
+   comparisons when the constant is shared or the input can fold
+   from memory.
+7. Anything else: `cmp`.
 
 A condition that is no comparison but `trunc i1 (x >> n)`, n a constant
 and x a 32- or 64-bit word, tests bit n of x itself

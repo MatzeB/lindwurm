@@ -1,0 +1,117 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @threshold(i64)
+declare i32 @threshold_unaligned(i64)
+declare i32 @threshold_in_memory(ptr)
+}
+g = import generic
+func @threshold {
+  ^entry(%0:state, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [100000000000]
+    %under11:llvm<i1> = g.icmp [pred=$g.ult] %n, %1
+    %2:llvm<i64> = g.iconst [1000000000000]
+    %3:llvm<i32> = g.iconst [11]
+    %4:llvm<i32> = g.iconst [12]
+    %5:llvm<i32> = g.iconst [13]
+    g.br [probabilities=(0x40000000, 0x40000000)] %under11
+    > ^short %0
+    > ^next %0
+  ^next(%6:state):
+    %over12:llvm<i1> = g.icmp [pred=$g.uge] %n, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %over12
+    > ^long %6
+    > ^medium %6
+  ^short(%7:state):
+    g.return
+    > ^exit %7, %3
+  ^medium(%8:state):
+    g.return
+    > ^exit %8, %4
+  ^long(%9:state):
+    g.return
+    > ^exit %9, %5
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// threshold:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$11, %rax
+// 	cmpq	$48828125, %rax
+// 	jb	.LBB0_3
+// 	shrq	$12, %rdi
+// 	cmpq	$244140625, %rdi
+// 	jae	.LBB0_4
+// 	movl	$12, %eax
+// 	retq
+// .LBB0_3:
+// 	movl	$11, %eax
+// 	retq
+// .LBB0_4:
+// 	movl	$13, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @threshold_unaligned {
+  ^entry(%0:state, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [100000000001]
+    %under:llvm<i1> = g.icmp [pred=$g.ult] %n, %1
+    %2:llvm<i32> = g.iconst [11]
+    %3:llvm<i32> = g.iconst [12]
+    g.br [probabilities=(0x40000000, 0x40000000)] %under
+    > ^short %0
+    > ^long %0
+  ^short(%4:state):
+    g.return
+    > ^exit %4, %2
+  ^long(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// threshold_unaligned:
+// 	.cfi_startproc
+// 	movabsq	$100000000001, %rax
+// 	cmpq	%rax, %rdi
+// 	jb	.LBB1_2
+// 	movl	$12, %eax
+// 	retq
+// .LBB1_2:
+// 	movl	$11, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @threshold_in_memory {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %n:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<i64> = g.iconst [100000000000]
+    %under:llvm<i1> = g.icmp [pred=$g.ult] %n, %2
+    %3:llvm<i32> = g.iconst [11]
+    %4:llvm<i32> = g.iconst [12]
+    g.br [probabilities=(0x40000000, 0x40000000)] %under
+    > ^short %1
+    > ^long %1
+  ^short(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^long(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// threshold_in_memory:
+// 	.cfi_startproc
+// 	movabsq	$100000000000, %rax
+// 	cmpq	%rax, (%rdi)
+// 	jb	.LBB2_2
+// 	movl	$12, %eax
+// 	retq
+// .LBB2_2:
+// 	movl	$11, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
