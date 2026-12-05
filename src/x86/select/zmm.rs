@@ -14,13 +14,14 @@ use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::registers::{CLS_VR256X, CLS_VR512};
 use crate::x86::vector_masks::mask_bits;
-use crate::x86::vector_policy::{ZmmHalves, zmm_halves};
+use crate::x86::vector_policy::{ZmmSubvector, zmm_subvector};
 
 impl Selector<'_> {
     /// The shuffles of 512-bit vectors that vector legalization lets through (`zmm_operation()`
     /// in `x86/vector_zmm.rs`): broadcasts of a scalar, two 256-bit vectors joined
-    /// (`vinserti64x4 $1`, the lower one read as the ZMM register around it), and a 256-bit half
-    /// taken out (`vextracti64x4`).
+    /// (`vinserti64x4 $1`, the lower one read as the ZMM register around it), a 256-bit half
+    /// taken out (`vextracti64x4`), and lanes within one 128-bit part (`vextracti32x4` and a
+    /// byte shift within the part).
     pub(super) fn zmm_shuffle(
         &mut self,
         block: BlockId,
@@ -37,8 +38,8 @@ impl Selector<'_> {
         {
             return Ok(Selected::Value(self.broadcast_zmm(block, a, &ty)?));
         }
-        match zmm_halves(self.cx, instruction) {
-            Some(ZmmHalves::Join) => {
+        let first = match zmm_subvector(self.cx, instruction) {
+            Some(ZmmSubvector::Join) => {
                 let (first, second) = (self.vector_input(a), self.vector_input(b));
                 let built = self.build(
                     MachineBuilder::new(VINSERTI64X4Zrri, block)
@@ -54,15 +55,37 @@ impl Selector<'_> {
                 let mut constraint = ClassConstraint::new(CLS_VR256X);
                 constraint.outer = Some(CLS_VR512);
                 properties.operand_constraints[0] = Some(Type::Class(constraint));
-                Ok(Selected::Value(built.result("dst")))
+                return Ok(Selected::Value(built.result("dst")));
             }
-            Some(half) => Ok(Selected::Value(self.extract_zmm_half(
+            Some(ZmmSubvector::From(first)) => first,
+            None => return Err("Unsupported shuffle of 512-bit vectors".into()),
+        };
+        let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+        let width = element_bits(element)? as usize;
+        if width * mask.len() == 256 {
+            return Ok(Selected::Value(self.extract_zmm_half(
                 block,
                 a,
-                half == ZmmHalves::High,
-            )?)),
-            None => Err("Unsupported shuffle of 512-bit vectors".into()),
+                first != 0,
+            )?));
         }
+        let part = 128 / width;
+        let input = self.vector_input(a);
+        let quarter = self
+            .build(
+                MachineBuilder::new(VEXTRACTI32X4Zrri, block)
+                    .reg("src1", input)
+                    .imm("idx", (first / part) as i128),
+            )?
+            .result("dst");
+        if first % part == 0 {
+            return Ok(Selected::Value(quarter));
+        }
+        let outer = (self.ymm, self.zmm);
+        (self.ymm, self.zmm) = (false, false);
+        let shifted = self.shift_bytes(block, quarter, (first % part * width / 8) as u32, false);
+        (self.ymm, self.zmm) = outer;
+        Ok(Selected::Value(shifted?))
     }
 
     /// The lower or upper 256 bits of the 512-bit `value`, `vextracti64x4`.

@@ -69,19 +69,20 @@ pub fn zero_lane_insert(context: &Context, operation: OperationId) -> bool {
     })
 }
 
-/// How a shuffle takes 512-bit vectors apart or puts them together (Python's `zmm_halves()`).
+/// How a shuffle takes 512-bit vectors apart or puts them together (Python's `zmm_subvector()`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ZmmHalves {
-    /// Two 256-bit vectors put together into one of 512 bits (`vinserti64x4`).
+pub enum ZmmSubvector {
+    /// Two 256-bit vectors put together into one of 512 bits (`vinserti64x4`), Python's
+    /// `ZMM_JOIN`.
     Join,
-    /// The lower half of a 512-bit vector (its YMM register in place, `vextracti64x4`).
-    Low,
-    /// The upper half.
-    High,
+    /// Lanes of a 512-bit vector from this one on: its lower or upper half (`vextracti64x4`), or
+    /// lanes within one 128-bit part (`vextracti32x4` and a shift within it), as vector
+    /// legalization takes the chunks of an operation apart.
+    From(usize),
 }
 
-/// The halves a shuffle joins or takes, None for any other operation.
-pub fn zmm_halves(context: &Context, operation: OperationId) -> Option<ZmmHalves> {
+/// What a shuffle joins or takes apart of 512-bit vectors, None for any other operation.
+pub fn zmm_subvector(context: &Context, operation: OperationId) -> Option<ZmmSubvector> {
     if context.opcode(operation) != GenericOp::ShuffleVector.id() {
         return None;
     }
@@ -89,33 +90,37 @@ pub fn zmm_halves(context: &Context, operation: OperationId) -> Option<ZmmHalves
     let result = context.operation(operation).results()[0];
     let source = matchers::value_type(context, a);
     let mask = matchers::vector_mask(context, result)?;
-    let (LlvmType::Vector { count: lanes, .. }, LlvmType::Vector { .. }) =
-        (&source, matchers::value_type(context, result))
-    else {
+    let LlvmType::Vector { count: lanes, .. } = &source else {
         return None;
     };
     let lanes = *lanes as usize;
-    let bits = element_bits(&source) as usize * lanes;
+    let width = element_bits(&source) as usize;
+    let defined: Vec<(usize, usize)> = mask
+        .iter()
+        .enumerate()
+        .filter_map(|(i, lane)| lane.map(|l| (i, l)))
+        .collect();
+    let &(index, lane) = defined.first()?;
+    let bits = width * lanes;
     if bits == 256 && mask.len() == 2 * lanes {
-        if mask
+        return defined
             .iter()
-            .enumerate()
-            .all(|(i, lane)| lane.is_none_or(|l| l == i))
-        {
-            return Some(ZmmHalves::Join);
-        }
+            .all(|&(i, l)| l == i)
+            .then_some(ZmmSubvector::Join);
+    }
+    if bits != 512 || lane < index {
         return None;
     }
-    if bits == 512 && mask.len() == lanes / 2 {
-        for (half, name) in [(0, ZmmHalves::Low), (lanes / 2, ZmmHalves::High)] {
-            if mask
-                .iter()
-                .enumerate()
-                .all(|(i, lane)| lane.is_none_or(|l| l == half + i))
-            {
-                return Some(name);
-            }
-        }
+    let first = lane - index;
+    if defined.iter().any(|&(i, l)| l != first + i) {
+        return None;
+    }
+    let part = 128 / width;
+    if width * mask.len() == 256 {
+        return (first == 0 || first == lanes / 2).then_some(ZmmSubvector::From(first));
+    }
+    if width * mask.len() <= 128 && first % part + mask.len() <= part {
+        return Some(ZmmSubvector::From(first));
     }
     None
 }

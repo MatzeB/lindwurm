@@ -6,7 +6,7 @@ use super::integer_multiply::{narrow_word_intrinsic, pmadd_lanes};
 use super::vector_actions::{X86VectorLegalization, mask_compare, native_intrinsic};
 use super::vector_masks::{X86MaskTarget, mask_bits};
 use super::vector_policy::{
-    X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_halves, zmm_registers,
+    X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_registers, zmm_subvector,
 };
 use super::vector_ymm::{cost, vector_types, ymm_operation};
 use crate::ir::{OperationId, ValueId};
@@ -173,7 +173,7 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         return true;
     }
     if name == GenericOp::ShuffleVector {
-        return zmm_broadcast(cx, operation) || zmm_halves(cx.context, operation).is_some();
+        return zmm_broadcast(cx, operation) || zmm_subvector(cx.context, operation).is_some();
     }
     if matches!(
         name,
