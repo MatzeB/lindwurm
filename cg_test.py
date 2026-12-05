@@ -1292,7 +1292,7 @@ def main(argv: list[str] | None = None) -> None:
         "--parallel-read-calls",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="group speculatable read-only calls with ordinary loads",
+        help="group eligible read-only and target intrinsic calls with ordinary loads",
     )
     parser.add_argument(
         "--no-select-diamonds",

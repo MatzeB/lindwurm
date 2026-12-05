@@ -103,6 +103,7 @@ from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.vector_legalize import legalize_x86_vectors
+from x86.isel.wide_intrinsics import parallel_wide_intrinsics
 from x86.late_combine import x86_late_combine
 from x86.latency import instruction_latency
 from x86.loop_alignment import small_loop_size
@@ -469,6 +470,7 @@ def _transfer(ctx: PassRunContext, state: StageContext) -> None:
         fixed_alloca_state=state.options.fixed_alloca_state,
         no_code_intrinsic_state=state.options.no_code_intrinsic_state,
         parallel_read_calls=state.options.parallel_read_calls,
+        parallel_memory_free_intrinsics=parallel_wide_intrinsics(state.policy.features),
         simplify=True,
     )
     if state.detached_debug:

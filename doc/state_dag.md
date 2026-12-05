@@ -198,11 +198,17 @@ address spaces. Atomic and volatile are separate properties in LLVM.
 | Pure arithmetic, address calculation | Keep normal SSA dependencies |
 | Any store | Flush, then consume/produce one state |
 | Volatile or atomic load | Flush; keep serialized |
-| Calls, including readonly/pure-looking calls | Flush conservatively |
+| Calls | Flush unless classified as independent or part of a read group |
 | Integer division/remainder, `va_arg` | Preserve existing ordering |
 | Fence, atomic RMW/cmpxchg, inline assembly | Boundary or explicit unsupported diagnostic |
 | Stack/lifetime effects, constrained FP | Explicit classification; never assume pure |
 | End of block | Flush; preserve one state per edge |
+
+An ordinary read group may include a target-approved memory-free intrinsic
+with no synchronization or unwind and a guaranteed return. The intrinsic
+still consumes and produces state in its original block. Its result's data
+dependencies remain intact. Sharing the read group's input avoids unnecessary
+state dependencies from nearby loads through a chain of arithmetic calls.
 
 The planner uses an explicit pure-operation allowlist and rejects an unknown
 nonterminator. `llvm_instruction_needs_state()` includes unsupported fences

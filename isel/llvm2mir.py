@@ -19,7 +19,7 @@ adds never-taken exits so every reachable block has a path to an end
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Container, Iterator, Sequence
 from dataclasses import dataclass, fields
 from typing import Any
 
@@ -364,16 +364,30 @@ def _state_free_call(instruction: Instruction) -> bool:
     return _call_order(instruction) is CallOrder.UNORDERED
 
 
-def _parallel_read_call(instruction: Instruction) -> bool:
+def _parallel_read_call(
+    instruction: Instruction, memory_free_intrinsics: Container[str] = ()
+) -> bool:
     attrs = _direct_call_attributes(instruction)
     if attrs is None:
         return False
+    readonly = ("speculatable", None) in attrs and (
+        ("memory", "read") in attrs or ("readonly", None) in attrs
+    )
+    if not readonly:
+        # A target may recognize a register-only instruction even when LLVM
+        # omits speculatable. Keep real state within the block and group it
+        # with neighboring reads.
+        if not memory_free_intrinsics or ("memory", "none") not in attrs:
+            return False
+        assert isinstance(instruction, llvm_instructions.Call)
+        target = instruction.operands[CallBase.OP_target]
+        assert isinstance(target, Function)
+        if target.name not in memory_free_intrinsics:
+            return False
     return (
-        ("speculatable", None) in attrs
-        and ("willreturn", None) in attrs
+        ("willreturn", None) in attrs
         and ("nounwind", None) in attrs
         and ("nosync", None) in attrs
-        and (("memory", "read") in attrs or ("readonly", None) in attrs)
     )
 
 
@@ -1173,6 +1187,7 @@ def llvm2mir(
     fixed_alloca_state: bool = True,
     no_code_intrinsic_state: bool = True,
     parallel_read_calls: bool = True,
+    parallel_memory_free_intrinsics: Container[str] = (),
     module: MIModule | None = None,
     kept_attribute: Callable[[str], bool] | None = None,
     simplify: bool = False,
@@ -1219,7 +1234,8 @@ def llvm2mir(
             or _threadlocal_address(instruction)
         ),
         parallel_read=lambda instruction: (
-            parallel_read_calls and _parallel_read_call(instruction)
+            parallel_read_calls
+            and _parallel_read_call(instruction, parallel_memory_free_intrinsics)
         ),
         extra_ordered=lambda instruction: isinstance(instruction, Alloca),
     )

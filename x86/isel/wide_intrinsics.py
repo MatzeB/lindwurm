@@ -27,6 +27,15 @@ _WIDE_INTRINSICS = {
 }
 
 
+def parallel_wide_intrinsics(features: X86Feature) -> frozenset[str]:
+    """Register-only intrinsics that can share a block's read state."""
+    return frozenset(
+        name
+        for name, (_, _, _, feature, _) in _WIDE_INTRINSICS.items()
+        if X86Feature.FeatureAVX512 | feature in features
+    )
+
+
 def _shuffle(
     ctx: RewriteContext,
     block: Block,

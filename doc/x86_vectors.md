@@ -1478,8 +1478,13 @@ AVX-512 CRC-32C calls, are VPTERNLOGD/Q with their truth table as the
 immediate, with AVX-512F and VL as in LLVM
 (`_ternary_logic_intrinsic()`). A load of the third operand is the memory
 operand; one of the second or first takes that place with the table
-permuted (`_permuted_table()`), keeping tied the operand llc ties. The
-512-bit forms have no legal type.
+permuted (`_permuted_table()`), keeping tied the operand llc ties. Vector
+legalization splits the 512-bit forms into narrower operations. Transfer
+groups supported, register-only 512-bit PCLMUL and ternary-logic calls with
+neighboring reads in the same block, so their state edges do not prevent
+folding a later single-use load. Stores and other ordered effects still
+close the group (see [State DAG](state_dag.md)).
+
 At least one of its inputs must be local, preserving placement opportunities.
 A nonconstant leaf must have no use outside the folded expression and becomes
 the tied destination, and must also be defined in the consumer block. Otherwise the existing two-instruction form remains:
