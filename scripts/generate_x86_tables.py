@@ -1108,7 +1108,7 @@ def x87_call_layouts() -> list[tuple[tuple[int, int], ...]]:
 
 def selection_forms() -> list[str]:
     """The opcode maps of vector, memory and x87 selection that `x86/llvmtables/instruction_groups.py`
-    generates (Python's `YMM_FORMS`, `PACKED_EXTEND_FORMS`, ..., `X87_CALL_NAMES`), as matches."""
+    generates (Python's `YMM_FORMS`, `ZMM_FORMS`, `PACKED_EXTEND_FORMS`, ..., `X87_CALL_NAMES`), as matches."""
     from x86.gen import instructions as gen  # noqa: PLC0415
 
     out: list[str] = []
@@ -1149,6 +1149,9 @@ def selection_forms() -> list[str]:
 
     emit("ymm_form_of", "Python's `YMM_FORMS`: the AVX/AVX2 256-bit form of a 128-bit vector instruction.",
          "opcode: Opcode", "Opcode", sorted(gen.YMM_FORMS.items(), key=lambda item: item[0].name))
+    emit("zmm_form_of", "Python's `ZMM_FORMS`: the AVX-512 form on ZMM registers of a 128-bit vector"
+         " instruction.", "opcode: Opcode", "Opcode",
+         sorted(gen.ZMM_FORMS.items(), key=lambda item: item[0].name))
     emit("packed_extend_forms", "Python's `PACKED_EXTEND_FORMS`: (register, memory) PMOVSX/PMOVZX by"
          " (signed, source lane bits, target lane bits).",
          "signed: bool, source: u32, target: u32", "(Opcode, Opcode)", gen.PACKED_EXTEND_FORMS.items())

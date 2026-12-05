@@ -8,7 +8,7 @@ use super::integer_minmax::{
     expands_abs, expands_minmax, has_abs_opcode, has_minmax_opcode, packed_minmax,
 };
 use super::vector_masks::compare_width;
-use super::vector_policy::{TypeAction, X86VectorPolicy, element_bits, lane_only};
+use super::vector_policy::{TypeAction, X86VectorPolicy, element_bits, lane_only, legal_bits};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::isel::vector_components::is_constant_operation;
@@ -345,10 +345,6 @@ const DIVISIONS: [GenericOp; 4] = [
     GenericOp::Srem,
 ];
 
-fn legal_bits(bits: u64, ymm: bool) -> bool {
-    [32, 64, 128].contains(&bits) || (ymm && bits == 256)
-}
-
 impl X86VectorLegalization {
     fn shuffle_reduction(&self, cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
         if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
@@ -545,7 +541,7 @@ impl X86VectorLegalization {
                 if extension && number > 0 && chunk < 32 {
                     continue;
                 }
-                if !legal_bits(chunk, self.policy.ymm) {
+                if !legal_bits(chunk as u32, self.policy.ymm, self.policy.zmm) {
                     return true;
                 }
             }
@@ -627,8 +623,8 @@ impl VectorPolicy for X86VectorLegalization {
     }
 
     fn interleave_lanes(&self, ty: &LlvmType) -> u64 {
-        // `vpunpck*` of YMM registers interleave each 128-bit half by itself.
-        if u64::from(element_bits(ty)) * lanes_of(ty) == 256 {
+        // `vpunpck*` of YMM and ZMM registers interleave each 128-bit part by itself.
+        if [256, 512].contains(&(u64::from(element_bits(ty)) * lanes_of(ty))) {
             return u64::from(128 / element_bits(ty));
         }
         lanes_of(ty)

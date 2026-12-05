@@ -37,8 +37,9 @@ impl Selector<'_> {
         if matches!(op, GenericOp::AddCarry | GenericOp::SubBorrow) {
             return self.select_carry_value(value);
         }
-        let outer = self.ymm;
+        let outer = (self.ymm, self.zmm);
         self.ymm = self.is_ymm_operation(operation);
+        self.zmm = self.is_zmm_operation(operation);
         // An error names the innermost operation it was found in.
         let result = self
             .select_value_operation(operation, op)
@@ -49,7 +50,7 @@ impl Selector<'_> {
                     format!("{message} (while selecting g.{})", op.spelling())
                 }
             });
-        self.ymm = outer;
+        (self.ymm, self.zmm) = outer;
         result
     }
 
@@ -159,10 +160,11 @@ impl Selector<'_> {
                 self.cx.op_name(opcode).name
             ));
         };
-        let outer = self.ymm;
+        let outer = (self.ymm, self.zmm);
         self.ymm = self.is_ymm_operation(instruction);
+        self.zmm = self.is_zmm_operation(instruction);
         let result = self.select_state_operation(instruction, op);
-        self.ymm = outer;
+        (self.ymm, self.zmm) = outer;
         result
     }
 

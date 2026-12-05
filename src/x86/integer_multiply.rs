@@ -2,10 +2,13 @@
 //! `x86/isel/integer_multiply.py`): `pmaddwd` for the sum of complementary even/odd signed word
 //! products, and `pmulhw`/`pmulhuw` for the high halves of word products.
 use super::features::{FeatureAVX2, Features};
+use super::vector_policy::zmm_registers;
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::{Const, build_constant, build_poison};
 use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::isel::vector_intrinsics::builtin_with;
+use crate::mir::generic::Plain;
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
 
@@ -87,16 +90,125 @@ fn discard_dead_products(cx: Cx<'_, '_>, mut pending: Vec<ValueId>) {
     }
 }
 
-/// Replace complementary even/odd signed word products with PMADDWD (whole XMM/YMM shapes only).
+/// The PMADDWD intrinsics by the dword lanes of their result (Python's `PMADD_INTRINSICS`).
+pub const PMADD_INTRINSICS: [(&str, u64); 3] = [
+    ("llvm.x86.sse2.pmadd.wd", 4),
+    ("llvm.x86.avx2.pmadd.wd", 8),
+    ("llvm.x86.avx512.pmaddw.d.512", 16),
+];
+
+/// The dword lanes of the PMADDWD intrinsic `name`.
+pub fn pmadd_lanes(name: &str) -> Option<u64> {
+    PMADD_INTRINSICS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|&(_, lanes)| lanes)
+}
+
+/// The dword lanes of the widest PMADDWD of the target: that of ZMM registers where vector
+/// legalization uses them, of YMM ones with AVX2.
+fn widest_pmadd(features: &Features) -> u64 {
+    if zmm_registers(features) {
+        16
+    } else if features.contains(FeatureAVX2) {
+        8
+    } else {
+        4
+    }
+}
+
+/// The mask of a shuffle that takes `lanes`, an `<N x i32>` constant.
+fn lanes_mask(cx: Cx<'_, '_>, lanes: std::ops::Range<u64>) -> ValueId {
+    let indices: Vec<String> = lanes.clone().map(|i| format!("i32 {i}")).collect();
+    let constant = Const::Text(
+        vector_of(lanes.end - lanes.start, 32),
+        format!("<{}>", indices.join(", ")),
+    );
+    build_constant(cx.context, cx.function, &constant)
+}
+
+/// The lower or upper half of the lanes of `value`, by a shuffle.
+fn half(cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, upper: bool) -> ValueId {
+    let ty = cx.value_type(value);
+    let LlvmType::Vector { count, element, .. } = &ty else {
+        panic!("a vector")
+    };
+    let half = count / 2;
+    let start = if upper { half } else { 0 };
+    let half_type = LlvmType::Vector {
+        count: half,
+        scalable: false,
+        element: element.clone(),
+    };
+    let poison = build_poison(cx.context, cx.function, &ty);
+    let mask = lanes_mask(cx, start..start + half);
+    cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::ShuffleVector,
+        &half_type,
+        &[value, poison, mask],
+        Plain,
+    )
+}
+
+/// The lanes of `low`, then those of `high`, by a shuffle.
+fn joined(cx: Cx<'_, '_>, anchor: OperationId, low: ValueId, high: ValueId) -> ValueId {
+    let LlvmType::Vector { count, element, .. } = cx.value_type(low) else {
+        panic!("a vector")
+    };
+    let lanes = 2 * count;
+    let ty = LlvmType::Vector {
+        count: lanes,
+        scalable: false,
+        element,
+    };
+    let mask = lanes_mask(cx, 0..lanes);
+    cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::ShuffleVector,
+        &ty,
+        &[low, high, mask],
+        Plain,
+    )
+}
+
+/// PMADDWD of the words `a` and `b` into `lanes` dwords: one intrinsic of at most `widest` lanes,
+/// or the halves of wider ones joined.
+fn pmadd(
+    cx: Cx<'_, '_>,
+    anchor: OperationId,
+    a: ValueId,
+    b: ValueId,
+    lanes: u64,
+    widest: u64,
+) -> ValueId {
+    if lanes <= widest {
+        let name = PMADD_INTRINSICS
+            .iter()
+            .find(|&&(_, l)| l == lanes)
+            .expect("a PMADDWD of these lanes")
+            .0;
+        return builtin_with(cx, anchor, name, &vector_of(lanes, 32), vec![a, b], true);
+    }
+    let mut halves = Vec::new();
+    for upper in [false, true] {
+        let (a, b) = (half(cx, anchor, a, upper), half(cx, anchor, b, upper));
+        halves.push(pmadd(cx, anchor, a, b, lanes / 2, widest));
+    }
+    joined(cx, anchor, halves[0], halves[1])
+}
+
+/// Replace complementary even/odd signed word products with PMADDWD.
+///
+/// Whole XMM, YMM and ZMM shapes are matched, wider ones in pieces of the widest form the target
+/// has (`widest_pmadd()`), as LLVM's `matchPMADDWD_2()` splits them. Unsupported shapes and zero
+/// extensions retain their original arithmetic and legalization.
 fn combine_word_product(cx: Cx<'_, '_>, operation: OperationId, features: &Features) -> bool {
     let ty = cx.value_type(cx.result(operation));
     let LlvmType::Vector { count, element, .. } = &ty else {
         return false;
     };
-    if **element != LlvmType::Integer(32)
-        || ![4, 8].contains(count)
-        || (*count == 8 && !features.contains(FeatureAVX2))
-    {
+    if **element != LlvmType::Integer(32) || *count < 4 || !count.is_power_of_two() {
         return false;
     }
     let products = matchers::data_inputs(cx.context, operation);
@@ -109,14 +221,27 @@ fn combine_word_product(cx: Cx<'_, '_>, operation: OperationId, features: &Featu
     if a.2 == b.2 || !((a.0 == b.0 && a.1 == b.1) || (a.0 == b.1 && a.1 == b.0)) {
         return false;
     }
-    let name = if *count == 4 {
-        "llvm.x86.sse2.pmadd.wd"
-    } else {
-        "llvm.x86.avx2.pmadd.wd"
-    };
-    let call = builtin_with(cx, operation, name, &ty, vec![a.0, a.1], true);
+    let call = pmadd(cx, operation, a.0, a.1, *count, widest_pmadd(features));
     replace_pure(cx.context, operation, call);
     discard_dead_products(cx, products);
+    true
+}
+
+/// Split a PMADDWD intrinsic of more than `widest` dword lanes into intrinsics of `widest`, the
+/// pieces of its operands in and those of its result joined: for a graph that vector legalization
+/// gives narrower pieces than the intrinsic's vectors, which a target intrinsic must not have
+/// (`narrow_target_intrinsics()` in `x86/vector_zmm.rs`).
+pub fn narrow_word_intrinsic(cx: Cx<'_, '_>, operation: OperationId, widest: u64) -> bool {
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let Some(lanes) = pmadd_lanes(&name) else {
+        return false;
+    };
+    if lanes <= widest {
+        return false;
+    }
+    let arguments = cx.call_arguments(operation);
+    let replacement = pmadd(cx, operation, arguments[0], arguments[1], lanes, widest);
+    replace_pure(cx.context, operation, replacement);
     true
 }
 

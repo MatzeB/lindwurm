@@ -59,6 +59,7 @@ pub mod vector_masks;
 pub mod vector_policy;
 pub mod vector_saturation;
 pub mod vector_ymm;
+pub mod vector_zmm;
 pub mod vzeroupper;
 pub mod wide_intrinsics;
 pub mod word_rewrites;
