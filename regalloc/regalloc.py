@@ -52,7 +52,13 @@ from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_edge
 from mir.dead_code import remove_dead_code
-from mir.mifunction import SCHEDULED, MIFunction, get_value_name, is_landing_pad
+from mir.mifunction import (
+    SCHEDULED,
+    MIFunction,
+    get_value_name,
+    has_profiled_probabilities,
+    is_landing_pad,
+)
 from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
@@ -136,6 +142,8 @@ DEBUG = False
 # - dispatch-nearest-reader: whether an argument of a dispatch is lost
 #   before its use goes by how often the nearest of its readers runs, not
 #   by the share of the rounds that read it (_lost_before_use()).
+# - defer-guarded-recipes: leave rematerializable live-ins out of a loop
+#   header when a rare successor dominates their reads.
 # - keep-filled-stores: the spill stores stay that write what their slot
 #   holds on every path to them, which regalloc/filled_stores.py removes
 #   once allocation is complete.
@@ -198,6 +206,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "dispatch-counts-any-read",
         "dispatch-keeps-recipes",
         "dispatch-nearest-reader",
+        "defer-guarded-recipes",
         "keep-filled-stores",
         "store-on-edges",
         "join-hint-any-edge",
@@ -5249,6 +5258,44 @@ def _rarely_read_after_dispatch(
     return 4 * _dispatch_reads(ctx, block).get(value, 0.0) < 1.0
 
 
+def _defer_guarded_recipe(
+    ctx: RegAllocContext, block: Block, value: Value, next_uses: FlowCursor
+) -> bool:
+    """Keep recipes out of a profiled loop header that rarely reaches a read.
+
+    A register at the header obliges every incoming edge to supply it. If
+    the other arm skips all the reads, restoring at those reads can cost
+    less than recreating it on a hot backedge that lost the register.
+    Require an exclusive cold successor that dominates every read so a
+    short next-use distance on one arm does not stand for both.
+    """
+    if (
+        len(block.outs) != 2
+        or not has_profiled_probabilities(block)
+        or not _is_rematerializable(value)
+    ):
+        return False
+    weight = _weight(ctx, block)
+    if 4 * next_uses.lookahead(value).use_weight >= weight:
+        return False
+    left, right = block.outs
+    left_weight = _edge_weight(ctx, left)
+    right_weight = _edge_weight(ctx, right)
+    cold = left.dest if left_weight <= right_weight else right.dest
+    if len(cold.ins) != 1 or 8 * min(left_weight, right_weight) > weight:
+        return False
+    assert ctx.dominators is not None
+    for use in value.uses:
+        if isinstance(use, OpOperand):
+            reader = use.owner.block
+        else:
+            assert isinstance(use, BlockEdgeOperand)
+            reader = use.owner.source
+        if not ctx.dominators.dominates(cold, reader):
+            return False
+    return True
+
+
 def _place_loop_live_in(
     ctx: RegAllocContext,
     block: Block,
@@ -5272,6 +5319,10 @@ def _place_loop_live_in(
     if (
         "dispatch-keeps-rare-reads" not in ctx.experiments
         and _rarely_read_after_dispatch(ctx, block, state, value)
+    ):
+        return
+    if "defer-guarded-recipes" in ctx.experiments and _defer_guarded_recipe(
+        ctx, block, value, next_uses
     ):
         return
     # Spare registers can carry an existing value through a loop, but filling

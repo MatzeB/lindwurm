@@ -1,0 +1,101 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=defer-guarded-recipes
+// Only the rare arm reads the entry's vector constant. The hot arm calls,
+// clobbering its register, and returns to the loop without reading it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @tick()
+declare void @store_rare(ptr, i64, ptr)
+}
+g = import generic
+x = import x86
+func @store_rare scheduled {
+  constant_pool {
+    @fixture = private unnamed_addr constant <4 x i32> <i32 1, i32 2, i32 3, i32 4>, align 16
+  }
+  ^entry(%0:state, %index:x.rdi, %limit:x.rsi, %dest:x.rdx, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %pool:state = g.arbitrary_state
+    %pool_read:state, %constant:x.vr128 = x.MOVUPSrm [@fixture@RIPREL] %pool:state
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %zero
+  ^loop(%before:state, %offset:x.gr64):
+    %loaded:state, %cond:x.eflags = x.CMP8mi [(#1,#2), 0] %before:state, %index:x.gr64, %offset:x.gr64
+    x.JCC_1 [$x.not_equal, probabilities=(0x08000000, 0x78000000), profiled=true] %cond:x.eflags
+    > ^read %loaded
+    > ^skip %loaded
+  ^read(%cold:state):
+    %stored:state = x.MOVUPSmr [(#2,#3,4)] %cold:state, %constant:x.vr128, %dest:x.gr64, %offset:x.gr64
+    x.JMP_1
+    > ^latch %stored
+  ^skip(%hot:state):
+    %called:state = x.CALL64pcrel32 [@tick@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %hot:state, %frame:state
+    x.JMP_1
+    > ^latch %called
+  ^latch(%after:state):
+    %next:x.gr64 = x.LEA64r [1(#0)] %offset:x.gr64
+    %done:x.eflags = x.CMP64rr %next:x.gr64, %limit:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x08000000, 0x78000000), profiled=true] %done:x.eflags
+    > ^return %after
+    > ^backedge
+  ^backedge:
+    x.JMP_1
+    > ^loop %after, %next
+  ^return(%out:state):
+    x.RET64
+    > ^exit %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%end:state, %spout:x.rsp, %bxout:x.rbx, %bpout:x.rbp, %r12out:x.r12, %r13out:x.r13, %r14out:x.r14, %r15out:x.r15):
+}
+// ```output
+// store_rare:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 40
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 48
+// 	xorl	%r15d, %r15d
+// 	movq	%rdi, %r14
+// 	movq	%rsi, %r13
+// 	jmp	.LBB0_3
+// .LBB0_1:
+// 	movups	.Lfixture(%rip), %xmm0
+// 	movups	%xmm0, (%rdx,%r15,4)
+// 	jmp	.LBB0_5
+// 	.p2align	4
+// .LBB0_2:
+// 	movq	8(%rsp), %rdx
+// .LBB0_3:
+// 	cmpb	$0, (%r14,%r15)
+// 	jne	.LBB0_1
+// 	callq	tick@PLT
+// .LBB0_5:
+// 	incq	%r15
+// 	cmpq	%r13, %r15
+// 	jne	.LBB0_2
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lfixture:
+// 	.long	1
+// 	.long	2
+// 	.long	3
+// 	.long	4
+// ```

@@ -1614,6 +1614,25 @@ reads), and give its register to one about to be read several times.
 `unread-out-first` is such a choice at a block boundary. BLAKE2b's
 remaining spills are the same shape on a smaller scale.
 
+## Guarded rematerialization at loop headers
+
+The `defer-guarded-recipes` experiment leaves a rematerializable live-in
+out of a loop header if a rare profiled successor dominates all of its
+reads. In Gobmk's pattern scan, the failed comparison goes straight to
+the latch. Giving the transformation-table address and a vector
+constant registers at the header makes the backedge recreate them
+before that comparison. The deferred form computes them where the
+successful branch reads them. The rule needs a recipe and never creates
+a stack slot for the deferred value.
+
+Keep this opt-in until the regression ledger is green. Include loop
+headers under both plain and PGO builds, especially the interpreter
+dispatches, Puzzle's `Trial`, and zstd's search and decode loops. A
+header that can retain a register across every backedge may be better
+off carrying the value than recreating it on each trip through the
+guard. Record saves and restores, moves and rematerializations on the
+regressing path separately.
+
 ## Regression safety
 
 A proposal is ready for a default when its ledger lists every function that

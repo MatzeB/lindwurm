@@ -47,6 +47,29 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 08:59 UTC — Gobmk loop-header residency controls
+
+SPEC CPU2006 redist `445.gobmk` `train.blunder`, LLVM 23.1.0
+PGO+ThinLTO on Zen 5, base `3d17941c`. DynamoRIO counts from
+single-unit relinks using the retained IR. The base ELF is byte-identical
+to the original, and all controls match the reference output.
+
+| Function and control | Base Ir | Control Ir | llc -O3 Ir |
+| --- | ---: | ---: | ---: |
+| matchpat_loop, move two recipes past the guard in assembly | 538,412,991 | 471,289,065 | 389,329,354 |
+| matchpat_loop, defer-guarded-recipes | 538,412,991 | 490,811,502 | 389,329,354 |
+| approxlib, keep-addresses | 239,758,014 | 241,713,166 | 214,020,539 |
+| approxlib, no-carry-loop-invariants | 239,758,014 | 237,758,170 | 214,020,539 |
+
+The guarded recipe experiment also saves 280,442 instructions in
+`dfa_matchpat_loop`. It remains opt-in. `matchpat_loop` needs the
+transformation table address and sign-bit vector only after a successful
+pattern test. Recreating both for the header puts them on the hot
+rejection path. In `approxlib`, a rematerialized symbol base instead
+evicts a live output pointer, and several edges reload the pointer at
+the next join. The address-retention and invariant-carrying controls do
+not establish a profitable general policy for that function.
+
 ## 2026-12-05 03:53 UTC — Line-run entries without executed fetch padding
 
 Base `5732dfd7`, entry-jump control `a356e8b7`, bounded setup prefix
