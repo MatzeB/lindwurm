@@ -61,8 +61,8 @@ workload's assembly differs between the two. Cycles by `-r 3 --offsets 2
 | cpython | 26 | +0.01% | −0.48% |
 | xz | 5 | −1.14% | 0.00% |
 
-No workload of openssl or xz moves by more than 0.7% or 1.8%. cpython
-moves more per workload than in total. In plain builds, coroutines
+No openssl workload moves by more than 0.7%, no xz workload by more
+than 1.8%. cpython moves more per workload than in total. In plain builds, coroutines
 +7.3%, scimark-montecarlo +3.5% and richards +2.1% against regex_dna
 −2.2% and json_loads −2.0%. With PGO+ThinLTO, unpack-list −5.3% and
 chaos +1.6%. Their instruction counts moved by at most 0.6% in the
