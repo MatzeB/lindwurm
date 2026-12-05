@@ -206,30 +206,15 @@ impl Lanes {
                     &zero_of(&element),
                 );
             }
-            if let Some((_, text)) = matchers::vector_constant_lane(cx.context, value, number) {
-                let constant = match (&element, text.as_str()) {
-                    (_, "poison") => Some(Const::Poison(element.clone())),
-                    (_, "undef") => Some(Const::Undef(element.clone())),
-                    (LlvmType::Pointer { .. }, "null") => Some(Const::Null(element.clone())),
-                    (LlvmType::Integer(1), "true") => {
-                        Some(Const::Int(element.clone(), BigInt::from(1)))
-                    }
-                    (LlvmType::Integer(1), "false") => {
-                        Some(Const::Int(element.clone(), BigInt::from(0)))
-                    }
-                    (LlvmType::Integer(_), number) => number
-                        .parse::<BigInt>()
-                        .ok()
-                        .map(|v| Const::Int(element.clone(), v)),
-                    _ => None,
-                };
-                if let Some(constant) = constant {
-                    return crate::isel::generic_build::build_constant(
-                        cx.context,
-                        cx.function,
-                        &constant,
-                    );
-                }
+            // Any lane of a written-out vector is a constant, floating ones too.
+            if let Some(constant) = matchers::vector_constant_lane(cx.context, value, number)
+                .and_then(|(_, text)| crate::isel::constant_expr::operand_const(&element, &text))
+            {
+                return crate::isel::generic_build::build_constant(
+                    cx.context,
+                    cx.function,
+                    &constant,
+                );
             }
         }
         let index = crate::isel::generic_build::build_constant(
