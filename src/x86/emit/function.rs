@@ -122,6 +122,41 @@ const LINE_RUN_LINES: usize = 2;
 
 /// `text` up to its last branch to `label`, the first block's, which closes the cycle: what
 /// follows, such as the jump out of the loop, does not run on each round (Python `_cycle_text`).
+/// A block's text split after its own alignment directive, which comes first unless it has none.
+fn split_alignment(alignment: u32, text: String) -> (String, String) {
+    if alignment == 1 {
+        return (String::new(), text);
+    }
+    match text.split_once('\n') {
+        Some((first, rest)) => (format!("{first}\n"), rest.to_string()),
+        None => (format!("{text}\n"), String::new()),
+    }
+}
+
+/// Move the fetch-line directive before a bounded, branch-only entry (Python
+/// `_align_line_run_prefix`).
+fn align_line_run_prefix(
+    prefix: &str,
+    entry_alignment: u32,
+    row_alignment: u32,
+    size: usize,
+) -> Option<String> {
+    if prefix.is_empty() {
+        return None;
+    }
+    let (mut head, body) = split_alignment(entry_alignment, prefix.to_string());
+    let prefix_size = crate::x86::instruction_length::estimated_length(&body)?;
+    let combined = prefix_size + row_alignment as usize - 1 + size;
+    if (combined - 1) / FETCH_LINE != (size - 1) / FETCH_LINE {
+        return None;
+    }
+    let skip = (combined - 1) % FETCH_LINE;
+    if skip != 0 {
+        head.push_str(&format!("\t.p2align\t{},,{skip}\n", FETCH_LINE.ilog2()));
+    }
+    Some(head + &body)
+}
+
 fn cycle_text<'t>(text: &'t str, label: Option<&str>) -> &'t str {
     let Some(label) = label else {
         return text;
@@ -1339,30 +1374,33 @@ impl<'a> Emitter<'a> {
     /// A run of S bytes starting at offset o of a line takes one more line than ceil(S / line)
     /// when o is more than line - ((S - 1) % line + 1), that is, when padding to the next line
     /// takes at most (S - 1) % line bytes.
-    fn emit_line_run(&mut self, layout: &[BlockId], start: usize, count: usize) -> Res<()> {
+    fn emit_line_run(
+        &mut self,
+        layout: &[BlockId],
+        entry: usize,
+        start: usize,
+        count: usize,
+    ) -> Res<()> {
         let out = std::mem::take(&mut self.out);
         let mut emitted = Ok(());
-        for index in start..start + count {
+        let mut prefix_end = 0;
+        for index in entry..start + count {
+            if index == start {
+                prefix_end = self.out.len();
+            }
             emitted = self.emit_block(layout[index], layout.get(index + 1).copied());
             if emitted.is_err() {
                 break;
             }
         }
-        let text = std::mem::replace(&mut self.out, out);
+        let mut prefix = std::mem::replace(&mut self.out, out);
         emitted?;
+        let text = prefix.split_off(prefix_end);
         let alignment = self.cx.block(layout[start]).properties.alignment;
         // The first block's own alignment directive comes first, unless it has none.
-        let (mut head, body) = if alignment != 1 {
-            match text.split_once('\n') {
-                Some((first, rest)) => (format!("{first}\n"), rest.to_string()),
-                None => (format!("{text}\n"), String::new()),
-            }
-        } else {
-            (String::new(), text)
-        };
+        let (mut head, mut body) = split_alignment(alignment, text);
         let first = layout[start];
-        let mut label = self.block_labels.get(&first).cloned();
-        let mut body = body;
+        let label = self.block_labels.get(&first).cloned();
         let size =
             crate::x86::instruction_length::estimated_length(cycle_text(&body, label.as_deref()));
         if let Some(size) = size
@@ -1371,25 +1409,67 @@ impl<'a> Emitter<'a> {
         {
             let skip = (size - 1) % FETCH_LINE;
             if skip != 0 {
-                let previous = start.checked_sub(1).map(|i| layout[i]);
-                if previous.is_none_or(|previous| self.falls_into_line_run(previous, first)) {
-                    // Preserve the alignment, but skip all its padding on the entry edge. The
-                    // rest of the loop already branches here.
-                    let label = label.get_or_insert_with(|| {
-                        let name = self
-                            .format
-                            .private_label(&format!("BB{}_{start}", self.function_number));
-                        body = format!("{name}:\n{body}");
-                        name
-                    });
-                    self.out.push_str(&format!("\tjmp\t{label}\n"));
+                let entry_alignment = self.cx.block(layout[entry]).properties.alignment;
+                if let Some(relocated) =
+                    align_line_run_prefix(&prefix, entry_alignment, alignment, size)
+                {
+                    prefix = relocated;
+                } else {
+                    let previous = start.checked_sub(1).map(|i| layout[i]);
+                    if previous.is_none_or(|previous| self.falls_into_line_run(previous, first)) {
+                        // Preserve the alignment, but skip all its padding on the entry edge.
+                        // The rest of the loop already branches here.
+                        let label = match &label {
+                            Some(label) => label.clone(),
+                            None => {
+                                let name = self
+                                    .format
+                                    .private_label(&format!("BB{}_{start}", self.function_number));
+                                body = format!("{name}:\n{body}");
+                                name
+                            }
+                        };
+                        prefix.push_str(&format!("\tjmp\t{label}\n"));
+                    }
+                    head.push_str(&format!("\t.p2align\t{},,{skip}\n", FETCH_LINE.ilog2()));
                 }
-                head.push_str(&format!("\t.p2align\t{},,{skip}\n", FETCH_LINE.ilog2()));
             }
         }
+        self.out.push_str(&prefix);
         self.out.push_str(&head);
         self.out.push_str(&body);
         Ok(())
+    }
+
+    /// Map each emission start to the first block and length of its line run (Python
+    /// `_line_run_entries`).
+    fn line_run_entries(&self, layout: &[BlockId]) -> HashMap<usize, (usize, usize)> {
+        let mut runs = HashMap::default();
+        let mut end = 0;
+        for (start, &block) in layout.iter().enumerate() {
+            let count = self.cx.block(block).properties.line_run as usize;
+            if start < end || count == 0 {
+                continue;
+            }
+            let mut entry = start;
+            // Let a prefix of up to three blocks share the row's fetch lines if control already
+            // branches to its entry.
+            let lowest = end.max(start.saturating_sub(3)).max(1);
+            let mut previous = start;
+            while previous > lowest {
+                previous -= 1;
+                if !self.falls_into_line_run(layout[previous], layout[previous + 1]) {
+                    break;
+                }
+                if !self.falls_into_line_run(layout[previous - 1], layout[previous]) {
+                    entry = previous;
+                    break;
+                }
+            }
+            end = (start + count).min(layout.len());
+            runs.insert(entry, (start, end - start));
+        }
+        runs
     }
 
     /// Whether `source` enters `dest`, placed right after it, without a jump (Python
@@ -1819,12 +1899,12 @@ pub fn emit_function_text(
         labels: 0,
         inline_asm_count: 0,
     };
+    let runs = emitter.line_run_entries(&layout);
     let mut index = 0;
     while index < layout.len() {
-        let run = cx.block(layout[index]).properties.line_run as usize;
-        if run != 0 {
-            emitter.emit_line_run(&layout, index, run.min(layout.len() - index))?;
-            index += run;
+        if let Some(&(start, count)) = runs.get(&index) {
+            emitter.emit_line_run(&layout, index, start, count)?;
+            index = start + count;
             continue;
         }
         emitter.emit_block(layout[index], layout.get(index + 1).copied())?;

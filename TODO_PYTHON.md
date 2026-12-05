@@ -68,3 +68,11 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   `NO_CODE`, and `g.arbitrary_state` has none (`mir/arbitrary.py`: `KEEP, UNSCHEDULED`), so a
   start block's `arbitrary_state` counts as an instruction although emission writes nothing for
   it. `charsequence_reset` counts 17 instead of 16 and keeps 16-byte alignment where 64 was meant.
+
+## Native AVX-512 unsigned conversions (pin b8a820b1)
+
+Reported by the Python side; Rust copies it until Python's fix is ported.
+
+- [ ] `_isel_native_unsigned_to_fp` (`x86/isel/__init__.py`): the FR64X result of
+  `VCVTUSI*2S[SD]Z` is not normalized to the XMM class, which asserts in spill allocation when the
+  value is live across a call.
