@@ -240,6 +240,7 @@ func @main {
 // .LBB0_9:
 // 	movl	%r8d, %r11d
 // 	xorl	%r10d, %r10d
+// 	jmp	.LBB0_10
 // 	.p2align	4
 // 	.p2align	6,,43
 // .LBB0_10:

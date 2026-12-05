@@ -342,6 +342,7 @@ func @mul_add_words {
 // 	movl	%ecx, %r8d
 // 	xorl	%r9d, %r9d
 // 	xorl	%r10d, %r10d
+// 	jmp	.LBB11_2
 // 	.p2align	4
 // 	.p2align	6,,24
 // .LBB11_2:

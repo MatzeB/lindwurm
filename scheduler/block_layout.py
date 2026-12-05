@@ -449,14 +449,7 @@ def _ancestors(loop: Loop[Block] | None) -> list[Loop[Block]]:
 def _can_fall_through(block: Block, index: int) -> bool:
     name = block.terminator().name
     assert isinstance(name, MIOperationName)
-    return (
-        name.control_flow in (ControlFlowShape.JUMP, ControlFlowShape.CONDITIONAL)
-        or (name.control_flow is ControlFlowShape.CONDITIONAL_FIXED and index == 1)
-        or (
-            name.control_flow in (ControlFlowShape.INVOKE, ControlFlowShape.ALWAYS)
-            and index == 0
-        )
-    )
+    return name.control_flow.can_fall_through(index)
 
 
 # The header of an innermost loop is aligned even when it is entered by

@@ -953,6 +953,7 @@ func @mullq {
 // 	vmovups	480(%rdx), %ymm19
 // 	vmovups	512(%rdx), %ymm20
 // 	vmovups	544(%rdx), %ymm21
+// 	jmp	.LBB4_1
 // 	.p2align	4
 // 	.p2align	6,,60
 // .LBB4_1:

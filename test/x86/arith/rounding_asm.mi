@@ -556,6 +556,7 @@ func @round_v2f64 {
 // 	xorl	%eax, %eax
 // 	movups	.Lconst.round_v2f64.v128.80000000000000008000000000000000(%rip), %xmm0
 // 	movups	.Lconst.round_v2f64.v128.3fdfffffffffffff3fdfffffffffffff(%rip), %xmm1
+// 	jmp	.LBB22_1
 // 	.p2align	4
 // 	.p2align	6,,39
 // .LBB22_1:
@@ -611,6 +612,7 @@ func @round_v8f32 {
 // 	xorl	%eax, %eax
 // 	vmovups	.Lconst.round_v8f32.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0
 // 	vmovups	.Lconst.round_v8f32.v256.3effffff3effffff3effffff3effffff3effffff3effffff3effffff3effffff(%rip), %ymm1
+// 	jmp	.LBB23_1
 // 	.p2align	4
 // 	.p2align	6,,41
 // .LBB23_1:

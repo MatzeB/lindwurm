@@ -97,6 +97,7 @@ func @xxh64_rounds {
 // 	movq	%rsi, %rbx
 // 	movq	%rax, %rsi
 // 	movq	%rbx, %rax
+// 	jmp	.LBB0_1
 // 	.p2align	4
 // 	.p2align	6,,42
 // .LBB0_1:
@@ -228,6 +229,7 @@ func @best_row {
 // 	movq	%r15, %r13
 // 	xorl	%r15d, %r15d
 // 	xorl	%r12d, %r12d
+// 	jmp	.LBB1_3
 // 	.p2align	4
 // 	.p2align	6,,47
 // .LBB1_3:

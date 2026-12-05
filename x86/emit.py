@@ -1194,6 +1194,8 @@ def _emit_line_run(
     when padding to the next line takes at most (S - 1) % line bytes.
     """
     out = ctx.out
+    first = layout[start]
+    label = ctx.block_labels.get(first)
     buffer = io.StringIO()
     ctx.out = buffer
     try:
@@ -1203,19 +1205,38 @@ def _emit_line_run(
     finally:
         ctx.out = out
     text = buffer.getvalue()
-    alignment = block_alignment(layout[start])
+    alignment = block_alignment(first)
     # The first block's own alignment directive comes first, unless it has none.
     head, body = "", text
     if alignment != 1:
         head, _, body = text.partition("\n")
         head += "\n"
-    size = estimated_length(_cycle_text(body, ctx.block_labels.get(layout[start])))
+    size = estimated_length(_cycle_text(body, label))
     if size is not None and alignment < size <= _FETCH_LINE * _LINE_RUN_LINES:
         skip = (size - 1) % _FETCH_LINE
         if skip:
+            previous = layout[start - 1] if start else None
+            if previous is None or _falls_into_line_run(ctx, previous, first):
+                # Preserve the alignment, but skip all its padding on the
+                # entry edge. The rest of the loop already branches here.
+                if label is None:
+                    label = ctx.format.private_label(f"BB{ctx.function_number}_{start}")
+                    body = f"{label}:\n{body}"
+                out.write(f"\tjmp\t{label}\n")
             head += f"\t.p2align\t{_FETCH_LINE.bit_length() - 1},,{skip}\n"
     out.write(head)
     out.write(body)
+
+
+def _falls_into_line_run(ctx: _EmitContext, source: Block, dest: Block) -> bool:
+    name = source.terminator().name
+    assert isinstance(name, MIOperationName)
+    return any(
+        edge.dest is dest
+        and edge not in ctx.fp80_bridges
+        and name.control_flow.can_fall_through(index)
+        for index, edge in enumerate(source.outs)
+    )
 
 
 def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> None:

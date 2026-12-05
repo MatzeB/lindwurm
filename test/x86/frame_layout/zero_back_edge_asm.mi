@@ -76,6 +76,7 @@ func @rows profiled {
 // 	jmp	.LBB0_3
 // .LBB0_1:
 // 	xorl	%r10d, %r10d
+// 	jmp	.LBB0_2
 // 	.p2align	4
 // 	.p2align	6,,29
 // .LBB0_2:

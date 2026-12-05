@@ -39,6 +39,7 @@ func @serial_mix {
 // 	.cfi_startproc
 // 	xorl	%ecx, %ecx
 // 	movl	%edi, %eax
+// 	jmp	.LBB0_1
 // 	.p2align	4
 // 	.p2align	6,,25
 // .LBB0_1:

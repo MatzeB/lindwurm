@@ -160,6 +160,7 @@ func @matvec {
 // 	subq	%r11, %r10
 // 	cmpq	$-2, %r10
 // 	ja	.LBB0_4
+// 	jmp	.LBB0_3
 // 	.p2align	6,,42
 // .LBB0_3:
 // 	vmovsd	(%rdx,%rbx,8), %xmm1

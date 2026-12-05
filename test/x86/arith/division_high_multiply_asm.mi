@@ -195,6 +195,7 @@ func @remainder_chain {
 // 	movabsq	$2635249153617166336, %rcx
 // 	xorl	%r8d, %r8d
 // 	movl	%edx, %eax
+// 	jmp	.LBB8_1
 // 	.p2align	4
 // 	.p2align	6,,28
 // .LBB8_1:

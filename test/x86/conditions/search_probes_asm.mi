@@ -128,6 +128,7 @@ func @tree_find {
 // 	movq	%rsi, %rcx
 // 	testq	%rdi, %rdi
 // 	je	.LBB1_4
+// 	jmp	.LBB1_1
 // 	.p2align	4
 // 	.p2align	6,,25
 // .LBB1_1:

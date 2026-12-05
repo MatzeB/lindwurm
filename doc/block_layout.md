@@ -597,10 +597,9 @@ does not count. The loop is marked where
   the header are all in it;
 - nothing in the row calls;
 - it runs at least five rounds for each fall-through into the row
-  (`_LINE_RUN_ROUNDS`), as the padding runs on each: the bound of LLVM's
-  loop alignment (a fall-through of at most a fifth of the header), and
-  at two rounds the executed nops of loops entered often outweighed a
-  line a round.
+  (`_LINE_RUN_ROUNDS`), bounding the cost of entering the row relative
+  to the cost of the loop. LLVM's loop alignment uses the same bound
+  on fall-through frequency.
 
 Emission writes the row to a buffer, estimates the bytes S up to its last
 branch back to the first block from that text (`x86/instruction_length.py`;
@@ -614,8 +613,11 @@ lines and rows holding an alignment of their own get nothing. The estimate
 is the sum of simple per-instruction lengths, exact on almost all
 instructions and one byte long on two-byte VEX prefixes; an error costs
 only padding that was not needed or a crossing left in place, so it needs
-no bounds. The padding is at most S - 1 bytes, executed as a few long
-`nop`s each time control falls into the row.
+no bounds. When emission adds this directive on a fall-through path, it
+puts a jump to the row's entry label before both alignment directives.
+Taken entries and backedges already target the label. The entry jump
+costs one instruction even if the assembler needs no padding at that
+address.
 
 ## History
 

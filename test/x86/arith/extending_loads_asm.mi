@@ -134,6 +134,7 @@ func @scatter {
 // scatter:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
+// 	jmp	.LBB2_1
 // 	.p2align	4
 // 	.p2align	6,,27
 // .LBB2_1:

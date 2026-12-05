@@ -61,6 +61,7 @@ func @series {
 // 	xorl	%ecx, %ecx
 // 	xorps	%xmm0, %xmm0
 // 	movsd	.Lconst.series.f64.412e848000000000(%rip), %xmm1
+// 	jmp	.LBB0_1
 // 	.p2align	4
 // 	.p2align	6,,54
 // .LBB0_1:

@@ -71,6 +71,7 @@ func @shared_zeros {
 // 	.cfi_startproc
 // 	vpcmpeqd	%ymm0, %ymm0, %ymm0
 // 	vxorps	%ymm1, %ymm1, %ymm1
+// 	jmp	.LBB0_1
 // 	.p2align	4
 // 	.p2align	6,,7
 // .LBB0_1:

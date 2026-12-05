@@ -58,6 +58,7 @@ func @column {
 // 	leaq	(%rdi,%rdx,8), %rdi
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
+// 	jmp	.LBB0_1
 // 	.p2align	4
 // 	.p2align	6,,46
 // .LBB0_1:
@@ -119,6 +120,7 @@ func @apart {
 // 	xorl	%eax, %eax
 // 	movl	$3, %ecx
 // 	xorl	%r8d, %r8d
+// 	jmp	.LBB1_1
 // 	.p2align	4
 // 	.p2align	6,,20
 // .LBB1_1:

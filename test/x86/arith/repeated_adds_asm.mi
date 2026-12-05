@@ -150,6 +150,7 @@ func @walk {
 // 	leal	(%rdx,%rdx,2), %r8d
 // 	movl	%eax, %r9d
 // 	xorl	%eax, %eax
+// 	jmp	.LBB4_1
 // 	.p2align	4
 // 	.p2align	6,,5
 // .LBB4_1:

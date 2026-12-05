@@ -228,6 +228,17 @@ class ControlFlowShape(Enum):
     exist on `outs[0]` only, and as all edge copies go in front of the
     terminator, they happen before the call, which is right for both."""
 
+    def can_fall_through(self, index: int) -> bool:
+        """Whether an adjacent successor can be entered without a transfer."""
+        return (
+            self in (ControlFlowShape.JUMP, ControlFlowShape.CONDITIONAL)
+            or (self is ControlFlowShape.CONDITIONAL_FIXED and index == 1)
+            or (
+                self in (ControlFlowShape.INVOKE, ControlFlowShape.ALWAYS)
+                and index == 0
+            )
+        )
+
 
 @dataclass(slots=False, frozen=True)
 class MIOperationName(OperationName):
