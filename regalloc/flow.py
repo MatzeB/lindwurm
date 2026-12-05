@@ -247,6 +247,12 @@ def _events(
             )
         for reader, register in fixed_reads:
             clobber(position, register.register_units, reader)
+        for result in operation.results:
+            # Written before the reads: no input of the operation can stay
+            # in it, so they learn to avoid it before their use.
+            constraint = result.type
+            if isinstance(constraint, FixedRegisterResult) and constraint.early_clobber:
+                clobber(position, constraint.register.register_units)
     # Stable order at equal positions; folds are commutative for repeated reads
     # and clobbers. No operand/constraint is read again after this snapshot.
     events.sort(key=lambda event: event.position, reverse=True)

@@ -79,3 +79,15 @@ divide:
 exit:
   ret i64 0
 }
+
+; The divisor is loaded straight into a register the width test leaves
+; alone, not into RDX and copied out of it.
+define i64 @udiv_loaded_divisor(i64 %p, i64 %base, ptr %tab, ptr %obj) {
+  %d = sub i64 %p, %base
+  %o = load i8, ptr %obj
+  %oz = zext i8 %o to i64
+  %gp = getelementptr i64, ptr %tab, i64 %oz
+  %s = load i64, ptr %gp
+  %q = udiv i64 %d, %s
+  ret i64 %q
+}
