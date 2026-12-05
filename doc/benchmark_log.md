@@ -47,6 +47,42 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 19:03 UTC — Scalar scatter stores under Zen tuning
+
+Base `3716e46b` (ZMM gate), Zen 5, LLVM 23.1.0, native IR.
+Both configurations use identical IR, including the PGO+ThinLTO builds,
+and match the benchmark references. DynamoRIO executed instructions:
+
+| Workload | Mode | ZMM gate | Scalar scatter | llc -O3 |
+| --- | --- | ---: | ---: | ---: |
+| Shootout-C++/ary2 | plain | 29,959,101 | 66,071,601 | 14,546,811 |
+| Shootout-C++/ary2 | PGO+ThinLTO | 29,959,717 | 66,072,217 | 14,547,463 |
+| Shootout/lists | plain | 18,942,145,604 | 18,675,145,604 | 17,949,145,596 |
+| Shootout/lists | PGO+ThinLTO | 18,894,145,612 | 18,636,145,608 | 17,925,145,606 |
+| Misc/oourafft | plain | 19,606,179,531 | 20,320,788,631 | 18,399,115,188 |
+| Misc/oourafft | PGO+ThinLTO | 16,622,336,437 | 17,333,945,506 | 14,817,516,553 |
+| gramschmidt | plain | 10,072,104,265 | 11,497,876,436 | 8,826,042,658 |
+| gramschmidt | PGO+ThinLTO | 10,068,739,211 | 11,493,798,007 | 8,821,585,020 |
+| 462.libquantum train.143_25 | plain | 5,892,336,818 | 6,165,687,849 | 1,756,565,649 |
+| 462.libquantum train.143_25 | PGO+ThinLTO | 6,025,271,608 | 6,296,119,670 | 1,731,393,023 |
+
+All five programs lose their native scatters. ary2 and lists emit the
+same assembly as the pre-ZMM gate reference (`08d19251`) in both modes.
+LLVM 23.1.0 still selects native scatters from this IR with its default
+tuning. The earlier ZMM gate measured cycle losses on these workloads.
+This follow-up measures counts and compares assembly without collecting
+fresh cycles.
+
+Gobmk PGO+ThinLTO uses the same gate ELF at baseline. Recompile the five
+units that used native scatter and keep all the other objects. Both
+relinks match the reference outputs. Ir rises from 2,752,901,712 to
+2,781,464,074 on `train.blunder` and from 117,047,097 to 131,673,637 on
+`test.capture`. Recompiling the influence unit gives byte-identical
+assembly. On `train.blunder`, `value_territory` stays at 4,223,454
+instructions and `do_compute_influence` at 2,618,062. The setup
+`reset_engine` and `do_genmove` return from 8,841,176 and 8,863,155 to
+22,710,834 and 22,732,832 instructions respectively.
+
 ## 2026-12-05 18:43 UTC — Folly work: cycles of openssl, cpython and xz
 
 The cycle check that the before/after round (entry below) left out for
