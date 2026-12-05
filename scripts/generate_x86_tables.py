@@ -443,7 +443,14 @@ def instruction_operands(data, instance, omitted=None):
             continue
         result.append((f"RES_{name}", ("wr", name, result_index, constraint, tied, name in early)))
         result_index += 1
-    for d in instance.get("Defs", ()):
+    defs = instance.get("Defs", ())
+    # Both byte division subresults occupy one AX. Keep them together in MIR so an ordinary
+    # register spill preserves both (Python's make_instruction_defs.py).
+    if instance.get("!name", "").startswith(("DIV8", "IDIV8")) and {"AL", "AH"} <= {
+        arg["def"] for arg in defs
+    }:
+        defs = [{"def": "AX" if arg["def"] == "AL" else arg["def"]} for arg in defs if arg["def"] != "AH"]
+    for d in defs:
         value = data.get(d["def"], {})
         if is_a(value, "Register"):
             # Python's OMITTED_RESULTS: implicit registers the instruction may leave out.

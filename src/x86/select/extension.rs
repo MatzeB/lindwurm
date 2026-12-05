@@ -67,6 +67,9 @@ const EXTENSION_FACTS: &[(Opcode, u32, bool, u32)] = &[
     (MOVZX32rm8, 8, false, 64),
     (MOVZX32rr16, 16, false, 64),
     (MOVZX32rr8, 8, false, 64),
+    // The NOREX form can read a high byte. The result has eight bits, regardless of what is known
+    // about the low byte of the source.
+    (MOVZX32rr8_NOREX, 8, false, 64),
 ];
 const REGISTER_EXTENSIONS: &[(Opcode, u32, bool, u32)] = &[
     (MOVSX32rr16, 16, true, 32),

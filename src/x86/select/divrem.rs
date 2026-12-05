@@ -8,9 +8,10 @@ use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::isel::generic_analysis::bounds::unsigned_upper_bound;
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
+use crate::mir::{FixedRegister, GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
+use crate::x86::registers::Register;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DivisionPair {
@@ -767,6 +768,7 @@ impl Selector<'_> {
             self.map_value(result_value, value);
             return Ok((state, value));
         }
+        let narrow_unsigned = !signed && (bits == 8 || bits == 16);
         let mut fast32 = false;
         if bits == 64 && !signed && unsigned_upper_bound(self.cx, rhs) < 1u128 << 32 {
             if unsigned_upper_bound(self.cx, lhs) < 1u128 << 32 {
@@ -775,9 +777,9 @@ impl Selector<'_> {
                 fast32 = true;
             }
         }
-        // The native divide reads 32 or 64 bits. Narrow divisors still need their explicit
-        // extension; folding those loads would over-read their storage.
-        let mut matched = if bits == width && (bits == 32 || bits == 64) {
+        // Fold only an exact-width divisor load. Promoting an odd or signed narrow divisor to the
+        // wider form would otherwise over-read its storage.
+        let mut matched = if bits == width && (narrow_unsigned || bits == 32 || bits == 64) {
             self.match_load_address_operand(rhs, &Fold::default())?
         } else {
             None
@@ -789,9 +791,80 @@ impl Selector<'_> {
                 None => matched = None,
             }
         }
-        lhs = self.divrem_operand(block, lhs, bits, signed)?;
-        if matched.is_none() {
+        if !narrow_unsigned || bits == 8 {
+            lhs = self.divrem_operand(block, lhs, bits, signed)?;
+        }
+        if matched.is_none() && !narrow_unsigned {
             rhs = self.divrem_operand(block, rhs, bits, signed)?;
+        }
+        if narrow_unsigned {
+            // The byte division leaves quotient and remainder together in AX: a spill keeps both.
+            let high_value = if bits == 16 {
+                Some(self.int_constant(&num_bigint::BigInt::from(0), 32)?)
+            } else {
+                None
+            };
+            let opcode = match (matched.is_some(), bits) {
+                (true, 8) => DIV8m,
+                (true, _) => DIV16m,
+                (false, 8) => DIV8r,
+                (false, _) => DIV16r,
+            };
+            let word = |name: &str| {
+                Type::Register(FixedRegister {
+                    register: Register::by_text_name(name).expect("a register"),
+                    subregister: Some(crate::x86::registers::sub_16bit),
+                })
+            };
+            let mut builder = MachineBuilder::new(opcode, block)
+                .state(Input::Later(state_input))
+                .reg("ax", self.input_of(lhs))
+                .constraint("ax", word("rax"));
+            if let Some(high_value) = high_value {
+                builder = builder
+                    .reg("dx", Input::Now(high_value))
+                    .constraint("dx", word("rdx"));
+            }
+            if let Some((_, address)) = matched.as_ref() {
+                builder = self.with_address(builder, "src1", address, false)?;
+            } else {
+                builder = builder.reg("src1", self.input_of(rhs));
+            }
+            let built = self.build(builder)?;
+            let state = Selected::Value(built.state().expect("a division's state"));
+            if let Some((load, _)) = matched {
+                self.map_state(load, state);
+            }
+            let quotient = built.result("ax");
+            let high = if bits == 8 {
+                quotient
+            } else {
+                built.result("dx")
+            };
+            let quotient_value = self
+                .build(
+                    MachineBuilder::new(if bits == 8 { MOVZX32rr8 } else { MOVZX32rr16 }, block)
+                        .reg("src", Input::Now(quotient)),
+                )?
+                .result("dst");
+            let remainder_value = if bits == 8 {
+                self.build(
+                    MachineBuilder::new(MOVZX32rr8_NOREX, block).high_byte("src", Input::Now(high)),
+                )?
+                .result("dst")
+            } else {
+                self.build(MachineBuilder::new(MOVZX32rr16, block).reg("src", Input::Now(high)))?
+                    .result("dst")
+            };
+            return self.finish_divrem(
+                instruction,
+                result_value,
+                pair,
+                remainder,
+                state,
+                quotient_value,
+                remainder_value,
+            );
         }
         let narrow = bits <= 32;
         let high_value;
@@ -850,6 +923,29 @@ impl Selector<'_> {
         }
         let quotient_value = built.result(quotient);
         let remainder_value = built.result(rest);
+        self.finish_divrem(
+            instruction,
+            result_value,
+            pair,
+            remainder,
+            state,
+            quotient_value,
+            remainder_value,
+        )
+    }
+
+    /// Map a division's state and its result, and those of the other division of its pair.
+    #[allow(clippy::too_many_arguments)] // the shared tail of `divrem()`
+    fn finish_divrem(
+        &mut self,
+        instruction: OperationId,
+        result_value: ValueId,
+        pair: Option<DivisionPair>,
+        remainder: bool,
+        state: Selected,
+        quotient_value: ValueId,
+        remainder_value: ValueId,
+    ) -> Result<(Selected, ValueId)> {
         let result = if remainder {
             remainder_value
         } else {

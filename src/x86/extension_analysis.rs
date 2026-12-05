@@ -479,6 +479,10 @@ pub fn x86_extension_rule(
             if signed { Sign } else { Zero },
             width,
         ));
+    } else if opcode == MOVZX32rr8_NOREX {
+        // The NOREX form can read a high byte. The result has eight bits, regardless of what is
+        // known about the low byte of the source.
+        facts.push(Extension::new(8, Zero, 64));
     }
     let first_result = cx.operation(operation).results().first() == Some(&result);
     if let Some((read, signed, width)) = register_extension_of(opcode) {

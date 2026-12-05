@@ -212,6 +212,8 @@ pub struct MachineBuilder {
     extra_results: Vec<(String, Type)>,
     /// Address operands whose base and index registers take another class than GR64.
     address_classes: Vec<(String, RegisterClass)>,
+    /// Register operands and results whose constraint replaces the description's.
+    constraints: Vec<(String, Type)>,
 }
 
 impl MachineBuilder {
@@ -233,7 +235,15 @@ impl MachineBuilder {
             extra_operands: Vec::new(),
             extra_results: Vec::new(),
             address_classes: Vec::new(),
+            constraints: Vec::new(),
         }
+    }
+    /// The register operand and result `name` (the lowercase name of an implicit one) under
+    /// `constraint` instead of the description's: the subregister of a full register Python names
+    /// in place of a narrow one.
+    pub fn constraint(mut self, name: &str, constraint: Type) -> Self {
+        self.constraints.push((name.into(), constraint));
+        self
     }
     /// Base and index registers of the plain address `name` in `class`, not GR64.
     pub fn address_class(mut self, name: &str, class: RegisterClass) -> Self {
@@ -456,7 +466,14 @@ impl MachineBuilder {
             extra_operands,
             extra_results,
             address_classes,
+            constraints,
         } = self;
+        let replaced = |key: &str| {
+            constraints
+                .iter()
+                .find(|(n, _)| n == key)
+                .map(|(_, ty)| ty.clone())
+        };
         let info = opcode.info();
         let layout = info.properties();
         let mut pending = Vec::new();
@@ -505,6 +522,8 @@ impl MachineBuilder {
                         let mut class = ClassConstraint::new(CLS_GR64_ABCD);
                         class.subregister = Some(sub_8bit_hi);
                         Type::Class(class)
+                    } else if let Some(replaced) = replaced(&key) {
+                        replaced
                     } else {
                         operand_constraint(constraint)
                     };
@@ -627,7 +646,7 @@ impl MachineBuilder {
                     } else {
                         name.into()
                     };
-                    let mut ty = result_constraint(constraint);
+                    let mut ty = replaced(&key).unwrap_or_else(|| result_constraint(constraint));
                     if early_clobber && let Type::Class(class) = &mut ty {
                         class.early_clobber = true;
                     }
