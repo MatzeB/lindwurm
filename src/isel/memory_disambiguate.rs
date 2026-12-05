@@ -1020,6 +1020,120 @@ fn reaching_stores(
     Some(stores)
 }
 
+/// Byte ranges `(start, end)`, relative to `pointer` and clipped to `[0, size)`, that ordinary
+/// stores of `state`'s block write last before it, one range per store and contiguous run of its
+/// bytes, in order (Python `stored_ranges`).
+///
+/// The walk goes back from `state` over reads, joins, disjoint stores and calls that cannot write
+/// the bytes, and records the bytes of each store at a known distance that no store found before
+/// (a younger one, on a linear chain) wrote. Unlike `reaching_stores()` it does not stop at the
+/// first such store, as an earlier one may write other bytes, and an effect it cannot see past
+/// ends only its own path: the result is the stores it found, never a proof that no other write
+/// happened.
+pub fn stored_ranges(
+    cx: &impl MemoryCx,
+    pointer: ValueId,
+    size: u64,
+    state: ValueId,
+) -> Vec<(u64, u64)> {
+    let context = cx.context();
+    let block = match context.value(state).owner {
+        ValueProducer::Operation(owner) => context.operation(owner).block,
+        ValueProducer::Block(_) => None,
+    };
+    let mut pending = vec![state];
+    let mut seen = HashSet::default();
+    let mut ranges: Vec<(u64, u64, OperationId)> = Vec::new();
+    let mut covered = vec![false; size as usize];
+    let mut remaining = cx.policy().state_work;
+    while remaining > 0 {
+        let Some(current) = pending.pop() else {
+            break;
+        };
+        remaining -= 1;
+        if !seen.insert(current) {
+            continue;
+        }
+        let ValueProducer::Operation(owner) = context.value(current).owner else {
+            continue;
+        };
+        if block.is_none() || context.operation(owner).block != block {
+            continue;
+        }
+        let opcode = context.opcode(owner);
+        if opcode == GenericOp::StateJoin.id() {
+            for &operand in context.operation(owner).operands() {
+                pending.push(matchers::operand_value(context, operand));
+            }
+            continue;
+        }
+        let Some(previous) = optional_input_state(context, owner) else {
+            continue;
+        };
+        if unordered_load(cx, owner) {
+            pending.push(previous);
+            continue;
+        }
+        if opcode == GenericOp::Call.id() || opcode == GenericOp::BuiltinCall.id() {
+            if !call_may_modify(cx, owner, pointer, size) {
+                pending.push(previous);
+            }
+            continue;
+        }
+        if opcode != GenericOp::Store.id() {
+            continue;
+        }
+        let GenericProps::Store(record) = matchers::generic(context, owner) else {
+            continue;
+        };
+        if record.volatile || record.ordering.is_some() {
+            continue;
+        }
+        let destination = matchers::data_inputs(context, owner)[1];
+        let Some(written) = memory_access_size(cx, owner) else {
+            continue;
+        };
+        if let Some(distance) = pointer_difference(cx, pointer, destination) {
+            let LlvmType::Pointer { address_space } = cx.value_type(pointer) else {
+                unreachable!("a pointer");
+            };
+            let bits = cx.layout().pointer_size_bits(address_space).unwrap_or(64);
+            let mut distance = distance;
+            if distance >= BigInt::from(1) << (bits - 1) {
+                distance -= BigInt::from(1) << bits;
+            }
+            // Only the youngest store of a byte matters: an older one shows only where no store
+            // found before covers it.
+            let start = distance.clone().max(BigInt::zero());
+            let end = (distance + written).min(BigInt::from(size));
+            let (start, end) = (
+                start.to_u64().unwrap_or(u64::MAX),
+                end.to_i128().unwrap_or(-1),
+            );
+            let mut byte = start;
+            while (byte as i128) < end {
+                if !covered[byte as usize] {
+                    covered[byte as usize] = true;
+                    match ranges.last_mut() {
+                        Some(last) if last.1 == byte && last.2 == owner => last.1 = byte + 1,
+                        _ => ranges.push((byte, byte + 1, owner)),
+                    }
+                }
+                byte += 1;
+            }
+            if covered.iter().all(|&c| c) {
+                break;
+            }
+            pending.push(previous);
+        } else if accesses_disjoint(cx, pointer, size, destination, written, None) {
+            pending.push(previous);
+        }
+    }
+    let mut result: Vec<(u64, u64)> = ranges.into_iter().map(|(s, e, _)| (s, e)).collect();
+    result.sort();
+    result
+}
+
 fn forwardable_type(ty: &LlvmType) -> bool {
     let element = match ty {
         LlvmType::Vector { scalable: true, .. } => return false,

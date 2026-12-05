@@ -6,6 +6,7 @@ mod graph;
 mod ir;
 mod llpc_backend;
 mod llvm2mir_golden;
+mod lower_memops;
 mod memory_disambiguate;
 mod mir;
 mod mir_corpus;

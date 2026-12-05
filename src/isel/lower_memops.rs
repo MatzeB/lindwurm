@@ -61,6 +61,9 @@ pub struct MemoryLoweringPolicy {
     pub max_copy_stores: usize,
     pub max_set_stores: usize,
     pub allow_overlap: bool,
+    /// Splits a copy's reads at the edges of the stores before it in its block
+    /// (`split_at_stores()`); None reads in the planned chunks.
+    pub disambiguation: Option<crate::isel::memory_disambiguate::DisambiguationPolicy>,
 }
 
 fn gcd(a: u64, b: u64) -> u64 {
@@ -517,6 +520,57 @@ fn expand<X>(
     emitter.cx.context.invalidate_operation(call);
 }
 
+/// Re-plan each chunk that a store before the copy writes only part of in pieces that end at the
+/// store's edges, so that every read is one the store can forward to, or none writes (Python
+/// `split_at_stores`).
+///
+/// A read of bytes that several earlier stores wrote, or one store only in part, waits until
+/// those stores retire instead of taking their data from the store buffer, on every x86 core
+/// since the Pentium Pro, as LLVM's X86AvoidStoreForwardingBlocks says. Reads one store covers
+/// completely stay as they are. The pieces of a split chunk come from the policy's accesses,
+/// planned as for a copy of their own; the store budget does not bound them.
+pub fn split_at_stores(
+    chunks: Vec<(u64, MemOpAccess)>,
+    stored: &[(u64, u64)],
+    source_alignment: u64,
+    destination_alignment: u64,
+    policy: &MemoryLoweringPolicy,
+) -> Vec<(u64, MemOpAccess)> {
+    let mut edges: Vec<u64> = stored.iter().flat_map(|&(a, b)| [a, b]).collect();
+    edges.sort_unstable();
+    edges.dedup();
+    let mut split = Vec::new();
+    for (offset, access) in chunks {
+        let end = offset + access.size();
+        let inner: Vec<u64> = edges
+            .iter()
+            .copied()
+            .filter(|&edge| offset < edge && edge < end)
+            .collect();
+        if inner.is_empty() {
+            split.push((offset, access));
+            continue;
+        }
+        let bounds: Vec<u64> = std::iter::once(offset)
+            .chain(inner)
+            .chain(std::iter::once(end))
+            .collect();
+        for pair in bounds.windows(2) {
+            let (start, stop) = (pair[0], pair[1]);
+            let pieces = plan_memory_accesses(
+                stop - start,
+                gcd(source_alignment, start),
+                gcd(destination_alignment, start),
+                policy,
+                stop - start,
+            )
+            .expect("pieces of a split chunk");
+            split.extend(pieces.into_iter().map(|(at, piece)| (start + at, piece)));
+        }
+    }
+    split
+}
+
 /// Plan and expand one bounded memory call; leave unsupported calls alone. Inline variants
 /// ignore store budgets, zero bytes only forward state, and non-integral-pointer modules retain
 /// copies to preserve external state.
@@ -570,6 +624,31 @@ fn rewrite_memory_intrinsic<X>(
         plan_memory_accesses(size, source_alignment, destination_alignment, policy, limit)
     else {
         return false;
+    };
+    let planned = match policy.disambiguation {
+        Some(disambiguation) if routine != "memset" => {
+            let view = crate::isel::memory_disambiguate::MemoryView {
+                context: cx.context,
+                function: cx.function,
+                data: crate::isel::memory_disambiguate::MemoryCx::data(cx),
+                layout: &cx.layout,
+                policy: disambiguation,
+            };
+            let stored = crate::isel::memory_disambiguate::stored_ranges(
+                &view,
+                cx.call_arguments(call)[1],
+                size,
+                crate::mir::state::input_state(cx.context, call),
+            );
+            split_at_stores(
+                planned,
+                &stored,
+                source_alignment,
+                destination_alignment,
+                policy,
+            )
+        }
+        _ => planned,
     };
     expand(cx, call, routine, &planned, parallel_loads);
     true

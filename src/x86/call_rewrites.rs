@@ -111,6 +111,7 @@ pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
         max_copy_stores: if small { 4 } else { 8 },
         max_set_stores: if small { 8 } else { 16 },
         allow_overlap: true,
+        disambiguation: Some(policy.disambiguation),
     }
 }
 
