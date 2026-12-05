@@ -68,6 +68,11 @@ def expand_memory_intrinsic(
     function = declare_function(
         function_of(value), routine, function_type, pointer_type
     )
+    tail_kind = (
+        TailCallKind.NOTAIL
+        if g.call_properties(value).tail_kind is TailCallKind.NOTAIL
+        else TailCallKind.NONE
+    )
     call = build_call(
         block,
         function_type.return_type,
@@ -82,7 +87,7 @@ def expand_memory_intrinsic(
             {
                 "function_type": function_type,
                 "num_arguments": 3,
-                "tail_kind": TailCallKind.NONE,
+                "tail_kind": tail_kind,
                 "runtime_call": True,
                 "argument_attributes": (),
                 "return_attributes": (),

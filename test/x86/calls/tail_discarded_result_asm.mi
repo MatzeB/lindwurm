@@ -1,0 +1,138 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg)
+declare ptr @identity(ptr)
+declare x86_fp80 @long_double()
+declare i64 @number()
+declare void @fill(ptr, i64) #0
+declare void @fill_notail(ptr, i64)
+declare void @discard_ptr(ptr)
+declare void @discard_int()
+declare void @discard_x87()
+declare i64 @return_independent()
+attributes #0 = { "frame-pointer"="all" }
+}
+g = import generic
+func @fill {
+  attributes "frame-pointer"="all"
+  ^entry(%0:state, %dst:llvm<ptr>, %length:llvm<i64>):
+    %1:llvm<i8> = g.iconst [90]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_argument_attributes=((Attribute(name="nocapture", argument=null, is_string=false), Attribute(name="writeonly", argument=null, is_string=false)), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">, tail_kind=$g.tail_call.tail] %dst, %1, %length, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// fill:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	movq	%rsi, %rax
+// 	movl	$90, %esi
+// 	movq	%rax, %rdx
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	jmp	memset@PLT
+// 	.cfi_endproc
+// ```
+func @fill_notail {
+  ^entry(%0:state, %dst:llvm<ptr>, %length:llvm<i64>):
+    %1:llvm<i8> = g.iconst [90]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_argument_attributes=((Attribute(name="nocapture", argument=null, is_string=false), Attribute(name="writeonly", argument=null, is_string=false)), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">, tail_kind=$g.tail_call.notail] %dst, %1, %length, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// fill_notail:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rsi, %rax
+// 	movl	$90, %esi
+// 	movq	%rax, %rdx
+// 	callq	memset@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @discard_ptr {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %identity:llvm<ptr> = g.global [@identity]
+    %unused:llvm<ptr>, %1:state = g.call [function_type=llvm<"ptr (ptr)">] %identity, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// discard_ptr:
+// 	.cfi_startproc
+// 	jmp	identity@PLT
+// 	.cfi_endproc
+// ```
+func @discard_int {
+  ^entry(%0:state):
+    %number:llvm<ptr> = g.global [@number]
+    %unused:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 ()">] %number, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// discard_int:
+// 	.cfi_startproc
+// 	jmp	number@PLT
+// 	.cfi_endproc
+// ```
+func @discard_x87 {
+  ^entry(%0:state):
+    %long_double:llvm<ptr> = g.global [@long_double]
+    %unused:llvm<x86_fp80>, %1:state = g.call [function_type=llvm<"x86_fp80 ()">] %long_double, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// discard_x87:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	callq	long_double@PLT
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @return_independent {
+  ^entry(%0:state):
+    %identity:llvm<ptr> = g.global [@identity]
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %unused:llvm<ptr>, %2:state = g.call [function_type=llvm<"ptr (ptr)">] %identity, %1, %0
+    %3:llvm<i64> = g.iconst [42]
+    g.return
+    > ^exit %2, %3
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// return_independent:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	xorl	%edi, %edi
+// 	callq	identity@PLT
+// 	movl	$42, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -220,11 +220,8 @@ func @memcpy_288 {
 }
 // ```output
 // memcpy_288:
-// 	pushq	%rax
 // 	movl	$288, %edx
-// 	callq	memcpy@PLT
-// 	popq	%rax
-// 	retq
+// 	jmp	memcpy@PLT
 // ```
 func @memcpy_inline_288 {
   attributes nounwind "target-cpu"="x86-64-v3"

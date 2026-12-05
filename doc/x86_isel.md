@@ -2803,7 +2803,10 @@ this hook.
   through the GOT under `-fno-plt`. The callee has to keep every register
   the caller saves for its own caller: a preserve_none function may jump
   to a C one, not the other way round. An indirect call with the caller's
-  calling convention becomes `jmp *reg` or `jmp *mem`. The LLVM `tail` marker is not needed:
+  calling convention becomes `jmp *reg` or `jmp *mem`. A void wrapper may
+  also jump to a call whose integer or pointer result in a general-purpose
+  register it discards. This lets a terminal memory intrinsic use its C
+  library routine as a tail call. The LLVM `tail` marker is not needed:
   without allocas the callee cannot reach the frame it replaces. A `notail`
   call stays a call, and in a function with `"disable-tail-calls"="true"`
   every call but a `musttail` one does, as in llc's `LowerCall()`

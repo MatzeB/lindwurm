@@ -237,11 +237,9 @@ func @copy {
 // ```output
 // func @copy {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.rax = x.CALL64m [@memcpy@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %11:state
-//     x.RET64
-//     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     %11:state, %12:x.rax = x.TAILJMPm64 [@memcpy@GOTPCREL] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```
 data {
@@ -260,11 +258,9 @@ func @move {
 // ```output
 // func @move {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.rax = x.CALL64m [@memmove@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %11:state
-//     x.RET64
-//     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     %11:state, %12:x.rax = x.TAILJMPm64 [@memmove@GOTPCREL] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```
 data {
@@ -284,12 +280,10 @@ func @fill {
 // ```output
 // func @fill {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.frame_setup %0:state
-//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %2:x.gr64<sub_8bit>
-//     %13:state, %14:x.rax = x.CALL64m [@memset@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %12:x.rsi, %3:x.rdx, %11:state
-//     x.RET64
-//     > ^exit %13, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%15:state, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     %11:x.gr64<sub_32bit> = x.MOVZX32rr8 %2:x.gr64<sub_8bit>
+//     %12:state, %13:x.rax = x.TAILJMPm64 [@memset@GOTPCREL] %0:state, %1:x.rdi, %11:x.rsi, %3:x.rdx
+//     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @sine {

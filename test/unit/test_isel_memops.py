@@ -36,6 +36,7 @@ from mir.mistate import STATE_JOIN, type_state
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.features import X86Feature
+from x86.gen.instructions import I_TAILJMPd64
 from x86.isel.lowering import lower_to_x86
 from x86.isel.memops import memory_lowering_policy
 from x86.policy import UnsupportedAttributeError, x86_policy
@@ -182,9 +183,7 @@ def test_fallback_and_disabled_policy(kind: str, length: str, limit: int) -> Non
     )
     check_function(MIVerifyContext(), selected)
     assert _print(module) == before
-    assert any(
-        "CALL" in op.name.name for block in selected.blocks for op in block.operations
-    )
+    assert any(op.name is I_TAILJMPd64 for block in selected for op in block)
 
 
 @pytest.mark.parametrize("bits", [8, 32, 64])

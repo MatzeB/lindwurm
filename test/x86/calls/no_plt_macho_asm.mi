@@ -82,12 +82,7 @@ func @copy {
 // ```output
 // _copy:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	callq	_memcpy
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmp	_memcpy
 // Lfunc_end2:
 // 	.cfi_endproc
 // ```

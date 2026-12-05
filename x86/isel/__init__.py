@@ -4171,11 +4171,12 @@ def _tail_call_obstacle(
     """Why `call`, the last call before `llvm_return`, cannot be a tail jump;
     None if it can.
 
-    Return values must be forwarded unchanged, with matching types and no
-    other uses, and the callee must keep the registers the caller's caller
-    expects kept. Arguments must be in registers, except for a `musttail`
-    call: its prototype matches the caller's, so its stack arguments take
-    the places of the incoming ones, and `_isel_call()` stores them there.
+    A returned value must be forwarded unchanged, with matching types and
+    no other uses. A void caller may discard an integer or pointer returned
+    in a general-purpose register. The callee must keep the registers the
+    caller's caller expects kept. Arguments must be in registers, except for
+    a `musttail` call whose prototype matches the caller's. Its stack
+    arguments reuse the incoming slots via `_isel_call()`.
     A plain or `tail` call declines any function with an alloca, because
     its storage must remain alive until the callee has returned; the
     `musttail` marker promises that the callee does not access it, as
@@ -4252,8 +4253,20 @@ def _tail_call_obstacle(
         ):
             # A tail jump cannot move the callee's result after it returns.
             return "the callee returns the result elsewhere"
-    elif properties.function_type.return_type is not llvm_typ_void:
-        return "the call's result is not what the function returns"
+    elif (discarded_type := properties.function_type.return_type) is not llvm_typ_void:
+        if (
+            musttail
+            or ctx.return_values
+            or not (
+                isinstance(discarded_type, LLVMPointerType)
+                or (
+                    isinstance(discarded_type, LLVMIntegerType)
+                    and discarded_type.bits <= 64
+                )
+            )
+            or g.data_uses(call)
+        ):
+            return "the call's result is not what the function returns"
     caller_cc = g.function_declaration(function).calling_convention
     convention = _call_convention(ctx, call, tail=True)
     if convention.return_pointer:
@@ -4343,16 +4356,19 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
         # The callee produces the results after the jump. Forwarding an
         # operation's own result on its successor edge is an output use,
         # not a register that must be available before the instruction.
-        members = _isel_eh.abi_parts(g.call_properties(call).function_type.return_type)
-        if members is not None:
-            returned: tuple[Value, ...] = ctx.aggregate_parts[g.result_value(call)][
-                : len(members)
-            ]
-        else:
-            returned = () if value is None else (value,)
-        for result in returned:
-            assert isinstance(result.type, FixedRegisterResult)
-            edge.add_operand(result)
+        if ctx.return_values:
+            members = _isel_eh.abi_parts(
+                g.call_properties(call).function_type.return_type
+            )
+            if members is not None:
+                returned: tuple[Value, ...] = ctx.aggregate_parts[g.result_value(call)][
+                    : len(members)
+                ]
+            else:
+                returned = () if value is None else (value,)
+            for result in returned:
+                assert isinstance(result.type, FixedRegisterResult)
+                edge.add_operand(result)
         isel_add_callee_save_return_operands(ctx, edge)
         return
 

@@ -78,12 +78,7 @@ func @copy {
 // ```output
 // copy:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	callq	memcpy@PLT
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmp	memcpy@PLT
 // 	.cfi_endproc
 // ```
 func @sine {

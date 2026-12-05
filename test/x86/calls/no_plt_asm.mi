@@ -232,12 +232,7 @@ func @copy {
 // ```output
 // copy:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	callq	*memcpy@GOTPCREL(%rip)
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*memcpy@GOTPCREL(%rip)
 // 	.cfi_endproc
 // ```
 func @move {
@@ -251,12 +246,7 @@ func @move {
 // ```output
 // move:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	callq	*memmove@GOTPCREL(%rip)
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*memmove@GOTPCREL(%rip)
 // 	.cfi_endproc
 // ```
 func @fill {
@@ -270,13 +260,8 @@ func @fill {
 // ```output
 // fill:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
 // 	movzbl	%sil, %esi
-// 	callq	*memset@GOTPCREL(%rip)
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*memset@GOTPCREL(%rip)
 // 	.cfi_endproc
 // ```
 func @sine {
