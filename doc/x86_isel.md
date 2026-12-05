@@ -1037,7 +1037,22 @@ commute -- an add that reads its left operand from memory is an `add`, not a
 LEA -- and the right operand of `sub` and the SSE arithmetic; the divisor
 of 32/64-bit `div`/`idiv`;
 either factor of `imul`; the source of `movsx`/`movzx`;
-either side of `cmp` and `test`; an indirect call target (`call *mem`).
+either side of `cmp` and `test`; an indirect call target (`call *mem`),
+except where `fold_call_target_loads` is off.
+
+Zen 2 and later tuning CPUs call through a register instead, `mov mem,
+%reg; call *%reg`, unless the function is optimized for size. On Zen 5 a
+loop that keeps a value in a stack slot across a `call *mem`, a counter
+it decrements in memory or a slot it reloads and stores, takes up to
+three cycles more per call than with the register form; with the value
+in a register, or other work as long, both cost the same. It looks as if
+the memory call took the slot's accesses out of the memory renaming Zen 2
+introduced, which is why Zen 2 on are included, measured on Zen 5 only.
+folly's function_ref benchmarks, which keep both callee and counter in
+memory, are such loops; llc happened to call through a register there.
+Tail jumps keep the memory form: they push no return address, and only
+calls were seen to suffer. LLVM folds the load for every CPU but those
+with `slow-two-mem-ops` (Atom, Silvermont, Knights Landing).
 An extension reads nothing but its load, so it takes the load's state and
 folds it even where a store follows the load in the block's unscheduled
 order (`hoist_consumer`, as for conversions to floating point): NPB's

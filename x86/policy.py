@@ -105,6 +105,10 @@ class X86Policy:
     # a constant"): where the high half is as quick as `imul` (tuning CPUs
     # in _HIGH_MULTIPLY_DIVISION_CPUS) and BMI2 is there; not for size.
     high_multiply_division: bool = False
+    # Call through a loaded pointer with the load folded in, `call *mem`;
+    # off where that slows the loads and stores of stack slots around it
+    # (tuning CPUs in _REGISTER_CALL_TARGET_CPUS), unless for size.
+    fold_call_target_loads: bool = True
     # Protect pointer computations needed as values from address-mode folding.
     isel_am_protect: bool = True
     # Fold shared pointer sums into latency-critical loads of their block in
@@ -330,6 +334,16 @@ _DEFAULT_ALIGNMENT = (16, 16)
 # `imul` form is as quick and takes fewer. LLVM uses the `mulx` form for
 # every CPU.
 _HIGH_MULTIPLY_DIVISION_CPUS = frozenset({"znver3", "znver4", "znver5", "znver6"})
+
+# Tuning CPUs on which an indirect call with a memory operand, `call *mem`,
+# costs a loop that keeps a value in a stack slot across the call up to
+# three cycles that `mov mem, %reg; call *%reg` does not, as if it took the
+# slot accesses out of Zen's memory renaming: Zen 2 on, which have it
+# (`fold_call_target_loads`; doc/x86_isel.md, "Folding loads"). LLVM folds the
+# load for every CPU but the Atom line (`slow-two-mem-ops`).
+_REGISTER_CALL_TARGET_CPUS = frozenset(
+    {"znver2", "znver3", "znver4", "znver5", "znver6"}
+)
 
 
 DEFAULT_POLICY = X86Policy()
@@ -570,6 +584,8 @@ def policy_from_attributes(
         high_multiply_division=not optimize_for_size
         and tune_cpu in _HIGH_MULTIPLY_DIVISION_CPUS
         and X86Feature.FeatureBMI2 in features,
+        fold_call_target_loads=optimize_for_size
+        or tune_cpu not in _REGISTER_CALL_TARGET_CPUS,
         isel_am_latency_folds=not optimize_for_size,
         jump_tables=jump_tables,
         tail_calls=tail_calls,

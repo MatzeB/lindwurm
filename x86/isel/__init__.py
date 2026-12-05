@@ -2374,6 +2374,8 @@ def _isel_call(
         # six integer arguments, only R11 remains for an indirect target;
         # materialize a complex address before the tail jump instead.
         and not (tail and llvm_function_type.variable_arguments)
+        # Only calls, which push a return address, were seen to suffer.
+        and (tail or ctx.policy.fold_call_target_loads)
         else None
     )
     if memory_target is not None:
