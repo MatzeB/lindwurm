@@ -1,0 +1,186 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Masked byte loads gathered through ZMM pieces; the input and what it
+// shows are described in zmm_byte_gather.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <241 x i8> @llvm.masked.load.v241i8.p0(ptr, <241 x i1>, <241 x i8>)
+declare <96 x i8> @llvm.masked.load.v96i8.p0(ptr, <96 x i1>, <96 x i8>)
+declare void @records(ptr, ptr) #0
+declare void @thirds(ptr, ptr) #0
+declare void @records_skylake(ptr, ptr) #1
+attributes #0 = { nounwind "target-cpu"="znver4" }
+attributes #1 = { nounwind "target-cpu"="skylake-avx512" }
+}
+g = import generic
+func @records {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<241 x i1>> = g.constant [constant="<241 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %2:llvm<<241 x i8>> = g.poison
+    %all:llvm<<241 x i8>>, %3:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v241i8.p0", function_type=llvm<"<241 x i8> (ptr, <241 x i1>, <241 x i8>)">] %p, %1, %2, %0
+    %4:llvm<<241 x i8>> = g.poison
+    %5:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 240, i32 224, i32 208, i32 192, i32 176, i32 160, i32 144, i32 128, i32 112, i32 96, i32 80, i32 64, i32 48, i32 32, i32 16, i32 0>"]
+    %field:llvm<<16 x i8>> = g.shuffle_vector %all, %4, %5
+    %6:state = g.store [align=1] %field, %out, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// records:
+// 	movabsq	$281479271743489, %rax
+// 	kmovq	%rax, %k1
+// 	vmovdqu8	(%rdi), %zmm0 {%k1} {z}
+// 	vmovdqu8	64(%rdi), %zmm1 {%k1} {z}
+// 	vmovups	.Lconst.records.v512.3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a1918171615141312111000102030405060700706050403020100(%rip), %zmm2
+// 	vpermt2b	%zmm1, %zmm2, %zmm0
+// 	vmovdqu8	128(%rdi), %zmm1 {%k1} {z}
+// 	vmovdqu8	192(%rdi), %zmm2 {%k1} {z}
+// 	vmovups	.Lconst.records.v512.3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080010203040506070(%rip), %zmm3
+// 	vpermt2b	%zmm2, %zmm3, %zmm1
+// 	vmovups	.Lconst.records.v512.3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09084746454443424140(%rip), %zmm2
+// 	vpermt2b	%zmm1, %zmm2, %zmm0
+// 	vextracti32x4	$0, %zmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.records.v512.3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09084746454443424140:
+// 	.quad	5135868584551137600
+// 	.quad	1084818905618843912
+// 	.quad	1663540288323457296
+// 	.quad	2242261671028070680
+// 	.quad	2820983053732684064
+// 	.quad	3399704436437297448
+// 	.quad	3978425819141910832
+// 	.quad	4557147201846524216
+// .section	.rodata
+// .Lconst.records.v512.3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a1918171615141312111000102030405060700706050403020100:
+// 	.quad	506097522914230528
+// 	.quad	4538991236898928
+// 	.quad	1663540288323457296
+// 	.quad	2242261671028070680
+// 	.quad	2820983053732684064
+// 	.quad	3399704436437297448
+// 	.quad	3978425819141910832
+// 	.quad	4557147201846524216
+// .section	.rodata
+// .Lconst.records.v512.3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080010203040506070:
+// 	.quad	4538991236898928
+// 	.quad	1084818905618843912
+// 	.quad	1663540288323457296
+// 	.quad	2242261671028070680
+// 	.quad	2820983053732684064
+// 	.quad	3399704436437297448
+// 	.quad	3978425819141910832
+// 	.quad	4557147201846524216
+// ```
+func @thirds {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<96 x i1>> = g.constant [constant="<96 x i1> <i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false, i1 true, i1 false, i1 false>"]
+    %2:llvm<<96 x i8>> = g.constant [constant="<96 x i8> zeroinitializer"]
+    %all:llvm<<96 x i8>>, %3:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v96i8.p0", function_type=llvm<"<96 x i8> (ptr, <96 x i1>, <96 x i8>)">] %p, %1, %2, %0
+    %4:llvm<<96 x i8>> = g.poison
+    %5:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 3, i32 6, i32 9, i32 12, i32 15, i32 18, i32 21, i32 24, i32 27, i32 30, i32 33, i32 36, i32 39, i32 42, i32 45, i32 48, i32 51, i32 54, i32 57, i32 60, i32 63, i32 66, i32 69, i32 72, i32 75, i32 78, i32 81, i32 84, i32 87, i32 90, i32 93>"]
+    %field:llvm<<32 x i8>> = g.shuffle_vector %all, %4, %5
+    %6:state = g.store [align=1] %field, %out, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// thirds:
+// 	movabsq	$10540996613548315209, %rax
+// 	kmovq	%rax, %k1
+// 	movabsq	$613566756, %rax
+// 	kmovq	%rax, %k2
+// 	vmovdqu8	(%rdi), %zmm0 {%k1} {z}
+// 	vmovdqu8	64(%rdi), %zmm1 {%k2} {z}
+// 	vmovups	.Lconst.thirds.v512.3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221205d5a5754514e4b4845423f3c393633302d2a2724211e1b1815120f0c09060300(%rip), %zmm2
+// 	vpermt2b	%zmm1, %zmm2, %zmm0
+// 	vextracti64x4	$0, %zmm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.thirds.v512.3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221205d5a5754514e4b4845423f3c393633302d2a2724211e1b1815120f0c09060300:
+// 	.quad	1518292568742691584
+// 	.quad	3254456716856531736
+// 	.quad	4990620864970371888
+// 	.quad	6726785013084212040
+// 	.quad	2820983053732684064
+// 	.quad	3399704436437297448
+// 	.quad	3978425819141910832
+// 	.quad	4557147201846524216
+// ```
+func @records_skylake {
+  attributes nounwind "target-cpu"="skylake-avx512"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<241 x i1>> = g.constant [constant="<241 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %2:llvm<<241 x i8>> = g.poison
+    %all:llvm<<241 x i8>>, %3:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v241i8.p0", function_type=llvm<"<241 x i8> (ptr, <241 x i1>, <241 x i8>)">] %p, %1, %2, %0
+    %4:llvm<<241 x i8>> = g.poison
+    %5:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 240, i32 224, i32 208, i32 192, i32 176, i32 160, i32 144, i32 128, i32 112, i32 96, i32 80, i32 64, i32 48, i32 32, i32 16, i32 0>"]
+    %field:llvm<<16 x i8>> = g.shuffle_vector %all, %4, %5
+    %6:state = g.store [align=1] %field, %out, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// records_skylake:
+// 	pushq	%rbp
+// 	pushq	%r15
+// 	pushq	%r14
+// 	pushq	%r13
+// 	pushq	%r12
+// 	pushq	%rbx
+// 	movzbl	(%rdi), %eax
+// 	movzbl	16(%rdi), %ecx
+// 	movzbl	32(%rdi), %edx
+// 	movzbl	48(%rdi), %r8d
+// 	movzbl	64(%rdi), %r9d
+// 	movzbl	80(%rdi), %r10d
+// 	movzbl	96(%rdi), %r11d
+// 	movzbl	112(%rdi), %ebx
+// 	movzbl	128(%rdi), %r14d
+// 	movzbl	144(%rdi), %r15d
+// 	movzbl	160(%rdi), %r12d
+// 	movzbl	176(%rdi), %r13d
+// 	movzbl	192(%rdi), %ebp
+// 	pushq	%rsi
+// 	subq	$16, %rsp
+// 	movzbl	208(%rdi), %esi
+// 	movl	%eax, (%rsp)
+// 	movzbl	224(%rdi), %eax
+// 	movzbl	240(%rdi), %edi
+// 	vmovd	%edi, %xmm0
+// 	vpinsrb	$1, %eax, %xmm0, %xmm0
+// 	vpinsrb	$2, %esi, %xmm0, %xmm0
+// 	vpinsrb	$3, %ebp, %xmm0, %xmm0
+// 	vpinsrb	$4, %r13d, %xmm0, %xmm0
+// 	vpinsrb	$5, %r12d, %xmm0, %xmm0
+// 	vpinsrb	$6, %r15d, %xmm0, %xmm0
+// 	vpinsrb	$7, %r14d, %xmm0, %xmm0
+// 	vpinsrb	$8, %ebx, %xmm0, %xmm0
+// 	vpinsrb	$9, %r11d, %xmm0, %xmm0
+// 	vpinsrb	$10, %r10d, %xmm0, %xmm0
+// 	vpinsrb	$11, %r9d, %xmm0, %xmm0
+// 	vpinsrb	$12, %r8d, %xmm0, %xmm0
+// 	vpinsrb	$13, %edx, %xmm0, %xmm0
+// 	vpinsrb	$14, %ecx, %xmm0, %xmm0
+// 	movl	(%rsp), %eax
+// 	vpinsrb	$15, %eax, %xmm0, %xmm0
+// 	movq	16(%rsp), %rax
+// 	vmovups	%xmm0, (%rax)
+// 	addq	$24, %rsp
+// 	popq	%rbx
+// 	popq	%r12
+// 	popq	%r13
+// 	popq	%r14
+// 	popq	%r15
+// 	popq	%rbp
+// 	retq
+// ```

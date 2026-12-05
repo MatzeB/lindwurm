@@ -995,9 +995,11 @@ lane 0 of an undefined vector that only splats read: `vpbroadcastd %ebp,
 memory), a scalar put into lane 0 of zeros, the shuffles that join two
 256-bit vectors or take one apart, those that keep the low 128 or 256 bits
 and take zeros for the rest (`vmovdqa` of the XMM or YMM register, which
-zeroes the ZMM register above it, `zmm_zero_upper()`), those that move the
-word, dword or qword lanes of one vector anywhere in it (`vpermw`,
-`vpermd`, `vpermq` with a constant of lane indices, `zmm_permute()`), the
+zeroes the ZMM register above it, `zmm_zero_upper()`), those that put the
+lanes of one or two vectors anywhere in the result (`vpermw`, `vpermd`,
+`vpermq` with a constant of lane indices, `vpermt2w`, `vpermt2d`,
+`vpermt2q` for two, of byte lanes `vpermb` and `vpermt2b` with VBMI,
+`zmm_permute()`), the
 divisions of word and dword lanes by one constant (the multiply-high
 sequences, with one `vpermt2d` for SSE4.1's `psrlq` and `pblendw` and
 `vpminud` and an add for the saturating increment's compare, which would
@@ -1093,7 +1095,17 @@ the mask register where its readers take it:
   `vmaskmov*`, leaves the memory of inactive lanes alone and does not
   fault on it: a load zeroes those lanes, or merges into its pass-through
   where that is neither zero nor undefined, without the blend `vmaskmov*`
-  needs; TSVC s253 so takes llc's loop;
+  needs; TSVC s253 so takes llc's loop; a constant mask comes through a
+  general register (`movabs`, `kmovq`);
+- a masked load of more than 64 bytes under a constant mask that only
+  shuffles of its active lanes read, as the loop vectorizer reads one
+  field of interleaved records (folly's F14VectorMap iteration), is
+  gathered on a CPU with VBMI before the masked loads are expanded
+  (x86/isel/masked_byte_gather.py): a `<64 x i8>` masked load of each 64
+  bytes that hold an active lane, `vmovdqu8` under the mask register, and
+  two-source shuffles of those, pair by pair (`vpermt2b`), as LLVM's
+  lowering makes it; a graph that does not take ZMM pieces expands those
+  loads again (`narrow_target_intrinsics()`);
 - other readers of the mask's lanes take them from the mask register with
   `vpmovm2*`.
 
@@ -1413,7 +1425,7 @@ Operations on legal types are legal where selection has a packed form
 | qword compares without SSE4.1 (equality) or SSE4.2 (order) | unroll | dword compares and shuffles, as LLVM does |
 | vector GEPs | unroll | vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
-| masked loads and stores | with AVX, legal on a power of two of whole XMM registers of 32- or 64-bit lanes (`vmaskmov*`), split into the pieces' width; the rest expanded before legalization | short ones widened, as LLVM does |
+| masked loads and stores | with AVX, legal on a power of two of whole XMM registers of 32- or 64-bit lanes (`vmaskmov*`), split into the pieces' width; with VBMI in ZMM pieces, wide byte loads under a constant mask that shuffles read gathered by `vmovdqu8` and `vpermt2b`; the rest expanded before legalization | short ones widened, as LLVM does |
 | gathers | with fast AVX2 gathers, kept as `g.gather` and split; otherwise expanded before legalization (`rewrite_masked_memory()`) | |
 | scatters | expanded before legalization | |
 

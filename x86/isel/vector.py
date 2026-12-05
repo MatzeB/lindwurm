@@ -115,13 +115,15 @@ def zmm_subvector(operation: Operation) -> int | None:
     return None
 
 
-def zmm_permute(operation: Operation) -> int | None:
-    """The lane width of a shuffle that moves the word, dword or qword lanes
-    of one 512-bit vector anywhere within it: `vpermw`, `vpermd` or
-    `vpermq` with a vector of lane indices. None for any other operation."""
+def zmm_permute(operation: Operation, features: X86Feature) -> int | None:
+    """The lane width of a shuffle that puts lanes of one or two 512-bit
+    vectors anywhere in a 512-bit result: `vpermw`, `vpermd` or `vpermq`
+    with a vector of lane indices for one source, `vpermt2w`, `vpermt2d`
+    or `vpermt2q` for two; of byte lanes `vpermb` and `vpermt2b`, which
+    need VBMI. None for any other operation."""
     if operation.name is not ops.I_ShuffleVector:
         return None
-    a, b = g.data_inputs(operation)[:2]
+    a = g.data_inputs(operation)[0]
     source = g.value_type(a)
     mask = g.vector_mask(operation.results[0])
     if (
@@ -129,12 +131,8 @@ def zmm_permute(operation: Operation) -> int | None:
         or not isinstance(source, VectorType)
         or element_bits(source) * source.num_elements != 512
         or len(mask) != source.num_elements
-        or element_bits(source) not in (16, 32, 64)
-    ):
-        return None
-    lanes = source.num_elements
-    if not g.is_undef_or_poison(b) and any(
-        lane is not None and lane >= lanes for lane in mask
+        or element_bits(source) not in (8, 16, 32, 64)
+        or (element_bits(source) == 8 and X86Feature.FeatureVBMI not in features)
     ):
         return None
     return element_bits(source)

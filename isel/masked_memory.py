@@ -376,7 +376,7 @@ def _finish(call: Operation, state: Value, value: Value | None) -> None:
     invalidate_operation(call)
 
 
-def _constant_mask(mask: Value) -> list[bool] | None:
+def constant_mask(mask: Value) -> list[bool] | None:
     """The lanes of a constant `mask`, None for a variable one. An undefined
     mask turns every lane off, as LLVM's `maskIsAllZeroOrUndef()` takes it."""
     payload = g.payload(mask) if g.matches(mask, ops.I_Constant) else None
@@ -475,6 +475,16 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     )
 
 
+def expand_constant_masked(call: Operation, layout: DataLayout) -> None:
+    """Expand masked load or store `call`, whose mask is constant (`<N x i1>`
+    or integer lanes), into accesses of its active lanes, as for a target
+    that does not keep it."""
+    *_, mask, _, _ = masked_parts(call)
+    active = constant_mask(mask)
+    assert active is not None
+    _expand_constant(call, _Lanes(call, layout), active)
+
+
 def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None:
     block = call.block
     final, state = split_after(call, blocks, "masked.end")
@@ -532,7 +542,7 @@ def rewrite_masked_memory(
     lanes = _Lanes(call, layout)
     if g.call_properties(call).bundles:
         raise ValueError("Masked memory with operand bundles is not supported")
-    mask = _constant_mask(lanes.mask)
+    mask = constant_mask(lanes.mask)
     # The plain vector access, or none at all: neither needs the target.
     plain = mask is not None and (not any(mask) or (all(mask) and not lanes.scattered))
     if not plain and legal(MaskedAccess(kind, lanes.typ, lanes.align)):
@@ -601,7 +611,7 @@ def lower_masked_memory_masks(function: MIFunction) -> bool:
         if mask_type.element_type != typ_i1:
             continue
         changed = True
-        lanes = _constant_mask(mask)
+        lanes = constant_mask(mask)
         if lanes is None:
             _expand_variable(call, _Lanes(call, layout), blocks)
             continue

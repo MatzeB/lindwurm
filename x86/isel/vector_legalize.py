@@ -32,7 +32,13 @@ from isel.generic_ops import (
     LLVMValueType,
 )
 from isel.loaded_bytes import combine_loaded_bytes
-from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
+from isel.masked_memory import (
+    MaskedKind,
+    expand_constant_masked,
+    lower_masked_memory_masks,
+    masked_kind,
+    masked_parts,
+)
 from isel.permuted_reductions import R_REDUCE_WITHOUT_PERMUTATIONS
 from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import append_operation, declare_function, replace_pure
@@ -898,7 +904,7 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             _zmm_broadcast(operation)
             or zmm_subvector(operation) is not None
             or zmm_zero_upper(operation) is not None
-            or zmm_permute(operation) is not None
+            or zmm_permute(operation, features) is not None
         )
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
         # Between vectors of qword lanes or of any lanes: the same register.
@@ -913,7 +919,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     if name is ops.I_BuiltinCall:
         if masked_kind(operation) in (MaskedKind.LOAD, MaskedKind.STORE):
             # Under a mask register as write mask; the policy keeps those of
-            # 32- and 64-bit lanes (`masked_memory_legality()`).
+            # 32- and 64-bit lanes (`masked_memory_legality()`), those of
+            # bytes come from x86/isel/masked_byte_gather.py.
             return True
         target = operation.props(BuiltinCallProperties).callee_name
         if target in PMADD_INTRINSICS:
@@ -1618,7 +1625,20 @@ def narrow_target_intrinsics(
             elif name in WIDE_INTRINSICS and widest < 16:
                 split_wide_intrinsic(function, policy.features, operation)
                 changed = True
+            elif _narrow_masked(operation) and widest < 16:
+                # Of byte or word lanes only in ZMM pieces (vmovdqu8/16).
+                expand_constant_masked(operation, layout)
+                changed = True
     return changed
+
+
+def _narrow_masked(operation: Operation) -> bool:
+    """A masked load or store of byte or word lanes, which only ZMM pieces
+    have instructions for: x86/isel/masked_byte_gather.py makes them."""
+    if masked_kind(operation) not in (MaskedKind.LOAD, MaskedKind.STORE):
+        return False
+    *_, typ = masked_parts(operation)
+    return element_bits(typ) < 32
 
 
 def _chunk_bits(block: Block, mask: Value, width: int, first: int) -> Value:

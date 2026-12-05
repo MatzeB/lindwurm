@@ -1757,8 +1757,8 @@ def _zmm_shuffle(
     of a scalar, two 256-bit vectors joined (`vinserti64x4 $1`, the lower
     one read as the ZMM register around it), a 256-bit half taken out
     (`vextracti64x4`), the low 128 or 256 bits kept with zeros above
-    (`zmm_zero_upper()`) and the lanes of one vector moved anywhere in it
-    (`zmm_permute()`)."""
+    (`zmm_zero_upper()`) and the lanes of one or two vectors put anywhere
+    in the result (`zmm_permute()`)."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     if (
@@ -1771,9 +1771,12 @@ def _zmm_shuffle(
     if kept is not None:
         return _zero_upper_zmm(ctx, block, a, kept)
     first = zmm_subvector(instruction)
-    if first is None and (width := zmm_permute(instruction)) is not None:
+    if (
+        first is None
+        and (width := zmm_permute(instruction, ctx.policy.features)) is not None
+    ):
         floating = not isinstance(typ.element_type, IntegerType)
-        return _permute_zmm(ctx, block, a, mask, width, floating=floating)
+        return _permute_zmm(ctx, block, (a, b), mask, width, floating=floating)
     if first == ZMM_JOIN:
         op = ins.I_VINSERTI64X4Zrri
         operation = new_mi_operation(op, block, op.properties_type(src3=1))
@@ -1810,35 +1813,46 @@ def _zmm_shuffle(
         ctx.ymm, ctx.zmm = outer
 
 
+_PERMUTES = {8: "B", 16: "W", 32: "D", 64: "Q"}
+
+
 def _permute_zmm(
     ctx: X86ISel,
     block: Block,
-    value: Value,
+    sources: tuple[Value, Value],
     mask: tuple[int | None, ...],
     width: int,
     *,
     floating: bool,
 ) -> Value:
-    """The `width`-bit lanes of the 512-bit `value` in the order `mask`
-    names, undefined lanes in place: `vpermw`, `vpermd` or `vpermq` with
-    the lane indices from a constant, `vpermps` or `vpermpd` for
-    floating-point lanes."""
+    """The `width`-bit lanes of the 512-bit `sources` in the order `mask`
+    names, undefined lanes in place, with the lane indices from a constant:
+    `vpermb`, `vpermw`, `vpermd` or `vpermq` where the mask reads only the
+    first source, `vpermt2b`, ..., `vpermt2q` where it reads both, the `ps`
+    and `pd` forms for floating-point lanes."""
     lanes = 512 // width
+    two = any(lane is not None and lane >= lanes for lane in mask)
+    span = 2 * lanes if two else lanes
     indices = constant_bits(
         ctx,
         sum(
-            ((k if lane is None else lane) % lanes) << (width * k)
+            ((k if lane is None else lane) % span) << (width * k)
             for k, lane in enumerate(mask)
         ),
         512,
     )
-    if floating:
-        op = ins.I_VPERMPSZrr if width == 32 else ins.I_VPERMPDZrr
+    kind = ("PS" if width == 32 else "PD") if floating else _PERMUTES[width]
+    if two:
+        op = getattr(ins, f"I_VPERMT2{kind}Zrr")
+        operation = new_mi_operation(op, block)
+        _reg_op(ctx, operation, op.OP_src1, sources[0])
+        add_reg_op(operation, op.OP_src2, indices)
+        _reg_op(ctx, operation, op.OP_src3, sources[1])
     else:
-        op = {16: ins.I_VPERMWZrr, 32: ins.I_VPERMDZrr, 64: ins.I_VPERMQZrr}[width]
-    operation = new_mi_operation(op, block)
-    add_reg_op(operation, op.OP_src1, indices)
-    _reg_op(ctx, operation, op.OP_src2, value)
+        op = getattr(ins, f"I_VPERM{kind}Zrr")
+        operation = new_mi_operation(op, block)
+        add_reg_op(operation, op.OP_src1, indices)
+        _reg_op(ctx, operation, op.OP_src2, sources[0])
     return add_reg_res(operation, op.RES_dst)
 
 
@@ -2374,12 +2388,23 @@ _SWAPPED_PREDICATES: dict[LLVMPredicate, LLVMPredicate] = {
 def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
     """The mask register with the sign bit of each lane of the 512-bit
     vector `value`: that of the compare whose mask `value` is, made in the
-    mask register directly, else `vpmov*2m` of it."""
+    mask register directly, a constant's bits through a general register
+    (`kmov`), else `vpmov*2m` of it."""
     source = value
     while g.matches(source, generic_ops.I_BitCast):
         source = g.data_inputs(g.operation(source))[0]
     typ, source_type = g.value_type(value), g.value_type(source)
     assert isinstance(typ, VectorType) and isinstance(source_type, VectorType)
+    if (bits := _constant_mask_bits(value)) is not None:
+        lanes = typ.num_elements
+        move = {8: ins.I_KMOVBkr, 16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr}.get(
+            lanes, ins.I_KMOVQkr
+        )
+        load = ins.I_MOV64ri if lanes == 64 else ins.I_MOV32ri
+        operation = new_mi_operation(load, ctx.entry, load.properties_type(src=bits))
+        return isel._register_move(
+            ctx, block, move, add_reg_res(operation, load.RES_dst)
+        )
     if g.matches(source, generic_ops.I_SExt) and element_bits(
         source_type
     ) == element_bits(typ):
@@ -2391,6 +2416,25 @@ def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
             return compare_into_mask(ctx, compare)
     letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[element_bits(typ)]
     return isel._register_move(ctx, block, getattr(ins, f"I_VPMOV{letter}2MZkr"), value)
+
+
+def _constant_mask_bits(value: Value) -> int | None:
+    """The sign bits of the lanes of constant `value`, lane 0 in bit 0;
+    None where `value` is not a constant of integer lanes."""
+    if not g.matches(value, generic_ops.I_Constant):
+        return None
+    payload = g.payload(value)
+    if isinstance(payload, ConstantAggregateZero):
+        return 0
+    if not isinstance(payload, ConstantVector) or not all(
+        isinstance(lane, ConstantInt) for lane in payload.operands
+    ):
+        return None
+    return sum(
+        1 << k
+        for k, lane in enumerate(payload.operands)
+        if isinstance(lane, ConstantInt) and lane.value < 0
+    )
 
 
 def _mask_bits(ctx: X86ISel, block: Block, call: Operation) -> Value:
@@ -4156,16 +4200,18 @@ def _masked_memory_zmm(
     address: AddressMatch,
     typ: VectorType,
 ) -> tuple[Value, Value | None]:
-    """A masked load or store of 512 bits: `vmovups`/`vmovupd` under the
-    mask register of the mask (`_mask_register()`) as write mask, which
+    """A masked load or store of 512 bits: `vmovups`/`vmovupd`, for byte
+    and word lanes `vmovdqu8`/`vmovdqu16`, under the mask register of the
+    mask (`_mask_register()`) as write mask, which
     leaves the memory of inactive lanes alone and does not fault on it, as
     `vmaskmov*` of 256 bits; a load zeroes those lanes, or keeps the
     pass-through's where it has one that is neither zero nor undefined."""
     stored, _, _, mask, passthru, _ = masked_parts(call)
-    precision = "D" if element_bits(typ) == 64 else "S"
+    width = element_bits(typ)
+    move = f"VMOVDQU{width}" if width < 32 else f"VMOVUP{'D' if width == 64 else 'S'}"
     register = _mask_register(ctx, block, mask)
     if stored is not None:
-        op = getattr(ins, f"I_VMOVUP{precision}Zmrk")
+        op = getattr(ins, f"I_{move}Zmrk")
         operation = new_mi_operation(op, block)
         isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
         add_reg_op(operation, op.OP_mask, register)
@@ -4181,7 +4227,7 @@ def _masked_memory_zmm(
     zeroed = g.is_undef_or_poison(passthru) or isinstance(
         payload, ConstantAggregateZero
     )
-    op = getattr(ins, f"I_VMOVUP{precision}Zrmk{'z' if zeroed else ''}")
+    op = getattr(ins, f"I_{move}Zrmk{'z' if zeroed else ''}")
     operation = new_mi_operation(op, block)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
     if not zeroed:
