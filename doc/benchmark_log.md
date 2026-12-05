@@ -47,6 +47,49 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 01:42 UTC — Folly CRC and short hashing controls
+
+Plain Folly, Python Lindwurm `5b9945af` and `18ac1791` against LLVM 23.1.0
+llc, `-O3 -march=native -g0` on the Ryzen 9 9950X. Six Folly timing pairs
+on CPUs 2 and 10, alternating order, with 12 best-of trials and 5 ms
+slices. One replaced object per control. Ir is the profile difference
+between two fixed Folly iteration counts, and includes only the main ELF.
+
+| Workload | llc Ir | Original Lindwurm Ir | Read-group fix Ir | Original time / llc | Fix time / llc |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CRC32 256 KiB | 7,159,915 | 22,155,413 | 13,816,044 | 1.977 | 1.974 |
+| CRC32C 256 KiB | 13,395,698 | 18,219,768 | 18,216,841 | 1.328 | 1.329 |
+
+Both compilers dispatch to the wide CRC32 and CRC32C paths. The CRC32
+fix folded the split PCLMUL loop's loads and removed vector stack traffic,
+saving 37.6% of executed instructions while the timing stayed flat.
+CRC32C already folded most loads and was effectively unchanged.
+
+CRC32's hot loop has two interleaved ZMM accumulators in llc and four
+YMM accumulators in Lindwurm, with the same recurrence depth per stream.
+The second window ran native and schedule-only hand edits, both relinked
+and validated against Folly's checksum tests:
+
+| CRC32 control | Ir | Time / llc, paired median [min, max] |
+| --- | ---: | ---: |
+| Original | 22,155,413 | 1.985 [1.971, 1.996] |
+| Fold fix | 13,816,044 | 1.984 [1.966, 1.994] |
+| Interleaved YMM, same loop entry and backedge addresses | 13,815,925 | 1.984 [1.966, 1.993] |
+| Native ZMM inside the hot loop | 8,613,925 | 1.011 [0.998, 1.091] |
+
+Native width recovers the loss even with pack/unpack at each iteration.
+Interleaving the split streams leaves the doubled PCLMUL issue demand
+and has no material effect.
+
+RapidHashNano 13 B takes 1.332× llc on the unshifted relink and 1.167×
+after shifting the wrapper and hash functions. The hash body executes
+24 instructions per call in both backends. Rescheduling its XORs has
+no material effect. A hand edit retaining the dataset base matches
+llc's wrapper instruction count but takes 1.499× llc. The same shifts
+give no consistent win in the 4-byte hash, the fingerprint loop or
+ranlux24_base.
+
+
 ## 2026-12-04 14:53 UTC — Folly loss and win cases with PGO+ThinLTO (1e330ac2)
 
 On Ryzen 9 9950X CPUs 2 and 10, Python Lindwurm and LLVM 23.1.0 llc both

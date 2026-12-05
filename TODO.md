@@ -426,6 +426,8 @@ family tables to track later work.
     differs from an unchecked generic shift. Finish each pack, SAD and
     related arithmetic family with signedness and saturation checks.
 13. **Cryptography.** Add 512-bit AES and native ZMM PCLMUL forms.
+    Keep CRC's carryless products and memory ternary XORs in their native
+    widths through selection and preserve memory-operand folding.
     Audit round-key broadcast folding separately. SHA, GFNI,
     SM3 and SM4 can proceed one family at a time. Key Locker needs fixed
     registers, flag or status results, and separate memory handling.
