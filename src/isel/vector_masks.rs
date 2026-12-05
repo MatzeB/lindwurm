@@ -30,6 +30,12 @@ pub trait MaskTarget {
     /// The intrinsic returning an `i32` with the sign bit of each lane of a 128-bit mask of
     /// `width`-bit lanes, and the vector type it takes.
     fn movmsk(&self, width: u32) -> Option<(&'static str, LlvmType)>;
+    /// An intrinsic that takes the sign bits of all lanes of a mask of type `ty` at once, lane 0
+    /// lowest, and the bits of the integer it returns; none where the chunks of `movmsk()` take
+    /// them.
+    fn whole_movmsk(&self, _ty: &LlvmType) -> Option<(&'static str, u32)> {
+        None
+    }
 }
 
 type Cx<'a, 'b, X> = &'a mut RewriteContext<'b, X>;
@@ -1083,8 +1089,33 @@ fn sign_bits<X, T: MaskTarget>(
     };
     let (name, operand_type) = target.movmsk(target_width).expect("a movmsk");
     let mask_value = mask(cx, state, anchor, value, target_width);
-    let per_chunk = u64::from(128 / target_width);
     let result_type = LlvmType::Integer(bits);
+    if let Some((whole_name, whole_bits)) = target.whole_movmsk(&cx.value_type(mask_value)) {
+        let bits_of = call(
+            cx,
+            anchor,
+            whole_name,
+            &LlvmType::Integer(whole_bits),
+            &[mask_value],
+        );
+        if whole_bits == bits {
+            return bits_of;
+        }
+        let op = if bits > whole_bits {
+            GenericOp::Zext
+        } else {
+            GenericOp::Trunc
+        };
+        return cx.build_value(
+            cx.block_of(anchor),
+            op,
+            &result_type,
+            &[bits_of],
+            crate::mir::generic::generic_properties(op, Fields::new())
+                .expect("a well-formed record"),
+        );
+    }
+    let per_chunk = u64::from(128 / target_width);
     let mut parts: Vec<ValueId> = Vec::new();
     let mut first = 0;
     while first < lanes {

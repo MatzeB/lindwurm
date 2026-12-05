@@ -582,6 +582,10 @@ impl Selector<'_> {
             return Err("a comparison without its predicate".into());
         };
         let predicate = props.pred;
+        if bits == 512 {
+            // Into a mask register, its lanes from there.
+            return self.select_mask_zmm(block, compare, width);
+        }
         if GenericOp::from_id(self.cx.opcode(compare)) == Some(GenericOp::Fcmp) {
             return self.float_compare(block, predicate, a, b, width);
         }
@@ -1374,6 +1378,9 @@ impl Selector<'_> {
         block: crate::ir::BlockId,
         value: ValueId,
     ) -> Result<Option<ValueId>> {
+        if let Some(flags) = self.mask_test_flags(block, value)? {
+            return Ok(Some(flags));
+        }
         if !self.policy.features.contains(FeatureSSE41)
             || !matchers::matches(self.cx, value, &[GenericOp::BuiltinCall])
         {
@@ -1504,6 +1511,9 @@ impl Selector<'_> {
                 arguments[0],
                 arguments[1],
             )?));
+        }
+        if crate::x86::vector_masks::mask_bits(name).is_some() {
+            return Ok(Some(self.mask_bits(call, name)?));
         }
         if let Some((opcode, bits)) = target_instruction(name) {
             if vector_bits(return_type).ok() != Some(bits)
@@ -1916,6 +1926,9 @@ impl Selector<'_> {
             let wide = element_bits(element)? == 64;
             let floating = matches!(element, LlvmType::Float | LlvmType::Double);
             let address = self.match_address(pointer, 64, false, true)?;
+            if vector_bits(&ty)? == 512 {
+                return self.masked_memory_zmm(block, call, &address, stored, mask, passthru, wide);
+            }
             let integer = !floating && self.policy.features.contains(FeatureAVX2);
             let (load_form, store_form) = masked_move_forms(integer, wide);
             let opcode = self.form(if store { store_form } else { load_form })?;
@@ -2089,6 +2102,10 @@ impl Selector<'_> {
         let (count, _) = vector_shape(&ty).ok_or("not a vector")?;
         let index = self.lane_index(instruction)?;
         let block = self.parent(instruction);
+        if vector_bits(&ty)? == 512 {
+            // From the 128 bits that hold the lane (vextracti32x4).
+            return self.extract_zmm(block, source, &ty, index);
+        }
         if vector_bits(&ty)? == 256 {
             // From the 128-bit half that holds the lane (vextracti128).
             let lanes = count / 2;
@@ -2103,7 +2120,7 @@ impl Selector<'_> {
         self.extract_lane(block, source, &ty, count, index)
     }
 
-    fn extract_lane(
+    pub(super) fn extract_lane(
         &mut self,
         block: crate::ir::BlockId,
         source: ValueId,
@@ -2238,10 +2255,12 @@ impl Selector<'_> {
             if index.is_none() {
                 return Ok(Selected::Value(self.constant_bits(0, 0, 512)?));
             }
-            if !crate::x86::vector_policy::zero_lane_insert(self.cx, instruction) {
-                return Err("Unsupported insert into a 512-bit vector".into());
+            if crate::x86::vector_policy::zero_lane_insert(self.cx, instruction)
+                && matches!(element_bits(element)?, 32 | 64)
+            {
+                return Ok(Selected::Value(self.zero_lane_zmm(block, scalar, &ty)?));
             }
-            return Ok(Selected::Value(self.zero_lane_zmm(block, scalar, &ty)?));
+            return Ok(Selected::Value(self.insert_zmm(block, instruction, &ty)?));
         }
         if vector_bits(&ty)? == 256 {
             return match index {
@@ -2645,7 +2664,7 @@ impl Selector<'_> {
         Ok(blend.result("dst"))
     }
 
-    fn insert_lane(
+    pub(super) fn insert_lane(
         &mut self,
         block: crate::ir::BlockId,
         source: ValueId,
@@ -4293,6 +4312,16 @@ impl Selector<'_> {
                         return Ok(Some(minmax));
                     }
                     if !sse41 {
+                        return Ok(None);
+                    }
+                    let ty =
+                        matchers::value_type(self.cx, matchers::result_value(self.cx, operation));
+                    if let Some(masked) = self.masked_blend(block, m, a, b, &ty)? {
+                        return Ok(Some(masked));
+                    }
+                    if self.zmm {
+                        // No variable blend of ZMM registers takes lanes: the logic as it is,
+                        // or `vpternlog`.
                         return Ok(None);
                     }
                     let built = if avx {

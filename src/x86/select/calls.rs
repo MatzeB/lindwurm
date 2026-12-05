@@ -18,8 +18,8 @@ use crate::x86::policy::ObjectFormat;
 use crate::x86::registers::*;
 
 impl Selector<'_> {
-    /// What a call of the C convention may change: the caller-saved general registers, the flags
-    /// and every vector register.
+    /// What a call of the C convention may change: the caller-saved general registers, the flags,
+    /// every vector register and the mask registers of AVX-512, which no convention preserves.
     pub(super) fn call_clobbers(&self) -> RegisterUnits {
         let mut saved = RegisterUnits::EMPTY;
         for name in super::CALLEE_SAVED {
@@ -32,6 +32,7 @@ impl Selector<'_> {
         let mut clobbers = CLS_GR64.info().units.without(&saved);
         clobbers.insert(&R_EFLAGS.units());
         clobbers.insert(&CLS_VR128X.info().units);
+        clobbers.insert(&CLS_VK64.info().units);
         clobbers
     }
 

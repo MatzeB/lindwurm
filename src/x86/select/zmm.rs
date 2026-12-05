@@ -1,15 +1,19 @@
 //! Selections of 512-bit vectors beyond the EVEX forms of the 128-bit ones (Python's
 //! `_zmm_shuffle`, `_extract_zmm_half`, `_broadcast_zmm`, `_zero_lane_zmm` and `_truncate_zmm`
-//! in `x86/isel/_isel_vectors.py`).
+//! in `x86/isel/_isel_vectors.py`), and those of AVX-512's mask registers: compares into them,
+//! `kortest`, masked moves and blends.
+use super::address::AddressMatch;
 use super::fold::Fold;
 use super::vectors::{element_bits, vector_shape};
 use super::{Result, Selected, Selector};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
+use crate::mir::generic::{GenericProps, Predicate};
 use crate::mir::{ClassConstraint, GenericOp, LlvmType, OperationProperties, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::registers::{CLS_VR256X, CLS_VR512};
+use crate::x86::vector_masks::mask_bits;
 use crate::x86::vector_policy::{ZmmHalves, zmm_halves};
 
 impl Selector<'_> {
@@ -195,5 +199,516 @@ impl Selector<'_> {
             _ => return Err("Unsupported truncation of a 512-bit vector".into()),
         };
         self.vector_unary(block, opcode, "src", source, None)
+    }
+}
+
+/// The predicates of AVX-512's compares of floating-point lanes into a mask register, as LLVM's
+/// X86 lowering takes them for each condition (Python's `_EVEX_FLOAT_PREDICATES`).
+fn evex_float_predicate(predicate: Predicate) -> Option<i128> {
+    Some(match predicate {
+        Predicate::Oeq => 0x00,
+        Predicate::Olt => 0x01,
+        Predicate::Ole => 0x02,
+        Predicate::Uno => 0x03,
+        Predicate::Une => 0x04,
+        Predicate::Uge => 0x05,
+        Predicate::Ugt => 0x06,
+        Predicate::Ord => 0x07,
+        Predicate::Ueq => 0x08,
+        Predicate::Ult => 0x09,
+        Predicate::Ule => 0x0A,
+        Predicate::FcmpFalse => 0x0B,
+        Predicate::One => 0x0C,
+        Predicate::Oge => 0x0D,
+        Predicate::Ogt => 0x0E,
+        Predicate::FcmpTrue => 0x0F,
+        _ => return None,
+    })
+}
+
+/// Those of integer lanes, `vpcmp` for signed ones and `vpcmpu` for unsigned (Python's
+/// `_EVEX_INTEGER_PREDICATES`).
+fn evex_integer_predicate(predicate: Predicate) -> Option<(i128, bool)> {
+    Some(match predicate {
+        Predicate::Eq => (0, false),
+        Predicate::Ne => (4, false),
+        Predicate::Slt => (1, false),
+        Predicate::Sle => (2, false),
+        Predicate::Sge => (5, false),
+        Predicate::Sgt => (6, false),
+        Predicate::Ult => (1, true),
+        Predicate::Ule => (2, true),
+        Predicate::Uge => (5, true),
+        Predicate::Ugt => (6, true),
+        _ => return None,
+    })
+}
+
+/// The predicate that holds of the operands swapped where one holds (Python's
+/// `_SWAPPED_PREDICATES`).
+fn swapped_predicate(predicate: Predicate) -> Predicate {
+    match predicate {
+        Predicate::Olt => Predicate::Ogt,
+        Predicate::Ogt => Predicate::Olt,
+        Predicate::Ole => Predicate::Oge,
+        Predicate::Oge => Predicate::Ole,
+        Predicate::Ult => Predicate::Ugt,
+        Predicate::Ugt => Predicate::Ult,
+        Predicate::Ule => Predicate::Uge,
+        Predicate::Uge => Predicate::Ule,
+        Predicate::Slt => Predicate::Sgt,
+        Predicate::Sgt => Predicate::Slt,
+        Predicate::Sle => Predicate::Sge,
+        Predicate::Sge => Predicate::Sle,
+        other => other,
+    }
+}
+
+/// The index of a lane width in the tables of byte, word, dword and qword forms.
+fn width_index(width: u32) -> Result<usize> {
+    [8, 16, 32, 64]
+        .iter()
+        .position(|&w| w == width)
+        .ok_or_else(|| format!("lane width {width}"))
+}
+
+/// `vpmovm2*`: each lane all ones where its bit of the mask register is set.
+const MASK_TO_LANES: [Opcode; 4] = [VPMOVM2BZrk, VPMOVM2WZrk, VPMOVM2DZrk, VPMOVM2QZrk];
+/// `vpmov*2m`: the sign bit of each lane into a mask register.
+const LANES_TO_MASK: [Opcode; 4] = [VPMOVB2MZkr, VPMOVW2MZkr, VPMOVD2MZkr, VPMOVQ2MZkr];
+
+impl Selector<'_> {
+    /// A lane of a 512-bit vector, from the 128 bits that hold it (`vextracti32x4`).
+    pub(super) fn extract_zmm(
+        &mut self,
+        block: BlockId,
+        source: ValueId,
+        ty: &LlvmType,
+        index: Option<u64>,
+    ) -> Result<Selected> {
+        let (count, _) = vector_shape(ty).ok_or("not a vector")?;
+        let lanes = count / 4;
+        let part = index.map_or(0, |i| i / lanes);
+        let input = self.vector_input(source);
+        let quarter = self
+            .build(
+                MachineBuilder::new(VEXTRACTI32X4Zrri, block)
+                    .reg("src1", input)
+                    .imm("idx", i128::from(part)),
+            )?
+            .result("dst");
+        let outer = (self.ymm, self.zmm);
+        (self.ymm, self.zmm) = (false, false);
+        let result = self.extract_lane(block, quarter, ty, lanes, index.map(|i| i % lanes));
+        (self.ymm, self.zmm) = outer;
+        result
+    }
+
+    /// A chain of inserts into a 512-bit vector, inserts that only the next one reads, as
+    /// `insert_ymm()` builds one of 256 bits: each 128-bit part with lanes to set in an XMM
+    /// register, from that part of the chain's first vector (`vextracti32x4`) or from nothing,
+    /// put into that vector or a zeroed register (`vinserti32x4`).
+    pub(super) fn insert_zmm(
+        &mut self,
+        block: BlockId,
+        instruction: OperationId,
+        ty: &LlvmType,
+    ) -> Result<ValueId> {
+        let (count, element) = vector_shape(ty).ok_or("not a vector")?;
+        let lanes = count / 4;
+        let mut scalars: Vec<(u64, ValueId)> = Vec::new();
+        let mut current = matchers::result_value(self.cx, instruction);
+        let source;
+        loop {
+            let operation = matchers::defining_op(self.cx, current).expect("an insert");
+            let index = self
+                .constant_lane(operation)
+                .ok_or("a constant lane index")?;
+            let parts = matchers::data_inputs(self.cx, operation);
+            let (next, scalar) = (parts[0], parts[1]);
+            if !scalars.iter().any(|(i, _)| *i == index) {
+                scalars.push((index, scalar));
+            }
+            let chained = matchers::matches(self.cx, next, &[GenericOp::InsertElement]) && {
+                let insert = matchers::defining_op(self.cx, next).expect("an insert");
+                self.constant_lane(insert).is_some()
+                    && self.cx.value(next).uses().len() == 1
+                    && self.parent(insert) == block
+            };
+            if !chained {
+                source = next;
+                break;
+            }
+            current = next;
+        }
+        let undefined = matchers::is_undef_or_poison(self.cx, source);
+        let mut result = if undefined {
+            Some(self.constant_bits(0, 0, 512)?)
+        } else {
+            None
+        };
+        let part_type = LlvmType::Vector {
+            count: lanes,
+            scalable: false,
+            element: Box::new(element.clone()),
+        };
+        for part in 0..4 {
+            let mut indices: Vec<u64> = scalars
+                .iter()
+                .map(|(i, _)| *i)
+                .filter(|i| i / lanes == part)
+                .collect();
+            if indices.is_empty() {
+                continue;
+            }
+            indices.sort_unstable();
+            let outer = (self.ymm, self.zmm);
+            (self.ymm, self.zmm) = (false, false);
+            let built = (|| -> Result<ValueId> {
+                let mut quarter = if undefined {
+                    self.constant_bits(0, 0, 128)?
+                } else {
+                    let input = self.vector_input(source);
+                    self.build(
+                        MachineBuilder::new(VEXTRACTI32X4Zrri, block)
+                            .reg("src1", input)
+                            .imm("idx", i128::from(part)),
+                    )?
+                    .result("dst")
+                };
+                for i in indices {
+                    let scalar = scalars.iter().find(|(k, _)| *k == i).expect("a scalar").1;
+                    quarter = self.insert_lane(block, quarter, scalar, &part_type, i % lanes)?;
+                }
+                Ok(quarter)
+            })();
+            (self.ymm, self.zmm) = outer;
+            let quarter = built?;
+            let first = match result {
+                None => self.vector_input(source),
+                Some(r) => Input::Now(r),
+            };
+            let second = self.vector_input(quarter);
+            let put = self.build(
+                MachineBuilder::new(VINSERTI32X4Zrri, block)
+                    .reg("src1", first)
+                    .reg("src2", second)
+                    .imm("src3", i128::from(part)),
+            )?;
+            result = Some(put.result("dst"));
+        }
+        result.ok_or_else(|| "an insert chain without lanes".to_string())
+    }
+
+    /// The constant lane index of an `insertelement`, none for a variable one.
+    fn constant_lane(&self, operation: OperationId) -> Option<u64> {
+        let last = *self.cx.operation(operation).operands().last()?;
+        matchers::int_constant(self.cx, matchers::operand_value(self.cx, last))
+            .and_then(num_traits::ToPrimitive::to_u64)
+    }
+
+    /// The mask of a compare of 512-bit vectors: into a mask register, its lanes from there
+    /// (`vpmovm2*`).
+    pub(super) fn select_mask_zmm(
+        &mut self,
+        block: BlockId,
+        compare: OperationId,
+        width: u32,
+    ) -> Result<ValueId> {
+        let mask = self.compare_into_mask(compare)?;
+        self.register_move(block, MASK_TO_LANES[width_index(width)?], mask)
+    }
+
+    /// The mask register of a compare of 512-bit vectors, a bit per lane: `vcmpps`/`vcmppd` or
+    /// `vpcmp`/`vpcmpu` with the predicate as immediate. Every predicate is one instruction, as no
+    /// lane of the mask is needed but its bit. It is made once, in the compare's block, which
+    /// dominates every reader: a test of any lane in a loop and the search for the first lane
+    /// after it share it, as LLVM's do (`Selector::mask_registers`).
+    pub(super) fn compare_into_mask(&mut self, compare: OperationId) -> Result<ValueId> {
+        if let Some(&known) = self.mask_registers.get(&compare) {
+            return Ok(known);
+        }
+        let block = self.parent(compare);
+        let mask = self.compare_into_mask_in(block, compare)?;
+        self.mask_registers.insert(compare, mask);
+        Ok(mask)
+    }
+
+    fn compare_into_mask_in(&mut self, block: BlockId, compare: OperationId) -> Result<ValueId> {
+        let inputs = matchers::data_inputs(self.cx, compare);
+        let (mut a, mut b) = (inputs[0], inputs[1]);
+        let ty = matchers::value_type(self.cx, a);
+        let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        let GenericProps::Compare(props) = matchers::generic(self.cx, compare).clone() else {
+            return Err("a comparison without its predicate".into());
+        };
+        let mut predicate = props.pred;
+        // The second operand from memory where it is a load only this reads; the first one so
+        // with the operands swapped.
+        let fold = Fold {
+            hoist_consumer: Some(compare),
+            ..Fold::default()
+        };
+        let mut matched = self.foldable_vector_load_with(b, &fold)?;
+        if matched.is_none() {
+            matched = self.foldable_vector_load_with(a, &fold)?;
+            if matched.is_some() {
+                (a, b) = (b, a);
+                predicate = swapped_predicate(predicate);
+            }
+        }
+        let _ = b;
+        let memory = matched.is_some();
+        let (opcode, code) = if GenericOp::from_id(self.cx.opcode(compare)) == Some(GenericOp::Fcmp)
+        {
+            let code = evex_float_predicate(predicate)
+                .ok_or_else(|| format!("Unsupported vector fcmp predicate {predicate:?}"))?;
+            let opcode = match (width == 32, memory) {
+                (true, false) => VCMPPSZrri,
+                (true, true) => VCMPPSZrmi,
+                (false, false) => VCMPPDZrri,
+                (false, true) => VCMPPDZrmi,
+            };
+            (opcode, code)
+        } else {
+            let (code, unsigned) = evex_integer_predicate(predicate)
+                .ok_or_else(|| format!("Unsupported vector icmp predicate {predicate:?}"))?;
+            let index = width_index(width)?;
+            let opcode = match (unsigned, memory) {
+                (false, false) => [VPCMPBZrri, VPCMPWZrri, VPCMPDZrri, VPCMPQZrri][index],
+                (false, true) => [VPCMPBZrmi, VPCMPWZrmi, VPCMPDZrmi, VPCMPQZrmi][index],
+                (true, false) => [VPCMPUBZrri, VPCMPUWZrri, VPCMPUDZrri, VPCMPUQZrri][index],
+                (true, true) => [VPCMPUBZrmi, VPCMPUWZrmi, VPCMPUDZrmi, VPCMPUQZrmi][index],
+            };
+            (opcode, code)
+        };
+        if let Some((load, address)) = matched {
+            let state = self.state_input(load);
+            let builder = MachineBuilder::new(opcode, block)
+                .state(Input::Later(state))
+                .reg("src1", Input::Later(a))
+                .imm("cc", code);
+            let builder = self.with_address(builder, "src2", &address, false)?;
+            let built = self.build(builder)?;
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
+            return Ok(built.result("dst"));
+        }
+        let (a, b) = (self.vector_input(a), self.vector_input(b));
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", a)
+                .reg("src2", b)
+                .imm("cc", code),
+        )?;
+        Ok(built.result("dst"))
+    }
+
+    /// The mask register with the sign bit of each lane of the 512-bit vector `value`: that of
+    /// the compare whose mask `value` is, made in the mask register directly, else `vpmov*2m` of
+    /// it.
+    pub(super) fn mask_register(&mut self, block: BlockId, value: ValueId) -> Result<ValueId> {
+        let mut source = value;
+        while matchers::matches(self.cx, source, &[GenericOp::Bitcast]) {
+            source = matchers::input_value(self.cx, source, 0);
+        }
+        let ty = matchers::value_type(self.cx, value);
+        let source_type = matchers::value_type(self.cx, source);
+        let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        let (_, source_element) = vector_shape(&source_type).ok_or("not a vector")?;
+        if matchers::matches(self.cx, source, &[GenericOp::Sext])
+            && element_bits(source_element)? == width
+        {
+            let input = matchers::input_value(self.cx, source, 0);
+            if let Some(compare) = matchers::defining_op(self.cx, input)
+                && matches!(
+                    GenericOp::from_id(self.cx.opcode(compare)),
+                    Some(GenericOp::Icmp | GenericOp::Fcmp)
+                )
+            {
+                return self.compare_into_mask(compare);
+            }
+        }
+        self.register_move(block, LANES_TO_MASK[width_index(width)?], value)
+    }
+
+    /// `MASK_BITS`: the mask register of the vector, `kmov` to a general register.
+    pub(super) fn mask_bits(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
+        let block = self.parent(call);
+        let value = matchers::call_arguments(self.cx, call)[0];
+        let (_, bits) = mask_bits(name).ok_or("a MASK_BITS intrinsic")?;
+        let mask = self.mask_register(block, value)?;
+        let opcode = match bits {
+            8 => KMOVBrk,
+            16 => KMOVWrk,
+            _ => KMOVQrk,
+        };
+        self.register_move(block, opcode, mask)
+    }
+
+    /// The flags of `kortest` of the mask register of a `MASK_BITS` call's vector, none for any
+    /// other value.
+    pub(super) fn mask_test_flags(
+        &mut self,
+        block: BlockId,
+        value: ValueId,
+    ) -> Result<Option<ValueId>> {
+        if !matchers::matches(self.cx, value, &[GenericOp::BuiltinCall]) {
+            return Ok(None);
+        }
+        let call = matchers::defining_op(self.cx, value).expect("a call");
+        let Some((_, bits)) =
+            matchers::callee_name(self.cx, call).and_then(|name| mask_bits(&name))
+        else {
+            return Ok(None);
+        };
+        // The sign bits of a 512-bit mask: `kortest` of its mask register.
+        let vector = matchers::call_arguments(self.cx, call)[0];
+        let mask = self.mask_register(block, vector)?;
+        let opcode = match bits {
+            8 => KORTESTBkk,
+            16 => KORTESTWkk,
+            _ => KORTESTQkk,
+        };
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", Input::Now(mask))
+                .reg("src2", Input::Now(mask)),
+        )?;
+        Ok(Some(built.result("eflags")))
+    }
+
+    /// A masked load or store of 512 bits: `vmovups`/`vmovupd` under the mask register of the
+    /// mask (`mask_register()`) as write mask, which leaves the memory of inactive lanes alone
+    /// and does not fault on it, as `vmaskmov*` of 256 bits; a load zeroes those lanes, or keeps
+    /// the pass-through's where it has one that is neither zero nor undefined.
+    #[allow(clippy::too_many_arguments)] // Python's parameters.
+    pub(super) fn masked_memory_zmm(
+        &mut self,
+        block: BlockId,
+        call: OperationId,
+        address: &AddressMatch,
+        stored: Option<ValueId>,
+        mask: ValueId,
+        passthru: Option<ValueId>,
+        double: bool,
+    ) -> Result<(Selected, Option<ValueId>)> {
+        let register = self.mask_register(block, mask)?;
+        let state = self.state_input(call);
+        if let Some(stored) = stored {
+            let opcode = if double { VMOVUPDZmrk } else { VMOVUPSZmrk };
+            let builder = MachineBuilder::new(opcode, block)
+                .state(Input::Later(state))
+                .reg("mask", Input::Now(register))
+                .reg("src", self.vector_input(stored));
+            let builder = self.with_address(builder, "dst", address, false)?;
+            let built = self.build(builder)?;
+            let state = Selected::Value(built.state().expect("a masked move's state"));
+            self.map_state(call, state);
+            return Ok((state, None));
+        }
+        let passthru = passthru.expect("a pass-through");
+        let zeroed = matchers::is_undef_or_poison(self.cx, passthru)
+            || matchers::is_zeroinitializer(self.cx, passthru);
+        let opcode = match (double, zeroed) {
+            (false, true) => VMOVUPSZrmkz,
+            (false, false) => VMOVUPSZrmk,
+            (true, true) => VMOVUPDZrmkz,
+            (true, false) => VMOVUPDZrmk,
+        };
+        let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
+        if !zeroed {
+            builder = builder.reg("src0", self.vector_input(passthru));
+        }
+        builder = builder.reg("mask", Input::Now(register));
+        let builder =
+            self.with_address(builder, if zeroed { "src" } else { "src1" }, address, false)?;
+        let built = self.build(builder)?;
+        let state = Selected::Value(built.state().expect("a masked move's state"));
+        self.map_state(call, state);
+        Ok((state, Some(built.result("dst"))))
+    }
+
+    /// `a` where `mask` is set, else `b`, as `vpblendm*` under the mask register of the compare
+    /// of 512-bit vectors that `mask` comes from (`wide_compare_of()`), as LLVM selects such a
+    /// select with AVX-512: the compare is one instruction into the mask register, where its
+    /// lanes would take another one, and a truncation to the data's lanes one more. None for
+    /// another mask.
+    pub(super) fn masked_blend(
+        &mut self,
+        block: BlockId,
+        mask: ValueId,
+        a: ValueId,
+        b: ValueId,
+        ty: &LlvmType,
+    ) -> Result<Option<ValueId>> {
+        let (count, element) = vector_shape(ty).ok_or("not a vector")?;
+        let Some(compare) = self.wide_compare_of(mask, count) else {
+            return Ok(None);
+        };
+        let index = width_index(element_bits(element)?)?;
+        let opcode = match super::vectors::vector_bits(ty)? {
+            128 => [
+                VPBLENDMBZ128rrk,
+                VPBLENDMWZ128rrk,
+                VPBLENDMDZ128rrk,
+                VPBLENDMQZ128rrk,
+            ][index],
+            256 => [
+                VPBLENDMBZ256rrk,
+                VPBLENDMWZ256rrk,
+                VPBLENDMDZ256rrk,
+                VPBLENDMQZ256rrk,
+            ][index],
+            _ => [VPBLENDMBZrrk, VPBLENDMWZrrk, VPBLENDMDZrrk, VPBLENDMQZrrk][index],
+        };
+        let register = self.compare_into_mask(compare)?;
+        let (b, a) = (self.vector_input(b), self.vector_input(a));
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("mask", Input::Now(register))
+                .reg("src1", b)
+                .reg("src2", a),
+        )?;
+        Ok(Some(built.result("dst")))
+    }
+
+    /// The compare of 512-bit vectors of `lanes` lanes whose mask `mask` is, sign-extended,
+    /// truncated or bitcast to lanes of another width; none for any other mask.
+    fn wide_compare_of(&self, mask: ValueId, lanes: u64) -> Option<OperationId> {
+        let mut value = mask;
+        for _ in 0..4 {
+            if matchers::matches(self.cx, value, &[GenericOp::Sext]) {
+                let source = matchers::input_value(self.cx, value, 0);
+                let source_type = matchers::value_type(self.cx, source);
+                if !matches!(&source_type, LlvmType::Vector { element, .. } if **element == LlvmType::Integer(1))
+                {
+                    value = source;
+                    continue;
+                }
+                let compare = matchers::defining_op(self.cx, source)?;
+                if !matches!(
+                    GenericOp::from_id(self.cx.opcode(compare)),
+                    Some(GenericOp::Icmp | GenericOp::Fcmp)
+                ) {
+                    return None;
+                }
+                let operand =
+                    matchers::value_type(self.cx, matchers::data_inputs(self.cx, compare)[0]);
+                let (count, element) = vector_shape(&operand)?;
+                let width = element_bits(element).ok()?;
+                return (u64::from(width) * count == 512 && count == lanes).then_some(compare);
+            }
+            if matchers::matches(self.cx, value, &[GenericOp::Trunc, GenericOp::Bitcast]) {
+                value = matchers::input_value(self.cx, value, 0);
+                continue;
+            }
+            return None;
+        }
+        None
     }
 }

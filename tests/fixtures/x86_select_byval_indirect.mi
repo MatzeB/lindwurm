@@ -19,7 +19,7 @@ func @indirect {
     %22:state, %23:x.vr128 = x.MOVUPSrm [16(#1)] %21:state, %4:x.gr64
     %24:state = x.MOVUPSmr [stack.0 +16] %22:state, %23:x.vr128, %14:state
     %25:x.gr64<sub_32bit> = x.MOV32ri [5]
-    %26:state, %27:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %1:x.gr64, %2:x.rdi, %25:x.rsi, %14:state
+    %26:state, %27:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %24:state, %1:x.gr64, %2:x.rdi, %25:x.rsi, %14:state
     x.RET64
     > ^exit %26, %27, %5, %6, %7, %8, %9, %10, %11
   ^exit(%28:state, %29:x.rax, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
