@@ -102,6 +102,7 @@ from x86.isel.integer_multiply import (
 )
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
+from x86.isel.memops import has_narrow_masked_moves
 from x86.isel.pmaddubsw import PMADDUBSW_INTRINSICS
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
@@ -1625,16 +1626,20 @@ def narrow_target_intrinsics(
             elif name in WIDE_INTRINSICS and widest < 16:
                 split_wide_intrinsic(function, policy.features, operation)
                 changed = True
-            elif _narrow_masked(operation) and widest < 16:
-                # Of byte or word lanes only in ZMM pieces (vmovdqu8/16).
+            elif (
+                widest < 16
+                and _narrow_masked(operation)
+                and not has_narrow_masked_moves(policy.features)
+            ):
+                # These specialized constant masks need ZMM without VL.
                 expand_constant_masked(operation, layout)
                 changed = True
     return changed
 
 
 def _narrow_masked(operation: Operation) -> bool:
-    """A masked load or store of byte or word lanes, which only ZMM pieces
-    have instructions for: x86/isel/masked_byte_gather.py makes them."""
+    """A byte or word masked access, including the constant masks formed by
+    x86/isel/masked_byte_gather.py."""
     if masked_kind(operation) not in (MaskedKind.LOAD, MaskedKind.STORE):
         return False
     *_, typ = masked_parts(operation)

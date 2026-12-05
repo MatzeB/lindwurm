@@ -160,7 +160,16 @@ memory of inactive lanes alone, fault on none of it and load zeros there;
 a pass-through other than zero or poison is blended in with
 `vblendvps`/`vblendvpd`. A call whose mask stays `<N x i1>`, because every
 reader of what it loads goes lane by lane, expands after the mask pass
-(`lower_masked_memory_masks()`). Lanes at a variable index go through a stack
+(`lower_masked_memory_masks()`).
+
+With AVX-512BW and VL, byte and word accesses can also use an XMM or YMM
+masked `vmovdqu8` or `vmovdqu16`, using the same opmask construction and
+zeroing, merging, or store forms as ZMM pieces. A short access uses the
+low half of the XMM, and its unused mask bits are cleared before the
+instruction so it cannot access memory beyond the vector's lanes.
+Targets without the required features continue to expand these shapes.
+
+Lanes at a variable index go through a stack
 slot (doc/vector_legalization.md, step 4). Vector ABI splitting,
 volatile/atomic or packed-bit memory, inactive gathers and other vector
 intrinsics are rejected.

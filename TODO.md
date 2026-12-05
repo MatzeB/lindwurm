@@ -1914,9 +1914,9 @@ measurement boundary.
 **2. Masked memory shapes.** The target legality hook in
 `x86/isel/memops.py:_legal_masked_load_store()` retains supported whole
 XMM/YMM accesses and power-of-two multiples, which vector legalization
-splits into native masked operations. Shorter-than-XMM accesses, byte/word
-lanes and variable masks left as `<N x i1>` still expand instead of
-widening or selecting an AVX-512 form. Coverage:
+splits into native masked operations. AVX-512BW/VL keeps byte/word lanes
+in whole registers or low halves of XMM registers. Remaining short
+shapes and variable masks left as `<N x i1>` still expand. Coverage:
 `test/x86/memory/masked_memory_avx_asm.mi`, `masked_memory_wide_asm.mi`
 and `test/x86/vector/masked_memory_legalize.mi` cover supported shapes;
 `test/unit/test_masked_memory_legality.py` covers the generic legality hook,

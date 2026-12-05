@@ -1,0 +1,109 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i8> @llvm.masked.load.v16i8.p0(ptr, <16 x i1>, <16 x i8>)
+declare void @llvm.masked.store.v16i8.p0(<16 x i8>, ptr, <16 x i1>)
+declare <8 x i8> @llvm.masked.load.v8i8.p0(ptr, <8 x i1>, <8 x i8>)
+declare void @llvm.masked.store.v8i8.p0(<8 x i8>, ptr, <8 x i1>)
+declare <16 x i16> @llvm.masked.load.v16i16.p0(ptr, <16 x i1>, <16 x i16>)
+declare void @byte_mask(ptr, ptr, ptr) #0
+declare void @word_mask_merge(ptr, ptr, ptr, ptr) #0
+declare void @byte_mask_low(ptr, ptr, ptr) #0
+attributes #0 = { "target-cpu"="x86-64-v4" }
+}
+g = import generic
+func @byte_mask {
+  attributes "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>, %conditions:llvm<ptr>):
+    %raw:llvm<<16 x i8>>, %1:state = g.load [align=1] %conditions, %0
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %mask:llvm<<16 x i1>> = g.icmp [pred=$g.slt] %raw, %2
+    %3:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %value:llvm<<16 x i8>>, %4:state = g.builtin_call [callee_name="llvm.masked.load.v16i8.p0", function_type=llvm<"<16 x i8> (ptr, <16 x i1>, <16 x i8>)">] %src, %mask, %3, %1
+    %5:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1>"]
+    %inc:llvm<<16 x i8>> = g.add %value, %5
+    %6:state = g.builtin_call [callee_name="llvm.masked.store.v16i8.p0", function_type=llvm<"void (<16 x i8>, ptr, <16 x i1>)">] %inc, %dst, %mask, %4
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// byte_mask:
+// 	.cfi_startproc
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpcmpgtb	(%rdx), %xmm0, %xmm0
+// 	vpmovb2m	%xmm0, %k1
+// 	vmovdqu8	(%rsi), %xmm0 {%k1} {z}
+// 	vpaddb	.Lconst.byte_mask.v128.01010101010101010101010101010101(%rip), %xmm0, %xmm0
+// 	vmovdqu8	%xmm0, (%rdi) {%k1}
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.byte_mask.v128.01010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @word_mask_merge {
+  attributes "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>, %conditions:llvm<ptr>, %pass:llvm<ptr>):
+    %raw:llvm<<16 x i16>>, %1:state = g.load [align=2] %conditions, %0
+    %old:llvm<<16 x i16>>, %2:state = g.load [align=2] %pass, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<16 x i16>> = g.constant [constant="<16 x i16> zeroinitializer"]
+    %mask:llvm<<16 x i1>> = g.icmp [pred=$g.slt] %raw, %4
+    %value:llvm<<16 x i16>>, %5:state = g.builtin_call [callee_name="llvm.masked.load.v16i16.p0", function_type=llvm<"<16 x i16> (ptr, <16 x i1>, <16 x i16>)">] %src, %mask, %old, %3
+    %6:state = g.store [align=2] %value, %dst, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// word_mask_merge:
+// 	.cfi_startproc
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vpcmpgtw	(%rdx), %ymm0, %ymm0
+// 	vpmovw2m	%ymm0, %k1
+// 	vmovups	(%rcx), %ymm0
+// 	vmovdqu16	(%rsi), %ymm0 {%k1}
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byte_mask_low {
+  attributes "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>, %conditions:llvm<ptr>):
+    %full:llvm<<16 x i8>>, %1:state = g.load [align=1] %conditions, %0
+    %2:llvm<<16 x i8>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %raw:llvm<<8 x i8>> = g.shuffle_vector %full, %2, %3
+    %4:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %mask:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %raw, %4
+    %5:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %value:llvm<<8 x i8>>, %6:state = g.builtin_call [callee_name="llvm.masked.load.v8i8.p0", function_type=llvm<"<8 x i8> (ptr, <8 x i1>, <8 x i8>)">] %src, %mask, %5, %1
+    %7:llvm<<8 x i8>> = g.constant [constant="<8 x i8> <i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1>"]
+    %inc:llvm<<8 x i8>> = g.add %value, %7
+    %8:state = g.builtin_call [callee_name="llvm.masked.store.v8i8.p0", function_type=llvm<"void (<8 x i8>, ptr, <8 x i1>)">] %inc, %dst, %mask, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// byte_mask_low:
+// 	.cfi_startproc
+// 	vmovups	(%rdx), %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpcmpgtb	%xmm0, %xmm1, %xmm1
+// 	vmovq	%xmm1, %xmm1
+// 	vpmovb2m	%xmm1, %k1
+// 	vmovdqu8	(%rsi), %xmm0 {%k1} {z}
+// 	vpaddb	.Lconst.byte_mask_low.v128.00000000000000000101010101010101(%rip), %xmm0, %xmm0
+// 	vmovdqu8	%xmm0, (%rdi) {%k1}
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.byte_mask_low.v128.00000000000000000101010101010101:
+// 	.quad	72340172838076673
+// 	.zero	8
+// ```

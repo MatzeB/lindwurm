@@ -109,6 +109,12 @@ def _legal_masked(features: X86Feature, access: MaskedAccess) -> bool:
     return _legal_gather_scatter(features, access)
 
 
+def has_narrow_masked_moves(features: X86Feature) -> bool:
+    """EVEX byte and word masked moves are available in XMM and YMM."""
+    required = X86Feature.FeatureAVX512 | X86Feature.FeatureBWI | X86Feature.FeatureVLX
+    return required in features
+
+
 def _legal_masked_load_store(features: X86Feature, access: MaskedAccess) -> bool:
     """`vmaskmovps`/`vmaskmovpd` with AVX, `vpmaskmovd`/`vpmaskmovq` with
     AVX2, for whole XMM or YMM registers of 32- or 64-bit integer or
@@ -116,11 +122,16 @@ def _legal_masked_load_store(features: X86Feature, access: MaskedAccess) -> bool
     without AVX-512. Vector legalization splits a wider vector of a power of
     two of such registers into them, as LLVM's type legalization does (the
     loop vectorizer writes 512-bit ones for AVX-512 CPUs), and a 256-bit
-    vector into two halves where its graph keeps to XMM registers. Shorter
-    vectors, which LLVM widens, still expand."""
+    vector into two halves where its graph keeps to XMM registers. AVX-512BW
+    and VL also keep byte and word accesses."""
     if X86Feature.FeatureAVX not in features:
         return False
     element = access.typ.element_type
+    if isinstance(element, IntegerType) and element.bits in (8, 16):
+        size = element.bits * access.typ.num_elements
+        return (
+            has_narrow_masked_moves(features) and size >= 64 and size & (size - 1) == 0
+        )
     if element in (typ_float, typ_double):
         bits = 32 if element is typ_float else 64
     elif isinstance(element, IntegerType) and element.bits in (32, 64):

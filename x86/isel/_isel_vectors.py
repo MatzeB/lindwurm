@@ -2385,8 +2385,20 @@ _SWAPPED_PREDICATES: dict[LLVMPredicate, LLVMPredicate] = {
 }
 
 
+_MASK_PACK = {
+    (8, 128): ins.I_VPMOVB2MZ128kr,
+    (8, 256): ins.I_VPMOVB2MZ256kr,
+    (8, 512): ins.I_VPMOVB2MZkr,
+    (16, 128): ins.I_VPMOVW2MZ128kr,
+    (16, 256): ins.I_VPMOVW2MZ256kr,
+    (16, 512): ins.I_VPMOVW2MZkr,
+    (32, 512): ins.I_VPMOVD2MZkr,
+    (64, 512): ins.I_VPMOVQ2MZkr,
+}
+
+
 def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
-    """The mask register with the sign bit of each lane of the 512-bit
+    """The mask register with the sign bit of each lane of the
     vector `value`: that of the compare whose mask `value` is, made in the
     mask register directly, a constant's bits through a general register
     (`kmov`), else `vpmov*2m` of it."""
@@ -2395,6 +2407,7 @@ def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
         source = g.data_inputs(g.operation(source))[0]
     typ, source_type = g.value_type(value), g.value_type(source)
     assert isinstance(typ, VectorType) and isinstance(source_type, VectorType)
+    size = vector_bits(typ)
     if (bits := _constant_mask_bits(value)) is not None:
         lanes = typ.num_elements
         move = {8: ins.I_KMOVBkr, 16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr}.get(
@@ -2405,17 +2418,25 @@ def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
         return isel._register_move(
             ctx, block, move, add_reg_res(operation, load.RES_dst)
         )
-    if g.matches(source, generic_ops.I_SExt) and element_bits(
-        source_type
-    ) == element_bits(typ):
+    if (
+        size == 512
+        and g.matches(source, generic_ops.I_SExt)
+        and element_bits(source_type) == element_bits(typ)
+    ):
         compare = g.data_inputs(g.operation(source))[0].owner
         if isinstance(compare, Operation) and compare.name in (
             generic_ops.I_ICmp,
             generic_ops.I_FCmp,
         ):
             return compare_into_mask(ctx, compare)
-    letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[element_bits(typ)]
-    return isel._register_move(ctx, block, getattr(ins, f"I_VPMOV{letter}2MZkr"), value)
+    if size == 64:
+        # The masked move still names an XMM. Keep the unused upper lanes
+        # inactive even when the vector register holding the input has
+        # unspecified bits above its low qword.
+        value = isel._register_move(ctx, block, ins.I_VMOVZPQILo2PQIrr, value)
+    return isel._register_move(
+        ctx, block, _MASK_PACK[element_bits(typ), max(128, size)], value
+    )
 
 
 def _constant_mask_bits(value: Value) -> int | None:
@@ -4161,8 +4182,8 @@ def select_masked_memory(ctx: X86ISel, call: Operation) -> tuple[Value, Value | 
     stored, pointer, _, mask, passthru, typ = masked_parts(call)
     block = isel_parent(ctx, call)
     address = match_address(pointer, ctx.data_layout, protected=ctx.protected_addresses)
-    if vector_bits(typ) == 512:
-        return _masked_memory_zmm(ctx, block, call, address, typ)
+    if vector_bits(typ) == 512 or element_bits(typ) in (8, 16):
+        return _masked_memory_evex(ctx, block, call, address, typ)
     op = _masked_move(ctx, typ, stored is not None)
     operation = new_mi_operation(op, block)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
@@ -4193,25 +4214,47 @@ def select_masked_memory(ctx: X86ISel, call: Operation) -> tuple[Value, Value | 
     return state, add_reg_res(selection, blend.RES_dst)
 
 
-def _masked_memory_zmm(
+# Store, merging load, zeroing load by lane and register width.
+_MASKED_EVEX_MOVES = {
+    (8, 128): (ins.I_VMOVDQU8Z128mrk, ins.I_VMOVDQU8Z128rmk, ins.I_VMOVDQU8Z128rmkz),
+    (8, 256): (ins.I_VMOVDQU8Z256mrk, ins.I_VMOVDQU8Z256rmk, ins.I_VMOVDQU8Z256rmkz),
+    (8, 512): (ins.I_VMOVDQU8Zmrk, ins.I_VMOVDQU8Zrmk, ins.I_VMOVDQU8Zrmkz),
+    (16, 128): (
+        ins.I_VMOVDQU16Z128mrk,
+        ins.I_VMOVDQU16Z128rmk,
+        ins.I_VMOVDQU16Z128rmkz,
+    ),
+    (16, 256): (
+        ins.I_VMOVDQU16Z256mrk,
+        ins.I_VMOVDQU16Z256rmk,
+        ins.I_VMOVDQU16Z256rmkz,
+    ),
+    (16, 512): (ins.I_VMOVDQU16Zmrk, ins.I_VMOVDQU16Zrmk, ins.I_VMOVDQU16Zrmkz),
+    (32, 512): (ins.I_VMOVUPSZmrk, ins.I_VMOVUPSZrmk, ins.I_VMOVUPSZrmkz),
+    (64, 512): (ins.I_VMOVUPDZmrk, ins.I_VMOVUPDZrmk, ins.I_VMOVUPDZrmkz),
+}
+
+
+def _masked_memory_evex(
     ctx: X86ISel,
     block: Block,
     call: Operation,
     address: AddressMatch,
     typ: VectorType,
 ) -> tuple[Value, Value | None]:
-    """A masked load or store of 512 bits: `vmovups`/`vmovupd`, for byte
+    """A masked load or store under EVEX: `vmovups`/`vmovupd`, for byte
     and word lanes `vmovdqu8`/`vmovdqu16`, under the mask register of the
     mask (`_mask_register()`) as write mask, which
     leaves the memory of inactive lanes alone and does not fault on it, as
     `vmaskmov*` of 256 bits; a load zeroes those lanes, or keeps the
     pass-through's where it has one that is neither zero nor undefined."""
     stored, _, _, mask, passthru, _ = masked_parts(call)
-    width = element_bits(typ)
-    move = f"VMOVDQU{width}" if width < 32 else f"VMOVUP{'D' if width == 64 else 'S'}"
+    store, merge, zero = _MASKED_EVEX_MOVES[
+        element_bits(typ), max(128, vector_bits(typ))
+    ]
     register = _mask_register(ctx, block, mask)
     if stored is not None:
-        op = getattr(ins, f"I_{move}Zmrk")
+        op = store
         operation = new_mi_operation(op, block)
         isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
         add_reg_op(operation, op.OP_mask, register)
@@ -4227,7 +4270,7 @@ def _masked_memory_zmm(
     zeroed = g.is_undef_or_poison(passthru) or isinstance(
         payload, ConstantAggregateZero
     )
-    op = getattr(ins, f"I_{move}Zrmk{'z' if zeroed else ''}")
+    op = zero if zeroed else merge
     operation = new_mi_operation(op, block)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
     if not zeroed:
