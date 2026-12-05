@@ -630,3 +630,37 @@ fn cg_test_accepts_both_forms_of_boolean_options() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown option --no-such-option"));
     std::fs::remove_file(&input).unwrap();
 }
+
+#[test]
+fn shrink_wrapping_after_many_unframed_joins() {
+    // A frame set up only in a cold block after 600 diamonds: the register values of the
+    // shrink-wrapped frame were found by recursion over the predecessors, one level per join,
+    // which exhausted Python's stack on 445.gobmk's board.ll (Python test_prologue_epilogue).
+    let mut llvm = String::from(
+        "target triple = \"x86_64-unknown-linux-gnu\"\n\
+         declare void @g()\n\
+         define i32 @f(ptr %p, i1 %which) {\n\
+         entry: br label %test0\n",
+    );
+    for i in 0..600 {
+        llvm += &format!(
+            "test{i}: br i1 %which, label %left{i}, label %right{i}\n\
+             left{i}: store volatile i32 1, ptr %p\n\
+             br label %test{next}\n\
+             right{i}: store volatile i32 2, ptr %p\n\
+             br label %test{next}\n",
+            next = i + 1
+        );
+    }
+    llvm += "test600: br i1 %which, label %cold, label %exit\n\
+             cold: call void @g()\n\
+             call void @g()\n\
+             br label %exit\n\
+             exit: ret i32 42\n\
+             }\n";
+    let asm = driver::compile_llvm(&llvm, &Options::default()).unwrap();
+    let body = &asm[asm.find("f:\n").unwrap_or_else(|| panic!("{asm}"))..];
+    // The frame is set up in the cold block, after the last diamond's test.
+    let setup = body.find("pushq").unwrap_or_else(|| panic!("{body}"));
+    assert!(body.rfind("testb").unwrap() < setup, "{body}");
+}
