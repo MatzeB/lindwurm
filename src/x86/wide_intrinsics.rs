@@ -43,6 +43,18 @@ const WIDE_INTRINSICS: [(&str, u32, usize, u32, Feature, &str); 3] = [
     ),
 ];
 
+/// Register-only intrinsics that can share a block's read state (Python
+/// `parallel_wide_intrinsics`).
+pub fn parallel_wide_intrinsics(features: &Features) -> Vec<&'static str> {
+    WIDE_INTRINSICS
+        .iter()
+        .filter(|&&(_, _, _, _, feature, _)| {
+            features.contains(FeatureAVX512) && features.contains(feature)
+        })
+        .map(|&(name, ..)| name)
+        .collect()
+}
+
 fn vector(bits: u32, count: u64) -> LlvmType {
     LlvmType::Vector {
         count,

@@ -545,14 +545,21 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     {
         let printer = ValuePrinter::new(&llvm).ctx()?;
         for function in targets {
+            // The x86 policy's features decide which wide intrinsics join the reads.
+            let features = llvm2mir::policy_attribute_text(&llvm, &printer, function)
+                .ok()
+                .and_then(|text| {
+                    crate::x86::policy::X86Policy::from_attributes(text.as_deref()).ok()
+                })
+                .map(|policy| policy.features);
+            let options = TransferOptions {
+                parallel_memory_free_intrinsics: features
+                    .map(|f| crate::x86::wide_intrinsics::parallel_wide_intrinsics(&f))
+                    .unwrap_or_default(),
+                ..TransferOptions::default()
+            };
             timing::time(STAGES[2], || {
-                llvm2mir::llvm2mir(
-                    &llvm,
-                    &printer,
-                    function,
-                    &mut module,
-                    &TransferOptions::default(),
-                )
+                llvm2mir::llvm2mir(&llvm, &printer, function, &mut module, &options)
             })
             .map_err(|error| DriverError(error.to_string()))?;
             if let Some(debug) = detached.remove(&function) {

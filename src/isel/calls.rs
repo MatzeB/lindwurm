@@ -238,20 +238,35 @@ pub fn state_free_call(llvm: &LlvmModule, instruction: InstructionId) -> bool {
     call_order_of(llvm, instruction) == Some(crate::isel::call_state::CallOrder::Unordered)
 }
 
-/// A call that only reads memory and may run in parallel with other reads.
+/// A call that only reads memory and may run in parallel with other reads, or one of the target's
+/// `memory_free_intrinsics`.
 pub fn parallel_read_call(
     llvm: &LlvmModule,
     printer: &ValuePrinter<'_>,
     instruction: InstructionId,
+    memory_free_intrinsics: &[&str],
 ) -> bool {
     let Ok(Some(attributes)) = direct_call_attributes(llvm, printer, instruction) else {
         return false;
     };
-    has(&attributes, "speculatable", None)
-        && has(&attributes, "willreturn", None)
+    let readonly = has(&attributes, "speculatable", None)
+        && (has(&attributes, "memory", Some("read")) || has(&attributes, "readonly", None));
+    if !readonly {
+        // A target may recognize a register-only instruction even when LLVM omits speculatable.
+        // Keep real state within the block and group it with neighboring reads.
+        if memory_free_intrinsics.is_empty() || !has(&attributes, "memory", Some("none")) {
+            return false;
+        }
+        let Some(name) = callee_name(llvm, instruction) else {
+            return false;
+        };
+        if !memory_free_intrinsics.contains(&name.as_str()) {
+            return false;
+        }
+    }
+    has(&attributes, "willreturn", None)
         && has(&attributes, "nounwind", None)
         && has(&attributes, "nosync", None)
-        && (has(&attributes, "memory", Some("read")) || has(&attributes, "readonly", None))
 }
 
 /// The function a call names directly.

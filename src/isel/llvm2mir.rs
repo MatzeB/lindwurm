@@ -26,7 +26,7 @@ use crate::mir::{
 };
 
 /// Which loads, calls and divisions leave the state chain.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Options {
     pub parallel_loads: bool,
     pub constant_load_state: bool,
@@ -35,6 +35,10 @@ pub struct Options {
     pub fixed_alloca_state: bool,
     pub no_code_intrinsic_state: bool,
     pub parallel_read_calls: bool,
+    /// Target intrinsics that only compute in registers: with `memory(none)` they join the
+    /// reads of their block even without `speculatable` (Python
+    /// `parallel_memory_free_intrinsics`).
+    pub parallel_memory_free_intrinsics: Vec<&'static str>,
     /// Keep every function attribute, as Python's transfer does without `kept_attribute`
     /// (`simplify_test`), not only those the pipeline depends on.
     pub all_attributes: bool,
@@ -49,6 +53,7 @@ impl Default for Options {
             fixed_alloca_state: true,
             no_code_intrinsic_state: true,
             parallel_read_calls: true,
+            parallel_memory_free_intrinsics: Vec::new(),
             all_attributes: false,
         }
     }
@@ -878,6 +883,15 @@ impl Transfer<'_> {
 
 /// Function attributes MIR keeps: those the target policy and the generic passes depend on,
 /// from the attribute groups followed by those directly on the function.
+/// The attributes of a function the x86 policy reads, as text (Python `policy_attributes`).
+pub fn policy_attribute_text(
+    llvm: &LlvmModule,
+    printer: &ValuePrinter<'_>,
+    function: FunctionId,
+) -> Result<Option<String>, Error> {
+    kept_attributes(llvm, printer, function, false)
+}
+
 fn kept_attributes(
     llvm: &LlvmModule,
     printer: &ValuePrinter<'_>,
@@ -945,7 +959,13 @@ pub fn llvm2mir(
             options.constant_load_state && constant_global_based_load(llvm, instruction)
         },
         parallel_read: &|instruction| {
-            options.parallel_read_calls && calls::parallel_read_call(llvm, printer, instruction)
+            options.parallel_read_calls
+                && calls::parallel_read_call(
+                    llvm,
+                    printer,
+                    instruction,
+                    &options.parallel_memory_free_intrinsics,
+                )
         },
         extra_ordered: &|instruction| {
             llvm.instruction(instruction)
