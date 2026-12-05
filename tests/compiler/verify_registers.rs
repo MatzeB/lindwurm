@@ -266,3 +266,99 @@ fn a_guarded_divide_cannot_read_its_divisor_in_rdx() {
         );
     }
 }
+
+/// An AVX2 gather faults unless its destination, mask and index are three registers: its results
+/// are early clobbers, from the opcode on, so that the register verifier keeps them out of the
+/// registers of the other operands (Python's `test_gather_early_clobber`). The pass-through and
+/// the index are one value, as the zeros of a gather through a broadcast address are.
+const GATHER: &str = "target triple = \"x86_64-unknown-linux-gnu\"
+target datalayout = \"e-m:e-i64:64-f80:128-n8:16:32:64-S128\"
+x = import x86
+func @f {
+  ^entry(%0:state, %base:x.gr64, %zero:x.vr256, %mask:x.vr256):
+    %1:state, %value:x.vr256, %done:x.vr256 = x.VPGATHERDDYrm [(#3,#4)] %0:state, %zero:x.vr256, %mask:x.vr256, %base:x.gr64, %zero:x.vr256
+    x.RET64
+    > ^exit %1
+  ^exit(%2:state):
+}
+";
+
+/// The sixteen VEX gathers selection makes (Python's `_FORMS`).
+const AVX2_GATHERS: [&str; 16] = [
+    "VGATHERDPDrm",
+    "VGATHERDPDYrm",
+    "VGATHERQPDrm",
+    "VGATHERQPDYrm",
+    "VGATHERDPSrm",
+    "VGATHERDPSYrm",
+    "VGATHERQPSrm",
+    "VGATHERQPSYrm",
+    "VPGATHERDQrm",
+    "VPGATHERDQYrm",
+    "VPGATHERQQrm",
+    "VPGATHERQQYrm",
+    "VPGATHERDDrm",
+    "VPGATHERDDYrm",
+    "VPGATHERQDrm",
+    "VPGATHERQDYrm",
+];
+
+#[test]
+fn every_avx2_gather_writes_its_results_early() {
+    use llparse::x86::instructions::{Opcode, OperandSpec};
+    for name in AVX2_GATHERS {
+        let opcode = Opcode::by_name(name).unwrap();
+        let results: Vec<_> = opcode
+            .info()
+            .operands()
+            .iter()
+            .filter_map(|spec| match spec {
+                OperandSpec::WriteRegister {
+                    early_clobber,
+                    tied_to,
+                    ..
+                } => Some((*early_clobber, *tied_to)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(results.len(), 2, "{name}");
+        for (early_clobber, tied_to) in results {
+            assert!(early_clobber && tied_to.is_some(), "{name}");
+        }
+    }
+}
+
+#[test]
+fn parsed_gather_results_take_the_mark_from_the_opcode() {
+    let module = module(GATHER);
+    let context = &module.contexts[0];
+    let entry = module.functions[0].blocks(context)[0];
+    let gather = context.block(entry).operations()[0];
+    for &result in &context.operation(gather).results()[1..] {
+        let Type::Class(constraint) = &context.value(result).ty else {
+            panic!("a register class result")
+        };
+        assert!(constraint.early_clobber);
+    }
+    assert_eq!(errors_of(&module), "");
+}
+
+#[test]
+fn verifier_requires_the_gather_mark() {
+    let mut module = module(GATHER);
+    let context = &mut module.contexts[0];
+    let entry = module.functions[0].blocks(context)[0];
+    let gather = context.block(entry).operations()[0];
+    let result = context.operation(gather).results()[1];
+    let mut ty = context.value(result).ty.clone();
+    let Type::Class(constraint) = &mut ty else {
+        panic!("a register class result")
+    };
+    constraint.early_clobber = false;
+    context.set_value_type(result, ty);
+    let found = errors_of(&module);
+    assert!(
+        found.contains("result 1 (dst) is written before the operands are read"),
+        "{found}"
+    );
+}
