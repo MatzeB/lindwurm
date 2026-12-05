@@ -474,13 +474,13 @@ impl Selector<'_> {
     ) -> Result<Selected> {
         let amounts: Vec<i128> = counts.iter().map(|&c| c.min(i128::from(width))).collect();
         if let Some(variable) = self.variable_shift_opcode(op, width) {
-            let mut words = [0u128; 2];
+            let mut words = [0u128; 4];
             for (i, &a) in amounts.iter().enumerate() {
                 let at = i as u32 * width;
                 words[(at / 128) as usize] |= (a as u128) << (at % 128);
             }
-            let vector =
-                self.constant_bits(words[0], words[1], if self.ymm { 256 } else { 128 })?;
+            let size = self.register_bits();
+            let vector = self.constant_words(&words, size)?;
             return Ok(Selected::Value(
                 self.vector_binary(block, variable, source, vector)?,
             ));

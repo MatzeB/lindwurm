@@ -334,6 +334,13 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     );
     changed |= lower_vector_masks(&mut cx, &target, &excluded);
     changed |= crate::isel::masked_memory::lower_masked_memory_masks(&mut cx)?;
+    changed |= super::vector_zmm::narrow_target_intrinsics(
+        &mut cx,
+        &X86VectorLegalization {
+            features: policy.features.clone(),
+            policy: X86VectorPolicy::default(),
+        },
+    );
     // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
     changed |= expand_vector_operations(&mut cx, &policy.features);
     let operations: Vec<_> = cx

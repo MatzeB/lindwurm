@@ -1,10 +1,124 @@
 //! x86's choices for vector legalization (Python's `x86/isel/vector.py` and the type actions of
 //! `X86VectorLegalization` in `x86/isel/vector_legalize.py`).
 //!
-//! Vectors of 32, 64 or 128 bits (256 with YMM pieces) of 8- to 64-bit lanes are legal, wider
+//! Vectors of 32, 64 or 128 bits (256 with YMM pieces, 512 with ZMM ones) of 8- to 64-bit lanes
+//! are legal, wider
 //! ones split into 128-bit pieces, and those of another width widen their last piece to the next
 //! legal one, as LLVM widens every short x86 vector.
-use crate::mir::LlvmType;
+use super::features::{
+    FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVLX, Features, TuningPrefer256Bit,
+};
+use crate::ir::OperationId;
+use crate::isel::rewrite::matchers;
+use crate::mir::{Context, GenericOp, LlvmType};
+
+/// Whether vector legalization may give a graph 512-bit pieces in ZMM registers: with AVX-512F,
+/// BW, DQ and VL, which every AVX-512 CPU since Skylake has, on a CPU not tuned to prefer 256-bit
+/// vectors, as LLVM's `useAVX512Regs()` decides without a `min-legal-vector-width` above 256 (Zen 4
+/// and 5 use them, the Intel CPUs prefer YMM registers).
+pub fn zmm_registers(features: &Features) -> bool {
+    [FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVLX]
+        .iter()
+        .all(|&feature| features.contains(feature))
+        && !features.contains(TuningPrefer256Bit)
+}
+
+/// Whether `operation` puts a scalar into lane 0 of a vector of zeros (or undefined lanes): the
+/// vector a VEX move of the scalar into an XMM register makes of the ZMM register around it.
+pub fn zero_lane_insert(context: &Context, operation: OperationId) -> bool {
+    if context.opcode(operation) != GenericOp::InsertElement.id() {
+        return false;
+    }
+    let inputs = matchers::data_inputs(context, operation);
+    let (vector, index) = (inputs[0], inputs[2]);
+    if matchers::int_constant(context, index).is_none_or(|i| *i != 0.into()) {
+        return false;
+    }
+    if matchers::is_undef_or_poison(context, vector)
+        || matchers::is_zeroinitializer(context, vector)
+    {
+        return true;
+    }
+    let Some(op) = matchers::defining_op(context, vector) else {
+        return false;
+    };
+    let LlvmType::Vector { count, element, .. } = matchers::value_type(context, vector) else {
+        return false;
+    };
+    if context.opcode(op) != GenericOp::Constant.id() {
+        return false;
+    }
+    (0..count as usize).all(|lane| {
+        let Some((ty, text)) = matchers::vector_constant_lane(context, vector, lane) else {
+            return false;
+        };
+        match text.as_str() {
+            "undef" | "poison" => true,
+            _ if matches!(*element, LlvmType::Integer(_)) => text
+                .parse::<num_bigint::BigInt>()
+                .is_ok_and(|v| v == 0.into()),
+            _ if matches!(*element, LlvmType::Float | LlvmType::Double) => {
+                let llvm = LlvmType::from_mir_text(&ty).to_llvm();
+                llvm.and_then(|llvm| {
+                    crate::llvm_text::floating::parse_floating_bits(&llvm, &text)
+                        .or_else(|| crate::llvm_text::floating::parse_value_literal(&llvm, &text))
+                }) == Some(0)
+            }
+            _ => false,
+        }
+    })
+}
+
+/// How a shuffle takes 512-bit vectors apart or puts them together (Python's `zmm_halves()`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZmmHalves {
+    /// Two 256-bit vectors put together into one of 512 bits (`vinserti64x4`).
+    Join,
+    /// The lower half of a 512-bit vector (its YMM register in place, `vextracti64x4`).
+    Low,
+    /// The upper half.
+    High,
+}
+
+/// The halves a shuffle joins or takes, None for any other operation.
+pub fn zmm_halves(context: &Context, operation: OperationId) -> Option<ZmmHalves> {
+    if context.opcode(operation) != GenericOp::ShuffleVector.id() {
+        return None;
+    }
+    let a = matchers::data_inputs(context, operation)[0];
+    let result = context.operation(operation).results()[0];
+    let source = matchers::value_type(context, a);
+    let mask = matchers::vector_mask(context, result)?;
+    let (LlvmType::Vector { count: lanes, .. }, LlvmType::Vector { .. }) =
+        (&source, matchers::value_type(context, result))
+    else {
+        return None;
+    };
+    let lanes = *lanes as usize;
+    let bits = element_bits(&source) as usize * lanes;
+    if bits == 256 && mask.len() == 2 * lanes {
+        if mask
+            .iter()
+            .enumerate()
+            .all(|(i, lane)| lane.is_none_or(|l| l == i))
+        {
+            return Some(ZmmHalves::Join);
+        }
+        return None;
+    }
+    if bits == 512 && mask.len() == lanes / 2 {
+        for (half, name) in [(0, ZmmHalves::Low), (lanes / 2, ZmmHalves::High)] {
+            if mask
+                .iter()
+                .enumerate()
+                .all(|(i, lane)| lane.is_none_or(|l| l == half + i))
+            {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
 
 /// What a vector type becomes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,17 +158,30 @@ pub fn element_bits(ty: &LlvmType) -> u32 {
     }
 }
 
-fn legal_bits(bits: u32, ymm: bool) -> bool {
-    [32, 64, 128].contains(&bits) || (ymm && bits == 256)
+pub fn legal_bits(bits: u32, ymm: bool, zmm: bool) -> bool {
+    [32, 64, 128].contains(&bits) || (ymm && bits == 256) || (zmm && bits == 512)
 }
 
-/// The x86 vector legalization policy; `ymm` allows 256-bit pieces.
+/// The x86 vector legalization policy; `ymm` allows 256-bit pieces, `zmm` 512-bit ones (and
+/// 256-bit vectors: `ymm` is set with it).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct X86VectorPolicy {
     pub ymm: bool,
+    pub zmm: bool,
 }
 
 impl X86VectorPolicy {
+    /// YMM pieces.
+    pub const YMM: Self = Self {
+        ymm: true,
+        zmm: false,
+    };
+    /// ZMM pieces, and YMM ones for vectors of 256 bits.
+    pub const ZMM: Self = Self {
+        ymm: true,
+        zmm: true,
+    };
+
     /// The legal pieces of a vector type, in lane order, or the type itself for a legal one.
     pub fn pieces(&self, ty: &LlvmType) -> Vec<LlvmType> {
         let LlvmType::Vector {
@@ -71,16 +198,24 @@ impl X86VectorPolicy {
         }
         let bits = element_bits(ty);
         let total = bits as u64 * count;
-        if [32, 64, 128].contains(&total) || (self.ymm && total == 256) {
+        if legal_bits(total as u32, self.ymm, self.zmm) {
             return vec![ty.clone()];
         }
-        let lanes = u64::from(if self.ymm { 256 } else { 128 } / bits);
+        let lanes = u64::from(
+            if self.zmm {
+                512
+            } else if self.ymm {
+                256
+            } else {
+                128
+            } / bits,
+        );
         let mut parts = Vec::new();
         let mut start = 0;
         while start < *count {
             let mut piece = lanes.min(count - start);
             // Padding up to the next legal width.
-            while !legal_bits((piece * u64::from(bits)) as u32, self.ymm) {
+            while !legal_bits((piece * u64::from(bits)) as u32, self.ymm, self.zmm) {
                 piece += 1;
             }
             parts.push(LlvmType::Vector {
@@ -182,7 +317,7 @@ mod tests {
             vec![vector(4, LlvmType::Integer(8))]
         );
         assert_eq!(
-            X86VectorPolicy { ymm: true }.type_action(&vector(8, LlvmType::Float)),
+            X86VectorPolicy::YMM.type_action(&vector(8, LlvmType::Float)),
             TypeAction::Legal
         );
     }

@@ -11,28 +11,35 @@ use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::{Context, FunctionProperty, MIFunction, OperationProperties, Type};
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::{
-    AVX_SET0, ControlFlow, VZEROALL, VZEROUPPER, VZEROUPPER_INTRINSIC, traits,
+    AVX_SET0, AVX512_512_SET0, ControlFlow, VZEROALL, VZEROUPPER, VZEROUPPER_INTRINSIC, traits,
 };
 use crate::x86::operands::PropValue;
 use crate::x86::regalloc::support::bounded_weight;
-use crate::x86::registers::{CLS_VR256, CLS_VR256X};
+use crate::x86::registers::{CLS_VR256, CLS_VR256X, CLS_VR512, CLS_VR512_0_15};
 use crate::x86::schedule::pressure::compute_liveness;
 
+/// The classes of values that may have nonzero bits above the low 128: YMM registers, the 32 of
+/// EVEX instructions among them, and ZMM registers.
+const WIDE_CLASSES: [crate::x86::registers::RegisterClass; 4] =
+    [CLS_VR256, CLS_VR256X, CLS_VR512, CLS_VR512_0_15];
+
 /// Whether `value` may have a nonzero upper half: not a VEX instruction's XMM result serving as
-/// a 256-bit value (`sub_xmm`), which zeroes it.
+/// a 256-bit value (`sub_xmm`), which zeroes it. An EVEX instruction's result has the class of
+/// all 32 YMM registers; a ZMM value dirties the upper halves of the YMM register inside too.
 fn is_ymm(cx: &Context, value: ValueId) -> bool {
     match &cx.value(value).ty {
-        Type::Class(c) => {
-            (c.class == CLS_VR256 || c.class == CLS_VR256X) && c.subregister.is_none()
+        Type::Class(c) => WIDE_CLASSES.contains(&c.class) && c.subregister.is_none(),
+        Type::Register(fixed) => {
+            CLS_VR256X.contains(fixed.register) || CLS_VR512.contains(fixed.register)
         }
-        Type::Register(fixed) => CLS_VR256X.contains(fixed.register),
         _ => false,
     }
 }
 
-/// Whether `operation` writes the upper half of a YMM register with anything but zero.
+/// Whether `operation` writes the upper half of a YMM register with anything but zero (the
+/// AVX_SET0 and AVX512_512_SET0 idioms zero the whole register).
 fn dirties_ymm(cx: &Context, operation: OperationId) -> bool {
-    if opcode_of(cx, operation) == Some(AVX_SET0) {
+    if matches!(opcode_of(cx, operation), Some(AVX_SET0 | AVX512_512_SET0)) {
         return false;
     }
     cx.operation(operation)

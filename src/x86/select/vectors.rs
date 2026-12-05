@@ -16,7 +16,7 @@ use crate::x86::features::{
 };
 use crate::x86::gen_tables::folds::{
     aes_instruction, masked_move_forms, movmsk_intrinsic, packed_abs_form, packed_extend_forms,
-    packed_minmax_form, packed_saturation_form, target_instruction, ymm_form_of,
+    packed_minmax_form, packed_saturation_form, target_instruction, ymm_form_of, zmm_form_of,
 };
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
@@ -90,6 +90,15 @@ pub fn ymm_form(opcode: Opcode) -> Result<Opcode> {
     ymm_form_of(opcode).ok_or_else(|| format!("No 256-bit form of {}", opcode.name()))
 }
 
+/// The AVX-512 form of a 128-bit vector instruction on ZMM registers: `V` in front and `Z` before
+/// the operand kinds, or `Z` for `Z128` in an EVEX name. Unlike the 256-bit forms of AVX2, those
+/// of AVX-512 that selection takes here work on the whole register, lane by lane: vector
+/// legalization gives ZMM pieces only to lane-wise operations (`zmm_operation()` in
+/// `x86/vector_zmm.rs`).
+pub fn zmm_form(opcode: Opcode) -> Result<Opcode> {
+    zmm_form_of(opcode).ok_or_else(|| format!("No 512-bit form of {}", opcode.name()))
+}
+
 /// The lane count and element of a fixed vector type.
 pub fn vector_shape(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
     match ty {
@@ -114,11 +123,12 @@ pub fn element_bits(element: &LlvmType) -> Result<u32> {
     }
 }
 
-/// The bits of a vector value: 32, 64, 128 or 256.
+/// The bits of a vector value: 32, 64, 128, 256 (only in the graphs vector legalization gave YMM
+/// pieces) or 512 (in those it gave ZMM pieces).
 pub fn vector_bits(ty: &LlvmType) -> Result<u32> {
     let (count, element) = vector_shape(ty).ok_or("not a vector")?;
     let bits = element_bits(element)? * count as u32;
-    if !matches!(bits, 32 | 64 | 128 | 256) {
+    if !matches!(bits, 32 | 64 | 128 | 256 | 512) {
         return Err(format!("X86 vector requires legalization: {bits} bits"));
     }
     Ok(bits)
@@ -144,8 +154,19 @@ impl TopBits {
 
 impl Selector<'_> {
     /// Whether `operation` works on 256-bit vectors, which only graphs vector legalization gave
-    /// YMM pieces have.
+    /// YMM pieces have, and none of 512 bits.
     pub fn is_ymm_operation(&self, operation: OperationId) -> bool {
+        self.widest_vector(operation) == 256
+    }
+
+    /// Whether `operation` works on 512-bit vectors, which only graphs vector legalization gave
+    /// ZMM pieces have.
+    pub fn is_zmm_operation(&self, operation: OperationId) -> bool {
+        self.widest_vector(operation) == 512
+    }
+
+    /// The bits of the widest vector of data `operation` defines or reads.
+    fn widest_vector(&self, operation: OperationId) -> u64 {
         let operands = self.cx.operation(operation).operands();
         let mut values: Vec<ValueId> = self.cx.operation(operation).results().to_vec();
         let shuffle =
@@ -161,24 +182,31 @@ impl Selector<'_> {
                 .iter()
                 .filter_map(|&o| self.cx.operand(o).value),
         );
-        values.into_iter().any(|value| {
-            if self.cx.value(value).ty == Type::State {
-                return false;
-            }
-            let ty = matchers::value_type(self.cx, value);
-            match vector_shape(&ty) {
-                Some((count, element)) => {
-                    *element != LlvmType::Integer(1)
-                        && element_bits(element).is_ok_and(|bits| u64::from(bits) * count == 256)
+        values
+            .into_iter()
+            .filter_map(|value| {
+                if self.cx.value(value).ty == Type::State {
+                    return None;
                 }
-                None => false,
-            }
-        })
+                let ty = matchers::value_type(self.cx, value);
+                let (count, element) = vector_shape(&ty)?;
+                if *element == LlvmType::Integer(1) {
+                    return None;
+                }
+                element_bits(element)
+                    .ok()
+                    .map(|bits| u64::from(bits) * count)
+            })
+            .max()
+            .unwrap_or(0)
     }
 
-    /// `opcode`, or its 256-bit form while selecting 256-bit vectors.
+    /// The form of the 128-bit `opcode` for the registers of what is being selected: ZMM
+    /// (`zmm_form()`), YMM (`ymm_form()`) or `opcode` itself (Python's `vector_form()`).
     pub fn form(&self, opcode: Opcode) -> Result<Opcode> {
-        if self.ymm {
+        if self.zmm {
+            zmm_form(opcode)
+        } else if self.ymm {
             ymm_form(opcode)
         } else {
             Ok(opcode)
@@ -213,18 +241,28 @@ impl Selector<'_> {
 
     // Constants.
 
-    /// 128 bits, in both halves of a YMM register when selecting 256-bit vectors.
-    pub fn bits128(&mut self, bits: u128) -> Result<ValueId> {
-        if self.ymm {
-            self.constant_bits(bits, bits, 256)
+    /// The width of the vector registers of the operation being selected.
+    pub(super) fn register_bits(&self) -> u32 {
+        if self.zmm {
+            512
+        } else if self.ymm {
+            256
         } else {
-            self.constant_bits(bits, 0, 128)
+            128
         }
     }
 
-    /// Lanes of `width` bits of a whole vector register, 128 or 256 bits as `ymm` says.
+    /// 128 bits, in every 128-bit part of a YMM or ZMM register when selecting 256- or 512-bit
+    /// vectors.
+    pub fn bits128(&mut self, bits: u128) -> Result<ValueId> {
+        let size = self.register_bits();
+        self.constant_words(&[bits; 4], size)
+    }
+
+    /// Lanes of `width` bits of a whole vector register, 128, 256 or 512 bits as `ymm` and `zmm`
+    /// say.
     fn lane_constant(&mut self, lanes: &[u128], width: u32) -> Result<ValueId> {
-        let mut words = [0u128; 2];
+        let mut words = [0u128; 4];
         for (lane, value) in lanes.iter().enumerate() {
             let mask = if width == 128 {
                 u128::MAX
@@ -234,7 +272,8 @@ impl Selector<'_> {
             let at = lane as u32 * width;
             words[(at / 128) as usize] |= (value & mask) << (at % 128);
         }
-        self.constant_bits(words[0], words[1], if self.ymm { 256 } else { 128 })
+        let size = self.register_bits();
+        self.constant_words(&words, size)
     }
 
     fn all_ones(&mut self) -> Result<ValueId> {
@@ -1089,6 +1128,9 @@ impl Selector<'_> {
         let mask =
             matchers::vector_mask(self.cx, result).ok_or("a shuffle without a constant mask")?;
         let block = self.parent(instruction);
+        if self.zmm {
+            return self.zmm_shuffle(block, instruction, a, b, &mask);
+        }
         if self.ymm || bits == 256 {
             return self.ymm_shuffle(block, a, b, &mask);
         }
@@ -1391,10 +1433,11 @@ impl Selector<'_> {
         let block = self.parent(call);
         let result = matchers::result_value(self.cx, call);
         let return_type = matchers::value_type(self.cx, result);
-        let ymm_before = self.ymm;
+        let outer = (self.ymm, self.zmm);
         self.ymm = self.is_ymm_operation(call);
+        self.zmm = self.is_zmm_operation(call);
         let selected = self.vector_intrinsic_inner(call, name, &arguments, block, &return_type);
-        self.ymm = ymm_before;
+        (self.ymm, self.zmm) = outer;
         selected
     }
 
@@ -1427,6 +1470,7 @@ impl Selector<'_> {
         if let Some(lanes) = match name {
             "llvm.x86.sse2.pmadd.wd" => Some(4u64),
             "llvm.x86.avx2.pmadd.wd" => Some(8),
+            "llvm.x86.avx512.pmaddw.d.512" => Some(16),
             _ => None,
         } {
             let word = LlvmType::Vector {
@@ -1445,6 +1489,7 @@ impl Selector<'_> {
                     .iter()
                     .any(|&a| matchers::value_type(self.cx, a) != word)
                 || (lanes == 8 && !features.contains(FeatureAVX2))
+                || (lanes == 16 && !features.contains(crate::x86::features::FeatureBWI))
             {
                 return Err(format!("Invalid or unsupported vector intrinsic: {name}"));
             }
@@ -1798,8 +1843,17 @@ impl Selector<'_> {
         let block = self.parent(call);
         let mut result = source;
         let mut lanes = count;
-        let wide = vector_bits(&ty)? == 256;
-        if wide {
+        let bits = vector_bits(&ty)?;
+        if bits == 512 {
+            // The upper 256 bits onto the lower ones, then as for 256 bits.
+            let high = self.extract_zmm_half(block, source, true)?;
+            let low = self.extract_zmm_half(block, source, false)?;
+            (self.zmm, self.ymm) = (false, true);
+            result = self.vector_binary(block, opcode, low, high)?;
+            lanes /= 2;
+            result = self.fold_halves(block, opcode, result)?;
+            lanes /= 2;
+        } else if bits == 256 {
             // The upper half onto the lower one, which a 128-bit instruction reads as the XMM
             // register inside; the rest works on 128 bits.
             result = self.fold_halves(block, opcode, source)?;
@@ -1854,8 +1908,9 @@ impl Selector<'_> {
         }
         let mask = *rest.last().ok_or("a masked access without a mask")?;
         let block = self.parent(call);
-        let outer = self.ymm;
+        let outer = (self.ymm, self.zmm);
         self.ymm = self.is_ymm_operation(call);
+        self.zmm = self.is_zmm_operation(call);
         let result = (|| -> Result<(Selected, Option<ValueId>)> {
             let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
             let wide = element_bits(element)? == 64;
@@ -1900,7 +1955,7 @@ impl Selector<'_> {
             )?;
             Ok((state, Some(selection.result("dst"))))
         })();
-        self.ymm = outer;
+        (self.ymm, self.zmm) = outer;
         result
     }
 
@@ -2179,6 +2234,15 @@ impl Selector<'_> {
         let index = self.lane_index(instruction)?;
         let block = self.parent(instruction);
         let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+        if vector_bits(&ty)? == 512 {
+            if index.is_none() {
+                return Ok(Selected::Value(self.constant_bits(0, 0, 512)?));
+            }
+            if !crate::x86::vector_policy::zero_lane_insert(self.cx, instruction) {
+                return Err("Unsupported insert into a 512-bit vector".into());
+            }
+            return Ok(Selected::Value(self.zero_lane_zmm(block, scalar, &ty)?));
+        }
         if vector_bits(&ty)? == 256 {
             return match index {
                 None => Ok(Selected::Value(self.constant_bits(0, 0, 256)?)),
@@ -3207,6 +3271,14 @@ impl Selector<'_> {
         let (mut width, target_width) =
             (element_bits(source_element)?, element_bits(target_element)?);
         let block = self.parent(operation);
+        if vector_bits(&source_type)? == 512 && width > target_width {
+            return Ok(Selected::Value(self.truncate_zmm(
+                block,
+                operation,
+                width,
+                target_width,
+            )?));
+        }
         if op == GenericOp::Trunc
             && let Some(saturated) = self.saturating_truncate(operation)?
         {
@@ -3416,21 +3488,36 @@ impl Selector<'_> {
     /// `size` bits (128 or 256): zero and all ones by their idioms, others from the function's
     /// constant pool.
     pub fn constant_bits(&mut self, bits: u128, bits_high: u128, size: u32) -> Result<ValueId> {
+        self.constant_words(&[bits, bits_high], size)
+    }
+
+    /// `size` bits (128, 256 or 512), from the 128-bit `words` low first: zero and all ones by
+    /// their idioms (`xorps`, `pcmpeqd` of a register with itself, `vpternlogd` for ZMM), others
+    /// loaded from the function's constant pool.
+    pub fn constant_words(&mut self, words: &[u128], size: u32) -> Result<ValueId> {
         let entry = self.entry;
-        let all_ones = size == 128 && bits == u128::MAX
-            || size == 256 && bits == u128::MAX && bits_high == u128::MAX;
-        let zero = bits == 0 && (size == 128 || bits_high == 0);
+        let words: Vec<u128> = (0..size as usize / 128)
+            .map(|i| words.get(i).copied().unwrap_or(0))
+            .collect();
+        let all_ones = words.iter().all(|&w| w == u128::MAX);
+        let zero = words.iter().all(|&w| w == 0);
         if zero || all_ones {
             let mut opcode = if zero { V_SET0 } else { V_SETALLONES };
             if size == 256 {
                 opcode = ymm_form(opcode)?;
+            } else if size == 512 {
+                opcode = zmm_form(opcode)?;
             }
             return Ok(self
                 .build(MachineBuilder::new(opcode, entry))?
                 .result("dst"));
         }
-        let name = self.vector_pool_entry(bits, bits_high, size);
-        let opcode = if size == 128 { MOVUPSrm } else { VMOVUPSYrm };
+        let name = self.vector_pool_entry(&words, size);
+        let opcode = match size {
+            128 => MOVUPSrm,
+            256 => VMOVUPSYrm,
+            _ => VMOVUPSZrm,
+        };
         let address = ConstantAddress {
             offset: 0,
             relocation: Relocation::RipRel,
@@ -3449,15 +3536,14 @@ impl Selector<'_> {
 
     /// Intern `size` bits in the constant pool, aligned to their size; the symbol.
     pub(super) fn vector_pool_entry_public(&mut self, low: u128, high: u128, size: u32) -> String {
-        self.vector_pool_entry(low, high, size)
+        self.vector_pool_entry(&[low, high], size)
     }
 
-    fn vector_pool_entry(&mut self, low: u128, high: u128, size: u32) -> String {
-        let hex = if size == 256 {
-            format!("{high:032x}{low:032x}")
-        } else {
-            format!("{low:032x}")
-        };
+    /// Intern `size` bits (128, 256 or 512) in the MIR pool, aligned to their size: 16 bytes for
+    /// SSE loads, 32 and 64 for whole cache lines of YMM and ZMM ones.
+    fn vector_pool_entry(&mut self, words: &[u128], size: u32) -> String {
+        let words = &words[..size as usize / 128];
+        let hex: String = words.iter().rev().map(|w| format!("{w:032x}")).collect();
         let base = format!("const.{}.v{size}.{hex}", self.source.name);
         let (mut name, mut suffix) = (base.clone(), 0);
         loop {
@@ -3478,9 +3564,8 @@ impl Selector<'_> {
                 .as_deref()
                 .is_some_and(|p| p.lines().any(|l| l.trim_start().starts_with(&prefix)));
         if !known {
-            let words: Vec<u64> = [low, high]
+            let words: Vec<u64> = words
                 .iter()
-                .take(size as usize / 128)
                 .flat_map(|half| [*half as u64, (*half >> 64) as u64])
                 .collect();
             let lanes: Vec<String> = words.iter().map(|&w| format!("i64 {}", w as i64)).collect();
@@ -3519,7 +3604,7 @@ impl Selector<'_> {
             return Ok(Selected::Value(built.result("dst")));
         }
         let bits = vector_bits(&ty)?;
-        let size = if bits == 256 { 256 } else { 128 };
+        let size = bits.max(128);
         let source = matchers::source(self.cx, result).ok_or("a constant without its text")?;
         let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant") else {
             return Err("a constant without its text".into());
@@ -3536,7 +3621,7 @@ impl Selector<'_> {
         let Some(inner) = rest.strip_prefix('<').and_then(|r| r.strip_suffix('>')) else {
             return Err("this vector constant is not selected yet".into());
         };
-        let mut value: u256 = [0; 2];
+        let mut value = [0u128; 4];
         for (lane, text) in crate::isel::constant_expr::split_top_level(inner)
             .into_iter()
             .enumerate()
@@ -3576,9 +3661,7 @@ impl Selector<'_> {
             let shifted = (raw as u128 & mask) << ((lane as u32 * width) % 128);
             value[(lane as u32 * width / 128) as usize] |= shifted;
         }
-        Ok(Selected::Value(
-            self.constant_bits(value[0], value[1], size)?,
-        ))
+        Ok(Selected::Value(self.constant_words(&value, size)?))
     }
 
     // Loads and stores of vectors.
@@ -3589,7 +3672,8 @@ impl Selector<'_> {
             32 => MOVSSrm,
             64 => MOVSDrm,
             128 => MOVUPSrm,
-            _ => VMOVUPSYrm,
+            256 => VMOVUPSYrm,
+            _ => VMOVUPSZrm,
         }
     }
 
@@ -3598,7 +3682,8 @@ impl Selector<'_> {
             32 => MOVSSmr,
             64 => MOVSDmr,
             128 => MOVUPSmr,
-            _ => VMOVUPSYmr,
+            256 => VMOVUPSYmr,
+            _ => VMOVUPSZmr,
         }
     }
 
@@ -3951,12 +4036,11 @@ impl Selector<'_> {
                 };
                 let (a, b, c) = (code(leaves[0]), code(leaves[1]), code(leaves[2]));
                 let immediate = table(name, table(self.cx.opcode(inner), a, b), c);
-                let opcode = match (matched.is_some(), self.ymm) {
-                    (false, false) => VPTERNLOGDZ128rri,
-                    (false, true) => VPTERNLOGDZ256rri,
-                    (true, false) => VPTERNLOGDZ128rmi,
-                    (true, true) => VPTERNLOGDZ256rmi,
-                };
+                let opcode = self.form(if matched.is_some() {
+                    VPTERNLOGDZ128rmi
+                } else {
+                    VPTERNLOGDZ128rri
+                })?;
                 let block = self.parent(value);
                 let mut builder = MachineBuilder::new(opcode, block).imm("src4", immediate);
                 if let Some((load, _)) = &matched {
@@ -4610,7 +4694,6 @@ impl Selector<'_> {
 }
 
 #[allow(non_camel_case_types)]
-type u256 = [u128; 2];
 
 /// Carry-less multiplication of a qword of each operand per 128-bit lane, by vector width:
 /// PCLMULQDQ, and VPCLMULQDQ's YMM form. There is no 512-bit form.

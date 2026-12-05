@@ -1,4 +1,4 @@
-//! 256-bit (YMM) pieces for vector legalization with AVX2 (Python's `_component_policy()`,
+//! 256-bit (YMM) pieces for vector legalization with AVX2 (Python's `_ymm_policy()`,
 //! `_ymm_operation()`, `_cost()` and the YMM `narrow_lanes()` in `x86/isel/vector_legalize.py`).
 //!
 //! Not ported: the shuffle plans of `x86/isel/ymm_shuffle.py`; a shuffle of whole 256-bit pieces
@@ -203,7 +203,11 @@ fn broadcast(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
 }
 
 /// Whether `operation` has a selection for YMM pieces.
-fn ymm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
+pub(super) fn ymm_operation(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    features: &Features,
+) -> bool {
     let opcode = cx.context.opcode(operation);
     let Some(name) = GenericOp::from_id(opcode) else {
         return false;
@@ -252,6 +256,10 @@ fn ymm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
     }
     if name == GenericOp::BuiltinCall {
         let target = cx.callee_name(operation).unwrap_or_default();
+        if let Some(lanes) = super::integer_multiply::pmadd_lanes(&target) {
+            // One of ZMM registers becomes two of YMM ones (`narrow_target_intrinsics()`).
+            return lanes == 8 || lanes == 16;
+        }
         if target.starts_with("llvm.x86.") {
             // An AVX2 intrinsic of 256 bits is its YMM instruction.
             return target.starts_with("llvm.x86.avx2.") || target.ends_with(".256");
@@ -275,7 +283,7 @@ fn ymm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
     matches!(name, GenericOp::InsertElement | GenericOp::ExtractElement)
 }
 
-fn vector_types(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Vec<LlvmType> {
+pub(super) fn vector_types(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Vec<LlvmType> {
     let mut inputs = matchers::data_inputs(cx.context, operation);
     if cx.context.opcode(operation) == GenericOp::ShuffleVector.id() {
         inputs.truncate(2);
@@ -345,6 +353,10 @@ pub fn narrow_lanes(
     if !policy.policy.ymm {
         return None;
     }
+    if policy.policy.zmm && super::vector_zmm::widest_bits(cx, operation) >= 512 {
+        // ZMM pieces only for what has a 512-bit form (`zmm_operation()`).
+        return None;
+    }
     let name = GenericOp::from_id(cx.context.opcode(operation))?;
     let packed = super::vector_actions::PACKED_LANEWISE.contains(&name)
         || name == GenericOp::ShuffleVector
@@ -382,7 +394,7 @@ pub fn narrow_lanes(
     Some(lanes)
 }
 
-fn cost(
+pub(super) fn cost(
     policy: &X86VectorLegalization,
     cx: &RewriteContext<'_, ()>,
     component: &[OperationId],
@@ -503,7 +515,7 @@ impl X86VectorLegalization {
     /// 128 bits, goes lane by lane anyway, or works on 128-bit chunks of it, and where that costs
     /// less than 128-bit pieces. A graph with a vector of 256 bits at an ABI boundary takes YMM
     /// pieces whatever they cost.
-    pub fn component_policy(
+    pub(super) fn ymm_policy(
         &self,
         cx: &RewriteContext<'_, ()>,
         component: &[OperationId],
@@ -518,7 +530,7 @@ impl X86VectorLegalization {
         }
         let ymm = X86VectorLegalization {
             features: self.features.clone(),
-            policy: X86VectorPolicy { ymm: true },
+            policy: X86VectorPolicy::YMM,
         };
         let abi = touches_wide_abi_vector(cx, component, arguments);
         let mut wide = false;
@@ -559,7 +571,8 @@ impl X86VectorLegalization {
                 }
             }
         }
-        if abi {
+        if abi || super::vector_zmm::target_intrinsic_bits(cx, component) == 256 {
+            // A target intrinsic of 256 bits needs them too.
             return ymm;
         }
         if !wide {

@@ -44,8 +44,8 @@ use crate::x86::operands::{
 };
 use crate::x86::placement::{can_invert_ccode_uses, is_frame_ready};
 use crate::x86::registers::{
-    CLS_GR64, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, R_EFLAGS, Register, RegisterClass,
-    SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
+    CLS_GR64, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, CLS_VR512, R_EFLAGS, Register,
+    RegisterClass, SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
 };
 
 use super::class_constraints::subclass_of;
@@ -343,12 +343,14 @@ pub fn can_commute(cx: &Context, operation: OperationId) -> Vec<CommutationInfo>
 // ---------------------------------------------------------------------------------------------
 // Register classes of values.
 
-/// The bytes of the vector register holding `value`: 16 for an XMM, 32 for a YMM, 0 for a
-/// general purpose register.
+/// The bytes of the vector register holding `value`: 16 for an XMM, 32 for a YMM, 64 for a ZMM,
+/// 0 for a general purpose register.
 pub fn vector_bytes(cx: &Context, value: ValueId) -> u32 {
     match &cx.value(value).ty {
         Type::Register(fixed) => {
-            if CLS_VR256X.contains(fixed.register) {
+            if CLS_VR512.contains(fixed.register) {
+                64
+            } else if CLS_VR256X.contains(fixed.register) {
                 32
             } else if CLS_VR128X.contains(fixed.register) {
                 16
@@ -362,7 +364,9 @@ pub fn vector_bytes(cx: &Context, value: ValueId) -> u32 {
                 MOVED_CLASSES.contains(&class) || class.members().all(|r| CLS_GR64.contains(r)),
                 "a register class a move supports"
             );
-            if class == CLS_VR256 || class == CLS_VR256X {
+            if class == CLS_VR512 {
+                64
+            } else if class == CLS_VR256 || class == CLS_VR256X {
                 32
             } else if class == CLS_VR128 || class == CLS_VR128X {
                 16
@@ -376,8 +380,10 @@ pub fn vector_bytes(cx: &Context, value: ValueId) -> u32 {
 
 /// The classes of the values `make_copy()`, `spill()` and `reload()` move; those of xmm16 to
 /// xmm31 under AVX-512 (`evex.rs`) move with VEX opcodes in those classes, which take their EVEX
-/// forms where a register needs it.
-const MOVED_CLASSES: [RegisterClass; 5] = [CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR128X, CLS_VR256X];
+/// forms where a register needs it. ZMM values move with the EVEX opcodes of all 32.
+const MOVED_CLASSES: [RegisterClass; 6] = [
+    CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR128X, CLS_VR256X, CLS_VR512,
+];
 
 /// The class of `value` if it reaches xmm16 to xmm31.
 fn extended_class(cx: &Context, value: ValueId) -> Option<RegisterClass> {
@@ -425,7 +431,7 @@ pub fn is_narrow(cx: &Context, value: ValueId) -> bool {
             .is_some_and(|sub| [sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit].contains(&sub))
 }
 
-/// GPR/XMM/YMM locations supported by `make_copy`; flags cannot be preserved. A value narrowed
+/// GPR/XMM/YMM/ZMM locations supported by `make_copy`; flags cannot be preserved. A value narrowed
 /// to a smaller GPR class, such as one read as a high byte (`x.gr64_abcd`), stays in it.
 pub fn copy_register_class(cx: &Context, value: ValueId) -> Option<RegisterClass> {
     match &cx.value(value).ty {
@@ -437,7 +443,7 @@ pub fn copy_register_class(cx: &Context, value: ValueId) -> Option<RegisterClass
                 None
             }
         }
-        Type::Register(fixed) => [CLS_GR64, CLS_VR128, CLS_VR256]
+        Type::Register(fixed) => [CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR512]
             .into_iter()
             .find(|class| class.contains(fixed.register)),
         _ => None,
@@ -516,6 +522,7 @@ pub fn make_copy(
             0 => MOV64rr,
             16 => MOVAPSrr,
             32 => VMOVAPSYrr,
+            64 => VMOVAPSZrr,
             bytes => unreachable!("{bytes} vector bytes"),
         }
     };
@@ -696,8 +703,8 @@ pub fn make_spill_slot(
     whole: bool,
     narrow: bool,
 ) -> SlotId {
-    // Preserve the complete modeled register, including XMM upper lanes. A YMM slot keeps the
-    // frame's 16-byte alignment: vmovups needs no more.
+    // Preserve the complete modeled register, including XMM upper lanes. A YMM or ZMM slot keeps
+    // the frame's 16-byte alignment: vmovups needs no more.
     let narrow = (narrow || is_narrow(cx, value)) && !whole;
     let bytes = vector_bytes(cx, value);
     let size = if bytes != 0 {
@@ -913,6 +920,7 @@ pub fn spill(
         8 => MOV64mr,
         16 => MOVUPSmr,
         32 => VMOVUPSYmr,
+        64 => VMOVUPSZmr,
         size => panic!("a spill slot of {size} bytes"),
     };
     if let Some(class) = extended {
@@ -960,13 +968,14 @@ pub fn reload(
     slot: SlotId,
     register_class: Option<RegisterClass>,
 ) -> ValueId {
-    // Allocator spill slots are 4-byte narrow or 8-byte GPRs, 16-byte XMMs or 32-byte YMMs,
-    // never user allocas. A 4-byte reload is a narrow value.
+    // Allocator spill slots are 4-byte narrow or 8-byte GPRs, 16-byte XMMs, 32-byte YMMs or
+    // 64-byte ZMMs, never user allocas. A 4-byte reload is a narrow value.
     let mut opcode = match function.stack_objects[slot.0].size_bytes {
         4 => MOV32rm,
         8 => MOV64rm,
         16 => MOVUPSrm,
         32 => VMOVUPSYrm,
+        64 => VMOVUPSZrm,
         size => panic!("a spill slot of {size} bytes"),
     };
     let extended = register_class.filter(|&class| class == CLS_VR128X || class == CLS_VR256X);

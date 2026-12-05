@@ -21,7 +21,7 @@ use crate::x86::gen_tables::folds::is_full_store;
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, CondCode, ConstantAddress, PropValue, Relocation};
 use crate::x86::registers::{
-    CLS_GR64_ABCD, CLS_GR64_NOREX, CLS_VR128, CLS_VR256, RegisterClass, sub_xmm,
+    CLS_GR64_ABCD, CLS_GR64_NOREX, CLS_VR128, CLS_VR256, CLS_VR512_0_15, RegisterClass, sub_xmm,
 };
 
 struct CombineContext {
@@ -589,7 +589,15 @@ fn reads_low_half(cx: &Context, use_: crate::ir::OperandId) -> bool {
 
 /// Let the use read the low half of the 256-bit `value` in place; one that reads the YMM register
 /// around its XMM value reads `value` whole.
-fn read_low_half(cx: &mut Context, use_: crate::ir::OperandId, value: ValueId) {
+/// Let `use_` read the low 128 bits of the 256-bit `value` in place, or of the 512-bit one with
+/// `wide_class` that of ZMM registers; one that reads the YMM register around its XMM value reads
+/// `value` whole.
+fn read_low_half(
+    cx: &mut Context,
+    use_: crate::ir::OperandId,
+    value: ValueId,
+    wide_class: RegisterClass,
+) {
     let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
         return;
     };
@@ -597,7 +605,7 @@ fn read_low_half(cx: &mut Context, use_: crate::ir::OperandId, value: ValueId) {
     if let Some(properties) = cx.properties_mut::<OperationProperties>(owner)
         && let Some(Some(Type::Class(class))) = properties.operand_constraints.get_mut(number)
     {
-        class.class = CLS_VR256;
+        class.class = wide_class;
         if class.outer.is_none() {
             class.subregister = Some(sub_xmm);
         }
@@ -644,7 +652,7 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
         let source = operand_value(cx, operation, 0);
         for use_ in cx.value(result(cx, operation, 0)).uses().to_vec() {
             if reads_low_half(cx, use_) {
-                read_low_half(cx, use_, source);
+                read_low_half(cx, use_, source, CLS_VR256);
             }
         }
         return;
@@ -665,12 +673,19 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
         }
         return;
     }
-    if opcode != VINSERTI128rri || int_property(cx, operation, "src3") != Some(0) {
-        return;
-    }
+    let (zero_op, wide_class) =
+        if opcode == VINSERTI128rri && int_property(cx, operation, "src3") == Some(0) {
+            (AVX_SET0, CLS_VR256)
+        } else if opcode == VINSERTI32X4Zrri && int_property(cx, operation, "src3") == Some(0) {
+            // The same of a ZMM register: a VEX instruction zeroes all of it above its XMM
+            // result. Its XMM register is one of xmm0 to xmm15.
+            (AVX512_512_SET0, CLS_VR512_0_15)
+        } else {
+            return;
+        };
     let zero = owner_of(cx, operand_value(cx, operation, 0));
     let low = operand_value(cx, operation, 1);
-    let is_zero = zero.is_some_and(|z| opcode_of(cx, z) == Some(AVX_SET0));
+    let is_zero = zero.is_some_and(|z| opcode_of(cx, z) == Some(zero_op));
     let all_read = cx.value(low).uses().iter().all(|&u| {
         reads_low_half(cx, u)
             || matches!(cx.operand(u).owner, OperandOwner::Operation(o) if o == operation)
@@ -680,12 +695,12 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
     }
     for use_ in cx.value(low).uses().to_vec() {
         if !matches!(cx.operand(use_).owner, OperandOwner::Operation(o) if o == operation) {
-            read_low_half(cx, use_, low);
+            read_low_half(cx, use_, low, wide_class);
         }
     }
     if let Type::Class(class) = cx.value(low).ty.clone() {
         let mut class = class;
-        class.class = CLS_VR256;
+        class.class = wide_class;
         class.subregister = Some(sub_xmm);
         cx.set_value_type(low, Type::Class(class));
     }

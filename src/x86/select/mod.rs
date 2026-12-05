@@ -71,6 +71,7 @@ mod vectors;
 mod vectorshift;
 mod vex;
 mod ymmshuffle;
+mod zmm;
 
 /// What a rule makes of a source value or instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +138,9 @@ pub struct Selector<'a> {
     standing: HashMap<OperationId, Option<ValueId>>,
     /// Selecting 256-bit vectors (the operation in hand works on YMM registers).
     pub ymm: bool,
+    /// Selecting 512-bit vectors: they take their EVEX forms of ZMM registers (`zmm_form()`);
+    /// `ymm` is off then.
+    pub zmm: bool,
     /// Lines of the constant pool the selection made.
     pool_entries: Vec<String>,
     divrem_pairs: HashMap<OperationId, divrem::DivisionPair>,
@@ -447,6 +451,7 @@ impl<'a> Selector<'a> {
             block_names: ["entry", "exit"].into_iter().map(String::from).collect(),
             standing,
             ymm: false,
+            zmm: false,
             pool_entries: Vec::new(),
             divrem_pairs,
             aggregate_parts: HashMap::default(),
@@ -952,7 +957,11 @@ impl<'a> Selector<'a> {
                 LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 => Ok(CLS_VR128),
                 LlvmType::Vector { .. } => {
                     let bits = super::select::vectors::vector_bits(&LlvmType::from_mir_text(text))?;
-                    Ok(if bits == 256 { CLS_VR256 } else { CLS_VR128 })
+                    Ok(match bits {
+                        256 => CLS_VR256,
+                        512 => CLS_VR512,
+                        _ => CLS_VR128,
+                    })
                 }
                 other => Err(format!("no register class for {other:?} yet")),
             },

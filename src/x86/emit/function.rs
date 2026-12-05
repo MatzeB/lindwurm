@@ -47,6 +47,9 @@ fn pseudo_template(opcode: Opcode) -> Option<&'static str> {
         AVX512_128_SET0 => "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
         AVX512_256_SET0 => "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
         AVX512_128_SETALLONES | AVX512_256_SETALLONES => TERNLOG_ONES,
+        // The zero and all ones of ZMM registers.
+        AVX512_512_SET0 => "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
+        AVX512_512_SETALLONES => TERNLOG_ONES,
         MULX64Hrr | MULX64Hrm => "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",
         TLS_addr64 => {
             "data16\n\tleaq\t$sym, %rdi\n\tdata16\n\tdata16\n\trex64\n\tcallq\t__tls_get_addr@PLT"
