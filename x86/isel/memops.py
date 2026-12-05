@@ -100,13 +100,18 @@ def memcmp_policy(policy: X86Policy) -> MemCmpPolicy:
 
 
 def masked_memory_legality(policy: X86Policy) -> MaskedMemoryLegality:
-    return partial(_legal_masked, policy.features)
+    return partial(_legal_masked, policy)
 
 
-def _legal_masked(features: X86Feature, access: MaskedAccess) -> bool:
+def _legal_masked(policy: X86Policy, access: MaskedAccess) -> bool:
+    features = policy.features
     if access.kind in (MaskedKind.LOAD, MaskedKind.STORE):
         return _legal_masked_load_store(features, access)
     if access.kind is MaskedKind.SCATTER:
+        # On Zen 5, extract and store the lanes even for a constant mask.
+        # The native scatter costs more than that sequence in hot loops.
+        if policy.tune_cpu == "znver5":
+            return False
         return _legal_scatter(features, access.typ)
     return _legal_gather(features, access)
 
