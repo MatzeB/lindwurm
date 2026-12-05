@@ -1,0 +1,11 @@
+// An allocated input for the physical-register verifier.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @f scheduled registers_assigned {
+  ^entry(%0:state, %dividend:x.rax, %divisor:x.rdx):
+    %1:state, %quotient:x.rax, %remainder:x.rdx, %flags:x.eflags = x.DIV64r_GUARDED %0:state, %dividend:x.rax, %divisor:x.gr64
+    x.RET64
+    > ^exit %1
+  ^exit(%2:state):
+}

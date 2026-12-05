@@ -3099,6 +3099,25 @@ def _allocate_operation(
             continue
         pinned.add(_origin(state.ctx, operand_value))
 
+    fixed_early: list[Value] = []
+    early: list[Value] = []
+    for result in results:
+        constraint = result.type
+        if (
+            isinstance(constraint, (FixedRegisterResult, RegisterClassResult))
+            and constraint.early_clobber
+        ):
+            if isinstance(constraint, FixedRegisterResult):
+                fixed_early.append(result)
+            elif constraint.tied_to is None:
+                early.append(result)
+    if fixed_early:
+        # Reserve these registers before placing any inputs. If an input
+        # already holds one, preserve or spill it and resolve its new
+        # location below.
+        _assign_results(state, operation, fixed_early, pinned, [])
+        pinned.update(fixed_early)
+
     _pin_fixed_and_tied(
         state,
         operation,
@@ -3109,13 +3128,6 @@ def _allocate_operation(
         pinned,
         last_uses,
     )
-    early = [
-        result
-        for result in results
-        if isinstance(result.type, RegisterClassResult)
-        and result.type.early_clobber
-        and result.type.tied_to is None
-    ]
     vacated = _resolve_operands(
         state,
         operation,
@@ -3133,11 +3145,16 @@ def _allocate_operation(
         _assign_results(state, operation, early, pinned, [])
         for value, register in vacated:
             _free_register(state, value, register, " (last use)")
-        results = [result for result in results if result not in early]
+    if fixed_early or early:
+        results = [
+            result
+            for result in results
+            if result not in fixed_early and result not in early
+        ]
     _assign_results(state, operation, results, pinned, vacated)
 
     # free unused registers
-    for result in results:
+    for result in operation.results:
         _maybe_free_unused_value(state, result)
 
     if operation.name.has_trait(MI_CLOBBERS):

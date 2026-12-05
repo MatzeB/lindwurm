@@ -8,6 +8,7 @@ declare i64 @guarded_pair(i64, i32, ptr)
 declare i64 @wide_divisor(i32, i64, ptr)
 declare i64 @guarded_wide(i64, i64, ptr)
 declare i64 @guarded_signed(i64, i64, ptr)
+declare i64 @guarded_divisor_in_rdx(i64, ptr, i64)
 declare i64 @masked_pair(i64, i64, ptr)
 declare i64 @digit_loop(i64, i8, ptr)
 declare i32 @puts(ptr)
@@ -263,6 +264,12 @@ define i32 @main() {
   %g19ro = icmp eq i64 %g19r, 5
   %g19ok = and i1 %g19qo, %g19ro
   call void @check(i1 %g19ok)
+  %rdxq = call i64 @guarded_divisor_in_rdx(i64 4294967296, ptr @out, i64 10)
+  %rdxr = load i64, ptr @out
+  %rdxqo = icmp eq i64 %rdxq, 429496729
+  %rdxro = icmp eq i64 %rdxr, 6
+  %rdxok = and i1 %rdxqo, %rdxro
+  call void @check(i1 %rdxok)
   %length = call i64 @digit_loop(i64 -1, i8 10, ptr @digits)
   %lenok = icmp eq i64 %length, 20
   call void @check(i1 %lenok)

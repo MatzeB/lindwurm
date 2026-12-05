@@ -251,9 +251,10 @@ parameter, then an optional assigned-register bracket:
 - operand class read through the register of a larger class around it:
   `x.vr128<in x.vr256>`
 - early-clobber result, after any subregister and before an assigned
-  register: `x.gr64<sub_32bit><early_clobber>[x.rax]`
+  register: `x.gr64<sub_32bit><early_clobber>[x.rax]` or
+  `x.rdx<early_clobber>` for a fixed result.
 
-An early-clobber result (`RegisterClassResult.early_clobber`) is written
+An early-clobber register result is written
 before its instruction reads its operands, so its register shares no unit
 with any of their registers but a tied one's (doc/mir_verify.md).
 

@@ -756,6 +756,12 @@ took a copy: TSVC s232's recurrence `x = x * x + b[i]` copied twice per
 element, into the result and back to the carried register
 (test/x86/regalloc/tied_repeated_operand.mi).
 
+A fixed early-clobber result reserves its register before the allocator
+places inputs. If the register already holds a value, the allocator moves
+or spills it and resolves the inputs from their new locations. A class
+early-clobber result instead takes its register after the inputs are placed,
+while even dying inputs still occupy theirs.
+
 ## Reading a spilled operand from its slot
 
 Before an operation is allocated, an operand whose value is only in its stack

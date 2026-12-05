@@ -225,6 +225,19 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
         is not None
     ):
         register = parse.parse_register(sigil=False)
+        if for_result and parse.maybe(LESS):
+            if parse.maybe_name("early_clobber"):
+                parse.expect(GREATER)
+                return FixedRegisterResult(register, early_clobber=True)
+            subregister_index = _parse_subregister_name(parse)
+            early_clobber = parse.maybe(LESS)
+            if early_clobber:
+                if not parse.maybe_name("early_clobber"):
+                    raise parse.fail(
+                        "expected 'early_clobber' after the subregister index"
+                    )
+                parse.expect(GREATER)
+            return FixedRegisterResult(register, subregister_index, early_clobber)
         subregister_index = _parse_subregister_index(parse)
         if for_result:
             return FixedRegisterResult(register, subregister_index)
@@ -650,7 +663,7 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
             continue
         if spec.early_clobber and spec.result_index < len(results):
             early = results[spec.result_index].type
-            if isinstance(early, RegisterClassResult):
+            if isinstance(early, (FixedRegisterResult, RegisterClassResult)):
                 early.early_clobber = True
         if spec.tied_to is None:
             continue

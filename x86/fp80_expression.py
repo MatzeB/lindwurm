@@ -82,7 +82,8 @@ OPCODES: dict[str, MIOperationName] = {
         OP_cw=AddressOperand("cw", 16),
         OP_trunc_cw=AddressOperand("trunc_cw", 16),
         OP_program=ExpressionProgramSpec("program"),
-        RES_dst=WriteRegister("dst", 0, cls),
+        # A parity-sensitive comparison may read scratch after writing dst.
+        RES_dst=WriteRegister("dst", 0, cls, early_clobber=kind == "32"),
         RES_EFLAGS=WriteRegister(None, 1, R_EFLAGS),
     )
     for kind, cls in (("80", CLS_VR128), ("32", CLS_GR32), ("64", CLS_GR64))

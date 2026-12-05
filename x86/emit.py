@@ -951,9 +951,11 @@ def _emit_operation(
                 )
     if operation_name in GUARDED_DIVISIONS:
         # One modeled full-width divisor is read through both register views.
+        divisor = operation_name.OP_src1
+        assert isinstance(divisor, ReadRegister)
         asmstring = asmstring.replace(
             "$divisor32",
-            _operand_register(operation, 3, X86SubReg.sub_32bit),
+            _operand_register(operation, divisor.operand_index, X86SubReg.sub_32bit),
         )
     if operation_name is I_TLS_desc64:
         address = operation.props(TLS_desc64Properties).sym.address

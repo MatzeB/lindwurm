@@ -626,7 +626,8 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
                 written = results[index].type
                 _check_register_constraint(ctx, what, written, spec.constraint)
                 if spec.early_clobber and not (
-                    isinstance(written, RegisterClassResult) and written.early_clobber
+                    isinstance(written, (FixedRegisterResult, RegisterClassResult))
+                    and written.early_clobber
                 ):
                     # Without the mark nothing keeps the result out of the
                     # registers of the operands (mir/verify_registers.py).

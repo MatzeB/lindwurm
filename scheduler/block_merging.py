@@ -183,10 +183,11 @@ def _same_properties(a: object, b: object) -> bool:
 def _argument_type(value: Value) -> Type:
     """The type of a block argument that stands for `value` in its home."""
     constraint = copy(value.type)
+    if isinstance(constraint, (FixedRegisterResult, RegisterClassResult)):
+        constraint.early_clobber = False
     if isinstance(constraint, RegisterClassResult):
         # What its defining instruction asked of the register.
         constraint.tied_to = None
-        constraint.early_clobber = False
     return constraint
 
 

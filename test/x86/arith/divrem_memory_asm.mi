@@ -23,7 +23,6 @@ func @memory_pair {
 // memory_pair:
 // 	.cfi_startproc
 // 	movq	%rdx, %rcx
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -53,7 +52,6 @@ func @memory_signed {
 // memory_signed:
 // 	.cfi_startproc
 // 	movq	%rdx, %rcx
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -87,7 +85,6 @@ func @changed_divisor {
 // changed_divisor:
 // 	.cfi_startproc
 // 	movq	(%rsi), %rcx
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rcx, %rdx

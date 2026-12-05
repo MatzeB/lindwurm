@@ -8094,7 +8094,11 @@ def _isel_divrem(
         high_value = _isel_int_constant(ctx, 0, 32) if bits == 16 else None
     else:
         # MOV32 zeroes the whole register, including RDX's upper half for DIV64.
-        high_value = _isel_int_constant(ctx, 0, 32)
+        high_value = (
+            _isel_int_constant(ctx, 0, 32)
+            if guarded is None or guarded is I_DIV64r_SHORT_DIVIDEND
+            else None
+        )
         op = I_DIV32r if bits <= 32 else guarded or I_DIV64r
     if match is not None:
         if narrow:
@@ -8107,7 +8111,9 @@ def _isel_divrem(
         high = None if bits == 8 else op.OP_DX
     else:
         low = op.OP_EAX if bits <= 32 else op.OP_RAX
-        high = op.OP_EDX if bits <= 32 else op.OP_RDX
+        high = (
+            op.OP_EDX if bits <= 32 else op.OP_RDX if high_value is not None else None
+        )
         quotient = op.RES_EAX if bits <= 32 else op.RES_RAX
         remainder = op.RES_EDX if bits <= 32 else op.RES_RDX
     operation = new_mi_operation(op, block)

@@ -46,7 +46,6 @@ func @guarded_pair {
 // 	.cfi_startproc
 // 	movl	%esi, %esi
 // 	movq	%rdx, %rcx
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	shrq	$32, %rdx
@@ -149,7 +148,6 @@ func @digit_loop {
 // 	movq	%rdx, %rdi
 // 	.p2align	5
 // .LBB4_1:
-// 	xorl	%edx, %edx
 // 	movq	%rax, %rdx
 // 	shrq	$32, %rdx
 // 	jnz	1f

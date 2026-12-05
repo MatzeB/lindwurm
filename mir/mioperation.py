@@ -41,6 +41,7 @@ class FixedRegisterOperand(Type):
 class FixedRegisterResult(Type):
     register: Register
     subregister_index: SubRegIndex | None = None
+    early_clobber: bool = False
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -178,8 +179,7 @@ class WriteRegister(MIOperandSpec):
     result_index: int
     constraint: Register | RegisterClass
     tied_to: int | None = None
-    # The instruction writes the result before it has read its operands:
-    # `RegisterClassResult.early_clobber` of the result.
+    # The instruction writes the result before it has read its operands.
     early_clobber: bool = False
     # An operation may leave the result out, where what it writes changes
     # nothing the MIR describes (OMITTED_RESULTS of the x86 generator);

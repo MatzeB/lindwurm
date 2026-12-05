@@ -27,7 +27,6 @@ func @unsigned_pair {
 // ```output
 // unsigned_pair:
 // 	.cfi_startproc
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -55,7 +54,6 @@ func @signed_pair {
 // ```output
 // signed_pair:
 // 	.cfi_startproc
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -150,7 +148,6 @@ func @safe_pair {
 // safe_pair:
 // 	.cfi_startproc
 // 	orq	$1, %rsi
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -180,7 +177,6 @@ func @load_pair {
 // load_pair:
 // 	.cfi_startproc
 // 	movq	(%rsi), %rsi
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -210,7 +206,6 @@ func @store_barrier {
 // store_barrier:
 // 	.cfi_startproc
 // 	movq	%rdx, %rcx
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -225,7 +220,6 @@ func @store_barrier {
 // 	movq	%rax, (%rcx)
 // 	movq	%rax, %rcx
 // 	movq	%rdi, %rax
-// 	xorl	%edx, %edx
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
 // 	shrq	$32, %rdx
@@ -253,7 +247,6 @@ func @mixed_signs {
 // ```output
 // mixed_signs:
 // 	.cfi_startproc
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -267,7 +260,6 @@ func @mixed_signs {
 // 2:
 // 	movq	%rax, %rcx
 // 	movq	%rdi, %rax
-// 	xorl	%edx, %edx
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
 // 	shrq	$32, %rdx
@@ -296,7 +288,6 @@ func @different_operands {
 // different_operands:
 // 	.cfi_startproc
 // 	movq	%rdx, %rcx
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -310,7 +301,6 @@ func @different_operands {
 // 2:
 // 	movq	%rax, %rsi
 // 	movq	%rdi, %rax
-// 	xorl	%edx, %edx
 // 	movq	%rax, %rdx
 // 	orq	%rcx, %rdx
 // 	shrq	$32, %rdx
@@ -346,7 +336,6 @@ func @different_blocks {
 // different_blocks:
 // 	.cfi_startproc
 // 	movl	%edx, %ecx
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -364,7 +353,6 @@ func @different_blocks {
 // .LBB10_2:
 // 	movq	%rax, %rcx
 // 	movq	%rdi, %rax
-// 	xorl	%edx, %edx
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
 // 	shrq	$32, %rdx

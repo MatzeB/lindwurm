@@ -169,6 +169,8 @@ def print_type(out: PrintContext, type: Type) -> None:
     if isinstance(type, FixedRegisterResult):
         out.write(f":{format_register_type(type.register)}")
         print_subregister_index(out, type.subregister_index)
+        if type.early_clobber:
+            out.write("<early_clobber>")
     elif isinstance(type, RegisterClassResult):
         register = type._register
         out.write(f":{format_register_class(type.register_class)}")

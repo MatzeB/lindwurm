@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
+from io import StringIO
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +25,7 @@ from mir.mioperation import (
 )
 from mir.registers import Register, RegisterClass
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import parse_mir_fragment
 
 
 class Part(IntEnum):
@@ -448,3 +451,21 @@ def test_early_clobber_result_may_share_only_its_tied_input(same_value: bool) ->
     assert ("Early-clobber result" in errors) == same_value
     if not same_value:
         assert not errors
+
+
+@pytest.mark.parametrize(
+    "opcode", ["DIV64r_GUARDED", "IDIV64r_GUARDED", "DIV64r_FAST32"]
+)
+def test_guarded_divide_cannot_read_its_divisor_in_rdx(opcode: str) -> None:
+    fixture = Path(__file__).parents[1] / "x86/arith/early_clobber_divisor.mi"
+    text = fixture.read_text().replace("x.DIV64r_GUARDED", f"x.{opcode}")
+    (overlap,) = parse_mir_fragment(StringIO(text))
+    (separate,) = parse_mir_fragment(
+        StringIO(text.replace("%divisor:x.rdx", "%divisor:x.rcx"))
+    )
+    assert "Early-clobber result" in _errors(overlap)
+    assert not _errors(separate)
+    remainder = separate.entry().operations[0].results[2].type
+    assert isinstance(remainder, FixedRegisterResult)
+    remainder.early_clobber = False
+    assert "it must be early_clobber" in _errors(separate)

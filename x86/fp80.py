@@ -48,6 +48,7 @@ def _opcode(
     *,
     binary: bool = False,
     flags: bool = False,
+    early_dst: bool = False,
 ) -> MIOperationName:
     specs: dict[str, MIOperandSpec] = {
         "OP_state": ReadState(None, 0),
@@ -59,7 +60,7 @@ def _opcode(
     }
     if binary:
         specs["OP_src2"] = ReadRegister("src2", 2, CLS_VR128)
-    specs["RES_dst"] = WriteRegister("dst", 0, destination)
+    specs["RES_dst"] = WriteRegister("dst", 0, destination, early_clobber=early_dst)
     if flags:
         specs["RES_EFLAGS"] = WriteRegister(None, 1, R_EFLAGS)
     return mioperation_name(
@@ -110,6 +111,7 @@ COMPARE = {
         destination=CLS_GR32,
         binary=True,
         flags=True,
+        early_dst=bool(parity),
     )
     for pred, condition, parity, combine in (
         (Predicate.OEQ, "e", "np", "and"),
@@ -194,6 +196,7 @@ TO_UINT64 = {
         + "setae\t$a\n\tmovzbq\t$a, $dst\n\tshlq\t$63, $dst\n\txorq\t$b, $dst",
         destination=CLS_GR64,
         flags=True,
+        early_dst=True,
     )
     for truncate in (False, True)
 }

@@ -28,7 +28,6 @@ func @urem_any {
 // ```output
 // urem_any:
 // 	.cfi_startproc
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -78,7 +77,6 @@ func @srem_any {
 // ```output
 // srem_any:
 // 	.cfi_startproc
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	orq	%rsi, %rdx
@@ -214,7 +212,6 @@ func @udiv_branch_bound {
 // 	xorl	%eax, %eax
 // 	retq
 // .LBB7_2:
-// 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rdx
 // 	shrq	$32, %rdx

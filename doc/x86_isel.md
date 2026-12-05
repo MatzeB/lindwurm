@@ -1496,15 +1496,16 @@ for one variable, which it does, where llc calls again.
   half and chooses DIV32 or DIV64. Both paths produce full-width quotient and
   remainder; DIV32 zeroes their upper halves. The divisor's proven bound is
   essential: an arbitrary i64 divisor must never be truncated. The pseudo
-  retains the native fixed-register inputs, outputs, state and flag clobber;
-  its explicit RDX input excludes an overlapping live divisor while the
-  width test uses RDX as scratch.
+  retains the fixed RAX input, RAX/RDX outputs, state and flag clobber.
+  The width test writes RDX before reading the divisor, so its fixed
+  early-clobber result keeps the divisor in another register.
   Where neither bound is proven, `guard_wide_divisions` of the policy (LLVM's
   `TuningSlowDivide64`, off when optimizing for size) selects pseudos of the
   same contract that test at run time, as LLVM's BypassSlowDivision does: the
   upper halves of both operands, or for a dividend proven to fit, whether the
   divisor exceeds it, which gives quotient 0 and the dividend as remainder
-  without a divide. A signed divide takes DIV32 for operands that fit 32
+  without a divide. This latter pseudo reads the usual incoming zero in
+  RDX for its DIV32. A signed divide takes DIV32 for operands that fit 32
   bits unsigned, which are non-negative, and CQO and IDIV64 otherwise.
   Operands that look like hashes (`_likely_wide()`: XOR, multiplication by
   a constant wider than 32 bits, block arguments fed only by such values)

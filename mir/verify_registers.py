@@ -10,11 +10,10 @@ choose the part accessed by an instruction; they do not split that allocation
 into independently allocated values. Distinct physical registers with disjoint
 units can coexist, while aliases with intersecting units cannot.
 
-An instruction reads its operands before it writes its results, so a result
-may take the register of an operand that dies there, except an early-clobber
-result (`RegisterClassResult.early_clobber`), which is written first: its
-register shares no unit with any register operand of the instruction but the
-one tied to it, the address registers of memory operands included.
+An ordinary result may take the register of an operand that dies there.
+An early-clobber result is written first. Its register shares no unit with
+any register operand of the instruction except its tied operand. Address
+registers of memory operands count as reads.
 """
 
 from __future__ import annotations
@@ -29,7 +28,12 @@ from mir.registers import assigned_register as assigned_register
 
 from .arbitrary import is_arbitrary
 from .mifunction import MIFunction
-from .mioperation import MI_CLOBBERS, ClobberProperties, RegisterClassResult
+from .mioperation import (
+    MI_CLOBBERS,
+    ClobberProperties,
+    FixedRegisterResult,
+    RegisterClassResult,
+)
 
 
 def _live_outs(
@@ -122,15 +126,18 @@ def _check_early_clobbers(
     for result in operation.results:
         constraint = result.type
         if (
-            not isinstance(constraint, RegisterClassResult)
+            not isinstance(constraint, (FixedRegisterResult, RegisterClassResult))
             or not constraint.early_clobber
             or result not in registers
         ):
             continue
         register = registers[result]
+        tied_to = (
+            constraint.tied_to if isinstance(constraint, RegisterClassResult) else None
+        )
         for operand in operation.operands:
             if (
-                operand.number == constraint.tied_to
+                operand.number == tied_to
                 or not isinstance(operand, OpOperand)
                 or operand.value not in registers
             ):

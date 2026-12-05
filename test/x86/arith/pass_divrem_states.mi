@@ -22,13 +22,12 @@ func @shared_state {
 // ```output
 // func @shared_state {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %11:state, %12:x.rax, %13:x.rdx, %14:x.eflags = x.DIV64r_GUARDED %0:state, %1:x.rax, %10:x.rdx, %2:x.gr64
-//     %15:state = g.state_join %11:state, %11:state
-//     %16:x.gr64, %17:x.eflags = x.XOR64rr %12:x.gr64, %13:x.gr64
+//     %10:state, %11:x.rax, %12:x.rdx<early_clobber>, %13:x.eflags = x.DIV64r_GUARDED %0:state, %1:x.rax, %2:x.gr64
+//     %14:state = g.state_join %10:state, %10:state
+//     %15:x.gr64, %16:x.eflags = x.XOR64rr %11:x.gr64, %12:x.gr64
 //     x.RET64
-//     > ^exit %15, %16, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+//     > ^exit %14, %15, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
 // }
 // ```
 func @reverse_state_order {
@@ -43,13 +42,11 @@ func @reverse_state_order {
 // ```output
 // func @reverse_state_order {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %11:state, %12:x.rax, %13:x.rdx, %14:x.eflags = x.DIV64r_GUARDED %0:state, %1:x.rax, %10:x.rdx, %2:x.gr64
-//     %15:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %16:state, %17:x.rax, %18:x.rdx, %19:x.eflags = x.DIV64r_GUARDED %11:state, %1:x.rax, %15:x.rdx, %2:x.gr64
-//     %20:x.gr64, %21:x.eflags = x.XOR64rr %17:x.gr64, %13:x.gr64
+//     %10:state, %11:x.rax, %12:x.rdx<early_clobber>, %13:x.eflags = x.DIV64r_GUARDED %0:state, %1:x.rax, %2:x.gr64
+//     %14:state, %15:x.rax, %16:x.rdx<early_clobber>, %17:x.eflags = x.DIV64r_GUARDED %10:state, %1:x.rax, %2:x.gr64
+//     %18:x.gr64, %19:x.eflags = x.XOR64rr %15:x.gr64, %12:x.gr64
 //     x.RET64
-//     > ^exit %16, %20, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//     > ^exit %14, %18, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```

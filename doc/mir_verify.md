@@ -351,15 +351,15 @@ not consulted by the verifier or preserved as hidden analysis state.
 The checks validate register lifetimes and constraints, not general instruction
 semantics or stack-slot contents. The MIR timing model reads inputs before
 writing outputs, so a result may take the register of an operand that dies
-at its instruction. An early-clobber result (`RegisterClassResult.early_clobber`,
-`x.gr64<early_clobber>`, inline assembly's `=&r`, the results of the AVX2
-gathers) is written before the
+at its instruction. An early-clobber result (`x.gr64<early_clobber>` or
+`x.rdx<early_clobber>`) is written before the
 operands are read: `check_register_lifetimes()` rejects one whose register
 shares a unit with any register operand of its instruction other than the
 one tied to it, address registers of memory operands included. The
-allocator places such results while the dying operands still hold their
-registers, before freeing those, and gives a tied operand a copy when
-another operand reads the same value. An opcode that writes a result
-early says so in its `WriteRegister` (the generated AVX2 gathers do), and
+allocator reserves fixed early results before placing operands. It places
+class results while the dying operands still hold their registers and
+gives a tied class operand a copy when another operand reads the same
+value. An opcode that writes a result early says so in its `WriteRegister`
+(the generated AVX2 gathers and the guarded divide pseudos do), and
 the verifier rejects such a result without the mark, so that the check
 cannot be lost with it.

@@ -457,7 +457,6 @@ def add_reg_res(operation: MIOperation, operand_spec: MIOperandSpec) -> Value:
     assert operand_spec.result_index == len(operation.results)
     constraint = make_result_constraint(operand_spec.constraint)
     if operand_spec.early_clobber:
-        assert isinstance(constraint, RegisterClassResult)
         constraint.early_clobber = True
     tied_to = operand_spec.tied_to
     return add_reg_res_direct(operation, constraint, tied_to)
