@@ -492,6 +492,7 @@ from ..operands import (
     RelocationType,
     Segment,
     add_address_op,
+    add_high_byte_op,
     add_reg_op,
     add_reg_res,
     add_reg_res_direct,
@@ -7809,17 +7810,18 @@ def _isel_divrem(
         return constant_state, value
 
     lhs, rhs = g.data_inputs(instruction)
+    narrow = not signed and bits in (8, 16)
     fast32 = False
     if bits == 64 and not signed and unsigned_upper_bound(rhs) < 1 << 32:
         if unsigned_upper_bound(lhs) < 1 << 32:
             bits = 32
         else:
             fast32 = True
-    # The native divide reads 32 or 64 bits. Narrow divisors still need their
-    # explicit extension; folding those loads would over-read their storage.
+    # Fold only an exact-width divisor load. Promoting an odd or signed
+    # narrow divisor to the wider form would otherwise over-read its storage.
     match = (
         _match_load_address_operand(ctx, rhs)
-        if bits == typ.bits and bits in (32, 64) and not fast32
+        if bits == typ.bits and (narrow or bits in (32, 64)) and not fast32
         else None
     )
     state_input = _state_input(ctx, instruction)
@@ -7830,8 +7832,9 @@ def _isel_divrem(
             match = None
         else:
             state_input = contracted
-    lhs = extend_operand(lhs)
-    if match is None:
+    if not narrow or bits == 8:
+        lhs = extend_operand(lhs)
+    if match is None and not narrow:
         rhs = extend_operand(rhs)
     if signed:
         extend = I_CDQ if bits <= 32 else I_CQO
@@ -7846,27 +7849,49 @@ def _isel_divrem(
             operation, extend.RES_EDX if bits <= 32 else extend.RES_RDX
         )
         op = I_IDIV32r if bits <= 32 else I_IDIV64r
+    elif narrow:
+        op = x86_instructions.I_DIV8r if bits == 8 else x86_instructions.I_DIV16r
+        high_value = _isel_int_constant(ctx, 0, 32) if bits == 16 else None
     else:
         # MOV32 zeroes the whole register, including RDX's upper half for DIV64.
         high_value = _isel_int_constant(ctx, 0, 32)
         op = I_DIV32r if bits <= 32 else I_DIV64r_FAST32 if fast32 else I_DIV64r
     if match is not None:
-        op = (
-            (x86_instructions.I_IDIV32m if signed else x86_instructions.I_DIV32m)
-            if bits == 32
-            else (x86_instructions.I_IDIV64m if signed else x86_instructions.I_DIV64m)
-        )
-    low = op.OP_EAX if bits <= 32 else op.OP_RAX
-    high = op.OP_EDX if bits <= 32 else op.OP_RDX
-    quotient = op.RES_EAX if bits <= 32 else op.RES_RAX
-    remainder = op.RES_EDX if bits <= 32 else op.RES_RDX
+        if narrow:
+            op = x86_instructions.I_DIV8m if bits == 8 else x86_instructions.I_DIV16m
+        elif bits == 32:
+            op = x86_instructions.I_IDIV32m if signed else x86_instructions.I_DIV32m
+        else:
+            op = x86_instructions.I_IDIV64m if signed else x86_instructions.I_DIV64m
+    if narrow:
+        high = None if bits == 8 else op.OP_DX
+    else:
+        low = op.OP_EAX if bits <= 32 else op.OP_RAX
+        high = op.OP_EDX if bits <= 32 else op.OP_RDX
+        quotient = op.RES_EAX if bits <= 32 else op.RES_RAX
+        remainder = op.RES_EDX if bits <= 32 else op.RES_RDX
     operation = new_mi_operation(op, block)
     _isel_state_op(ctx, operation, op.OP_state, state_input)
-    if g.is_selected(lhs, ctx.function):
+    if narrow:
+        fixed_low = FixedRegisterOperand(R_RAX, subregister_index=X86SubReg.sub_16bit)
+        if g.is_selected(lhs, ctx.function):
+            add_mi_operand(operation, fixed_low, lhs)
+        else:
+            _isel_reg_op_direct(ctx, operation, fixed_low, lhs)
+    elif g.is_selected(lhs, ctx.function):
         add_reg_op(operation, low, lhs)
     else:
         _isel_reg_op(ctx, operation, low, lhs)
-    add_reg_op(operation, high, high_value)
+    if high is not None:
+        assert high_value is not None
+        if narrow:
+            add_mi_operand(
+                operation,
+                FixedRegisterOperand(R_RDX, subregister_index=X86SubReg.sub_16bit),
+                high_value,
+            )
+        else:
+            add_reg_op(operation, high, high_value)
     if match is not None:
         load, address = match
         _isel_address_op(ctx, operation, op.OP_src1, address)
@@ -7877,16 +7902,40 @@ def _isel_divrem(
     state = add_state_res(operation, op.RES_state)
     if match is not None:
         isel_map_state(ctx, match[0], state)
-    quotient_value = add_reg_res(operation, quotient)
-    remainder_value = add_reg_res(operation, remainder)
+    if narrow:
+        quotient_value = add_reg_res_direct(
+            operation, FixedRegisterResult(R_RAX, subregister_index=X86SubReg.sub_16bit)
+        )
+        remainder_value = (
+            quotient_value
+            if bits == 8
+            else add_reg_res_direct(
+                operation,
+                FixedRegisterResult(R_RDX, subregister_index=X86SubReg.sub_16bit),
+            )
+        )
+    else:
+        quotient_value = add_reg_res(operation, quotient)
+        remainder_value = add_reg_res(operation, remainder)
+    # DIV/IDIV leave flags undefined: model the clobber so a live comparison is
+    # never scheduled across it.
+    add_reg_res(operation, op.RES_EFLAGS)
+    if narrow:
+        quotient_value = _register_move(
+            ctx, block, I_MOVZX32rr8 if bits == 8 else I_MOVZX32rr16, quotient_value
+        )
+        if bits == 8:
+            extend_byte = x86_instructions.I_MOVZX32rr8_NOREX
+            move = new_mi_operation(extend_byte, block)
+            add_high_byte_op(move, extend_byte.OP_src, remainder_value)
+            remainder_value = add_reg_res(move, extend_byte.RES_dst)
+        else:
+            remainder_value = _register_move(ctx, block, I_MOVZX32rr16, remainder_value)
     result = (
         remainder_value
         if instruction.name in (generic_ops.I_SRem, generic_ops.I_URem)
         else quotient_value
     )
-    # DIV/IDIV leave flags undefined: model the clobber so a live comparison is
-    # never scheduled across it.
-    add_reg_res(operation, op.RES_EFLAGS)
     isel_map_state(ctx, instruction, state)
     isel_map_value(ctx, instruction, result)
     if pair is not None:

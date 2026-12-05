@@ -1,0 +1,140 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @unsigned_word(i16, i16)
+declare i32 @unsigned_byte(i8, ptr)
+declare i16 @signed_word(i16, i16)
+declare i32 @unsigned_word_mem(i16, ptr)
+declare i32 @unsigned_byte_regs(i8, i8)
+declare i32 @unsigned_i24(i24, i24)
+}
+g = import generic
+func @unsigned_word {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %q:llvm<i16>, %1:state = g.udiv %a, %b, %0
+    %r:llvm<i16>, %2:state = g.urem %a, %b, %1
+    %q32:llvm<i32> = g.zext %q
+    %3:llvm<i32> = g.iconst [16]
+    %upper:llvm<i32> = g.shl %q32, %3
+    %r32:llvm<i32> = g.zext %r
+    %both:llvm<i32> = g.or %upper, %r32
+    g.return
+    > ^exit %2, %both
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// unsigned_word:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movl	%edi, %eax
+// 	divw	%si
+// 	movzwl	%ax, %eax
+// 	shll	$16, %eax
+// 	movzwl	%dx, %edx
+// 	addl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unsigned_byte {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<ptr>):
+    %x:llvm<i8>, %1:state = g.load [align=1] %b, %0
+    %q:llvm<i8>, %2:state = g.udiv %a, %x, %1
+    %r:llvm<i8>, %3:state = g.urem %a, %x, %2
+    %q32:llvm<i32> = g.zext %q
+    %4:llvm<i32> = g.iconst [8]
+    %upper:llvm<i32> = g.shl %q32, %4
+    %r32:llvm<i32> = g.zext %r
+    %both:llvm<i32> = g.or %upper, %r32
+    g.return
+    > ^exit %3, %both
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// unsigned_byte:
+// 	.cfi_startproc
+// 	movzbl	(%rsi), %esi
+// 	movzbl	%dil, %eax
+// 	divb	%sil
+// 	movzbl	%al, %ecx
+// 	shll	$8, %ecx
+// 	movzbl	%ah, %eax
+// 	addl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @signed_word {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.srem %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// signed_word:
+// 	.cfi_startproc
+// 	movswl	%di, %eax
+// 	movswl	%si, %esi
+// 	cltd
+// 	idivl	%esi
+// 	movl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unsigned_word_mem {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<ptr>):
+    %x:llvm<i16>, %1:state = g.load [align=1] %b, %0
+    %r:llvm<i16>, %2:state = g.urem %a, %x, %1
+    %out:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// unsigned_word_mem:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movl	%edi, %eax
+// 	divw	(%rsi)
+// 	movzwl	%dx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unsigned_byte_regs {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.urem %a, %b, %0
+    %out:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %1, %out
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// unsigned_byte_regs:
+// 	.cfi_startproc
+// 	movzbl	%dil, %eax
+// 	divb	%sil
+// 	movzbl	%ah, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unsigned_i24 {
+  ^entry(%0:state, %a:llvm<i24>, %b:llvm<i24>):
+    %r:llvm<i24>, %1:state = g.urem %a, %b, %0
+    %out:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %1, %out
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// unsigned_i24:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	andl	$16777215, %eax
+// 	andl	$16777215, %esi
+// 	xorl	%edx, %edx
+// 	divl	%esi
+// 	movl	%edx, %eax
+// 	andl	$16777215, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

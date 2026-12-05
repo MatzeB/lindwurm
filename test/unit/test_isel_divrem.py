@@ -320,8 +320,8 @@ def test_memory_divisor_selection(opcode: str, bits: int, case: str) -> None:
     check_function(verify, selected)
     assert not verify.errors
     prefix = "IDIV" if opcode.startswith("s") else "DIV"
-    width = max(32, bits)
-    form = "m" if case == "plain" and bits in (32, 64) else "r"
+    width = max(32, bits) if opcode.startswith("s") else bits
+    form = "m" if case == "plain" and bits == width else "r"
     divides = [
         op
         for block in selected.blocks

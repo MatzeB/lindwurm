@@ -1471,14 +1471,17 @@ for one variable, which it does, where llc calls again.
 - **`mul`** (`_isel_mul()`): by 2, 3, 5 or 9 a LEA, by another power of two a
   shift, by an encodable constant `imul r, r/m, imm`, else `imul r, r/m`.
 - **Division** (`_isel_divrem()`): `sdiv`, `udiv`, `srem` and `urem` support
-  scalar widths 1 through 64. Narrow operands are sign- or zero-extended to
-  a native width. Signed division uses `cdq`/`cqo` and `idiv`; unsigned
-  division uses `div` with a zeroed high half. The selected result is the
-  quotient or remainder. All forms take state, since they may trap, and
-  model their EFLAGS clobber. A single-use 32/64-bit divisor load can fold
-  into the matching memory form. Contracting the input state retains sibling
-  reads and maps both the load and division outputs to the new state. Narrow
-  divisors keep their extension and register divide, avoiding over-reads.
+  scalar widths 1 through 64. Signed division uses `cdq`/`cqo` and `idiv`.
+  Unsigned runtime division at 8 and 16 bits uses `divb` and `divw` directly.
+  The byte form zero-extends the dividend into AX and returns AL and AH;
+  an explicit read of AH uses a NOREX extension. The word form clears DX
+  and divides DX:AX. Wider unsigned division uses `div` with a zeroed high
+  half. Odd widths and promoted signed operations extend their operands
+  to the selected width. The selected result is the quotient or remainder.
+  All forms take state, since they may trap, and model their EFLAGS clobber.
+  A single-use divisor load can fold if its access width matches the
+  instruction. Contracting the input state retains sibling reads and maps
+  both the load and division outputs to the new state.
   For unsigned i64 operations, the upper-bound analysis can prove both operands
   fit i32 and select a single native 32-bit divide. If only the divisor fits,
   `x86/division.py` supplies a balanced pseudo that tests the dividend's upper

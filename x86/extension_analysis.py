@@ -84,6 +84,7 @@ from .gen.instructions import (
     I_MOV64ri32,
     I_MOVMSKPDrr,
     I_MOVMSKPSrr,
+    I_MOVZX32rr8_NOREX,
     I_PEXTRBrri,
     I_PEXTRWrri,
     I_PMOVMSKBrr,
@@ -277,8 +278,13 @@ SIGN = ExtensionKind.SIGN
 
 # The facts an extension instruction leaves, besides that of a 32-bit write.
 _EXTENSION_FACTS: dict[object, Extensions] = {
-    name: (Extension(read, SIGN if signed else ZERO, width),)
-    for name, (read, signed, width) in EXTENSIONS.items()
+    **{
+        name: (Extension(read, SIGN if signed else ZERO, width),)
+        for name, (read, signed, width) in EXTENSIONS.items()
+    },
+    # The NOREX form can read a high byte. The result has eight bits,
+    # regardless of what is known about the low byte of the source.
+    I_MOVZX32rr8_NOREX: (Extension(8, ZERO),),
 }
 
 _WRITES_32 = Extension(32, ZERO)

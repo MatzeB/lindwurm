@@ -804,6 +804,16 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
         operands_results.append((f"RES_{name}", opinit))
 
     defs = instance.get("Defs", ())
+    # Both byte division subresults occupy one AX. Keep them together in
+    # MIR so an ordinary register spill preserves both.
+    if instance.get("!name", "").startswith(("DIV8", "IDIV8")) and {"AL", "AH"} <= {
+        arg["def"] for arg in defs
+    }:
+        defs = [
+            {"def": "AX" if arg["def"] == "AL" else arg["def"]}
+            for arg in defs
+            if arg["def"] != "AH"
+        ]
     for arg in defs:
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
