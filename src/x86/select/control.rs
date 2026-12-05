@@ -238,10 +238,12 @@ impl Selector<'_> {
                 .iter()
                 .copied()
                 .find(|&r| self.cx.value(r).ty != Type::State);
+            // Only results the function returns: a void caller may discard the callee's.
             let returned: Vec<ValueId> = match call_result
                 .map(|r| matchers::value_type(self.cx, r))
                 .and_then(|ty| crate::x86::abi::abi_parts(&ty).map(|members| members.len()))
             {
+                _ if self.return_values.is_empty() => Vec::new(),
                 Some(count) => {
                     let parts = self
                         .aggregate_parts
@@ -437,10 +439,11 @@ impl Selector<'_> {
     /// Why `call`, the last call before `ret`, cannot be a tail jump; none if it can (Python
     /// `_tail_call_obstacle`).
     ///
-    /// Return values must be forwarded unchanged, with matching types and no other uses, and the
-    /// callee must keep the registers the caller's caller expects kept. Arguments must be in
-    /// registers, except for a `musttail` call: its prototype matches the caller's, so its stack
-    /// arguments take the places of the incoming ones. A plain or `tail` call declines any
+    /// A returned value must be forwarded unchanged, with matching types and no other uses. A void
+    /// caller may discard an integer or pointer returned in a general-purpose register. The callee
+    /// must keep the registers the caller's caller expects kept. Arguments must be in registers,
+    /// except for a `musttail` call whose prototype matches the caller's. Its stack arguments
+    /// reuse the incoming slots. A plain or `tail` call declines any
     /// function with an alloca, because its storage must remain alive until the callee has
     /// returned; the `musttail` marker promises that the callee does not access it.
     fn tail_call_obstacle(
@@ -544,7 +547,16 @@ impl Selector<'_> {
                 return Ok(Some("the callee returns the result elsewhere"));
             }
         } else if !matches!(*call_result_type, LlvmType::Void) {
-            return Ok(Some("the call's result is not what the function returns"));
+            // A void caller may discard an integer or pointer returned in a general-purpose
+            // register.
+            let discardable = match &*call_result_type {
+                LlvmType::Pointer { .. } => true,
+                LlvmType::Integer(bits) => *bits <= 64,
+                _ => false,
+            };
+            if musttail || !self.return_values.is_empty() || !discardable || call_uses != 0 {
+                return Ok(Some("the call's result is not what the function returns"));
+            }
         }
         let caller = self.caller_calling_convention();
         let convention = self.call_convention(call, &view, &call_result_type, true)?;

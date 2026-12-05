@@ -83,11 +83,20 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
         cx.function,
         &Const::Global(pointer.clone(), routine.to_string()),
     );
+    // An explicit `notail` stays: the libc call must not become a tail jump either.
+    let notail = matchers::call_view(cx.context, operation)
+        .is_some_and(|view| view.tail_kind == crate::mir::generic::TailCallKind::Notail);
+    let tail_kind = if notail {
+        crate::mir::generic::TailCallKind::Notail
+    } else {
+        crate::mir::generic::TailCallKind::None
+    };
     let properties = build_call_properties(
         GenericOp::Call,
         Fields::new()
             .function_type(&function_type)
             .num_arguments(3)
+            .tail_kind(tail_kind)
             .runtime_call(true),
         None,
     )
