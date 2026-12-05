@@ -47,6 +47,27 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 18:43 UTC — Folly work: cycles of openssl, cpython and xz
+
+The cycle check that the before/after round (entry below) left out for
+these three suites. Base `25e4df41` against main `e8d0a6f0`, whose code
+is `3d17941c` with an allocator experiment that is off by default. Every
+workload's assembly differs between the two. Cycles by `-r 3 --offsets 2
+--cpu 2`, all workloads, on the same Zen 5 machine and toolchain.
+
+| Suite | Workloads | Cycles plain | Cycles PGO+ThinLTO |
+|---|---:|---:|---:|
+| openssl | 22 | +0.02% | +0.08% |
+| cpython | 26 | +0.01% | −0.48% |
+| xz | 5 | −1.14% | 0.00% |
+
+No workload of openssl or xz moves by more than 0.7% or 1.8%. cpython
+moves more per workload than in total. In plain builds, coroutines
++7.3%, scimark-montecarlo +3.5% and richards +2.1% against regex_dna
+−2.2% and json_loads −2.0%. With PGO+ThinLTO, unpack-list −5.3% and
+chaos +1.6%. Their instruction counts moved by at most 0.6% in the
+round, so these are taken for code placement.
+
 ## 2026-12-05 09:20 UTC — Before/after round for the Folly work
 
 Base `25e4df41` (main before the Folly work) against main after it,
