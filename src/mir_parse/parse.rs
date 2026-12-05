@@ -312,15 +312,24 @@ impl<'a> Parser<'a> {
                 .ok_or_else(|| p.error(format!("unknown subregister index '{word}'")))
         };
         if let Some(register) = Register::by_text_name(name) {
+            // A result may be marked early-clobber, after its subregister index.
             let mut subreg = None;
-            if self.eat('<') {
+            let mut early_clobber = false;
+            while !early_clobber && self.eat('<') {
                 let word = self.name()?;
-                subreg = Some(subregister(self, &word)?);
+                if word == "early_clobber" {
+                    early_clobber = true;
+                } else if subreg.is_none() {
+                    subreg = Some(subregister(self, &word)?);
+                } else {
+                    return Err(self.error("expected 'early_clobber' after the subregister index"));
+                }
                 self.expect('>')?;
             }
             return Ok(Type::Register(FixedRegister {
                 register,
                 subregister: subreg,
+                early_clobber,
             }));
         }
         let Some(class) = RegisterClass::by_text_name(name) else {
@@ -853,14 +862,18 @@ impl<'a> Parser<'a> {
             // A result the opcode writes early is marked so whether the text says it or not, as
             // the operand ties come from the opcode.
             if let Some(instruction) = machine
-                && let Type::Class(constraint) = &mut ty
+                && matches!(ty, Type::Class(_) | Type::Register(_))
                 && instruction.info().operands().iter().any(|spec| {
                     matches!(*spec, crate::x86::instructions::OperandSpec::WriteRegister {
                         result, early_clobber: true, ..
                     } if usize::from(result) == index)
                 })
             {
-                constraint.early_clobber = true;
+                match &mut ty {
+                    Type::Class(constraint) => constraint.early_clobber = true,
+                    Type::Register(fixed) => fixed.early_clobber = true,
+                    _ => {}
+                }
             }
             let result = self.context.add_result(op, ty);
             self.define(s, name, result)?;

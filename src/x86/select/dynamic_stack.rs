@@ -41,6 +41,7 @@ fn rsp_type() -> Type {
     Type::Register(FixedRegister {
         register: Register::by_text_name("rsp").expect("rsp"),
         subregister: None,
+        early_clobber: false,
     })
 }
 

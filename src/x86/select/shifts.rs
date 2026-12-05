@@ -165,6 +165,7 @@ impl Selector<'_> {
         properties.operand_constraints[index] = Some(Type::Register(FixedRegister {
             register: rcx,
             subregister: Some(sub_8bit),
+            early_clobber: false,
         }));
         Ok(Selected::Value(built.result("dst")))
     }

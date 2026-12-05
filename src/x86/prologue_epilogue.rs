@@ -80,6 +80,7 @@ fn fixed(register: Register) -> Type {
     Type::Register(FixedRegister {
         register,
         subregister: None,
+        early_clobber: false,
     })
 }
 

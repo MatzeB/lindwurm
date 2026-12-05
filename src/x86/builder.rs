@@ -80,11 +80,13 @@ fn fixed_register(register: Register) -> FixedRegister {
         return FixedRegister {
             register: parent,
             subregister: Some(sub_32bit),
+            early_clobber: false,
         };
     }
     FixedRegister {
         register,
         subregister: None,
+        early_clobber: false,
     }
 }
 
@@ -650,8 +652,12 @@ impl MachineBuilder {
                         name.into()
                     };
                     let mut ty = replaced(&key).unwrap_or_else(|| result_constraint(constraint));
-                    if early_clobber && let Type::Class(class) = &mut ty {
-                        class.early_clobber = true;
+                    if early_clobber {
+                        match &mut ty {
+                            Type::Class(class) => class.early_clobber = true,
+                            Type::Register(fixed) => fixed.early_clobber = true,
+                            _ => {}
+                        }
                     }
                     results.push((key, context.add_result(op, ty)));
                 }

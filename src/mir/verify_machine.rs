@@ -368,7 +368,10 @@ impl MachineCheck<'_> {
                     }
                     if let Some(found) = results.get(usize::from(result)) {
                         self.check_register_constraint(&what, Some(found), constraint);
-                        if early_clobber && !matches!(found, Type::Class(c) if c.early_clobber) {
+                        if early_clobber
+                            && !matches!(found, Type::Class(c) if c.early_clobber)
+                            && !matches!(found, Type::Register(r) if r.early_clobber)
+                        {
                             // Without the mark nothing keeps the result out of the registers of
                             // the operands (the register verifier).
                             self.error(format!(
@@ -565,6 +568,7 @@ fn check_edge_bank(argument: &Type, value_type: &Type) -> Result<(), String> {
             Some(register) => Type::Register(crate::mir::FixedRegister {
                 register,
                 subregister: None,
+                early_clobber: false,
             }),
             None => return Ok(()),
         },

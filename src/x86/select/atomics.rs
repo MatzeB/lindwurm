@@ -106,6 +106,7 @@ impl Selector<'_> {
         let constraint = Type::Register(FixedRegister {
             register: rax,
             subregister: sub_register(bits),
+            early_clobber: false,
         });
         let properties = self
             .cx

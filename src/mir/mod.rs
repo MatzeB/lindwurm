@@ -47,6 +47,9 @@ pub enum Type {
 pub struct FixedRegister {
     pub register: crate::x86::registers::Register,
     pub subregister: Option<crate::x86::registers::SubRegIndex>,
+    /// Only for results: written before the instruction has read its operands
+    /// (`x.rdx<early_clobber>`).
+    pub early_clobber: bool,
 }
 
 /// A register class constraint (Python's `RegisterClassOperand` and `RegisterClassResult`).
@@ -190,6 +193,9 @@ impl fmt::Display for Type {
                 write!(f, "x.{}", fixed.register.text_name())?;
                 if let Some(sub) = fixed.subregister {
                     write!(f, "<{}>", sub.name())?;
+                }
+                if fixed.early_clobber {
+                    f.write_str("<early_clobber>")?;
                 }
                 Ok(())
             }

@@ -718,6 +718,7 @@ impl Selector<'_> {
                     Type::Register(crate::mir::FixedRegister {
                         register,
                         subregister: None,
+                        early_clobber: false,
                     }),
                     self.input_of(*source),
                 );

@@ -1135,7 +1135,26 @@ impl<'a> Emitter<'a> {
         }
         if GUARDED_DIVISIONS.contains(&opcode) {
             // One modeled full-width divisor is read through both register views.
-            let text = att_register(operand_register(cx, operation, opcode, 3, Some(sub_32bit))?)?;
+            let divisor = opcode
+                .info()
+                .operands()
+                .iter()
+                .find_map(|spec| match *spec {
+                    OperandSpec::ReadRegister {
+                        name: "src1",
+                        operand,
+                        ..
+                    } => Some(usize::from(operand)),
+                    _ => None,
+                })
+                .ok_or("a guarded division without src1")?;
+            let text = att_register(operand_register(
+                cx,
+                operation,
+                opcode,
+                divisor,
+                Some(sub_32bit),
+            )?)?;
             asmstring = asmstring.replace("$divisor32", &text);
         }
         if opcode == TLS_desc64 {

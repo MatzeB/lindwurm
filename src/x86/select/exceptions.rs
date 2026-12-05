@@ -60,6 +60,7 @@ impl Selector<'_> {
             Type::Register(FixedRegister {
                 register: Register::by_text_name(name).expect("a register"),
                 subregister: None,
+                early_clobber: false,
             })
         };
         let parts = vec![

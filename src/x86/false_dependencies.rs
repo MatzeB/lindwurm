@@ -321,6 +321,7 @@ fn pick_undef_source(
                 Type::Register(FixedRegister {
                     register: actual,
                     subregister: None,
+                    early_clobber: false,
                 }),
             );
             crate::x86::regalloc::evex::use_evex_form(cx, operation, forms);
@@ -362,6 +363,7 @@ fn pick_undef_source(
         Type::Register(FixedRegister {
             register: best,
             subregister: None,
+            early_clobber: false,
         }),
     );
     crate::x86::regalloc::evex::use_evex_form(cx, operation, forms);

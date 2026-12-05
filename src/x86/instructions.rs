@@ -320,6 +320,17 @@ pub mod spec {
             omissible: false,
         }
     }
+    /// A result the instruction writes before reading its operands.
+    pub const fn we(name: &'static str, result: u8, constraint: Constraint) -> OperandSpec {
+        OperandSpec::WriteRegister {
+            name,
+            result,
+            constraint,
+            tied_to: None,
+            early_clobber: true,
+            omissible: false,
+        }
+    }
     /// A result tied to operand `tied` that the instruction writes before reading its operands.
     pub const fn wte(
         name: &'static str,

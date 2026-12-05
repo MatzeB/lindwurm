@@ -93,8 +93,10 @@ fn same_properties(cx: &Context, x: OperationId, y: OperationId) -> bool {
 /// instruction asked of the register.
 fn argument_type(cx: &Context, value: ValueId) -> Type {
     let mut ty = cx.value(value).ty.clone();
-    if let Type::Class(class) = &mut ty {
-        class.early_clobber = false;
+    match &mut ty {
+        Type::Class(class) => class.early_clobber = false,
+        Type::Register(fixed) => fixed.early_clobber = false,
+        _ => {}
     }
     ty
 }

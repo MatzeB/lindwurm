@@ -214,6 +214,7 @@ impl Selector<'_> {
             Type::Register(crate::mir::FixedRegister {
                 register,
                 subregister: None,
+                early_clobber: false,
             }),
         );
         self.received_registers.insert(name.to_string(), value);

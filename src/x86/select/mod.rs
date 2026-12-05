@@ -205,6 +205,7 @@ fn fixed(name: &str) -> Type {
     Type::Register(FixedRegister {
         register: register(name),
         subregister: None,
+        early_clobber: false,
     })
 }
 
@@ -395,6 +396,7 @@ impl<'a> Selector<'a> {
                             Type::Register(FixedRegister {
                                 register,
                                 subregister: None,
+                                early_clobber: false,
                             })
                         })
                         .unwrap_or_else(|| fixed(name))
@@ -1167,6 +1169,7 @@ impl<'a> Selector<'a> {
                             Type::Register(FixedRegister {
                                 register,
                                 subregister: None,
+                                early_clobber: false,
                             }),
                         );
                     }

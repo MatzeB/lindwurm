@@ -606,11 +606,17 @@ def extra_instructions():
     keep.append(("RES_state", ("ws", 0)))
     life = [("OP_state", ("rs", 0)), ("OP_address", ("address", "address", 0, "plain")), ("RES_state", ("ws", 0))]
     life_layout = ((("address", "plain"), "address"),)
-    fast = [("OP_state", ("rs", 0)), ("OP_RAX", ("rr", "", 1, ("reg", "RAX"))),
-            ("OP_RDX", ("rr", "", 2, ("reg", "RDX"))), ("OP_src1", ("rr", "src1", 3, gr64)),
-            ("RES_state", ("ws", 0)), ("RES_RAX", ("wr", "", 1, ("reg", "RAX"), None)),
-            ("RES_RDX", ("wr", "", 2, ("reg", "RDX"), None)),
-            ("RES_EFLAGS", ("wr", "", 3, ("reg", "EFLAGS"), None))]
+    def guarded_division(reads_high):
+        # x86/division.py: only the short-dividend form reads RDX; the others write it first.
+        high = [("OP_RDX", ("rr", "", 2, ("reg", "RDX")))] if reads_high else []
+        return ([("OP_state", ("rs", 0)), ("OP_RAX", ("rr", "", 1, ("reg", "RAX")))] + high
+                + [("OP_src1", ("rr", "src1", 3 if reads_high else 2, gr64)),
+                   ("RES_state", ("ws", 0)), ("RES_RAX", ("wr", "", 1, ("reg", "RAX"), None)),
+                   ("RES_RDX", ("wr", "", 2, ("reg", "RDX"), None, not reads_high)),
+                   ("RES_EFLAGS", ("wr", "", 3, ("reg", "EFLAGS"), None))])
+
+    fast = guarded_division(False)
+    short = guarded_division(True)
     fast_asm = ("movq\t%rax, %rdx\n\tshrq\t$32, %rdx\n\tjnz\t1f\n\txorl\t%edx, %edx\n\tdivl\t$divisor32\n"
                 "\tjmp\t2f\n1:\n\txorl\t%edx, %edx\n\tdivq\t$src1\n2:")
     guarded_asm = ("movq\t%rax, %rdx\n\torq\t$src1, %rdx\n\tshrq\t$32, %rdx\n\tjnz\t1f\n\t"
@@ -629,7 +635,7 @@ def extra_instructions():
         ("INLINEASM", {"AsmString": "", "_layout": asm_layout}, asm, "NONE", ["CLOBBERS"]),
         ("DIV64r_FAST32", {"AsmString": fast_asm, "_layout": ()}, fast, "NONE", []),
         ("DIV64r_GUARDED", {"AsmString": guarded_asm, "_layout": ()}, fast, "NONE", []),
-        ("DIV64r_SHORT_DIVIDEND", {"AsmString": short_asm, "_layout": ()}, fast, "NONE", []),
+        ("DIV64r_SHORT_DIVIDEND", {"AsmString": short_asm, "_layout": ()}, short, "NONE", []),
         ("IDIV64r_GUARDED", {"AsmString": iguarded_asm, "_layout": ()}, fast, "NONE", []),
         # x86/lifetime.py: the fresh contents versions of a discarded lifetime boundary.
         ("LIFETIME_CONTENTS", {"AsmString": "", "_layout": ()}, [], "NONE", ["NO_CODE"]),
@@ -661,7 +667,8 @@ def x87_instructions(repo: Path, supported):
         if kind == "ReadRegister":
             return (f"OP_{spec.name}", ("rr", spec.name or "", spec.operand_index, constraint(spec.constraint)))
         if kind == "WriteRegister":
-            return (f"RES_{spec.name}", ("wr", spec.name or "", spec.result_index, constraint(spec.constraint), None))
+            return (f"RES_{spec.name}", ("wr", spec.name or "", spec.result_index, constraint(spec.constraint), None,
+                                         spec.early_clobber))
         if kind == "AddressOperand":
             return (f"OP_{spec.name}", ("address", spec.name, spec.size, "plain"))
         return None  # The expression program is a property, not an operand.
@@ -763,6 +770,8 @@ def rust_spec(spec) -> str:
     if kind == "wr":
         if len(spec) > 6 and spec[6]:
             return f"spec::wro({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])})"
+        if len(spec) > 5 and spec[5] and spec[4] is None:
+            return f"spec::we({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])})"
         if len(spec) > 5 and spec[5]:
             return f"spec::wte({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])}, {spec[4]})"
         if spec[4] is not None:

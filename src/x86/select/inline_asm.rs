@@ -71,6 +71,7 @@ fn fixed(register: Register, bits: u32) -> FixedRegister {
     FixedRegister {
         register: full,
         subregister: index,
+        early_clobber: false,
     }
 }
 

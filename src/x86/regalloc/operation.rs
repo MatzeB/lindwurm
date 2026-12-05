@@ -1208,6 +1208,30 @@ pub fn allocate_operation(
         pinned.insert(origin(&env.ctx, operand_value));
     }
 
+    let mut fixed_early: Vec<ValueId> = Vec::new();
+    let mut early: Vec<ValueId> = Vec::new();
+    for &result in &results {
+        match &env.cx.value(result).ty {
+            Type::Register(fixed) if fixed.early_clobber => fixed_early.push(result),
+            Type::Class(class)
+                if class.early_clobber
+                    && tied_operand_of(env.cx, operation, env.cx.value(result).number)
+                        .is_none() =>
+            {
+                early.push(result);
+            }
+            _ => {}
+        }
+    }
+    if !fixed_early.is_empty() {
+        // Reserve these registers before placing any inputs. If an input already holds one,
+        // preserve or spill it and resolve its new location below.
+        assign_results(env, state, operation, &fixed_early, &mut pinned, &[]);
+        for &result in &fixed_early {
+            pinned.insert(result);
+        }
+    }
+
     pin_fixed_and_tied(
         env,
         state,
@@ -1221,17 +1245,6 @@ pub fn allocate_operation(
     );
     // A commutation or a copy of part of a value changed the constraints in place.
     let constraints = constraints_of(env.cx, operation);
-    let early: Vec<ValueId> = results
-        .iter()
-        .copied()
-        .filter(|&r| match &env.cx.value(r).ty {
-            Type::Class(class) => {
-                class.early_clobber
-                    && tied_operand_of(env.cx, operation, env.cx.value(r).number).is_none()
-            }
-            _ => false,
-        })
-        .collect();
     let vacated = resolve_operands(
         env,
         state,
@@ -1251,12 +1264,15 @@ pub fn allocate_operation(
         for &(value, register) in &vacated {
             free_register(&env.ctx, state, value, register);
         }
-        results.retain(|r| !early.contains(r));
+    }
+    if !fixed_early.is_empty() || !early.is_empty() {
+        results.retain(|r| !fixed_early.contains(r) && !early.contains(r));
     }
     assign_results(env, state, operation, &results, &mut pinned, &vacated);
 
     // Free unused registers.
-    for &result in &results {
+    let all_results: Vec<ValueId> = env.cx.operation(operation).results().to_vec();
+    for result in all_results {
         maybe_free_unused_value(env, state, result);
     }
 

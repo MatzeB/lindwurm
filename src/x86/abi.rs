@@ -1147,5 +1147,6 @@ fn fixed_register(name: &str) -> crate::mir::FixedRegister {
     crate::mir::FixedRegister {
         register,
         subregister: None,
+        early_clobber: false,
     }
 }

@@ -599,6 +599,7 @@ impl Selector<'_> {
                 _ => Type::Register(FixedRegister {
                     register,
                     subregister: None,
+                    early_clobber: false,
                 }),
             };
             let input = if self.is_selected(*argument) {
@@ -630,6 +631,7 @@ impl Selector<'_> {
                     Type::Register(FixedRegister {
                         register,
                         subregister: None,
+                        early_clobber: false,
                     }),
                     Input::Now(value),
                 );
@@ -648,6 +650,7 @@ impl Selector<'_> {
             let constraint = Type::Register(FixedRegister {
                 register: rax,
                 subregister: Some(crate::x86::registers::sub_8bit),
+                early_clobber: false,
             });
             builder = builder.extra_operand(constraint, Input::Empty);
         }
@@ -673,6 +676,7 @@ impl Selector<'_> {
                     Type::Register(FixedRegister {
                         register,
                         subregister: None,
+                        early_clobber: false,
                     })
                 };
                 builder = builder.extra_result(&format!("return{index}"), constraint);
@@ -694,15 +698,18 @@ impl Selector<'_> {
                         Type::Register(FixedRegister {
                             register: r,
                             subregister: None,
+                            early_clobber: false,
                         })
                     })
                     .unwrap_or(Type::Register(FixedRegister {
                         register,
                         subregister: None,
+                        early_clobber: false,
                     })),
                 _ => Type::Register(FixedRegister {
                     register,
                     subregister: None,
+                    early_clobber: false,
                 }),
             };
             let constraint = if matches!(name.as_str(), "st0" | "st1") {

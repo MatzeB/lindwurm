@@ -897,6 +897,7 @@ impl Selector<'_> {
                 Type::Register(FixedRegister {
                     register: Register::by_text_name(name).expect("a register"),
                     subregister: Some(crate::x86::registers::sub_16bit),
+                    early_clobber: false,
                 })
             };
             let mut builder = MachineBuilder::new(opcode, block)
@@ -962,11 +963,16 @@ impl Selector<'_> {
             let built =
                 self.build(MachineBuilder::new(extend, block).reg(low_key, self.input_of(lhs)))?;
             lhs = built.result(low_result);
-            high_value = built.result(high_result);
+            high_value = Some(built.result(high_result));
             opcode = if narrow { IDIV32r } else { IDIV64r };
         } else {
-            // MOV32 zeroes the whole register, including RDX's upper half for DIV64.
-            high_value = self.int_constant(&num_bigint::BigInt::from(0), 32)?;
+            // MOV32 zeroes the whole register, including RDX's upper half for DIV64. Only the
+            // short-dividend form of the guarded divides reads it.
+            high_value = if guarded.is_none() || guarded == Some(DIV64r_SHORT_DIVIDEND) {
+                Some(self.int_constant(&num_bigint::BigInt::from(0), 32)?)
+            } else {
+                None
+            };
             opcode = if narrow {
                 DIV32r
             } else {
@@ -990,8 +996,10 @@ impl Selector<'_> {
         };
         let mut builder = MachineBuilder::new(opcode, block)
             .state(Input::Later(state_input))
-            .reg(low, self.input_of(lhs))
-            .reg(high, Input::Now(high_value));
+            .reg(low, self.input_of(lhs));
+        if let Some(high_value) = high_value {
+            builder = builder.reg(high, Input::Now(high_value));
+        }
         if let Some((_, address)) = matched.as_ref() {
             builder = self.with_address(builder, "src1", address, false)?;
         } else {
