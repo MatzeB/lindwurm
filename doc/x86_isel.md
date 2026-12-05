@@ -1489,7 +1489,9 @@ for one variable, which it does, where llc calls again.
   instruction. Contracting the input state retains sibling reads and maps
   both the load and division outputs to the new state.
   For unsigned i64 operations, the upper-bound analysis can prove both operands
-  fit i32 and select a single native 32-bit divide. If only the divisor fits,
+  fit i32 and select a single native 32-bit divide; it counts the unsigned
+  comparisons with constants that the branches into the divide's block took
+  (`dominated_upper_bound()`), as a loop guard bounds a trip count's divisor. If only the divisor fits,
   `x86/division.py` supplies a balanced pseudo that tests the dividend's upper
   half and chooses DIV32 or DIV64. Both paths produce full-width quotient and
   remainder; DIV32 zeroes their upper halves. The divisor's proven bound is

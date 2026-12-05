@@ -64,3 +64,18 @@ define i64 @urem_goldmont(i64 %a, i64 %b) "tune-cpu"="goldmont" {
   %r = urem i64 %a, %b
   ret i64 %r
 }
+
+; The branch into the divide bounds the divisor: only the dividend is
+; tested.
+define i64 @udiv_branch_bound(i64 %a, i64 %b) {
+entry:
+  %small = icmp ult i64 %b, 4097
+  br i1 %small, label %divide, label %exit
+
+divide:
+  %q = udiv i64 %a, %b
+  ret i64 %q
+
+exit:
+  ret i64 0
+}

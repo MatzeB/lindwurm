@@ -3,7 +3,8 @@
 // known to fit 32 bits tests them and divides with DIV32 if they do
 // (x86/division.py); the dividend alone known to fit is compared with the
 // divisor instead. Hashes, size optimization and a CPU without slow 64-bit
-// divides keep the plain DIV64.
+// divides keep the plain DIV64; a divisor bounded by the branch into the
+// divide is not tested.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -14,6 +15,7 @@ declare i64 @urem_hash(i64, i64)
 declare i64 @urem_hash_loop(i64, i64, i64)
 declare i64 @urem_optsize(i64, i64) optsize
 declare i64 @urem_goldmont(i64, i64) "tune-cpu"="goldmont"
+declare i64 @udiv_branch_bound(i64, i64)
 }
 g = import generic
 func @urem_any {
@@ -184,6 +186,46 @@ func @urem_goldmont {
 // 	movq	%rdi, %rax
 // 	divq	%rsi
 // 	movq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @udiv_branch_bound {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4097]
+    %small:llvm<i1> = g.icmp [pred=$g.ult] %b, %1
+    %2:llvm<i64> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %small
+    > ^divide %0
+    > ^exit %0
+  ^divide(%3:state):
+    %q:llvm<i64>, %4:state = g.udiv %a, %b, %3
+    g.return
+    > ^abi_exit %4, %q
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5, %2
+  ^abi_exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// udiv_branch_bound:
+// 	.cfi_startproc
+// 	cmpq	$4097, %rsi
+// 	jb	.LBB7_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB7_2:
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	xorl	%edx, %edx
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 2:
 // 	retq
 // 	.cfi_endproc
 // ```

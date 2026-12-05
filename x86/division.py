@@ -18,7 +18,9 @@ and divides with DIV32 if they do, with the full-width divide otherwise:
 
 All paths return full-width RAX/RDX values, because a 32-bit DIV zeroes
 their upper halves. RDX is an explicit zero input, excluding its use for a
-live divisor while the pseudo uses it for the width test.
+live divisor while the pseudo uses it for the width test. An undefined input
+would not do: it is never live, so the divisor could stay in RDX. The zero is
+a zeroing idiom the core drops at rename.
 
 For example, `I_DIV64r_GUARDED` with the divisor in RCX emits
 `movq %rax, %rdx; orq %rcx, %rdx; shrq $32, %rdx; jnz 1f; divl %ecx;

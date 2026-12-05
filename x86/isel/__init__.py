@@ -35,7 +35,7 @@ from isel.alloca_lifetime import has_scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.extensions import ExtensionKind
-from isel.generic_analysis.bounds import unsigned_upper_bound
+from isel.generic_analysis.bounds import dominated_upper_bound, unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.generic_ext_ops import (
     I_FMA,
@@ -8034,8 +8034,12 @@ def _isel_divrem(
     lhs, rhs = g.data_inputs(instruction)
     narrow = not signed and bits in (8, 16)
     guarded: MIOperationName | None = None
-    dividend_fits = unsigned_upper_bound(lhs) < 1 << 32
-    if bits == 64 and not signed and unsigned_upper_bound(rhs) < 1 << 32:
+    dividend_fits = dominated_upper_bound(lhs, instruction.block) < 1 << 32
+    if (
+        bits == 64
+        and not signed
+        and dominated_upper_bound(rhs, instruction.block) < 1 << 32
+    ):
         if dividend_fits:
             bits = 32
         else:
