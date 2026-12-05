@@ -993,8 +993,12 @@ stores, bitcasts between vectors, the floating-point intrinsics `sqrt`,
 saturating arithmetic, integer add/and/or/xor reductions, the conversions
 between dword and floating-point lanes and between floats and doubles,
 integer extensions from a vector of at most 256 bits (`vpmovsx`/`vpmovzx`,
-from memory where the source is a load only they read) and truncations to
-one, compares whose masks are extended to their lanes, lane extracts and
+from memory where the source is a load only they read; on Zen 5 one to four
+or eight times the lane width from an XMM register in two steps, the first
+into a YMM register, `widen_through_ymm`: there the 512-bit `vpmovzxbd` of
+an XMM register holds back a loop whose loads miss the cache, which the
+512-bit extension of a YMM register does not, though both are as quick on
+their own) and truncations to one, compares whose masks are extended to their lanes, lane extracts and
 inserts (at a constant index from the 128 bits that hold the lane,
 `vextracti32x4`, at a variable one through a stack slot), masked loads
 and stores, the 512-bit `pmaddwd` (below) and the sign bits of a mask

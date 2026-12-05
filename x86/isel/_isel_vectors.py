@@ -2657,6 +2657,19 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         )
         if folded is not None:
             return folded
+        if ctx.zmm and ctx.policy.widen_through_ymm and target_width >= 4 * width:
+            # Into a YMM register first, then the 512-bit extension of that
+            # (`widen_through_ymm`).
+            half = target_width // 2
+            outer = ctx.ymm, ctx.zmm
+            ctx.ymm, ctx.zmm = True, False
+            try:
+                result = _unary(
+                    ctx, block, ins.PACKED_EXTEND_FORMS[signed, width, half][0], result
+                )
+            finally:
+                ctx.ymm, ctx.zmm = outer
+            reg = ins.PACKED_EXTEND_FORMS[signed, half, target_width][0]
         return _unary(ctx, block, reg, result)
     while width < target_width:
         zero = _bits(ctx, 0)

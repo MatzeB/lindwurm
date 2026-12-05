@@ -112,6 +112,12 @@ class X86Policy:
     high_multiply_division: bool = False
     # Lower shift/add factors on serial multiply/xorshift loop chains.
     split_serial_multiply: bool = False
+    # Extend a ZMM register's lanes to four or eight times their width from
+    # an XMM register in two steps, the first into a YMM register (`vpmovzxbw`
+    # and `vpmovzxwd` for `vpmovzxbd`), where the one 512-bit extension from
+    # an XMM register holds a loop up whose loads miss the cache (tuning
+    # CPUs in _WIDEN_THROUGH_YMM_CPUS; doc/x86_vectors.md, "ZMM registers").
+    widen_through_ymm: bool = False
     # Call through a loaded pointer with the load folded in, `call *mem`;
     # off where that slows the loads and stores of stack slots around it
     # (tuning CPUs in _REGISTER_CALL_TARGET_CPUS), unless for size.
@@ -351,6 +357,14 @@ _HIGH_MULTIPLY_DIVISION_CPUS = frozenset({"znver3", "znver4", "znver5", "znver6"
 _REGISTER_CALL_TARGET_CPUS = frozenset(
     {"znver2", "znver3", "znver4", "znver5", "znver6"}
 )
+
+# Tuning CPUs on which a 512-bit `vpmovzxbd` (or `vpmovzxbq`, `vpmovzxwq`,
+# and the sign-extending forms) of an XMM register, in a loop that waits on
+# loads missing the cache, slows it by a quarter, though by itself it is as
+# quick as the 512-bit extension of a YMM register: Zen 5. Two steps through
+# a YMM register take an instruction more and none of that
+# (`widen_through_ymm`). LLVM uses the one instruction.
+_WIDEN_THROUGH_YMM_CPUS = frozenset({"znver5"})
 
 
 DEFAULT_POLICY = X86Policy()
@@ -594,6 +608,7 @@ def policy_from_attributes(
         and tune_cpu in _HIGH_MULTIPLY_DIVISION_CPUS
         and X86Feature.FeatureBMI2 in features,
         split_serial_multiply=not optimize_for_size and tune_cpu == "znver5",
+        widen_through_ymm=not optimize_for_size and tune_cpu in _WIDEN_THROUGH_YMM_CPUS,
         fold_call_target_loads=optimize_for_size
         or tune_cpu not in _REGISTER_CALL_TARGET_CPUS,
         isel_am_latency_folds=not optimize_for_size,
