@@ -225,6 +225,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "dispatch-counts-any-read",
                     "dispatch-keeps-recipes",
                     "dispatch-nearest-reader",
+                    "defer-guarded-recipes",
                     "keep-filled-stores",
                     "store-on-edges",
                     "join-hint-any-edge",

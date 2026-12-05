@@ -1287,6 +1287,54 @@ fn rarely_read_after_dispatch(
         < 1.0
 }
 
+/// Keep recipes out of a profiled loop header that rarely reaches a read (the experiment
+/// `defer-guarded-recipes`, Python `_defer_guarded_recipe`).
+///
+/// A register at the header obliges every incoming edge to supply it. If the other arm skips all
+/// the reads, restoring at those reads can cost less than recreating it on a hot backedge that
+/// lost the register. Require an exclusive cold successor that dominates every read so a short
+/// next-use distance on one arm does not stand for both.
+fn defer_guarded_recipe(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    value: ValueId,
+    next_uses: &FlowCursor,
+) -> bool {
+    let outgoing = cx.block(block).outgoing();
+    if outgoing.len() != 2
+        || !crate::mir::has_profiled_probabilities(cx, block)
+        || !is_rematerializable(cx, value)
+    {
+        return false;
+    }
+    let block_weight = weight(ctx, block);
+    if 4.0 * next_uses.lookahead(value).use_weight >= block_weight {
+        return false;
+    }
+    let (left, right) = (outgoing[0], outgoing[1]);
+    let left_weight = super::operation::edge_weight(cx, ctx, left);
+    let right_weight = super::operation::edge_weight(cx, ctx, right);
+    let cold = if left_weight <= right_weight {
+        cx.edge(left).dest
+    } else {
+        cx.edge(right).dest
+    };
+    if cx.block(cold).incoming().len() != 1 || 8.0 * left_weight.min(right_weight) > block_weight {
+        return false;
+    }
+    let dominators = ctx.dominators.as_ref().expect("dominators");
+    cx.value(value).uses().iter().all(|&use_| {
+        let reader = match cx.operand(use_).owner {
+            OperandOwner::Edge(edge) => cx.edge(edge).source,
+            OperandOwner::Operation(operation) => {
+                cx.operation(operation).block.expect("a placed reader")
+            }
+        };
+        dominators.dominates(cold, reader)
+    })
+}
+
 /// Place one live-through value in the shared loop-entry priority order.
 ///
 /// A value keeps the register it arrives in when that one is free, survives the loop's clobbers and
@@ -1312,6 +1360,11 @@ fn place_loop_live_in(
         .iter()
         .any(|e| e == "dispatch-keeps-rare-reads")
         && rarely_read_after_dispatch(env.cx, &env.ctx, block, state, value)
+    {
+        return;
+    }
+    if experiment(&env.ctx, "defer-guarded-recipes")
+        && defer_guarded_recipe(env.cx, &env.ctx, block, value, next_uses)
     {
         return;
     }
