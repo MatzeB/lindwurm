@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import gcd
 
-from ir.ir import INVALID_BLOCK, Block, Operation, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -708,6 +708,62 @@ def _shift(operation: Operation, value: Value, amount: Value) -> Value:
     return _join(operation, _shift_limbs(operation, name, words, count))
 
 
+def _comparison_user(value: Value, name: MIOperationName) -> Operation | None:
+    """The single local reader of a comparison or its extension."""
+    if len(value.uses) == 1:
+        use = value.uses[0]
+        if (
+            isinstance(use, OpOperand)
+            and use.owner.name is name
+            and use.owner.block is g.value_block(value)
+        ):
+            return use.owner
+    return None
+
+
+def _accumulate_comparison(
+    operation: Operation, lhs: Value, rhs: Value, policy: WideIntegerPolicy
+) -> bool:
+    """Count a two-limb unsigned comparison without materializing its result."""
+    if not policy.carry_operations or g.value_type(lhs) != IntegerType(128):
+        return False
+    pred = operation.props(CompareProperties).pred
+    if pred not in (Predicate.ULT, Predicate.UGE, Predicate.UGT, Predicate.ULE):
+        return False
+    extension = _comparison_user(operation.results[0], ops.I_ZExt)
+    if extension is None or g.value_type(extension.results[0]) != _LIMB.llvm_type:
+        return False
+    add = _comparison_user(extension.results[0], ops.I_Add)
+    if add is None:
+        return False
+    first, second = g.data_inputs(add)
+    count = second if first is extension.results[0] else first
+    block = operation.block
+    if pred in (Predicate.UGT, Predicate.ULE):
+        lhs, rhs = rhs, lhs
+    lo, hi = _parts(block, lhs)
+    rlo, rhi = _parts(block, rhs)
+    # The low comparison produces a borrow. Subtract the high limbs with
+    # it and keep only the second borrow, which is the full unsigned <.
+    low = _cmp(block, Predicate.ULT, lo, rlo)
+    _, borrow = build_values(
+        block, I_SubBorrow, (_LIMB, _BIT), (hi, rhi, low), MIOperationProperties()
+    )
+    invert = pred in (Predicate.UGE, Predicate.ULE)
+    # For the complement, count - (-1) - borrow is count + (1 - borrow).
+    result, _ = build_values(
+        block,
+        I_SubBorrow if invert else I_AddCarry,
+        (_LIMB, _BIT),
+        (count, _constant(block, -int(invert)), borrow),
+        MIOperationProperties(),
+    )
+    replace_pure(add, result)
+    invalidate_operation(extension)
+    invalidate_operation(operation)
+    return True
+
+
 def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
     block = operation.block
     typ = g.value_type(lhs)
@@ -991,6 +1047,8 @@ def _rewrite(
     elif name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
         result = _shift(operation, *inputs)
     elif name is ops.I_ICmp:
+        if _accumulate_comparison(operation, inputs[0], inputs[1], policy):
+            return
         result = _compare(operation, *inputs)
     elif name is ops.I_Select:
         cond, yes, no = inputs

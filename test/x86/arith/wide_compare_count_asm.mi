@@ -1,0 +1,115 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @count_ult(i128, i128, i64)
+declare i64 @count_ule(i128, i128, i64)
+declare i64 @count_ugt(i128, i128, i64)
+declare i64 @count_uge(i128, i128, i64)
+declare i64 @count_shared(i128, i128, i64, ptr)
+}
+g = import generic
+func @count_ult {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %count:llvm<i64>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %increment:llvm<i64> = g.zext %cmp
+    %sum:llvm<i64> = g.add %count, %increment
+    g.return
+    > ^exit %0, %sum
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// count_ult:
+// 	.cfi_startproc
+// 	cmpq	%rdx, %rdi
+// 	sbbq	%rcx, %rsi
+// 	movq	%r8, %rax
+// 	adcq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @count_ule {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %count:llvm<i64>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %increment:llvm<i64> = g.zext %cmp
+    %sum:llvm<i64> = g.add %count, %increment
+    g.return
+    > ^exit %0, %sum
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// count_ule:
+// 	.cfi_startproc
+// 	cmpq	%rdi, %rdx
+// 	sbbq	%rsi, %rcx
+// 	movq	%r8, %rax
+// 	sbbq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @count_ugt {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %count:llvm<i64>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %increment:llvm<i64> = g.zext %cmp
+    %sum:llvm<i64> = g.add %count, %increment
+    g.return
+    > ^exit %0, %sum
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// count_ugt:
+// 	.cfi_startproc
+// 	cmpq	%rdi, %rdx
+// 	sbbq	%rsi, %rcx
+// 	movq	%r8, %rax
+// 	adcq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @count_uge {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %count:llvm<i64>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %increment:llvm<i64> = g.zext %cmp
+    %sum:llvm<i64> = g.add %increment, %count
+    g.return
+    > ^exit %0, %sum
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// count_uge:
+// 	.cfi_startproc
+// 	cmpq	%rdx, %rdi
+// 	sbbq	%rcx, %rsi
+// 	movq	%r8, %rax
+// 	sbbq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @count_shared {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %count:llvm<i64>, %seen:llvm<ptr>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %increment:llvm<i64> = g.zext %cmp
+    %1:state = g.store %increment, %seen, %0
+    %sum:llvm<i64> = g.add %count, %increment
+    g.return
+    > ^exit %1, %sum
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// count_shared:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpq	%rdx, %rdi
+// 	setbe	%al
+// 	xorl	%edx, %edx
+// 	xorl	%edi, %edi
+// 	cmpq	%rcx, %rsi
+// 	sete	%dl
+// 	setb	%dil
+// 	andl	%eax, %edx
+// 	orl	%edx, %edi
+// 	movq	%rdi, (%r9)
+// 	leaq	(%r8,%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```

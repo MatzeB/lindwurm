@@ -14,7 +14,9 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from isel import matchers as g
 from isel.generic_ext_ops import I_AddCarry, I_SubBorrow
+from isel.generic_ops import CompareProperties, I_ICmp
 from isel.isel import isel_map_state, isel_map_value, isel_parent
+from llvm_ir.instructions import Predicate
 from mir.mioperation import new_mi_operation
 
 from .. import isel
@@ -54,6 +56,25 @@ def _carry_in(ctx: X86ISel, link: Operation, carry: Value) -> Value | None:
     producer = _chained_carry(carry, link)
     if producer is not None:
         return _select_link(ctx, producer)[1]
+    producer = g.defining_op(carry)
+    if (
+        producer is not None
+        and producer.name is I_ICmp
+        and producer.props(CompareProperties).pred is Predicate.ULT
+        and producer.block is link.block
+        and len(carry.uses) == 1
+    ):
+        # Emit the comparison itself. Reusing the flags of the arithmetic
+        # that computes an operand can tie the carry to an earlier point
+        # than where the higher limbs are available.
+        left, right = g.data_inputs(producer)
+        bits = isel._gpr_bits(left)
+        operands = isel._match_flag_operands(
+            ctx, left, right, bits, fold_loads=False, commutative=False
+        )
+        return isel._emit_flag_operation(
+            ctx, isel_parent(ctx, link), isel._CMP_FORMS, bits, operands
+        )
     block = isel_parent(ctx, link)
     test = new_mi_operation(
         insn.I_BT32ri8, block, insn.I_BT32ri8.properties_type(src2=0)

@@ -86,6 +86,11 @@ join still read would have two readers and could not fold into the other.
   it is equal to the other side's, the lowest with the predicate's own
   equality, and only the top limb compares signed. Limbs above the one with
   the top bit decide nothing and are left out.
+  When a two-limb unsigned comparison only increments a counter in its
+  block, a target with carry operations can compare the low limbs, subtract
+  the high limbs with the borrow, then feed that borrow to the counter.
+  Exchanging the operands changes the comparison's direction. Subtracting
+  the borrow and minus one gives the complement of the strict comparison.
 - Shifts by a constant move whole limbs and take the bits the rest of the
   count carries over from the neighboring limb, as LLVM's
   `ExpandShiftByConstant`; an arithmetic shift brings in copies of the sign.
