@@ -4,7 +4,7 @@
 //! 64-bit unsigned value are not selected yet.
 use super::fold::Fold;
 use super::{Result, Selected, Selector};
-use crate::hash::HashMap;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::isel::generic_analysis::bounds::unsigned_upper_bound;
 use crate::isel::rewrite::matchers;
@@ -17,6 +17,66 @@ use crate::x86::registers::Register;
 pub struct DivisionPair {
     pub first: OperationId,
     pub second: OperationId,
+}
+
+/// Whether `value` looks like a hash, which seldom fits 32 bits (Python `_likely_wide`): an XOR, a
+/// multiplication by a constant wider than 32 bits, or a block argument fed only by such values. A
+/// guarded divide would almost always take its wide path and only add the test; LLVM's
+/// BypassSlowDivision does not guard these (isHashLikeValue()), and it gives up after 16
+/// arguments.
+fn likely_wide(cx: &crate::mir::Context, value: ValueId, visited: &mut HashSet<ValueId>) -> bool {
+    let data = cx.value(value);
+    match data.owner {
+        ValueProducer::Block(owner) => {
+            let block = cx.block(owner);
+            // Without incoming edges, a parameter or what the unwinder passes.
+            if block.incoming().is_empty() || block.properties.landing_pad {
+                return false;
+            }
+            if visited.contains(&value) {
+                return true;
+            }
+            if visited.len() >= 16 {
+                return false;
+            }
+            visited.insert(value);
+            let number = data.number;
+            let incoming: Vec<ValueId> = block
+                .incoming()
+                .iter()
+                .map(|&edge| {
+                    let operand = cx.edge(edge).operands()[number];
+                    cx.operand(operand).value.expect("an edge operand's value")
+                })
+                .collect();
+            incoming.into_iter().all(|incoming| {
+                matchers::matches(cx, incoming, &[GenericOp::Undef])
+                    || matchers::matches(cx, incoming, &[GenericOp::Poison])
+                    || likely_wide(cx, incoming, visited)
+            })
+        }
+        ValueProducer::Operation(owner) => {
+            if matchers::matches(cx, value, &[GenericOp::Xor]) {
+                return true;
+            }
+            if matchers::matches(cx, value, &[GenericOp::Mul]) {
+                for &operand in cx.operation(owner).operands() {
+                    let Some(input) = cx.operand(operand).value else {
+                        continue;
+                    };
+                    if let Some(constant) = matchers::int_constant(cx, input) {
+                        let magnitude = if constant.sign() == num_bigint::Sign::Minus {
+                            -constant - 1
+                        } else {
+                            constant.clone()
+                        };
+                        return magnitude.bits() >= 32;
+                    }
+                }
+            }
+            false
+        }
+    }
 }
 
 fn complement(op: GenericOp) -> Option<GenericOp> {
@@ -769,17 +829,34 @@ impl Selector<'_> {
             return Ok((state, value));
         }
         let narrow_unsigned = !signed && (bits == 8 || bits == 16);
-        let mut fast32 = false;
+        let mut guarded: Option<Opcode> = None;
+        let dividend_fits = unsigned_upper_bound(self.cx, lhs) < 1u128 << 32;
         if bits == 64 && !signed && unsigned_upper_bound(self.cx, rhs) < 1u128 << 32 {
-            if unsigned_upper_bound(self.cx, lhs) < 1u128 << 32 {
+            if dividend_fits {
                 bits = 32;
             } else {
-                fast32 = true;
+                guarded = Some(DIV64r_FAST32);
             }
+        } else if bits == 64
+            && self.policy.guard_wide_divisions
+            && !likely_wide(self.cx, lhs, &mut HashSet::default())
+            && !likely_wide(self.cx, rhs, &mut HashSet::default())
+        {
+            guarded = Some(if signed {
+                IDIV64r_GUARDED
+            } else if dividend_fits {
+                DIV64r_SHORT_DIVIDEND
+            } else {
+                DIV64r_GUARDED
+            });
         }
         // Fold only an exact-width divisor load. Promoting an odd or signed narrow divisor to the
-        // wider form would otherwise over-read its storage.
-        let mut matched = if bits == width && (narrow_unsigned || bits == 32 || bits == 64) {
+        // wider form would otherwise over-read its storage. A guarded divide tests its divisor in
+        // a register.
+        let mut matched = if bits == width
+            && (narrow_unsigned || bits == 32 || bits == 64)
+            && guarded.is_none()
+        {
             self.match_load_address_operand(rhs, &Fold::default())?
         } else {
             None
@@ -869,7 +946,7 @@ impl Selector<'_> {
         let narrow = bits <= 32;
         let high_value;
         let opcode;
-        if signed {
+        if signed && guarded.is_none() {
             let extend = if narrow { CDQ } else { CQO };
             let (low_key, low_result, high_result) = if narrow {
                 ("eax", "eax", "edx")
@@ -886,10 +963,8 @@ impl Selector<'_> {
             high_value = self.int_constant(&num_bigint::BigInt::from(0), 32)?;
             opcode = if narrow {
                 DIV32r
-            } else if fast32 {
-                DIV64r_FAST32
             } else {
-                DIV64r
+                guarded.unwrap_or(DIV64r)
             };
         }
         let opcode = if matched.is_some() {

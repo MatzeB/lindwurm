@@ -29,6 +29,10 @@ pub struct X86Policy {
     pub high_multiply_division: bool,
     /// Lower shift/add factors on serial multiply/xorshift loop chains.
     pub split_serial_multiply: bool,
+    /// A 64-bit divide of operands not known to fit 32 bits tests at run time whether they do and
+    /// divides with DIV32 then (`select/divrem.rs`), as LLVM's BypassSlowDivision does on CPUs
+    /// with TuningSlowDivide64, unless the function is optimized for size.
+    pub guard_wide_divisions: bool,
     /// Call through a loaded pointer with the load folded in, `call *mem`; off where that slows
     /// the loads and stores of stack slots around it (tuning CPUs in
     /// [`REGISTER_CALL_TARGET_CPUS`]), unless for size.
@@ -384,6 +388,8 @@ impl X86Policy {
         };
         let features = subtarget_features(&target_cpu, &tune_cpu, &feature_string)?;
         let features_fast_imm16 = features.contains(super::gen_tables::features::TuningFastImm16);
+        let guard_wide_divisions =
+            !optsize && features.contains(super::gen_tables::features::TuningSlowDivide64);
         let high_multiply_division = !optsize
             && HIGH_MULTIPLY_DIVISION_CPUS.contains(&tune_cpu.as_str())
             && features.contains(super::gen_tables::features::FeatureBMI2);
@@ -395,6 +401,7 @@ impl X86Policy {
             select_diamonds: !optsize,
             high_multiply_division,
             split_serial_multiply: !optsize && tune_cpu == "znver5",
+            guard_wide_divisions,
             fold_call_target_loads: optsize
                 || !REGISTER_CALL_TARGET_CPUS.contains(&tune_cpu.as_str()),
             jump_tables,

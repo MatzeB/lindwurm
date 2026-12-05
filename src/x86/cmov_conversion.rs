@@ -46,8 +46,8 @@ pub(crate) fn instruction_latency(cx: &Context, operation: OperationId) -> i32 {
         // A plain load, or a load with extension.
         return LOAD_LATENCY;
     }
-    // The hand-defined guarded DIV pseudo keeps the native DIV estimate.
-    let latency = if opcode == DIV64r_FAST32 {
+    // The hand-defined guarded DIV pseudos keep the native DIV estimate.
+    let latency = if GUARDED_DIVISIONS.contains(&opcode) {
         25
     } else {
         table_latency(opcode).unwrap_or(1)

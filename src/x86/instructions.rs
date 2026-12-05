@@ -11,6 +11,18 @@ use super::registers::{Register, RegisterClass};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Opcode(pub u16);
 
+/// The 64-bit division pseudos with a guarded 32-bit path (Python `x86/division.py`):
+/// `DIV64r_FAST32` (unsigned, the divisor proven to fit), `DIV64r_GUARDED` (unsigned, neither
+/// operand known to fit), `DIV64r_SHORT_DIVIDEND` (unsigned, the dividend proven to fit) and
+/// `IDIV64r_GUARDED` (signed). They read the divisor also as `$divisor32` and keep the native DIV
+/// latency estimate.
+pub const GUARDED_DIVISIONS: [Opcode; 4] = [
+    DIV64r_FAST32,
+    DIV64r_GUARDED,
+    DIV64r_SHORT_DIVIDEND,
+    IDIV64r_GUARDED,
+];
+
 /// How an instruction uses its block's ordered outgoing edges (Python's `ControlFlowShape`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ControlFlow {

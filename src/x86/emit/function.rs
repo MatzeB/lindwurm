@@ -1133,7 +1133,7 @@ impl<'a> Emitter<'a> {
                 }
             }
         }
-        if opcode == DIV64r_FAST32 {
+        if GUARDED_DIVISIONS.contains(&opcode) {
             // One modeled full-width divisor is read through both register views.
             let text = att_register(operand_register(cx, operation, opcode, 3, Some(sub_32bit))?)?;
             asmstring = asmstring.replace("$divisor32", &text);

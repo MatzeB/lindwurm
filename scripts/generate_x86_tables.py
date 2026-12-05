@@ -613,6 +613,12 @@ def extra_instructions():
             ("RES_EFLAGS", ("wr", "", 3, ("reg", "EFLAGS"), None))]
     fast_asm = ("movq\t%rax, %rdx\n\tshrq\t$32, %rdx\n\tjnz\t1f\n\txorl\t%edx, %edx\n\tdivl\t$divisor32\n"
                 "\tjmp\t2f\n1:\n\txorl\t%edx, %edx\n\tdivq\t$src1\n2:")
+    guarded_asm = ("movq\t%rax, %rdx\n\torq\t$src1, %rdx\n\tshrq\t$32, %rdx\n\tjnz\t1f\n\t"
+                   "divl\t$divisor32\n\tjmp\t2f\n1:\n\txorl\t%edx, %edx\n\tdivq\t$src1\n2:")
+    short_asm = ("cmpq\t$src1, %rax\n\tjb\t1f\n\tdivl\t$divisor32\n\tjmp\t2f\n"
+                 "1:\n\tmovl\t%eax, %edx\n\txorl\t%eax, %eax\n2:")
+    iguarded_asm = ("movq\t%rax, %rdx\n\torq\t$src1, %rdx\n\tshrq\t$32, %rdx\n\tjnz\t1f\n\t"
+                    "divl\t$divisor32\n\tjmp\t2f\n1:\n\tcqto\n\tidivq\t$src1\n2:")
     asm = [("OP_state", ("rs", 0)), ("RES_state", ("ws", 0))]
     asm_layout = (("template", "template"), ("asm", "asm"), ("clobbers", "clobbers"))
     # x86/setcc.py: SETcc writing a full register whose other bits come from a zero it is tied to.
@@ -622,6 +628,9 @@ def extra_instructions():
         ("SETCC32r", {"AsmString": "set${cond}\t$dst", "_layout": (("cc", "cond"),)}, widen, "NONE", []),
         ("INLINEASM", {"AsmString": "", "_layout": asm_layout}, asm, "NONE", ["CLOBBERS"]),
         ("DIV64r_FAST32", {"AsmString": fast_asm, "_layout": ()}, fast, "NONE", []),
+        ("DIV64r_GUARDED", {"AsmString": guarded_asm, "_layout": ()}, fast, "NONE", []),
+        ("DIV64r_SHORT_DIVIDEND", {"AsmString": short_asm, "_layout": ()}, fast, "NONE", []),
+        ("IDIV64r_GUARDED", {"AsmString": iguarded_asm, "_layout": ()}, fast, "NONE", []),
         # x86/lifetime.py: the fresh contents versions of a discarded lifetime boundary.
         ("LIFETIME_CONTENTS", {"AsmString": "", "_layout": ()}, [], "NONE", ["NO_CODE"]),
         ("LIFETIME_END", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
