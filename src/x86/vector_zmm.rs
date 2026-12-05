@@ -188,7 +188,7 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         return zmm_broadcast(cx, operation)
             || zmm_subvector(cx.context, operation).is_some()
             || zmm_zero_upper(cx.context, operation).is_some()
-            || zmm_permute(cx.context, operation).is_some();
+            || zmm_permute(cx.context, operation, features).is_some();
     }
     if matches!(
         name,
@@ -210,7 +210,8 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
             Some(MaskedKind::Load | MaskedKind::Store)
         ) {
             // Under a mask register as write mask; the policy keeps those of 32- and 64-bit lanes
-            // (`masked_memory_legality()`).
+            // (`masked_memory_legality()`), those of bytes come from
+            // `x86/masked_byte_gather.rs`.
             return true;
         }
         let target = cx.callee_name(operation).unwrap_or_default();
@@ -369,10 +370,27 @@ pub fn narrow_target_intrinsics(
             } else if is_wide_intrinsic(&name) && widest < 16 {
                 split_wide_intrinsic(cx, &policy.features, operation)?;
                 changed = true;
+            } else if widest < 16 && narrow_masked(cx, operation) {
+                // Of byte or word lanes only in ZMM pieces (vmovdqu8/16).
+                crate::isel::masked_memory::expand_constant_masked(cx, operation)?;
+                changed = true;
             }
         }
     }
     Ok(changed)
+}
+
+/// A masked load or store of byte or word lanes, which only ZMM pieces have instructions for:
+/// `x86/masked_byte_gather.rs` makes them.
+fn narrow_masked(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    if !matches!(
+        masked_kind(cx, operation),
+        Some(MaskedKind::Load | MaskedKind::Store)
+    ) {
+        return false;
+    }
+    crate::isel::masked_memory::masked_parts(cx, operation)
+        .is_ok_and(|parts| element_bits(&parts.ty) < 32)
 }
 
 /// The `movmsk` of the 128 bits of the mask `mask` of `width`-bit lanes from lane `first` on, an

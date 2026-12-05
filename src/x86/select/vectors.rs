@@ -1928,7 +1928,9 @@ impl Selector<'_> {
             let floating = matches!(element, LlvmType::Float | LlvmType::Double);
             let address = self.match_address(pointer, 64, false, true)?;
             if vector_bits(&ty)? == 512 {
-                return self.masked_memory_zmm(block, call, &address, stored, mask, passthru, wide);
+                let width = element_bits(element)?;
+                return self
+                    .masked_memory_zmm(block, call, &address, stored, mask, passthru, width);
             }
             let integer = !floating && self.policy.features.contains(FeatureAVX2);
             let (load_form, store_form) = masked_move_forms(integer, wide);

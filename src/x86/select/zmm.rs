@@ -44,13 +44,17 @@ impl Selector<'_> {
         }
         let subvector = zmm_subvector(self.cx, instruction);
         if subvector.is_none()
-            && let Some(width) = zmm_permute(self.cx, instruction)
+            && let Some(width) = zmm_permute(self.cx, instruction, &self.policy.features)
         {
             let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
             let floating = !matches!(element, LlvmType::Integer(_));
-            return Ok(Selected::Value(
-                self.permute_zmm(block, a, mask, width, floating)?,
-            ));
+            return Ok(Selected::Value(self.permute_zmm(
+                block,
+                (a, b),
+                mask,
+                width,
+                floating,
+            )?));
         }
         let first = match subvector {
             Some(ZmmSubvector::Join) => {
@@ -102,35 +106,57 @@ impl Selector<'_> {
         Ok(Selected::Value(shifted?))
     }
 
-    /// The `width`-bit lanes of the 512-bit `value` in the order `mask` names, undefined lanes in
-    /// place: `vpermw`, `vpermd` or `vpermq` with the lane indices from a constant, `vpermps` or
-    /// `vpermpd` for floating-point lanes.
+    /// The `width`-bit lanes of the 512-bit `sources` in the order `mask` names, undefined lanes
+    /// in place, with the lane indices from a constant: `vpermb`, `vpermw`, `vpermd` or `vpermq`
+    /// where the mask reads only the first source, `vpermt2b`, ..., `vpermt2q` where it reads
+    /// both, the `ps` and `pd` forms for floating-point lanes.
     fn permute_zmm(
         &mut self,
         block: BlockId,
-        value: ValueId,
+        sources: (ValueId, ValueId),
         mask: &[Option<usize>],
         width: u32,
         floating: bool,
     ) -> Result<ValueId> {
         let lanes = 512 / width as usize;
+        let two = mask.iter().any(|lane| lane.is_some_and(|l| l >= lanes));
+        let span = if two { 2 * lanes } else { lanes };
         let mut words = [0u128; 4];
         for (k, lane) in mask.iter().enumerate() {
-            let index = (lane.unwrap_or(k) % lanes) as u128;
+            let index = (lane.unwrap_or(k) % span) as u128;
             let bit = width as usize * k;
             words[bit / 128] |= index << (bit % 128);
         }
         let indices = self.constant_words(&words, 512)?;
-        let opcode = if floating {
-            if width == 32 { VPERMPSZrr } else { VPERMPDZrr }
+        let kind = if floating {
+            if width == 32 { 4 } else { 5 }
         } else {
-            match width {
-                16 => VPERMWZrr,
-                32 => VPERMDZrr,
-                _ => VPERMQZrr,
-            }
+            width_index(width)?
         };
-        let input = self.vector_input(value);
+        if two {
+            let opcode = [
+                VPERMT2BZrr,
+                VPERMT2WZrr,
+                VPERMT2DZrr,
+                VPERMT2QZrr,
+                VPERMT2PSZrr,
+                VPERMT2PDZrr,
+            ][kind];
+            let first = self.vector_input(sources.0);
+            let second = self.vector_input(sources.1);
+            return Ok(self
+                .build(
+                    MachineBuilder::new(opcode, block)
+                        .reg("src1", first)
+                        .reg("src2", Input::Now(indices))
+                        .reg("src3", second),
+                )?
+                .result("dst"));
+        }
+        let opcode = [
+            VPERMBZrr, VPERMWZrr, VPERMDZrr, VPERMQZrr, VPERMPSZrr, VPERMPDZrr,
+        ][kind];
+        let input = self.vector_input(sources.0);
         Ok(self
             .build(
                 MachineBuilder::new(opcode, block)
@@ -614,9 +640,25 @@ impl Selector<'_> {
     }
 
     /// The mask register with the sign bit of each lane of the 512-bit vector `value`: that of
-    /// the compare whose mask `value` is, made in the mask register directly, else `vpmov*2m` of
-    /// it.
+    /// the compare whose mask `value` is, made in the mask register directly, a constant's bits
+    /// through a general register (`kmov`), else `vpmov*2m` of it.
     pub(super) fn mask_register(&mut self, block: BlockId, value: ValueId) -> Result<ValueId> {
+        if let Some(bits) = self.constant_mask_bits(value) {
+            let (lanes, _) =
+                vector_shape(&matchers::value_type(self.cx, value)).ok_or("not a vector")?;
+            let movement = match lanes {
+                8 => KMOVBkr,
+                16 => KMOVWkr,
+                32 => KMOVDkr,
+                _ => KMOVQkr,
+            };
+            let load = if lanes == 64 { MOV64ri } else { MOV32ri };
+            let entry = self.entry;
+            let loaded = self
+                .build(MachineBuilder::new(load, entry).imm("src", bits as i128))?
+                .result("dst");
+            return self.register_move(block, movement, loaded);
+        }
         let mut source = value;
         while matchers::matches(self.cx, source, &[GenericOp::Bitcast]) {
             source = matchers::input_value(self.cx, source, 0);
@@ -640,6 +682,33 @@ impl Selector<'_> {
             }
         }
         self.register_move(block, LANES_TO_MASK[width_index(width)?], value)
+    }
+
+    /// The sign bits of the lanes of constant `value`, lane 0 in bit 0; none where `value` is not
+    /// a constant of integer lanes.
+    fn constant_mask_bits(&self, value: ValueId) -> Option<u64> {
+        if !matchers::matches(self.cx, value, &[GenericOp::Constant]) {
+            return None;
+        }
+        if matchers::is_zeroinitializer(self.cx, value) {
+            return Some(0);
+        }
+        let ty = matchers::value_type(self.cx, value);
+        let (_, element) = vector_shape(&ty)?;
+        let &LlvmType::Integer(width) = element else {
+            return None;
+        };
+        let lanes = matchers::int_lanes(self.cx, value)?;
+        let mut bits = 0u64;
+        for (k, lane) in lanes.iter().enumerate() {
+            let matchers::IntLane::Value(v) = lane else {
+                return None;
+            };
+            if (v >> (width - 1)) & 1 != 0 {
+                bits |= 1 << k;
+            }
+        }
+        Some(bits)
     }
 
     /// `MASK_BITS`: the mask register of the vector, `kmov` to a general register.
@@ -688,8 +757,8 @@ impl Selector<'_> {
         Ok(Some(built.result("eflags")))
     }
 
-    /// A masked load or store of 512 bits: `vmovups`/`vmovupd` under the mask register of the
-    /// mask (`mask_register()`) as write mask, which leaves the memory of inactive lanes alone
+    /// A masked load or store of 512 bits: `vmovups`/`vmovupd`, for byte and word lanes
+    /// `vmovdqu8`/`vmovdqu16`, under the mask register of the mask (`mask_register()`) as write mask, which leaves the memory of inactive lanes alone
     /// and does not fault on it, as `vmaskmov*` of 256 bits; a load zeroes those lanes, or keeps
     /// the pass-through's where it has one that is neither zero nor undefined.
     #[allow(clippy::too_many_arguments)] // Python's parameters.
@@ -701,13 +770,19 @@ impl Selector<'_> {
         stored: Option<ValueId>,
         mask: ValueId,
         passthru: Option<ValueId>,
-        double: bool,
+        width: u32,
     ) -> Result<(Selected, Option<ValueId>)> {
+        // Store, merging load, zeroing load.
+        let (store, merge, zero) = match width {
+            8 => (VMOVDQU8Zmrk, VMOVDQU8Zrmk, VMOVDQU8Zrmkz),
+            16 => (VMOVDQU16Zmrk, VMOVDQU16Zrmk, VMOVDQU16Zrmkz),
+            32 => (VMOVUPSZmrk, VMOVUPSZrmk, VMOVUPSZrmkz),
+            _ => (VMOVUPDZmrk, VMOVUPDZrmk, VMOVUPDZrmkz),
+        };
         let register = self.mask_register(block, mask)?;
         let state = self.state_input(call);
         if let Some(stored) = stored {
-            let opcode = if double { VMOVUPDZmrk } else { VMOVUPSZmrk };
-            let builder = MachineBuilder::new(opcode, block)
+            let builder = MachineBuilder::new(store, block)
                 .state(Input::Later(state))
                 .reg("mask", Input::Now(register))
                 .reg("src", self.vector_input(stored));
@@ -720,12 +795,7 @@ impl Selector<'_> {
         let passthru = passthru.expect("a pass-through");
         let zeroed = matchers::is_undef_or_poison(self.cx, passthru)
             || matchers::is_zeroinitializer(self.cx, passthru);
-        let opcode = match (double, zeroed) {
-            (false, true) => VMOVUPSZrmkz,
-            (false, false) => VMOVUPSZrmk,
-            (true, true) => VMOVUPDZrmkz,
-            (true, false) => VMOVUPDZrmk,
-        };
+        let opcode = if zeroed { zero } else { merge };
         let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
         if !zeroed {
             builder = builder.reg("src0", self.vector_input(passthru));

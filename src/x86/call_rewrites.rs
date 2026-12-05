@@ -192,7 +192,11 @@ pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<
     )]);
     let legal: std::rc::Rc<crate::isel::masked_memory::MaskedMemoryLegality> =
         std::rc::Rc::new(masked_memory_legality(&policy));
-    let masked = rewrites_of(masked_memory_rules(legal));
+    let mut masked_rules = vec![super::masked_byte_gather::masked_byte_gather_rule(
+        policy.features.clone(),
+    )];
+    masked_rules.extend(masked_memory_rules(legal));
+    let masked = rewrites_of(masked_rules);
     let refused = std::rc::Rc::new(std::cell::RefCell::new(None));
     let unaligned = rewrites_of(vec![
         unaligned_load_rule(&policy, refused.clone()),

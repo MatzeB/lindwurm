@@ -342,7 +342,7 @@ impl Lanes {
     }
 }
 
-fn gcd(a: u64, b: u64) -> u64 {
+pub fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
@@ -363,7 +363,7 @@ fn finish<X>(
 
 /// The lanes of a constant mask, None for a variable one. A `zeroinitializer` or undefined mask
 /// turns every lane off, as LLVM's `maskIsAllZeroOrUndef()` takes it.
-fn constant_mask<X>(cx: &RewriteContext<'_, X>, mask: ValueId) -> Option<Vec<bool>> {
+pub fn constant_mask<X>(cx: &RewriteContext<'_, X>, mask: ValueId) -> Option<Vec<bool>> {
     if (matchers::matches(cx.context, mask, &[GenericOp::Constant])
         && matchers::is_zeroinitializer(cx.context, mask))
         || matchers::matches(cx.context, mask, &[GenericOp::Poison, GenericOp::Undef])
@@ -383,6 +383,19 @@ fn constant_mask<X>(cx: &RewriteContext<'_, X>, mask: ValueId) -> Option<Vec<boo
             _ => None,
         })
         .collect()
+}
+
+/// Expand masked load or store `call`, whose mask is constant (`<N x i1>` or integer lanes),
+/// into accesses of its active lanes, as for a target that does not keep it.
+pub fn expand_constant_masked<X>(
+    cx: &mut RewriteContext<'_, X>,
+    call: OperationId,
+) -> Result<(), String> {
+    let parts = masked_parts(cx, call)?;
+    let active = constant_mask(cx, parts.mask).expect("a constant mask");
+    let lanes = Lanes::new(cx, call)?;
+    expand_constant(cx, call, &lanes, &active);
+    Ok(())
 }
 
 /// Build a sole consumer's lane permutation directly, rather than a sparse vector followed by a

@@ -6,7 +6,7 @@
 //! ones split into 128-bit pieces, and those of another width widen their last piece to the next
 //! legal one, as LLVM widens every short x86 vector.
 use super::features::{
-    FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVLX, Features, TuningPrefer256Bit,
+    FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVBMI, FeatureVLX, Features, TuningPrefer256Bit,
 };
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
@@ -125,10 +125,11 @@ pub fn zmm_subvector(context: &Context, operation: OperationId) -> Option<ZmmSub
     None
 }
 
-/// The lane width of a shuffle that moves the word, dword or qword lanes of one 512-bit vector
-/// anywhere within it: `vpermw`, `vpermd` or `vpermq` with a vector of lane indices. None for any
-/// other operation.
-pub fn zmm_permute(context: &Context, operation: OperationId) -> Option<u32> {
+/// The lane width of a shuffle that puts lanes of one or two 512-bit vectors anywhere in a 512-bit
+/// result: `vpermw`, `vpermd` or `vpermq` with a vector of lane indices for one source,
+/// `vpermt2w`, `vpermt2d` or `vpermt2q` for two; of byte lanes `vpermb` and `vpermt2b`, which need
+/// VBMI. None for any other operation.
+pub fn zmm_permute(context: &Context, operation: OperationId, features: &Features) -> Option<u32> {
     if context.opcode(operation) != GenericOp::ShuffleVector.id() {
         return None;
     }
@@ -141,11 +142,10 @@ pub fn zmm_permute(context: &Context, operation: OperationId) -> Option<u32> {
     };
     let lanes = *lanes as usize;
     let width = element_bits(&source);
-    if width as usize * lanes != 512 || mask.len() != lanes || ![16, 32, 64].contains(&width) {
-        return None;
-    }
-    if !matchers::is_undef_or_poison(context, inputs[1])
-        && mask.iter().any(|lane| lane.is_some_and(|l| l >= lanes))
+    if width as usize * lanes != 512
+        || mask.len() != lanes
+        || ![8, 16, 32, 64].contains(&width)
+        || (width == 8 && !features.contains(FeatureVBMI))
     {
         return None;
     }
