@@ -10,6 +10,7 @@ use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::GenericOp;
+use crate::mir::generic::{GenericProps, Predicate};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
@@ -48,6 +49,27 @@ impl Selector<'_> {
         }
         if let Some(producer) = self.chained_carry(carry, link) {
             return Ok(Some(self.select_link(producer)?.1));
+        }
+        if let ValueProducer::Operation(producer) = self.cx.value(carry).owner
+            && self.cx.opcode(producer) == GenericOp::Icmp.id()
+            && matches!(
+                matchers::generic(self.cx, producer),
+                GenericProps::Compare(compare) if compare.pred == Predicate::Ult
+            )
+            && self.cx.operation(producer).block == self.cx.operation(link).block
+            && self.cx.value(carry).uses().len() == 1
+        {
+            // Emit the comparison itself. Reusing the flags of the arithmetic that computes an
+            // operand can tie the carry to an earlier point than where the higher limbs are
+            // available.
+            let inputs = matchers::data_inputs(self.cx, producer);
+            let (left, right) = (inputs[0], inputs[1]);
+            let bits = self.gpr_bits(left)?;
+            let operands = self.match_flag_operands(left, right, bits, false, false)?;
+            let block = self.parent(link);
+            return Ok(Some(
+                self.emit_flag_operation(block, false, bits, operands)?,
+            ));
         }
         let block = self.parent(link);
         let input = self.input_of(carry);

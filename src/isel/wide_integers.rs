@@ -19,7 +19,7 @@
 use super::rewrite::builder::{Const, replace_pure};
 use super::rewrite::{RewriteContext, matchers};
 use crate::hash::HashSet;
-use crate::ir::{OperationId, ValueId, ValueProducer};
+use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::generic_build::{ResultType, build_values};
 use crate::mir::generic::{Fields, GenericProps, Load, Plain, Predicate, Store};
 use crate::mir::state::{input_state, join_states};
@@ -851,6 +851,110 @@ fn shift<X>(
     join(cx, operation, shifted)
 }
 
+/// The single local reader of a comparison or its extension (Python `_comparison_user`).
+fn comparison_user<X>(
+    cx: &RewriteContext<'_, X>,
+    value: ValueId,
+    name: GenericOp,
+) -> Option<OperationId> {
+    let &[use_] = cx.context.value(value).uses() else {
+        return None;
+    };
+    let OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
+        return None;
+    };
+    let ValueProducer::Operation(producer) = cx.context.value(value).owner else {
+        return None;
+    };
+    (opcode_of(cx, user) == name
+        && cx.context.operation(user).block == cx.context.operation(producer).block)
+        .then_some(user)
+}
+
+/// Count a two-limb unsigned comparison without materializing its result (Python
+/// `_accumulate_comparison`).
+fn accumulate_comparison<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    lhs: ValueId,
+    rhs: ValueId,
+    carry_operations: bool,
+) -> R<bool> {
+    if !carry_operations || cx.value_type(lhs) != LlvmType::Integer(128) {
+        return Ok(false);
+    }
+    let GenericProps::Compare(compare) = matchers::generic(cx.context, operation) else {
+        return Ok(false);
+    };
+    let pred = compare.pred;
+    if !matches!(
+        pred,
+        Predicate::Ult | Predicate::Uge | Predicate::Ugt | Predicate::Ule
+    ) {
+        return Ok(false);
+    }
+    let result = cx.context.operation(operation).results()[0];
+    let Some(extension) = comparison_user(cx, result, GenericOp::Zext) else {
+        return Ok(false);
+    };
+    let extended = cx.context.operation(extension).results()[0];
+    if cx.value_type(extended) != I64 {
+        return Ok(false);
+    }
+    let Some(add) = comparison_user(cx, extended, GenericOp::Add) else {
+        return Ok(false);
+    };
+    let inputs = matchers::data_inputs(cx.context, add);
+    let count = if inputs[0] == extended {
+        inputs[1]
+    } else {
+        inputs[0]
+    };
+    let (lhs, rhs) = if matches!(pred, Predicate::Ugt | Predicate::Ule) {
+        (rhs, lhs)
+    } else {
+        (lhs, rhs)
+    };
+    let left = parts(cx, operation, lhs)?;
+    let right = parts(cx, operation, rhs)?;
+    // The low comparison produces a borrow. Subtract the high limbs with it and keep only the
+    // second borrow, which is the full unsigned <.
+    let low = cmp(cx, operation, Predicate::Ult, left[0], right[0])?;
+    let block = cx.block_of(operation);
+    let [_, borrow] = build_values(
+        cx.context,
+        block,
+        GenericOp::SubBorrow,
+        [&I64, &I1],
+        &[left[1], right[1], low],
+        Plain,
+    )[..] else {
+        unreachable!("a word and its borrow")
+    };
+    let invert = matches!(pred, Predicate::Uge | Predicate::Ule);
+    // For the complement, count - (-1) - borrow is count + (1 - borrow).
+    let constant = small(cx, operation, -i64::from(invert));
+    let block = cx.block_of(operation);
+    let [counted, _] = build_values(
+        cx.context,
+        block,
+        if invert {
+            GenericOp::SubBorrow
+        } else {
+            GenericOp::AddCarry
+        },
+        [&I64, &I1],
+        &[count, constant, borrow],
+        Plain,
+    )[..] else {
+        unreachable!("a word and its carry")
+    };
+    replace_pure(cx.context, add, counted);
+    cx.context.invalidate_operation(extension);
+    cx.context.invalidate_operation(operation);
+    Ok(true)
+}
+
 fn compare<X>(
     cx: &mut RewriteContext<'_, X>,
     operation: OperationId,
@@ -1250,7 +1354,12 @@ fn rewrite<X>(
         Add | Sub => add_sub(cx, operation, inputs[0], inputs[1], carry_operations)?,
         Mul => multiply(cx, operation, inputs[0], inputs[1])?,
         Shl | Lshr | Ashr => shift(cx, operation, inputs[0], inputs[1])?,
-        Icmp => compare(cx, operation, inputs[0], inputs[1])?,
+        Icmp => {
+            if accumulate_comparison(cx, operation, inputs[0], inputs[1], carry_operations)? {
+                return Ok(());
+            }
+            compare(cx, operation, inputs[0], inputs[1])?
+        }
         Select => {
             let (c, yes, no) = (inputs[0], inputs[1], inputs[2]);
             let (a, b) = (parts(cx, operation, yes)?, parts(cx, operation, no)?);
