@@ -3,12 +3,16 @@
 //! `x86/isel/vector_legalize.py`).
 use super::features::Features;
 use super::integer_multiply::{narrow_word_intrinsic, pmadd_lanes};
-use super::vector_actions::{X86VectorLegalization, mask_compare, native_intrinsic};
+use super::vector_actions::{
+    DIVISIONS, X86VectorLegalization, mask_compare, native_intrinsic, splat_divisor,
+};
 use super::vector_masks::{X86MaskTarget, mask_bits};
 use super::vector_policy::{
-    X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_registers, zmm_subvector,
+    X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_permute, zmm_registers,
+    zmm_subvector, zmm_zero_upper,
 };
 use super::vector_ymm::{cost, vector_types, ymm_operation};
+use super::wide_intrinsics::{is_wide_intrinsic, split_wide_intrinsic};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{Const, build_constant, build_iconst, build_poison};
 use crate::isel::masked_memory::{MaskedKind, masked_kind};
@@ -147,6 +151,14 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         let ty = cx.value_type(cx.result(operation));
         return vector(&ty).is_some() && [16, 32, 64].contains(&element_bits(&ty));
     }
+    if DIVISIONS.contains(&name) {
+        // Multiply-high sequences of word and dword lanes by one divisor in all of them
+        // (`select_constant_divrem()`); the others unroll.
+        let ty = cx.value_type(cx.context.operation(operation).results()[0]);
+        return vector(&ty).is_some()
+            && [16, 32].contains(&element_bits(&ty))
+            && splat_divisor(cx, operation).is_some();
+    }
     if matches!(name, GenericOp::Icmp | GenericOp::Fcmp) {
         // Into a mask register, the mask's lanes from there (`vpmovm2*`).
         return mask_compare(cx, operation, features);
@@ -173,7 +185,10 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         return true;
     }
     if name == GenericOp::ShuffleVector {
-        return zmm_broadcast(cx, operation) || zmm_subvector(cx.context, operation).is_some();
+        return zmm_broadcast(cx, operation)
+            || zmm_subvector(cx.context, operation).is_some()
+            || zmm_zero_upper(cx.context, operation).is_some()
+            || zmm_permute(cx.context, operation).is_some();
     }
     if matches!(
         name,
@@ -204,6 +219,11 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         }
         if mask_bits(&target).is_some() {
             return true;
+        }
+        if let Some(bits) = super::vector_policy::carryless_multiply_bits(&target)
+            .or_else(|| super::vector_policy::ternary_logic_bits(&target))
+        {
+            return bits == 512;
         }
         if target.starts_with("llvm.vector.reduce.") {
             // The upper half onto the lower one, then as for 256 bits.
@@ -321,7 +341,7 @@ impl X86VectorLegalization {
 pub fn narrow_target_intrinsics(
     cx: &mut RewriteContext<'_, ()>,
     policy: &X86VectorLegalization,
-) -> bool {
+) -> Result<bool, String> {
     let mut changed = false;
     for (component, arguments) in crate::isel::vector_components::vector_components(cx) {
         let chosen = policy.component_policy(cx, &component, &arguments);
@@ -346,10 +366,13 @@ pub fn narrow_target_intrinsics(
             } else if mask_bits(&name).is_some() && widest < 16 {
                 narrow_mask_bits(cx, operation);
                 changed = true;
+            } else if is_wide_intrinsic(&name) && widest < 16 {
+                split_wide_intrinsic(cx, &policy.features, operation)?;
+                changed = true;
             }
         }
     }
-    changed
+    Ok(changed)
 }
 
 /// The `movmsk` of the 128 bits of the mask `mask` of `width`-bit lanes from lane `first` on, an
