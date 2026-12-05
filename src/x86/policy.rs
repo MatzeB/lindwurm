@@ -27,6 +27,10 @@ pub struct X86Policy {
     /// than `x + 1` (or `x >> k`), a 64-bit `imul` and a shift: where the high half is as quick as
     /// `imul` (tuning CPUs in [`HIGH_MULTIPLY_DIVISION_CPUS`]) and BMI2 is there; not for size.
     pub high_multiply_division: bool,
+    /// Call through a loaded pointer with the load folded in, `call *mem`; off where that slows
+    /// the loads and stores of stack slots around it (tuning CPUs in
+    /// [`REGISTER_CALL_TARGET_CPUS`]), unless for size.
+    pub fold_call_target_loads: bool,
     /// Jump tables for switches; `"no-jump-tables"="true"` turns them off.
     pub jump_tables: bool,
     /// The share of a jump table's range that must be cases, as LLVM's
@@ -388,6 +392,8 @@ impl X86Policy {
             optimize_for_size: optsize,
             select_diamonds: !optsize,
             high_multiply_division,
+            fold_call_target_loads: optsize
+                || !REGISTER_CALL_TARGET_CPUS.contains(&tune_cpu.as_str()),
             jump_tables,
             jump_table_density: if optsize { 0.4 } else { 0.1 },
             object_format: ObjectFormat::Elf,
@@ -427,6 +433,13 @@ impl X86Policy {
 /// (`high_multiply_division`). Zen 3 on; Skylake's `mulx` is a cycle slower and two micro-ops,
 /// where the `imul` form is as quick and takes fewer. LLVM uses the `mulx` form for every CPU.
 const HIGH_MULTIPLY_DIVISION_CPUS: [&str; 4] = ["znver3", "znver4", "znver5", "znver6"];
+
+/// Tuning CPUs on which an indirect call with a memory operand, `call *mem`, costs a loop that
+/// keeps a value in a stack slot across the call up to three cycles that `mov mem, %reg; call
+/// *%reg` does not, as if it took the slot accesses out of Zen's memory renaming: Zen 2 on, which
+/// have it (`fold_call_target_loads`). LLVM folds the load for every CPU but the Atom line
+/// (`slow-two-mem-ops`).
+const REGISTER_CALL_TARGET_CPUS: [&str; 5] = ["znver2", "znver3", "znver4", "znver5", "znver6"];
 
 /// (function, loop) alignment in bytes the tuning CPU prefers; none have an entry yet.
 fn alignment_by_cpu(_tune_cpu: &str) -> Option<(usize, usize)> {

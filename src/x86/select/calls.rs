@@ -246,7 +246,8 @@ impl Selector<'_> {
         // AL carries the vector-register count of a variadic call. With all six integer
         // arguments, only R11 remains for an indirect target; a complex address is materialized
         // before the tail jump instead.
-        if global.is_none() && !(tail && variadic) {
+        // Only calls, which push a return address, were seen to suffer from the folded load.
+        if global.is_none() && !(tail && variadic) && (tail || self.policy.fold_call_target_loads) {
             memory_target = self.match_load_address_operand(target, &Fold::default())?;
             if let Some((load, _)) = memory_target.as_ref() {
                 match self.contract_load_state_public(*load, call) {
