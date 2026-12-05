@@ -22,6 +22,7 @@ from isel.lower_memops import (
     MemoryLoweringPolicy,
     lower_memory_intrinsics,
     plan_memory_accesses,
+    split_at_stores,
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
@@ -746,3 +747,39 @@ def test_copy_from_variable_global_keeps_loads(global_text: str) -> None:
     function = llvm2mir(_function(module))
     assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
     assert _stored_bytes(function)[1] == 1
+
+
+_VECTOR_POLICY = MemoryLoweringPolicy(
+    accesses=(MemOpAccess(VectorType(IntegerType(8), 16)), *SCALAR_ACCESSES),
+    allow_overlap=True,
+)
+
+
+@pytest.mark.parametrize(
+    "size,stored,expected",
+    [
+        # Two words stored, one 16-byte read: a read per word.
+        (16, [(0, 8), (8, 16)], [(0, 8), (8, 8)]),
+        # One word: the read ends at its edge; the rest stays one read.
+        (16, [(0, 8)], [(0, 8), (8, 8)]),
+        # One store covers the read: unchanged.
+        (16, [(0, 16)], [(0, 16)]),
+        # The second word of a vector read, then a word that no store wrote.
+        (24, [(8, 16)], [(0, 8), (8, 8), (16, 8)]),
+        # A dword inside the first of two vectors.
+        (32, [(4, 8)], [(0, 4), (4, 4), (8, 8), (16, 16)]),
+        # Nothing stored.
+        (32, [], [(0, 16), (16, 16)]),
+    ],
+)
+def test_split_at_stores_ends_reads_at_store_edges(
+    size: int, stored: list[tuple[int, int]], expected: list[tuple[int, int]]
+) -> None:
+    chunks = plan_memory_accesses(size, 8, 8, _VECTOR_POLICY, size)
+    assert chunks is not None
+    split = split_at_stores(chunks, stored, 8, 8, _VECTOR_POLICY)
+    assert [(offset, access.size) for offset, access in split] == expected
+    covered = sorted(
+        byte for offset, access in split for byte in range(offset, offset + access.size)
+    )
+    assert covered == list(range(size))

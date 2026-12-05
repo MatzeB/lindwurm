@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import partial
+from itertools import pairwise
 from math import gcd
 
 from ir.ir import Operation, Value
@@ -36,6 +37,7 @@ from isel.generic_build import (
 )
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BinOpProperties, CastProperties
+from isel.memory_disambiguate import DisambiguationPolicy, stored_ranges
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import (
@@ -109,6 +111,9 @@ class MemoryLoweringPolicy:
     max_copy_stores: int = 8
     max_set_stores: int = 16
     allow_overlap: bool = False
+    # Splits a copy's reads at the edges of the stores before it in its
+    # block (split_at_stores()); None reads in the planned chunks.
+    disambiguation: DisambiguationPolicy | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -184,6 +189,47 @@ def plan_memory_accesses(
         if len(chunks) > limit:
             return None
     return chunks
+
+
+def split_at_stores(
+    chunks: list[tuple[int, MemOpAccess]],
+    stored: list[tuple[int, int]],
+    source_alignment: int,
+    destination_alignment: int,
+    policy: MemoryLoweringPolicy,
+) -> list[tuple[int, MemOpAccess]]:
+    """Re-plan each chunk that a store before the copy writes only part of
+    in pieces that end at the store's edges, so that every read is one the
+    store can forward to, or none writes.
+
+    A read of bytes that several earlier stores wrote, or one store only in
+    part, waits until those stores retire instead of taking their data from
+    the store buffer, on every x86 core since the Pentium Pro, as LLVM's
+    X86AvoidStoreForwardingBlocks says. Reads one store covers completely
+    stay as they are. The pieces of a split chunk come from the policy's
+    accesses, planned as for a copy of their own; the store budget does
+    not bound them.
+    """
+    edges = sorted({edge for range_ in stored for edge in range_})
+    split: list[tuple[int, MemOpAccess]] = []
+    for offset, access in chunks:
+        end = offset + access.size
+        inner = [edge for edge in edges if offset < edge < end]
+        if not inner:
+            split.append((offset, access))
+            continue
+        bounds = [offset, *inner, end]
+        for start, stop in pairwise(bounds):
+            pieces = plan_memory_accesses(
+                stop - start,
+                gcd(source_alignment, start),
+                gcd(destination_alignment, start),
+                policy,
+                stop - start,
+            )
+            assert pieces is not None
+            split.extend((start + at, piece) for at, piece in pieces)
+    return split
 
 
 def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
@@ -499,6 +545,17 @@ def rewrite_memory_intrinsic(
     )
     if chunks is None:
         return False
+    if routine != "memset" and policy.disambiguation is not None:
+        stored = stored_ranges(
+            g.call_arguments(call)[1],
+            size,
+            input_state(call),
+            layout,
+            policy.disambiguation,
+        )
+        chunks = split_at_stores(
+            chunks, stored, source_alignment, destination_alignment, policy
+        )
     _expand(call, routine, chunks, layout, parallel_loads=parallel_loads)
     return True
 

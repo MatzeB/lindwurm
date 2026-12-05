@@ -1,0 +1,169 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @use(ptr)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @two_words(ptr) #0
+declare void @one_word(ptr) #0
+declare void @inner_dword(ptr, ptr, i32) #0
+declare void @covered(ptr, ptr, i64, <2 x i64>) #0
+declare void @unknown_distance(ptr, ptr, i64, i64) #0
+declare void @move_words(ptr, i64) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @two_words {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %object:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %src:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[32 x i8]>] %2
+    %3:llvm<i64> = g.iconst [8]
+    %src.8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %src, %3
+    %4:state = g.store [align=8] %1, %src.8, %0
+    %bits:llvm<i64> = g.ptrtoint %object
+    %5:state = g.store [align=8] %bits, %src, %4
+    %dst:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[32 x i8]>] %2
+    %6:llvm<i64> = g.iconst [16]
+    %7:llvm<i1> = g.iconst [0]
+    %8:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %dst, %src, %6, %7, %5
+    %use:llvm<ptr> = g.global [@use]
+    %9:state = g.call [function_type=llvm<"void (ptr)">] %use, %src, %8
+    %10:state = g.call [function_type=llvm<"void (ptr)">] %use, %dst, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// two_words:
+// 	subq	$72, %rsp
+// 	movq	$0, 8(%rsp)
+// 	movq	%rdi, (%rsp)
+// 	movq	%rdi, 32(%rsp)
+// 	movq	$0, 40(%rsp)
+// 	movq	%rsp, %rdi
+// 	callq	use@PLT
+// 	leaq	32(%rsp), %rdi
+// 	callq	use@PLT
+// 	addq	$72, %rsp
+// 	retq
+// ```
+func @one_word {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %object:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %src:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[64 x i8]>] %1
+    %2:state = g.store [align=16] %object, %src, %0
+    %dst:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[64 x i8]>] %1
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<i1> = g.iconst [0]
+    %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=16, is_string=false)), (Attribute(name="align", argument=16, is_string=false)), (), ()), callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %dst, %src, %3, %4, %2
+    %use:llvm<ptr> = g.global [@use]
+    %6:state = g.call [function_type=llvm<"void (ptr)">] %use, %src, %5
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %use, %dst, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// one_word:
+// 	subq	$136, %rsp
+// 	movq	%rdi, (%rsp)
+// 	movq	(%rsp), %rax
+// 	movq	%rax, 64(%rsp)
+// 	movq	8(%rsp), %rax
+// 	movq	%rax, 72(%rsp)
+// 	movq	%rsp, %rdi
+// 	callq	use@PLT
+// 	leaq	64(%rsp), %rdi
+// 	callq	use@PLT
+// 	addq	$136, %rsp
+// 	retq
+// ```
+func @inner_dword {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %src:llvm<ptr>, %dst:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i64> = g.iconst [4]
+    %at:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %src, %1
+    %2:state = g.store [align=4] %x, %at, %0
+    %3:llvm<i64> = g.iconst [32]
+    %4:llvm<i1> = g.iconst [0]
+    %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %dst, %src, %3, %4, %2
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// inner_dword:
+// 	movl	%edx, 4(%rdi)
+// 	movl	%edx, 4(%rsi)
+// 	movl	(%rdi), %eax
+// 	movl	%eax, (%rsi)
+// 	vmovups	8(%rdi), %xmm0
+// 	vmovups	%xmm0, 8(%rsi)
+// 	movq	24(%rdi), %rdi
+// 	movq	%rdi, 24(%rsi)
+// 	retq
+// ```
+func @covered {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %src:llvm<ptr>, %dst:llvm<ptr>, %x:llvm<i64>, %v:llvm<<2 x i64>>):
+    %1:state = g.store [align=8] %x, %src, %0
+    %2:state = g.store [align=8] %v, %src, %1
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<i1> = g.iconst [0]
+    %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %dst, %src, %3, %4, %2
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// covered:
+// 	movq	%rdx, (%rdi)
+// 	vmovups	%xmm0, (%rdi)
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// ```
+func @unknown_distance {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %src:llvm<ptr>, %dst:llvm<ptr>, %i:llvm<i64>, %x:llvm<i64>):
+    %at:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %src, %i
+    %1:state = g.store [align=8] %x, %at, %0
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %dst, %src, %2, %3, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// unknown_distance:
+// 	movq	%rcx, (%rdi,%rdx,8)
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// ```
+func @move_words {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [8]
+    %src:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store [align=8] %x, %src, %0
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<i1> = g.iconst [0]
+    %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.memmove.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %p, %src, %3, %4, %2
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// move_words:
+// 	movq	%rsi, 8(%rdi)
+// 	movq	16(%rdi), %rax
+// 	movq	%rsi, (%rdi)
+// 	movq	%rax, 8(%rdi)
+// 	retq
+// ```

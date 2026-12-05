@@ -75,6 +75,7 @@ def memory_lowering_policy(policy: X86Policy) -> MemoryLoweringPolicy:
         max_copy_stores=policy.memory_inline_max_stores,
         max_set_stores=policy.memset_inline_max_stores,
         allow_overlap=True,
+        disambiguation=policy.disambiguation,
     )
 
 

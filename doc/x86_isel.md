@@ -2980,7 +2980,9 @@ dispatcher has no x86 instruction or feature knowledge. The pass-driver
 pipeline and `lower_to_x86()` convenience driver use the same stages.
 See doc/isel.md, "Call preparation", for the registry contract.
 
-`x86/isel/memops.py` translates `X86Policy` into the generic MIR expansion policy.
+`x86/isel/memops.py` translates `X86Policy` into the generic MIR expansion policy,
+with the function's disambiguation policy for splitting reads at earlier
+stores (doc/isel.md, "Small memory intrinsics").
 `memory_inline_max_stores` defaults to 8 for memcpy/memmove;
 `memset_inline_max_stores` defaults to 16. Function `optsize`/`minsize` attributes
 reduce these budgets to 4 and 8. The copy budget also bounds the number of

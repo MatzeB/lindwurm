@@ -1976,6 +1976,28 @@ A vector chunk keeps its load unless its bytes are all zero: a nonzero vector
 constant would itself be a load from a constant pool. Memmove from such a
 source needs no snapshot for the folded chunks.
 
+A copy's reads end where the stores before it end. A read of bytes that
+several stores wrote, or one store only in part, cannot take their data
+from the store buffer and waits until they retire: std::function's move
+stores a pointer and a null word into its 16-byte buffer and copies it
+out at once, as one 16-byte read. With a `disambiguation` policy,
+`stored_ranges()` of `isel/memory_disambiguate.py` walks the copy's input
+state back through its block: over reads, joins, calls that cannot write
+the source and stores proven disjoint, recording the bytes each store at a
+known distance writes that no younger store found before covered. An
+effect it cannot see past ends only its own path. `split_at_stores()`
+then plans each chunk that one of those ranges cuts again, from the same
+accesses, in pieces between the edges; the store budget does not bound
+them. A piece that one store wrote whole is then the ordinary
+forwarding of a stored value to a load (`R_STORED_LOAD`, "Forwarding
+values through explicit memory states"), and the copy stores the value
+without reading it back. Reads a store covers completely, and copies
+with nothing stored before them in the block, keep their plan. LLVM
+splits such reads after selection instead
+([`X86AvoidStoreForwardingBlocks`](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Target/X86/X86AvoidStoreForwardingBlocks.cpp)),
+for x86 copies of vector loads and stores within a window of instructions,
+and still reads the pieces back.
+
 The pass reads current MIR operands and replaces state uses through the normal
 IR mutation helpers. Generic loads/stores then use the ordinary legalization,
 scheduling and selection machinery. Only debug locations are copied: whole-copy

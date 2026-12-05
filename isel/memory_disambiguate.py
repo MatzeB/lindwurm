@@ -652,6 +652,90 @@ def _reaching_stores(
     return tuple(stores)
 
 
+def stored_ranges(
+    pointer: Value,
+    size: int,
+    state: Value,
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
+) -> list[tuple[int, int]]:
+    """Byte ranges `(start, end)`, relative to `pointer` and clipped to
+    `[0, size)`, that ordinary stores of `state`'s block write last before
+    it, one range per store and contiguous run of its bytes, in order.
+
+    The walk goes back from `state` over reads, joins, disjoint stores and
+    calls that cannot write the bytes, and records the bytes of each store
+    at a known distance that no store found before (a younger one, on a
+    linear chain) wrote. Unlike `_reaching_stores()` it does not
+    stop at the first such store, as an earlier one may write other bytes,
+    and an effect it cannot see past ends only its own path: the result is
+    the stores it found, never a proof that no other write happened.
+    """
+    block = state.owner.block if isinstance(state.owner, Operation) else None
+    pending = [state]
+    seen: set[Value] = set()
+    ranges: list[tuple[int, int, Operation]] = []
+    covered = [False] * size
+    remaining = policy.state_work
+    while pending and remaining > 0:
+        remaining -= 1
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        owner = current.owner
+        if not isinstance(owner, Operation) or owner.block is not block:
+            continue
+        if owner.name is STATE_JOIN:
+            pending.extend(operand.value for operand in owner.operands)
+            continue
+        previous = optional_input_state(owner)
+        if previous is None:
+            continue
+        if unordered_load(owner):
+            pending.append(previous)
+            continue
+        if owner.name in _CALLS:
+            if not call_may_modify(owner, pointer, size, layout, policy):
+                pending.append(previous)
+            continue
+        if owner.name is not ops.I_Store:
+            continue
+        props = owner.props(MemoryAccessProperties)
+        if props.volatile or props.ordering is not None:
+            continue
+        destination = owner.operands[1].value
+        try:
+            written = g.memory_access_size(owner, layout)
+        except LayoutError:
+            continue
+        distance = pointer_difference(pointer, destination, layout, policy)
+        if distance is not None:
+            typ = g.value_type(pointer)
+            assert isinstance(typ, PointerType)
+            bits = layout.pointer_size_bits(typ.address_space_id)
+            if distance >= 1 << (bits - 1):
+                distance -= 1 << bits
+            # Only the youngest store of a byte matters: an older one
+            # shows only where no store found before covers it.
+            start = max(distance, 0)
+            for byte in range(start, min(distance + written, size)):
+                if not covered[byte]:
+                    covered[byte] = True
+                    if ranges and ranges[-1][1] == byte and ranges[-1][2] is owner:
+                        ranges[-1] = (ranges[-1][0], byte + 1, owner)
+                    else:
+                        ranges.append((byte, byte + 1, owner))
+            if all(covered):
+                break
+            pending.append(previous)
+        elif accesses_disjoint(
+            pointer, size, destination, written, layout, policy, None, props
+        ):
+            pending.append(previous)
+    return sorted((start, end) for start, end, _ in ranges)
+
+
 def _forwardable_type(typ: Type) -> bool:
     if isinstance(typ, VectorType):
         if typ.scalable:
