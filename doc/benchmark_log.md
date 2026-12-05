@@ -47,6 +47,65 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 03:53 UTC — Line-run entries without executed fetch padding
+
+Base `5732dfd7`, entry-jump control `a356e8b7`, bounded setup prefix
+`98e29a2e`. Clang 23.1.0, `-O3 -march=native -g0` on Zen 5.
+The PGO+ThinLTO Folly relinks use the same pinned training profile.
+All 293 corresponding post-import IR hashes agree. The plain relinks
+substitute only the measured driver translation units. The two linked
+RangeFind library implementations have identical assembly across builds.
+Folly cycle slopes use perf 7.3.7 with three alternating pairs on each of
+CPUs 2 and 10. RangeFind uses the same paired order and Folly's best-of
+time at each size. These are single linked placements.
+
+The entry-jump control recovered plain Gallop aligned default from
+4.446 to 3.458 cycles per request (paired ratio 0.777, range 0.726–0.815)
+at identical hot-loop addresses. Plain JSON scalar whitespace fell
+from 1.915 to 0.972 cycles per request (0.482, range 0.462–0.511).
+The default-set DynamoRIO screen found an 88,863,542-instruction
+increase in Chomp's `make_list`: its entry jump executed where the
+original assembly needed zero bytes of padding.
+
+The bounded-prefix version places the optional directive before the
+branch-only entry to the short setup. Chomp's `make_list` recovers its
+original exact instruction count and executed bytes, and Chomp as a
+whole goes from 1,361,559,215 to 1,351,960,605 Ir (−0.705%). The final
+default set had 125 paired profiles. Shootout-C++/moments hits the same
+compile assertion in both builds. Summed whole-process Ir falls 0.125%
+and the geometric mean falls 0.112%. Summed main-image Ir falls 0.062%.
+Executed bytes fall 0.165%, static instructions grow 0.427%, and static
+bytes grow 0.528%. Sieve is the only workload up more than 0.01%,
+at +0.276% Ir from three extra entry jumps. Shootout/hash has the same
+main-image count. Its larger whole-process difference is outside the
+compiled image.
+
+| Mode | Workload | Base | Bounded prefix | Paired ratio [range] |
+| --- | --- | ---: | ---: | ---: |
+| Plain | Gallop aligned default, cycles/request | 4.452 | 2.093 | 0.473 [0.455, 0.496] |
+| Plain | JSON scalar whitespace, cycles/request | 1.928 | 0.918 | 0.475 [0.352, 0.562] |
+| Plain | JSON vector whitespace, cycles/request | 3.248 | 3.257 | 0.983 [0.921, 1.103] |
+| Plain | RangeFind 1 MiB, ns | 188,032 | 188,256 | 1.000 [0.999, 1.001] |
+| PGO+ThinLTO | Gallop aligned default, cycles/request | 9.125 | 8.962 | 0.987 [0.881, 1.015] |
+| PGO+ThinLTO | JSON scalar whitespace, cycles/request | 2.004 | 2.035 | 1.025 [0.772, 1.255] |
+| PGO+ThinLTO | JSON vector whitespace, cycles/request | 8.745 | 8.664 | 0.988 [0.755, 0.998] |
+| PGO+ThinLTO | RangeFind 128 B, ns | 39.554 | 41.099 | 1.033 [1.021, 1.063] |
+| PGO+ThinLTO | RangeFind 10 KiB, ns | 1,858 | 1,924 | 1.031 [1.029, 1.041] |
+| PGO+ThinLTO | RangeFind 1 MiB, ns | 188,045 | 193,922 | 1.031 [0.877, 1.033] |
+
+Plain Gallop's exact kernel count falls from 21.5 to 17.5 instructions
+per request. Executed nops fall from five to one and unconditional
+jumps stay at one per request. The two plain JSON whitespace cases
+execute three fewer instructions and the same number, respectively.
+The PGO RangeFind hot function has identical linked bytes and essentially
+the same instruction count in all three builds. It begins at
+`0x103d10`, `0x103e30` and `0x103eb0`, respectively. The entry-jump
+control's 1 MiB ratio is 0.877. The bounded-prefix build delivers a
+mixed RangeFind result with this placement, including repeatable
+slowdowns at 128 B, 256 B and 10 KiB. The two candidates have the same
+64-byte phase at the kernel, so that phase alone cannot explain their
+timing difference.
+
 ## 2026-12-05 03:10 UTC — Folly aligned Gallop, partial loads and TDigest
 
 Plain native Zen 5 Folly with LLVM 23.1.0. The affected benchmark TUs
