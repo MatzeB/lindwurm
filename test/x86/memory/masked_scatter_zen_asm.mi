@@ -2,8 +2,11 @@
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
+declare void @llvm.masked.scatter.v4i64.v4p0(<4 x i64>, <4 x ptr>, <4 x i1>)
 declare void @scatter_zen5(ptr, ptr, ptr) #0
+declare void @scatter_zen4(ptr, ptr, ptr) #1
 attributes #0 = { "target-cpu"="x86-64-v4" "tune-cpu"="znver5" }
+attributes #1 = { "target-cpu"="x86-64-v4" "tune-cpu"="znver4" }
 }
 g = import generic
 func @scatter_zen5 {
@@ -21,6 +24,36 @@ func @scatter_zen5 {
 }
 // ```output
 // scatter_zen5:
+// 	.cfi_startproc
+// 	vmovups	(%rdx), %ymm0
+// 	movq	(%rsi), %rax
+// 	movq	16(%rsi), %rcx
+// 	movq	24(%rsi), %rsi
+// 	vmovq	%xmm0, %rdx
+// 	movq	%rdx, (%rdi,%rax)
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vmovq	%xmm0, %rax
+// 	movq	%rax, (%rdi,%rcx)
+// 	vmovhps	%xmm0, (%rdi,%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scatter_zen4 {
+  attributes "target-cpu"="x86-64-v4" "tune-cpu"="znver4"
+  ^entry(%0:state, %base:llvm<ptr>, %offsets:llvm<ptr>, %data:llvm<ptr>):
+    %index:llvm<<4 x i64>>, %1:state = g.load [align=8] %offsets, %0
+    %values:llvm<<4 x i64>>, %2:state = g.load [align=8] %data, %0
+    %3:state = g.state_join %1:state, %2:state
+    %pointers:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<i8>] %base, %index
+    %4:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 true>"]
+    %5:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=8, is_string=false)), ()), callee_name="llvm.masked.scatter.v4i64.v4p0", function_type=llvm<"void (<4 x i64>, <4 x ptr>, <4 x i1>)">] %values, %pointers, %4, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// scatter_zen4:
 // 	.cfi_startproc
 // 	vmovups	(%rdx), %ymm0
 // 	movq	(%rsi), %rax

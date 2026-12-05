@@ -515,13 +515,12 @@ slower than plain llc. But the generated LLVM 23 tables set the two flags
 only for `c86-4g-m7` and `c86-4g-m8`, not for `znver3` to `znver5` or for the
 Intel server CPUs, so `-march=native` on Genoa never gets them.
 
-What this means for the comparison: the lead is real on Zen 4 and is an
-llc tuning omission, not something to preserve as a win. The libquantum
-cycles on a host without AVX-512 (the laptop) are a separate measurement.
-For a fair llc reference on znver4, add `+prefer-no-scatter` as an llc
-configuration. Do not copy llc's scatter lowering into llpc; if llpc ever
-selects scatters, its cost must count a scatter's microcode work. The
-evidence (counters, variants, offsets) is in the
+The Zen 4 lead comes from llc's default tuning. Use
+`+prefer-no-scatter` for a tuned llc reference on znver4. llpc selects
+native constant-mask scatters on suitable targets and scalarizes them
+under Zen tuning, where the microcoded instructions can lose cycles even
+when they reduce the instruction count. The Zen 4 evidence (counters,
+variants, offsets) is in the
 [benchmark log](benchmark_log.md#2026-11-11-1617-utc-libquantum-llcs-scatter-lowering-on-genoa).
 
 The same mechanism explains part of 445.gobmk's short test inputs on Genoa,

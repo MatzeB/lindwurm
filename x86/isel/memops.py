@@ -108,9 +108,9 @@ def _legal_masked(policy: X86Policy, access: MaskedAccess) -> bool:
     if access.kind in (MaskedKind.LOAD, MaskedKind.STORE):
         return _legal_masked_load_store(features, access)
     if access.kind is MaskedKind.SCATTER:
-        # On Zen 5, extract and store the lanes even for a constant mask.
-        # The native scatter costs more than that sequence in hot loops.
-        if policy.tune_cpu == "znver5":
+        # On Zen, native scatters cost more than lane extracts and stores
+        # in hot loops. See doc/llvm_comparison.md for the Zen 4 control.
+        if policy.tune_cpu.startswith("znver"):
             return False
         return _legal_scatter(features, access.typ)
     return _legal_gather(features, access)

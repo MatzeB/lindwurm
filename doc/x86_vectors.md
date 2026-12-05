@@ -1453,12 +1453,12 @@ mask, so the opcode ties the mask input to its write-back result. Repeated
 and overlapping addresses retain the store order required by LLVM. BW is
 needed for the allocator's mask copies and spills.
 
-Zen 5 tuning scalarizes these scatters. Its scatter throughput makes the
-explicit lane extracts and stores cheaper in the hot loops where we
-measured both. LLVM's scatter legality admits Zen 5 and its vector cost
-uses a common AVX-512 overhead plus a cost per lane. That model does not
-distinguish these loops. Masked contiguous loads and stores have their
-own legality policy.
+Zen tuning scalarizes these scatters. Measurements on Zen 4 and Zen 5
+favor explicit lane extracts and stores in the hot loops where we tested
+both. LLVM admits native scatter on both CPUs and its vector cost uses a
+common AVX-512 overhead plus a per-lane store cost. Other tunings keep
+native scatter where the existing feature and operand checks allow it.
+Masked contiguous loads and stores have their own legality policy.
 
 ## Validation and future quality work
 
