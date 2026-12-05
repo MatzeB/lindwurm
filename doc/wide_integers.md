@@ -247,8 +247,8 @@ Ranked by how likely code needs them; TODO.md item 3 tracks them:
 4. Bit counts, byte swaps and bit reversal at wide widths other than i128.
    Funnel shifts, rotates, overflow and saturating intrinsics on wide
    integers.
-5. The packed-vector form of wide equality and ordered comparisons as a
-   subtraction chain of `sbb` (as LLVM's x86 backend compares); the carry
+5. The packed-vector form of wide equality and extending subtraction chains
+   for ordered comparisons beyond the two-limb counter use. The carry
    chains could also skip
    masking the top limbs of their operands, which only reach the bits above
    the width that the result masks.

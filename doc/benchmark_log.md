@@ -47,6 +47,59 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-05 02:46 UTC — Folly unsigned conversion and serial mixing
+
+Native Zen 5 plain Folly, LLVM 23.1.0. Six paired Folly best-of elapsed
+measurements per variant, three on CPU 2 and three on CPU 10. The native
+AVX-512F conversion build (`0ec8a611`) replaces the quantile benchmark TU
+or the TDigest archive member in the retained Lindwurm link.
+
+| Case | Retained / llc | Native / llc | llc Ir | Retained Ir | Native Ir |
+|---|---:|---:|---:|---:|---:|
+| Quantile merge x10 | 1.488 | 0.961 | 23,623,762 | 43,248,845 | 24,179,235 |
+| Quantile merge x30 | 1.353 | 0.912 | 64,916,239 | 120,579,679 | 65,469,436 |
+| Quantile merge x60 | 1.222 | 0.887 | 126,836,567 | 236,574,719 | 127,389,853 |
+| TDigest merge 1000x2 | 1.137 | 1.076 | 219,191,747 | 256,919,093 | 233,902,002 |
+| TDigest merge 1000x16 | 1.106 | 1.056 | 89,162,888 | 85,136,191 | 84,137,023 |
+
+The quantile comparisons to llc varied by placement and core, with
+all three ranges reaching beyond parity. The candidate improved against
+its own baseline in every pair. The TDigest two-way case remains slower
+than llc in every pair.
+
+Jenkins reversible mix32 improved from 1.173–1.174× llc to 1.000× llc
+at all four positions when replacing selected constant multiplies with
+shift and add in the serial chain. The compiled candidate raised Ir
+from 810,994 to 1,089,521 compared with 1,089,466 from llc over 65,534
+iterations. The FNV64 and MurmurHash controls had unchanged Ir within
+run bookkeeping. The compiled Jenkins candidate (`13660ca1`) also
+went from 1.173× to 1.000× llc [0.997, 1.008]. A background test suite
+briefly overlapped the start of the timing window. Omitting the first
+CPU 2 pair gives 1.1729× and 0.9997×. The neighbouring FNV64 and
+MurmurHash timings stayed within 0.6% of their baselines.
+
+## 2026-12-05 02:35 UTC — Folly reciprocal carry and radix thresholds
+
+LLVM 23.1.0 native plain Folly on Zen 5. Median ratio of paired Folly
+best-of elapsed time, three pairs on each of CPUs 2 and 10.
+
+The DivisionBench recompile with `824974e9` lowered the runtime-prepared
+u64 reciprocal's two-limb comparison through carry. It went from
+1.640× llc [1.638, 1.956] to 0.983× [0.982, 1.172]. The paired
+candidate/prior range was 0.599–0.600. The two variants executed
+1,474,677 and 950,248 instructions over 65,534 measured iterations,
+against 1,073,126 for llc. The u32 reciprocal control stayed at
+0.755× llc by the median.
+
+The radix control replaced four in-place threshold comparisons in one
+helper. Original and edited comparisons have the same size, so no
+branch moves. At three placements the ratio went from 1.152–1.153×
+llc to 1.059–1.061×. At the fourth it went from 1.251× to 0.963×.
+The edit increased the hot helper instruction count from 3,473,302
+to 3,735,438, matching llc there. The candidate emits the same four
+sequences on the exact extracted helper. The timed images use the
+fixed-address edits.
+
 ## 2026-12-05 02:18 UTC — Folly narrow division and formatter controls
 
 Plain Folly on Zen 5, using the retained native LLVM 23.1.0 images

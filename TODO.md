@@ -260,13 +260,6 @@ each diagnosed by name and width now:
    chains without masking their operands' top limbs;
 6. FP conversions other than float/double, recursive aggregate members (4).
 
-Folly's `div_gt1_tput_divisor_of_u64` gives a carry-chain case for (5).
-After multiplying by a runtime-prepared reciprocal, the loop compares two
-limbs and increments its count by the comparison result. We materialize
-per-limb Boolean results and combine them before the increment. llc
-carries the borrow from the low limb into the high limb and then into
-the counter.
-
 OpenSSL's `fe51_mul` gives a concrete full-product/zero-limb priority:
 zero-extended operands currently retain `imul $0` upper cross products and
 recompute a low product separately from the full multiply. Simplify the zero
