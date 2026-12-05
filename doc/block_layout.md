@@ -613,11 +613,17 @@ lines and rows holding an alignment of their own get nothing. The estimate
 is the sum of simple per-instruction lengths, exact on almost all
 instructions and one byte long on two-byte VEX prefixes; an error costs
 only padding that was not needed or a crossing left in place, so it needs
-no bounds. When emission adds this directive on a fall-through path, it
-puts a jump to the row's entry label before both alignment directives.
-Taken entries and backedges already target the label. The entry jump
-costs one instruction even if the assembler needs no padding at that
-address.
+no bounds. If up to three preceding fall-through blocks have an entry
+reached only by branches, emission can put the fetch-line directive
+there instead. This requires the prefix, the row and the worst-case
+padding of the row's ordinary alignment to fit in the same number of
+lines as the row itself. The row's ordinary alignment stays in place.
+
+Otherwise, when emission adds the fetch-line directive on a fall-through
+path, it puts a jump to the row's entry label before both alignment
+directives. Taken entries and backedges already target the label. The
+entry jump costs one instruction even if the assembler needs no padding
+at that address.
 
 ## History
 

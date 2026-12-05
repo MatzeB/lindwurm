@@ -1181,7 +1181,7 @@ def _cycle_text(text: str, label: str | None) -> str:
 
 
 def _emit_line_run(
-    ctx: _EmitContext, layout: list[Block], start: int, count: int
+    ctx: _EmitContext, layout: list[Block], entry: int, start: int, count: int
 ) -> None:
     """Emit `count` blocks from `layout[start]`, a loop that block layout
     marked, behind a `.p2align` whose maximum skip pads exactly where the
@@ -1198,13 +1198,17 @@ def _emit_line_run(
     label = ctx.block_labels.get(first)
     buffer = io.StringIO()
     ctx.out = buffer
+    prefix_end = 0
     try:
-        for index in range(start, start + count):
+        for index in range(entry, start + count):
+            if index == start:
+                prefix_end = buffer.tell()
             next_block = layout[index + 1] if index + 1 < len(layout) else None
             _emit_block(ctx, layout[index], next_block)
     finally:
         ctx.out = out
     text = buffer.getvalue()
+    prefix, text = text[:prefix_end], text[prefix_end:]
     alignment = block_alignment(first)
     # The first block's own alignment directive comes first, unless it has none.
     head, body = "", text
@@ -1215,17 +1219,46 @@ def _emit_line_run(
     if size is not None and alignment < size <= _FETCH_LINE * _LINE_RUN_LINES:
         skip = (size - 1) % _FETCH_LINE
         if skip:
-            previous = layout[start - 1] if start else None
-            if previous is None or _falls_into_line_run(ctx, previous, first):
-                # Preserve the alignment, but skip all its padding on the
-                # entry edge. The rest of the loop already branches here.
-                if label is None:
-                    label = ctx.format.private_label(f"BB{ctx.function_number}_{start}")
-                    body = f"{label}:\n{body}"
-                out.write(f"\tjmp\t{label}\n")
-            head += f"\t.p2align\t{_FETCH_LINE.bit_length() - 1},,{skip}\n"
+            relocated = _align_line_run_prefix(
+                prefix, block_alignment(layout[entry]), alignment, size
+            )
+            if relocated is not None:
+                prefix = relocated
+            else:
+                previous = layout[start - 1] if start else None
+                if previous is None or _falls_into_line_run(ctx, previous, first):
+                    if label is None:
+                        label = ctx.format.private_label(
+                            f"BB{ctx.function_number}_{start}"
+                        )
+                        body = f"{label}:\n{body}"
+                    prefix += f"\tjmp\t{label}\n"
+                head += f"\t.p2align\t{_FETCH_LINE.bit_length() - 1},,{skip}\n"
+    out.write(prefix)
     out.write(head)
     out.write(body)
+
+
+def _align_line_run_prefix(
+    prefix: str, entry_alignment: int, row_alignment: int, size: int
+) -> str | None:
+    """Move the fetch-line directive before a bounded, branch-only entry."""
+    if not prefix:
+        return None
+    head, body = "", prefix
+    if entry_alignment != 1:
+        head, _, body = prefix.partition("\n")
+        head += "\n"
+    prefix_size = estimated_length(body)
+    if prefix_size is None:
+        return None
+    combined = prefix_size + row_alignment - 1 + size
+    if (combined - 1) // _FETCH_LINE != (size - 1) // _FETCH_LINE:
+        return None
+    skip = (combined - 1) % _FETCH_LINE
+    if skip:
+        head += f"\t.p2align\t{_FETCH_LINE.bit_length() - 1},,{skip}\n"
+    return head + body
 
 
 def _falls_into_line_run(ctx: _EmitContext, source: Block, dest: Block) -> bool:
@@ -1237,6 +1270,29 @@ def _falls_into_line_run(ctx: _EmitContext, source: Block, dest: Block) -> bool:
         and name.control_flow.can_fall_through(index)
         for index, edge in enumerate(source.outs)
     )
+
+
+def _line_run_entries(
+    ctx: _EmitContext, layout: list[Block]
+) -> dict[int, tuple[int, int]]:
+    """Map each emission start to the first block and length of its line run."""
+    runs = {}
+    end = 0
+    for start, block in enumerate(layout):
+        if start < end or not (count := block_line_run(block)):
+            continue
+        entry = start
+        # Let a prefix of up to three blocks share the row's fetch lines
+        # if control already branches to its entry.
+        for prev in range(start - 1, max(end, start - 3, 1) - 1, -1):
+            if not _falls_into_line_run(ctx, layout[prev], layout[prev + 1]):
+                break
+            if not _falls_into_line_run(ctx, layout[prev - 1], layout[prev]):
+                entry = prev
+                break
+        end = min(start + count, len(layout))
+        runs[entry] = start, end - start
+    return runs
 
 
 def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> None:
@@ -1479,12 +1535,14 @@ def x86_emit_function(
         fp80_plan=region_plan,
         fp80_bridges=bridges,
     )
+    runs = _line_run_entries(ctx, layout)
     index = 0
     while index < len(layout):
-        run = block_line_run(layout[index])
-        if run:
-            _emit_line_run(ctx, layout, index, min(run, len(layout) - index))
-            index += run
+        run = runs.get(index)
+        if run is not None:
+            start, count = run
+            _emit_line_run(ctx, layout, index, start, count)
+            index = start + count
             continue
         next_block = layout[index + 1] if index + 1 < len(layout) else None
         _emit_block(ctx, layout[index], next_block)

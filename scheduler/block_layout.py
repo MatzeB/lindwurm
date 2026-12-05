@@ -536,8 +536,8 @@ def _align_loop_blocks(
 
 
 # An innermost loop is kept within its lines (`_mark_line_runs()`) when it
-# runs at least this many rounds for each time control falls into it, which
-# executes the padding: a few long nops, against a cycle a round.
+# runs at least this many rounds for each fall-through entry. This bounds
+# the cost of the entry jump that emission can put around the padding.
 _LINE_RUN_ROUNDS = 5
 
 
@@ -555,9 +555,9 @@ def _mark_line_runs(
     Whether a loop crosses a line depends on the bytes before it, which
     layout does not know: emission estimates the row's bytes and has the
     assembler pad only where it would cross one more line, which an
-    unconditional alignment cannot express. The padding runs whenever
-    control falls into the row, so the loop must run `_LINE_RUN_ROUNDS`
-    rounds per fall-through.
+    unconditional alignment cannot express. A fall-through into a padded
+    row uses an entry jump, so the loop must run `_LINE_RUN_ROUNDS` rounds
+    per fall-through.
     """
     entry_frequency = frequencies.scaled_weight(placed[0])
     position = {block: index for index, block in enumerate(placed)}
