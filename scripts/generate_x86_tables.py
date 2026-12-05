@@ -320,7 +320,8 @@ def operand_types():
         "brtarget16": ("br", 16), "brtarget32": ("br", 32),
         "i8mem": mem(8), "i8mem_NOREX": mem(8, "norex"), "i16mem": mem(16), "i32mem": mem(32),
         "i64mem": mem(64), "i64mem_TC": mem(64), "i128mem": mem(128), "f128mem": mem(128),
-        "i256mem": mem(256), "f256mem": mem(256), "f32mem": mem(32), "f64mem": mem(64),
+        "i256mem": mem(256), "f256mem": mem(256), "i512mem": mem(512), "f512mem": mem(512),
+        "f32mem": mem(32), "f64mem": mem(64),
         "lea64mem": mem(64), "lea64_32mem": mem(64), "anymem": mem(-1),
         "vx32mem": mem(32, "xmm"), "vx64mem": mem(64, "xmm"),
         "vy32mem": mem(32, "ymm"), "vy64mem": mem(64, "ymm"),
@@ -558,7 +559,8 @@ FLOW = {"NONE": "None", "JUMP": "Jump", "INDIRECT": "Indirect", "CONDITIONAL": "
 
 
 def load_python_adjustments(repo: Path, dump: Path, data: dict[str, Record]):
-    """Apply the Python repository's adjustments of the dump (its `adjust`, `model_evex_like_vex`)."""
+    """Apply the Python repository's adjustments of the dump (its `adjust`, `model_evex_like_vex`,
+    `model_zmm_like_ymm`)."""
     sys.path.insert(0, str(repo))
     from x86.llvmtables import instruction_flags, make_instruction_defs  # noqa: PLC0415
 
@@ -566,6 +568,7 @@ def load_python_adjustments(repo: Path, dump: Path, data: dict[str, Record]):
         flags = instruction_flags.parse(stream.readlines())
     make_instruction_defs.adjust(data, flags)
     make_instruction_defs.model_evex_like_vex(data)
+    make_instruction_defs.model_zmm_like_ymm(data)
     return make_instruction_defs
 
 
