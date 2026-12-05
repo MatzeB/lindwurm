@@ -145,6 +145,38 @@ evicts a live output pointer, and several edges reload the pointer at
 the next join. The address-retention and invariant-carrying controls do
 not establish a profitable general policy for that function.
 
+## 2026-12-05 08:39 UTC — Packed masked memory in Gobmk
+
+SPEC CPU2006 redist `445.gobmk`, LLVM 23.1.0, PGO+ThinLTO on Zen 5.
+DynamoRIO executed instructions. The control uses the shared ZMM stack
+and the iterative frame fix (`d4d704e3`). Relinks keep the frozen IR,
+training profile and other 65 objects; the original `aae6e137`
+`train.blunder` relink matched the retained ELF byte for byte. The
+control and final binaries matched the committed output for both runs.
+The llc column is the retained `-O3` reference from the same IR.
+
+| Workload | Control | Final `8e8bec52` | Change | llc | Final vs llc |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| train.blunder | 2,816,940,441 | 2,774,718,536 | −1.50% | 2,541,381,278 | +9.18% |
+| test.capture | 132,271,435 | 118,394,149 | −10.49% | 115,977,476 | +2.08% |
+
+Function attribution for `train.blunder`:
+
+| Function | Control | Final | llc | Static symbol bytes, control → final |
+| --- | ---: | ---: | ---: | ---: |
+| do_compute_influence | 9,893,638 | 2,618,062 | 1,574,874 | 40,875 → 13,008 |
+| value_territory | 10,843,134 | 4,223,454 | 2,279,322 | 19,238 → 10,337 |
+| reset_engine | 22,710,872 | 8,841,176 | 9,667,668 | 3,431 → 2,586 |
+| do_genmove | 22,739,207 | 8,863,155 | 9,685,551 | 10,353 → 8,945 |
+
+The first ablation, AVX-512BW/VL byte and word masks (`e3ca95b9`),
+takes `value_territory` to its final count. Keeping target-legal
+masked loads out of lane-bound mask analysis (`daf51b36`) takes
+`do_compute_influence` to its final count. Qword-index AVX-512 scatters
+(`8e8bec52`) remove scalar stores for strided arrays in `reset_engine`
+and its inlined copy in `do_genmove`. There is no whole-suite average
+or cycle measurement for these relinks.
+
 ## 2026-12-05 03:53 UTC — Line-run entries without executed fetch padding
 
 Base `5732dfd7`, entry-jump control `a356e8b7`, bounded setup prefix

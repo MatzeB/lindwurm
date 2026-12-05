@@ -2130,8 +2130,9 @@ lie outside the object, so the expansion may access only the active lanes.
   pass-through lane as arguments. The last join builds the loaded vector
   from those arguments with `insertelement`.
 
-`llvm.masked.gather` and `llvm.masked.scatter` expand the same way, except
-that lane `i`'s address is lane `i` of their vector of pointers, with the
+When expanded to scalar accesses, `llvm.masked.gather` and
+`llvm.masked.scatter` follow the same rules. Lane `i`'s address is lane
+`i` of their vector of pointers, with the
 call's alignment; clang's vectorizer makes them for conditional indexed
 accesses (espresso, ispell, SPASS, smg2000, CLAMR). A gather of every lane
 loads each lane from the call's incoming state, as the pieces of a split
