@@ -63,13 +63,11 @@ type _Places = dict[int, int]
 
 
 def masked_byte_gather_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
-    return RewriteRule(
-        partial(_gather, policy.features), callee_prefixes=("llvm.masked.load.",)
-    )
+    return RewriteRule(partial(_gather, policy), callee_prefixes=("llvm.masked.load.",))
 
 
-def _gather(features: X86Feature, ctx: RewriteContext, call: Operation) -> bool:
-    if not zmm_registers(features) or X86Feature.FeatureVBMI not in features:
+def _gather(policy: X86Policy, ctx: RewriteContext, call: Operation) -> bool:
+    if X86Feature.FeatureVBMI not in policy.features or not zmm_registers(policy):
         return False
     shuffles = gathered_shuffles(call)
     if shuffles is None:

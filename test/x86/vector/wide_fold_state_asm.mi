@@ -7,11 +7,11 @@ declare <8 x i64> @llvm.x86.avx512.pternlog.q.512(<8 x i64>, <8 x i64>, <8 x i64
 declare void @fold_parallel_read(ptr, ptr, ptr) #0
 declare void @fold_preserve_write(ptr, ptr, ptr) #0
 attributes #1 = { nounwind nosync willreturn memory(none) }
-attributes #0 = { "target-features"="+avx512f,+avx512vl,+vpclmulqdq" }
+attributes #0 = { "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit" }
 }
 g = import generic
 func @fold_parallel_read {
-  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq"
+  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit"
   ^entry(%0:state, %out:llvm<ptr>, %input:llvm<ptr>, %next:llvm<ptr>):
     %data:llvm<<8 x i64>>, %1:state = g.load [align=1] %input, %0
     %old:llvm<<8 x i64>>, %2:state = g.load [align=1] %next, %0
@@ -61,7 +61,7 @@ func @fold_parallel_read {
 // 	.zero	8
 // ```
 func @fold_preserve_write {
-  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq"
+  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit"
   ^entry(%0:state, %out:llvm<ptr>, %input:llvm<ptr>, %next:llvm<ptr>):
     %data:llvm<<8 x i64>>, %1:state = g.load [align=1] %input, %0
     %old:llvm<<8 x i64>>, %2:state = g.load [align=1] %next, %0

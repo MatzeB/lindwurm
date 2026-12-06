@@ -26,6 +26,7 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 from x86.gen.features import X86Feature
 from x86.gen.instructions import I_PMULDQrr, I_PMULUDQrr
 from x86.isel.vector import zmm_registers
+from x86.policy import X86Policy
 
 PMADD_INTRINSICS = {
     "llvm.x86.sse2.pmadd.wd": 4,
@@ -205,12 +206,12 @@ def _discard_dead_products(pending: list[Value]) -> None:
         invalidate_operation(operation)
 
 
-def _widest_pmadd(features: X86Feature) -> int:
+def _widest_pmadd(policy: X86Policy) -> int:
     """The dword lanes of the widest PMADDWD of the target: that of ZMM
     registers where vector legalization uses them, of YMM ones with AVX2."""
-    if zmm_registers(features):
+    if X86Feature.FeatureBWI in policy.features and zmm_registers(policy):
         return 16
-    return 8 if X86Feature.FeatureAVX2 in features else 4
+    return 8 if X86Feature.FeatureAVX2 in policy.features else 4
 
 
 def _lanes_mask(function: MIFunction, lanes: range | list[int]) -> Value:
@@ -306,7 +307,7 @@ def _pmadd(block: Block, a: Value, b: Value, lanes: int, widest: int) -> Value:
 
 
 def _combine_word_product(
-    _ctx: RewriteContext, operation: Operation, features: X86Feature
+    _ctx: RewriteContext, operation: Operation, widest: int
 ) -> bool:
     """Replace complementary even/odd signed word products with PMADDWD.
 
@@ -329,9 +330,7 @@ def _combine_word_product(
         return False
     if not ((a[0] is b[0] and a[1] is b[1]) or (a[0] is b[1] and a[1] is b[0])):
         return False
-    replacement = _pmadd(
-        operation.block, a[0], a[1], typ.num_elements, _widest_pmadd(features)
-    )
+    replacement = _pmadd(operation.block, a[0], a[1], typ.num_elements, widest)
     replace_pure(operation, replacement)
     _discard_dead_products(list(products))
     return True
@@ -455,10 +454,11 @@ def _narrow_low_halves(product: Value, a: Value, b: Value, typ: VectorType) -> N
             )
 
 
-def word_product_rule(features: X86Feature) -> RewriteRule[RewriteContext]:
+def word_product_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
     """PMADDWD for the sums of complementary word products."""
     return RewriteRule(
-        partial(_combine_word_product, features=features), operations=(ops.I_Add,)
+        partial(_combine_word_product, widest=_widest_pmadd(policy)),
+        operations=(ops.I_Add,),
     )
 
 

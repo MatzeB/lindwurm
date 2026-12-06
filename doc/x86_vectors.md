@@ -972,16 +972,23 @@ this bounded acyclic rule does not solve that placement problem.
 With AVX-512 a graph takes 512-bit pieces in ZMM registers where the CPU
 uses them and every operation on vectors of 512 bits or more has a ZMM
 form (`_component_policy()` in x86/isel/vector_legalize.py, after
-`_ymm_policy()` has chosen between YMM and XMM pieces). The CPU uses them
-with AVX-512F, BW, DQ and VL, which every AVX-512 CPU since Skylake has,
-unless it is tuned to prefer 256-bit vectors (`zmm_registers()`): LLVM's
-`useAVX512Regs()` decides the same without a `min-legal-vector-width` above
-256, so Zen 4 and Zen 5 take them and Intel's server CPUs keep YMM
-registers, whose vectors clang's loop vectorizer writes for them anyway.
+`_ymm_policy()` has chosen between YMM and XMM pieces). AVX-512F supplies
+ZMM registers. LLVM 23 accepts `evex512` in IR as a legacy feature name.
+Following LLVM's `useAVX512Regs()`, `zmm_registers()` allows ZMM pieces
+when the target lacks VL, the tuning allows 512-bit vectors, or the
+function requires a `min-legal-vector-width` above 256. With VL and no
+explicit wider requirement, tuning can prefer YMM registers.
 The graph's vectors of 256 bits stay in YMM registers under the rules of
 the section before; ZMM pieces must be cheaper by `_cost()` than what that
 chose, which they are wherever a 512-bit vector would otherwise be two
 pieces.
+
+The graph checks each instruction's additional features. Packed byte
+and word arithmetic and word permutations require BW. Packed qword
+multiplication and moving dword or qword mask bits to or from vector
+lanes require DQ. Mask copies and spills currently use BW's KMOVQ, so
+graphs that need mask registers keep narrower pieces without BW.
+Bitwise vector logic can use the integer spelling with AVX-512F.
 
 Unlike AVX2's 256-bit instructions, the AVX-512 forms selection takes work
 on the whole register, lane by lane, so `_zmm_operation()` lists what has
@@ -1647,9 +1654,9 @@ which would test an `or` of inverted compares (`icmp ne` lowers to
 without the inversions.
 
 Packed unsigned dword conversions use native `vcvtudq2ps/pd` and
-`vcvttps/pd2udq` in 128- or 256-bit pieces when AVX-512F and VL are both
-available. Signed or `nneg` inputs retain signed conversions. Without both
-features, unsigned integer-to-float keeps its exact high/low decomposition,
+`vcvttps/pd2udq` with AVX-512F in ZMM pieces and with VL in XMM or YMM
+pieces. Signed or `nneg` inputs retain signed conversions. Without a native
+form, unsigned integer-to-float keeps its exact high/low decomposition,
 and float-to-unsigned keeps the scalar-i64 conversion and lane repacking.
 Out-of-range float-to-integer lanes remain poison and cannot contaminate
 neighboring valid lanes. Conversions involving doubles split according to
@@ -1657,8 +1664,9 @@ the wider side's width, so their integer side can occupy only half an XMM.
 
 ### Ternary Boolean expressions
 
-On AVX-512F with VL, instruction selection can fold two vector AND, OR or
-XOR operations to one `vpternlogd` in XMM or YMM registers. A truth table
+With AVX-512F, instruction selection can fold two vector AND, OR or XOR
+operations to one `vpternlogd` in ZMM registers. VL enables the XMM and
+YMM forms. A truth table
 computed for the chosen operand order handles all nine operator pairs,
 independent of the LLVM lane width. Wider vectors use the existing vector
 legalization and do not require projecting the expression into a ZMM value.
@@ -1666,13 +1674,14 @@ legalization and do not require projecting the expression into a ZMM value.
 The intermediate must have one use and be in the consumer block so that
 both original operations disappear without sinking invariant work into loops.
 
-The intrinsics `llvm.x86.avx512.pternlog.{d,q}.{128,256}`, which folly's
-AVX-512 CRC-32C calls, are VPTERNLOGD/Q with their truth table as the
-immediate, with AVX-512F and VL as in LLVM
+The intrinsics `llvm.x86.avx512.pternlog.{d,q}.{128,256,512}`, used by
+Folly's AVX-512 CRC code, are VPTERNLOGD/Q with their truth table as the
+immediate, with AVX-512F and with VL for the shorter forms
 (`_ternary_logic_intrinsic()`). A load of the third operand is the memory
 operand; one of the second or first takes that place with the table
 permuted (`_permuted_table()`), keeping tied the operand llc ties. Vector
-legalization splits the 512-bit forms into narrower operations. Transfer
+legalization splits the 512-bit forms when the graph uses narrower pieces
+and VL supplies the shorter instructions. Transfer
 groups supported, register-only 512-bit PCLMUL and ternary-logic calls with
 neighboring reads in the same block, so their state edges do not prevent
 folding a later single-use load. Stores and other ordered effects still

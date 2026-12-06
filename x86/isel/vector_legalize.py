@@ -363,13 +363,13 @@ def compare_width(operation: Operation, features: X86Feature) -> int | None:
 
 
 class X86MaskTarget(MaskTarget):
-    __slots__ = ("features",)
+    __slots__ = ("policy",)
 
-    def __init__(self, features: X86Feature) -> None:
-        self.features = features
+    def __init__(self, policy: X86Policy) -> None:
+        self.policy = policy
 
     def compare_width(self, compare: Operation) -> int | None:
-        return compare_width(compare, self.features)
+        return compare_width(compare, self.policy.features)
 
     def movmsk(self, width: int) -> tuple[str, VectorType] | None:
         return _MOVMSKS.get(width)
@@ -380,13 +380,15 @@ class X86MaskTarget(MaskTarget):
         later, and `narrow_target_intrinsics()` takes it apart into the
         `movmsk` of the pieces where it does not take them."""
         if (
-            not zmm_registers(self.features)
+            not zmm_registers(self.policy)
             or not isinstance(typ.element_type, IntegerType)
             or element_bits(typ) * typ.num_elements != 512
         ):
             return None
         for name, (width, bits) in MASK_BITS.items():
-            if width == element_bits(typ):
+            if width == element_bits(typ) and _zmm_mask_lanes(
+                width, self.policy.features
+            ):
                 return name, IntegerType(bits)
         return None
 
@@ -782,7 +784,7 @@ _ZMM_CONVERSIONS = frozenset(
 )
 
 
-def _zmm_conversion(operation: Operation) -> bool:
+def _zmm_conversion(operation: Operation, features: X86Feature) -> bool:
     """Conversions with an AVX-512 form of ZMM registers: those between i32
     and float or double lanes, float and double lanes (`vcvt*`), integer
     extensions from a vector of at most 256 bits (`vpmovsx`, `vpmovzx`), and
@@ -800,10 +802,12 @@ def _zmm_conversion(operation: Operation) -> bool:
         return False
     name = operation.name
     s, r = source.element_type, result.element_type
-    if name in (ops.I_ZExt, ops.I_SExt):
-        return isinstance(s, IntegerType) and isinstance(r, IntegerType)
-    if name is ops.I_Trunc:
-        return isinstance(s, IntegerType) and isinstance(r, IntegerType)
+    if name in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc):
+        return (
+            isinstance(s, IntegerType)
+            and isinstance(r, IntegerType)
+            and (max(s.bits, r.bits) >= 32 or X86Feature.FeatureBWI in features)
+        )
     if name is ops.I_FPExt:
         return s is typ_float and r is typ_double
     if name is ops.I_FPTrunc:
@@ -850,6 +854,26 @@ def _zmm_broadcast(operation: Operation) -> bool:
     )
 
 
+def _zmm_mask_lanes(width: int, features: X86Feature) -> bool:
+    """Whether selection can move a ZMM vector's mask to and from lanes.
+
+    Mask copies and spills use KMOVQ, which needs BW. VPMOVD/Q2M and
+    VPMOVM2D/Q also need DQ.
+    """
+    return X86Feature.FeatureBWI in features and (
+        width < 32 or X86Feature.FeatureDQI in features
+    )
+
+
+def _zmm_mask_compare(operation: Operation, features: X86Feature) -> bool:
+    width = compare_width(operation, features)
+    return (
+        width is not None
+        and _zmm_mask_lanes(width, features)
+        and _mask_compare(operation, features)
+    )
+
+
 def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     """Whether `operation` has a selection for ZMM pieces: what
     `_ZMM_LANEWISE` lists, products of word, dword and qword lanes
@@ -862,38 +886,57 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     operation means the same with it (`zmm_form()` in
     x86/isel/_isel_vectors.py)."""
     name = operation.name
+    result = (
+        g.value_type(operation.results[0])
+        if operation.results and operation.results[0].type is not type_state
+        else None
+    )
+    width = (
+        element_bits(result)
+        if isinstance(result, VectorType)
+        and result.element_type != typ_i1
+        and not lane_only(result)
+        else None
+    )
+    has_bw = X86Feature.FeatureBWI in features
     if name is I_Scatter:
         return True
     if name in _ZMM_LANEWISE:
         return not (
+            name in (ops.I_Add, ops.I_Sub) and width in (8, 16) and not has_bw
+        ) and not (
             name in (ops.I_Load, ops.I_Store)
             and operation.props(ops.MemoryAccessProperties).ordering is not None
         )
     if name in (ops.I_Mul, ops.I_Shl, ops.I_LShr, ops.I_AShr):
         # The others the policy unrolls (`_unroll()`).
-        typ = g.value_type(operation.results[0])
-        return isinstance(typ, VectorType) and element_bits(typ) in (16, 32, 64)
+        return (
+            width == 32
+            or (width == 16 and has_bw)
+            or (
+                width == 64
+                and (name is not ops.I_Mul or X86Feature.FeatureDQI in features)
+            )
+        )
     if name in _DIVISIONS:
         # Multiply-high sequences of word and dword lanes by one divisor in
         # all of them (`select_constant_divrem()`); the others unroll.
-        typ = g.value_type(operation.results[0])
-        return (
-            isinstance(typ, VectorType)
-            and element_bits(typ) in (16, 32)
-            and _splat_divisor(operation) is not None
-        )
+        return (width == 32 or (width == 16 and has_bw)) and _splat_divisor(
+            operation
+        ) is not None
     if name in (ops.I_ICmp, ops.I_FCmp):
         # Into a mask register, the mask's lanes from there (`vpmovm2*`).
-        return _mask_compare(operation, features)
+        return _zmm_mask_compare(operation, features)
     source = operation.operands[0].value.owner if operation.operands else None
     if (
         name is ops.I_SExt
         and isinstance(source, Operation)
-        and _mask_compare(source, features)
+        and source.name in (ops.I_ICmp, ops.I_FCmp)
+        and _zmm_mask_compare(source, features)
     ):
         return True
     if name in _ZMM_CONVERSIONS:
-        return _zmm_conversion(operation)
+        return _zmm_conversion(operation, features)
     if name is ops.I_ExtractElement:
         # A lane at a constant index from the 128 bits that hold it, at a
         # variable one through a stack slot (OperationAction.STACK).
@@ -904,7 +947,7 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
         return True
     if name is ops.I_ShuffleVector:
         return (
-            _zmm_broadcast(operation)
+            (_zmm_broadcast(operation) and (width not in (8, 16) or has_bw))
             or zmm_subvector(operation) is not None
             or zmm_zero_upper(operation) is not None
             or zmm_permute(operation, features) is not None
@@ -924,26 +967,32 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             # Under a mask register as write mask; the policy keeps those of
             # 32- and 64-bit lanes (`masked_memory_legality()`), those of
             # bytes come from x86/isel/masked_byte_gather.py.
-            return True
+            *_, typ = masked_parts(operation)
+            return _zmm_mask_lanes(element_bits(typ), features)
         target = operation.props(BuiltinCallProperties).callee_name
         if target in PMADD_INTRINSICS:
-            return PMADD_INTRINSICS[target] == 16
+            return PMADD_INTRINSICS[target] == 16 and has_bw
         if target in MASK_BITS:
-            return True
+            return _zmm_mask_lanes(MASK_BITS[target][0], features)
         if target in CARRYLESS_MULTIPLY:
             return CARRYLESS_MULTIPLY[target] == 512
         if target in TERNARY_LOGIC:
             return TERNARY_LOGIC[target] == 512
         if target.startswith("llvm.vector.reduce."):
             # The upper half onto the lower one, then as for 256 bits.
-            return target.split(".")[3] in ("add", "and", "or", "xor") and all(
-                isinstance(g.value_type(v), VectorType)
-                and isinstance(g.value_type(v).element_type, IntegerType)  # ty: ignore[unresolved-attribute]
-                for v in g.call_arguments(operation)
+            (source,) = g.call_arguments(operation)
+            typ = g.value_type(source)
+            kind = target.split(".")[3]
+            return (
+                isinstance(typ, VectorType)
+                and isinstance(typ.element_type, IntegerType)
+                and kind in ("add", "and", "or", "xor")
+                and (kind != "add" or has_bw or typ.element_type.bits >= 32)
             )
         return (
             lane_intrinsic(target) is not None
             and target.removeprefix("llvm.").split(".")[0] in _ZMM_INTRINSICS
+            and (width not in (8, 16) or has_bw)
             and _native_intrinsic(operation, target, features)
         )
     return False
@@ -1156,16 +1205,22 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     operation on them works on chunks of lanes that fit one piece of every
     operand (`chunk_lanes()`), and must have a packed form there."""
 
-    __slots__ = ("features", "ymm", "zmm")
+    __slots__ = ("allow_zmm", "features", "ymm", "zmm")
 
     def __init__(
-        self, features: X86Feature, *, ymm: bool = False, zmm: bool = False
+        self,
+        features: X86Feature,
+        *,
+        ymm: bool = False,
+        zmm: bool = False,
+        allow_zmm: bool = False,
     ) -> None:
         self.features = features
         # 256-bit pieces in YMM registers (`for_component()`).
         self.ymm = ymm or zmm
         # 512-bit pieces in ZMM registers, and 256-bit vectors in YMM ones.
         self.zmm = zmm
+        self.allow_zmm = allow_zmm
 
     def for_component(
         self, component: list[Operation], arguments: list[Value], layout: DataLayout
@@ -1345,12 +1400,15 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             count_value = operation.operands[1].value
             counts = g.payload(count_value)
             bits = element_bits(typ)
-            variable = variable_shift_opcode(operation.name, bits, self.features)
+            zmm = self.zmm and bits * typ.num_elements >= 512
+            variable = variable_shift_opcode(
+                operation.name, bits, self.features, zmm=zmm
+            )
             if not isinstance(counts, ConstantVector) or not all(
                 isinstance(v, ConstantInt) for v in counts.operands
             ):
                 return variable is None and not (
-                    uniform_shift_opcode(operation.name, bits, self.features)
+                    uniform_shift_opcode(operation.name, bits, self.features, zmm=zmm)
                     is not None
                     and scalar_splat(count_value) is not None
                 )
@@ -1542,7 +1600,7 @@ def _component_policy(
     512 bits or more has a ZMM form (`_zmm_operation()`) and those of 256
     bits could take YMM pieces, and that costs less (`_cost()`)."""
     chosen = _ymm_policy(policy, component, arguments, layout)
-    if policy.ymm or not zmm_registers(policy.features):
+    if policy.ymm or not policy.allow_zmm:
         return chosen
     # A target intrinsic of 512 bits needs them, whatever they cost.
     forced = _target_intrinsic_bits(component) >= 512
@@ -2012,7 +2070,7 @@ def legalize_x86_vectors(
             ctx,
             R_COMPOSE_SHUFFLE_CHAINS,
             R_SERIALIZED_SCALAR_BYTES,
-            word_product_rule(features),
+            word_product_rule(policy),
             *VECTOR_INTRINSIC_RULES,
             R_REDUCE_WITHOUT_PERMUTATIONS,
             vector_round_rule(policy),
@@ -2024,7 +2082,7 @@ def legalize_x86_vectors(
     expanded = _run_rules(ctx, word_high_product_rule(features)) or expanded
     # Byte moves and masks after what the scans above compose and expand.
     expanded = _run_rules(ctx, byte_shuffle_rule(features)) or expanded
-    vectors = X86VectorLegalization(features)
+    vectors = X86VectorLegalization(features, allow_zmm=zmm_registers(policy))
     expanded = expand_vector_operations(function, vectors) or expanded
     _convert_through_dwords(function)
     _step_casts(function, vectors)
@@ -2032,7 +2090,7 @@ def legalize_x86_vectors(
     _run_rules(ctx, R_TRUNCATIONS_AS_SHUFFLES)
     changed = lower_vector_masks(
         function,
-        X86MaskTarget(policy.features),
+        X86MaskTarget(policy),
         exclude=_lane_bound_masks(function, vectors),
     )
     changed = lower_masked_memory_masks(function) or changed

@@ -32,23 +32,19 @@ from x86.gen.instructions import TARGET_INSTRUCTIONS as TARGET_INSTRUCTIONS
 from x86.policy import X86Policy
 
 
-def zmm_registers(features: X86Feature) -> bool:
-    """Whether vector legalization may give a graph 512-bit pieces in ZMM
-    registers: with AVX-512F, BW, DQ and VL, which every AVX-512 CPU since
-    Skylake has, on a CPU not tuned to prefer 256-bit vectors, as LLVM's
-    `useAVX512Regs()` decides without a `min-legal-vector-width` above 256
-    (Zen 4 and 5 use them, the Intel CPUs prefer YMM registers)."""
-    return (
-        all(
-            feature in features
-            for feature in (
-                X86Feature.FeatureAVX512,
-                X86Feature.FeatureBWI,
-                X86Feature.FeatureDQI,
-                X86Feature.FeatureVLX,
-            )
-        )
-        and X86Feature.TuningPrefer256Bit not in features
+def zmm_registers(policy: X86Policy) -> bool:
+    """Whether vector legalization may give a graph ZMM pieces.
+
+    AVX-512F supplies the registers. LLVM 23 accepts the old EVEX512
+    feature spelling but no longer tests it. As in LLVM's
+    `useAVX512Regs()`, a required width above 256 overrides tuning, and
+    a CPU without VL can use the full-width forms.
+    """
+    features = policy.features
+    return X86Feature.FeatureAVX512 in features and (
+        policy.min_legal_vector_width > 256
+        or X86Feature.FeatureVLX not in features
+        or X86Feature.TuningPrefer256Bit not in features
     )
 
 
@@ -133,6 +129,7 @@ def zmm_permute(operation: Operation, features: X86Feature) -> int | None:
         or len(mask) != source.num_elements
         or element_bits(source) not in (8, 16, 32, 64)
         or (element_bits(source) == 8 and X86Feature.FeatureVBMI not in features)
+        or (element_bits(source) == 16 and X86Feature.FeatureBWI not in features)
     ):
         return None
     return element_bits(source)

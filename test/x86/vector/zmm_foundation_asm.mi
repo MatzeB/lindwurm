@@ -1,0 +1,148 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i32> @llvm.x86.avx512.pternlog.d.512(<16 x i32>, <16 x i32>, <16 x i32>, i32 immarg)
+declare void @fold_foundation(ptr, ptr, ptr) #0
+declare void @required_width(ptr, ptr, ptr) #1
+declare void @logical_shift(ptr, ptr, ptr) #0
+declare void @qword_multiply(ptr, ptr) #0
+declare void @word_sum(ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512f,+evex512,+vpclmulqdq" "min-legal-vector-width"="512" }
+attributes #1 = { nounwind "target-cpu"="icelake-server" "min-legal-vector-width"="512" }
+}
+g = import generic
+func @fold_foundation {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512f,+evex512,+vpclmulqdq" "min-legal-vector-width"="512"
+  ^entry(%0:state, %out:llvm<ptr>, %input:llvm<ptr>, %key:llvm<ptr>):
+    %data:llvm<<8 x i64>>, %1:state = g.load [align=64] %input, %0
+    %factor:llvm<<8 x i64>>, %2:state = g.load [align=64] %key, %0
+    %incoming:llvm<<8 x i64>>, %3:state = g.load [align=64] %out, %0
+    %4:llvm<i8> = g.iconst [17]
+    %product:llvm<<8 x i64>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.pclmulqdq.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, i8)">] %data, %factor, %4, %0
+    %6:state = g.state_join %1:state, %2:state, %3:state, %5:state
+    %7:llvm<i32> = g.iconst [150]
+    %result:llvm<<8 x i64>>, %8:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.pternlog.q.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, <8 x i64>, i32)">] %data, %product, %incoming, %7, %6
+    %9:state = g.store [align=64] %result, %out, %8
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// fold_foundation:
+// 	vmovups	(%rsi), %zmm0
+// 	vpclmulqdq	$17, (%rdx), %zmm0, %zmm1
+// 	vpternlogq	$150, (%rdi), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @required_width {
+  attributes nounwind "target-cpu"="icelake-server" "min-legal-vector-width"="512"
+  ^entry(%0:state, %out:llvm<ptr>, %input:llvm<ptr>, %mask:llvm<ptr>):
+    %a:llvm<<16 x i32>>, %1:state = g.load [align=64] %input, %0
+    %b:llvm<<16 x i32>>, %2:state = g.load [align=64] %out, %0
+    %c:llvm<<16 x i32>>, %3:state = g.load [align=64] %mask, %0
+    %4:llvm<i32> = g.iconst [202]
+    %r:llvm<<16 x i32>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.pternlog.d.512", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>, i32)">] %a, %b, %c, %4, %0
+    %6:state = g.state_join %1:state, %2:state, %3:state, %5:state
+    %7:state = g.store [align=64] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// required_width:
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdi), %zmm1
+// 	vpternlogd	$202, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @logical_shift {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512f,+evex512,+vpclmulqdq" "min-legal-vector-width"="512"
+  ^entry(%0:state, %out:llvm<ptr>, %input:llvm<ptr>, %counts:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=64] %input, %0
+    %b:llvm<<8 x i64>>, %2:state = g.load [align=64] %counts, %0
+    %c:llvm<<8 x i64>>, %3:state = g.load [align=64] %out, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %shifted:llvm<<8 x i64>> = g.ashr %a, %b
+    %r:llvm<<8 x i64>> = g.xor %shifted, %c
+    %5:state = g.store [align=64] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// logical_shift:
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vpsravq	%zmm1, %zmm0, %zmm0
+// 	vpxorq	(%rdi), %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @qword_multiply {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512f,+evex512,+vpclmulqdq" "min-legal-vector-width"="512"
+  ^entry(%0:state, %out:llvm<ptr>, %input:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=64] %input, %0
+    %b:llvm<<8 x i64>>, %2:state = g.load [align=64] %out, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<8 x i64>> = g.mul %a, %b
+    %4:state = g.store [align=64] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// qword_multiply:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vpsrlq	$32, %ymm1, %ymm2
+// 	vpmuludq	%ymm2, %ymm0, %ymm2
+// 	vpsrlq	$32, %ymm0, %ymm3
+// 	vpmuludq	%ymm1, %ymm3, %ymm3
+// 	vpaddq	%ymm3, %ymm2, %ymm2
+// 	vpsllq	$32, %ymm2, %ymm2
+// 	vpmuludq	%ymm1, %ymm0, %ymm0
+// 	vpaddq	%ymm2, %ymm0, %ymm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	32(%rdi), %ymm2
+// 	vmovups	%ymm0, (%rdi)
+// 	vpsrlq	$32, %ymm2, %ymm0
+// 	vpmuludq	%ymm0, %ymm1, %ymm0
+// 	vpsrlq	$32, %ymm1, %ymm3
+// 	vpmuludq	%ymm2, %ymm3, %ymm3
+// 	vpaddq	%ymm3, %ymm0, %ymm0
+// 	vpsllq	$32, %ymm0, %ymm0
+// 	vpmuludq	%ymm2, %ymm1, %ymm1
+// 	vpaddq	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @word_sum {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512f,+evex512,+vpclmulqdq" "min-legal-vector-width"="512"
+  ^entry(%0:state, %out:llvm<ptr>, %input:llvm<ptr>):
+    %a:llvm<<32 x i16>>, %1:state = g.load [align=64] %input, %0
+    %b:llvm<<32 x i16>>, %2:state = g.load [align=64] %out, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<32 x i16>> = g.add %a, %b
+    %4:state = g.store [align=64] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// word_sum:
+// 	vmovups	32(%rsi), %ymm0
+// 	vpaddw	32(%rdi), %ymm0, %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpaddw	(%rdi), %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// ```

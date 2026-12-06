@@ -30,4 +30,4 @@ the split form of 512-bit VPCLMULQDQ needs its original target features.
   $ clmul llvm.x86.pclmulqdq.256 4 +avx2,+pclmul
   ValueError: llvm.x86.pclmulqdq.256 requires the vpclmulqdq target feature
   $ clmul llvm.x86.pclmulqdq.512 8 +avx512f
-  ValueError: llvm.x86.pclmulqdq.512 split lowering requires avx512f and vpclmulqdq
+  ValueError: llvm.x86.pclmulqdq.512 requires the vpclmulqdq target feature

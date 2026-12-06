@@ -28,5 +28,5 @@ define void @fold_preserve_write(ptr %out, ptr %input, ptr %next) #0 {
   ret void
 }
 
-attributes #0 = { "target-features"="+avx512f,+avx512vl,+vpclmulqdq" }
+attributes #0 = { "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit" }
 attributes #1 = { nounwind nosync willreturn memory(none) }

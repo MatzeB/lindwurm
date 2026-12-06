@@ -499,14 +499,10 @@ func @logic_16_and_and {
 // ```output
 // logic_16_and_and:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpternlogd	$128, 32(%rdx), %ymm1, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vpternlogd	$128, (%rdx), %ymm2, %ymm1
-// 	vmovups	%ymm1, (%rcx)
-// 	vmovups	%ymm0, 32(%rcx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpternlogd	$128, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -528,14 +524,10 @@ func @logic_16_and_or {
 // ```output
 // logic_16_and_or:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpternlogd	$234, 32(%rdx), %ymm1, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vpternlogd	$234, (%rdx), %ymm2, %ymm1
-// 	vmovups	%ymm1, (%rcx)
-// 	vmovups	%ymm0, 32(%rcx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpternlogd	$234, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -557,14 +549,10 @@ func @logic_16_and_xor {
 // ```output
 // logic_16_and_xor:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpternlogd	$106, 32(%rdx), %ymm1, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vpternlogd	$106, (%rdx), %ymm2, %ymm1
-// 	vmovups	%ymm1, (%rcx)
-// 	vmovups	%ymm0, 32(%rcx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpternlogd	$106, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -586,14 +574,10 @@ func @logic_16_or_and {
 // ```output
 // logic_16_or_and:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpternlogd	$168, 32(%rdx), %ymm1, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vpternlogd	$168, (%rdx), %ymm2, %ymm1
-// 	vmovups	%ymm1, (%rcx)
-// 	vmovups	%ymm0, 32(%rcx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpternlogd	$168, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -615,14 +599,10 @@ func @logic_16_or_or {
 // ```output
 // logic_16_or_or:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpternlogd	$254, 32(%rdx), %ymm1, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vpternlogd	$254, (%rdx), %ymm2, %ymm1
-// 	vmovups	%ymm1, (%rcx)
-// 	vmovups	%ymm0, 32(%rcx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpternlogd	$254, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -644,14 +624,10 @@ func @logic_16_or_xor {
 // ```output
 // logic_16_or_xor:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpternlogd	$86, 32(%rdx), %ymm1, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vpternlogd	$86, (%rdx), %ymm2, %ymm1
-// 	vmovups	%ymm1, (%rcx)
-// 	vmovups	%ymm0, 32(%rcx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpternlogd	$86, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -673,14 +649,10 @@ func @logic_16_xor_and {
 // ```output
 // logic_16_xor_and:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpternlogd	$40, 32(%rdx), %ymm1, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vpternlogd	$40, (%rdx), %ymm2, %ymm1
-// 	vmovups	%ymm1, (%rcx)
-// 	vmovups	%ymm0, 32(%rcx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpternlogd	$40, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -702,14 +674,10 @@ func @logic_16_xor_or {
 // ```output
 // logic_16_xor_or:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpternlogd	$190, 32(%rdx), %ymm1, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vpternlogd	$190, (%rdx), %ymm2, %ymm1
-// 	vmovups	%ymm1, (%rcx)
-// 	vmovups	%ymm0, 32(%rcx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpternlogd	$190, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -731,14 +699,10 @@ func @logic_16_xor_xor {
 // ```output
 // logic_16_xor_xor:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpternlogd	$150, 32(%rdx), %ymm1, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vpternlogd	$150, (%rdx), %ymm2, %ymm1
-// 	vmovups	%ymm1, (%rcx)
-// 	vmovups	%ymm0, 32(%rcx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpternlogd	$150, (%rdx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -891,22 +855,21 @@ func @bitmix {
 // ```output
 // bitmix:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vpaddd	(%rdx), %ymm0, %ymm2
-// 	vpsrad	$8, %ymm0, %ymm0
-// 	vmovups	.Lconst.bitmix.v256.ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00(%rip), %ymm3
-// 	vpternlogd	$234, %ymm0, %ymm3, %ymm2
-// 	vpaddd	32(%rdx), %ymm1, %ymm0
-// 	vpsrad	$8, %ymm1, %ymm1
-// 	vpternlogd	$234, %ymm1, %ymm3, %ymm0
-// 	vmovups	%ymm2, (%rdi)
-// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	(%rsi), %zmm0
+// 	vpaddd	(%rdx), %zmm0, %zmm1
+// 	vpsrad	$8, %zmm0, %zmm0
+// 	vmovups	.Lconst.bitmix.v512.ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00(%rip), %zmm2
+// 	vpternlogd	$234, %zmm0, %zmm2, %zmm1
+// 	vmovups	%zmm1, (%rdi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.bitmix.v256.ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00:
+// .Lconst.bitmix.v512.ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00:
+// 	.quad	18446742978492890880
+// 	.quad	18446742978492890880
+// 	.quad	18446742978492890880
+// 	.quad	18446742978492890880
 // 	.quad	18446742978492890880
 // 	.quad	18446742978492890880
 // 	.quad	18446742978492890880

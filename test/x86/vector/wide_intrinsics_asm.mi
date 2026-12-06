@@ -8,11 +8,11 @@ declare <16 x i32> @llvm.x86.avx512.pternlog.d.512(<16 x i32>, <16 x i32>, <16 x
 declare void @wide_pclmul(ptr, ptr, ptr) #0
 declare void @wide_pternlog_q(ptr, ptr, ptr, ptr) #0
 declare void @wide_pternlog_d(ptr, ptr, ptr, ptr) #0
-attributes #0 = { "target-features"="+avx512f,+avx512vl,+vpclmulqdq" }
+attributes #0 = { "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit" }
 }
 g = import generic
 func @wide_pclmul {
-  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq"
+  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit"
   ^entry(%0:state, %out:llvm<ptr>, %left:llvm<ptr>, %right:llvm<ptr>):
     %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %left, %0
     %b:llvm<<8 x i64>>, %2:state = g.load [align=1] %right, %0
@@ -38,7 +38,7 @@ func @wide_pclmul {
 // 	.cfi_endproc
 // ```
 func @wide_pternlog_q {
-  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq"
+  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit"
   ^entry(%0:state, %out:llvm<ptr>, %first:llvm<ptr>, %second:llvm<ptr>, %third:llvm<ptr>):
     %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %first, %0
     %b:llvm<<8 x i64>>, %2:state = g.load [align=1] %second, %0
@@ -67,7 +67,7 @@ func @wide_pternlog_q {
 // 	.cfi_endproc
 // ```
 func @wide_pternlog_d {
-  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq"
+  attributes "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit"
   ^entry(%0:state, %out:llvm<ptr>, %first:llvm<ptr>, %second:llvm<ptr>, %third:llvm<ptr>):
     %a:llvm<<16 x i32>>, %1:state = g.load [align=1] %first, %0
     %b:llvm<<16 x i32>>, %2:state = g.load [align=1] %second, %0

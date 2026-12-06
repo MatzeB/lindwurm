@@ -12,6 +12,6 @@ forms, including for the split lowering of the 512-bit calls.
   >   cg_test.py "$1.ll" 2>&1 | tail -1
   > }
   $ ternlog llvm.x86.avx512.pternlog.d.128 4 +avx512f
-  ValueError: llvm.x86.avx512.pternlog.d.128 requires the avx512f and avx512vl target features
-  $ ternlog llvm.x86.avx512.pternlog.d.512 16 +avx512f
+  ValueError: llvm.x86.avx512.pternlog.d.128 requires the avx512vl target feature
+  $ ternlog llvm.x86.avx512.pternlog.d.512 16 -avx512f
   ValueError: llvm.x86.avx512.pternlog.d.512 split lowering requires avx512f and avx512vl

@@ -310,9 +310,17 @@ func @serialize64_le_2 {
 //   ^entry(%0:state, %x:llvm<i64>, %out:llvm<ptr>):
 //     %bytes:llvm<<8 x i8>> = g.bitcast %x
 //     %1:state = g.store [align=1] %bytes, %out, %0
+//     %2:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 0, i64 8, i64 16, i64 24, i64 32, i64 40, i64 48, i64 56>"]
+//     %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+//     %4:llvm<<8 x i64>> = g.poison
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<<8 x i64>> = g.poison
+//     %insert:llvm<<8 x i64>> = g.insert_element %6, %x, %5
+//     %splat:llvm<<8 x i64>> = g.shuffle_vector %insert, %4, %3
+//     %shift:llvm<<8 x i64>> = g.lshr %splat, %2
 //     g.return
 //     > ^exit %1
-//   ^exit(%2:state):
+//   ^exit(%7:state):
 // }
 // ```
 func @serialize64_be_2 {
@@ -339,9 +347,17 @@ func @serialize64_be_2 {
 //     %1:llvm<i64> = g.bswap %x
 //     %bytes:llvm<<8 x i8>> = g.bitcast %1
 //     %2:state = g.store [align=1] %bytes, %out, %0
+//     %3:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 56, i64 48, i64 40, i64 32, i64 24, i64 16, i64 8, i64 0>"]
+//     %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+//     %5:llvm<<8 x i64>> = g.poison
+//     %6:llvm<i64> = g.iconst [0]
+//     %7:llvm<<8 x i64>> = g.poison
+//     %insert:llvm<<8 x i64>> = g.insert_element %7, %x, %6
+//     %splat:llvm<<8 x i64>> = g.shuffle_vector %insert, %5, %4
+//     %shift:llvm<<8 x i64>> = g.lshr %splat, %3
 //     g.return
 //     > ^exit %2
-//   ^exit(%3:state):
+//   ^exit(%8:state):
 // }
 // ```
 func @serialize_repeated {

@@ -245,22 +245,14 @@ func @lanes_avx512_16 {
 // ```output
 // lanes_avx512_16:
 // 	.cfi_startproc
-// 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vmovups	32(%rsi), %ymm3
-// 	vpsllvw	%ymm2, %ymm0, %ymm4
-// 	vmovups	%ymm4, (%rdx)
-// 	vpsllvw	%ymm3, %ymm1, %ymm4
-// 	vmovups	%ymm4, 32(%rdx)
-// 	vpsrlvw	%ymm2, %ymm0, %ymm4
-// 	vmovups	%ymm4, 64(%rdx)
-// 	vpsravw	%ymm2, %ymm0, %ymm0
-// 	vpsrlvw	%ymm3, %ymm1, %ymm2
-// 	vmovups	%ymm2, 96(%rdx)
-// 	vmovups	%ymm0, 128(%rdx)
-// 	vpsravw	%ymm3, %ymm1, %ymm1
-// 	vmovups	%ymm1, 160(%rdx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpsllvw	%zmm1, %zmm0, %zmm2
+// 	vmovups	%zmm2, (%rdx)
+// 	vpsrlvw	%zmm1, %zmm0, %zmm2
+// 	vmovups	%zmm2, 64(%rdx)
+// 	vpsravw	%zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, 128(%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -288,22 +280,14 @@ func @lanes_avx512_64 {
 // ```output
 // lanes_avx512_64:
 // 	.cfi_startproc
-// 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vmovups	(%rsi), %ymm2
-// 	vmovups	32(%rsi), %ymm3
-// 	vpsllvq	%ymm2, %ymm0, %ymm4
-// 	vmovups	%ymm4, (%rdx)
-// 	vpsllvq	%ymm3, %ymm1, %ymm4
-// 	vmovups	%ymm4, 32(%rdx)
-// 	vpsrlvq	%ymm2, %ymm0, %ymm4
-// 	vmovups	%ymm4, 64(%rdx)
-// 	vpsravq	%ymm2, %ymm0, %ymm0
-// 	vpsrlvq	%ymm3, %ymm1, %ymm2
-// 	vmovups	%ymm2, 96(%rdx)
-// 	vmovups	%ymm0, 128(%rdx)
-// 	vpsravq	%ymm3, %ymm1, %ymm1
-// 	vmovups	%ymm1, 160(%rdx)
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpsllvq	%zmm1, %zmm0, %zmm2
+// 	vmovups	%zmm2, (%rdx)
+// 	vpsrlvq	%zmm1, %zmm0, %zmm2
+// 	vmovups	%zmm2, 64(%rdx)
+// 	vpsravq	%zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, 128(%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

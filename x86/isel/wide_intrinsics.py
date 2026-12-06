@@ -128,18 +128,16 @@ def split_wide_intrinsic(
     replace_pure(call, combined)
 
 
-def _split_intrinsic(
-    features: X86Feature, ctx: RewriteContext, call: Operation
-) -> bool:
-    if zmm_registers(features):
+def _split_intrinsic(policy: X86Policy, ctx: RewriteContext, call: Operation) -> bool:
+    if zmm_registers(policy):
         # Kept whole, or split by vector legalization where their graph
         # takes narrower pieces.
         return False
-    split_wide_intrinsic(ctx.function, features, call)
+    split_wide_intrinsic(ctx.function, policy.features, call)
     return True
 
 
 def split_wide_intrinsic_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
     return RewriteRule(
-        partial(_split_intrinsic, policy.features), callees=tuple(WIDE_INTRINSICS)
+        partial(_split_intrinsic, policy), callees=tuple(WIDE_INTRINSICS)
     )

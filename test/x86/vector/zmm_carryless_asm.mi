@@ -10,11 +10,11 @@ declare void @fold_step(ptr, ptr, ptr, ptr) #0
 declare void @fold_step_ymm(ptr, ptr, ptr, ptr) #1
 declare void @first_block(ptr, ptr, ptr) #0
 attributes #0 = { nounwind "target-cpu"="znver4" "min-legal-vector-width"="512" }
-attributes #1 = { nounwind "target-cpu"="icelake-server" "min-legal-vector-width"="512" }
+attributes #1 = { nounwind "target-cpu"="icelake-server" "min-legal-vector-width"="256" }
 }
 g = import generic
 func @fold_step {
-  attributes nounwind "target-cpu"="znver4"
+  attributes nounwind "target-cpu"="znver4" "min-legal-vector-width"="512"
   ^entry(%0:state, %sp:llvm<ptr>, %kp:llvm<ptr>, %p:llvm<ptr>, %out:llvm<ptr>):
     %state:llvm<<8 x i64>>, %1:state = g.load [align=64] %sp, %0
     %k:llvm<<8 x i64>>, %2:state = g.load [align=64] %kp, %0
@@ -44,7 +44,7 @@ func @fold_step {
 // 	retq
 // ```
 func @fold_step_ymm {
-  attributes nounwind "target-cpu"="icelake-server"
+  attributes nounwind "target-cpu"="icelake-server" "min-legal-vector-width"="256"
   ^entry(%0:state, %sp:llvm<ptr>, %kp:llvm<ptr>, %p:llvm<ptr>, %out:llvm<ptr>):
     %state:llvm<<8 x i64>>, %1:state = g.load [align=64] %sp, %0
     %k:llvm<<8 x i64>>, %2:state = g.load [align=64] %kp, %0
@@ -81,7 +81,7 @@ func @fold_step_ymm {
 // 	retq
 // ```
 func @first_block {
-  attributes nounwind "target-cpu"="znver4"
+  attributes nounwind "target-cpu"="znver4" "min-legal-vector-width"="512"
   ^entry(%0:state, %vp:llvm<ptr>, %kp:llvm<ptr>, %out:llvm<ptr>):
     %v:llvm<<16 x i32>>, %1:state = g.load [align=64] %vp, %0
     %k:llvm<<8 x i64>>, %2:state = g.load [align=64] %kp, %0

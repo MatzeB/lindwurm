@@ -47,4 +47,4 @@ define void @first_block(ptr %vp, ptr %kp, ptr %out) #0 {
 }
 
 attributes #0 = { nounwind "target-cpu"="znver4" "min-legal-vector-width"="512" }
-attributes #1 = { nounwind "target-cpu"="icelake-server" "min-legal-vector-width"="512" }
+attributes #1 = { nounwind "target-cpu"="icelake-server" "min-legal-vector-width"="256" }

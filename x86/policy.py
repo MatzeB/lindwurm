@@ -75,6 +75,7 @@ class X86Policy:
     target_cpu: str = "generic"
     tune_cpu: str = "generic"
     features: X86Feature = BASELINE_FEATURES
+    min_legal_vector_width: int = 0
     # Bytes to align the function to, and its hot loop blocks (block layout
     # decides which ones); 1 aligns nothing.
     function_alignment: int = 16
@@ -228,6 +229,7 @@ _HANDLED = frozenset(
         "target-cpu",
         "tune-cpu",
         "target-features",
+        "min-legal-vector-width",
         "optsize",
         "minsize",
         "no-jump-tables",
@@ -294,9 +296,6 @@ _NO_EFFECT = frozenset(
         "approx-func-fp-math",
         "unsafe-fp-math",
         "less-precise-fpmad",
-        # Original-IR width hint, not a limit on implicit memory-copy moves.
-        # Actual vector instructions and ABI values are feature-gated.
-        "min-legal-vector-width",
         # Only takes effect together with a stack protector, which is rejected.
         "stack-protector-buffer-size",
     )
@@ -440,6 +439,7 @@ POLICY_ATTRIBUTES = frozenset(
         "target-cpu",
         "tune-cpu",
         "target-features",
+        "min-legal-vector-width",
         "optsize",
         "minsize",
         "uwtable",
@@ -519,6 +519,7 @@ def policy_from_attributes(
     target_cpu = "generic"
     tune_cpu: str | None = None
     feature_string = ""
+    min_legal_vector_width = 0
     optimize_for_size = False
     minimum_size = False
     jump_tables = True
@@ -544,6 +545,11 @@ def policy_from_attributes(
             attribute.argument, str
         ):
             feature_string = attribute.argument
+        elif attribute.name == "min-legal-vector-width" and isinstance(
+            attribute.argument, str
+        ):
+            if attribute.argument.isascii() and attribute.argument.isdecimal():
+                min_legal_vector_width = int(attribute.argument)
         elif attribute.name in ("optsize", "minsize"):
             optimize_for_size = True
             minimum_size = minimum_size or attribute.name == "minsize"
@@ -594,6 +600,7 @@ def policy_from_attributes(
         target_cpu=target_cpu,
         tune_cpu=tune_cpu,
         features=features,
+        min_legal_vector_width=min_legal_vector_width,
         function_alignment=function_alignment,
         loop_alignment=loop_alignment,
         small_loop_alignment=small_loop_alignment,

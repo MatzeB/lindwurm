@@ -176,10 +176,26 @@ def zmm_form(op: MIOperationName) -> MIOperationName:
     return wide
 
 
+# Floating-point names for bitwise logic require DQ at ZMM width. Their
+# integer spellings compute the same bits with only AVX-512F.
+_FOUNDATION_LOGIC = {
+    ins.I_ANDPSrr: ins.I_PANDrr,
+    ins.I_ANDPSrm: ins.I_PANDrm,
+    ins.I_ANDNPSrr: ins.I_PANDNrr,
+    ins.I_ANDNPSrm: ins.I_PANDNrm,
+    ins.I_ORPSrr: ins.I_PORrr,
+    ins.I_ORPSrm: ins.I_PORrm,
+    ins.I_XORPSrr: ins.I_PXORrr,
+    ins.I_XORPSrm: ins.I_PXORrm,
+}
+
+
 def vector_form(ctx: X86ISel, op: MIOperationName) -> MIOperationName:
     """The form of the 128-bit `op` for the registers of what is being
     selected: ZMM (`zmm_form()`), YMM (`ymm_form()`) or `op` itself."""
     if ctx.zmm:
+        if X86Feature.FeatureDQI not in ctx.policy.features:
+            op = _FOUNDATION_LOGIC.get(op, op)
         return zmm_form(op)
     return ymm_form(op) if ctx.ymm else op
 
@@ -2903,7 +2919,7 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     features = ctx.policy.features
     if (
         X86Feature.FeatureDQI in features
-        and X86Feature.FeatureVLX in features
+        and (ctx.zmm or X86Feature.FeatureVLX in features)
         and X86Feature.FeatureAVX512 in features
     ):
         # AVX-512DQ's VPMULLQ, which LLVM selects wherever it has it.
@@ -2963,7 +2979,9 @@ def _packed_shift(ctx: X86ISel, instruction: Operation) -> Value:
     if width == 64 and instruction.name is generic_ops.I_AShr:
         count = min(count, 63)
         features = ctx.policy.features
-        if X86Feature.FeatureAVX512 in features and X86Feature.FeatureVLX in features:
+        if X86Feature.FeatureAVX512 in features and (
+            ctx.zmm or X86Feature.FeatureVLX in features
+        ):
             return _unary(ctx, block, ins.I_VPSRAQZ128ri, source, count)
         if count == 63:
             # The sign in every bit: that of the high dwords, as LLVM has it.
@@ -2992,14 +3010,18 @@ def _variable_shift(
     """
     block = isel_parent(ctx, instruction)
     scalar = scalar_splat(counts)
-    uniform = uniform_shift_opcode(instruction.name, width, ctx.policy.features)
+    uniform = uniform_shift_opcode(
+        instruction.name, width, ctx.policy.features, zmm=ctx.zmm
+    )
     if scalar is not None and uniform is not None:
         if width == 16:
             scalar = isel._register_move(ctx, block, ins.I_MOVZX32rr16, scalar)
         move = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
         count = isel._register_move(ctx, block, move, scalar)
         return _binary(ctx, block, uniform, source, count)
-    variable = variable_shift_opcode(instruction.name, width, ctx.policy.features)
+    variable = variable_shift_opcode(
+        instruction.name, width, ctx.policy.features, zmm=ctx.zmm
+    )
     assert variable is not None, "unsupported variable shift escaped legalization"
     folded = _fold_load(ctx, instruction, variable)
     return (
@@ -3023,7 +3045,9 @@ def _lane_shift(
         for lane in counts.operands
         if isinstance(lane, ConstantInt)
     ]
-    variable = variable_shift_opcode(instruction.name, width, ctx.policy.features)
+    variable = variable_shift_opcode(
+        instruction.name, width, ctx.policy.features, zmm=ctx.zmm
+    )
     if variable is not None:
         vector = _lane_bits(ctx, sum(a << (width * i) for i, a in enumerate(amounts)))
         return _binary(ctx, block, variable, source, vector)
@@ -3515,11 +3539,10 @@ def _commuted_selector(immediate: int) -> int:
 def _carryless_multiply(ctx: X86ISel, call: Operation, name: str) -> Value:
     """`llvm.x86.pclmulqdq(a, b, imm)`, `.256` and `.512`: in each 128-bit lane the
     carry-less product of the qword of `a` that bit 0 of `imm` selects and
-    that of `b` bit 4 selects. PCLMULQDQ needs the `pclmul` feature, the YMM
-    form `vpclmulqdq`, as LLVM's patterns do; AVX functions get the VEX form
-    (x86/vex.py) and VL ones the EVEX form (x86/evex.py). A load of either
-    operand that only the call reads is the memory operand, the first with
-    the selector's halves exchanged; SSE's form needs it 16-byte aligned."""
+    that of `b` bit 4 selects. The XMM form needs PCLMUL, the YMM form
+    VPCLMULQDQ, and the ZMM form VPCLMULQDQ with AVX-512F. A single-use
+    load of either operand can fold, with the selector's halves exchanged
+    for the first operand. The SSE form needs a 16-byte-aligned load."""
     bits = CARRYLESS_MULTIPLY[name]
     a, b, selector = g.call_arguments(call)
     immediate = g.int_constant(selector)
@@ -3650,9 +3673,9 @@ def _permuted_table(table: int, order: tuple[int, int, int]) -> int:
 def _ternary_logic_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
     """`llvm.x86.avx512.pternlog.{d,q}.{128,256,512}(a, b, c, imm)`: each bit of
     the result is bit `a << 2 | b << 1 | c` of `imm`, VPTERNLOG with
-    AVX-512F and VL as in LLVM. A load only the call reads is the memory
-    operand, the third: one of `a` or `b` takes its place, the truth table
-    permuted to match, as LLVM's patterns do. Those of 512 bits only in a
+    AVX-512F (with VL for XMM and YMM) as in LLVM. A load only the call
+    reads is the memory operand, the third: one of `a` or `b` takes its place,
+    with the truth table permuted to match. Those of 512 bits only in a
     graph of ZMM pieces (x86/isel/wide_intrinsics.py splits the others)."""
     bits = TERNARY_LOGIC[name]
     *operands, selector = g.call_arguments(call)
@@ -3666,11 +3689,10 @@ def _ternary_logic_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
     ):
         raise ValueError(f"Invalid vector intrinsic: {name}")
     features = ctx.policy.features
-    if (
-        X86Feature.FeatureAVX512 not in features
-        or X86Feature.FeatureVLX not in features
-    ):
-        raise ValueError(f"{name} requires the avx512f and avx512vl target features")
+    if X86Feature.FeatureAVX512 not in features:
+        raise ValueError(f"{name} requires the avx512f target feature")
+    if bits < 512 and X86Feature.FeatureVLX not in features:
+        raise ValueError(f"{name} requires the avx512vl target feature")
     table &= 0xFF
     register, memory = _TERNARY_LOGIC_FORMS[name.split(".")[-2], bits]
     block = isel_parent(ctx, call)
@@ -4365,9 +4387,8 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
             or instruction.props(generic_ops.CastProperties).flags & FLAG_NNEG
         ):
             return isel._register_move(ctx, block, convert, source)
-        if (
-            X86Feature.FeatureAVX512 in ctx.policy.features
-            and X86Feature.FeatureVLX in ctx.policy.features
+        if X86Feature.FeatureAVX512 in ctx.policy.features and (
+            ctx.zmm or X86Feature.FeatureVLX in ctx.policy.features
         ):
             op = ins.I_VCVTUDQ2PSZ128rr if dst is typ_float else ins.I_VCVTUDQ2PDZ128rr
             return isel._register_move(ctx, block, vector_form(ctx, op), source)
@@ -4413,9 +4434,8 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         if instruction.name is generic_ops.I_FPToSI:
             op = ins.I_CVTTPS2DQrr if src is typ_float else ins.I_CVTTPD2DQrr
             return isel._register_move(ctx, block, vector_form(ctx, op), source)
-        if (
-            X86Feature.FeatureAVX512 in ctx.policy.features
-            and X86Feature.FeatureVLX in ctx.policy.features
+        if X86Feature.FeatureAVX512 in ctx.policy.features and (
+            ctx.zmm or X86Feature.FeatureVLX in ctx.policy.features
         ):
             op = (
                 ins.I_VCVTTPS2UDQZ128rr if src is typ_float else ins.I_VCVTTPD2UDQZ128rr
@@ -4753,8 +4773,13 @@ def _masked_blend(
     compare = _wide_compare_of(mask, typ.num_elements)
     if compare is None:
         return None
-    letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[element_bits(typ)]
-    size = {128: "Z128", 256: "Z256", 512: "Z"}[vector_bits(typ)]
+    width, bits = element_bits(typ), vector_bits(typ)
+    if (bits < 512 and X86Feature.FeatureVLX not in ctx.policy.features) or (
+        width < 32 and X86Feature.FeatureBWI not in ctx.policy.features
+    ):
+        return None
+    letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[width]
+    size = {128: "Z128", 256: "Z256", 512: "Z"}[bits]
     op = getattr(ins, f"I_VPBLENDM{letter}{size}rrk")
     operation = new_mi_operation(op, block)
     add_reg_op(operation, op.OP_mask, compare_into_mask(ctx, compare))
@@ -4768,7 +4793,7 @@ def _blended_abs(ctx: X86ISel, value: Operation) -> Value | None:
     legalization expands `llvm.abs`), as `0 - x` and `x` blended on the
     sign bit of x by `blendvpd`, with SSE4.1, as LLVM's x86 `LowerABS()`
     has it."""
-    if X86Feature.FeatureSSE41 not in ctx.policy.features:
+    if ctx.zmm or X86Feature.FeatureSSE41 not in ctx.policy.features:
         return None
     flipped, sign = g.data_inputs(value)
     if not (
@@ -4842,7 +4867,7 @@ def _ternary_logic(ctx: X86ISel, value: Operation) -> Value | None:
     features = ctx.policy.features
     if (
         X86Feature.FeatureAVX512 not in features
-        or X86Feature.FeatureVLX not in features
+        or (not ctx.zmm and X86Feature.FeatureVLX not in features)
         or value.name not in _BOOLEAN_OPERATIONS
     ):
         return None

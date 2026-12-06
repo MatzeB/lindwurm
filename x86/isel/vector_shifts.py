@@ -88,30 +88,29 @@ def scalar_splat(value: Value) -> Value | None:
 
 
 def uniform_shift_opcode(
-    name: OperationName, width: int, features: X86Feature
+    name: OperationName, width: int, features: X86Feature, *, zmm: bool = False
 ) -> MIOperationName | None:
     """A packed shift whose count is the low qword of one XMM operand."""
     if (
         name is ops.I_AShr
         and width == 64
         and X86Feature.FeatureAVX512 in features
-        and X86Feature.FeatureVLX in features
+        and (zmm or X86Feature.FeatureVLX in features)
     ):
         return ins.I_VPSRAQZ128rr
     return _UNIFORM.get((name, width))
 
 
 def variable_shift_opcode(
-    name: OperationName, width: int, features: X86Feature
+    name: OperationName, width: int, features: X86Feature, *, zmm: bool = False
 ) -> MIOperationName | None:
     """A packed shift with an independent count in each integer lane."""
     if X86Feature.FeatureAVX2 in features:
         result = _AVX2_VARIABLE.get((name, width))
         if result is not None:
             return result
-    if (
-        X86Feature.FeatureAVX512 not in features
-        or X86Feature.FeatureVLX not in features
+    if X86Feature.FeatureAVX512 not in features or (
+        not zmm and X86Feature.FeatureVLX not in features
     ):
         return None
     if name is ops.I_AShr and width == 64:
