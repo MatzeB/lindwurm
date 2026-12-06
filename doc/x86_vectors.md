@@ -415,6 +415,12 @@ Implemented operations:
   multiplication is PMULLD with SSE4.1; without it PMULUDQ separately for
   even and odd lanes, then shuffles interleaving their low dwords. Low-64-bit multiplication adds the low-low
   product to the two cross products shifted left by 32. Neither needs SSE4.1.
+- Independent constant logical word shifts on AVX2 use word products.
+  A left shift keeps the low product with a power of two; a right shift
+  takes the unsigned high product. The right-shift zero lanes take the
+  original words through a blend. AVX-512BW with a legal register width
+  uses the native per-word shift instead. Splat counts still use the
+  ordinary packed shift.
 - Integer truncation, zero extension, and sign extension between supported
   vector shapes. Truncation first sign-extends each lane's retained low bits,
   making signed saturation packs exact. Qword-to-dword truncation gathers the

@@ -1,0 +1,174 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @xmm_lshr(ptr, ptr) #0
+declare void @xmm_shl(ptr, ptr) #0
+declare void @ymm_lshr(ptr, ptr) #0
+declare void @ymm_shl(ptr, ptr) #0
+declare void @bw_lshr(ptr, ptr) #1
+declare void @bw_shl(ptr, ptr) #1
+attributes #0 = { "target-cpu"="haswell" }
+attributes #1 = { "target-cpu"="znver4" }
+}
+g = import generic
+func @xmm_lshr {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<4 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 12, i16 8, i16 4, i16 0>"]
+    %shifted:llvm<<4 x i16>> = g.lshr %source, %2
+    %3:state = g.store [align=1] %shifted, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// xmm_lshr:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vpmulhuw	.Lconst.xmm_lshr.v128.00000000000000000000100001000010(%rip), %xmm0, %xmm1
+// 	vpblendw	$8, %xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.xmm_lshr.v128.00000000000000000000100001000010:
+// 	.quad	17592202821648
+// 	.zero	8
+// ```
+func @xmm_shl {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<4 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 12, i16 8, i16 4, i16 0>"]
+    %shifted:llvm<<4 x i16>> = g.shl %source, %2
+    %3:state = g.store [align=1] %shifted, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// xmm_shl:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vpmullw	.Lconst.xmm_shl.v128.00000000000000000001001001001000(%rip), %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.xmm_shl.v128.00000000000000000001001001001000:
+// 	.quad	281543712968704
+// 	.zero	8
+// ```
+func @ymm_lshr {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<16 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<16 x i16>> = g.constant [constant="<16 x i16> <i16 1, i16 2, i16 3, i16 4, i16 5, i16 6, i16 7, i16 8, i16 0, i16 9, i16 10, i16 11, i16 12, i16 13, i16 14, i16 15>"]
+    %shifted:llvm<<16 x i16>> = g.lshr %source, %2
+    %3:state = g.store [align=1] %shifted, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// ymm_lshr:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vpmulhuw	.Lconst.ymm_lshr.v256.0002000400080010002000400080000001000200040008001000200040008000(%rip), %ymm0, %ymm1
+// 	vmovups	.Lconst.ymm_lshr.v256.0000000000000000000000000000ffff00000000000000000000000000000000(%rip), %ymm2
+// 	vpblendvb	%ymm2, %ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ymm_lshr.v256.0002000400080010002000400080000001000200040008001000200040008000:
+// 	.quad	1152956690052710400
+// 	.quad	72059793128294400
+// 	.quad	9007474141036544
+// 	.quad	562967133814800
+// .section	.rodata
+// .Lconst.ymm_lshr.v256.0000000000000000000000000000ffff00000000000000000000000000000000:
+// 	.zero	16
+// 	.quad	65535
+// 	.zero	8
+// ```
+func @ymm_shl {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<16 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<16 x i16>> = g.constant [constant="<16 x i16> <i16 1, i16 2, i16 3, i16 4, i16 5, i16 6, i16 7, i16 8, i16 0, i16 9, i16 10, i16 11, i16 12, i16 13, i16 14, i16 15>"]
+    %shifted:llvm<<16 x i16>> = g.shl %source, %2
+    %3:state = g.store [align=1] %shifted, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// ymm_shl:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vpmullw	.Lconst.ymm_shl.v256.8000400020001000080004000200000101000080004000200010000800040002(%rip), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ymm_shl.v256.8000400020001000080004000200000101000080004000200010000800040002:
+// 	.quad	4503633987371010
+// 	.quad	72058143797936160
+// 	.quad	576465150383489025
+// 	.quad	9223442406135828480
+// ```
+func @bw_lshr {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<8 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 12, i16 8, i16 4, i16 0, i16 2, i16 6, i16 15, i16 1>"]
+    %shifted:llvm<<8 x i16>> = g.lshr %source, %2
+    %3:state = g.store [align=1] %shifted, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// bw_lshr:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	.Lconst.bw_lshr.v128.0001000f00060002000000040008000c(%rip), %xmm1
+// 	vpsrlvw	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.bw_lshr.v128.0001000f00060002000000040008000c:
+// 	.quad	17180393484
+// 	.quad	281539401613314
+// ```
+func @bw_shl {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<8 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 12, i16 8, i16 4, i16 0, i16 2, i16 6, i16 15, i16 1>"]
+    %shifted:llvm<<8 x i16>> = g.shl %source, %2
+    %3:state = g.store [align=1] %shifted, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// bw_shl:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	.Lconst.bw_shl.v128.0001000f00060002000000040008000c(%rip), %xmm1
+// 	vpsllvw	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.bw_shl.v128.0001000f00060002000000040008000c:
+// 	.quad	17180393484
+// 	.quad	281539401613314
+// ```

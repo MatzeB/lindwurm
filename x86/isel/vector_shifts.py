@@ -3,6 +3,7 @@
 Uniform word, dword and logical qword shifts use SSE2's low-qword count.
 AVX2 has independent dword and logical qword counts; AVX-512VL additionally
 provides arithmetic qword shifts, and with BW independent word counts.
+Constant logical word shifts can also use packed multiplication with AVX2.
 """
 
 from __future__ import annotations
@@ -117,6 +118,19 @@ def variable_shift_opcode(
         return ins.I_VPSRAVQZ128rr
     if width == 16 and X86Feature.FeatureBWI in features:
         return _AVX512_WORD.get(name)
+    return None
+
+
+def word_shift_multiply(
+    name: OperationName, features: X86Feature
+) -> MIOperationName | None:
+    """A packed multiply implementing independent constant word shifts."""
+    if X86Feature.FeatureAVX2 not in features:
+        return None
+    if name is ops.I_Shl:
+        return ins.I_PMULLWrr
+    if name is ops.I_LShr:
+        return ins.I_PMULHUWrr
     return None
 
 

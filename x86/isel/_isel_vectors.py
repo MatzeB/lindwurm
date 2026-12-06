@@ -106,6 +106,7 @@ from .vector_shifts import (
     scalar_splat,
     uniform_shift_opcode,
     variable_shift_opcode,
+    word_shift_multiply,
 )
 from .ymm_shuffle import (
     Halves,
@@ -3051,11 +3052,56 @@ def _lane_shift(
     if variable is not None:
         vector = _lane_bits(ctx, sum(a << (width * i) for i, a in enumerate(amounts)))
         return _binary(ctx, block, variable, source, vector)
+    if (
+        width == 16
+        and (multiply := word_shift_multiply(instruction.name, ctx.policy.features))
+        is not None
+    ):
+        return _multiply_word_shift(ctx, block, multiply, source, amounts)
     assert width == 64 and instruction.name is not generic_ops.I_AShr
     op = ins.I_PSLLQri if instruction.name is generic_ops.I_Shl else ins.I_PSRLQri
     low = _unary(ctx, block, op, source, amounts[0])
     high = _unary(ctx, block, op, source, amounts[1] if len(amounts) > 1 else 0)
     return _binary(ctx, block, ins.I_SHUFPDrri, low, high, 2)
+
+
+def _multiply_word_shift(
+    ctx: X86ISel,
+    block: Block,
+    multiply: MIOperationName,
+    source: Value,
+    amounts: list[int],
+) -> Value:
+    """Word shifts by constants: the low or high half of a power-of-two
+    product. A logical right shift by zero takes the original lane."""
+    left = multiply is ins.I_PMULLWrr
+    factors = [
+        (1 << (amount if left else 16 - amount)) & 0xFFFF if amount < 16 else 0
+        for amount in amounts
+    ]
+    vector = _lane_bits(ctx, sum(f << (16 * i) for i, f in enumerate(factors)))
+    product = _binary(ctx, block, multiply, source, vector)
+    if left:
+        return product
+    zeros = sum(1 << i for i, amount in enumerate(amounts) if amount == 0)
+    if not zeros:
+        return product
+    if X86Feature.FeatureSSE41 in ctx.policy.features and (
+        not ctx.ymm or (zeros >> 8) == (zeros & 0xFF)
+    ):
+        return _binary(ctx, block, ins.I_PBLENDWrri, product, source, zeros & 0xFF)
+    mask = _lane_bits(
+        ctx, sum(0xFFFF << (16 * i) for i, a in enumerate(amounts) if not a)
+    )
+    op = vector_form(ctx, ins.I_VPBLENDVBrrr)
+    operation = new_mi_operation(op, block)
+    for spec, operand in (
+        (op.OP_src1, product),
+        (op.OP_src2, source),
+        (op.OP_src3, mask),
+    ):
+        _reg_op(ctx, operation, spec, operand)
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _byte_shift(

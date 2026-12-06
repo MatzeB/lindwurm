@@ -125,6 +125,7 @@ from x86.isel.vector_shifts import (
     scalar_splat,
     uniform_shift_opcode,
     variable_shift_opcode,
+    word_shift_multiply,
 )
 from x86.isel.wide_intrinsics import WIDE_INTRINSICS, split_wide_intrinsic
 from x86.isel.ymm_shuffle import Plan, lane_splat, plan_shuffle
@@ -1443,9 +1444,12 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             ):
                 lanes = chunk_lanes(self, layout, vectors)
                 if not (
-                    bits == 64
-                    and operation.name is not ops.I_AShr
-                    and min(lanes, typ.num_elements) == 2
+                    (bits == 16 and word_shift_multiply(operation.name, self.features))
+                    or (
+                        bits == 64
+                        and operation.name is not ops.I_AShr
+                        and min(lanes, typ.num_elements) == 2
+                    )
                 ):
                     return True
         return False
