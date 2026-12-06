@@ -212,10 +212,11 @@ vector loop and the spilled trip count on the other. In memory, the zero is
 stored into the slot and the remainder loop reloads it at once; in a
 register, the edges recreate or reload it there. Where every edge has its
 value in memory already, the read folds or reloads it as cheaply, and a
-register would only add a reload per edge. `no-join-free-register` leaves
-such an argument in memory; `join-displaces-live-in` gives it, when no
-register is free, that of a value living through the join whose next read
-comes later, as at a loop entry (`_displaced_live_in()`). Live-ins
+register would only add a reload per edge. When no register is free, the
+argument takes that of a value living through the join whose next read
+comes later, as at a loop entry (`_displaced_live_in()`), and that value
+goes to memory. `no-join-free-register` leaves such an argument in memory;
+`no-join-displaces-live-in` does so only where no register is free. Live-ins
 inherit the complete incoming location bundle with the greatest combined
 edge frequency. Before committing these choices, joins reject rarely used
 values that would create likely spill/reload work, as described below.
@@ -1831,8 +1832,9 @@ brings in its register into a block that has it in memory on that edge,
 rather than leaving the store to deferred placement ("Shared phi spill
 slots"). `no-join-free-register` leaves a join argument that no edge
 brings in a register in memory also where it is read before its loop is
-left, and `join-displaces-live-in` gives such an argument a register a
-value living through the join gives up ("Choosing locations").
+left, and `no-join-displaces-live-in` leaves it there where no register is
+free, rather than taking one a value living through the join gives up
+("Choosing locations").
 `join-hint-any-edge` withholds a loop header's register from the join in
 front of it wherever another argument arrives in it on any edge
 ("Choosing locations"). `entry-admits-unread` gives an argument a loop

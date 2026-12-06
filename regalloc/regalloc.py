@@ -194,9 +194,10 @@ DEBUG = False
 #   register stays in memory also where it is read before the loop around
 #   it is left and an edge would store its value into the slot, rather
 #   than taking a free register (_entry_state()).
-# - join-displaces-live-in: such an argument, finding no free register,
-#   takes that of a value living through the join whose next read comes
-#   later (_displaced_live_in()), as at a loop entry.
+# - no-join-displaces-live-in: such an argument, finding no free register,
+#   stays in memory, rather than taking that of a value living through the
+#   join whose next read comes later (_displaced_live_in()), as at a loop
+#   entry.
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -226,7 +227,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "no-argument-homes",
         "no-header-keeps-recipes",
         "no-join-free-register",
-        "join-displaces-live-in",
+        "no-join-displaces-live-in",
     }
 )
 
@@ -4454,17 +4455,16 @@ def _entry_state(
             # before the loop is left: in memory, an edge stores it into its
             # slot and the read reloads it. A free register costs at most
             # the edge's reload. Where every edge has its value in memory
-            # already, the read folds or reloads it as cheaply. With
-            # join-displaces-live-in, failing a free register, Belady at a
-            # join as at a loop entry: a value living through that is read
-            # later gives up its register.
+            # already, the read folds or reloads it as cheaply. Failing a
+            # free register, Belady at a join as at a loop entry: a value
+            # living through that is read later gives up its register.
             register = _available_from_class(
                 assigned_units | reserved_units, argument_type.register_class
             )
             displaced = (
                 None
                 if register is not None
-                or "join-displaces-live-in" not in ctx.experiments
+                or "no-join-displaces-live-in" in ctx.experiments
                 else _displaced_live_in(
                     ctx,
                     state,
