@@ -1,0 +1,105 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x double> @llvm.masked.gather.v8f64.v8p0(<8 x ptr>, <8 x i1>, <8 x double>)
+declare void @column_scatter(ptr, ptr) #0
+declare void @column_packed(ptr, ptr) #0
+attributes #0 = { "target-cpu"="znver5" }
+}
+g = import generic
+func @column_scatter {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %src:llvm<ptr>, %dst:llvm<ptr>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 0, i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7>"]
+    %indices:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<[2 x double]>] %src, %1
+    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<<8 x double>> = g.poison
+    %values:llvm<<8 x double>>, %4:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.masked.gather.v8f64.v8p0", function_type=llvm<"<8 x double> (<8 x ptr>, <8 x i1>, <8 x double>)">] %indices, %2, %3, %0
+    %5:llvm<<8 x double>> = g.constant [constant="<8 x double> <double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00>"]
+    %scaled:llvm<<8 x double>> = g.fmul %values, %5
+    %6:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 0, i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7>"]
+    %outputs:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<[2 x double]>] %dst, %6
+    %7:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %8:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=8, is_string=false)), ()), callee_name="llvm.masked.scatter.v8f64.v8p0", function_type=llvm<"void (<8 x double>, <8 x ptr>, <8 x i1>)">] %scaled, %outputs, %7, %4
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// column_scatter:
+// 	.cfi_startproc
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
+// 	vmovups	.Lconst.column_scatter.v256.0000000000000070000000000000006000000000000000500000000000000040(%rip), %ymm2
+// 	vxorps	%ymm3, %ymm3, %ymm3
+// 	vpcmpeqd	%ymm4, %ymm4, %ymm4
+// 	vgatherqpd	%ymm4, (%rdi,%ymm2), %ymm3
+// 	vmovups	.Lconst.column_scatter.v256.0000000000000030000000000000002000000000000000100000000000000000(%rip), %ymm2
+// 	vgatherqpd	%ymm1, (%rdi,%ymm2), %ymm0
+// 	vaddpd	%ymm0, %ymm0, %ymm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	vmovhps	%xmm0, 16(%rsi)
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vmovsd	%xmm0, 32(%rsi)
+// 	vmovhps	%xmm0, 48(%rsi)
+// 	vaddpd	%ymm3, %ymm3, %ymm3
+// 	vmovsd	%xmm3, 64(%rsi)
+// 	vmovhps	%xmm3, 80(%rsi)
+// 	vextracti128	$1, %ymm3, %xmm0
+// 	vmovsd	%xmm0, 96(%rsi)
+// 	vmovhps	%xmm0, 112(%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.column_scatter.v256.0000000000000070000000000000006000000000000000500000000000000040:
+// 	.quad	64
+// 	.quad	80
+// 	.quad	96
+// 	.quad	112
+// .section	.rodata
+// .Lconst.column_scatter.v256.0000000000000030000000000000002000000000000000100000000000000000:
+// 	.zero	8
+// 	.quad	16
+// 	.quad	32
+// 	.quad	48
+// ```
+func @column_packed {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %src:llvm<ptr>, %dst:llvm<ptr>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 0, i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7>"]
+    %indices:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<[2 x double]>] %src, %1
+    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<<8 x double>> = g.poison
+    %values:llvm<<8 x double>>, %4:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.masked.gather.v8f64.v8p0", function_type=llvm<"<8 x double> (<8 x ptr>, <8 x i1>, <8 x double>)">] %indices, %2, %3, %0
+    %5:llvm<<8 x double>> = g.constant [constant="<8 x double> <double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00, double 2.000000e+00>"]
+    %scaled:llvm<<8 x double>> = g.fmul %values, %5
+    %6:state = g.store [align=8] %scaled, %dst, %4
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// column_packed:
+// 	.cfi_startproc
+// 	kxnorw	%k1, %k1, %k1
+// 	vpxord	%zmm0, %zmm0, %zmm0
+// 	vmovups	.Lconst.column_packed.v512.00000000000000700000000000000060000000000000005000000000000000400000000000000030000000000000002000000000000000100000000000000000(%rip), %zmm1
+// 	vgatherqpd	(%rdi,%zmm1), %zmm0 {%k1}
+// 	vaddpd	%zmm0, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.column_packed.v512.00000000000000700000000000000060000000000000005000000000000000400000000000000030000000000000002000000000000000100000000000000000:
+// 	.zero	8
+// 	.quad	16
+// 	.quad	32
+// 	.quad	48
+// 	.quad	64
+// 	.quad	80
+// 	.quad	96
+// 	.quad	112
+// ```

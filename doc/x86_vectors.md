@@ -1153,7 +1153,7 @@ allows it. That is with AVX-512, or with AVX2 on a CPU that has fast
 gathers (`TuningFastGather`: Skylake and later, Alder Lake, Raptor Lake),
 unless its tuning prefers to avoid them (`TuningPreferNoGather`). The
 AVX-512 case does not require `TuningFastGather`, as LLVM's `supportsGather()`
-explicitly admits it. Selection uses the existing AVX2 forms on these CPUs.
+explicitly admits it.
 Unlike LLVM's EVEX selection, our AVX-512 exception requires at least a
 full XMM register of data. This keeps a vector table lookup in vector
 registers instead of extracting its indices and repacking its results,
@@ -1165,8 +1165,13 @@ expands every other gather, as we do. The target answers this through the
 legality hook of `rewrite_masked_memory()` (`MaskedAccess`, x86's
 `_legal_gather()` in `x86/isel/memops.py`), with these rules.
 
-The gather selector uses AVX2 forms and their vector masks on AVX-512
-CPUs too.
+The gather selector uses AVX2 forms and vector masks for narrow pieces
+and EVEX forms and opmasks for full-width pieces. Zen prefers narrower
+pieces when a gather component consumes an entire wide vector through
+scalar lane stores, as when scalar lowering expands a scatter. The
+narrower schedule can begin processing and storing one half while the
+other gather is in flight. Packed consumers still use the normal width
+cost, and a required wide intrinsic keeps its width.
 
 ### The generic form
 

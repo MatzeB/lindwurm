@@ -1217,7 +1217,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     operation on them works on chunks of lanes that fit one piece of every
     operand (`chunk_lanes()`), and must have a packed form there."""
 
-    __slots__ = ("allow_zmm", "features", "ymm", "zmm")
+    __slots__ = ("allow_zmm", "features", "split_gather_lane_stores", "ymm", "zmm")
 
     def __init__(
         self,
@@ -1226,6 +1226,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         ymm: bool = False,
         zmm: bool = False,
         allow_zmm: bool = False,
+        split_gather_lane_stores: bool = False,
     ) -> None:
         self.features = features
         # 256-bit pieces in YMM registers (`for_component()`).
@@ -1233,6 +1234,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         # 512-bit pieces in ZMM registers, and 256-bit vectors in YMM ones.
         self.zmm = zmm
         self.allow_zmm = allow_zmm
+        self.split_gather_lane_stores = split_gather_lane_stores
 
     def for_component(
         self, component: list[Operation], arguments: list[Value], layout: DataLayout
@@ -1652,7 +1654,57 @@ def _component_policy(
         return chosen
     if not forced and _cost(zmm, component, layout) >= _cost(chosen, component, layout):
         return chosen
+    # A full-width gather and operation followed by scalar stores delays
+    # the first stores from either half, even where packing cuts Ir.
+    if (
+        not forced
+        and policy.split_gather_lane_stores
+        and any(op.name is I_Gather for op in component)
+        and _stores_all_lanes(component)
+    ):
+        return chosen
     return zmm
+
+
+def _stores_all_lanes(component: list[Operation]) -> bool:
+    """Whether a wide vector is consumed exclusively by scalar lane stores."""
+    seen: set[Value] = set()
+    for operation in component:
+        if operation.name is not ops.I_ExtractElement:
+            continue
+        vector = operation.operands[0].value
+        if vector in seen:
+            continue
+        seen.add(vector)
+        typ = g.value_type(vector)
+        assert isinstance(typ, VectorType)
+        if element_bits(typ) * typ.num_elements < 512:
+            continue
+        if len(vector.uses) < typ.num_elements:
+            continue
+        lanes: set[int] = set()
+        for use in vector.uses:
+            if (
+                not isinstance(use, OpOperand)
+                or use.owner.name is not ops.I_ExtractElement
+            ):
+                break
+            extract = use.owner
+            lane = g.int_constant(extract.operands[1].value)
+            store = _only_reader(extract.results[0])
+            if (
+                lane is None
+                or not 0 <= lane < typ.num_elements
+                or store is None
+                or store.name is not ops.I_Store
+                or store.operands[0].value is not extract.results[0]
+            ):
+                break
+            lanes.add(lane)
+        else:
+            if len(lanes) == typ.num_elements:
+                return True
+    return False
 
 
 def _target_intrinsic_bits(component: list[Operation]) -> int:
@@ -2111,7 +2163,11 @@ def legalize_x86_vectors(
     expanded = _run_rules(ctx, word_high_product_rule(features)) or expanded
     # Byte moves and masks after what the scans above compose and expand.
     expanded = _run_rules(ctx, byte_shuffle_rule(features)) or expanded
-    vectors = X86VectorLegalization(features, allow_zmm=zmm_registers(policy))
+    vectors = X86VectorLegalization(
+        features,
+        allow_zmm=zmm_registers(policy),
+        split_gather_lane_stores=policy.tune_cpu.startswith("znver"),
+    )
     expanded = expand_vector_operations(function, vectors) or expanded
     _convert_through_dwords(function)
     _step_casts(function, vectors)
