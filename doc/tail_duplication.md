@@ -334,6 +334,18 @@ counts and taken branches on the suites first.
   rematerialization or placement, before it pays; profile data (`!prof`
   branch weights) would make the hot/cold split more reliable than the
   static heuristics.
+- **Jump tails behind a conditional branch.** A conditional branch whose
+  targets both lie elsewhere is emitted as a branch and a jump. When one
+  target is a small block that jumps on, the edge to it could get a copy
+  right behind the branch, which then falls into it and runs one taken
+  branch less. That was tried after layout and reverted. In folly's gallop
+  search, the case it was meant for, the hot path got slower with the copy,
+  at unchanged addresses and with no more mispredictions. The one gain
+  measured elsewhere came from the 16 bytes the copy moved the code behind
+  it, which any shift would have done. Across the suites the copies did not
+  change executed instruction or jump counts measurably
+  (doc/benchmark_log.md, 2026-12-06, "jump tails behind conditional
+  branches").
 - **Interpreter joins.** `sqlite3VdbeExec` ends most opcodes with a jump to
   a common block that checks for an error and moves to the next opcode
   before the dispatch. That block has successors, so it is out of reach of

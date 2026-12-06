@@ -71,6 +71,38 @@ The other sixteen affected units retain their unrestricted candidate
 assembly, including SYR2K and LU. The pinned Folly module has no
 matching component.
 
+## 2026-12-06 10:12 UTC `aa29eb512`, reverted: jump tails behind conditional branches
+
+`aa29eb512` gave a conditional branch with neither target next a copy of
+its more probable jump-only target right behind it (doc/tail_duplication.md,
+"Not done"). Against its parent `18ba2e431`:
+
+- **Static:** it changed 6 default programs with PGO+ThinLTO, 3 plain, and
+  9 and 3 folly programs.
+- **DynamoRIO:** instruction counts and executed direct jumps were flat.
+  The largest change was -0.01% direct jumps in the folly PGO workloads.
+- **folly gallop_bench `tail16_init16`** (relinked unit, interleaved x3 on
+  CPU 2): geomean +0.73%. The stride1 cases were +13.3% to +14.0% slower;
+  n1m_stride1 went from 622 to 709 ps in all three rounds. The stride8
+  cases were 10% faster, and n1k_stride32 5.1% faster.
+
+To separate the copy from placement, I hand-edited the candidate's assembly
+and relinked it (untimed, CPU 3):
+
+| Variant | n1m_stride1 | n1m_stride8 |
+| --- | ---: | ---: |
+| base | 629 ps | 1.71 ns |
+| candidate | 717 ps | 1.54 ns |
+| candidate, copy replaced by the old jump and padding | 629 ps | 1.55 ns |
+| candidate, 2-byte nop before the copy | 717 ps | 1.53 ns |
+
+The stride1 loss is the copy itself, at fixed addresses. The stride8 gain
+comes from the 16 bytes the copy shifted the code behind it. Moving the
+copied `jmp` off the 64-byte line it crossed did not help (the nop row), and
+neither did aligning the unrolled second half of the loop. Mispredictions
+and redirects stayed the same while instructions and taken branches fell,
+so the cause is not visible in these counters.
+
 ## 2026-12-06 09:44 UTC `69ecdbf81`: Packed divisibility and unsigned qword division
 
 Pinned Folly PGO+ThinLTO DivisionBench, LLVM 23.1, native Zen 5. Relinked
