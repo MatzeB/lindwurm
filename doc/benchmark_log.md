@@ -47,6 +47,47 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 18:17 UTC `47f68cb4`: constants carried through loops whose clobbers miss their class
+
+A rematerializable loop constant was left out of a loop with any clobbering
+operation, and inline assembly counted as one even when it clobbers only the
+flags. In folly's hash benchmark the `DoNotOptimize` asm in the outer loop
+left the FNV prime to the inner loop, whose `movabs` ran on every outer
+round. The outer loop now carries a constant unless something in it clobbers
+a register of the constant's class. Against main `566f8250`.
+
+Instruction counts (DynamoRIO), five-suite ledger, PGO+ThinLTO and plain:
+the default suite, openssl, spec2006-redist and cpython build identical
+code; zstd changes in all four workloads (`ZSTD_compressBlock_doubleFast`,
+`ZSTD_decompressMultiFrame`, the XXH64 functions), by at most +0.0001%.
+
+folly `hash_benchmark`, relinked unit, instructions per iteration
+(main image, counts at 8192 minus 2 iterations) and time per iteration
+(CPU 2, base and candidate interleaved x6, medians, each within 0.5%):
+
+| Case | Insts base | Insts fix | Time base | Time fix | Time |
+|---|---:|---:|---:|---:|---:|
+| FNV64 k=1 | 29 | 27 | 0.583 ns | 0.526 ns | -9.7% |
+| FNV64 k=4 | 47 | 45 | 1.240 ns | 1.185 ns | -4.4% |
+| FNV64 k=8 | 54 | 52 | 1.860 ns | 1.890 ns | +1.6% |
+| FNV64 k=13 | 90 | 86 | 3.400 ns | 3.300 ns | -2.9% |
+| MurmurHash k=1 | 29 | 30 | 0.699 ns | 0.612 ns | -12.4% |
+| MurmurHash k=4 | 32 | 33 | 0.649 ns | 0.702 ns | +8.2% |
+| MurmurHash k=13 | 58 | 53 | 1.520 ns | 1.410 ns | -7.2% |
+
+Geomean of the seven: -4.0%. The other FNV64 sizes measured lose 2 or 4
+instructions per iteration, RapidHash and RapidHashMicro are unchanged.
+
+- **FNV64 k=8** is slower in all six rounds although it executes two
+  instructions fewer per iteration.
+- **MurmurHash k=1 and k=4** mirror the trade of the `897ab81ac` entry
+  (+11.8% and -8.5% there): `bmHasher<MurmurHash>` runs short of registers,
+  and the reallocation takes that trade back. k=1 is faster with one
+  instruction more.
+- **zstd cycles** (`-r 3 --offsets 2`): PGO+ThinLTO decompress +0.09%, ref
+  -0.16%, test -0.44%, train +0.17%; plain +0.08%, +0.12%, +0.32%, +0.03%.
+  Instruction counts are equal; this is noise.
+
 ## 2026-12-06 16:51 UTC `897ab81ac`: join arguments displace later-read live-ins by default
 
 A join argument read before its loop is left, which no edge brings in a
