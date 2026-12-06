@@ -535,6 +535,7 @@ fn index_of<X>(
     address: &Address,
     lanes: u64,
     bits: u32,
+    narrow_arithmetic: bool,
 ) -> R<(ValueId, i128)> {
     if address.vectors.len() == 1 && SCALES.contains(&address.vectors[0].1) {
         let (value, stride) = address.vectors[0];
@@ -582,6 +583,9 @@ fn index_of<X>(
                 }
             }
             if fits {
+                if narrow_arithmetic {
+                    return Ok((narrow_index_arithmetic(cx, emitter, value)?, stride));
+                }
                 return Ok((extended(cx, emitter, value, 32)?, stride));
             }
         }
@@ -621,6 +625,56 @@ fn index_of<X>(
     Ok((index, 1))
 }
 
+/// Do low-bit arithmetic in the dword gather index before it is split.
+///
+/// The final qword index is already known to fit a signed dword. Pull its truncation through a
+/// one-use chain with constants; the wider recurrence may have other users, but its low dwords
+/// can feed every unrolled step.
+fn narrow_index_arithmetic<X>(
+    cx: &mut RewriteContext<'_, X>,
+    emitter: &Emitter,
+    value: ValueId,
+) -> R<ValueId> {
+    let LlvmType::Vector { count, .. } = cx.value_type(value) else {
+        return Err("a vector".into());
+    };
+    // Python's `ConstantVector`: the lanes written out.
+    let lane_constant = |cx: &RewriteContext<'_, X>, value: ValueId| {
+        matchers::vector_constant_lane(cx.context, value, 0).is_some()
+    };
+    let mut value = value;
+    let mut steps: Vec<(GenericOp, ValueId)> = Vec::new();
+    while cx.context.value(value).uses().len() == 1
+        && matchers::matches(cx.context, value, &[GenericOp::Add, GenericOp::And])
+    {
+        let operation = matchers::defining_op(cx.context, value).expect("an operation");
+        let inputs = matchers::data_inputs(cx.context, operation);
+        let (mut left, mut right) = (inputs[0], inputs[1]);
+        if lane_constant(cx, left) {
+            (left, right) = (right, left);
+        }
+        if !lane_constant(cx, right) {
+            break;
+        }
+        let op = GenericOp::from_id(cx.context.opcode(operation)).expect("a generic operation");
+        steps.push((op, right));
+        value = left;
+    }
+    let mut narrowed = extended(cx, emitter, value, 32)?;
+    let dwords = vector_of(&LlvmType::Integer(32), count);
+    for (op, constant) in steps.into_iter().rev() {
+        let constant = extended(cx, emitter, constant, 32)?;
+        narrowed = cx.build_value(
+            cx.block_of(emitter.call),
+            op,
+            &dwords,
+            &[narrowed, constant],
+            crate::mir::generic::BinOp::new(),
+        );
+    }
+    Ok(narrowed)
+}
+
 /// Remove the pure vector arithmetic a gather's pointers leave unread.
 fn remove_unread<X>(cx: &mut RewriteContext<'_, X>, value: ValueId) {
     use GenericOp::*;
@@ -634,6 +688,7 @@ fn remove_unread<X>(cx: &mut RewriteContext<'_, X>, value: ValueId) {
             || ![
                 Gep,
                 Add,
+                And,
                 Sub,
                 Mul,
                 Shl,
@@ -689,7 +744,7 @@ pub fn form_gather<X>(
     let LlvmType::Vector { count, .. } = ty else {
         return Err("a vector type".into());
     };
-    let (index, scale) = index_of(cx, &emitter, &address, *count, bits)?;
+    let (index, scale) = index_of(cx, &emitter, &address, *count, bits, true)?;
     let state = input_state(cx.context, call);
     let block = cx.block_of(call);
     let results = build_values(
@@ -725,7 +780,7 @@ pub fn form_scatter<X>(
     let emitter = Emitter { call };
     let address = decompose(cx, pointers, 64)?;
     let base = base_of(cx, &emitter, &address, 64)?;
-    let (mut index, scale) = index_of(cx, &emitter, &address, active.len() as u64, 64)?;
+    let (mut index, scale) = index_of(cx, &emitter, &address, active.len() as u64, 64, false)?;
     let LlvmType::Vector { element, .. } = cx.value_type(index) else {
         return Err("a vector of indices".into());
     };
