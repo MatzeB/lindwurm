@@ -409,6 +409,47 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                 register = Some(freed);
             }
         }
+        if register.is_none()
+            && !loop_entry
+            && carried.is_none()
+            && experiment(&env.ctx, "join-displaces-live-in")
+            && next_use_distance(next_uses, argument) < LOOP_EXIT_PENALTY
+            && stored_on_some_edge(env.cx, &env.ctx, block, argument, &allocated)
+        {
+            // No edge brings the argument in a register, but it is read before the loop is left:
+            // in memory, every edge stores it into its slot and the read reloads it. A free
+            // register costs at most the edge's reload; failing that, Belady at a join as at a
+            // loop entry: a value living through that is read later gives up its register.
+            // Where every edge has its value in memory already, the read folds or reloads it as
+            // cheaply.
+            register = available_from_class(
+                &assigned_units.union(&reserved_units),
+                argument_class.class,
+                &RegisterUnits::EMPTY,
+                None,
+            );
+            let displaced = if register.is_some() {
+                None
+            } else {
+                displaced_live_in(
+                    env,
+                    block,
+                    &state,
+                    next_uses,
+                    argument_class.class,
+                    &assigned_units,
+                    &reserved_units,
+                    next_use_distance(next_uses, argument),
+                    &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
+                )
+            };
+            if let Some((value, freed)) = displaced {
+                state.register.remove(&value);
+                yield_register(env, &mut state, value);
+                assigned_units = assigned_units.without(&freed.units());
+                register = Some(freed);
+            }
+        }
         // An invariant read only by fixed/tied operands gains nothing from a header register that
         // the loop clobbers: it forces restoration on the fast backedges even when only the slow
         // call needs its bits.
@@ -2312,6 +2353,32 @@ fn rematerialized_on_every_edge(
         found = true;
     }
     found
+}
+
+/// Whether an allocated edge into `block` has the value it passes to `argument` outside memory,
+/// such as a constant, and so would store it into the argument's slot if the argument went to
+/// memory.
+fn stored_on_some_edge(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    argument: ValueId,
+    allocated: &[BlockId],
+) -> bool {
+    for &edge in cx.block(block).incoming() {
+        let source = cx.edge(edge).source;
+        if !allocated.contains(&source) {
+            continue;
+        }
+        let value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+        if is_arbitrary(cx, value) {
+            continue;
+        }
+        if !ctx.exit_states[&source].in_memory.contains(&value) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Nothing may still read a block argument that went to memory.
