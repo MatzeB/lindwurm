@@ -54,6 +54,42 @@ def select_jump_table(ctx: X86ISel, operation: Operation) -> None:
     # Keep source and selected graphs independently mutable.
     reference = MIJumpTable(table.entries)
     set_block_jump_table(block, reference)
+    index_value = operation.operands[0].value
+    if ctx.policy.static_relocation:
+        index = isel._isel_value_now(ctx, index_value)
+        assert index is not None
+        op = insn.I_JMP64m
+        jump = new_mi_operation(op, block)
+        isel._set_or_enqueue_block_end(ctx, add_mi_operand(jump, type_state), source)
+        add_address_op(
+            jump,
+            op.OP_dst,
+            ConstantAddress(0, RelocationType.ABSOLUTE, reference),
+            None,
+            index,
+            3,
+        )
+        state = add_state_res(jump, op.RES_state)
+    else:
+        state = _select_relative_jump(ctx, source, block, reference, index_value)
+    copy_successor_probabilities(source, block)
+    for edge in source.outs:
+        isel._isel_jumptarget(
+            ctx,
+            source,
+            edge.dest,
+            state=state,
+            values=tuple(operand.value for operand in edge.operands[1:]),
+        )
+
+
+def _select_relative_jump(
+    ctx: X86ISel,
+    source: Block,
+    block: Block,
+    reference: MIJumpTable,
+    index_value: Value,
+) -> Value:
     op = insn.I_LEA64r
     base_op = new_mi_operation(op, block)
     add_address_op(
@@ -65,7 +101,7 @@ def select_jump_table(ctx: X86ISel, operation: Operation) -> None:
         0,
     )
     base = add_reg_res(base_op, op.RES_dst)
-    index = isel._isel_value_now(ctx, operation.operands[0].value)
+    index = isel._isel_value_now(ctx, index_value)
     assert index is not None
     op = insn.I_MOVSX64rm32
     load = new_mi_operation(op, block)
@@ -81,13 +117,5 @@ def select_jump_table(ctx: X86ISel, operation: Operation) -> None:
     add_reg_res(add, op.RES_EFLAGS)
     op = insn.I_JMP64r
     jump = new_mi_operation(op, block)
-    copy_successor_probabilities(source, block)
     add_reg_op(jump, op.OP_dst, target)
-    for edge in source.outs:
-        isel._isel_jumptarget(
-            ctx,
-            source,
-            edge.dest,
-            state=state,
-            values=tuple(operand.value for operand in edge.operands[1:]),
-        )
+    return state

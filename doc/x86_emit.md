@@ -243,7 +243,7 @@ Not supported: pointer authentication, which x86 does not have.
 
 ## Jump tables
 
-The x86 backend currently emits signed 32-bit offsets relative to the table's
+For PIC, the x86 backend emits signed 32-bit offsets relative to the table's
 base. A table address is a `ConstantAddress` referring to an `MIJumpTable`
 object with `RIPREL` relocation, printed as `jt(0)@RIPREL` in MIR. Numbering is
 assigned from block ownership at emission. Labels include the function name, function number and table number (for example,
@@ -258,12 +258,15 @@ aligned in ELF `.rodata` or Mach-O `__TEXT,__const`, after the function's size
 boundary. Every indirect successor gets a label, even if it follows the branch
 in layout; indirect branches never fall through.
 
-This is position-independent within the backend's existing small-code-model
-addressing assumptions: code and table bases must be within signed 32-bit
-reach. Absolute 64-bit tables and larger code models are not implemented. The
-base MIR table needs no x86 subclass while this is the only encoding; a future
-encoding choice can be carried by a target subclass rather than precomputed
-labels or displacements.
+With static ELF relocation, the dispatch is
+`jmpq *table(,%index,8)` and the table is eight-byte aligned with
+`.quad destination` entries. The memory jump consumes the table-read state.
+Its address references the same block-owned table as the PIC sequence,
+using the absolute displacement printed as `jt(0)`. The emitter chooses
+the entry encoding from the dispatch terminator, so a MIR capture retains
+the encoding. Both modes use the small code model. PIC requires table
+bases within RIP-relative reach and static requires the table in the
+low signed-displacement address range.
 
 ## Debug information
 

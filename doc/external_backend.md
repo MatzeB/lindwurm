@@ -12,8 +12,11 @@ layout, and function attributes. The output file always contains assembly.
 Clang or LLD assembles it for object output.
 
 - `-mcmodel=small` is the supported code model.
-- `-mrelocation-model=static` and `-mrelocation-model=pic` are accepted.
-  The backend's policy uses PIC and PIE metadata in the IR.
+- `-mrelocation-model=static` enables small-model absolute addressing on
+  ELF. Link that assembly into a non-PIE executable.
+  `-mrelocation-model=pic` uses position-independent addressing for both
+  PIE and shared libraries. TLS policy also reads the IR's PIC and PIE
+  metadata.
 - `-mtls-dialect=gnu` uses the driver's default TLS path.
   `-mtls-dialect=gnu2` forwards `--enable-tlsdesc`.
   `-fno-emulated-tls` is accepted. Emulated TLS is unsupported.

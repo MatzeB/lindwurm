@@ -180,6 +180,8 @@ class X86Policy:
     # The object format, from the target triple unless a command line says
     # otherwise; Mach-O implies Darwin's thread-local variables.
     object_format: ObjectFormat = ObjectFormat.ELF
+    # Explicit ELF static relocation with the small code model.
+    static_relocation: bool = False
     # The proofs and work limits of the memory queries: which stores a load
     # may be moved past or forwarded across (isel/memory_disambiguate.py).
     disambiguation: DisambiguationPolicy = DEFAULT_DISAMBIGUATION

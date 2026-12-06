@@ -419,9 +419,11 @@ default; memory result tables remain disabled. `X86Policy.jump_tables` and the
 LLVM function attribute `"no-jump-tables"="true"` can disable indirect dispatch.
 
 Jump-table entries select outgoing edge slots owned by the dispatch block (see
-`doc/switch_lowering.md`). Selection emits a RIP-relative table base, a signed
-32-bit offset load, an add and `JMP64r`. Repeated complete transfer actions share
-an outgoing slot, preserving their phi/state inputs. The table load consumes
+`doc/switch_lowering.md`). Position-independent selection emits a RIP-relative
+table base, a signed 32-bit offset load, an add and `JMP64r`. Static ELF
+selection uses one `JMP64m` whose indexed displacement names the table.
+Repeated complete transfer actions share an outgoing slot, preserving
+their phi/state inputs. The table load consumes
 the dispatch block's state and supplies every outgoing edge, keeping the load
 below the unsigned bounds check. A 32-bit selector with a zero cluster base
 gets an explicit 32-bit move to clear unspecified upper register bits before
@@ -1257,8 +1259,12 @@ or scalar legalization run from the selection worklists.
   `bitcast`, `trunc`) and add/sub/xor become ordinary generic instructions through
   `isel/expand.py`. Their widths follow scalar legalization; global initializers
   remain intact. Constant GEPs become byte pointer additions in the same pass.
-- A `dso_local` global is a RIP-relative LEA; any other global is loaded from
-  the GOT (`_isel_got_address()`). The dynamic linker fills the GOT before
+- A `dso_local` global is a RIP-relative LEA in PIC code, including PIE.
+  Explicit static ELF relocation lets selection materialize its small-model
+  address with a zero-extending move. An indexed access folds the symbol
+  into the displacement when the addend fits. Unindexed memory accesses
+  keep RIP-relative addressing. Preemptable globals use the GOT
+  (`_isel_got_address()`). The dynamic linker fills the GOT before
   the program runs and nothing writes it afterwards, so the load takes the
   ARBITRARY state, as a pool load: placement moves it to its uses or out of
   loops, CSE merges loads of one symbol, and the allocator recreates the

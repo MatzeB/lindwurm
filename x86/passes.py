@@ -40,6 +40,7 @@ from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.target import ObjectFormat
 from llvm_ir.transform import strip_definition
 from mir.arbitrary import localize_unallocated_arbitrary
 from mir.branch_probability import mir_branch_probabilities
@@ -405,6 +406,7 @@ class X86PipelineOptions:
     # (ir_transform/reassociate.py).
     reassociate: bool = True
     tls_descriptors: bool = False
+    static_relocation: bool = False
     early_tail_duplication: int | None = None
     tail_duplication: int | None = None
     early_tail_duplication_frame_frequency: float | None = None
@@ -707,6 +709,8 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, compact_frame=True)
     if ctx.tls_descriptors:
         policy = replace(policy, tls_descriptors=True)
+    if ctx.static_relocation and policy.object_format is ObjectFormat.ELF:
+        policy = replace(policy, static_relocation=True)
     if ctx.early_tail_duplication is not None:
         policy = replace(policy, early_tail_duplication=ctx.early_tail_duplication)
     if ctx.tail_duplication is not None:

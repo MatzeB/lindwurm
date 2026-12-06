@@ -600,6 +600,36 @@ def _isel_stack_address(
     )
 
 
+# LLVM's small code model leaves headroom for offsets within an object.
+_SMALL_SYMBOL_OFFSET = 16 * 1024 * 1024
+
+
+def _static_indexed_address(address: AddressMatch) -> AddressMatch:
+    """Move a locally bound symbol from a register into an indexed disp32."""
+    constant = address.address
+    if (
+        address.base is None
+        or address.index is None
+        or address.segment is not None
+        or (constant is not None and constant.symbol_or_stackaddress is not None)
+    ):
+        return address
+    offset = constant.offset if constant is not None else 0
+    if offset >= _SMALL_SYMBOL_OFFSET:
+        return address
+    base, index = address.base, address.index
+    global_value = g.payload(base)
+    if address.scale == 0 and not isinstance(global_value, LLVMGlobalValue):
+        base, index = index, base
+        global_value = g.payload(base)
+    if not isinstance(global_value, LLVMGlobalValue) or not global_value.dso_local:
+        return address
+    displacement = ConstantAddress(
+        offset, RelocationType.ABSOLUTE, SymbolName(global_value.name)
+    )
+    return AddressMatch(displacement, None, index, address.scale)
+
+
 def _isel_address_op(
     ctx: X86ISel,
     operation: MIOperation,
@@ -609,6 +639,8 @@ def _isel_address_op(
     register_class: RegisterClass = CLS_GR64,
 ) -> None:
     assert isinstance(operand_spec, AddressOperand)
+    if ctx.policy.static_relocation:
+        address = _static_indexed_address(address)
     operation_properties = operation.properties
     spec_name = operand_spec.name
     assert spec_name is not None
@@ -7444,6 +7476,16 @@ def _isel_address(
     if address.base is source_value or address.index is source_value:
         raise Exception("Address expression cannot be represented by a supported LEA")
 
+    if (
+        ctx.policy.static_relocation
+        and address.base is None
+        and address.index is None
+        and (constant := address.address) is not None
+        and constant.relocation is RelocationType.RIPREL
+        and isinstance(symbol := constant.symbol_or_stackaddress, str)
+        and 0 <= constant.offset < _SMALL_SYMBOL_OFFSET
+    ):
+        return _isel_static_symbol(block, symbol, constant.offset)
     operation = new_mi_operation(I_LEA64r, block)
     _isel_address_op(ctx, operation, I_LEA64r.OP_src, address)
     result = add_reg_res(operation, I_LEA64r.RES_dst)
@@ -7562,10 +7604,22 @@ def _isel_got_address(
     return add_reg_res(operation, op.RES_dst)
 
 
+def _isel_static_symbol(block: Block, symbol: SymbolName, offset: int = 0) -> Value:
+    """Materialize a positive small-model address with a zero-extending move."""
+    immediate = ConstantAddress(offset, RelocationType.ABSOLUTE, symbol)
+    operation = new_mi_operation(
+        I_MOV32ri, block, I_MOV32ri.properties_type(src=immediate)
+    )
+    return add_reg_res(operation, I_MOV32ri.RES_dst)
+
+
 def _isel_global_value(ctx: X86ISel, llvm_global_value: LLVMGlobalValue) -> Value:
     block = ctx.entry
     if not llvm_global_value.dso_local:
         return _isel_got_address(ctx, block, llvm_global_value)
+    symbol = SymbolName(llvm_global_value.name)
+    if ctx.policy.static_relocation:
+        return _isel_static_symbol(block, symbol)
     operation = new_mi_operation(I_LEA64r, block)
     add_address_op(
         operation,
@@ -7573,7 +7627,7 @@ def _isel_global_value(ctx: X86ISel, llvm_global_value: LLVMGlobalValue) -> Valu
         ConstantAddress(
             offset=0,
             relocation=RelocationType.RIPREL,
-            symbol_or_stackaddress=SymbolName(llvm_global_value.name),
+            symbol_or_stackaddress=symbol,
         ),
         None,
         None,

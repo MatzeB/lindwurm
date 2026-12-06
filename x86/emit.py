@@ -77,6 +77,7 @@ from .gen.instructions import (
     I_KSET1W,
     I_V_SET0,
     I_V_SETALLONES,
+    I_JMP64m,
     I_MOV32r0,
     I_MULX64Hrm,
     I_MULX64Hrr,
@@ -741,7 +742,7 @@ def _address_op(ctx: _EmitContext, operation: MIOperation, spec: AddressOperand)
         if isinstance(symbol, (str, MIJumpTable)):
             relocation = address.relocation
             if isinstance(symbol, MIJumpTable):
-                assert relocation is RelocationType.RIPREL
+                assert relocation in (RelocationType.RIPREL, RelocationType.ABSOLUTE)
                 result = _jump_table_label(ctx, ctx.jump_table_numbers[symbol])
             else:
                 result = _symbol_name(ctx, symbol)
@@ -1638,9 +1639,16 @@ def x86_emit_function(
         out.write(f"{table_section}\n")
         for index, (dispatch, table) in enumerate(tables):
             label = _jump_table_label(ctx, index)
-            out.write(f".p2align\t2\n{label}:\n")
+            # A memory jump through the owned table reads full addresses.
+            # The register dispatch instead adds the base to a signed offset.
+            absolute = dispatch.terminator().name is I_JMP64m
+            alignment = 3 if absolute else 2
+            out.write(f".p2align\t{alignment}\n{label}:\n")
             for slot in table.entries:
                 target = _block_label(ctx, dispatch.outs[slot].dest)
-                out.write(f"\t.long\t{target}-{label}\n")
+                if absolute:
+                    out.write(f"\t.quad\t{target}\n")
+                else:
+                    out.write(f"\t.long\t{target}-{label}\n")
     if footer:
         out.write(format.module_footer)

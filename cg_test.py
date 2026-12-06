@@ -689,6 +689,8 @@ def write_stopped(
             if ctx.capture_to_end and selector
             else f"// RUN: --run-pass={selector}\n"
         )
+        if ctx.static_relocation:
+            header = header.rstrip("\n") + " --relocation-model=static\n"
         if ctx.capture_header is None:
             ctx.asm_out.write(header)
             ctx.capture_header = header
@@ -1355,6 +1357,12 @@ def main(argv: list[str] | None = None) -> None:
         "size: not those whose slot stack coloring shares",
     )
     parser.add_argument(
+        "--relocation-model",
+        choices=("pic", "static"),
+        default="pic",
+        help="use small-model absolute addressing for ELF in static mode",
+    )
+    parser.add_argument(
         "--enable-tlsdesc",
         dest="tls_descriptors",
         action="store_true",
@@ -1604,6 +1612,7 @@ def main(argv: list[str] | None = None) -> None:
             reassociate=args.reassociate,
             carried_readers_unreached=args.carried_readers_unreached,
             tls_descriptors=args.tls_descriptors,
+            static_relocation=args.relocation_model == "static",
             early_tail_duplication=args.early_tail_duplication,
             tail_duplication=args.tail_duplication,
             early_tail_duplication_frame_frequency=(

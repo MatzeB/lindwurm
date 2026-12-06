@@ -20,7 +20,7 @@ def main() -> None:
     parser.add_argument(
         "-mrelocation-model",
         choices=("static", "pic"),
-        help="supported relocation models; PIC and PIE policy comes from the IR",
+        help="relocation model; TLS policy also reads the IR's PIC and PIE flags",
     )
     parser.add_argument("-mtls-dialect", choices=("gnu", "gnu2"), default="gnu")
     tls = parser.add_mutually_exclusive_group()
@@ -33,9 +33,11 @@ def main() -> None:
     if args.femulated_tls:
         parser.error("-femulated-tls is unsupported")
 
-    dialect = ["--enable-tlsdesc"] if args.mtls_dialect == "gnu2" else []
+    options = ["--enable-tlsdesc"] if args.mtls_dialect == "gnu2" else []
+    if args.mrelocation_model is not None:
+        options.append(f"--relocation-model={args.mrelocation_model}")
     try:
-        codegen([*dialect, f"--output={args.o}", "--", args.llvm_ir])
+        codegen([*options, f"--output={args.o}", "--", args.llvm_ir])
     except (OSError, UnicodeError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
