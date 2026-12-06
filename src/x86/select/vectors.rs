@@ -2944,10 +2944,10 @@ impl Selector<'_> {
 
     /// The (add, subtract, logical and arithmetic right shift, left shift) of `lane`-bit lanes.
     fn lane_ops(lane: u32) -> (Opcode, Opcode, Opcode, Opcode, Opcode) {
-        if lane == 16 {
-            (PADDWrr, PSUBWrr, PSRLWri, PSRAWri, PSLLWri)
-        } else {
-            (PADDDrr, PSUBDrr, PSRLDri, PSRADri, PSLLDri)
+        match lane {
+            16 => (PADDWrr, PSUBWrr, PSRLWri, PSRAWri, PSLLWri),
+            64 => (PADDQrr, PSUBQrr, PSRLQri, VPSRAQZ128ri, PSLLQri),
+            _ => (PADDDrr, PSUBDrr, PSRLDri, PSRADri, PSLLDri),
         }
     }
 
@@ -3018,6 +3018,37 @@ impl Selector<'_> {
         Ok(high)
     }
 
+    /// The high half of each unsigned qword product, from four dword products (Python
+    /// `_multiply_high_qwords`).
+    ///
+    /// PMULUDQ multiplies the low dwords of each qword. After adding the low product's carry to
+    /// the first cross product, split that result before adding the other cross product so no
+    /// partial sum loses a carry.
+    fn multiply_high_qwords(
+        &mut self,
+        block: crate::ir::BlockId,
+        x: ValueId,
+        magic: i128,
+    ) -> Result<ValueId> {
+        let low_mask = (1i128 << 32) - 1;
+        let lo = self.splat(magic & low_mask, 64)?;
+        let hi = self.splat(magic >> 32, 64)?;
+        let xhi = self.vector_unary(block, PSRLQri, "src1", x, Some(32))?;
+        let low = self.vector_binary(block, PMULUDQrr, x, lo)?;
+        let high = self.vector_binary(block, PMULUDQrr, xhi, hi)?;
+        let cross_left = self.vector_binary(block, PMULUDQrr, xhi, lo)?;
+        let cross_right = self.vector_binary(block, PMULUDQrr, x, hi)?;
+        let carry = self.vector_unary(block, PSRLQri, "src1", low, Some(32))?;
+        let cross_left = self.vector_binary(block, PADDQrr, cross_left, carry)?;
+        let left_high = self.vector_unary(block, PSRLQri, "src1", cross_left, Some(32))?;
+        let mask = self.splat(low_mask, 64)?;
+        let left_low = self.vector_binary(block, PANDrr, cross_left, mask)?;
+        let middle = self.vector_binary(block, PADDQrr, cross_right, left_low)?;
+        let right_high = self.vector_unary(block, PSRLQri, "src1", middle, Some(32))?;
+        let carries = self.vector_binary(block, PADDQrr, left_high, right_high)?;
+        self.vector_binary(block, PADDQrr, high, carries)
+    }
+
     /// The high `width` bits of `x * magic` in each lane. Bytes are widened to words, whose low
     /// product holds the whole one.
     fn multiply_high(
@@ -3028,6 +3059,12 @@ impl Selector<'_> {
         width: u32,
         signed: bool,
     ) -> Result<ValueId> {
+        if width == 64 {
+            if signed || !self.zmm {
+                return Err("a qword multiply-high other than unsigned ZMM".into());
+            }
+            return self.multiply_high_qwords(block, x, magic);
+        }
         if width == 32 {
             return self.multiply_high_dwords(block, x, magic, signed);
         }
@@ -3072,6 +3109,9 @@ impl Selector<'_> {
             }
         }
         let value = self.splat(factor, lane)?;
+        if lane == 64 {
+            return self.vector_binary(block, VPMULLQZ128rr, x, value);
+        }
         if lane == 16 {
             return self.vector_binary(block, PMULLWrr, x, value);
         }
@@ -3149,10 +3189,10 @@ impl Selector<'_> {
                 } else if width == 16 {
                     dividend = self.vector_binary(block, PADDUSWrr, dividend, ones)?;
                 } else if self.zmm {
-                    // A compare of ZMM registers makes a mask register: min(x, 2^32 - 2) + 1
-                    // instead.
-                    let bound = self.splat(-2, 32)?;
-                    let clamped = self.vector_binary(block, PMINUDrr, dividend, bound)?;
+                    // min(x, MAX - 1) + 1 saturates without expanding the mask.
+                    let minimum = if width == 64 { VPMINUQZ128rr } else { PMINUDrr };
+                    let bound = self.splat(-2, lane)?;
+                    let clamped = self.vector_binary(block, minimum, dividend, bound)?;
                     dividend = self.vector_binary(block, add, clamped, ones)?;
                 } else {
                     let all = self.bits128(u128::MAX)?;
@@ -3215,9 +3255,9 @@ impl Selector<'_> {
         }
     }
 
-    /// Division and remainder of byte, word and dword lanes by one nonzero constant in every
-    /// lane (the legalizer scalarizes others): multiply-high sequences as LLVM's, bytes widened
-    /// to words for them and packed back. The caller forwards the state chain.
+    /// Divide by one nonzero constant in every lane using multiply-high sequences. Bytes widen
+    /// to words; unsigned full-width qwords use dword partial products. The caller forwards the
+    /// state chain.
     pub(super) fn select_constant_divrem(&mut self, instruction: OperationId) -> Result<ValueId> {
         let result = matchers::result_value(self.cx, instruction);
         let ty = matchers::value_type(self.cx, result);
@@ -3244,11 +3284,16 @@ impl Selector<'_> {
                 values.push(*v);
             }
         }
-        if !matches!(width, 8 | 16 | 32) || values.len() != 1 || values[0] == 0 {
-            return Err(
-                "X86 vector division requires one nonzero constant divisor of i8/i16/i32 lanes"
-                    .into(),
-            );
+        let qword = width == 64
+            && self.zmm
+            && !signed
+            && (!remainder
+                || self
+                    .policy
+                    .features
+                    .contains(crate::x86::features::FeatureDQI));
+        if (!matches!(width, 8 | 16 | 32) && !qword) || values.len() != 1 || values[0] == 0 {
+            return Err("Unsupported x86 packed constant division".into());
         }
         let mut d = values[0] as i128;
         if signed && d >= 1 << (width - 1) {

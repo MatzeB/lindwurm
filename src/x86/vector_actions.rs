@@ -516,10 +516,15 @@ impl X86VectorLegalization {
         }
         // Packed multiply-high sequences for one divisor in all lanes; qwords have no
         // multiply-high.
-        if DIVISIONS.contains(&name)
-            && (![8, 16, 32].contains(&element_bits(&ty)) || splat_divisor(cx, operation).is_none())
-        {
-            return true;
+        if DIVISIONS.contains(&name) {
+            let width = element_bits(&ty);
+            let qword = self.policy.zmm
+                && width == 64
+                && super::vector_zmm::widest_bits(cx, operation) >= 512
+                && super::vector_zmm::zmm_qword_divrem(name, &self.features);
+            if (![8, 16, 32].contains(&width) && !qword) || splat_divisor(cx, operation).is_none() {
+                return true;
+            }
         }
         if name == GenericOp::InsertElement
             && u64::from(element_bits(&ty)) * lanes_of(&ty) > 128

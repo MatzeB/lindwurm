@@ -1483,6 +1483,11 @@ fn lane_bound_masks(
     cx: &RewriteContext<'_, ()>,
     vectors: &X86VectorLegalization,
 ) -> HashSet<ValueId> {
+    let zmm = vectors.allow_zmm.then(|| X86VectorLegalization {
+        features: vectors.features.clone(),
+        policy: super::vector_policy::X86VectorPolicy::ZMM,
+        allow_zmm: vectors.allow_zmm,
+    });
     let mut excluded: Vec<ValueId> = Vec::new();
     let mut lane_bound: HashSet<OperationId> = HashSet::default();
     for block in cx.blocks() {
@@ -1534,6 +1539,11 @@ fn lane_bound_masks(
                             && super::vector_masks::compare_width(cx, &vectors.features, reader)
                                 .is_some())
                         && crate::isel::vector_legalize::rejects(vectors, cx, reader)
+                        && !zmm.as_ref().is_some_and(|zmm| {
+                            super::vector_zmm::widest_bits(cx, reader) >= 512
+                                && super::vector_zmm::zmm_operation(cx, reader, &vectors.features)
+                                && !crate::isel::vector_legalize::rejects(zmm, cx, reader)
+                        })
                 })
             {
                 lane_bound.insert(operation);

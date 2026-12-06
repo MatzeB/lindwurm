@@ -153,7 +153,16 @@ fn zmm_mask_compare(
         && mask_compare(cx, operation, features)
 }
 
-fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
+/// Whether a qword division has a packed ZMM sequence (Python `_zmm_qword_divrem`).
+pub(super) fn zmm_qword_divrem(name: GenericOp, features: &Features) -> bool {
+    name == GenericOp::Udiv || (name == GenericOp::Urem && features.contains(FeatureDQI))
+}
+
+pub(super) fn zmm_operation(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    features: &Features,
+) -> bool {
     let opcode = cx.context.opcode(operation);
     if is_constant_operation(opcode) {
         return true;
@@ -203,7 +212,9 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
     if DIVISIONS.contains(&name) {
         // Multiply-high sequences of word and dword lanes by one divisor in all of them
         // (`select_constant_divrem()`); the others unroll.
-        return (width == Some(32) || (width == Some(16) && has_bw))
+        return (width == Some(32)
+            || (width == Some(16) && has_bw)
+            || (width == Some(64) && zmm_qword_divrem(name, features)))
             && splat_divisor(cx, operation).is_some();
     }
     if matches!(name, GenericOp::Icmp | GenericOp::Fcmp) {
