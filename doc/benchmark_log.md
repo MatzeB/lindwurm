@@ -47,6 +47,30 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 07:09 UTC `5f7342d0c`: slow three-input LEAs
+
+DynamoRIO main-image Ir, LLVM 23.1 frontend, PGO+ThinLTO. Native
+Zen 5 passed all 126 default workload checks, with identical assembly
+and 1,129,044,753,826 instructions in each arm. Six focused IR
+units retuned to Zen 4 also have byte-identical assembly.
+
+The Haswell-targeted IR was also run on the Zen 5 host. The old and
+new images both pass, and the loops have the expected extra ADD or
+INC instructions. Linpack also changes a small amount of executed
+padding. This measures the instruction cost. It leaves the latency
+tradeoff on the intended Intel targets unmeasured.
+
+| Haswell-targeted workload | Baseline Ir | Candidate Ir | Delta |
+| --- | ---: | ---: | ---: |
+| CoyoteBench/almabench | 4,131,680,361 | 4,131,680,361 | 0.00% |
+| Misc/ReedSolomon | 29,014,264,402 | 29,160,143,772 | +0.50% |
+| Stanford/Quicksort | 78,171,169 | 79,199,969 | +1.32% |
+| Linpack/linpack-pc | 6,203,877,987 | 6,219,784,212 | +0.26% |
+| McGill/queens | 4,313,076,031 | 4,340,068,988 | +0.63% |
+
+Rebuilding both arms after rebasing onto `fe24843ea` reproduced all
+counted assembly and executables byte for byte. No cycle runs.
+
 ## 2026-12-06 06:54 UTC `39597e35e`: static ELF addressing
 
 DynamoRIO main-image instruction counts with LLVM 23.1 IR and a
