@@ -284,7 +284,12 @@ def _base(builder: _Builder, address: _Address, bits: int) -> Value:
 
 
 def _index(
-    builder: _Builder, address: _Address, lanes: int, bits: int
+    builder: _Builder,
+    address: _Address,
+    lanes: int,
+    bits: int,
+    *,
+    narrow_arithmetic: bool = False,
 ) -> tuple[Value, int]:
     """The index vector and its scale."""
     if len(address.vectors) == 1 and address.vectors[0][1] in _SCALES:
@@ -315,6 +320,8 @@ def _index(
                     # fit the gather's signed dword index.
                     return source, stride
             if fits:
+                if narrow_arithmetic:
+                    return _narrow_index_arithmetic(builder, value, typ), stride
                 return _extended(builder, value, 32), stride
         if isinstance(element, IntegerType) and element.bits <= 32:
             return _extended(builder, value, 32), stride
@@ -335,6 +342,37 @@ def _index(
             ConstantVector(VectorType(zero.type, lanes), [zero] * lanes)
         )
     return index, 1
+
+
+def _narrow_index_arithmetic(builder: _Builder, value: Value, typ: VectorType) -> Value:
+    """Do low-bit arithmetic in the dword gather index before it is split.
+
+    The final qword index is already known to fit a signed dword. Pull its
+    truncation through a one-use chain with constants; the wider recurrence
+    may have other users, but its low dwords can feed every unrolled step.
+    """
+    steps: list[tuple[MIOperationName, Value]] = []
+    while len(value.uses) == 1 and g.matches(value, ops.I_Add, ops.I_And):
+        operation = g.operation(value)
+        left, right = g.data_inputs(operation)
+        if isinstance(g.payload(left), ConstantVector):
+            left, right = right, left
+        if not isinstance(g.payload(right), ConstantVector):
+            break
+        name = operation.name
+        assert isinstance(name, MIOperationName)
+        steps.append((name, right))
+        value = left
+    narrowed = _extended(builder, value, 32)
+    dwords = VectorType(IntegerType(32), typ.num_elements)
+    for name, constant in reversed(steps):
+        narrowed = builder.build(
+            name,
+            dwords,
+            [narrowed, _extended(builder, constant, 32)],
+            BinOpProperties(),
+        )
+    return narrowed
 
 
 def _narrow_difference(builder: _Builder, value: Value) -> Value | None:
@@ -378,6 +416,7 @@ def _remove_unread(value: Value) -> None:
             not in (
                 ops.I_GetElementPtr,
                 ops.I_Add,
+                ops.I_And,
                 ops.I_Sub,
                 ops.I_Mul,
                 ops.I_Shl,
@@ -413,7 +452,9 @@ def form_gather(
     builder = _Builder(call)
     address = _decompose(pointers, layout, bits, builder)
     base = _base(builder, address, bits)
-    index, scale = _index(builder, address, typ.num_elements, bits)
+    index, scale = _index(
+        builder, address, typ.num_elements, bits, narrow_arithmetic=True
+    )
     state = input_state(call)
     value, new_state = build_values(
         call.block,

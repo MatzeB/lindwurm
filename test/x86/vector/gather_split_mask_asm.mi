@@ -32,15 +32,13 @@ func @gather_split_mask {
 // 	vmovups	64(%rsi), %zmm1
 // 	vpcmpuq	$1, (%rdx), %zmm0, %k0
 // 	vpcmpuq	$1, 64(%rdx), %zmm1, %k1
-// 	vmovups	.Lconst.gather_split_mask.v512.fffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffd(%rip), %zmm2
-// 	vpaddq	%zmm2, %zmm0, %zmm0
-// 	vpaddq	%zmm2, %zmm1, %zmm1
-// 	vmovups	.Lconst.gather_split_mask.v512.000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f(%rip), %zmm2
-// 	vandps	%zmm2, %zmm0, %zmm0
-// 	vandps	%zmm2, %zmm1, %zmm1
 // 	vpmovqd	%zmm0, %ymm0
 // 	vpmovqd	%zmm1, %ymm1
 // 	vinserti64x4	$1, %ymm1, %zmm0, %zmm0
+// 	vmovups	.Lconst.gather_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd(%rip), %zmm1
+// 	vpaddd	%zmm1, %zmm0, %zmm0
+// 	vmovups	.Lconst.gather_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f(%rip), %zmm1
+// 	vandps	%zmm1, %zmm0, %zmm0
 // 	kunpckbw	%k0, %k1, %k1
 // 	vpternlogd	$255, %zmm1, %zmm1, %zmm1
 // 	vpgatherdd	(%rdi,%zmm0,4), %zmm1 {%k1}
@@ -49,23 +47,23 @@ func @gather_split_mask {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.gather_split_mask.v512.000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f:
-// 	.quad	31
-// 	.quad	31
-// 	.quad	31
-// 	.quad	31
-// 	.quad	31
-// 	.quad	31
-// 	.quad	31
-// 	.quad	31
+// .Lconst.gather_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f:
+// 	.quad	133143986207
+// 	.quad	133143986207
+// 	.quad	133143986207
+// 	.quad	133143986207
+// 	.quad	133143986207
+// 	.quad	133143986207
+// 	.quad	133143986207
+// 	.quad	133143986207
 // .section	.rodata
-// .Lconst.gather_split_mask.v512.fffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffd:
-// 	.quad	18446744073709551613
-// 	.quad	18446744073709551613
-// 	.quad	18446744073709551613
-// 	.quad	18446744073709551613
-// 	.quad	18446744073709551613
-// 	.quad	18446744073709551613
-// 	.quad	18446744073709551613
-// 	.quad	18446744073709551613
+// .Lconst.gather_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd:
+// 	.quad	18446744065119617021
+// 	.quad	18446744065119617021
+// 	.quad	18446744065119617021
+// 	.quad	18446744065119617021
+// 	.quad	18446744065119617021
+// 	.quad	18446744065119617021
+// 	.quad	18446744065119617021
+// 	.quad	18446744065119617021
 // ```

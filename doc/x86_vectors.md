@@ -1207,6 +1207,9 @@ vector of absolute row addresses.
   A difference of two zero-extended integers narrower than i32 also fits
   a signed dword index. Its extensions and subtraction stay in i32;
   arbitrary unsigned i32 differences still require qword indices.
+  When the final index is known to fit a signed dword, one-use additions
+  and ANDs with constants can follow the truncation. Unrolled gathers
+  can share the truncation of the induction value and step it in dwords.
 - Other vector indices are summed as i64 byte offsets, with scale 1.
   Polybench's column walks are like this: lu's `[2000 x double]` rows give
   `%v * 16000`.
