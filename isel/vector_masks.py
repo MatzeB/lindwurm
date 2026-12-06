@@ -707,8 +707,6 @@ def _make(ctx: _Context, value: Value) -> None:
     assert isinstance(typ, VectorType)
     width = ctx.width[value]
     mask_type = _integer_vector(width, typ.num_elements)
-    if isinstance(owner, Block):
-        return  # Made with the block arguments.
     assert isinstance(owner, Operation)
     name = owner.name
     inputs = g.data_inputs(owner)
@@ -765,6 +763,22 @@ def _make(ctx: _Context, value: Value) -> None:
         )
     else:
         raise AssertionError(f"no integer form for mask {name.name}")
+
+
+def _make_dependencies(ctx: _Context, value: Value) -> None:
+    """Materialize mask definitions before their readers in unscheduled MIR."""
+    stack = [value]
+    while stack:
+        current = stack[-1]
+        owner = current.owner
+        assert isinstance(owner, Operation)
+        for operand in owner.operands:
+            source = operand.value
+            if source in ctx.width and source not in ctx.new:
+                stack.append(source)
+                break
+        else:
+            _make(ctx, stack.pop())
 
 
 def _call(block: Block, name: str, typ: Type, arguments: list[Value]) -> Value:
@@ -1156,11 +1170,12 @@ def lower_vector_masks(
                     _integer_vector(ctx.width[value], typ.num_elements)
                 )
                 arguments.append(value)
-    # In group order: the readers found from it are rewritten in turn.
+    # In group order, visiting dependencies first when a rewrite appended
+    # their definitions after a reader.
     members = dict.fromkeys(value for group in groups for value in group)
-    for group in groups:
-        for value in group:
-            _make(ctx, value)
+    for value in members:
+        if value not in ctx.new:
+            _make_dependencies(ctx, value)
     for argument in arguments:
         assert isinstance(argument.owner, Block)
         for edge in argument.owner.ins:

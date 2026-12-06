@@ -15,6 +15,7 @@ declare i64 @gather_constant_mask(ptr, ptr, ptr)
 declare i32 @divisible_dwords(ptr)
 declare i16 @divisible_words(ptr)
 declare void @quot_rem_gather(ptr, ptr, ptr, ptr)
+declare i32 @count_multiples(ptr)
 declare i32 @puts(ptr)
 
 define internal void @check(i1 %ok) {
@@ -42,6 +43,9 @@ define i32 @main() {
   %w = call i16 @divisible_words(ptr @words)
   %wok = icmp eq i16 %w, 5
   call void @check(i1 %wok)
+  %m = call i32 @count_multiples(ptr @dwords)
+  %mok = icmp eq i32 %m, 3
+  call void @check(i1 %mok)
   %out = alloca [16 x i64], align 8
   call void @quot_rem_gather(ptr @values, ptr @indices, ptr @limits, ptr %out)
   br label %lanes

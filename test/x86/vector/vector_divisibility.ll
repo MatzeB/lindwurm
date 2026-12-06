@@ -62,4 +62,16 @@ define void @quot_rem_gather(ptr %base, ptr %indices, ptr %limits, ptr %out) #0 
   ret void
 }
 
+define i32 @count_multiples(ptr %p) #0 {
+  %x = load <8 x i32>, ptr %p, align 4
+  %r5 = urem <8 x i32> %x, splat (i32 5)
+  %r11 = urem <8 x i32> %x, splat (i32 11)
+  %m5 = icmp eq <8 x i32> %r5, zeroinitializer
+  %m11 = icmp eq <8 x i32> %r11, zeroinitializer
+  %mask = or <8 x i1> %m5, %m11
+  %selected = select <8 x i1> %mask, <8 x i32> splat (i32 1), <8 x i32> zeroinitializer
+  %count = call i32 @llvm.vector.reduce.add.v8i32(<8 x i32> %selected)
+  ret i32 %count
+}
+
 attributes #0 = { "target-cpu"="znver5" }

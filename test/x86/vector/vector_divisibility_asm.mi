@@ -11,6 +11,7 @@ declare i64 @gather_constant_mask(ptr, ptr, ptr) #0
 declare i32 @divisible_dwords(ptr) #0
 declare i16 @divisible_words(ptr) #0
 declare void @quot_rem_gather(ptr, ptr, ptr, ptr) #0
+declare i32 @count_multiples(ptr) #0
 attributes #0 = { "target-cpu"="znver5" }
 }
 g = import generic
@@ -405,4 +406,89 @@ func @quot_rem_gather {
 // 	.quad	562948264
 // 	.quad	562948264
 // 	.quad	562948264
+// ```
+func @count_multiples {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=4] %p, %0
+    %2:state = g.arbitrary_state
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5>"]
+    %r5:llvm<<8 x i32>> = g.urem %x, %3, %2
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %m5:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %r5, %4
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 11, i32 11, i32 11, i32 11, i32 11, i32 11, i32 11, i32 11>"]
+    %r11:llvm<<8 x i32>> = g.urem %x, %5, %2
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %m11:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %r11, %6
+    %mask:llvm<<8 x i1>> = g.or %m5, %m11
+    %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %selected:llvm<<8 x i32>> = g.select %mask, %7, %8
+    %count:llvm<i32>, %9:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %selected, %2
+    g.return
+    > ^exit %1, %count
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// count_multiples:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vpmulld	.Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd(%rip), %ymm0, %ymm1
+// 	vpmulld	.Lconst.count_multiples.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3(%rip), %ymm0, %ymm0
+// 	vmovups	.Lconst.count_multiples.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm2
+// 	vxorps	%ymm2, %ymm1, %ymm1
+// 	vxorps	%ymm2, %ymm0, %ymm0
+// 	vpcmpgtd	.Lconst.count_multiples.v256.b3333333b3333333b3333333b3333333b3333333b3333333b3333333b3333333(%rip), %ymm1, %ymm1
+// 	vpcmpgtd	.Lconst.count_multiples.v256.9745d1749745d1749745d1749745d1749745d1749745d1749745d1749745d174(%rip), %ymm0, %ymm0
+// 	vpcmpeqd	%ymm2, %ymm2, %ymm2
+// 	vxorps	%ymm2, %ymm1, %ymm1
+// 	vxorps	%ymm2, %ymm0, %ymm0
+// 	vmovups	.Lconst.count_multiples.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm2
+// 	vpternlogd	$168, %ymm2, %ymm0, %ymm1
+// 	vextracti128	$1, %ymm1, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm0
+// 	vpsrldq	$8, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.count_multiples.v256.8000000080000000800000008000000080000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// .section	.rodata
+// .Lconst.count_multiples.v256.b3333333b3333333b3333333b3333333b3333333b3333333b3333333b3333333:
+// 	.quad	12912720853744169779
+// 	.quad	12912720853744169779
+// 	.quad	12912720853744169779
+// 	.quad	12912720853744169779
+// .section	.rodata
+// .Lconst.count_multiples.v256.9745d1749745d1749745d1749745d1749745d1749745d1749745d1749745d174:
+// 	.quad	10900348771804500340
+// 	.quad	10900348771804500340
+// 	.quad	10900348771804500340
+// 	.quad	10900348771804500340
+// .section	.rodata
+// .Lconst.count_multiples.v256.0000000100000001000000010000000100000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// .section	.rodata
+// .Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd:
+// 	.quad	14757395263262608589
+// 	.quad	14757395263262608589
+// 	.quad	14757395263262608589
+// 	.quad	14757395263262608589
+// .section	.rodata
+// .Lconst.count_multiples.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3:
+// 	.quad	13415813875302828963
+// 	.quad	13415813875302828963
+// 	.quad	13415813875302828963
+// 	.quad	13415813875302828963
 // ```
