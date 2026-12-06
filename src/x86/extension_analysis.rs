@@ -14,6 +14,8 @@
 //!   forms sign-extend up to bit 31 only.
 //! - `and` with a mask of low bits clears everything above the mask.
 //! - A constant is extended from as few bits as it needs.
+//! - A 32-bit integer product fits in the sum of its factors' unsigned bit widths. A sum needs
+//!   at most one bit more than its widest input.
 //! - Shifts and scaled-index `lea`s by constants move zero extensions; `sar` copies the sign.
 //! - `movmsk` writes one bit per lane, `pextrb`/`pextrw` the lane's 8 or 16 bits.
 //! - `setcc` writes 0 or 1 into the low byte.
@@ -543,6 +545,24 @@ pub fn x86_extension_rule(
         let mask = int_property(cx, operation, "src2").unwrap_or(0) & ((1i128 << width) - 1);
         if opcode == AND32ri || mask < 1 << 31 {
             facts.push(Extension::new(128 - mask.leading_zeros(), Zero, 64));
+        }
+    } else if matches!(opcode, IMUL32rr | IMUL32rri | ADD32rr | ADD32ri) && first_result {
+        let left = zero_bits(cx, known, operand(cx, result, 0), 32);
+        let right = if matches!(opcode, IMUL32rri | ADD32ri) {
+            let immediate = int_property(cx, operation, "src2").unwrap_or(0) & 0xFFFF_FFFF;
+            Some(128 - immediate.leading_zeros())
+        } else {
+            zero_bits(cx, known, operand(cx, result, 1), 32)
+        };
+        if let (Some(left), Some(right)) = (left, right) {
+            let bits = if matches!(opcode, IMUL32rr | IMUL32rri) {
+                left + right
+            } else {
+                left.max(right) + 1
+            };
+            if bits < 32 {
+                facts.push(Extension::new(bits, Zero, 64));
+            }
         }
     } else if matches!(opcode, SHR32ri | SHR64ri) && first_result {
         let width = if opcode == SHR32ri { 32 } else { 64 };
