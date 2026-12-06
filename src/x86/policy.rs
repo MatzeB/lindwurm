@@ -485,7 +485,7 @@ impl X86Policy {
             small_loop_alignment,
             line_runs: small_loop_alignment > 1,
             line_run_rounds: 5,
-            line_run_entry_jump: 0,
+            line_run_entry_jump: 1,
             frame_pointer_attribute: frame_pointer,
             regalloc_experiments: Vec::new(),
         })
