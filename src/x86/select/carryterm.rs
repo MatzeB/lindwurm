@@ -119,9 +119,27 @@ impl Selector<'_> {
         } else {
             return Ok(None);
         }
-        if bits == 64 && next_constant >= 1 << 31 {
-            // Out of reach of the sign-extended 32-bit immediate.
-            return Ok(None);
+        let mut next_constant = next_constant;
+        if bits == 64 {
+            if next_constant >= 1 << 63 {
+                next_constant -= 1 << 64;
+            }
+            if !(-(1i128 << 31)..1i128 << 31).contains(&next_constant) {
+                // Compare against a register when the shifted bound needs one. A shared
+                // comparison can keep its original flags and use SETcc rather than materialize a
+                // second bound and compare again.
+                if users.len() != 1 {
+                    return Ok(None);
+                }
+                let built = self.build(
+                    MachineBuilder::new(CMP64rr, block)
+                        .reg("src1", Input::Later(lhs))
+                        .reg("src2", Input::Empty),
+                )?;
+                let bound = self.int_constant(&next_constant.into(), 64)?;
+                self.cx.set_operand(built.empty[0], Some(bound));
+                return Ok(Some((built.result("eflags"), carry)));
+            }
         }
         if bits == 16
             && self.policy.promote_imm16_compares
