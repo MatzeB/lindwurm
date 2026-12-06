@@ -898,11 +898,12 @@ fn kept_attributes(
     function: FunctionId,
     all: bool,
 ) -> Result<Option<String>, Error> {
-    const KEPT: [&str; 12] = [
+    const KEPT: [&str; 13] = [
         "frame-pointer",
         "target-cpu",
         "tune-cpu",
         "target-features",
+        "min-legal-vector-width",
         "optsize",
         "minsize",
         "uwtable",

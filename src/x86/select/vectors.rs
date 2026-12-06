@@ -206,6 +206,26 @@ impl Selector<'_> {
     /// (`zmm_form()`), YMM (`ymm_form()`) or `opcode` itself (Python's `vector_form()`).
     pub fn form(&self, opcode: Opcode) -> Result<Opcode> {
         if self.zmm {
+            let mut opcode = opcode;
+            if !self
+                .policy
+                .features
+                .contains(crate::x86::features::FeatureDQI)
+            {
+                // Floating-point names for bitwise logic require DQ at ZMM width. Their integer
+                // spellings compute the same bits with only AVX-512F.
+                opcode = match opcode {
+                    ANDPSrr => PANDrr,
+                    ANDPSrm => PANDrm,
+                    ANDNPSrr => PANDNrr,
+                    ANDNPSrm => PANDNrm,
+                    ORPSrr => PORrr,
+                    ORPSrm => PORrm,
+                    XORPSrr => PXORrr,
+                    XORPSrm => PXORrm,
+                    other => other,
+                };
+            }
             zmm_form(opcode)
         } else if self.ymm {
             ymm_form(opcode)
@@ -318,10 +338,11 @@ impl Selector<'_> {
         self.bits128(bits)
     }
 
-    /// Whether AVX-512F/VL give native packed unsigned dword conversions.
+    /// Whether AVX-512F (with VL below ZMM width) gives native packed unsigned dword conversions.
     fn unsigned_dword_conversions(&self) -> bool {
         use crate::x86::features::{FeatureAVX512, FeatureVLX};
-        self.policy.features.contains(FeatureAVX512) && self.policy.features.contains(FeatureVLX)
+        self.policy.features.contains(FeatureAVX512)
+            && (self.zmm || self.policy.features.contains(FeatureVLX))
     }
 
     /// Conversions between floating-point and integer lanes, and between float and double.
@@ -4028,7 +4049,7 @@ impl Selector<'_> {
         let features = &self.policy.features;
         let name = self.cx.opcode(value);
         if !features.contains(FeatureAVX512)
-            || !features.contains(FeatureVLX)
+            || (!self.zmm && !features.contains(FeatureVLX))
             || !BOOLEAN.iter().any(|op| op.id() == name)
         {
             return Ok(None);
@@ -4215,7 +4236,7 @@ impl Selector<'_> {
         operation: OperationId,
         inputs: &[ValueId],
     ) -> Result<Option<ValueId>> {
-        if !self.policy.features.contains(FeatureSSE41) {
+        if self.zmm || !self.policy.features.contains(FeatureSSE41) {
             return Ok(None);
         }
         let (flipped, sign) = (inputs[0], inputs[1]);
@@ -4683,12 +4704,11 @@ impl Selector<'_> {
             return Err(format!("Invalid vector intrinsic: {name}"));
         };
         let features = &self.policy.features;
-        if !features.contains(crate::x86::features::FeatureAVX512)
-            || !features.contains(crate::x86::features::FeatureVLX)
-        {
-            return Err(format!(
-                "{name} requires the avx512f and avx512vl target features"
-            ));
+        if !features.contains(crate::x86::features::FeatureAVX512) {
+            return Err(format!("{name} requires the avx512f target feature"));
+        }
+        if bits < 512 && !features.contains(crate::x86::features::FeatureVLX) {
+            return Err(format!("{name} requires the avx512vl target feature"));
         }
         let modulus = num_bigint::BigInt::from(256);
         let mut table = u8::try_from(((table % &modulus) + &modulus) % &modulus).expect("a byte");

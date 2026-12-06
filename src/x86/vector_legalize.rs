@@ -246,7 +246,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let layout = module_layout(target, data.as_ref());
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
     let target = X86MaskTarget {
-        features: policy.features.clone(),
+        policy: policy.clone(),
     };
     cx.disambiguation = policy.disambiguation;
     let mut changed = crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
@@ -278,7 +278,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         crate::isel::shuffle_chains::rule_compose_shuffle_chains(),
         RewriteRule::new("R_SERIALIZED_SCALAR_BYTES", serialized_scalar_bytes)
             .on_operations(&[GenericOp::Trunc]),
-        super::integer_multiply::word_product_rule(&policy.features),
+        super::integer_multiply::word_product_rule(&policy),
     ];
     scan_rules.extend(crate::isel::vector_intrinsics::vector_intrinsic_rules());
     scan_rules.push(crate::isel::permuted_reductions::rule_reduce_without_permutations());
@@ -330,6 +330,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         &X86VectorLegalization {
             features: policy.features.clone(),
             policy: X86VectorPolicy::default(),
+            allow_zmm: super::vector_policy::zmm_registers(&policy),
         },
     );
     changed |= lower_vector_masks(&mut cx, &target, &excluded);
@@ -339,6 +340,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         &X86VectorLegalization {
             features: policy.features.clone(),
             policy: X86VectorPolicy::default(),
+            allow_zmm: super::vector_policy::zmm_registers(&policy),
         },
     )?;
     // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
@@ -351,6 +353,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let legalization = X86VectorLegalization {
         features: policy.features.clone(),
         policy: X86VectorPolicy::default(),
+        allow_zmm: super::vector_policy::zmm_registers(&policy),
     };
     let components = crate::isel::vector_components::vector_components(&cx);
     let loops = crate::isel::vector_legalize::SharedLoopFacts::default();
@@ -1018,6 +1021,8 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
     let policy = X86VectorLegalization {
         features: features.clone(),
         policy: X86VectorPolicy::default(),
+        // Expansion does not choose pieces.
+        allow_zmm: false,
     };
     changed |= super::vector_saturation::form_saturating_arithmetic(cx, &policy);
     for operation in all(cx) {

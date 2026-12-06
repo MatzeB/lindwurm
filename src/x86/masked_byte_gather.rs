@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 
 use num_bigint::BigInt;
 
-use super::features::{FeatureVBMI, Features};
+use super::features::FeatureVBMI;
 use super::vector_policy::zmm_registers;
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::isel::generic_build::{Const, ResultType, build, build_constant, build_poison};
@@ -49,13 +49,18 @@ fn vector(count: usize, bits: u32) -> LlvmType {
 }
 
 /// The rule (Python's `masked_byte_gather_rule`).
-pub fn masked_byte_gather_rule<X: 'static>(features: Features) -> RewriteRule<X> {
-    RewriteRule::new("gather", move |cx, call| gather(&features, cx, call))
+pub fn masked_byte_gather_rule<X: 'static>(policy: super::policy::X86Policy) -> RewriteRule<X> {
+    RewriteRule::new("gather", move |cx, call| gather(&policy, cx, call))
         .on_callee_prefixes(&["llvm.masked.load."])
 }
 
-fn gather<X>(features: &Features, cx: &mut RewriteContext<'_, X>, call: OperationId) -> bool {
-    if !zmm_registers(features) || !features.contains(FeatureVBMI) {
+fn gather<X>(
+    policy: &super::policy::X86Policy,
+    cx: &mut RewriteContext<'_, X>,
+    call: OperationId,
+) -> bool {
+    let features = &policy.features;
+    if !features.contains(FeatureVBMI) || !zmm_registers(policy) {
         return false;
     }
     let Some(shuffles) = gathered_shuffles(cx, call) else {

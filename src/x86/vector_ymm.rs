@@ -530,6 +530,7 @@ impl X86VectorLegalization {
         let same = || X86VectorLegalization {
             features: self.features.clone(),
             policy: self.policy,
+            allow_zmm: self.allow_zmm,
         };
         if self.policy.ymm || !self.features.contains(FeatureAVX2) {
             return same();
@@ -537,6 +538,7 @@ impl X86VectorLegalization {
         let ymm = X86VectorLegalization {
             features: self.features.clone(),
             policy: X86VectorPolicy::YMM,
+            allow_zmm: false,
         };
         let abi = touches_wide_abi_vector(cx, component, arguments);
         let mut wide = false;

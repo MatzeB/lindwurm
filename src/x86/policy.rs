@@ -15,6 +15,11 @@ pub struct X86Policy {
     /// The `tune-cpu` the function is tuned for.
     pub tune_cpu: String,
     pub features: Features,
+    /// The function's `min-legal-vector-width`: a width above 256 bits lets vector legalization
+    /// use ZMM registers also on a CPU tuned to prefer YMM ones ([`zmm_registers`]).
+    ///
+    /// [`zmm_registers`]: super::vector_policy::zmm_registers
+    pub min_legal_vector_width: u64,
     /// Expand constant-size memcmp/bcmp calls; off with `minsize`, as LLVM's ExpandMemCmp.
     pub expand_memcmp: bool,
     /// Calls in tail position may become tail jumps; `"disable-tail-calls"="true"` leaves only
@@ -353,6 +358,7 @@ impl X86Policy {
         let mut target_cpu = "generic".to_string();
         let mut tune_cpu = None;
         let mut feature_string = String::new();
+        let mut min_legal_vector_width = 0;
         let mut minsize = false;
         let mut tail_calls = true;
         let mut optsize = false;
@@ -363,6 +369,11 @@ impl X86Policy {
                 ("target-cpu", Some(value)) => target_cpu = value,
                 ("tune-cpu", Some(value)) => tune_cpu = Some(value),
                 ("target-features", Some(value)) => feature_string = value,
+                ("min-legal-vector-width", Some(value))
+                    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) =>
+                {
+                    min_legal_vector_width = value.parse().unwrap_or(u64::MAX);
+                }
                 ("minsize", None) => {
                     minsize = true;
                     optsize = true;
@@ -410,6 +421,7 @@ impl X86Policy {
         Ok(Self {
             tune_cpu: tune_cpu.clone(),
             features,
+            min_legal_vector_width,
             expand_memcmp: !minsize,
             tail_calls,
             optimize_for_size: optsize,

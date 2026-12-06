@@ -1,21 +1,21 @@
 //! 512-bit (ZMM) pieces for vector legalization with AVX-512 (Python's `_component_policy()`,
 //! `_zmm_operation()`, `_target_intrinsic_bits()` and `narrow_target_intrinsics()` in
 //! `x86/isel/vector_legalize.py`).
-use super::features::Features;
+use super::features::{FeatureBWI, FeatureDQI, Features};
 use super::integer_multiply::{narrow_word_intrinsic, pmadd_lanes};
 use super::vector_actions::{
     DIVISIONS, X86VectorLegalization, mask_compare, native_intrinsic, splat_divisor,
 };
-use super::vector_masks::{X86MaskTarget, mask_bits};
+use super::vector_masks::{X86MaskTarget, compare_width, mask_bits};
 use super::vector_policy::{
-    X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_permute, zmm_registers,
-    zmm_subvector, zmm_zero_upper,
+    X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_permute, zmm_subvector,
+    zmm_zero_upper,
 };
 use super::vector_ymm::{cost, vector_types, ymm_operation};
 use super::wide_intrinsics::{is_wide_intrinsic, split_wide_intrinsic};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{Const, build_constant, build_iconst, build_poison};
-use crate::isel::masked_memory::{MaskedKind, masked_kind};
+use crate::isel::masked_memory::{MaskedKind, masked_kind, masked_parts};
 use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::isel::vector_components::is_constant_operation;
@@ -72,7 +72,12 @@ fn vector(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
 /// Conversions with an AVX-512 form of ZMM registers: those between i32 and float or double
 /// lanes, float and double lanes (`vcvt*`), integer extensions from a vector of at most 256 bits
 /// (`vpmovsx`, `vpmovzx`), and truncations to one (`vpmov*`), each in one instruction.
-fn zmm_conversion(cx: &RewriteContext<'_, ()>, operation: OperationId, name: GenericOp) -> bool {
+fn zmm_conversion(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    name: GenericOp,
+    features: &Features,
+) -> bool {
     let source_value =
         matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
     let source = cx.value_type(source_value);
@@ -92,7 +97,11 @@ fn zmm_conversion(cx: &RewriteContext<'_, ()>, operation: OperationId, name: Gen
     let integers = matches!(s, LlvmType::Integer(_)) && matches!(r, LlvmType::Integer(_));
     let floating = |t: &LlvmType| matches!(t, LlvmType::Float | LlvmType::Double);
     match name {
-        GenericOp::Zext | GenericOp::Sext | GenericOp::Trunc => integers,
+        GenericOp::Zext | GenericOp::Sext | GenericOp::Trunc => {
+            integers
+                && (element_bits(&source).max(element_bits(&result)) >= 32
+                    || features.contains(FeatureBWI))
+        }
         GenericOp::Fpext => *s == LlvmType::Float && *r == LlvmType::Double,
         GenericOp::Fptrunc => *s == LlvmType::Double && *r == LlvmType::Float,
         GenericOp::Sitofp | GenericOp::Uitofp => *s == LlvmType::Integer(32) && floating(r),
@@ -128,6 +137,22 @@ fn zmm_broadcast(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
 /// zeros, and the shuffles that join or take apart 256-bit halves. The AVX-512 form of a
 /// lane-wise one works on the whole register, lane by lane, so the 128-bit selection of the
 /// operation means the same with it (`zmm_form()` in `x86/select/vectors.rs`).
+/// Whether selection can move a ZMM vector's mask to and from lanes.
+///
+/// Mask copies and spills use KMOVQ, which needs BW. VPMOVD/Q2M and VPMOVM2D/Q also need DQ.
+pub fn zmm_mask_lanes(width: u32, features: &Features) -> bool {
+    features.contains(FeatureBWI) && (width < 32 || features.contains(FeatureDQI))
+}
+
+fn zmm_mask_compare(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    features: &Features,
+) -> bool {
+    compare_width(cx, features, operation).is_some_and(|width| zmm_mask_lanes(width, features))
+        && mask_compare(cx, operation, features)
+}
+
 fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
     let opcode = cx.context.opcode(operation);
     if is_constant_operation(opcode) {
@@ -136,35 +161,51 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
     let Some(name) = GenericOp::from_id(opcode) else {
         return false;
     };
+    let width = cx
+        .context
+        .operation(operation)
+        .results()
+        .first()
+        .filter(|&&r| cx.context.value(r).ty != crate::mir::Type::State)
+        .map(|&r| cx.value_type(r))
+        .filter(|ty| {
+            matches!(vector(ty), Some((_, element)) if *element != LlvmType::Integer(1))
+                && !lane_only(ty)
+        })
+        .map(|ty| element_bits(&ty));
+    let has_bw = features.contains(FeatureBWI);
     if name == GenericOp::Scatter {
         return true;
     }
     if ZMM_LANEWISE.contains(&name) {
-        return !match matchers::generic(cx.context, operation) {
+        let narrow_arithmetic = matches!(name, GenericOp::Add | GenericOp::Sub)
+            && matches!(width, Some(8 | 16))
+            && !has_bw;
+        let atomic = match matchers::generic(cx.context, operation) {
             GenericProps::Load(access) => access.ordering.is_some(),
             GenericProps::Store(access) => access.ordering.is_some(),
             _ => false,
         };
+        return !narrow_arithmetic && !atomic;
     }
     if matches!(
         name,
         GenericOp::Mul | GenericOp::Shl | GenericOp::Lshr | GenericOp::Ashr
     ) {
         // The others the policy unrolls (`unroll()`).
-        let ty = cx.value_type(cx.result(operation));
-        return vector(&ty).is_some() && [16, 32, 64].contains(&element_bits(&ty));
+        return width == Some(32)
+            || (width == Some(16) && has_bw)
+            || (width == Some(64) && (name != GenericOp::Mul || features.contains(FeatureDQI)));
     }
     if DIVISIONS.contains(&name) {
         // Multiply-high sequences of word and dword lanes by one divisor in all of them
         // (`select_constant_divrem()`); the others unroll.
-        let ty = cx.value_type(cx.context.operation(operation).results()[0]);
-        return vector(&ty).is_some()
-            && [16, 32].contains(&element_bits(&ty))
+        return (width == Some(32) || (width == Some(16) && has_bw))
             && splat_divisor(cx, operation).is_some();
     }
     if matches!(name, GenericOp::Icmp | GenericOp::Fcmp) {
         // Into a mask register, the mask's lanes from there (`vpmovm2*`).
-        return mask_compare(cx, operation, features);
+        return zmm_mask_compare(cx, operation, features);
     }
     let first = cx
         .context
@@ -175,12 +216,17 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
     if name == GenericOp::Sext
         && first
             .and_then(|v| matchers::defining_op(cx.context, v))
-            .is_some_and(|source| mask_compare(cx, source, features))
+            .is_some_and(|source| {
+                matches!(
+                    GenericOp::from_id(cx.context.opcode(source)),
+                    Some(GenericOp::Icmp | GenericOp::Fcmp)
+                ) && zmm_mask_compare(cx, source, features)
+            })
     {
         return true;
     }
     if ZMM_CONVERSIONS.contains(&name) {
-        return zmm_conversion(cx, operation, name);
+        return zmm_conversion(cx, operation, name, features);
     }
     if matches!(name, GenericOp::ExtractElement | GenericOp::InsertElement) {
         // At a constant index from or into the 128 bits that hold the lane, at a variable one
@@ -188,7 +234,7 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         return true;
     }
     if name == GenericOp::ShuffleVector {
-        return zmm_broadcast(cx, operation)
+        return (zmm_broadcast(cx, operation) && (!matches!(width, Some(8 | 16)) || has_bw))
             || zmm_subvector(cx.context, operation).is_some()
             || zmm_zero_upper(cx.context, operation).is_some()
             || zmm_permute(cx.context, operation, features).is_some();
@@ -215,14 +261,15 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
             // Under a mask register as write mask; the policy keeps those of 32- and 64-bit lanes
             // (`masked_memory_legality()`), those of bytes come from
             // `x86/masked_byte_gather.rs`.
-            return true;
+            let parts = masked_parts(cx, operation).expect("a masked access");
+            return zmm_mask_lanes(element_bits(&parts.ty), features);
         }
         let target = cx.callee_name(operation).unwrap_or_default();
         if let Some(lanes) = pmadd_lanes(&target) {
-            return lanes == 16;
+            return lanes == 16 && has_bw;
         }
-        if mask_bits(&target).is_some() {
-            return true;
+        if let Some((lane, _)) = mask_bits(&target) {
+            return zmm_mask_lanes(lane, features);
         }
         if let Some(bits) = super::vector_policy::carryless_multiply_bits(&target)
             .or_else(|| super::vector_policy::ternary_logic_bits(&target))
@@ -231,11 +278,17 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         }
         if target.starts_with("llvm.vector.reduce.") {
             // The upper half onto the lower one, then as for 256 bits.
+            let arguments = cx.call_arguments(operation);
+            assert_eq!(arguments.len(), 1, "a reduction of one vector");
+            let ty = cx.value_type(arguments[0]);
             let kind = target.split('.').nth(3).unwrap_or("");
-            return ["add", "and", "or", "xor"].contains(&kind)
-                && cx.call_arguments(operation).iter().all(|&v| {
-                    matches!(vector(&cx.value_type(v)), Some((_, LlvmType::Integer(_))))
-                });
+            return match vector(&ty) {
+                Some((_, &LlvmType::Integer(bits))) => {
+                    ["add", "and", "or", "xor"].contains(&kind)
+                        && (kind != "add" || has_bw || bits >= 32)
+                }
+                _ => false,
+            };
         }
         let stem = target
             .strip_prefix("llvm.")
@@ -245,6 +298,7 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
             .unwrap_or("");
         return lane_intrinsic(&target).is_some()
             && ZMM_INTRINSICS.contains(&stem)
+            && (!matches!(width, Some(8 | 16)) || has_bw)
             && native_intrinsic(cx, operation, &target, features);
     }
     false
@@ -289,7 +343,7 @@ impl X86VectorLegalization {
         arguments: &[ValueId],
     ) -> X86VectorLegalization {
         let chosen = self.ymm_policy(cx, component, arguments);
-        if self.policy.ymm || !zmm_registers(&self.features) {
+        if self.policy.ymm || !self.allow_zmm {
             return chosen;
         }
         // A target intrinsic of 512 bits needs them, whatever they cost.
@@ -297,10 +351,12 @@ impl X86VectorLegalization {
         let zmm = X86VectorLegalization {
             features: self.features.clone(),
             policy: X86VectorPolicy::ZMM,
+            allow_zmm: false,
         };
         let ymm = X86VectorLegalization {
             features: self.features.clone(),
             policy: X86VectorPolicy::YMM,
+            allow_zmm: false,
         };
         let mut wide = false;
         for &operation in component {

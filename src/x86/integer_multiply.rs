@@ -1,7 +1,7 @@
 //! Packed multiply idioms before vector legalization splits them (Python's
 //! `x86/isel/integer_multiply.py`): `pmaddwd` for the sum of complementary even/odd signed word
 //! products, and `pmulhw`/`pmulhuw` for the high halves of word products.
-use super::features::{FeatureAVX2, Features};
+use super::features::{FeatureAVX2, FeatureBWI, Features};
 use super::vector_policy::zmm_registers;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{Const, build_constant, build_poison};
@@ -107,10 +107,10 @@ pub fn pmadd_lanes(name: &str) -> Option<u64> {
 
 /// The dword lanes of the widest PMADDWD of the target: that of ZMM registers where vector
 /// legalization uses them, of YMM ones with AVX2.
-fn widest_pmadd(features: &Features) -> u64 {
-    if zmm_registers(features) {
+fn widest_pmadd(policy: &super::policy::X86Policy) -> u64 {
+    if policy.features.contains(FeatureBWI) && zmm_registers(policy) {
         16
-    } else if features.contains(FeatureAVX2) {
+    } else if policy.features.contains(FeatureAVX2) {
         8
     } else {
         4
@@ -203,7 +203,7 @@ fn pmadd(
 /// Whole XMM, YMM and ZMM shapes are matched, wider ones in pieces of the widest form the target
 /// has (`widest_pmadd()`), as LLVM's `matchPMADDWD_2()` splits them. Unsupported shapes and zero
 /// extensions retain their original arithmetic and legalization.
-fn combine_word_product(cx: Cx<'_, '_>, operation: OperationId, features: &Features) -> bool {
+fn combine_word_product(cx: Cx<'_, '_>, operation: OperationId, widest: u64) -> bool {
     let ty = cx.value_type(cx.result(operation));
     let LlvmType::Vector { count, element, .. } = &ty else {
         return false;
@@ -221,7 +221,7 @@ fn combine_word_product(cx: Cx<'_, '_>, operation: OperationId, features: &Featu
     if a.2 == b.2 || !((a.0 == b.0 && a.1 == b.1) || (a.0 == b.1 && a.1 == b.0)) {
         return false;
     }
-    let call = pmadd(cx, operation, a.0, a.1, *count, widest_pmadd(features));
+    let call = pmadd(cx, operation, a.0, a.1, *count, widest);
     replace_pure(cx.context, operation, call);
     discard_dead_products(cx, products);
     true
@@ -347,10 +347,10 @@ fn combine_word_high_product(cx: Cx<'_, '_>, operation: OperationId, features: &
 }
 
 /// PMADDWD for the sums of complementary word products.
-pub fn word_product_rule(features: &Features) -> RewriteRule<()> {
-    let features = features.clone();
+pub fn word_product_rule(policy: &super::policy::X86Policy) -> RewriteRule<()> {
+    let widest = widest_pmadd(policy);
     RewriteRule::new("combine_word_product", move |cx, op| {
-        combine_word_product(cx, op, &features)
+        combine_word_product(cx, op, widest)
     })
     .on_operations(&[GenericOp::Add])
 }

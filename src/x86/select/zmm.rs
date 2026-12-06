@@ -850,8 +850,16 @@ impl Selector<'_> {
         let Some(compare) = self.wide_compare_of(mask, count) else {
             return Ok(None);
         };
-        let index = width_index(element_bits(element)?)?;
-        let opcode = match super::vectors::vector_bits(ty)? {
+        let width = element_bits(element)?;
+        let bits = super::vectors::vector_bits(ty)?;
+        let features = &self.policy.features;
+        if (bits < 512 && !features.contains(crate::x86::features::FeatureVLX))
+            || (width < 32 && !features.contains(crate::x86::features::FeatureBWI))
+        {
+            return Ok(None);
+        }
+        let index = width_index(width)?;
+        let opcode = match bits {
             128 => [
                 VPBLENDMBZ128rrk,
                 VPBLENDMWZ128rrk,

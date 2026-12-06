@@ -43,7 +43,7 @@ pub fn compare_width<X>(
 }
 
 pub struct X86MaskTarget {
-    pub features: Features,
+    pub policy: super::policy::X86Policy,
 }
 
 impl X86MaskTarget {
@@ -69,7 +69,7 @@ impl X86MaskTarget {
 
 impl MaskTarget for X86MaskTarget {
     fn compare_width<X>(&self, cx: &RewriteContext<'_, X>, compare: OperationId) -> Option<u32> {
-        compare_width(cx, &self.features, compare)
+        compare_width(cx, &self.policy.features, compare)
     }
 
     fn movmsk(&self, width: u32) -> Option<(&'static str, LlvmType)> {
@@ -87,12 +87,14 @@ impl MaskTarget for X86MaskTarget {
         let LlvmType::Integer(width) = **element else {
             return None;
         };
-        if !super::vector_policy::zmm_registers(&self.features) || u64::from(width) * count != 512 {
+        if !super::vector_policy::zmm_registers(&self.policy) || u64::from(width) * count != 512 {
             return None;
         }
         MASK_BITS
             .iter()
-            .find(|&&(_, lane, _)| lane == width)
+            .find(|&&(_, lane, _)| {
+                lane == width && super::vector_zmm::zmm_mask_lanes(lane, &self.policy.features)
+            })
             .map(|&(name, _, bits)| (name, bits))
     }
 }

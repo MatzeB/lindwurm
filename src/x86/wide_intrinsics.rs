@@ -98,16 +98,16 @@ pub fn is_wide_intrinsic(name: &str) -> bool {
 }
 
 fn split_intrinsic(
-    features: &Features,
+    policy: &super::policy::X86Policy,
     refused: &RefCell<Option<String>>,
     cx: &mut RewriteContext<'_, ()>,
     call: OperationId,
 ) -> bool {
-    if super::vector_policy::zmm_registers(features) {
+    if super::vector_policy::zmm_registers(policy) {
         // Kept whole, or split by vector legalization where their graph takes narrower pieces.
         return false;
     }
-    match split_wide_intrinsic(cx, features, call) {
+    match split_wide_intrinsic(cx, &policy.features, call) {
         Ok(()) => true,
         Err(message) => {
             refused.borrow_mut().get_or_insert(message);
@@ -200,12 +200,12 @@ pub fn split_wide_intrinsic(
 /// The rule splitting the ZMM forms (Python `split_wide_intrinsic_rule`); a refusal leaves its
 /// message in `refused`.
 pub fn split_wide_intrinsic_rule(
-    features: Features,
+    policy: super::policy::X86Policy,
     refused: Rc<RefCell<Option<String>>>,
 ) -> RewriteRule<()> {
     let names: Vec<&str> = WIDE_INTRINSICS.iter().map(|(name, ..)| *name).collect();
     RewriteRule::new("split_intrinsic", move |cx, call| {
-        split_intrinsic(&features, &refused, cx, call)
+        split_intrinsic(&policy, &refused, cx, call)
     })
     .on_callees(&names)
 }

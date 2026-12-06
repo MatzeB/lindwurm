@@ -6,21 +6,23 @@
 //! ones split into 128-bit pieces, and those of another width widen their last piece to the next
 //! legal one, as LLVM widens every short x86 vector.
 use super::features::{
-    FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVBMI, FeatureVLX, Features, TuningPrefer256Bit,
+    FeatureAVX512, FeatureBWI, FeatureVBMI, FeatureVLX, Features, TuningPrefer256Bit,
 };
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{Context, GenericOp, LlvmType};
 
-/// Whether vector legalization may give a graph 512-bit pieces in ZMM registers: with AVX-512F,
-/// BW, DQ and VL, which every AVX-512 CPU since Skylake has, on a CPU not tuned to prefer 256-bit
-/// vectors, as LLVM's `useAVX512Regs()` decides without a `min-legal-vector-width` above 256 (Zen 4
-/// and 5 use them, the Intel CPUs prefer YMM registers).
-pub fn zmm_registers(features: &Features) -> bool {
-    [FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVLX]
-        .iter()
-        .all(|&feature| features.contains(feature))
-        && !features.contains(TuningPrefer256Bit)
+/// Whether vector legalization may give a graph ZMM pieces.
+///
+/// AVX-512F supplies the registers. LLVM 23 accepts the old EVEX512 feature spelling but no longer
+/// tests it. As in LLVM's `useAVX512Regs()`, a required width above 256 overrides tuning, and a
+/// CPU without VL can use the full-width forms.
+pub fn zmm_registers(policy: &super::policy::X86Policy) -> bool {
+    let features = &policy.features;
+    features.contains(FeatureAVX512)
+        && (policy.min_legal_vector_width > 256
+            || !features.contains(FeatureVLX)
+            || !features.contains(TuningPrefer256Bit))
 }
 
 /// Whether `operation` puts a scalar into lane 0 of a vector of zeros (or undefined lanes): the
@@ -146,6 +148,7 @@ pub fn zmm_permute(context: &Context, operation: OperationId, features: &Feature
         || mask.len() != lanes
         || ![8, 16, 32, 64].contains(&width)
         || (width == 8 && !features.contains(FeatureVBMI))
+        || (width == 16 && !features.contains(FeatureBWI))
     {
         return None;
     }

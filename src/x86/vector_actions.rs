@@ -19,6 +19,8 @@ use num_bigint::BigInt;
 pub struct X86VectorLegalization {
     pub features: Features,
     pub policy: X86VectorPolicy,
+    /// Whether a graph may take ZMM pieces (`zmm_registers()` of the function's policy).
+    pub allow_zmm: bool,
 }
 
 fn vector(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
@@ -165,11 +167,11 @@ pub fn scalar_splat(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<Value
     result
 }
 
-fn uniform_shift(name: GenericOp, width: u32, features: &Features) -> bool {
+fn uniform_shift(name: GenericOp, width: u32, features: &Features, zmm: bool) -> bool {
     if name == GenericOp::Ashr
         && width == 64
         && features.contains(FeatureAVX512)
-        && features.contains(FeatureVLX)
+        && (zmm || features.contains(FeatureVLX))
     {
         return true;
     }
@@ -179,7 +181,7 @@ fn uniform_shift(name: GenericOp, width: u32, features: &Features) -> bool {
     )
 }
 
-fn variable_shift(name: GenericOp, width: u32, features: &Features) -> bool {
+fn variable_shift(name: GenericOp, width: u32, features: &Features, zmm: bool) -> bool {
     if features.contains(FeatureAVX2)
         && matches!(
             (name, width),
@@ -188,7 +190,7 @@ fn variable_shift(name: GenericOp, width: u32, features: &Features) -> bool {
     {
         return true;
     }
-    if !features.contains(FeatureAVX512) || !features.contains(FeatureVLX) {
+    if !features.contains(FeatureAVX512) || (!zmm && !features.contains(FeatureVLX)) {
         return false;
     }
     if name == GenericOp::Ashr && width == 64 {
@@ -563,10 +565,11 @@ impl X86VectorLegalization {
             // feed the uniform packed form.
             let count_value = inputs[1];
             let bits = element_bits(&ty);
-            let variable = variable_shift(name, bits, &self.features);
+            let zmm = self.policy.zmm && u64::from(bits) * lanes_of(&ty) >= 512;
+            let variable = variable_shift(name, bits, &self.features, zmm);
             let Some(counts) = constant_lanes(cx, count_value) else {
                 return !(variable
-                    || uniform_shift(name, bits, &self.features)
+                    || uniform_shift(name, bits, &self.features, zmm)
                         && scalar_splat(cx, count_value).is_some());
             };
             let distinct = counts.iter().collect::<crate::hash::HashSet<_>>().len();

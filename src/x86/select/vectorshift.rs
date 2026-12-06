@@ -259,7 +259,7 @@ impl Selector<'_> {
         if op == GenericOp::Ashr
             && width == 64
             && features.contains(FeatureAVX512)
-            && features.contains(FeatureVLX)
+            && (self.zmm || features.contains(FeatureVLX))
         {
             return Some(VPSRAQZ128rr);
         }
@@ -291,7 +291,7 @@ impl Selector<'_> {
                 return found;
             }
         }
-        if !features.contains(FeatureAVX512) || !features.contains(FeatureVLX) {
+        if !features.contains(FeatureAVX512) || (!self.zmm && !features.contains(FeatureVLX)) {
             return None;
         }
         if op == GenericOp::Ashr && width == 64 {
@@ -360,7 +360,7 @@ impl Selector<'_> {
         if width == 64 && op == GenericOp::Ashr {
             let count = count.min(63);
             let features = &self.policy.features;
-            if features.contains(FeatureAVX512) && features.contains(FeatureVLX) {
+            if features.contains(FeatureAVX512) && (self.zmm || features.contains(FeatureVLX)) {
                 return Ok(Selected::Value(self.vector_unary(
                     block,
                     VPSRAQZ128ri,
@@ -919,7 +919,7 @@ impl Selector<'_> {
             return Ok(Selected::Value(self.vector_binary(block, opcode, a, b)?));
         }
         if features.contains(FeatureDQI)
-            && features.contains(FeatureVLX)
+            && (self.zmm || features.contains(FeatureVLX))
             && features.contains(FeatureAVX512)
         {
             if let Some(folded) =
