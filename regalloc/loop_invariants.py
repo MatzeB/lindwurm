@@ -44,6 +44,7 @@ from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
     RegisterClassResult,
+    clobbered_register_units,
     operand_constraints,
 )
 from mir.registers import RegisterClass
@@ -129,7 +130,8 @@ def carry_loop_invariants(
     a header argument for it there.
 
     A value the allocator rebuilds from its definition, carried only through
-    loops without calls, gets no header argument,
+    loops that clobber no register of its class (no calls), gets no header
+    argument,
     which could only be stored once evicted: `rematerialize` clones its
     definition at the end of the block that enters the loop instead, and the
     loop reads the clone. The clone can be rebuilt as well, and the original
@@ -193,11 +195,11 @@ def carry_loop_invariants(
             for value in liveness[header].live_in
             if isinstance(value.type, (RegisterClassResult, FixedRegisterResult))
         ]
-        calls = any(
-            operation.has_trait(MI_CLOBBERS)
-            for block in members
-            for operation in block.operations
-        )
+        clobbered = 0
+        for block in members:
+            for operation in block.operations:
+                if operation.has_trait(MI_CLOBBERS):
+                    clobbered |= clobbered_register_units(operation)
         enclosing = (
             _members(loop.parent, cache)
             if loop.parent is not None and loop.parent.depth > 0
@@ -216,13 +218,16 @@ def carry_loop_invariants(
                 and is_constant_pool_load(value.owner)
             ):
                 continue
-            if calls and recipe:
+            cls = register_class(value)
+            if cls is None:
+                continue
+            if recipe and cls.register_units & clobbered:
                 # The allocator keeps loop constants in registers the call
                 # does not clobber already. A clone made on the way in got
                 # one it does, and was rebuilt on every round
                 # (test/x86/regalloc_loops/regalloc_loop_constants.ll).
-                continue
-            if register_class(value) is None:
+                # Inline assembly that clobbers only the flags leaves the
+                # class alone, as does a call that clobbers only vectors.
                 continue
             reads = _reads(value, members)
             if recipe:

@@ -1,0 +1,102 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc
+// FNV-1a hashes of k bytes at successive offsets, the shape of folly's
+// hash_benchmark: an empty asm keeps each hash, as DoNotOptimize does, and
+// clobbers only the flags. The prime, read in place by the inner loop's
+// imul, is carried through the outer loop: one movabs in front of it
+// (rcx before .LBB0_2). The asm clobbers no register the prime can live
+// in, so the outer loop counts as one without calls; treated as a call, it
+// left the prime to the inner loop, which rebuilt it on every outer round.
+// The offset basis starts each hash and is set on every round either way.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @hashes(ptr, i64, i64)
+}
+x = import x86
+func @hashes scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.eflags = x.TEST64rr %3:x.gr64, %3:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x20000000, 0x60000000)] %11:x.eflags
+    > ^entry_exit.0
+    > ^entry.cond.split %0
+  ^entry_exit.0:
+    x.RET64
+    > ^exit %0, %4, %5, %6, %7, %8, %9, %10
+  ^entry.cond.split(%12:state):
+    %13:x.eflags = x.TEST64rr %2:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x2aaaaaab, 0x55555555)] %13:x.eflags
+    > ^entry.cond.split_exit.0
+    > ^entry.cond.split_outer
+  ^entry.cond.split_outer:
+    %14:x.gr64 = x.MOV64ri [1099511628211]
+    %15:x.gr64 = x.MOV64ri [14695981039346656037]
+    %16:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^outer %12, %1, %16
+  ^entry.cond.split_exit.0:
+    x.RET64
+    > ^exit %12, %4, %5, %6, %7, %8, %9, %10
+  ^done(%17:state):
+    %18:state = x.INLINEASM ["", ("o1:64"), 0x800800002000000] %17:state, %32:x.gr64
+    %19:x.gr64 = x.LEA64r [1(#0)] %24:x.gr64
+    %20:x.eflags = x.CMP64rr %19:x.gr64, %3:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %20:x.eflags
+    > ^done_exit.0
+    > ^done_outer
+  ^done_outer:
+    %21:x.gr64 = x.LEA64r [1(#0)] %23:x.gr64
+    x.JMP_1
+    > ^outer %18, %21, %19
+  ^done_exit.0:
+    x.RET64
+    > ^exit %18, %4, %5, %6, %7, %8, %9, %10
+  ^outer(%22:state, %23:x.gr64, %24:x.gr64):
+    x.JMP_1
+    > ^inner %22, %16, %15
+  ^inner(%25:state, %26:x.gr64, %27:x.gr64):
+    %28:x.gr64, %29:x.eflags = x.IMUL64rr %27:x.gr64, %14:x.gr64
+    %30:state, %31:x.gr64 = x.MOVSX64rm8 [(#1,#2)] %25:state, %23:x.gr64, %26:x.gr64
+    %32:x.gr64, %33:x.eflags = x.XOR64rr %28:x.gr64, %31:x.gr64
+    %34:x.gr64 = x.LEA64r [1(#0)] %26:x.gr64
+    %35:x.eflags = x.CMP64rr %2:x.gr64, %34:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %35:x.eflags
+    > ^done %30
+    > ^inner_inner
+  ^inner_inner:
+    x.JMP_1
+    > ^inner %30, %34, %32
+  ^exit(%36:state, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
+}
+// ```output
+// hashes:
+// 	.cfi_startproc
+// 	testq	%rdx, %rdx
+// 	je	.LBB0_5
+// 	xorl	%eax, %eax
+// 	movabsq	$1099511628211, %rcx
+// 	testq	%rsi, %rsi
+// 	je	.LBB0_5
+// 	.p2align	4
+// .LBB0_2:
+// 	xorl	%r9d, %r9d
+// 	movabsq	$14695981039346656037, %r8
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// 	.p2align	6,,19
+// .LBB0_3:
+// 	imulq	%rcx, %r8
+// 	movsbq	(%rdi,%r9), %r10
+// 	xorq	%r10, %r8
+// 	incq	%r9
+// 	cmpq	%r9, %rsi
+// 	jne	.LBB0_3
+// 	#APP
+// 	#NO_APP
+// 	incq	%rax
+// 	incq	%rdi
+// 	cmpq	%rdx, %rax
+// 	jne	.LBB0_2
+// .LBB0_5:
+// 	retq
+// 	.cfi_endproc
+// ```

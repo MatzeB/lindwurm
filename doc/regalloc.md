@@ -1652,7 +1652,13 @@ Reads in a fixed register do not count towards the choice: they need a copy
 or a clone of their own either way. Loops with a call are left to the
 allocator's handling of loop constants, which keeps them in registers the call
 does not clobber; a clone made on the way in got a clobbered one and was
-rebuilt on every round. Multiple-entry loops and loops that run no more
+rebuilt on every round. What counts is a clobber of a register the constant's
+class holds, not the clobbering instruction: inline assembly that clobbers
+only the flags, as a benchmark's `DoNotOptimize` does, leaves an outer loop
+free to carry the constant. Taken for a call, it left the constant to the
+inner loop, whose clone was rebuilt on every round of the outer one: a ten-byte
+`movabs` of the FNV prime in folly's hash benchmark
+(test/x86/regalloc_loops/asm_flags_invariant_asm.mi). Multiple-entry loops and loops that run no more
 often than their entry are skipped. An inner loop also leaves a constant
 pool load defined outside its enclosing loop at its definition. Rebuilding
 it on the inner entry can repeat the load on every round of the enclosing
