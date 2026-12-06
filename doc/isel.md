@@ -326,6 +326,12 @@ dividend is read once, so undef and poison behave as before. The remainder
 must have the comparison as its only user; otherwise it is computed
 anyway, and the target's division by a constant stays.
 
+When a target has a packed multiply, it can apply the same inverse test
+to fixed integer vectors with an odd splatted divisor before vector
+legalization. The compared remainder must also be a splat, including a zero
+initializer. Each lane follows the scalar rule. This keeps the remainder
+from forcing legal surrounding operations into scalar lanes.
+
 With a target's `free_narrow_bits`, bitwise AND/OR/XOR and constant left and
 logical right shifts may be evaluated at that width and zero-extended back.
 Every discarded result bit must be known zero or unobserved by all users.
@@ -1854,11 +1860,6 @@ rule needs of the target for its guard (`free_narrow_bits`,
 `cheap_factors`) is the `prefer` side and stays a number in the policy.
 The family a rule implements is named in the comment at its function.
 
-When a target has a packed multiply, it can apply the same inverse test
-to fixed integer vectors with an odd splatted divisor before vector
-legalization. The compared remainder must also be a splat, including a zero
-initializer. Each lane follows the scalar rule. This keeps the remainder
-from forcing legal surrounding operations into scalar lanes.
 
 ### Call preparation
 

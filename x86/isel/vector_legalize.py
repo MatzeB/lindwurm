@@ -923,8 +923,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             )
         )
     if name in _DIVISIONS:
-        # Multiply-high sequences of word and dword lanes by one divisor in
-        # all of them (`select_constant_divrem()`); the others unroll.
+        # Packed multiply-high for a single divisor shared by all lanes
+        # (`select_constant_divrem()`), including synthesized qword products.
         return (
             width == 32
             or (width == 16 and has_bw)
@@ -1360,7 +1360,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         ):
             return True
         # Packed multiply-high sequences for one divisor in all lanes
-        # (`select_constant_divrem()`); qwords have no multiply-high.
+        # (`select_constant_divrem()`). Synthesized qword products need ZMM.
         if operation.name in _DIVISIONS:
             width = element_bits(typ)
             qword = (

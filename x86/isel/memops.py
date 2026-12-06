@@ -173,8 +173,8 @@ def _legal_gather(features: X86Feature, access: MaskedAccess) -> bool:
     CPU with fast gathers, or AVX-512 for at least an XMM of data, without
     explicit gather avoidance,
     for float, double, i32, i64 and pointer lanes, a power of two and more
-    than one (doc/x86_vectors.md, "Gathers"). CPUs with AVX-512
-    still take the AVX2 gather forms here."""
+    than one (doc/x86_vectors.md, "Gathers"). Selection chooses the AVX2 or
+    EVEX form based on the legalized vector width."""
     if (
         access.kind is not MaskedKind.GATHER
         or X86Feature.FeatureAVX2 not in features

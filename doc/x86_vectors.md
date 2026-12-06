@@ -1027,9 +1027,10 @@ lanes of one or two vectors anywhere in the result (`vpermw`, `vpermd`,
 divisions of word and dword lanes by one constant (the multiply-high
 sequences, with one `vpermt2d` for SSE4.1's `psrlq` and `pblendw` and
 `vpminud` and an add for the saturating increment's compare, which would
-make a mask register), and the 512-bit `pclmulqdq` and `pternlog`
-intrinsics. Anything else on a 512-bit vector, a
-gather or a shuffle across the halves, keeps the graph on YMM pieces.
+make a mask register), unsigned qword division by one constant, gathers
+with full-width data and supported indices, and the 512-bit `pclmulqdq`
+and `pternlog` intrinsics. Unsupported operations on a 512-bit vector keep
+the graph on smaller pieces.
 
 Selection works on such an operation with `X86ISel.zmm` set, from the
 widest vector it reads or makes (`is_zmm_operation()`): `zmm_form()` takes
@@ -1459,7 +1460,7 @@ Operations on legal types are legal where selection has a packed form
 | vector GEPs | unroll | vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
 | masked loads and stores | with AVX, legal on a power of two of whole XMM registers of 32- or 64-bit lanes (`vmaskmov*`), split into the pieces' width; with VBMI in ZMM pieces, wide byte loads under a constant mask that shuffles read gathered by `vmovdqu8` and `vpermt2b`; the rest expanded before legalization | short ones widened, as LLVM does |
-| gathers | with fast AVX2 gathers, kept as `g.gather` and split; otherwise expanded before legalization (`rewrite_masked_memory()`) | |
+| gathers | when native gathers are profitable, kept as `g.gather` and split into supported widths, including full ZMM forms; otherwise expanded before legalization (`rewrite_masked_memory()`) | |
 | scatters | AVX-512 constant masks with qword indices | variable masks and narrower indices |
 
 ### Constant-mask scatters
