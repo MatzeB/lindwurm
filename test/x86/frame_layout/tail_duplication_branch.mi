@@ -1,0 +1,75 @@
+// RUN: --run-pass=x86.passes.x86_duplicate_jump_targets
+// A conditional branch neither of whose targets comes next, folly's gallop
+// search: the scan takes `jg` to its probe and would jump to ^tramp, a move
+// and a jump back to the loop, on every other round. The edge to ^tramp
+// gets a copy of it right behind the branch, which then falls into it.
+// ^tramp stays for ^other, which jumps to it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @scan scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp):
+    %4:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+    %18:x.gr64[x.rcx] = x.MOV64rr %1:x.gr64
+    x.JCC_1 [$x.equal] %4:x.eflags
+    > ^done %0
+    > ^loop %0, %18
+  ^loop(%5:state, %6:x.rcx):
+    %7:x.eflags = x.CMP64rr %6:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.greater] %7:x.eflags
+    > ^probe %5
+    > ^tramp %5
+  ^done(%8:state):
+    x.RET64
+    > ^exit %8, %3
+  ^probe(%9:state):
+    %10:x.gr64[x.rcx], %11:x.eflags = x.ADD64ri32 [16] %6:x.gr64
+    %12:x.eflags = x.CMP64rr %10:x.gr64, %1:x.gr64
+    x.JCC_1 [$x.equal] %12:x.eflags
+    > ^done %9
+    > ^other %9
+  ^other(%13:state):
+    x.JMP_1
+    > ^tramp %13
+  ^tramp(%14:state):
+    %15:x.gr64[x.rcx] = x.MOV64rr %2:x.gr64
+    x.JMP_1
+    > ^loop %14, %15
+  ^exit(%16:state, %17:x.rsp):
+}
+// ```output
+// func @scan scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp):
+//     %4:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+//     %5:x.gr64[x.rcx] = x.MOV64rr %1:x.gr64
+//     x.JCC_1 [$x.equal] %4:x.eflags
+//     > ^done %0
+//     > ^loop %0, %5
+//   ^loop(%6:state, %7:x.rcx):
+//     %8:x.eflags = x.CMP64rr %7:x.gr64, %2:x.gr64
+//     x.JCC_1 [$x.greater] %8:x.eflags
+//     > ^probe %6
+//     > ^loop_tramp
+//   ^loop_tramp:
+//     %9:x.gr64[x.rcx] = x.MOV64rr %2:x.gr64
+//     x.JMP_1
+//     > ^loop %6, %9
+//   ^done(%10:state):
+//     x.RET64
+//     > ^exit %10, %3
+//   ^probe(%11:state):
+//     %12:x.gr64[x.rcx], %13:x.eflags = x.ADD64ri32 [16] %7:x.gr64
+//     %14:x.eflags = x.CMP64rr %12:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.equal] %14:x.eflags
+//     > ^done %11
+//     > ^other %11
+//   ^other(%15:state):
+//     x.JMP_1
+//     > ^tramp %15
+//   ^tramp(%16:state):
+//     %17:x.gr64[x.rcx] = x.MOV64rr %2:x.gr64
+//     x.JMP_1
+//     > ^loop %16, %17
+//   ^exit(%18:state, %19:x.rsp):
+// }
+// ```

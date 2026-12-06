@@ -185,6 +185,15 @@ shared by several paths is the typical case; block layout rotates the loop
 around it. After layout, every copy removes an executed jump and none adds
 one.
 
+A conditional branch neither of whose targets comes next is emitted as a
+branch to one target and a jump to the other (the more probable one is the
+branch). Where a target is such a small block that jumps on, the edge to it
+gets a new block right behind the branch, holding a copy of it: the branch
+then falls into the copy, and that path runs one taken branch less, as
+above. Of two such targets the more probable one takes the copy. folly's
+gallop search took a `jg` to its probe and a `jmp` to a block of one
+`movq` and a `jmp` back to the loop on every round of its scan.
+
 Not copied are a block that jumps to itself, one whose address is taken
 (an indirect branch still reaches it), a landing pad, the entry, a block
 whose arguments or results are used beyond its outgoing edge (its copies

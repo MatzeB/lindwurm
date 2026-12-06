@@ -221,8 +221,9 @@ def x86_merge_identical_blocks(
 
 def x86_duplicate_jump_targets(function: MIFunction, limit: int) -> None:
     """After layout, copy each small block that jumps on in place of a jump
-    to it that layout left taken."""
-    duplicate_jump_targets(function, clone_properties, limit)
+    to it that layout left taken, or behind a conditional branch that has
+    neither target next."""
+    duplicate_jump_targets(function, clone_properties, limit, make_jump)
     localize_unallocated_arbitrary(function)
 
 
