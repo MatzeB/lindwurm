@@ -346,6 +346,17 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 })?;
                 selection.policy.layout_ties = Some(ties);
             }
+            "--line-run-rounds" | "--line-run-entry-jump" => {
+                let text = value(&mut iter)?;
+                let number = text
+                    .parse()
+                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                if name == "--line-run-rounds" {
+                    selection.policy.line_run_rounds = Some(number);
+                } else {
+                    selection.policy.line_run_entry_jump = Some(number);
+                }
+            }
             "--common-tails" => {
                 let text = value(&mut iter)?;
                 let count = text

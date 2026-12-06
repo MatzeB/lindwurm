@@ -718,6 +718,7 @@ fn align_loop_blocks(
     alignment: usize,
     small_loop_alignment: usize,
     line_runs: bool,
+    line_run_rounds: i64,
 ) {
     for &block in placed {
         if cx.block(block).properties.alignment != 1 {
@@ -731,7 +732,7 @@ fn align_loop_blocks(
         return;
     }
     if line_runs {
-        mark_line_runs(cx, placed, a);
+        mark_line_runs(cx, placed, a, line_run_rounds as f64);
     }
     let entry_frequency = a.scaled_weight(placed[0]);
     let mut aligned = Vec::new();
@@ -785,11 +786,6 @@ fn align_loop_blocks(
     }
 }
 
-/// An innermost loop is kept within its lines (`mark_line_runs`) when it runs at least this many
-/// rounds for each time control falls into it, which executes the padding: a few long nops,
-/// against a cycle a round.
-const LINE_RUN_ROUNDS: f64 = 5.0;
-
 /// Mark the first block of each hot innermost loop whose blocks, as far as they are hot, come in a
 /// row and do not call, with the number of blocks in that row up to the last that branches back to
 /// the first (`line_run`), for emission to keep them within as few fetch lines as their bytes need
@@ -798,8 +794,9 @@ const LINE_RUN_ROUNDS: f64 = 5.0;
 /// Whether a loop crosses a line depends on the bytes before it, which layout does not know:
 /// emission estimates the row's bytes and has the assembler pad only where it would cross one more
 /// line, which an unconditional alignment cannot express. The padding runs whenever control falls
-/// into the row, so the loop must run `LINE_RUN_ROUNDS` rounds per fall-through.
-fn mark_line_runs(cx: &mut Context, placed: &[BlockId], a: &Analysis) {
+/// into the row, so the loop must run `rounds` rounds per fall-through (the policy's
+/// `line_run_rounds`, five by default: a few long nops against a cycle a round).
+fn mark_line_runs(cx: &mut Context, placed: &[BlockId], a: &Analysis, rounds: f64) {
     let entry_frequency = a.scaled_weight(placed[0]);
     let position: HashMap<BlockId, usize> =
         placed.iter().enumerate().map(|(i, &b)| (b, i)).collect();
@@ -863,7 +860,7 @@ fn mark_line_runs(cx: &mut Context, placed: &[BlockId], a: &Analysis) {
             }
             fallthrough = crate::graph::block_frequency::py_sum(parts);
         }
-        if fallthrough * LINE_RUN_ROUNDS > header_frequency {
+        if fallthrough * rounds > header_frequency {
             continue;
         }
         // The cycle ends with the last block branching back to the first; blocks behind it, such
@@ -2063,6 +2060,7 @@ pub fn layout_blocks(
         policy.loop_alignment,
         policy.small_loop_alignment,
         policy.line_runs,
+        policy.line_run_rounds,
     );
     function.properties.insert(FunctionProperty::BlocksLayouted);
     Ok(())

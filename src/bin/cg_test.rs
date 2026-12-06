@@ -231,6 +231,12 @@ fn parse_arguments(
         options.selection.policy.carried_readers_unreached =
             explicit_policy.carried_readers_unreached;
     }
+    if explicit_policy.line_run_rounds.is_some() {
+        options.selection.policy.line_run_rounds = explicit_policy.line_run_rounds;
+    }
+    if explicit_policy.line_run_entry_jump.is_some() {
+        options.selection.policy.line_run_entry_jump = explicit_policy.line_run_entry_jump;
+    }
     if explicit_policy.reassociate.is_some() {
         options.selection.policy.reassociate = explicit_policy.reassociate;
     }

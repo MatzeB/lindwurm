@@ -193,6 +193,10 @@ fn cycle_text<'t>(text: &'t str, label: Option<&str>) -> &'t str {
 }
 
 struct Emitter<'a> {
+    /// The least bytes a line run's fetch-line directive must be able to add beyond the block's
+    /// own alignment for a fall-through to jump over the padding; 0 jumps wherever it pads
+    /// (`emit_line_run`).
+    line_run_entry_jump: i64,
     /// The x87 stack regions (Python `fp80_plan`).
     plan: RegionPlan,
     /// The edges that pop the x87 stack in a block of their own, with the block's label.
@@ -1451,15 +1455,22 @@ impl<'a> Emitter<'a> {
             && size <= FETCH_LINE * LINE_RUN_LINES
         {
             let skip = (size - 1) % FETCH_LINE;
+            // Behind the block's own alignment the directive pads in multiples of it, so
+            // `reach` is the most it can add.
+            let reach = skip - skip % alignment as usize;
             if skip != 0 {
                 let entry_alignment = self.cx.block(layout[entry]).properties.alignment;
                 if let Some(relocated) =
                     align_line_run_prefix(&prefix, entry_alignment, alignment, size)
                 {
                     prefix = relocated;
+                } else if self.line_run_entry_jump != 0 && reach == 0 {
+                    // The directive could never pad: neither it nor the jump.
                 } else {
                     let previous = start.checked_sub(1).map(|i| layout[i]);
-                    if previous.is_none_or(|previous| self.falls_into_line_run(previous, first)) {
+                    if previous.is_none_or(|previous| self.falls_into_line_run(previous, first))
+                        && reach as i64 >= self.line_run_entry_jump
+                    {
                         // Preserve the alignment, but skip all its padding on the entry edge.
                         // The rest of the loop already branches here.
                         let label = match &label {
@@ -1918,6 +1929,7 @@ pub fn emit_function_text(
         None
     };
     let mut emitter = Emitter {
+        line_run_entry_jump: policy.line_run_entry_jump,
         plan: region_plan,
         bridges,
         cx,

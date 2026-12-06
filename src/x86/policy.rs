@@ -134,6 +134,13 @@ pub struct X86Policy {
     /// Keep hot innermost loops within as few 64-byte lines as their bytes need, padding only
     /// where one would cross one more (block layout marks them, emission pads).
     pub line_runs: bool,
+    /// The rounds a line run must take per fall-through into it (`mark_line_runs` of block
+    /// layout).
+    pub line_run_rounds: i64,
+    /// Where emission jumps over a line run's padding on a fall-through (`emit_line_run`): 0
+    /// wherever it pads, otherwise only where the fetch-line directive may add at least that many
+    /// bytes beyond the block's own alignment; a directive that can add none goes.
+    pub line_run_entry_jump: i64,
     /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
     /// at hand keeps.
     pub frame_pointer_attribute: FramePointerKind,
@@ -163,6 +170,9 @@ pub struct PolicyOverrides {
     pub merge_blocks: Option<bool>,
     /// `--layout-ties`.
     pub layout_ties: Option<LayoutTies>,
+    /// `--line-run-rounds`, `--line-run-entry-jump`.
+    pub line_run_rounds: Option<i64>,
+    pub line_run_entry_jump: Option<i64>,
     /// `--common-tails`, `--common-tail-frequency`.
     pub common_tails: Option<usize>,
     pub common_tail_frequency: Option<f64>,
@@ -271,6 +281,12 @@ impl PolicyOverrides {
         }
         if let Some(ties) = self.layout_ties {
             policy.layout_ties = ties;
+        }
+        if let Some(rounds) = self.line_run_rounds {
+            policy.line_run_rounds = rounds;
+        }
+        if let Some(bytes) = self.line_run_entry_jump {
+            policy.line_run_entry_jump = bytes;
         }
         if let Some(count) = self.common_tails {
             policy.common_tails = count;
@@ -468,6 +484,8 @@ impl X86Policy {
             loop_alignment,
             small_loop_alignment,
             line_runs: small_loop_alignment > 1,
+            line_run_rounds: 5,
+            line_run_entry_jump: 0,
             frame_pointer_attribute: frame_pointer,
             regalloc_experiments: Vec::new(),
         })
