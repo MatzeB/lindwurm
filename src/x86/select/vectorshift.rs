@@ -485,6 +485,13 @@ impl Selector<'_> {
                 self.vector_binary(block, variable, source, vector)?,
             ));
         }
+        if width == 16
+            && let Some(multiply) = word_shift_multiply(op, &self.policy.features)
+        {
+            return Ok(Selected::Value(
+                self.multiply_word_shift(block, multiply, source, &amounts)?,
+            ));
+        }
         if width != 64 || op == GenericOp::Ashr {
             return Err("unsupported lane shift escaped legalization".into());
         }
@@ -504,6 +511,83 @@ impl Selector<'_> {
         Ok(Selected::Value(
             self.vector_binary_imm(block, SHUFPDrri, low, high, 2)?,
         ))
+    }
+
+    /// Word shifts by constants: the low or high half of a power-of-two product. A logical right
+    /// shift by zero takes the original lane (Python's `_multiply_word_shift`).
+    fn multiply_word_shift(
+        &mut self,
+        block: crate::ir::BlockId,
+        multiply: Opcode,
+        source: ValueId,
+        amounts: &[i128],
+    ) -> Result<ValueId> {
+        let left = multiply == PMULLWrr;
+        let lane_bits = |this: &mut Self, lanes: &mut dyn Iterator<Item = (usize, u128)>| {
+            let mut words = [0u128; 4];
+            for (i, lane) in lanes {
+                let at = i as u32 * 16;
+                words[(at / 128) as usize] |= lane << (at % 128);
+            }
+            let size = this.register_bits();
+            this.constant_words(&words, size)
+        };
+        let factors: Vec<u128> = amounts
+            .iter()
+            .map(|&amount| {
+                if amount < 16 {
+                    (1u128 << (if left { amount } else { 16 - amount })) & 0xFFFF
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let vector = lane_bits(self, &mut factors.iter().copied().enumerate())?;
+        let product = self.vector_binary(block, multiply, source, vector)?;
+        if left {
+            return Ok(product);
+        }
+        let zeros: u64 = amounts
+            .iter()
+            .enumerate()
+            .filter(|&(_, &amount)| amount == 0)
+            .map(|(i, _)| 1u64 << i)
+            .sum();
+        if zeros == 0 {
+            return Ok(product);
+        }
+        if self.policy.features.contains(FeatureSSE41)
+            && (!self.ymm || (zeros >> 8) == (zeros & 0xFF))
+        {
+            return self.vector_binary_imm(
+                block,
+                PBLENDWrri,
+                product,
+                source,
+                (zeros & 0xFF) as i128,
+            );
+        }
+        let mask = lane_bits(
+            self,
+            &mut amounts
+                .iter()
+                .enumerate()
+                .filter(|&(_, &amount)| amount == 0)
+                .map(|(i, _)| (i, 0xFFFFu128)),
+        )?;
+        let opcode = self.form(VPBLENDVBrrr)?;
+        let (a, b, mask) = (
+            self.vector_input(product),
+            self.vector_input(source),
+            self.vector_input(mask),
+        );
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .reg("src1", a)
+                .reg("src2", b)
+                .reg("src3", mask),
+        )?;
+        Ok(built.result("dst"))
     }
 
     /// Bytes multiply as words, as LLVM does: each half widened (the high bytes, garbage or
@@ -959,5 +1043,21 @@ impl Selector<'_> {
         Ok(Selected::Value(
             self.vector_binary(block, PADDQrr, even, cross)?,
         ))
+    }
+}
+
+/// A packed multiply implementing independent constant word shifts (Python's
+/// `word_shift_multiply`).
+pub fn word_shift_multiply(
+    op: GenericOp,
+    features: &crate::x86::features::Features,
+) -> Option<Opcode> {
+    if !features.contains(FeatureAVX2) {
+        return None;
+    }
+    match op {
+        GenericOp::Shl => Some(PMULLWrr),
+        GenericOp::Lshr => Some(PMULHUWrr),
+        _ => None,
     }
 }

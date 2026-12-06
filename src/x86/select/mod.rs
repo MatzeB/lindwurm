@@ -68,7 +68,7 @@ mod umul;
 mod varargs;
 mod vectorpack;
 mod vectors;
-mod vectorshift;
+pub(crate) mod vectorshift;
 mod vex;
 mod ymmshuffle;
 mod zmm;

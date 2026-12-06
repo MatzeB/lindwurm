@@ -582,7 +582,11 @@ impl X86VectorLegalization {
             let distinct = counts.iter().collect::<crate::hash::HashSet<_>>().len();
             if !variable && distinct != 1 {
                 let lanes = self.policy.chunk_lanes(&vectors);
-                if !(bits == 64 && name != GenericOp::Ashr && lanes.min(lanes_of(&ty)) == 2) {
+                if !((bits == 16
+                    && super::select::vectorshift::word_shift_multiply(name, &self.features)
+                        .is_some())
+                    || (bits == 64 && name != GenericOp::Ashr && lanes.min(lanes_of(&ty)) == 2))
+                {
                     return true;
                 }
             }
