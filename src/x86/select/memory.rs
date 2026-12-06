@@ -499,7 +499,7 @@ impl Selector<'_> {
             }
     }
 
-    /// Move a locally bound symbol from a register into an indexed disp32 (Python's
+    /// Move a locally bound symbol from a register into disp32 (Python's
     /// `_static_indexed_address`).
     fn static_indexed_address(&self, found: &AddressMatch) -> AddressMatch {
         let constant = found.address.as_ref();
@@ -522,12 +522,24 @@ impl Selector<'_> {
         if !self.global_dso_local(base, name) {
             return found.clone();
         }
+        let displacement = ConstantAddress {
+            offset,
+            relocation: Relocation::Absolute,
+            target: AddressTarget::Symbol(name.to_string()),
+        };
+        if found.scale == 0 {
+            // An unscaled register can be the base. This avoids requiring a SIB byte and keeps
+            // the address eligible for Intel micro-fusion.
+            return AddressMatch {
+                address: Some(displacement),
+                base: Some(index),
+                index: None,
+                scale: 0,
+                segment: None,
+            };
+        }
         AddressMatch {
-            address: Some(ConstantAddress {
-                offset,
-                relocation: Relocation::Absolute,
-                target: AddressTarget::Symbol(name.to_string()),
-            }),
+            address: Some(displacement),
             base: None,
             index: Some(index),
             scale: found.scale,
