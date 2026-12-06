@@ -371,6 +371,9 @@ fn lower<X>(
     for edge in cx.context.block(block).outgoing().to_vec() {
         cx.context.set_edge_source(edge, merge);
     }
+    if let Some(table) = cx.context.block_properties_mut(block).jump_table.take() {
+        cx.context.block_properties_mut(merge).jump_table = Some(table);
+    }
     // Consolidate state crossing the split. All remaining prefix effects stay unconditional,
     // and every suffix effect depends on the chosen arm's state. What reads the arbitrary state
     // is ordered after nothing and stays so: a division by a constant writes no state, so must

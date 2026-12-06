@@ -664,3 +664,27 @@ fn shrink_wrapping_after_many_unframed_joins() {
     let setup = body.find("pushq").unwrap_or_else(|| panic!("{body}"));
     assert!(body.rfind("testb").unwrap() < setup, "{body}");
 }
+
+/// Compiles `llvm` and checks that its switch became a jump table, which the block holding the
+/// dispatch must still own after a pass splits it.
+fn assert_dispatch_keeps_its_table(llvm: &str) {
+    let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
+    assert!(asm.contains(".LJTI0_0"), "{asm}");
+}
+
+#[test]
+fn lowered_select_moves_the_jump_table_to_the_merge() {
+    // The select feeding the address of a call is lowered to a branch; the switch behind the
+    // call goes to the merge block with its table (Python's `lower_selects`).
+    assert_dispatch_keeps_its_table(
+        "define void @f(i8 %0, i1 %1) {\n  %3 = load i64, ptr null, align 8\n  %4 = select i1 %1, i64 0, i64 %3\n  %5 = getelementptr i8, ptr null, i64 %4\n  %6 = tail call ptr null(ptr null, ptr %5, ptr null, ptr null)\n  switch i8 %0, label %7 [\n    i8 2, label %11\n    i8 0, label %8\n    i8 3, label %9\n    i8 1, label %10\n  ]\n\n7:\n  unreachable\n\n8:\n  br label %11\n\n9:\n  ret void\n\n10:\n  store ptr null, ptr null, align 8\n  unreachable\n\n11:\n  ret void\n}\n",
+    );
+}
+
+#[test]
+fn split_after_moves_the_jump_table_to_the_final_block() {
+    // The atomicrmw nand loop splits its block (`split_after`); the switch goes along.
+    assert_dispatch_keeps_its_table(
+        "declare void @h(i32)\n\ndefine void @g(i8 %0, ptr %p) {\n  %old = atomicrmw nand ptr %p, i32 5 seq_cst\n  switch i8 %0, label %d [\n    i8 2, label %a\n    i8 0, label %b\n    i8 3, label %c\n    i8 1, label %e\n  ]\nd:\n  unreachable\na:\n  call void @h(i32 %old)\n  ret void\nb:\n  call void @h(i32 7)\n  ret void\nc:\n  ret void\ne:\n  store ptr null, ptr null, align 8\n  unreachable\n}\n",
+    );
+}
