@@ -47,6 +47,46 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 05:14 UTC — Join arguments read soon take a free register
+
+`60653465` (branch claude_2_zmm_linpack) gives a join argument a free
+register where no edge brings it in one, it is read before its loop is
+left and an edge would store it into its slot; before, it went to memory
+(`no-join-free-register`). It answers linpack's ZMM loss after the ZMM
+gate (entry below): the start index of daxpy's remainder loop, zero on the
+edge that skips the ZMM loop, went through a slot per column, and the ZMM
+loop leaves the store queue no room for that. The experiment
+`join-displaces-live-in` adds, where no register is free, the register of
+a value living through the join that is read later. Clang 23.1.0,
+`-O3 -march=native` on a Ryzen 9 9950X (Zen 5); instruction counts by
+DynamoRIO for the workloads whose assembly differs, against the same
+checkout with the rule off.
+
+Ir total, PGO+ThinLTO / plain (changed workloads in parentheses):
+
+| Suite | Free register (default) | With join-displaces-live-in |
+|---|---:|---:|
+| default set (126) | 1.0000 / 1.0000 | 0.9998 / 0.9997 |
+| zstd | 1.0000 (4) / 1.0000 (4) | 1.0002 (4) / 1.0008 (4) |
+| openssl | 1.0000 (22) / 1.0000 (22) | 1.0000 (22) / 1.0000 (22) |
+| spec2006-redist | 1.0000 (19) / 1.0000 (21) | 0.9981 (21) / 0.9999 (21) |
+| cpython | 1.0002 (26) / 1.0001 (26) | 1.0002 (26) / 1.0001 (26) |
+
+- Default: code bytes unchanged within 0.03%. linpack plain +0.57% Ir
+  (as with displacement). libquantum train −0.22% plain. cpython's
+  movers (coroutines +0.45%, json_loads +0.22%, pickle and unpickle
+  −0.3% PGO) and gcc cccp +0.13% plain are in dealloc and GC marking
+  code identical in both builds: data and addresses, not code.
+- Displacement: code −0.2% default set plain, −1.1% to −1.3% zstd;
+  sphereflake −1.6% / −2.8%, heat-3d −0.6% PGO, gobmk −0.3..−0.5% PGO.
+  zstd plain +0.13..+0.20%: `ZSTD_btGetAllMatches_noDict_3` and
+  `ZSTD_RowFindBestMatch_noDict_5_4` reload the displaced values on hot
+  paths (+42M stack loads in the first).
+- Cycles, earlier window with displacement (`703e7842`, before the store
+  condition), CPU 2: linpack −0.7% plain, +0.4% PGO of the +1.7% loss;
+  sphereflake −3% plain; Shootout-C++/hash −3.0% PGO. The default alone
+  has no cycle measurement yet.
+
 ## 2026-12-05 22:32 UTC — ZMM gate and re-gate
 
 The native ZMM work (main `d6272f45`..`02fb19d4`) against base
