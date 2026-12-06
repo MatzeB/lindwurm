@@ -22,15 +22,25 @@
 //! class; the two operations can read as many loads from memory as before, one each; and `b`
 //! lives across nothing new. Where the schedule computes `c` between the two, the inner operation
 //! moves down to the outer one if it writes nothing but its result.
+//!
+//! An explicit loop-carried chain (Python's `_carried_chain`), an accumulator updated by two
+//! operations of one family from the loop argument to the backedge value, is rebalanced to put
+//! the carried value last, so that each iteration waits for one operation instead of two. The
+//! block is tried with that bias first; where it raises a register bank's demand above the
+//! bank's size and by more than one over the original schedule, the block falls back to the
+//! ordinary rewrites.
 use crate::graph::loops::compute_loopinfo;
 use crate::hash::HashMap;
-use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::operands::{AddressTarget, Relocation};
+use crate::x86::policy::X86Policy;
+use crate::x86::regalloc::support::block_pressure;
 use crate::x86::schedule::pressure::operand_tied_result;
+use crate::x86::schedule::pressure::{PressureBank, compute_liveness, x86_pressure_banks};
 
 /// The associative kind of an operation (name and width) with the indices of its operand pair.
 type Family = ((&'static str, u32), usize, usize);
@@ -104,7 +114,12 @@ fn operand(cx: &Context, operation: OperationId, index: usize) -> ValueId {
 }
 
 /// Reassociate the sums of every block of a loop; return whether any changed.
-pub fn reassociate_scheduled(cx: &mut Context, function: &MIFunction, enabled: bool) -> bool {
+pub fn reassociate_scheduled(
+    cx: &mut Context,
+    function: &MIFunction,
+    enabled: bool,
+    policy: &X86Policy,
+) -> bool {
     if !enabled {
         return false;
     }
@@ -125,16 +140,251 @@ pub fn reassociate_scheduled(cx: &mut Context, function: &MIFunction, enabled: b
     };
     let info = compute_loopinfo(blocks[0], predecessors, successors);
     let mut changed = false;
+    let mut liveness = None;
+    let mut banks: Option<Vec<PressureBank>> = None;
     for block in blocks {
         if info
             .node_to_loop
             .get(&block)
-            .is_some_and(|id| info.loops[id.0].depth > 0)
+            .is_none_or(|id| info.loops[id.0].depth == 0)
         {
-            changed |= reassociate_block(cx, block);
+            continue;
         }
+        let mut chain = carried_chain(cx, block);
+        if chain.is_empty() {
+            changed |= reassociate_block(cx, block, &mut chain);
+            continue;
+        }
+        // Try the recurrence-biased schedule as a block. All operands stay in the same block, so
+        // its change in order preserves edge liveness.
+        let original_order = cx.block(block).operations().to_vec();
+        let original_values: Vec<(OperandId, Option<ValueId>)> = original_order
+            .iter()
+            .filter(|&&operation| family(cx, operation).is_some())
+            .flat_map(|&operation| cx.operation(operation).operands().to_vec())
+            .map(|operand| (operand, cx.operand(operand).value))
+            .collect();
+        let length = chain.len();
+        let trial_changed = reassociate_block(cx, block, &mut chain);
+        if chain.len() == length {
+            changed |= trial_changed;
+            continue;
+        }
+        let liveness = liveness.get_or_insert_with(|| compute_liveness(cx, function));
+        let banks = banks.get_or_insert_with(|| x86_pressure_banks(cx, function, policy));
+        let live_out = &liveness[&block].live_out;
+        let peaks = block_pressure(cx, block, banks, live_out);
+        if banks
+            .iter()
+            .zip(&peaks)
+            .all(|(bank, peak)| peak.count <= bank.registers.len() as i64)
+        {
+            changed = true;
+            continue;
+        }
+        let new_order = cx.block(block).operations().to_vec();
+        let new_values: Vec<(OperandId, Option<ValueId>)> = original_values
+            .iter()
+            .map(|&(operand, _)| (operand, cx.operand(operand).value))
+            .collect();
+        restore(cx, block, original_order, &original_values);
+        let before = block_pressure(cx, block, banks, live_out);
+        // Moving a sum to its late input keeps its two inputs live briefly in place of its
+        // single result. Bound that increase even when the block already exceeds the bank's
+        // estimated capacity.
+        if banks
+            .iter()
+            .zip(peaks.iter().zip(&before))
+            .all(|(bank, (peak, before))| {
+                peak.count <= (bank.registers.len() as i64).max(before.count + 1)
+            })
+        {
+            restore(cx, block, new_order, &new_values);
+            changed = true;
+            continue;
+        }
+        changed |= reassociate_block(cx, block, &mut HashMap::default());
     }
     changed
+}
+
+/// Put back an order of `block`'s operations and the values of operands.
+fn restore(
+    cx: &mut Context,
+    block: BlockId,
+    order: Vec<OperationId>,
+    values: &[(OperandId, Option<ValueId>)],
+) {
+    cx.reorder_operations(block, order);
+    for &(operand, value) in values {
+        if cx.operand(operand).value != value {
+            cx.set_operand(operand, value);
+        }
+    }
+}
+
+/// Sets of loop arguments a value depends on, as bits.
+#[derive(Clone, PartialEq, Eq)]
+struct Bits(Vec<u64>);
+
+impl Bits {
+    fn single(index: usize, count: usize) -> Self {
+        let mut words = vec![0; count.div_ceil(64)];
+        words[index / 64] |= 1 << (index % 64);
+        Self(words)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|&w| w == 0)
+    }
+
+    fn union(&mut self, other: &Bits) {
+        for (word, other) in self.0.iter_mut().zip(&other.0) {
+            *word |= other;
+        }
+    }
+
+    fn intersects(&self, other: &Bits) -> bool {
+        self.0.iter().zip(&other.0).any(|(a, b)| a & b != 0)
+    }
+}
+
+/// The carried operand for each two-operation accumulator update (Python's `_carried_chain`).
+///
+/// Follow a direct backedge or a single-entry latch. Only associative operations of the same
+/// family may link the loop argument to its update. Track all local data dependencies to reject
+/// a pair whose other operand depends on that argument as well.
+fn carried_chain(cx: &Context, block: BlockId) -> HashMap<ValueId, ValueId> {
+    let value_of = |operand: OperandId| cx.operand(operand).value.expect("an edge operand value");
+    let mut updates: Vec<Vec<ValueId>> = Vec::new();
+    for &edge in cx.block(block).outgoing() {
+        let latch = cx.edge(edge).dest;
+        if latch == block {
+            updates.push(
+                cx.edge(edge)
+                    .operands()
+                    .iter()
+                    .map(|&o| value_of(o))
+                    .collect(),
+            );
+        } else if cx.block(latch).incoming().len() == 1
+            && cx.block(latch).outgoing().len() == 1
+            && cx.edge(cx.block(latch).outgoing()[0]).dest == block
+        {
+            let back = cx.block(latch).outgoing()[0];
+            updates.push(
+                cx.edge(back)
+                    .operands()
+                    .iter()
+                    .map(|&operand| {
+                        let value = value_of(operand);
+                        if cx.value(value).owner == ValueProducer::Block(latch) {
+                            value_of(cx.edge(edge).operands()[cx.value(value).number])
+                        } else {
+                            value
+                        }
+                    })
+                    .collect(),
+            );
+        }
+    }
+    if updates.len() != 1 {
+        return HashMap::default();
+    }
+    let arguments = cx.block(block).arguments();
+    assert_eq!(arguments.len(), updates[0].len(), "an update per argument");
+    let roots: Vec<(ValueId, ValueId, (&'static str, u32))> = arguments
+        .iter()
+        .zip(&updates[0])
+        .filter_map(|(&argument, &result)| {
+            let ValueProducer::Operation(owner) = cx.value(result).owner else {
+                return None;
+            };
+            if cx.operation(owner).block != Some(block)
+                || cx.operation(owner).results()[0] != result
+            {
+                return None;
+            }
+            family(cx, owner).map(|family| (argument, result, family.0))
+        })
+        .collect();
+    if roots.is_empty() {
+        return HashMap::default();
+    }
+    let count = roots.len();
+    let mut dependencies: HashMap<ValueId, Bits> = roots
+        .iter()
+        .enumerate()
+        .map(|(i, &(root, _, _))| (root, Bits::single(i, count)))
+        .collect();
+    let empty = Bits(vec![0; count.div_ceil(64)]);
+    for &operation in cx.block(block).operations() {
+        let mut bits = empty.clone();
+        for &operand in cx.operation(operation).operands() {
+            if let Some(value) = cx.operand(operand).value
+                && cx.value(value).ty != Type::State
+                && let Some(found) = dependencies.get(&value)
+            {
+                bits.union(found);
+            }
+        }
+        if !bits.is_empty() {
+            for &result in cx.operation(operation).results() {
+                if cx.value(result).ty != Type::State {
+                    dependencies.insert(result, bits.clone());
+                }
+            }
+        }
+    }
+    let depends = |value: ValueId, bit: &Bits| {
+        dependencies
+            .get(&value)
+            .is_some_and(|found| found.intersects(bit))
+    };
+    let mut chain: HashMap<ValueId, ValueId> = HashMap::default();
+    for &(root, update, kind) in &roots {
+        let bit = dependencies[&root].clone();
+        let mut path: HashMap<ValueId, ValueId> = HashMap::default();
+        let mut value = update;
+        while value != root && dependencies.get(&value) == Some(&bit) {
+            let ValueProducer::Operation(operation) = cx.value(value).owner else {
+                break;
+            };
+            if cx.operation(operation).block != Some(block) {
+                break;
+            }
+            let Some((family_kind, i, j)) = family(cx, operation) else {
+                break;
+            };
+            if family_kind != kind || value != cx.operation(operation).results()[0] {
+                break;
+            }
+            let (first, second) = (operand(cx, operation, i), operand(cx, operation, j));
+            let first_dep = depends(first, &bit);
+            if first_dep == depends(second, &bit) {
+                break;
+            }
+            let carried = if first_dep { first } else { second };
+            path.insert(value, carried);
+            value = carried;
+        }
+        if value == root {
+            for (&result, &intermediate) in &path {
+                let Some(&carried) = path.get(&intermediate) else {
+                    continue;
+                };
+                // Each interior sum already has one reader on the path. Another use observes a
+                // partial accumulator. Rebalance one two-operation update, leaving unobserved
+                // runs of many sums in their established accumulator register.
+                let begins_update = carried == root || cx.value(carried).uses().len() > 1;
+                let ends_update = result == update || cx.value(result).uses().len() > 1;
+                if begins_update && ends_update {
+                    chain.insert(result, carried);
+                }
+            }
+        }
+    }
+    chain
 }
 
 fn positions(cx: &Context, block: BlockId) -> HashMap<OperationId, usize> {
@@ -146,13 +396,25 @@ fn positions(cx: &Context, block: BlockId) -> HashMap<OperationId, usize> {
         .collect()
 }
 
-fn reassociate_block(cx: &mut Context, block: BlockId) -> bool {
+fn reassociate_block(
+    cx: &mut Context,
+    block: BlockId,
+    chain: &mut HashMap<ValueId, ValueId>,
+) -> bool {
     let mut position = positions(cx, block);
     let mut depth: HashMap<ValueId, i64> = HashMap::default();
     let mut changed = false;
     for operation in cx.block(block).operations().to_vec() {
         if let Some(family) = family(cx, operation)
-            && reassociate(cx, operation, family, block, &mut position, &mut depth)
+            && reassociate(
+                cx,
+                operation,
+                family,
+                block,
+                &mut position,
+                &mut depth,
+                chain,
+            )
         {
             changed = true;
         }
@@ -182,13 +444,14 @@ fn reassociate(
     block: BlockId,
     position: &mut HashMap<OperationId, usize>,
     depth: &mut HashMap<ValueId, i64>,
+    chain: &mut HashMap<ValueId, ValueId>,
 ) -> bool {
     if !only_first_result_read(cx, outer) {
         return false;
     }
     let step = latency(cx, outer);
     let depth_of = |value: ValueId| depth.get(&value).copied().unwrap_or(0);
-    let mut best: Option<(i64, OperationId, usize, usize)> = None;
+    let mut best: Option<((bool, i64), OperationId, usize, usize)> = None;
     for (inside, outside) in [(first, second), (second, first)] {
         let Some(inner) = inner(cx, outer, inside, kind, block, position) else {
             continue;
@@ -203,29 +466,51 @@ fn reassociate(
             depth_of(operand(cx, inner, y)),
             depth_of(c),
         );
-        // Keep the later of the inner operands outside, with c inside instead.
-        let (late, early_depth) = if dy >= dx { (y, dx) } else { (x, dy) };
+        let carried = chain.get(&cx.operation(outer).results()[0]).copied();
+        let (late, early) = if carried == Some(operand(cx, inner, x)) {
+            (x, y)
+        } else if carried == Some(operand(cx, inner, y)) || dy >= dx {
+            (y, x)
+        } else {
+            (x, y)
+        };
         let late_value = operand(cx, inner, late);
+        let early_value = operand(cx, inner, early);
+        let recurrence = Some(late_value) == carried;
+        let moves = !defined_before(cx, c, inner, block, position);
         if !replaceable(cx, inner, late)
             || !same_slots(cx, inner, late, outer, outside)
-            || !(defined_before(cx, c, inner, block, position) || movable(cx, inner))
+            || (moves && !movable(cx, inner))
         {
             continue;
         }
         let before = (dx.max(dy) + step).max(dc) + step;
-        let after = (early_depth.max(dc) + step).max(dx.max(dy)) + step;
-        let early = operand(cx, inner, if late == y { x } else { y });
-        if memory_reads(cx, early, c, late_value)
+        let after = (depth_of(early_value).max(dc) + step).max(depth_of(late_value)) + step;
+        if memory_reads(cx, early_value, c, late_value)
             < memory_reads(cx, operand(cx, inner, x), operand(cx, inner, y), c)
-            || lengthens(cx, inner, outer, late_value, c, block, position)
         {
             continue;
         }
-        if after < before && best.is_none_or(|(best_after, ..)| after < best_after) {
-            best = Some((after, inner, late, outside));
+        if recurrence {
+            // Pure address sums can move down to a late operand, within a bank-checked block.
+            // Avoid extending the accumulator across a clobber (which may require extra saves
+            // even below peak demand).
+            let operations = cx.block(block).operations();
+            if operations[position[&inner] + 1..position[&outer]]
+                .iter()
+                .any(|&operation| cx.has_trait(operation, &Trait::Clobbers))
+            {
+                continue;
+            }
+        } else if after >= before || lengthens(cx, inner, outer, late_value, c, block, position) {
+            continue;
+        }
+        let score = (!recurrence, after);
+        if best.is_none_or(|(best_score, ..)| score < best_score) {
+            best = Some((score, inner, late, outside));
         }
     }
-    let Some((_, inner, late, outside)) = best else {
+    let Some(((ordinary, _), inner, late, outside)) = best else {
         return false;
     };
     let c = operand(cx, outer, outside);
@@ -241,6 +526,21 @@ fn reassociate(
     cx.set_operand(inner_operand, Some(c));
     let outer_operand = cx.operation(outer).operands()[outside];
     cx.set_operand(outer_operand, Some(late_value));
+    if !ordinary {
+        // Prefer the previous accumulator as the destination where the target can use either
+        // operand in place.
+        if outside == second
+            && replaceable(cx, outer, first)
+            && same_slots(cx, outer, first, outer, second)
+        {
+            let value = operand(cx, outer, first);
+            let first_operand = cx.operation(outer).operands()[first];
+            cx.set_operand(first_operand, Some(late_value));
+            let second_operand = cx.operation(outer).operands()[second];
+            cx.set_operand(second_operand, Some(value));
+        }
+        chain.remove(&cx.operation(outer).results()[0]);
+    }
     let (_, x, y) = family(cx, inner).expect("an inner operation of the family");
     let own = depth
         .get(&operand(cx, inner, x))

@@ -1157,10 +1157,13 @@ fn run_stage(
                 ..
             } = module;
             let context = &mut contexts[function];
+            let policy = crate::x86::policy::X86Policy::of_function(&functions[function])
+                .map_err(DriverError)?;
             crate::x86::reassociation::reassociate_scheduled(
                 context,
                 &functions[function],
                 overrides.reassociate.unwrap_or(true),
+                &policy,
             );
         }
         "x86.setcc.widen_setcc" => {
