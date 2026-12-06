@@ -47,6 +47,54 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 22:44 UTC `72e45999` and `fbf3e016` — Absolute address bases and byte products
+
+Baseline `e4c563711`. Public Folly relinks replace the changed units and
+share the other objects between the baseline and candidate. Fingerprint
+uses explicit static ELF code generation and a non-PIE executable.
+Division uses PIC code in plain and pinned-profile PGO+ThinLTO builds.
+
+Zen 5 on CPU 2, LLVM 23.1.0, five alternating perf-stat pairs at
+one linked placement per image. Cycle ratios subtract median startup
+and report the median and range of the paired ratios. The Folly
+counts are DynamoRIO main-image totals minus the two-iteration
+setup control. Division uses 65,536 count iterations and 16,777,216
+timed iterations. Fingerprint scales the iteration budget by the
+registration's array length. The named one-element case uses 32,768
+count iterations and 2,097,152 timed iterations.
+
+| Mode | Folly registration | Base Ir | New Ir | llc Ir | Cycles new/base [range] | Cycles new/llc |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| division-plain | `div_gt1_tput_div_u8` | 1,032,259 | 958,509 | 917,547 | 0.9256 [0.9142, 0.9279] | 1.0795 |
+| division-plain | `divisor_tput_rem_u8` | 1,695,766 | 1,630,262 | 1,491,010 | 0.9628 [0.9626, 0.9651] | 1.0693 |
+| division-pgo | `div_gt1_tput_div_u8` | 1,040,428 | 966,709 | 991,288 | 0.9081 [0.9067, 0.9100] | 1.0199 |
+| division-pgo | `divisor_tput_rem_u8` | 1,695,776 | 1,630,251 | 1,695,781 | 0.9642 [0.9445, 0.9651] | 1.0116 |
+| fingerprint-static | `fastFingerprintIds128_1` | 1,376,259 | 1,376,265 | 1,441,799 | 0.9968 [0.9769, 1.0044] | 0.9593 |
+
+
+Across the 12 changed division registrations per mode, the cycle
+geomean is 0.9309 plain and 0.9303 with PGO+ThinLTO. Every median
+improved. The two plain throughput cases remain 7.95% and 6.93%
+behind llc. Their PGO gaps are 1.99% and 1.16%.
+
+The 102 changed static fingerprint registrations have a cycle
+geomean of 0.9467, with individual medians from 0.8749 to 1.0168.
+`fastFingerprintIds96_1` is the largest positive median, with
+paired ratios 0.9660–1.0219. The target `fastFingerprintIds128_1`
+is flat within its spread on Zen 5. This local relink combines
+the encoding change with the placement change that shortening
+instructions permits. The work report's Skylake-SP control used
+length-preserving prefixes to hold placement fixed.
+
+Fingerprint changes 143 index-only operands and reduces linked
+`.text` from 1,070,672 to 1,070,544 bytes. The two byte-division
+targets each lose nine static word zero-extension instructions.
+All 249 distinct default-suite modules, covering 252 plain or PGO
+contexts, are assembly-identical. The targeted external screen of
+327 functions in 121 retained Folly, zstd, OpenSSL and SPEC units
+with word-extension and dword-multiply instructions is also
+assembly-identical.
+
 ## 2026-12-06 18:17 UTC `47f68cb4`: constants carried through loops whose clobbers miss their class
 
 A rematerializable loop constant was left out of a loop with any clobbering
