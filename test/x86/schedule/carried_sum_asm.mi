@@ -1,0 +1,56 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @sum(ptr, i64, i16, i32)
+}
+g = import generic
+func @sum {
+  ^entry(%0:state, %p:llvm<ptr>, %count:llvm<i64>, %d:llvm<i16>, %start:llvm<i32>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1, %start, %d
+  ^loop(%3:state, %i:llvm<i64>, %carry:llvm<i32>, %input:llvm<i16>):
+    %opaque:llvm<i16>, %4:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("3d722c302c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i16 (i16)">, side_effects=true] %input, %3
+    %lsr.shl:llvm<i64> = g.shl %i, %2
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %read:llvm<i16>, %5:state = g.load [align=2] %scevgep, %4
+    %a:llvm<i32> = g.zext %opaque
+    %partial:llvm<i32> = g.add %carry, %a
+    %b:llvm<i32> = g.zext %read
+    %next:llvm<i32> = g.add %partial, %b
+    %6:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (i32)">, side_effects=true] %next, %5
+    %inc:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %count, %inc
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %6
+    > ^loop %6, %inc, %next, %opaque
+  ^exit(%7:state):
+    g.return
+    > ^abi_exit %7, %next
+  ^abi_exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// sum:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	jmp	.LBB0_1
+// 	.p2align	4
+// 	.p2align	6,,23
+// .LBB0_1:
+// 	#APP
+// 	#NO_APP
+// 	movzwl	%dx, %r8d
+// 	movzwl	(%rdi,%rax,2), %r9d
+// 	addl	%r8d, %r9d
+// 	addl	%r9d, %ecx
+// 	#APP
+// 	#NO_APP
+// 	incq	%rax
+// 	cmpq	%rax, %rsi
+// 	jne	.LBB0_1
+// 	movl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

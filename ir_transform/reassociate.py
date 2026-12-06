@@ -45,6 +45,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 
+from analysis.register_pressure import PressureBank, block_pressure
 from graph.loops import compute_loopinfo
 from ir.ir import (
     Block,
@@ -57,6 +58,7 @@ from ir.ir import (
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import MI_CLOBBERS, RegisterClassOperand, operand_constraints
 from mir.mistate import StateType
+from regalloc.liveness import LivenessInfo, compute_liveness
 
 Family = tuple[Hashable, int, int]
 
@@ -71,6 +73,7 @@ class ReassociationTarget:
     # load that selection left for allocation to fold. An operation reads at
     # most one operand of its pair from memory.
     folded_load: Callable[[Value], bool]
+    banks: Callable[[MIFunction], tuple[PressureBank, ...]]
 
 
 def reassociate_scheduled(
@@ -83,21 +86,144 @@ def reassociate_scheduled(
     assert function.has_property(SCHEDULED)
     info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     changed = False
+    liveness: LivenessInfo | None = None
+    banks: tuple[PressureBank, ...] | None = None
     for block in function.blocks:
         loop = info.node2loop.get(block)
-        if loop is not None and loop.depth > 0:
-            changed |= _reassociate_block(block, target)
+        if loop is None or loop.depth == 0:
+            continue
+        chain = _carried_chain(block, target)
+        if not chain:
+            changed |= _reassociate_block(block, target, chain)
+            continue
+        # Try the recurrence-biased schedule as a block. All operands stay
+        # in the same block, so its change in order preserves edge liveness.
+        original_order = list(block.operations)
+        original_values = [
+            (operand, operand.value)
+            for operation in original_order
+            if target.family(operation) is not None
+            for operand in operation.operands
+        ]
+        length = len(chain)
+        trial_changed = _reassociate_block(block, target, chain)
+        if len(chain) == length:
+            changed |= trial_changed
+            continue
+        if liveness is None:
+            liveness = compute_liveness(set(), function)
+        if banks is None:
+            banks = target.banks(function)
+        live_out = liveness[block].live_out
+        peaks = block_pressure(block, banks, live_out)
+        if all(peaks[bank.name].count <= len(bank.registers) for bank in banks):
+            changed = True
+            continue
+        new_order = list(block.operations)
+        new_values = [(operand, operand.value) for operand, _ in original_values]
+        block.operations[:] = original_order
+        for operand, value in original_values:
+            if operand.value is not value:
+                operand.set(value)
+        before = block_pressure(block, banks, live_out)
+        # Moving a sum to its late input keeps its two inputs live briefly
+        # in place of its single result. Bound that increase even when the
+        # block already exceeds the bank's estimated capacity.
+        if all(
+            peaks[bank.name].count
+            <= max(len(bank.registers), before[bank.name].count + 1)
+            for bank in banks
+        ):
+            block.operations[:] = new_order
+            for operand, value in new_values:
+                if operand.value is not value:
+                    operand.set(value)
+            changed = True
+            continue
+        changed |= _reassociate_block(block, target, {})
     return changed
 
 
-def _reassociate_block(block: Block, target: ReassociationTarget) -> bool:
+def _carried_chain(block: Block, target: ReassociationTarget) -> dict[Value, Value]:
+    """The operand that carries the recurrence at each associative operation.
+
+    Follow a direct backedge or a single-entry latch. Only associative
+    operations of the same family may link the loop argument to its update.
+    Track all local data dependencies to reject a pair whose other operand
+    depends on that argument as well.
+    """
+    updates: list[tuple[Value, ...]] = []
+    for edge in block.outs:
+        latch = edge.dest
+        if latch is block:
+            updates.append(tuple(operand.value for operand in edge.operands))
+        elif len(latch.ins) == len(latch.outs) == 1 and latch.outs[0].dest is block:
+            updates.append(
+                tuple(
+                    edge.operands[operand.value.number].value
+                    if operand.value.owner is latch
+                    else operand.value
+                    for operand in latch.outs[0].operands
+                )
+            )
+    if len(updates) != 1:
+        return {}
+    roots = [
+        (argument, result, family[0])
+        for argument, result in zip(block.arguments, updates[0], strict=True)
+        if isinstance(result.owner, Operation)
+        and result.owner.block is block
+        and result is result.owner.results[0]
+        and (family := target.family(result.owner)) is not None
+    ]
+    if not roots:
+        return {}
+    dependencies = {root: 1 << i for i, (root, _, _) in enumerate(roots)}
+    for operation in block.operations:
+        bits = 0
+        for operand in operation.operands:
+            if not isinstance(operand.value.type, StateType):
+                bits |= dependencies.get(operand.value, 0)
+        if bits:
+            for result in operation.results:
+                if not isinstance(result.type, StateType):
+                    dependencies[result] = bits
+    chain: dict[Value, Value] = {}
+    for root, update, kind in roots:
+        bit = dependencies[root]
+        path: dict[Value, Value] = {}
+        value = update
+        while value is not root and dependencies.get(value) == bit:
+            operation = value.owner
+            if not isinstance(operation, Operation) or operation.block is not block:
+                break
+            family = target.family(operation)
+            if family is None or family[0] != kind or value is not operation.results[0]:
+                break
+            _, i, j = family
+            first, second = operation.operands[i].value, operation.operands[j].value
+            first_dep = bool(dependencies.get(first, 0) & bit)
+            second_dep = bool(dependencies.get(second, 0) & bit)
+            if first_dep == second_dep:
+                break
+            carried = first if first_dep else second
+            path[value] = carried
+            value = carried
+        if value is root and len(path) >= 2:
+            chain.update(path)
+    return chain
+
+
+def _reassociate_block(
+    block: Block, target: ReassociationTarget, chain: dict[Value, Value]
+) -> bool:
     position = {operation: index for index, operation in enumerate(block.operations)}
     depth: dict[Value, int] = {}
     changed = False
     for operation in list(block.operations):
         family = target.family(operation)
         if family is not None and _reassociate(
-            operation, family, block, position, depth, target
+            operation, family, block, position, depth, target, chain
         ):
             changed = True
         ready = max(
@@ -121,6 +247,7 @@ def _reassociate(
     position: dict[Operation, int],
     depth: dict[Value, int],
     target: ReassociationTarget,
+    chain: dict[Value, Value],
 ) -> bool:
     """Swap an operand of `outer` with one of the operation computing its
     other operand where that shortens the chain to `outer`'s result."""
@@ -128,7 +255,7 @@ def _reassociate(
         return False
     kind, first, second = family
     step = target.latency(outer)
-    best: tuple[int, Operation, int, int] | None = None
+    best: tuple[tuple[bool, int], Operation, int, int] | None = None
     for inside, outside in ((first, second), (second, first)):
         inner = _inner(outer, inside, kind, block, position, target)
         if inner is None or not _replaceable(outer, outside):
@@ -141,39 +268,81 @@ def _reassociate(
             depth.get(value, 0)
             for value in (inner.operands[x].value, inner.operands[y].value, c)
         )
-        # Keep the later of the inner operands outside, with c inside instead.
-        late, early_depth = (y, dx) if dy >= dx else (x, dy)
+        links = chain.get(outer.results[0]) is inner.results[0]
+        carried = chain.get(inner.results[0]) if links else None
+        if carried is inner.operands[x].value:
+            late, early = x, y
+        elif carried is inner.operands[y].value or dy >= dx:
+            late, early = y, x
+        else:
+            late, early = x, y
         late_value = inner.operands[late].value
+        early_value = inner.operands[early].value
+        recurrence = late_value is carried
+        move = not _defined_before(c, inner, block, position)
         if (
             not _replaceable(inner, late)
             or not _same_slots(inner, late, outer, outside)
-            or not (_defined_before(c, inner, block, position) or _movable(inner))
+            or (move and not _movable(inner))
         ):
             continue
         before = max(max(dx, dy) + step, dc) + step
-        after = max(max(early_depth, dc) + step, max(dx, dy)) + step
-        early = inner.operands[x if late == y else y].value
-        if _memory_reads(target, early, c, late_value) < _memory_reads(
+        after = (
+            max(
+                max(depth.get(early_value, 0), dc) + step,
+                depth.get(late_value, 0),
+            )
+            + step
+        )
+        if _memory_reads(target, early_value, c, late_value) < _memory_reads(
             target, inner.operands[x].value, inner.operands[y].value, c
-        ) or _lengthens(inner, outer, late_value, c, block, position):
+        ):
             continue
-        if after < before and (best is None or after < best[0]):
-            best = (after, inner, late, outside)
+        if recurrence:
+            # Pure address sums can move down to a late operand, within a
+            # bank-checked block. Avoid extending the accumulator across a
+            # clobber (which may require extra saves even below peak demand).
+            if any(
+                operation.has_trait(MI_CLOBBERS)
+                for operation in block.operations[position[inner] + 1 : position[outer]]
+            ):
+                continue
+        elif after >= before or _lengthens(
+            inner, outer, late_value, c, block, position
+        ):
+            continue
+        score = (not recurrence, after)
+        if best is None or score < best[0]:
+            best = (score, inner, late, outside)
     if best is None:
         return False
-    _, inner, late, outside = best
+    (ordinary, _), inner, late, outside = best
     c = outer.operands[outside].value
     if not _defined_before(c, inner, block, position):
         # The schedule computes c between the two: the inner operation,
         # which only the outer one reads, follows it to the outer one.
         operations = block.operations
-        operations.remove(inner)
-        operations.insert(operations.index(outer), inner)
-        for index, operation in enumerate(operations):
-            position[operation] = index
+        start, end = position[inner], position[outer]
+        operations.pop(start)
+        operations.insert(end - 1, inner)
+        for index in range(start, end):
+            position[operations[index]] = index
     late_value = inner.operands[late].value
     inner.operands[late].set(c)
     outer.operands[outside].set(late_value)
+    if not ordinary:
+        # Prefer the previous accumulator as the destination where the
+        # target can use either operand in place.
+        if (
+            outside == second
+            and _replaceable(outer, first)
+            and _same_slots(outer, first, outer, second)
+        ):
+            value = outer.operands[first].value
+            outer.operands[first].set(late_value)
+            outer.operands[second].set(value)
+        chain[outer.results[0]] = late_value
+        del chain[inner.results[0]]
     inner_family = target.family(inner)
     assert inner_family is not None
     _, x, y = inner_family

@@ -26,7 +26,7 @@ from mir.mioperation import (
 )
 from mir.registers import Register, RegisterUnits
 from mir.traits import UNSCHEDULED
-from regalloc.liveness import compute_liveness, liveness_step_backward
+from regalloc.liveness import LiveValues, compute_liveness, liveness_step_backward
 
 
 @dataclass(slots=True, frozen=True)
@@ -239,23 +239,31 @@ def compute_register_pressure(
     for block in function.blocks:
         if only is not None and block not in only:
             continue
-        live = dict(liveness[block].live_out)
-        peaks = {
-            bank.name: PressurePeak(sum(bool(bank.domain(v.type)) for v in live))
-            for bank in banks
-        }
-        for index in range(len(block.operations) - 1, -1, -1):
-            operation = block.operations[index]
-            if not operation.has_trait(UNSCHEDULED):
-                for bank in banks:
-                    count = instruction_pressure(bank, operation, live)
-                    if count >= peaks[bank.name].count:
-                        peaks[bank.name] = PressurePeak(count, operation, index)
-            liveness_step_backward(set(), operation, live)
+        peaks = block_pressure(block, banks, liveness[block].live_out)
         blocks[block] = peaks
         for name, peak in peaks.items():
             maximum[name] = max(maximum[name], peak.count)
     return RegisterPressure(tuple(banks), blocks, maximum)
+
+
+def block_pressure(
+    block: Block, banks: Sequence[PressureBank], live_out: LiveValues
+) -> dict[str, PressurePeak]:
+    """Demand of a scheduled block with a known set of live-out values."""
+    live = dict(live_out)
+    peaks = {
+        bank.name: PressurePeak(sum(bool(bank.domain(v.type)) for v in live))
+        for bank in banks
+    }
+    for index in range(len(block.operations) - 1, -1, -1):
+        operation = block.operations[index]
+        if not operation.has_trait(UNSCHEDULED):
+            for bank in banks:
+                count = instruction_pressure(bank, operation, live)
+                if count >= peaks[bank.name].count:
+                    peaks[bank.name] = PressurePeak(count, operation, index)
+        liveness_step_backward(set(), operation, live)
+    return peaks
 
 
 def print_register_pressure(

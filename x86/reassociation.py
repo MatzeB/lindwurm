@@ -35,6 +35,7 @@ from .gen.instructions import (
 )
 from .latency import instruction_latency
 from .operands import AddressProperties, MemorySourceProperties, RelocationType
+from .register_pressure import x86_pressure_banks
 
 _REGISTER_FORMS: dict[OperationName, tuple[str, int]] = {
     I_ADD64rr: ("add", 64),
@@ -95,5 +96,8 @@ def x86_folded_load(value: Value) -> bool:
 
 
 X86_REASSOCIATION = ReassociationTarget(
-    family=x86_family, latency=instruction_latency, folded_load=x86_folded_load
+    family=x86_family,
+    latency=instruction_latency,
+    folded_load=x86_folded_load,
+    banks=x86_pressure_banks,
 )

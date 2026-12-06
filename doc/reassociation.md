@@ -17,12 +17,30 @@ clang's IR has both orders; which one a sum gets depends on its reassociation
 pass and on the round. `blake2b_compress`'s 12 unrolled rounds are one block,
 so every sum's depth is known inside it.
 
+## Loop-carried sums
+
+The ordinary depth model sees a loop argument as ready at the start of
+its block. For an accumulator, the backedge instead waits for its update.
+A chain such as `(carry + divisor) + dividend` repeats both additions on
+that dependency. Reassociating to `carry + (divisor + dividend)` leaves one
+addition on the recurrence. The divisor can come from inline assembly and
+the dividend from a load. Neither producer moves.
+
+The pass follows a backedge directly to its loop header or through a
+single-entry latch. It traces a chain of one associative operation family
+from the updated block argument back to its input. Local data dependencies
+must identify exactly one carried operand at each step. An operand that
+also depends on the accumulator, even through an address or a different
+operation, stops this special case. The pass prefers the carried input
+in the outer operation and puts it first when both slots are interchangeable,
+so it can remain in its register.
+
 ## Where it runs
 
-On scheduled machine MIR, between the scheduler and register allocation, and
-it only swaps two operands: the schedule, the instructions and the register
-pressure stay. `c`'s read moves up to the inner operation, `b`'s down to the
-outer one, and the two are usually adjacent.
+The pass runs on scheduled machine MIR between scheduling and register
+allocation. The ordinary transform swaps two operands. When the new
+inner input is scheduled later, a pure inner operation can move down
+next to its reader. The selected instructions stay the same.
 
 Only blocks of loops take part, where a cycle saved on a chain is saved again
 in every iteration, as cmov conversion considers innermost loops only. In
@@ -83,6 +101,13 @@ one step per operation. A swap must shorten the outer result's depth:
   (a load right in front of its reader), the inner operation moves down to
   the outer one if it writes nothing but its result. A flags write could land
   inside another flags value's lifetime, which x86 cannot spill.
+- A swap that shortens an explicit recurrence can move a pure inner
+  operation to a later input even when it lengthens a live range. A
+  clobber between the sums rules it out. Trial schedules must fit the
+  target register banks or raise an over-capacity peak by at most one
+  register. This allows the previous accumulator and the independent
+  input to stay live in place of their former sum. If the block exceeds
+  that allowance, use the ordinary reassociation path.
 
 ## Left out
 
