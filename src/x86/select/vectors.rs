@@ -12,7 +12,8 @@ use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::features::{
-    FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureSSE3, FeatureSSE41, FeatureSSSE3, FeatureVLX,
+    FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureSSE3, FeatureSSE41, FeatureSSSE3,
+    FeatureVLX,
 };
 use crate::x86::gen_tables::folds::{
     aes_instruction, masked_move_forms, movmsk_intrinsic, packed_abs_form, packed_extend_forms,
@@ -1829,6 +1830,33 @@ impl Selector<'_> {
 
     /// `opcode` of the two 128-bit halves of the 256-bit `value`: the upper one by
     /// `vextracti128`, the lower one read in place.
+    /// Keep each word's low byte without rounding or saturation (Python's
+    /// `_truncate_words_to_bytes`).
+    fn truncate_words_to_bytes(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+    ) -> Result<ValueId> {
+        let features = &self.policy.features;
+        if features.contains(FeatureAVX512)
+            && features.contains(FeatureBWI)
+            && features.contains(FeatureVLX)
+        {
+            return self.vector_unary(block, VPMOVWBZ128rr, "src", source, None);
+        }
+        // PSHUFB picks the low bytes in each 128-bit half. The high eight output bytes of each
+        // half are zero, and only the low ones are used.
+        let pattern = (0..16u32).fold(0u128, |bits, i| {
+            bits | (if i < 8 { u128::from(2 * i) } else { 0x80 }) << (8 * i)
+        });
+        let pattern = self.bits128(pattern)?;
+        let shuffled = self.vector_binary(block, PSHUFBrr, source, pattern)?;
+        if self.ymm {
+            return self.fold_halves(block, PUNPCKLQDQrr, shuffled);
+        }
+        Ok(shuffled)
+    }
+
     pub(super) fn fold_halves(
         &mut self,
         block: crate::ir::BlockId,
@@ -3406,6 +3434,16 @@ impl Selector<'_> {
         let mut result = source;
         if width > target_width {
             let mut top = self.top_bits(operation, source, width, target_width);
+            if width == 16
+                && target_width == 8
+                && top.sign <= 8
+                && top.zero < 8
+                && self.policy.features.contains(FeatureSSSE3)
+            {
+                return Ok(Selected::Value(
+                    self.truncate_words_to_bytes(block, source)?,
+                ));
+            }
             if vector_bits(&source_type)? == 256 {
                 // The first halving in each half of the YMM register, then the two halves joined
                 // into one XMM register; the rest as for 128 bits.
