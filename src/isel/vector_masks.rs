@@ -934,6 +934,31 @@ fn blend<X>(
 }
 
 /// The integer mask of group member `value`, from its definition.
+/// Materialize mask definitions before their readers in unscheduled MIR (Python
+/// `_make_dependencies`).
+fn make_dependencies<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
+    let mut stack = vec![value];
+    while let Some(&current) = stack.last() {
+        let ValueProducer::Operation(owner) = cx.context.value(current).owner else {
+            unreachable!("a mask defined by an operation")
+        };
+        let dependency = cx
+            .context
+            .operation(owner)
+            .operands()
+            .iter()
+            .filter_map(|&operand| cx.context.operand(operand).value)
+            .find(|source| state.width.contains_key(source) && !state.new.contains_key(source));
+        match dependency {
+            Some(source) => stack.push(source),
+            None => {
+                stack.pop();
+                make(cx, state, current);
+            }
+        }
+    }
+}
+
 fn make<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
     let ValueProducer::Operation(owner) = cx.context.value(value).owner else {
         return;
@@ -1607,9 +1632,13 @@ pub fn lower_vector_masks<X, T: MaskTarget>(
         }
     }
     let members: HashSet<ValueId> = selected.iter().flatten().copied().collect();
+    // In group order, visiting dependencies first when a rewrite appended their definitions
+    // after a reader.
     for group in &selected {
         for &value in group {
-            make(cx, &mut state, value);
+            if !state.new.contains_key(&value) {
+                make_dependencies(cx, &mut state, value);
+            }
         }
     }
     for &argument in &arguments {
