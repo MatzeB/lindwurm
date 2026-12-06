@@ -38,17 +38,13 @@ feed, so a copy that reads them in place of the arguments is correct as is.
   allocation it is not, as in LLVM: a call constrains allocation and saving
   around it at each copy.
 
-`duplicate_jump_targets(function, clone_properties, limit, make_jump)` runs
-after `layout_blocks()` (it requires `BLOCKS_LAYOUTED`) and replaces the jump
-that ends a block with a copy of its target where that target holds at most
+`duplicate_jump_targets(function, clone_properties, limit)` runs after
+`layout_blocks()` (it requires `BLOCKS_LAYOUTED`) and replaces the jump that
+ends a block with a copy of its target where that target holds at most
 `limit` instructions, ends in an unconditional jump of its own, and neither
 comes next nor falls through into its successor. The copy's jump gets an
 edge to that successor, passing what the target passed, mapped through the
-copy. A conditional branch neither of whose targets comes next takes such
-a copy as well, in a new block on the edge to its more probable target of
-that kind, placed right behind it (`make_jump` ends the new block before
-the copy replaces that jump): emission falls into it instead of jumping
-to the target. A target whose predecessors all took copies goes. Targets that are
+copy. A target whose predecessors all took copies goes. Targets that are
 entered by an indirect branch, landing pads, the entry, blocks that jump to
 themselves and blocks whose values are used beyond their outgoing edge stay.
 
@@ -93,7 +89,6 @@ from ir.ssa_construction import (
 )
 from mir.block_address import is_block_address_branch
 from mir.branch_probability import mir_branch_probabilities
-from mir.critical_edges import split_edge
 from mir.infinite_loops import emitted_blocks
 from mir.jump_table import block_jump_table
 from mir.mifunction import (
@@ -103,7 +98,6 @@ from mir.mifunction import (
     block_address,
     copy_successor_probabilities,
     is_landing_pad,
-    successor_probabilities,
 )
 from mir.mioperation import (
     IS_CALL,
@@ -445,50 +439,13 @@ def _jump_tail(
     )
 
 
-def _branch_tail(
-    source: Block,
-    entry: Block,
-    following: dict[Block, Block],
-    limit: int,
-    clone_properties: CloneProperties,
-) -> int | None:
-    """The outgoing slot of the conditional branch ending `source` whose
-    target may take a copy behind it: neither target comes next, and of
-    those that are jump tails the more probable one."""
-    if (
-        len(source.outs) != 2
-        or _shape(source) is not ControlFlowShape.CONDITIONAL
-        or source.terminator().results
-    ):
-        return None
-    successor = following.get(source)
-    if any(edge.dest is successor for edge in source.outs):
-        return None
-    probabilities = successor_probabilities(source) or (1, 1)
-    candidates = [
-        index
-        for index, edge in enumerate(source.outs)
-        if edge.dest is not source
-        and edge.dest is not entry
-        and _jump_tail(edge.dest, following, limit, clone_properties)
-    ]
-    if not candidates:
-        return None
-    # On a tie the jump emission would put on the not-taken target.
-    return max(candidates, key=lambda index: (probabilities[index], index))
-
-
 def duplicate_jump_targets(
-    function: MIFunction,
-    clone_properties: CloneProperties,
-    limit: int,
-    make_jump: Callable[[Block], object] | None = None,
+    function: MIFunction, clone_properties: CloneProperties, limit: int
 ) -> None:
     """After layout, replace each jump to a block of at most `limit`
     instructions that ends in a jump of its own, does not come next and
-    does not fall through, with a copy of that block; with `make_jump`,
-    give a conditional branch that has neither target next such a copy
-    behind it (see the module documentation)."""
+    does not fall through, with a copy of that block (see the module
+    documentation)."""
     assert function.has_property(BLOCKS_LAYOUTED)
     if limit <= 0:
         return
@@ -497,23 +454,6 @@ def duplicate_jump_targets(
     following = dict(pairwise(layout))
     targets: list[Block] = []
     for source in layout:
-        if (
-            make_jump is not None
-            and (
-                slot := _branch_tail(source, entry, following, limit, clone_properties)
-            )
-            is not None
-        ):
-            target = source.outs[slot].dest
-            block = split_edge(function, source.outs[slot])
-            make_jump(block)
-            values = [operand.value for operand in block.outs[0].operands]
-            _copy_into(target, block, values, clone_properties)
-            if source in following:
-                following[block] = following[source]
-            following[source] = block
-            targets.append(target)
-            continue
         if not _jumps(source):
             continue
         target = source.outs[0].dest
