@@ -47,6 +47,44 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 09:44 UTC `69ecdbf81`: Packed divisibility and unsigned qword division
+
+Pinned Folly PGO+ThinLTO DivisionBench, LLVM 23.1, native Zen 5. Relinked
+only the DivisionBench backend object for baseline `9ed54dc58` and
+candidate `69ecdbf81`, with identical post-ThinLTO IR. DynamoRIO main
+image Ir at 65,536 iterations minus the count at two iterations. The llc
+column is from the retained `-O3` binary built with the same pinned
+profile. No cycle timings.
+
+| Registration | Baseline Ir | Candidate Ir | llc Ir |
+| --- | ---: | ---: | ---: |
+| literal_tput_divisor_of_u64 | 1,207,221 | 95,225 | 86,036 |
+| literal_tput_div_u64 | 880,606 | 200,696 | 200,694 |
+| literal_tput_divisor_of_u32 | 356,775 | 96,745 | 57,329 |
+| literal_tput_div_u32 | 242,119 | 112,624 | 77,816 |
+
+The u8 and u16 variants arrived scalar and their counts stayed flat.
+Unsigned 64-bit divisibility retains the packed compare and accumulation
+and uses full-width gathers. Literal quotient synthesizes the high qword
+products with packed unsigned dword multiplies. The extra dword-case Ir
+includes mask conversions and copies around the gathers.
+
+The default PGO+ThinLTO check passed all 252 reference checks and
+profiles. Of 126 assembly units, 117 were byte-identical. All nine
+changed units passed the register-allocation checker. Total Ir fell
+2.75% (1,250,541,721,126 to 1,216,126,919,030), with no workload increase.
+PolyBench lu and ludcmp each saved 12.264 billion instructions, mainly in
+`init_array`, where ZMM gathers keep the connected arithmetic wide.
+Floyd–Warshall's initializer folds the remainder tests. Its original
+compile failure exposed a mask dependency-order bug, now covered by the
+combined compare regression fixture.
+
+The plain default gate also passed all 252 checks and profiles. Of 126
+assembly units, 116 were byte-identical. Total Ir fell 2.96%
+(1,161,759,272,456 to 1,127,370,271,115). No workload executed more
+instructions. Plain gramschmidt and n-body grew by 230 and 21 symbol
+bytes, respectively. n-body had unchanged Ir.
+
 ## 2026-12-06 07:52 UTC `0183e92ea`: Loop-carried integer sums
 
 Zen 5, LLVM 23.1, DynamoRIO, baseline `095fbf2bd`. The default
