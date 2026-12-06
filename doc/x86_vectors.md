@@ -1171,7 +1171,9 @@ pieces when a gather component consumes an entire wide vector through
 scalar lane stores, as when scalar lowering expands a scatter. The
 narrower schedule can begin processing and storing one half while the
 other gather is in flight. Packed consumers still use the normal width
-cost, and a required wide intrinsic keeps its width.
+cost, and a required wide intrinsic keeps its width. This test considers
+extracts from packed data vectors. Extracts from masks or scalarized
+lane types do not count as stores of a wide vector.
 
 ### The generic form
 

@@ -1678,7 +1678,11 @@ def _stores_all_lanes(component: list[Operation]) -> bool:
         seen.add(vector)
         typ = g.value_type(vector)
         assert isinstance(typ, VectorType)
-        if element_bits(typ) * typ.num_elements < 512:
+        if (
+            typ.element_type == typ_i1
+            or lane_only(typ)
+            or element_bits(typ) * typ.num_elements < 512
+        ):
             continue
         if len(vector.uses) < typ.num_elements:
             continue
