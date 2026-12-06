@@ -4,7 +4,7 @@
 //! index takes a YMM register. A form gathers a fixed number of lanes, and a gather of fewer has
 //! the mask clear in the others, which the instruction then neither loads nor faults on.
 use super::{Result, Selected, Selector};
-use crate::ir::{BlockId, OperationId, ValueId};
+use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType};
 use crate::x86::builder::{Address, Input, MachineBuilder};
@@ -64,10 +64,30 @@ impl Selector<'_> {
 
     /// Concatenate two eight-lane compare masks in the opmask registers (Python's
     /// `_joined_compare_mask`).
-    fn joined_compare_mask(&mut self, block: BlockId, mask: ValueId) -> Result<Option<ValueId>> {
+    fn joined_compare_mask(
+        &mut self,
+        block: BlockId,
+        gather: OperationId,
+        mask: ValueId,
+    ) -> Result<Option<ValueId>> {
         if matchers::value_type(self.cx, mask) != vector_of(LlvmType::Integer(32), 16)
             || !matchers::matches(self.cx, mask, &[GenericOp::ShuffleVector])
         {
+            return Ok(None);
+        }
+        // The other memory reader already packs this mask. Share that result and let allocation
+        // copy it for the gather's destructive operand.
+        let shared = self.cx.value(mask).uses().iter().any(|&use_| {
+            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else {
+                return false;
+            };
+            user != gather
+                && (matches!(
+                    GenericOp::from_id(self.cx.opcode(user)),
+                    Some(GenericOp::Gather | GenericOp::Scatter)
+                ) || crate::isel::masked_memory::masked_kind_in(self.cx, user).is_some())
+        });
+        if shared {
             return Ok(None);
         }
         let inputs = matchers::data_inputs(
@@ -457,7 +477,7 @@ impl Selector<'_> {
         }
         let mask_value: Option<ValueId> = if self.zmm {
             Some(match &active {
-                None => match self.joined_compare_mask(block, mask)? {
+                None => match self.joined_compare_mask(block, gather, mask)? {
                     Some(register) => register,
                     None => self.mask_register(block, mask)?,
                 },
