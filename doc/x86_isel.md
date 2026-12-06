@@ -3107,7 +3107,8 @@ Both preserve flags, so this also works across a live comparison. An RSP
 base saves the SIB byte that LEA requires; equal source and destination
 registers then use ordinary identity-copy removal when there is no ordering
 input. Frame-ordering inputs remain on the MOV. State-producing frame anchors,
-relocations, indexed/scaled addresses and narrowing LEAs retain their forms.
+relocations, indexed/scaled addresses and narrowing LEAs retain their forms
+in this copy rule.
 `test/x86/frame_layout/identity_lea.mi` covers these boundaries.
 
 A whole-register `MOV64rr` whose allocated source and destination agree is
@@ -3124,6 +3125,15 @@ instructions too. Coalesced 32/64-bit LEAs become ADD/SUB for a displacement,
 ADD for two unscaled registers, or ADD of a register to itself for a doubled
 index. Introducing a flags result requires dead EFLAGS. Source and destination
 must already share a register, so no copies or rescheduling are needed.
+
+On tunings with `TuningSlow3OpsLEA`, a LEA with a base, an index and a
+nonzero integer displacement can use a simpler LEA followed by an add
+in the same assigned destination. The split requires dead EFLAGS and
+leaves stateful or symbolic forms alone. As in LLVM's `X86FixupLEAs`,
+equal unscaled input registers can become one scaled term. An RBP or
+R13 base can move to the unscaled index, or the wide form can add it
+after computing the scaled part if the destination preserves it.
+The liveness walk collects splits before any length-growing edits.
 
 An addition of a negation that nothing else reads, where neither reads
 flags, becomes a subtraction: `neg %r; add %r, %d` is `sub %r, %d`, and

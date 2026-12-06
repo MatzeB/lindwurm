@@ -80,7 +80,8 @@ func @fadd_half {
 // 	movl	%edx, %r8d
 // 	shrl	$13, %r8d
 // 	andl	$1, %r8d
-// 	leal	-939520001(%rdx,%r8), %r8d
+// 	leal	(%rdx,%r8), %r8d
+// 	addl	$-939520001, %r8d
 // 	shrl	$13, %r8d
 // 	cmpl	$947912704, %edx
 // 	cmovbl	%esi, %r8d
@@ -161,7 +162,8 @@ func @fmaximum_bfloat {
 // 	shrl	$16, %edx
 // 	movl	%edx, %esi
 // 	andl	$1, %esi
-// 	leal	32767(%rcx,%rsi), %esi
+// 	leal	(%rcx,%rsi), %esi
+// 	addl	$32767, %esi
 // 	shrl	$16, %esi
 // 	orl	$64, %edx
 // 	andl	$2147483647, %ecx
@@ -217,7 +219,8 @@ func @fsub_one_half {
 // 	movl	%edx, %r8d
 // 	shrl	$13, %r8d
 // 	andl	$1, %r8d
-// 	leal	-939520001(%rdx,%r8), %r8d
+// 	leal	(%rdx,%r8), %r8d
+// 	addl	$-939520001, %r8d
 // 	shrl	$13, %r8d
 // 	cmpl	$947912704, %edx
 // 	cmovbl	%esi, %r8d
@@ -283,7 +286,8 @@ func @fmaximum_unread_bfloat {
 // 	shrl	$16, %edx
 // 	movl	%edx, %esi
 // 	andl	$1, %esi
-// 	leal	32767(%rcx,%rsi), %esi
+// 	leal	(%rcx,%rsi), %esi
+// 	addl	$32767, %esi
 // 	shrl	$16, %esi
 // 	orl	$64, %edx
 // 	andl	$2147483647, %ecx

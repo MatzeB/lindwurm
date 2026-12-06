@@ -75,7 +75,8 @@ func @gallop_bisect {
 // 	shrq	$1, %rax
 // 	cmpl	%edx, (%rdi,%rax,4)
 // 	jae	.LBB0_1
-// 	leaq	4(%rdi,%rax,4), %rdi
+// 	leaq	(%rdi,%rax,4), %rdi
+// 	addq	$4, %rdi
 // 	jmp	.LBB0_2
 // .LBB0_5:
 // 	movq	%rdi, %rax

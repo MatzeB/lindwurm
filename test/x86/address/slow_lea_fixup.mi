@@ -1,0 +1,110 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+
+// ADD would clobber the comparison's flags.
+func @flags_live scheduled registers_assigned {
+  attributes "target-cpu"="skylake"
+  ^entry(%s:state, %p:x.rdi, %i:x.rsi):
+    %f:x.eflags = x.TEST64rr %p:x.gr64, %p:x.gr64
+    %r:x.gr64[x.rax] = x.LEA64r [42(#0,#1,4)] %p:x.gr64, %i:x.gr64
+    %bit:x.gr8[x.dl] = x.SETCCr [$x.not_equal] %f:x.eflags
+    x.RET64
+    > ^exit %s, %r, %bit
+  ^exit(%out_s:state, %out:x.rax, %out_bit:x.dl):
+}
+// ```output
+// func @flags_live scheduled registers_assigned {
+//   attributes "target-cpu"="skylake"
+//   ^entry(%s:state, %p:x.rdi, %i:x.rsi):
+//     %f:x.eflags = x.TEST64rr %p:x.gr64, %p:x.gr64
+//     %r:x.gr64[x.rax] = x.LEA64r [42(#0,#1,4)] %p:x.gr64, %i:x.gr64
+//     %bit:x.gr8[x.dl] = x.SETCCr [$x.not_equal] %f:x.eflags
+//     x.RET64
+//     > ^exit %s, %r, %bit
+//   ^exit(%out_s:state, %out:x.rax, %out_bit:x.dl):
+// }
+// ```
+
+// At scale one, keep the unscaled sum and exchange the slow base.
+func @swap_r13 scheduled registers_assigned {
+  attributes "target-cpu"="skylake"
+  ^entry(%s:state, %p:x.r13, %i:x.rsi):
+    %r:x.gr64[x.rax] = x.LEA64r [42(#0,#1)] %p:x.gr64, %i:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @swap_r13 scheduled registers_assigned {
+//   attributes "target-cpu"="skylake"
+//   ^entry(%s:state, %p:x.r13, %i:x.rsi):
+//     %0:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %i:x.gr64, %p:x.gr64
+//     %1:x.gr64[x.rax], %2:x.eflags = x.ADD64ri32 [42] %0:x.gr64
+//     x.RET64
+//     > ^exit %s, %1
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```
+
+// With a scaled index, add the base only after calculating the scaled part.
+func @add_r13 scheduled registers_assigned {
+  attributes "target-cpu"="skylake"
+  ^entry(%s:state, %p:x.r13, %i:x.rsi):
+    %r:x.gr64[x.rax] = x.LEA64r [42(#0,#1,4)] %p:x.gr64, %i:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @add_r13 scheduled registers_assigned {
+//   attributes "target-cpu"="skylake"
+//   ^entry(%s:state, %p:x.r13, %i:x.rsi):
+//     %0:x.gr64[x.rax] = x.LEA64r [42(,#0,4)] %i:x.gr64
+//     %1:x.gr64[x.rax], %2:x.eflags = x.ADD64rr %0:x.gr64, %p:x.gr64
+//     x.RET64
+//     > ^exit %s, %1
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```
+
+// The same split would lose the base here.
+func @keep_r13 scheduled registers_assigned {
+  attributes "target-cpu"="skylake"
+  ^entry(%s:state, %p:x.r13, %i:x.rsi):
+    %r:x.gr64[x.r13] = x.LEA64r [42(#0,#1,4)] %p:x.gr64, %i:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.r13):
+}
+// ```output
+// func @keep_r13 scheduled registers_assigned {
+//   attributes "target-cpu"="skylake"
+//   ^entry(%s:state, %p:x.r13, %i:x.rsi):
+//     %r:x.gr64[x.r13] = x.LEA64r [42(#0,#1,4)] %p:x.gr64, %i:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%out_s:state, %out:x.r13):
+// }
+// ```
+
+// One scaled term suffices when both operands name the same register.
+func @double_addend scheduled registers_assigned {
+  attributes "target-cpu"="skylake"
+  ^entry(%s:state, %p:x.rdi):
+    %r:x.gr64[x.rax] = x.LEA64r [42(#0,#1)] %p:x.gr64, %p:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @double_addend scheduled registers_assigned {
+//   attributes "target-cpu"="skylake"
+//   ^entry(%s:state, %p:x.rdi):
+//     %0:x.gr64[x.rax] = x.LEA64r [42(,#0,2)] %p:x.gr64
+//     x.RET64
+//     > ^exit %s, %0
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```

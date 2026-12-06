@@ -414,7 +414,8 @@ func @all {
 // 	.cfi_def_cfa_offset 80
 // 	leaq	(%rdx,%rcx), %rbx
 // 	leaq	back(%rip), %rdx
-// 	leaq	-4(%rdx,%rcx), %rdx
+// 	leaq	(%rdx,%rcx), %rdx
+// 	addq	$-4, %rdx
 // 	leaq	(%rdx,%rax,4), %r14
 // 	leaq	placed(%rip), %r15
 // 	leal	1(%rdi), %r12d

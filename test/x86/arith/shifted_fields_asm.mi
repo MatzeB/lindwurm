@@ -127,7 +127,8 @@ func @slot32_member {
 // 	.cfi_startproc
 // 	shrl	$1, %esi
 // 	andl	$8160, %esi
-// 	leaq	8(%rdi,%rsi), %rax
+// 	leaq	(%rdi,%rsi), %rax
+// 	addq	$8, %rax
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -123,7 +123,7 @@ func @first_less {
 // 	je	.LBB1_2
 // 	setge	%al
 // 	movzbl	%al, %eax
-// 	leal	-1(%rax,%rax), %eax
+// 	leal	-1(,%rax,2), %eax
 // 	retq
 // .LBB1_2:
 // 	movl	4(%rdi), %edi

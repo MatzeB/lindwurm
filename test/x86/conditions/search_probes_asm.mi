@@ -59,7 +59,7 @@ func @lower_bound {
 // .LBB0_1:
 // 	retq
 // 	.p2align	4
-// 	.p2align	6,,36
+// 	.p2align	6,,39
 // .LBB0_2:
 // 	movq	%rcx, %rsi
 // 	testq	%rcx, %rcx
@@ -69,7 +69,8 @@ func @lower_bound {
 // 	shrq	$1, %rcx
 // 	cmpl	%edx, (%rax,%rcx,4)
 // 	jge	.LBB0_2
-// 	leaq	4(%rax,%rcx,4), %rax
+// 	leaq	(%rax,%rcx,4), %rax
+// 	addq	$4, %rax
 // 	notq	%rcx
 // 	addq	%rsi, %rcx
 // 	jmp	.LBB0_2

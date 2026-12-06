@@ -148,7 +148,7 @@ func @reduce_zero {
 // 	xorl	%eax, %eax
 // 	ptest	%xmm0, %xmm0
 // 	setne	%al
-// 	leal	7(%rax,%rax), %eax
+// 	leal	7(,%rax,2), %eax
 // 	retq
 // ```
 func @reduce_and_zero {

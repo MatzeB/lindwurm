@@ -1,0 +1,114 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @scale_skylake(i64, i64) #0
+declare i32 @scale_haswell(i32, i32) #1
+declare i64 @scale_v3(i64, i64) #2
+declare i64 @scale_zen4(i64, i64) #3
+declare i64 @scale_zen5(i64, i64) #4
+attributes #0 = { "target-cpu"="haswell" "tune-cpu"="skylake" }
+attributes #1 = { "target-cpu"="haswell" }
+attributes #2 = { "target-cpu"="x86-64-v3" }
+attributes #3 = { "target-cpu"="haswell" "tune-cpu"="znver4" }
+attributes #4 = { "target-cpu"="haswell" "tune-cpu"="znver5" }
+}
+g = import generic
+func @scale_skylake {
+  attributes "target-cpu"="haswell" "tune-cpu"="skylake"
+  ^entry(%0:state, %base:llvm<i64>, %index:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2]
+    %scaled:llvm<i64> = g.shl %index, %1
+    %sum:llvm<i64> = g.add %base, %scaled
+    %2:llvm<i64> = g.iconst [42]
+    %result:llvm<i64> = g.add %sum, %2
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// scale_skylake:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rsi,4), %rax
+// 	addq	$42, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scale_haswell {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %base:llvm<i32>, %index:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %scaled:llvm<i32> = g.shl %index, %1
+    %sum:llvm<i32> = g.add %base, %scaled
+    %2:llvm<i32> = g.iconst [-17]
+    %result:llvm<i32> = g.add %sum, %2
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// scale_haswell:
+// 	.cfi_startproc
+// 	leal	(%rdi,%rsi,4), %eax
+// 	addl	$-17, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scale_v3 {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %base:llvm<i64>, %index:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2]
+    %scaled:llvm<i64> = g.shl %index, %1
+    %sum:llvm<i64> = g.add %base, %scaled
+    %2:llvm<i64> = g.iconst [7]
+    %result:llvm<i64> = g.add %sum, %2
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// scale_v3:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rsi,4), %rax
+// 	addq	$7, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scale_zen4 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %base:llvm<i64>, %index:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2]
+    %scaled:llvm<i64> = g.shl %index, %1
+    %sum:llvm<i64> = g.add %base, %scaled
+    %2:llvm<i64> = g.iconst [42]
+    %result:llvm<i64> = g.add %sum, %2
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// scale_zen4:
+// 	.cfi_startproc
+// 	leaq	42(%rdi,%rsi,4), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scale_zen5 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver5"
+  ^entry(%0:state, %base:llvm<i64>, %index:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2]
+    %scaled:llvm<i64> = g.shl %index, %1
+    %sum:llvm<i64> = g.add %base, %scaled
+    %2:llvm<i64> = g.iconst [42]
+    %result:llvm<i64> = g.add %sum, %2
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// scale_zen5:
+// 	.cfi_startproc
+// 	leaq	42(%rdi,%rsi,4), %rax
+// 	retq
+// 	.cfi_endproc
+// ```

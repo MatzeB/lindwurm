@@ -341,7 +341,7 @@ func @memcmp_3 {
 // 	je	.LBB13_2
 // 	setae	%al
 // 	movzbl	%al, %eax
-// 	leal	-1(%rax,%rax), %eax
+// 	leal	-1(,%rax,2), %eax
 // 	retq
 // .LBB13_2:
 // 	movzbl	2(%rdi), %eax
@@ -375,7 +375,7 @@ func @memcmp_12 {
 // 	xorl	%edx, %edx
 // 	cmpq	%rcx, %rax
 // 	setae	%dl
-// 	leal	-1(%rdx,%rdx), %eax
+// 	leal	-1(,%rdx,2), %eax
 // 	retq
 // .LBB14_3:
 // 	xorl	%eax, %eax
@@ -407,7 +407,7 @@ func @memcmp_7 {
 // 	xorl	%edx, %edx
 // 	cmpl	%ecx, %eax
 // 	setae	%dl
-// 	leal	-1(%rdx,%rdx), %eax
+// 	leal	-1(,%rdx,2), %eax
 // 	retq
 // .LBB15_3:
 // 	xorl	%eax, %eax

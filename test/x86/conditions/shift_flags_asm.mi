@@ -269,7 +269,7 @@ func @sar64_edge {
 // 	testq	%rbx, %rbx
 // 	sete	%al
 // 	leaq	(%rax,%rax,4), %rax
-// 	leaq	31(%rax,%rax), %rax
+// 	leaq	31(,%rax,2), %rax
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -281,7 +281,7 @@ func @sar64_edge {
 // 	testq	%rbx, %rbx
 // 	sete	%al
 // 	leaq	(%rax,%rax,2), %rax
-// 	leaq	17(%rax,%rax), %rax
+// 	leaq	17(,%rax,2), %rax
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq

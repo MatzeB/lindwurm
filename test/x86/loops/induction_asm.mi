@@ -148,7 +148,8 @@ func @steps {
 // 	xorl	%eax, %eax
 // 	.p2align	5
 // .LBB1_1:
-// 	leal	-3(%rdi,%rax), %eax
+// 	leal	(%rdi,%rax), %eax
+// 	addl	$-3, %eax
 // 	subl	$3, %edi
 // 	cmpl	$4, %edi
 // 	jge	.LBB1_1
@@ -240,7 +241,8 @@ func @two_entries {
 // 	subq	$2, %rsi
 // 	.p2align	5
 // .LBB3_3:
-// 	leaq	2(%rsi,%rax), %rax
+// 	leaq	(%rsi,%rax), %rax
+// 	addq	$2, %rax
 // 	addq	$2, %rsi
 // 	cmpq	$100, %rsi
 // 	jbe	.LBB3_3

@@ -266,7 +266,8 @@ func @item_check {
 // 	.p2align	4
 // .LBB2_2:
 // 	callq	item_check
-// 	leaq	1(%r15,%rax), %r15
+// 	leaq	(%r15,%rax), %r15
+// 	incq	%r15
 // 	movq	8(%r14), %r14
 // 	movq	(%r14), %rdi
 // 	testq	%rdi, %rdi

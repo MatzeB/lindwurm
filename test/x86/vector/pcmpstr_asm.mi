@@ -557,7 +557,8 @@ func @find_byte {
 // 	movups	16(%rdi), %xmm1
 // 	pcmpistri	$0, %xmm1, %xmm0
 // 	jae	.LBB26_1
-// 	leaq	16(%rdi,%rcx), %rax
+// 	leaq	(%rdi,%rcx), %rax
+// 	addq	$16, %rax
 // 	retq
 // ```
 func @istri_avx {

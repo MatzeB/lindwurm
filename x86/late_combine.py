@@ -19,6 +19,8 @@ as does a LEA that sums one, made in a copy, with another register.
 Branch terminators and their ordered successor probabilities stay intact.
 A shared base/index LEA folds into nearby local memory users when its source
 registers keep their bits through the last address read.
+On slow-three-operand tunings, a LEA with a base, index and displacement
+can become a simpler LEA and an add when flags are dead.
 Repeated constants, vector zeroes and general register immediates, reuse a
 prior materialization of the same bits in the same assigned register
 within a bounded window, following only unique predecessors and stopping
@@ -136,7 +138,9 @@ from .gen.registers import (
     R_R9,
     R_R10,
     R_R11,
+    R_R13,
     R_RAX,
+    R_RBP,
     R_RCX,
     R_RDI,
     R_RDX,
@@ -248,6 +252,83 @@ def _match_scale(
     if flags_liveness.live_after(operation):
         return None
     return (I_SHL64ri if operation.name is I_LEA64r else I_SHL32ri), (source,), shift
+
+
+def _slow_lea_offset(operation: Operation) -> int | None:
+    """A three-input LEA with an encodable immediate and no state operands."""
+    address = cast(MemorySourceProperties, operation.properties).src
+    constant = address.address
+    if (
+        len(operation.operands) != 2
+        or len(operation.results) != 1
+        or address.base < 0
+        or address.index < 0
+        or address.base == address.index
+        or address.segment is not None
+        or constant is None
+        or constant.relocation is not RelocationType.ABSOLUTE
+        or constant.symbol_or_stackaddress is not None
+        or constant.offset == 0
+        or not -(1 << 31) <= constant.offset < 1 << 31
+    ):
+        return None
+    return constant.offset
+
+
+def _split_slow_lea(operation: Operation, amount: int, policy: X86Policy) -> None:
+    """Rewrite a three-input LEA whose output can reuse its assigned register.
+
+    As in LLVM's X86FixupLEAs, avoid RBP and R13 as the base of the new
+    two-register LEA. With a scaled index, keep the displacement on the
+    index and add the base separately if the assignment permits it.
+    """
+    lea = I_LEA64r if operation.name is I_LEA64r else I_LEA64_32r
+    wide = lea is I_LEA64r
+    address = cast(MemorySourceProperties, operation.properties).src
+    base = operation.operands[address.base].value
+    index = operation.operands[address.index].value
+    dest = assigned_register(operation.results[0])
+    base_reg = assigned_register(base)
+    index_reg = assigned_register(index)
+    assert dest is not None and base_reg is not None and index_reg is not None
+    scale = address.scale
+    add_base = False
+    if scale == 0 and base_reg is index_reg:
+        # x + x + amount uses a single scaled term.
+        prefix_base, scale = None, 1
+        displacement = address.address
+        suffix = None
+    else:
+        prefix_base, displacement = base, None
+        if base_reg in (R_RBP, R_R13):
+            if scale == 0 and index_reg not in (R_RBP, R_R13):
+                prefix_base, index = index, base
+            elif wide and dest is not base_reg:
+                prefix_base, displacement = None, address.address
+                add_base = True
+            else:
+                return
+        if add_base:
+            suffix = I_ADD64rr
+        elif policy.use_inc_dec and amount in (-1, 1):
+            suffix = _incdec(wide, amount)
+        else:
+            suffix = I_ADD64ri32 if wide else I_ADD32ri
+
+    prefix = Operation(lea, INVALID_BLOCK, lea.properties_type())
+    add_address_op(prefix, lea.OP_src, displacement, prefix_base, index, scale)
+    result = add_reg_res(prefix, lea.RES_dst)
+    assert isinstance(result.type, RegisterClassResult)
+    result.type._register = dest
+    insert_before(operation, prefix)
+    if suffix is None:
+        replace_uses_with(operation.results[0], result)
+        invalidate_operation(operation)
+    elif add_base:
+        _replace(operation, (suffix, (result, base), None))
+    else:
+        immediate = amount if suffix in (I_ADD64ri32, I_ADD32ri) else None
+        _replace(operation, (suffix, (result,), immediate))
 
 
 def _carry_unread(flags: Value) -> bool:
@@ -1170,6 +1251,13 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
     # Allocation fixed copy locations and spill widths. Cyclic facts can now
     # remove identity copies without widening values preserved across calls.
     extensions = KnownExtensions(x86_extension_rule, infer_argument_cycles=True)
+    # Apply length-growing splits after the liveness walk so the backward
+    # cursor does not need to rescan the block after each insertion.
+    slow_leas: list[tuple[Operation, int]] = []
+    split_slow_leas = (
+        X86Feature.TuningSlow3OpsLEA in policy.features
+        and X86Feature.TuningSlowLEA not in policy.features
+    )
     for block in function.blocks:
         for operation in reversed(block.operations.copy()):
             if operation.block is not block:
@@ -1216,6 +1304,13 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                 if _fold_shared_lea(operation):
                     continue
                 match = _match_lea(operation, policy, flags_liveness)
+                if (
+                    match is None
+                    and split_slow_leas
+                    and (offset := _slow_lea_offset(operation)) is not None
+                    and not flags_liveness.live_after(operation)
+                ):
+                    slow_leas.append((operation, offset))
             elif operation.name is I_MOV32ri:
                 match = _match_zero(operation, flags_liveness)
             elif policy.use_inc_dec:
@@ -1224,3 +1319,6 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
             if match is not None:
                 operation = _replace(operation, match)
             _fold_negation(operation, extensions, flags_liveness)
+    for operation, offset in slow_leas:
+        if operation.block is not INVALID_BLOCK:
+            _split_slow_lea(operation, offset, policy)

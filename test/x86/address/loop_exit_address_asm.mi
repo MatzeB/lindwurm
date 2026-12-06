@@ -199,7 +199,7 @@ func @probe_with_perturb {
 // 	movq	%rdx, %rax
 // 	jmp	.LBB4_1
 // 	.p2align	4
-// 	.p2align	6,,50
+// 	.p2align	6,,52
 // .LBB4_1:
 // 	movq	%rax, %r8
 // 	andq	%rsi, %r8
@@ -211,7 +211,8 @@ func @probe_with_perturb {
 // 	cmpq	%rcx, %r8
 // 	je	.LBB4_4
 // 	leaq	(%rax,%rax,4), %rax
-// 	leaq	1(%rax,%rdx), %rax
+// 	leaq	(%rax,%rdx), %rax
+// 	incq	%rax
 // 	shrq	$5, %rdx
 // 	jmp	.LBB4_1
 // .LBB4_4:

@@ -338,11 +338,13 @@ func @run scheduled {
 // 	je	.LBB0_16
 // .LBB0_3:
 // 	addq	%r14, %r12
-// 	leaq	4(%rbp,%r14), %rbp
+// 	leaq	(%r14,%rbp), %rbp
+// 	addq	$4, %rbp
 // 	movq	(%rsp), %rax
 // 	addq	%r14, %rax
 // 	movq	8(%rsp), %rcx
-// 	leaq	4(%rcx,%r14), %rcx
+// 	leaq	(%rcx,%r14), %rcx
+// 	addq	$4, %rcx
 // 	addq	16(%rsp), %r14
 // 	addq	$2, %r15
 // 	subq	$8, %r13
@@ -362,14 +364,17 @@ func @run scheduled {
 // 	cmpq	$1004, %r14
 // 	je	.LBB0_14
 // .LBB0_5:
-// 	leaq	5(%r12,%r14), %r12
+// 	leaq	(%r12,%r14), %r12
+// 	addq	$5, %r12
 // 	addq	%r14, %rbp
 // 	movq	(%rsp), %rax
-// 	leaq	5(%rax,%r14), %rax
+// 	leaq	(%rax,%r14), %rax
+// 	addq	$5, %rax
 // 	movq	8(%rsp), %rcx
 // 	addq	%r14, %rcx
 // 	movq	16(%rsp), %rdx
-// 	leaq	5(%rdx,%r14), %r14
+// 	leaq	(%rdx,%r14), %r14
+// 	addq	$5, %r14
 // 	incq	%r15
 // 	movq	%r14, 16(%rsp)
 // 	movq	%rcx, 8(%rsp)
@@ -388,11 +393,13 @@ func @run scheduled {
 // 	je	.LBB0_12
 // .LBB0_7:
 // 	addq	%r14, %r12
-// 	leaq	6(%rbp,%r14), %rbp
+// 	leaq	(%r14,%rbp), %rbp
+// 	addq	$6, %rbp
 // 	movq	(%rsp), %rax
 // 	addq	%r14, %rax
 // 	movq	8(%rsp), %rcx
-// 	leaq	6(%rcx,%r14), %rcx
+// 	leaq	(%rcx,%r14), %rcx
+// 	addq	$6, %rcx
 // 	addq	16(%rsp), %r14
 // 	addq	$2, %r15
 // 	addq	$8, %r13
@@ -412,14 +419,17 @@ func @run scheduled {
 // 	cmpq	$1006, %r14
 // 	je	.LBB0_10
 // .LBB0_9:
-// 	leaq	7(%r12,%r14), %r12
+// 	leaq	(%r12,%r14), %r12
+// 	addq	$7, %r12
 // 	addq	%r14, %rbp
 // 	movq	(%rsp), %rax
-// 	leaq	7(%rax,%r14), %rax
+// 	leaq	(%rax,%r14), %rax
+// 	addq	$7, %rax
 // 	movq	8(%rsp), %rcx
 // 	addq	%r14, %rcx
 // 	movq	16(%rsp), %rdx
-// 	leaq	7(%rdx,%r14), %r14
+// 	leaq	(%rdx,%r14), %r14
+// 	addq	$7, %r14
 // 	incq	%r15
 // 	subq	$8, %r13
 // 	movq	%r14, 16(%rsp)
@@ -462,14 +472,17 @@ func @run scheduled {
 // 	cmpq	$1002, %r14
 // 	je	.LBB0_20
 // .LBB0_19:
-// 	leaq	3(%r12,%r14), %r12
+// 	leaq	(%r12,%r14), %r12
+// 	addq	$3, %r12
 // 	addq	%r14, %rbp
 // 	movq	(%rsp), %rax
-// 	leaq	3(%rax,%r14), %rax
+// 	leaq	(%rax,%r14), %rax
+// 	addq	$3, %rax
 // 	movq	8(%rsp), %rcx
 // 	addq	%r14, %rcx
 // 	movq	16(%rsp), %rdx
-// 	leaq	3(%rdx,%r14), %r14
+// 	leaq	(%rdx,%r14), %r14
+// 	addq	$3, %r14
 // 	incq	%r15
 // 	addq	$8, %r13
 // 	movq	%r14, 16(%rsp)
@@ -495,11 +508,13 @@ func @run scheduled {
 // 	je	.LBB0_24
 // .LBB0_23:
 // 	addq	%r14, %r12
-// 	leaq	2(%rbp,%r14), %rbp
+// 	leaq	(%r14,%rbp), %rbp
+// 	addq	$2, %rbp
 // 	movq	(%rsp), %rax
 // 	addq	%r14, %rax
 // 	movq	8(%rsp), %rcx
-// 	leaq	2(%rcx,%r14), %rcx
+// 	leaq	(%rcx,%r14), %rcx
+// 	addq	$2, %rcx
 // 	addq	16(%rsp), %r14
 // 	addq	$2, %r15
 // 	movq	%r14, 16(%rsp)
@@ -524,14 +539,17 @@ func @run scheduled {
 // 	cmpq	$1000, %r14
 // 	je	.LBB0_28
 // .LBB0_27:
-// 	leaq	1(%r12,%r14), %r12
+// 	leaq	(%r12,%r14), %r12
+// 	incq	%r12
 // 	addq	%r14, %rbp
 // 	movq	(%rsp), %rax
-// 	leaq	1(%rax,%r14), %rax
+// 	leaq	(%rax,%r14), %rax
+// 	incq	%rax
 // 	movq	8(%rsp), %rcx
 // 	addq	%r14, %rcx
 // 	movq	16(%rsp), %rdx
-// 	leaq	1(%rdx,%r14), %r14
+// 	leaq	(%rdx,%r14), %r14
+// 	incq	%r14
 // 	incq	%r15
 // 	subq	$8, %r13
 // 	movq	%r14, 16(%rsp)

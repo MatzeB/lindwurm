@@ -447,7 +447,8 @@ func @forward_call_f64 {
 // .LBB5_1:
 // 	vmovsd	.Lconst.forward_call_f64.f64.4000000000000000(%rip), %xmm0
 // .LBB5_2:
-// 	leaq	32(%r14,%r15,8), %rbx
+// 	leaq	(%r14,%r15,8), %rbx
+// 	addq	$32, %rbx
 // 	vmovsd	(%rbx), %xmm1
 // 	vmovaps	%xmm1, %xmm2
 // 	vfmadd213sd	.Lconst.forward_call_f64.f64.3ff0000000000000(%rip), %xmm0, %xmm2
@@ -951,7 +952,8 @@ func @forward_call_f32 {
 // .LBB12_1:
 // 	vmovss	.Lconst.forward_call_f32.f32.40000000(%rip), %xmm0
 // .LBB12_2:
-// 	leaq	16(%r14,%r15,4), %rbx
+// 	leaq	(%r14,%r15,4), %rbx
+// 	addq	$16, %rbx
 // 	vmovss	(%rbx), %xmm1
 // 	vmovaps	%xmm1, %xmm2
 // 	vfmadd213ss	.Lconst.forward_call_f32.f32.3f800000(%rip), %xmm0, %xmm2

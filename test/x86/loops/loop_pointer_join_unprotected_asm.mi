@@ -49,7 +49,7 @@ func @loop_pointer_join {
 // 	.cfi_startproc
 // 	jmp	.LBB0_2
 // 	.p2align	4
-// 	.p2align	6,,39
+// 	.p2align	6,,41
 // .LBB0_1:
 // 	movq	%rcx, (%rsi)
 // 	movq	%rcx, %rdi
@@ -62,7 +62,8 @@ func @loop_pointer_join {
 // 	jbe	.LBB0_1
 // 	movq	%rcx, (%rsi)
 // 	movzbl	1(%rdi), %ecx
-// 	leaq	1(%rdi,%rcx), %rcx
+// 	leaq	(%rdi,%rcx), %rcx
+// 	incq	%rcx
 // 	jmp	.LBB0_1
 // .LBB0_4:
 // 	movq	%rcx, %rax
