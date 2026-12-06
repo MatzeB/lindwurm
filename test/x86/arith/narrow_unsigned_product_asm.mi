@@ -1,0 +1,98 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @byte_mul_hi(i8, i8)
+declare i32 @byte_mul_hi_add(i8, i8)
+declare i32 @word_mul_hi(i16, i16)
+declare i32 @byte_mul_constant_hi(i8)
+}
+g = import generic
+func @byte_mul_hi {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %wide_a:llvm<i16> = g.zext %a
+    %wide_b:llvm<i16> = g.zext %b
+    %product:llvm<i16> = g.mul %wide_a, %wide_b
+    %1:llvm<i16> = g.iconst [8]
+    %hi:llvm<i16> = g.lshr %product, %1
+    %result:llvm<i32> = g.zext %hi
+    g.return
+    > ^exit %0, %result
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// byte_mul_hi:
+// 	.cfi_startproc
+// 	movzbl	%dil, %eax
+// 	movzbl	%sil, %esi
+// 	imull	%esi, %eax
+// 	shrl	$8, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byte_mul_hi_add {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %wide_a:llvm<i16> = g.zext %a
+    %wide_b:llvm<i16> = g.zext %b
+    %product:llvm<i16> = g.mul %wide_a, %wide_b
+    %1:llvm<i16> = g.iconst [8]
+    %hi:llvm<i16> = g.lshr %product, %1
+    %sum:llvm<i16> = g.add %hi, %wide_a
+    %result:llvm<i16> = g.lshr %sum, %1
+    %extended:llvm<i32> = g.zext %result
+    g.return
+    > ^exit %0, %extended
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// byte_mul_hi_add:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	movzbl	%sil, %esi
+// 	imull	%edi, %esi
+// 	shrl	$8, %esi
+// 	leal	(%rsi,%rdi), %eax
+// 	shrl	$8, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @word_mul_hi {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %product:llvm<i16> = g.mul %a, %b
+    %1:llvm<i16> = g.iconst [8]
+    %hi:llvm<i16> = g.lshr %product, %1
+    %result:llvm<i32> = g.zext %hi
+    g.return
+    > ^exit %0, %result
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// word_mul_hi:
+// 	.cfi_startproc
+// 	imull	%esi, %edi
+// 	movzwl	%di, %eax
+// 	shrl	$8, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byte_mul_constant_hi {
+  ^entry(%0:state, %a:llvm<i8>):
+    %wide_a:llvm<i16> = g.zext %a
+    %1:llvm<i16> = g.iconst [251]
+    %product:llvm<i16> = g.mul %wide_a, %1
+    %2:llvm<i16> = g.iconst [8]
+    %hi:llvm<i16> = g.lshr %product, %2
+    %result:llvm<i32> = g.zext %hi
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// byte_mul_constant_hi:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	imull	$251, %edi, %eax
+// 	shrl	$8, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

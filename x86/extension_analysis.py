@@ -44,6 +44,8 @@ The x86 instruction rules include:
   32-bit `movsx` forms sign-extend up to bit 31 only.
 - `and` with a mask of low bits clears everything above the mask.
 - A constant is extended from as few bits as it needs.
+- A 32-bit integer product fits in the sum of its factors' unsigned bit
+  widths. A sum needs at most one bit more than its widest input.
 - A right shift by a constant clears (`shr`) or copies the sign into (`sar`)
   the bits it shifts in from the top, and `shr` moves a zero extension of
   its operand down by as many bits; a left shift by a constant, or an `lea`
@@ -69,6 +71,8 @@ from isel.extensions import ExtensionKind
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 
 from .gen.instructions import (
+    I_ADD32ri,
+    I_ADD32rr,
     I_AND32ri,
     I_AND64ri32,
     I_BEXTR64rm,
@@ -77,6 +81,8 @@ from .gen.instructions import (
     I_CRC32r64m64,
     I_CRC32r64r8,
     I_CRC32r64r64,
+    I_IMUL32rr,
+    I_IMUL32rri,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV32ri,
@@ -445,6 +451,24 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
         )
         if name is I_AND32ri or mask < 1 << 31:
             facts.append(Extension(mask.bit_length(), ZERO))
+    elif name in (I_IMUL32rr, I_IMUL32rri, I_ADD32rr, I_ADD32ri) and (
+        result is operation.results[0]
+    ):
+        left = _zero_bits(known, _operand(result, 0), 32)
+        if name is I_IMUL32rri or name is I_ADD32ri:
+            right = (
+                cast(ImmediateSource2Properties, properties).src2 & 0xFFFFFFFF
+            ).bit_length()
+        else:
+            right = _zero_bits(known, _operand(result, 1), 32)
+        if left is not None and right is not None:
+            bits = (
+                left + right
+                if name is I_IMUL32rr or name is I_IMUL32rri
+                else max(left, right) + 1
+            )
+            if bits < 32:
+                facts.append(Extension(bits, ZERO))
     elif name in (I_SHR32ri, I_SHR64ri) and result is operation.results[0]:
         width = 32 if name is I_SHR32ri else 64
         count = cast(ImmediateSource2Properties, properties).src2 % width

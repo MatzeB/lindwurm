@@ -135,8 +135,10 @@ made the loop's critical path longer than llc's.
   their operand on; `setcc` leaves 0 or 1 in the low byte; `and` with a low
   mask, constants and right shifts by a constant leave the bits above them
   defined, and `shr` moves its operand's zero extension down, a left shift
-  and a scaled index up; a LEA summing zero-extended terms is zero above
-  the widest of them plus one bit per further term. `_isel_extended()`,
+  and a scaled index up. A LEA summing zero-extended terms is zero above
+  the widest of them plus one bit per further term. Dword adds and
+  multiplies likewise bound their result by the input widths, so a narrow
+  byte product can feed a wider logical right shift directly. `_isel_extended()`,
   `sext` and `zext` skip an extension that is
   already true (a `zext` then forwards its operand). A `zext` of a `trunc`
   does so too where the truncated value fits, by the `nuw` flag or the range
