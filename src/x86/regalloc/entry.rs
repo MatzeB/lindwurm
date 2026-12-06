@@ -412,23 +412,24 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
         if register.is_none()
             && !loop_entry
             && carried.is_none()
-            && experiment(&env.ctx, "join-displaces-live-in")
+            && !experiment(&env.ctx, "no-join-free-register")
             && next_use_distance(next_uses, argument) < LOOP_EXIT_PENALTY
             && stored_on_some_edge(env.cx, &env.ctx, block, argument, &allocated)
         {
             // No edge brings the argument in a register, but it is read before the loop is left:
-            // in memory, every edge stores it into its slot and the read reloads it. A free
-            // register costs at most the edge's reload; failing that, Belady at a join as at a
-            // loop entry: a value living through that is read later gives up its register.
-            // Where every edge has its value in memory already, the read folds or reloads it as
-            // cheaply.
+            // in memory, an edge stores it into its slot and the read reloads it. A free register
+            // costs at most the edge's reload. Where every edge has its value in memory already,
+            // the read folds or reloads it as cheaply. With join-displaces-live-in, failing a
+            // free register, Belady at a join as at a loop entry: a value living through that is
+            // read later gives up its register.
             register = available_from_class(
                 &assigned_units.union(&reserved_units),
                 argument_class.class,
                 &RegisterUnits::EMPTY,
                 None,
             );
-            let displaced = if register.is_some() {
+            let displaced = if register.is_some() || !experiment(&env.ctx, "join-displaces-live-in")
+            {
                 None
             } else {
                 displaced_live_in(

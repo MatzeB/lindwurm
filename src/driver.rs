@@ -237,6 +237,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "no-back-edge-header",
                     "no-argument-homes",
                     "no-header-keeps-recipes",
+                    "no-join-free-register",
                     "join-displaces-live-in",
                 ]
                 .contains(&name.as_str())
