@@ -644,13 +644,14 @@ with K = 17, in 47 of the 64 positions it does not pad at all, and a jump
 there would go to the next instruction. A fall-through into such a row
 runs the padding instead.
 
-Two experiments bound the entry jump (`X86Policy`, off by default).
 Behind the block's own alignment A, the directive pads 0 bytes or a
-multiple of A, so it can add at most K - K % A. `--line-run-entry-jump=MIN`
-jumps only where that is at least MIN and falls through the padding
-elsewhere; a directive that can add nothing goes, as does its jump, which
-otherwise skips only the ordinary alignment that every other aligned loop
-falls through. Where the padding really is a few bytes, which only the
+multiple of A, so it can add at most K - K % A. A directive that can add
+nothing goes, as does its jump, which would skip only the ordinary
+alignment that every other aligned loop falls through
+(`X86Policy.line_run_entry_jump` = 1). Two experiments bound the entry
+jump further. `--line-run-entry-jump=MIN` jumps only where the directive
+can add at least MIN bytes and falls through the padding elsewhere; 0
+keeps every directive and its jump. Where the padding really is a few bytes, which only the
 assembler knows, the jump cannot pay for its taken branch, but the jump
 has to be written before the address is known. `--line-run-rounds=N`
 replaces the five rounds per fall-through. The static estimate gives a
@@ -734,6 +735,8 @@ the cut by cost (step 6) came later.
 - `test/x86/emit/line_run_asm.mi`: the line run directive, and loops that
   fit their alignment, call, or run too few rounds per fall-through;
   `line_run_entry_asm.mi` and `line_run_rounds_asm.mi` the two experiments;
+  `test/x86/arith/repeated_adds_asm.mi` a directive that could add nothing
+  behind a 16-byte alignment, gone with its jump;
   `test/unit/test_instruction_length.py` the length estimate.
 - `test/x86/frame_layout/unreachable_asm.mi` and the other `*_asm.mi` tests
   show the layout in the emitted assembly; `lifetime_forwarding_asm.mi`

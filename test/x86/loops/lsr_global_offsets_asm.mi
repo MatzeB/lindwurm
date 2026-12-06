@@ -222,9 +222,7 @@ func @countdown {
 // 	.cfi_startproc
 // 	movq	$-1022, %rax
 // 	leaq	data(%rip), %rcx
-// 	jmp	.LBB2_1
 // 	.p2align	4
-// 	.p2align	6,,2
 // .LBB2_1:
 // 	movsd	24568(%rcx,%rax,8), %xmm0
 // 	movaps	%xmm0, %xmm1

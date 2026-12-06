@@ -1357,7 +1357,7 @@ def main(argv: list[str] | None = None) -> None:
         metavar="MIN",
         help="jump over a line run's padding on a fall-through only where "
         "the fetch-line directive may add at least MIN bytes beyond the "
-        "block's own alignment, else fall through it; 0 (the default) "
+        "block's own alignment, else fall through it (default 1); 0 "
         "jumps wherever it pads",
     )
     parser.add_argument(
