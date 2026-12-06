@@ -1,0 +1,260 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --line-run-entry-jump=32
+// line_run_asm.mi's @hash with --line-run-entry-jump=32, which jumps over a
+// line run's padding on a fall-through only where the fetch-line directive
+// may add at least 32 bytes beyond the loop's 16-byte alignment
+// (doc/block_layout.md, "Line runs"). @hash's 44-byte loop may take 32 and
+// jumps as before; @hash_mid's loop of 86 bytes may take only 16 and falls
+// through its padding; for @hash_long's loop of 72 bytes the directive
+// could never pad behind the alignment and goes.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @hash(ptr, i64)
+declare i32 @hash_mid(ptr, i64)
+declare i32 @hash_long(ptr, i64)
+}
+g = import generic
+func @hash {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [17]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [16777619]
+    %6:llvm<i32> = g.iconst [13]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [668265261]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%10:state, %i:llvm<i64>, %h:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i32>, %11:state = g.load [align=4] %scevgep, %10
+    %i.next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %h1:llvm<i32> = g.xor %h, %v
+    %h2:llvm<i32> = g.mul %h1, %5
+    %s:llvm<i32> = g.lshr %h2, %6
+    %h3:llvm<i32> = g.xor %h2, %s
+    %r:llvm<i32> = g.shl %h3, %7
+    %h4:llvm<i32> = g.add %h3, %r
+    %t:llvm<i32> = g.lshr %h4, %8
+    %h5:llvm<i32> = g.xor %h4, %t
+    %h6:llvm<i32> = g.mul %h5, %9
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %11, %i.next, %h6
+    > ^exit %11
+  ^exit(%12:state):
+    g.return
+    > ^abi_exit %12, %h6
+  ^abi_exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// hash:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movl	$17, %ecx
+// 	jmp	.LBB0_1
+// 	.p2align	4
+// 	.p2align	6,,43
+// .LBB0_1:
+// 	xorl	(%rdi,%rax,4), %ecx
+// 	imull	$16777619, %ecx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$5, %edx
+// 	addl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	imull	$668265261, %ecx, %ecx
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB0_1
+// 	movl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @hash_mid {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [17]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [16777619]
+    %6:llvm<i32> = g.iconst [13]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [668265261]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%10:state, %i:llvm<i64>, %h:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i32>, %11:state = g.load [align=4] %scevgep, %10
+    %i.next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %h1:llvm<i32> = g.xor %h, %v
+    %h2:llvm<i32> = g.mul %h1, %5
+    %s:llvm<i32> = g.lshr %h2, %6
+    %h3:llvm<i32> = g.xor %h2, %s
+    %r:llvm<i32> = g.shl %h3, %7
+    %h4:llvm<i32> = g.add %h3, %r
+    %t:llvm<i32> = g.lshr %h4, %8
+    %h5:llvm<i32> = g.xor %h4, %t
+    %x0s:llvm<i32> = g.lshr %h5, %8
+    %x0:llvm<i32> = g.xor %h5, %x0s
+    %x1s:llvm<i32> = g.lshr %x0, %6
+    %x1:llvm<i32> = g.xor %x0, %x1s
+    %x2s:llvm<i32> = g.lshr %x1, %8
+    %x2:llvm<i32> = g.xor %x1, %x2s
+    %x3s:llvm<i32> = g.lshr %x2, %6
+    %x3:llvm<i32> = g.xor %x2, %x3s
+    %x4s:llvm<i32> = g.lshr %x3, %8
+    %x4:llvm<i32> = g.xor %x3, %x4s
+    %x5s:llvm<i32> = g.lshr %x4, %6
+    %x5:llvm<i32> = g.xor %x4, %x5s
+    %x6s:llvm<i32> = g.lshr %x5, %8
+    %x6:llvm<i32> = g.xor %x5, %x6s
+    %h6:llvm<i32> = g.mul %x6, %9
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %11, %i.next, %h6
+    > ^exit %11
+  ^exit(%12:state):
+    g.return
+    > ^abi_exit %12, %h6
+  ^abi_exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// hash_mid:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movl	$17, %ecx
+// 	.p2align	4
+// 	.p2align	6,,28
+// .LBB1_1:
+// 	xorl	(%rdi,%rax,4), %ecx
+// 	imull	$16777619, %ecx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$5, %edx
+// 	addl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	imull	$668265261, %ecx, %ecx
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB1_1
+// 	movl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @hash_long {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [17]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [16777619]
+    %6:llvm<i32> = g.iconst [13]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [668265261]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%10:state, %i:llvm<i64>, %h:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i32>, %11:state = g.load [align=4] %scevgep, %10
+    %i.next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %h1:llvm<i32> = g.xor %h, %v
+    %h2:llvm<i32> = g.mul %h1, %5
+    %s:llvm<i32> = g.lshr %h2, %6
+    %h3:llvm<i32> = g.xor %h2, %s
+    %r:llvm<i32> = g.shl %h3, %7
+    %h4:llvm<i32> = g.add %h3, %r
+    %t:llvm<i32> = g.lshr %h4, %8
+    %h5:llvm<i32> = g.xor %h4, %t
+    %x0s:llvm<i32> = g.lshr %h5, %8
+    %x0:llvm<i32> = g.xor %h5, %x0s
+    %x1s:llvm<i32> = g.lshr %x0, %6
+    %x1:llvm<i32> = g.xor %x0, %x1s
+    %x2s:llvm<i32> = g.lshr %x1, %8
+    %x2:llvm<i32> = g.xor %x1, %x2s
+    %x3s:llvm<i32> = g.lshr %x2, %6
+    %x3:llvm<i32> = g.xor %x2, %x3s
+    %h6:llvm<i32> = g.mul %x3, %9
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %11, %i.next, %h6
+    > ^exit %11
+  ^exit(%12:state):
+    g.return
+    > ^abi_exit %12, %h6
+  ^abi_exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// hash_long:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movl	$17, %ecx
+// 	.p2align	4
+// .LBB2_1:
+// 	xorl	(%rdi,%rax,4), %ecx
+// 	imull	$16777619, %ecx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$5, %edx
+// 	addl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	imull	$668265261, %ecx, %ecx
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB2_1
+// 	movl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

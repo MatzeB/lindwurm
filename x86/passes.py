@@ -400,6 +400,8 @@ class X86PipelineOptions:
     cmov_conversion: bool = True
     merge_blocks: bool = True
     layout_ties: LayoutTies = LayoutTies.LADDERS
+    line_run_rounds: int | None = None
+    line_run_entry_jump: int | None = None
     prologue_spill_pushes: bool = True
     compact_frame: bool = False
     # Reassociate scheduled sums for the critical path
@@ -668,6 +670,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                     state.policy.layout_ties,
                     x86_tested_value,
                     state.policy.line_runs,
+                    state.policy.line_run_rounds,
                 ),
             ),
             _mir_stage(
@@ -703,6 +706,10 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, merge_blocks=False)
     if ctx.layout_ties is not LayoutTies.LADDERS:
         policy = replace(policy, layout_ties=ctx.layout_ties)
+    if ctx.line_run_rounds is not None:
+        policy = replace(policy, line_run_rounds=ctx.line_run_rounds)
+    if ctx.line_run_entry_jump is not None:
+        policy = replace(policy, line_run_entry_jump=ctx.line_run_entry_jump)
     if not ctx.prologue_spill_pushes:
         policy = replace(policy, prologue_spill_pushes=False)
     if ctx.compact_frame:

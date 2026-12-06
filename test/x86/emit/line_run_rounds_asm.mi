@@ -1,0 +1,140 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --line-run-rounds=16
+// line_run_asm.mi's @hash with --line-run-rounds=16: a hot innermost loop
+// is kept within its fetch lines only where it runs at least 16 rounds per
+// fall-through into it (doc/block_layout.md, "Line runs"). @hash, at 32
+// estimated rounds, keeps its directive and entry jump; @short_trips, the
+// same loop leaving after about 10 rounds, as the static estimate gives a
+// search loop with three exits, falls into its ordinary alignment.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @hash(ptr, i64)
+declare i32 @short_trips(ptr, i64)
+}
+g = import generic
+func @hash {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [17]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [16777619]
+    %6:llvm<i32> = g.iconst [13]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [668265261]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%10:state, %i:llvm<i64>, %h:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i32>, %11:state = g.load [align=4] %scevgep, %10
+    %i.next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %h1:llvm<i32> = g.xor %h, %v
+    %h2:llvm<i32> = g.mul %h1, %5
+    %s:llvm<i32> = g.lshr %h2, %6
+    %h3:llvm<i32> = g.xor %h2, %s
+    %r:llvm<i32> = g.shl %h3, %7
+    %h4:llvm<i32> = g.add %h3, %r
+    %t:llvm<i32> = g.lshr %h4, %8
+    %h5:llvm<i32> = g.xor %h4, %t
+    %h6:llvm<i32> = g.mul %h5, %9
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %11, %i.next, %h6
+    > ^exit %11
+  ^exit(%12:state):
+    g.return
+    > ^abi_exit %12, %h6
+  ^abi_exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// hash:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movl	$17, %ecx
+// 	jmp	.LBB0_1
+// 	.p2align	4
+// 	.p2align	6,,43
+// .LBB0_1:
+// 	xorl	(%rdi,%rax,4), %ecx
+// 	imull	$16777619, %ecx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$5, %edx
+// 	addl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	imull	$668265261, %ecx, %ecx
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB0_1
+// 	movl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @short_trips {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [17]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [16777619]
+    %6:llvm<i32> = g.iconst [13]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [668265261]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%10:state, %i:llvm<i64>, %h:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i32>, %11:state = g.load [align=4] %scevgep, %10
+    %i.next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %h1:llvm<i32> = g.xor %h, %v
+    %h2:llvm<i32> = g.mul %h1, %5
+    %s:llvm<i32> = g.lshr %h2, %6
+    %h3:llvm<i32> = g.xor %h2, %s
+    %r:llvm<i32> = g.shl %h3, %7
+    %h4:llvm<i32> = g.add %h3, %r
+    %t:llvm<i32> = g.lshr %h4, %8
+    %h5:llvm<i32> = g.xor %h4, %t
+    %h6:llvm<i32> = g.mul %h5, %9
+    g.br [probabilities=(0x73333333, 0x0ccccccd)] %more
+    > ^loop %11, %i.next, %h6
+    > ^exit %11
+  ^exit(%12:state):
+    g.return
+    > ^abi_exit %12, %h6
+  ^abi_exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// short_trips:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movl	$17, %ecx
+// 	.p2align	4
+// .LBB1_1:
+// 	xorl	(%rdi,%rax,4), %ecx
+// 	imull	$16777619, %ecx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$13, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$5, %edx
+// 	addl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shrl	$7, %edx
+// 	xorl	%edx, %ecx
+// 	imull	$668265261, %ecx, %ecx
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB1_1
+// 	movl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

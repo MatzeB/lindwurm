@@ -574,6 +574,7 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
         footer=state.footer,
         fp80_stack_regions=ctx.fp80_stack_regions,
         debug=ctx.debug,
+        line_run_entry_jump=policy.line_run_entry_jump,
     )
     if constant_pool:
         x86_emit_globals(
@@ -1344,6 +1345,22 @@ def main(argv: list[str] | None = None) -> None:
         "rule before 2026-11-30), the taken one, or that in simple diamonds too",
     )
     parser.add_argument(
+        "--line-run-rounds",
+        type=int,
+        metavar="N",
+        help="keep a hot innermost loop within its fetch lines only where it "
+        "runs at least N rounds per fall-through into it (default 5)",
+    )
+    parser.add_argument(
+        "--line-run-entry-jump",
+        type=int,
+        metavar="MIN",
+        help="jump over a line run's padding on a fall-through only where "
+        "the fetch-line directive may add at least MIN bytes beyond the "
+        "block's own alignment, else fall through it; 0 (the default) "
+        "jumps wherever it pads",
+    )
+    parser.add_argument(
         "--no-prologue-spill-pushes",
         dest="prologue_spill_pushes",
         action="store_false",
@@ -1607,6 +1624,8 @@ def main(argv: list[str] | None = None) -> None:
             cmov_conversion=args.cmov_conversion,
             merge_blocks=args.merge_blocks,
             layout_ties=LayoutTies(args.layout_ties),
+            line_run_rounds=args.line_run_rounds,
+            line_run_entry_jump=args.line_run_entry_jump,
             prologue_spill_pushes=args.prologue_spill_pushes,
             compact_frame=args.compact_frame,
             reassociate=args.reassociate,

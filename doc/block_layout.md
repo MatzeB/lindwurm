@@ -640,6 +640,22 @@ directives. Taken entries and backedges already target the label. The
 entry jump costs one instruction even if the assembler needs no padding
 at that address.
 
+Two experiments bound the entry jump (`X86Policy`, off by default).
+Behind the block's own alignment A, the directive pads 0 bytes or a
+multiple of A, so it can add at most K - K % A. `--line-run-entry-jump=MIN`
+jumps only where that is at least MIN and falls through the padding
+elsewhere; a directive that can add nothing goes, as does its jump, which
+otherwise skips only the ordinary alignment that every other aligned loop
+falls through. Where the padding really is a few bytes, which only the
+assembler knows, the jump cannot pay for its taken branch, but the jump
+has to be written before the address is known. `--line-run-rounds=N`
+replaces the five rounds per fall-through. The static estimate gives a
+loop with one exit about 32 rounds and a search loop that leaves on any
+of three tests about 11, so a bound between them keeps the entry jump
+off loops whose trip count the IR does not say. That is where a hot entry
+into a short loop pays the most: an outer loop around a search that
+usually stops at once. A profile gives the real rounds.
+
 ## History
 
 The first version was plain Pettis–Hansen chaining in one run over all edges,
@@ -713,6 +729,7 @@ the cut by cost (step 6) came later.
   checks that only such zeros take the estimate.
 - `test/x86/emit/line_run_asm.mi`: the line run directive, and loops that
   fit their alignment, call, or run too few rounds per fall-through;
+  `line_run_entry_asm.mi` and `line_run_rounds_asm.mi` the two experiments;
   `test/unit/test_instruction_length.py` the length estimate.
 - `test/x86/frame_layout/unreachable_asm.mi` and the other `*_asm.mi` tests
   show the layout in the emitted assembly; `lifetime_forwarding_asm.mi`

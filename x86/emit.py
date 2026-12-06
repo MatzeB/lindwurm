@@ -363,6 +363,10 @@ class _EmitContext:
     inline_asm_count: int = 0
     fp80_plan: fp80_regions.RegionPlan = field(default_factory=fp80_regions.RegionPlan)
     fp80_bridges: dict[BlockEdge, Block] = field(default_factory=dict)
+    # The least bytes a line run's fetch-line directive must be able to add
+    # beyond the block's own alignment for a fall-through to jump over the
+    # padding; 0 jumps wherever it pads (`_emit_line_run()`).
+    line_run_entry_jump: int = 0
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -1250,15 +1254,23 @@ def _emit_line_run(
     size = estimated_length(_cycle_text(body, label))
     if size is not None and alignment < size <= _FETCH_LINE * _LINE_RUN_LINES:
         skip = (size - 1) % _FETCH_LINE
+        # Behind the block's own alignment the directive pads in multiples
+        # of it, so `reach` is the most it can add.
+        reach = skip - skip % alignment
         if skip:
             relocated = _align_line_run_prefix(
                 prefix, block_alignment(layout[entry]), alignment, size
             )
             if relocated is not None:
                 prefix = relocated
+            elif ctx.line_run_entry_jump and not reach:
+                # The directive could never pad: neither it nor the jump.
+                pass
             else:
                 previous = layout[start - 1] if start else None
-                if previous is None or _falls_into_line_run(ctx, previous, first):
+                if (
+                    previous is None or _falls_into_line_run(ctx, previous, first)
+                ) and reach >= ctx.line_run_entry_jump:
                     if label is None:
                         label = ctx.format.private_label(
                             f"BB{ctx.function_number}_{start}"
@@ -1430,6 +1442,7 @@ def x86_emit_function(
     footer: bool = True,
     fp80_stack_regions: bool = True,
     debug: ModuleDebug | None = None,
+    line_run_entry_jump: int = 0,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
     A function in the section group `comdat` (`function_comdat_group()`)
@@ -1448,6 +1461,8 @@ def x86_emit_function(
     By default, include the object-format footer so standalone ELF assembly
     declares a non-executable stack. Module writers may pass `footer=False`
     and emit one footer after all functions and globals instead.
+    `line_run_entry_jump` decides where a fall-through jumps over a line
+    run's padding (`X86Policy.line_run_entry_jump`).
 
     Requires SCHEDULED, REGISTERS_ASSIGNED, and BLOCKS_LAYOUTED for ordinary
     functions. Naked functions instead contain verified generic MIR and
@@ -1566,6 +1581,7 @@ def x86_emit_function(
         gap_start=function_begin,
         fp80_plan=region_plan,
         fp80_bridges=bridges,
+        line_run_entry_jump=line_run_entry_jump,
     )
     runs = _line_run_entries(ctx, layout)
     index = 0

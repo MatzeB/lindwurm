@@ -87,6 +87,14 @@ class X86Policy:
     # need, padding only where one would cross one more (block layout marks
     # them, emission pads; doc/block_layout.md, "Line runs").
     line_runs: bool = True
+    # The rounds a line run must take per fall-through into it
+    # (`_mark_line_runs()` of scheduler/block_layout.py).
+    line_run_rounds: int = 5
+    # Where emission jumps over a line run's padding on a fall-through
+    # (`_emit_line_run()` of x86/emit.py): 0 wherever it pads, otherwise
+    # only where the fetch-line directive may add at least that many bytes
+    # beyond the block's own alignment; a directive that can add none goes.
+    line_run_entry_jump: int = 0
     # Inline ordinary constant-size memory intrinsics before MIR legalization.
     # Zero keeps the libcall path for every size. The store budgets below are
     # LLVM's for x86 (a copy also needs one load per store), and decide
