@@ -11,6 +11,9 @@ use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 use num_traits::ToPrimitive;
 
+/// LLVM's small code model leaves headroom for offsets within an object.
+const SMALL_SYMBOL_OFFSET: i64 = 16 * 1024 * 1024;
+
 /// A frame slot selection made: named, ordered and entered in the function when it is finished.
 #[derive(Clone, Debug)]
 pub struct Slot {
@@ -313,6 +316,13 @@ impl Selector<'_> {
         found: &AddressMatch,
         lea: bool,
     ) -> Result<(Address, Option<ValueId>)> {
+        let static_found;
+        let found = if self.policy.static_relocation {
+            static_found = self.static_indexed_address(found);
+            &static_found
+        } else {
+            found
+        };
         let mut base = found.base;
         let mut index = found.index;
         let mut constant = found.address.clone();
@@ -476,22 +486,80 @@ impl Selector<'_> {
 
     // Addresses of globals and pointer sums.
 
-    /// A global's address: a RIP-relative LEA for a symbol the module defines, the GOT entry
-    /// otherwise.
+    /// Whether the global `value` named `name` is bound in this module (Python's
+    /// `LLVMGlobalValue.dso_local`).
+    fn global_dso_local(&self, value: ValueId, name: &str) -> bool {
+        super::address::defined_in_pool(self.source.constant_pool.as_deref(), name)
+            || match self
+                .data
+                .and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g)))
+            {
+                Some((data, global)) => data.global_value_is_dso_local(global).unwrap_or(false),
+                None => matchers::global_declares_dso_local(self.cx, value),
+            }
+    }
+
+    /// Move a locally bound symbol from a register into an indexed disp32 (Python's
+    /// `_static_indexed_address`).
+    fn static_indexed_address(&self, found: &AddressMatch) -> AddressMatch {
+        let constant = found.address.as_ref();
+        let (Some(mut base), Some(mut index)) = (found.base, found.index) else {
+            return found.clone();
+        };
+        if found.segment.is_some() || constant.is_some_and(|c| c.target != AddressTarget::None) {
+            return found.clone();
+        }
+        let offset = constant.map_or(0, |c| c.offset);
+        if offset >= SMALL_SYMBOL_OFFSET {
+            return found.clone();
+        }
+        if found.scale == 0 && matchers::global_symbol(self.cx, base).is_none() {
+            std::mem::swap(&mut base, &mut index);
+        }
+        let Some(name) = matchers::global_symbol(self.cx, base) else {
+            return found.clone();
+        };
+        if !self.global_dso_local(base, name) {
+            return found.clone();
+        }
+        AddressMatch {
+            address: Some(ConstantAddress {
+                offset,
+                relocation: Relocation::Absolute,
+                target: AddressTarget::Symbol(name.to_string()),
+            }),
+            base: None,
+            index: Some(index),
+            scale: found.scale,
+            segment: None,
+        }
+    }
+
+    /// A positive small-model address with a zero-extending move (Python's
+    /// `_isel_static_symbol`).
+    fn static_symbol(
+        &mut self,
+        block: crate::ir::BlockId,
+        symbol: String,
+        offset: i64,
+    ) -> Result<ValueId> {
+        let immediate = ConstantAddress {
+            offset,
+            relocation: Relocation::Absolute,
+            target: AddressTarget::Symbol(symbol),
+        };
+        let built = self.build(MachineBuilder::new(MOV32ri, block).symbol("src", immediate))?;
+        Ok(built.result("dst"))
+    }
+
+    /// A global's address: a RIP-relative LEA for a symbol the module defines (an absolute move
+    /// with static relocation), the GOT entry otherwise.
     pub(super) fn select_global(&mut self, operation: OperationId) -> Result<Selected> {
         let result = matchers::result_value(self.cx, operation);
         let name = matchers::global_symbol(self.cx, result)
             .ok_or("a global without its symbol")?
             .to_string();
-        let dso_local =
-            super::address::defined_in_pool(self.source.constant_pool.as_deref(), &name)
-                || match self
-                    .data
-                    .and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g)))
-                {
-                    Some((data, global)) => data.global_value_is_dso_local(global).unwrap_or(false),
-                    None => matchers::global_declares_dso_local(self.cx, result),
-                };
+        let dso_local = self.global_dso_local(result, &name);
         let entry = self.entry;
         if !dso_local {
             // The load takes the arbitrary state: the entry never changes after the dynamic
@@ -509,6 +577,9 @@ impl Selector<'_> {
             let arbitrary = self.arbitrary_state();
             self.cx.set_operand(built.empty[0], Some(arbitrary));
             return Ok(Selected::Value(built.result("dst")));
+        }
+        if self.policy.static_relocation {
+            return Ok(Selected::Value(self.static_symbol(entry, name, 0)?));
         }
         let address = ConstantAddress {
             offset: 0,
@@ -542,6 +613,17 @@ impl Selector<'_> {
         .match_address(value, 64, true, false)?;
         if found.base == Some(value) || found.index == Some(value) {
             return Err("Address expression cannot be represented by a supported LEA".into());
+        }
+        if self.policy.static_relocation
+            && found.base.is_none()
+            && found.index.is_none()
+            && let Some(constant) = &found.address
+            && constant.relocation == Relocation::RipRel
+            && let AddressTarget::Symbol(symbol) = &constant.target
+            && (0..SMALL_SYMBOL_OFFSET).contains(&constant.offset)
+        {
+            let (symbol, offset) = (symbol.clone(), constant.offset);
+            return Ok(Selected::Value(self.static_symbol(block, symbol, offset)?));
         }
         let lea = MachineBuilder::new(LEA64r, block);
         let lea = self.with_address(lea, "src", &found, true)?;

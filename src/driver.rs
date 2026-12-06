@@ -289,6 +289,17 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "--stack-coloring" => selection.policy.stack_coloring = Some(true),
             "--no-stack-coloring" => selection.policy.stack_coloring = Some(false),
             "--enable-tlsdesc" => selection.policy.tls_descriptors = true,
+            "--relocation-model" => {
+                selection.policy.static_relocation = match value(&mut iter)?.as_str() {
+                    "pic" => false,
+                    "static" => true,
+                    other => {
+                        return fail(format!(
+                            "{name}: invalid choice: '{other}' (choose from 'pic', 'static')"
+                        ));
+                    }
+                };
+            }
             "--object-format" => {
                 use crate::x86::policy::ObjectFormat;
                 selection.policy.object_format = match value(&mut iter)?.as_str() {

@@ -65,6 +65,8 @@ pub struct X86Policy {
     /// General and local dynamic call through TLS descriptors instead of `__tls_get_addr`: by
     /// default on Fuchsia only.
     pub tls_descriptors: bool,
+    /// Explicit ELF static relocation with the small code model (`--relocation-model=static`).
+    pub static_relocation: bool,
     /// Keep pointer sums that must be materialized from being folded into addresses (the
     /// `--no-isel-am-protect` option turns it off).
     pub isel_am_protect: bool,
@@ -212,6 +214,8 @@ pub struct PolicyOverrides {
     pub carried_readers_unreached: Option<bool>,
     /// `--enable-tlsdesc`: thread-local descriptors instead of `__tls_get_addr`.
     pub tls_descriptors: bool,
+    /// `--relocation-model=static`: small-model absolute addresses, for ELF only.
+    pub static_relocation: bool,
     /// `--object-format` other than auto.
     pub object_format: Option<ObjectFormat>,
 }
@@ -240,6 +244,9 @@ impl PolicyOverrides {
         }
         if let Some(format) = self.object_format {
             policy.object_format = format;
+        }
+        if self.static_relocation && policy.object_format == ObjectFormat::Elf {
+            policy.static_relocation = true;
         }
         if let Some(on) = self.isel_am_protect {
             policy.isel_am_protect = on;
@@ -438,6 +445,7 @@ impl X86Policy {
             shared_library: false,
             thread_pointer_segment: true,
             tls_descriptors: false,
+            static_relocation: false,
             isel_am_protect: true,
             isel_am_latency_folds: !optsize,
             stack_argument_homes: false,

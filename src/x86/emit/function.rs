@@ -875,7 +875,10 @@ impl<'a> Emitter<'a> {
                 AddressTarget::Symbol(_) | AddressTarget::JumpTable(_) => {
                     match &address.target {
                         AddressTarget::JumpTable(table) => {
-                            if address.relocation != Relocation::RipRel {
+                            if !matches!(
+                                address.relocation,
+                                Relocation::RipRel | Relocation::Absolute
+                            ) {
                                 return Err("a jump table without a RIP-relative reference".into());
                             }
                             // The table's number is its position in block order, the order the
@@ -2033,7 +2036,15 @@ pub fn emit_function_text(
         emitter.out.push_str(&format!("{table_section}\n"));
         for (i, &dispatch) in tables.iter().enumerate() {
             let label = emitter.jump_table_label(i);
-            emitter.out.push_str(&format!(".p2align\t2\n{label}:\n"));
+            // A memory jump through the owned table reads full addresses. The register dispatch
+            // instead adds the base to a signed offset.
+            let absolute = cx.block(dispatch).operations().last().is_some_and(|&jump| {
+                crate::x86::extension_analysis::opcode_of(cx, jump) == Some(JMP64m)
+            });
+            let alignment = if absolute { 3 } else { 2 };
+            emitter
+                .out
+                .push_str(&format!(".p2align\t{alignment}\n{label}:\n"));
             let outs = cx.block(dispatch).outgoing();
             for &slot in &cx
                 .block(dispatch)
@@ -2044,9 +2055,13 @@ pub fn emit_function_text(
                 .entries
             {
                 let target = emitter.block_label(cx.edge(outs[slot]).dest)?;
-                emitter
-                    .out
-                    .push_str(&format!("\t.long\t{target}-{label}\n"));
+                if absolute {
+                    emitter.out.push_str(&format!("\t.quad\t{target}\n"));
+                } else {
+                    emitter
+                        .out
+                        .push_str(&format!("\t.long\t{target}-{label}\n"));
+                }
             }
         }
     }

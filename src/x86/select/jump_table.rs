@@ -30,6 +30,52 @@ impl Selector<'_> {
             key: block.index(),
             entries,
         });
+        let state = if self.policy.static_relocation {
+            // One indexed memory jump through absolute eight-byte entries.
+            let index = matchers::data_inputs(self.cx, dispatch)[0];
+            let index = self
+                .select_value_now(index)?
+                .ok_or("cannot select the dispatch index")?;
+            let address = Address {
+                constant: Some(ConstantAddress {
+                    offset: 0,
+                    relocation: Relocation::Absolute,
+                    target: AddressTarget::JumpTable(block.index()),
+                }),
+                index: Some(Input::Now(index)),
+                scale: 3,
+                ..Address::default()
+            };
+            let probabilities = self.source_probabilities(dispatch);
+            let jump = MachineBuilder::new(JMP64m, block)
+                .state(Input::Empty)
+                .address("dst", address)
+                .source_probabilities(probabilities);
+            let jump = self.build(jump)?;
+            self.set_or_enqueue_block_end(jump.empty[0], source)?;
+            jump.state().expect("a jump's state")
+        } else {
+            self.select_relative_jump(dispatch, source, block)?
+        };
+        for edge in self.cx.block(source).outgoing().to_vec() {
+            let dest = self.cx.edge(edge).dest;
+            let values: Vec<ValueId> = self.cx.edge(edge).operands()[1..]
+                .iter()
+                .map(|&o| matchers::operand_value(self.cx, o))
+                .collect();
+            self.jump_target_with(source, dest, None, state, &values)?;
+        }
+        Ok(Selected::Nothing)
+    }
+
+    /// The table's base, the 32-bit relative entry at the index, and a jump to their sum
+    /// (Python's `_select_relative_jump`): the state of the entry's load.
+    fn select_relative_jump(
+        &mut self,
+        dispatch: OperationId,
+        source: BlockId,
+        block: BlockId,
+    ) -> Result<ValueId> {
         let address = ConstantAddress {
             offset: 0,
             relocation: Relocation::RipRel,
@@ -67,15 +113,7 @@ impl Selector<'_> {
         let mut jump = MachineBuilder::new(JMP64r, block).reg("dst", Input::Now(target));
         jump = jump.source_probabilities(probabilities);
         self.build(jump)?;
-        for edge in self.cx.block(source).outgoing().to_vec() {
-            let dest = self.cx.edge(edge).dest;
-            let values: Vec<ValueId> = self.cx.edge(edge).operands()[1..]
-                .iter()
-                .map(|&o| matchers::operand_value(self.cx, o))
-                .collect();
-            self.jump_target_with(source, dest, None, state, &values)?;
-        }
-        Ok(Selected::Nothing)
+        Ok(state)
     }
 
     /// An edge to the selected destination carrying `state` and `values`.

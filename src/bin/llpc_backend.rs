@@ -42,6 +42,7 @@ fn choice(
 
 struct Arguments {
     tls_descriptors: bool,
+    static_relocation: bool,
     input: String,
     output: String,
 }
@@ -49,6 +50,7 @@ struct Arguments {
 fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
     let mut args = args.into_iter();
     let (mut tls_dialect, mut emulated_tls) = ("gnu".to_string(), None::<bool>);
+    let mut relocation_model = None;
     let (mut input, mut output) = (None, None);
     let mut unrecognized = Vec::new();
     while let Some(arg) = args.next() {
@@ -62,7 +64,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
             }
             // Position independence comes from the IR's "PIC Level" and "PIE Level".
             "-mrelocation-model" => {
-                choice("-mrelocation-model", inline, &mut args, &["static", "pic"]);
+                relocation_model = Some(choice(
+                    "-mrelocation-model",
+                    inline,
+                    &mut args,
+                    &["static", "pic"],
+                ));
             }
             "-mtls-dialect" => {
                 tls_dialect = choice("-mtls-dialect", inline, &mut args, &["gnu", "gnu2"]);
@@ -117,6 +124,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
     }
     Arguments {
         tls_descriptors: tls_dialect == "gnu2",
+        static_relocation: relocation_model.as_deref() == Some("static"),
         input: input.expect("checked above"),
         output: output.expect("checked above"),
     }
@@ -129,6 +137,9 @@ fn main() {
     let mut options = Options::default();
     // `cg_test --enable-tlsdesc` for `-mtls-dialect=gnu2`.
     options.selection.policy.tls_descriptors = arguments.tls_descriptors;
+    // `cg_test --relocation-model=` for `-mrelocation-model`; TLS policy also reads the IR's
+    // PIC and PIE flags.
+    options.selection.policy.static_relocation = arguments.static_relocation;
     match driver::compile(&arguments.input, &text, &options) {
         Ok(assembly) => std::fs::write(&arguments.output, assembly)
             .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.output))),

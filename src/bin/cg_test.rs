@@ -184,6 +184,7 @@ fn parse_arguments(
     // Policy choices combine: an explicit one replaces the header's.
     options.selection.policy = header_policy;
     options.selection.policy.tls_descriptors |= explicit_policy.tls_descriptors;
+    options.selection.policy.static_relocation |= explicit_policy.static_relocation;
     if explicit_policy.object_format.is_some() {
         options.selection.policy.object_format = explicit_policy.object_format;
     }
