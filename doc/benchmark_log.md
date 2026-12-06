@@ -47,6 +47,35 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 07:52 UTC `0183e92ea`: Loop-carried integer sums
+
+Zen 5, LLVM 23.1, DynamoRIO, baseline `095fbf2bd`. The default
+PGO+ThinLTO set passed all 126 checks in each arm. Every assembly
+and executable was byte-identical, with 1,250,541,721,126
+instructions in each arm. The plain set was also byte-identical
+and passed all 126 checks, with 1,161,759,272,456 instructions in
+each arm. A broader trial grew Adobe-C++
+`simple_types_loop_invariant` by 14,400,000 instructions (0.66%)
+through extra subtotals in unrolled division loops. The two-add
+update rule restores that program's assembly.
+
+Relinked public Folly `math_division_bench` in plain mode. Each row
+is main-image Ir for 65,536 minus 2 iterations. Other objects and
+libraries are identical across the relinks.
+
+| Registration | Baseline | Candidate | llc |
+| --- | ---: | ---: | ---: |
+| `control_tput_div_u16` | 491,521 | 491,510 | 483,317 |
+| `control_tput_rem_u8` | 491,620 | 491,502 | 483,325 |
+| `control_tput_div_u32` | 393,289 | 393,199 | 393,208 |
+| `control_tput_div_u64` | 360,436 | 360,439 | 352,264 |
+
+The sampled `div_gt1` and `natural` registrations also stayed
+within 0.03% of baseline. The u16 loop now has one dependent add
+per element, with the other add summing the narrow load and the
+opaque divisor. `llc -x86-machine-combiner=false` restores the
+two-step dependency in the reference. No cycles were measured.
+
 ## 2026-12-06 07:30 UTC `1e5bda930`: Local x87 homes
 
 DynamoRIO instruction counts on Zen 5, baseline `563799849`, LLVM 23.1
