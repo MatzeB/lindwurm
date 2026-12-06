@@ -8,6 +8,7 @@ target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
 @message = private constant [18 x i8] c"gather split mask\00"
 
 declare void @gather_split_mask(ptr, ptr, ptr, ptr)
+declare void @gather_shared_split_mask(ptr, ptr, ptr, ptr)
 declare i32 @puts(ptr)
 
 define internal void @check(i1 %matches) {
@@ -25,7 +26,10 @@ done:
 define i32 @main() {
 entry:
   %out = alloca [16 x i32], align 4
+  %shared = alloca [16 x i32], align 4
   call void @gather_split_mask(ptr @values, ptr @indices, ptr @bounds, ptr %out)
+  store <16 x i32> splat (i32 -1), ptr %shared, align 4
+  call void @gather_shared_split_mask(ptr @values, ptr @indices, ptr @bounds, ptr %shared)
   br label %lanes
 lanes:
   %lane = phi i64 [0, %entry], [%next, %lanes]
@@ -38,8 +42,12 @@ lanes:
   %expected = select i1 %active, i32 %element, i32 -1
   %ptr = getelementptr i32, ptr %out, i64 %lane
   %actual = load i32, ptr %ptr
+  %shared_ptr = getelementptr i32, ptr %shared, i64 %lane
+  %shared_lane = load i32, ptr %shared_ptr
   %equal = icmp eq i32 %actual, %expected
-  call void @check(i1 %equal)
+  %equal_shared = icmp eq i32 %shared_lane, %expected
+  %ok = and i1 %equal, %equal_shared
+  call void @check(i1 %ok)
   %next = add i64 %lane, 1
   %done = icmp eq i64 %next, 16
   br i1 %done, label %exit, label %lanes

@@ -1224,7 +1224,9 @@ sign bits say which lanes load, or expands it where the mask stayed
 `<N x i1>` because its other readers go lane by lane.
 When a full-width gather of dwords reads two joined halves of a qword
 comparison, selection joins their opmasks with `kunpckbw`. The halves
-stay in mask registers across the change of lane width.
+stay in mask registers across the change of lane width. If another masked
+memory operation uses the same vector mask, selection shares its packed
+opmask. Allocation can copy it for the gather's destructive operand.
 
 ### Legalization
 

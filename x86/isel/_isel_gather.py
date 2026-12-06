@@ -20,16 +20,23 @@ the allocator copies the tied one.
 
 from __future__ import annotations
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ext_ops import GatherProperties, I_PtrAdd, ScatterProperties
+from isel.generic_ext_ops import (
+    GatherProperties,
+    I_Gather,
+    I_PtrAdd,
+    I_Scatter,
+    ScatterProperties,
+)
 from isel.isel import (
     isel_map_state,
     isel_map_value,
     isel_parent,
     isel_set_or_enqueue,
 )
+from isel.masked_memory import masked_kind
 from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantInt,
@@ -142,10 +149,24 @@ def _qword_compare_half(value: Value) -> Operation | None:
     return compare
 
 
-def _joined_compare_mask(ctx: X86ISel, block: Block, mask: Value) -> Value | None:
+def _joined_compare_mask(
+    ctx: X86ISel, block: Block, gather: Operation, mask: Value
+) -> Value | None:
     """Concatenate two eight-lane compare masks in the opmask registers."""
     if g.value_type(mask) != VectorType(IntegerType(32), 16) or not g.matches(
         mask, ops.I_ShuffleVector
+    ):
+        return None
+    # The other memory reader already packs this mask. Share that result
+    # and let allocation copy it for the gather's destructive operand.
+    if any(
+        isinstance(use, OpOperand)
+        and use.owner is not gather
+        and (
+            use.owner.name in (I_Gather, I_Scatter)
+            or masked_kind(use.owner) is not None
+        )
+        for use in mask.uses
     ):
         return None
     low, high, indices = g.data_inputs(g.operation(mask))
@@ -308,7 +329,7 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
         isel._isel_reg_op(ctx, operation, op.OP_src1, passthru)
     if ctx.zmm:
         if active is None:
-            register = _joined_compare_mask(ctx, block, mask)
+            register = _joined_compare_mask(ctx, block, gather, mask)
             if register is None:
                 register = _mask_register(ctx, block, mask)
         elif all(active):
