@@ -109,6 +109,30 @@ assembly units, 116 were byte-identical. Total Ir fell 2.96%
 instructions. Plain gramschmidt and n-body grew by 230 and 21 symbol
 bytes, respectively. n-body had unchanged Ir.
 
+## 2026-12-06 09:25 UTC — LSR keeps a nested remainder in its start
+
+`10c4cc08`: with a pointer base,
+`_split_recurrence()` no longer splits an outer loop's recurrence out of
+the start of an inner one, as LLVM's CollectSubexprs does not. In
+linpack's dgefa the split part, with `@a`, was the column-k phi of the
+outer loop; the y use offered it, the solver's register reuse rule then
+rejected the three-register solution, and the ZMM loop gave x a base of
+its own. Clang 23.1.0, `-O3 -march=native` on a Ryzen 9 9950X (Zen 5);
+instruction counts by DynamoRIO for the workloads whose assembly
+differs, against main `5e425999`.
+
+- Assembly differs in 2 of the default set's 126 programs per mode,
+  none in zstd, openssl, spec2006-redist or cpython.
+- PGO+ThinLTO: linpack-pc −3.30% Ir (−182M), code −2.3%; ffbench
+  −3.02% Ir (−50M), code −1.8%.
+- Plain: linpack-pc −1.43% Ir (−83M), code −1.5%; heat-3d: main image
+  Ir identical, its main −0.6% code.
+- `scripts/lsr_compare.py` over the default set: loops decided as LLVM
+  does 4004 → 4014, none newly different.
+- Cycles, `perf stat -e cycles:u` on CPU 2, median of 21 interleaved
+  runs at one code position: linpack-pc −0.93% PGO, −0.47% plain;
+  ffbench −0.28% PGO; heat-3d plain unchanged (runs spread 5%).
+
 ## 2026-12-06 07:52 UTC `0183e92ea`: Loop-carried integer sums
 
 Zen 5, LLVM 23.1, DynamoRIO, baseline `095fbf2bd`. The default
