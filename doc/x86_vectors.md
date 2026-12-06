@@ -1234,6 +1234,16 @@ The form follows from the element and index width:
 | i32 | `vpgatherdd` XMM, YMM | `vpgatherqd` (2 or 4 lanes into XMM) |
 | i64 | `vpgatherdq` | `vpgatherqq` |
 
+A full ZMM of dword data with dword indices, or qword data with dword or
+qword indices, uses the EVEX gather with an opmask. The destination stays
+tied to its pass-through and early-clobbers the index, including aliases
+between ZMM and the lower register holding dword indices. The opmask is
+tied to its writeback, so any other use keeps its own copy. Constant masks
+clear the inactive lanes explicitly. The AVX-512 floating forms use the
+same address and mask model. The target needs BW for mask copies and
+spills and DQ to pack an arbitrary data mask.
+
+
 - **Operands.** The destination is tied to the pass-through operand. The
   mask is tied to a second result, since the instruction clears it as
   lanes complete. The instruction faults unless destination, mask and

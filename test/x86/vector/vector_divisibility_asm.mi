@@ -1,0 +1,250 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i64> @llvm.masked.gather.v8i64.v8p0(<8 x ptr>, <8 x i1>, <8 x i64>)
+declare i64 @llvm.vector.reduce.add.v8i64(<8 x i64>)
+declare i32 @llvm.vector.reduce.add.v8i32(<8 x i32>)
+declare i16 @llvm.vector.reduce.add.v8i16(<8 x i16>)
+declare i64 @gather_divisible(ptr, ptr, ptr, ptr) #0
+declare i64 @gather_constant_mask(ptr, ptr, ptr) #0
+declare i32 @divisible_dwords(ptr) #0
+declare i16 @divisible_words(ptr) #0
+attributes #0 = { "target-cpu"="znver5" }
+}
+g = import generic
+func @gather_divisible {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %limits:llvm<ptr>, %prior:llvm<ptr>):
+    %index:llvm<<8 x i64>>, %1:state = g.load [align=8] %indices, %0
+    %limit:llvm<<8 x i64>>, %2:state = g.load [align=8] %limits, %0
+    %acc:llvm<<8 x i64>>, %3:state = g.load [align=8] %prior, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %ptrs:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i64>] %base, %index
+    %active:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %index, %limit
+    %5:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 1, i64 1, i64 1, i64 1, i64 1, i64 1, i64 1, i64 1>"]
+    %values:llvm<<8 x i64>>, %6:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.masked.gather.v8i64.v8p0", function_type=llvm<"<8 x i64> (<8 x ptr>, <8 x i1>, <8 x i64>)">] %ptrs, %active, %5, %4
+    %7:state = g.arbitrary_state
+    %8:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 1000003, i64 1000003, i64 1000003, i64 1000003, i64 1000003, i64 1000003, i64 1000003, i64 1000003>"]
+    %remainder:llvm<<8 x i64>> = g.urem %values, %8, %7
+    %9:llvm<<8 x i64>> = g.constant [constant="<8 x i64> zeroinitializer"]
+    %multiple:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %remainder, %9
+    %delta:llvm<<8 x i64>> = g.zext %multiple
+    %new:llvm<<8 x i64>> = g.add %acc, %delta
+    %ret:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i64", function_type=llvm<"i64 (<8 x i64>)">] %new, %7
+    g.return
+    > ^exit %6, %ret
+  ^exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// gather_divisible:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vpcmpuq	$1, (%rdx), %zmm0, %k1
+// 	vmovups	(%rcx), %zmm1
+// 	vmovups	.Lconst.gather_divisible.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001(%rip), %zmm2
+// 	vpgatherqq	(%rdi,%zmm0,8), %zmm2 {%k1}
+// 	vmovups	.Lconst.gather_divisible.v512.df9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6b(%rip), %zmm0
+// 	vpmullq	%zmm0, %zmm2, %zmm2
+// 	vmovups	.Lconst.gather_divisible.v512.000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb(%rip), %zmm0
+// 	vpcmpuq	$2, %zmm0, %zmm2, %k0
+// 	vpmovm2q	%k0, %zmm0
+// 	vpsubq	%zmm0, %zmm1, %zmm1
+// 	vextracti64x4	$0, %zmm1, %ymm0
+// 	vextracti64x4	$1, %zmm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpaddq	%xmm1, %xmm0, %xmm1
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vpaddq	%xmm0, %xmm1, %xmm1
+// 	vmovq	%xmm1, %rax
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.gather_divisible.v512.000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb:
+// 	.quad	18446688733643
+// 	.quad	18446688733643
+// 	.quad	18446688733643
+// 	.quad	18446688733643
+// 	.quad	18446688733643
+// 	.quad	18446688733643
+// 	.quad	18446688733643
+// 	.quad	18446688733643
+// .section	.rodata
+// .Lconst.gather_divisible.v512.df9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6b:
+// 	.quad	16109806864799210091
+// 	.quad	16109806864799210091
+// 	.quad	16109806864799210091
+// 	.quad	16109806864799210091
+// 	.quad	16109806864799210091
+// 	.quad	16109806864799210091
+// 	.quad	16109806864799210091
+// 	.quad	16109806864799210091
+// .section	.rodata
+// .Lconst.gather_divisible.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001:
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// ```
+func @gather_constant_mask {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %prior:llvm<ptr>):
+    %index:llvm<<8 x i64>>, %1:state = g.load [align=8] %indices, %0
+    %input:llvm<<8 x i64>>, %2:state = g.load [align=8] %prior, %0
+    %3:state = g.state_join %1:state, %2:state
+    %ptrs:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i64>] %base, %index
+    %4:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 false, i1 true, i1 false, i1 true, i1 false, i1 true, i1 false>"]
+    %values:llvm<<8 x i64>>, %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.masked.gather.v8i64.v8p0", function_type=llvm<"<8 x i64> (<8 x ptr>, <8 x i1>, <8 x i64>)">] %ptrs, %4, %input, %3
+    %6:state = g.arbitrary_state
+    %ret:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i64", function_type=llvm<"i64 (<8 x i64>)">] %values, %6
+    g.return
+    > ^exit %5, %ret
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// gather_constant_mask:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	movl	$85, %eax
+// 	kmovw	%eax, %k1
+// 	vpgatherqq	(%rdi,%zmm0,8), %zmm1 {%k1}
+// 	vextracti64x4	$0, %zmm1, %ymm0
+// 	vextracti64x4	$1, %zmm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpaddq	%xmm1, %xmm0, %xmm1
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vpaddq	%xmm0, %xmm1, %xmm1
+// 	vmovq	%xmm1, %rax
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_dwords {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=4] %p, %0
+    %2:state = g.arbitrary_state
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 11, i32 11, i32 11, i32 11, i32 11, i32 11, i32 11, i32 11>"]
+    %r:llvm<<8 x i32>> = g.urem %x, %3, %2
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5>"]
+    %ne:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %r, %4
+    %v:llvm<<8 x i32>> = g.zext %ne
+    %n:llvm<i32>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %v, %2
+    g.return
+    > ^exit %1, %n
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// divisible_dwords:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.divisible_dwords.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3(%rip), %ymm0
+// 	vpmulld	(%rdi), %ymm0, %ymm0
+// 	vpaddd	.Lconst.divisible_dwords.v256.5d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d1(%rip), %ymm0, %ymm0
+// 	vxorps	.Lconst.divisible_dwords.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0, %ymm0
+// 	vpcmpgtd	.Lconst.divisible_dwords.v256.9745d1739745d1739745d1739745d1739745d1739745d1739745d1739745d173(%rip), %ymm0, %ymm0
+// 	vandps	.Lconst.divisible_dwords.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm1
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm1
+// 	vpsrldq	$4, %xmm1, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm1
+// 	vmovd	%xmm1, %eax
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.divisible_dwords.v256.8000000080000000800000008000000080000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// .section	.rodata
+// .Lconst.divisible_dwords.v256.9745d1739745d1739745d1739745d1739745d1739745d1739745d1739745d173:
+// 	.quad	10900348767509533043
+// 	.quad	10900348767509533043
+// 	.quad	10900348767509533043
+// 	.quad	10900348767509533043
+// .section	.rodata
+// .Lconst.divisible_dwords.v256.0000000100000001000000010000000100000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// .section	.rodata
+// .Lconst.divisible_dwords.v256.5d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d1:
+// 	.quad	6707906935503930833
+// 	.quad	6707906935503930833
+// 	.quad	6707906935503930833
+// 	.quad	6707906935503930833
+// .section	.rodata
+// .Lconst.divisible_dwords.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3:
+// 	.quad	13415813875302828963
+// 	.quad	13415813875302828963
+// 	.quad	13415813875302828963
+// 	.quad	13415813875302828963
+// ```
+func @divisible_words {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
+    %2:state = g.arbitrary_state
+    %3:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %4:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 -7, i16 -7, i16 -7, i16 -7, i16 -7, i16 -7, i16 -7, i16 -7>"]
+    %r:llvm<<8 x i16>> = g.srem %x, %4, %2
+    %eq:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %3, %r
+    %v:llvm<<8 x i16>> = g.zext %eq
+    %n:llvm<i16>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %v, %2
+    g.return
+    > ^exit %1, %n
+  ^exit(%6:state, %7:llvm<i16>):
+}
+// ```output
+// divisible_words:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.divisible_words.v128.6db76db76db76db76db76db76db76db7(%rip), %xmm0
+// 	vpmullw	(%rdi), %xmm0, %xmm0
+// 	vpaddw	.Lconst.divisible_words.v128.12491249124912491249124912491249(%rip), %xmm0, %xmm0
+// 	vxorps	.Lconst.divisible_words.v128.80008000800080008000800080008000(%rip), %xmm0, %xmm0
+// 	vpcmpgtw	.Lconst.divisible_words.v128.a492a492a492a492a492a492a492a492(%rip), %xmm0, %xmm0
+// 	vpcmpeqd	%xmm1, %xmm1, %xmm1
+// 	vxorps	%xmm1, %xmm0, %xmm0
+// 	vandps	.Lconst.divisible_words.v128.00010001000100010001000100010001(%rip), %xmm0, %xmm0
+// 	vpsrldq	$8, %xmm0, %xmm1
+// 	vpaddw	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vpaddw	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$2, %xmm0, %xmm1
+// 	vpaddw	%xmm1, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.divisible_words.v128.80008000800080008000800080008000:
+// 	.quad	9223512776490647552
+// 	.quad	9223512776490647552
+// .section	.rodata
+// .Lconst.divisible_words.v128.a492a492a492a492a492a492a492a492:
+// 	.quad	11858721718553191570
+// 	.quad	11858721718553191570
+// .section	.rodata
+// .Lconst.divisible_words.v128.00010001000100010001000100010001:
+// 	.quad	281479271743489
+// 	.quad	281479271743489
+// .section	.rodata
+// .Lconst.divisible_words.v128.12491249124912491249124912491249:
+// 	.quad	1317604471031272009
+// 	.quad	1317604471031272009
+// .section	.rodata
+// .Lconst.divisible_words.v128.6db76db76db76db76db76db76db76db7:
+// 	.quad	7905908305459375543
+// 	.quad	7905908305459375543
+// ```

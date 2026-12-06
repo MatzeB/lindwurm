@@ -15,6 +15,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties
+from isel.divisibility import vector_divisibility_rule
 from isel.extracted_lanes import R_LOAD_WORD_FOR_LANES
 from isel.generic_build import (
     build_constant,
@@ -85,6 +86,7 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
+from x86.isel._isel_gather import gather_zmm_legal
 from x86.isel.byte_shuffles import byte_shuffle_rule
 from x86.isel.integer_minmax import (
     abs_opcode,
@@ -899,6 +901,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
         else None
     )
     has_bw = X86Feature.FeatureBWI in features
+    if name is I_Gather:
+        return gather_zmm_legal(operation, features)
     if name is I_Scatter:
         return True
     if name in _ZMM_LANEWISE:
@@ -2058,6 +2062,15 @@ def legalize_x86_vectors(
     expanded = (
         _run_rules(ctx, R_LOAD_WORD_FOR_LANES, R_EXTRACT_TRUNCATED_LANE) or expanded
     )
+    product_widths = (16, 32) if X86Feature.FeatureSSE41 in features else (16,)
+    if (
+        X86Feature.FeatureAVX512 | X86Feature.FeatureDQI | X86Feature.FeatureVLX
+    ) in features:
+        product_widths += (64,)
+    expanded = (
+        _run_rules(ctx, vector_divisibility_rule(product_widths), R_ADD_VECTOR_MASK)
+        or expanded
+    )
     expanded = _run_rules(ctx, *zero_test_rules(features)) or expanded
     # After the zero tests, which take a mask's only test whole.
     expanded = _run_rules(ctx, R_INVERTED_MASK_BITS) or expanded
@@ -2099,6 +2112,33 @@ def legalize_x86_vectors(
         legalize_vectors(function, vectors, parallel_loads=parallel_loads) or changed
     )
     return _run_rules(ctx, R_JOIN_MOVMSK_PAIRS) or changed or expanded
+
+
+def _add_vector_mask(_ctx: RewriteContext, operation: Operation) -> bool:
+    """Add a zero-extended mask by subtracting its all-ones form."""
+    result = operation.results[0]
+    typ = g.value_type(result)
+    if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
+        return False
+    a, b = g.data_inputs(operation)
+    if g.matches(a, ops.I_ZExt):
+        a, b = b, a
+    if not g.matches(b, ops.I_ZExt) or len(b.uses) != 1:
+        return False
+    extend = g.operation(b)
+    (mask,) = g.data_inputs(extend)
+    mask_type = g.value_type(mask)
+    if not isinstance(mask_type, VectorType) or mask_type.element_type != typ_i1:
+        return False
+    block = operation.block
+    signed_mask = build_value(block, ops.I_SExt, typ, (mask,), CastProperties())
+    result = build_value(block, ops.I_Sub, typ, (a, signed_mask), BinOpProperties())
+    replace_pure(operation, result)
+    replace_pure(extend, result)
+    return True
+
+
+R_ADD_VECTOR_MASK = RewriteRule(_add_vector_mask, operations=(ops.I_Add,))
 
 
 def _inverted_mask_bits(_ctx: RewriteContext, operation: Operation) -> bool:

@@ -1,4 +1,4 @@
-"""Select `g.gather` as an AVX2 gather (doc/x86_vectors.md, "Gathers").
+"""Select `g.gather` as an AVX2 or AVX-512 gather (doc/x86_vectors.md, "Gathers").
 
 The form follows from the lanes' and the index's width; the `Y` form where
 the data or the index takes a YMM register. A form gathers a fixed number
@@ -8,9 +8,10 @@ faults on.
 
 The destination is tied to the pass-through value and the mask to the
 mask the instruction clears as lanes complete. The instruction faults
-unless destination, mask and index have three registers: both results are
-early clobbers (`WriteRegister.early_clobber` of the generated
-instructions), which the allocator keeps out of the register of every
+unless destination and index use different registers. On AVX2 the mask
+also holds lanes in a vector register, and both results are early clobbers
+(`WriteRegister.early_clobber` in the generated instructions). The allocator
+keeps them out of the register of every
 operand but the tied one. Where an input is the same generic value as the
 index, it is copied first; where two of them become one value later, as
 the zeros of an unused pass-through and of a broadcast address's index do,
@@ -36,7 +37,7 @@ from llvm_ir.constants import (
     ConstantVector,
 )
 from llvm_ir.instructions import FLAG_NSW
-from llvm_ir.types import IntegerType, PointerType, VectorType, typ_i1
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_i1
 from mir.mioperation import (
     MIOperandSpec,
     MIOperationName,
@@ -58,7 +59,7 @@ from ..operands import (
     add_state_res,
 )
 from ._isel_address import AddressMatch, match_address
-from ._isel_vectors import constant_bits
+from ._isel_vectors import _mask_register, constant_bits
 from .isel_context import X86ISel
 
 # (lane bits, floating point, index bits, Y form) -> instruction.
@@ -80,6 +81,33 @@ _FORMS: dict[tuple[int, bool, int, bool], MIOperationName] = {
     (32, False, 64, False): ins.I_VPGATHERQDrm,
     (32, False, 64, True): ins.I_VPGATHERQDYrm,
 }
+
+
+# Full ZMM data; qword lanes can use either a YMM of dword indices or
+# a ZMM of qword indices. The mask occupies its own register bank.
+_ZMM_FORMS: dict[tuple[int, bool, int], MIOperationName] = {
+    (64, True, 32): ins.I_VGATHERDPDZrm,
+    (64, True, 64): ins.I_VGATHERQPDZrm,
+    (32, True, 32): ins.I_VGATHERDPSZrm,
+    (64, False, 32): ins.I_VPGATHERDQZrm,
+    (64, False, 64): ins.I_VPGATHERQQZrm,
+    (32, False, 32): ins.I_VPGATHERDDZrm,
+}
+
+
+def gather_zmm_legal(operation: Operation, features: X86Feature) -> bool:
+    # KMOVQ copies/spills the mask; VPMOVD/Q2M can read an arbitrary mask.
+    required = X86Feature.FeatureAVX512 | X86Feature.FeatureBWI | X86Feature.FeatureDQI
+    if required not in features:
+        return False
+    typ = g.value_type(operation.results[0])
+    index = g.value_type(g.data_inputs(operation)[1])
+    assert isinstance(typ, VectorType) and isinstance(index, VectorType)
+    assert isinstance(index.element_type, IntegerType)
+    bits = index.element_type.bits
+    return bits == 32 or (
+        bits == 64 and typ.element_type in (IntegerType(64), typ_double, PointerType(0))
+    )
 
 
 def _lanes(lane_bits: int, index_bits: int, ymm: bool) -> int:
@@ -195,10 +223,17 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
     assert isinstance(index_element, IntegerType)
     index_bits = index_element.bits
     lanes = typ.num_elements
-    ymm = lanes > _lanes(lane_bits, index_bits, False)
-    op = _FORMS[lane_bits, floating, index_bits, ymm]
-    width = _lanes(lane_bits, index_bits, ymm)
-    data_bits = _data_bits(lane_bits, index_bits, ymm)
+    if ctx.zmm:
+        assert gather_zmm_legal(gather, ctx.policy.features)
+        op = _ZMM_FORMS[lane_bits, floating, index_bits]
+        width = 512 // lane_bits
+        assert lanes == width
+        data_bits = 512
+    else:
+        ymm = lanes > _lanes(lane_bits, index_bits, False)
+        op = _FORMS[lane_bits, floating, index_bits, ymm]
+        width = _lanes(lane_bits, index_bits, ymm)
+        data_bits = _data_bits(lane_bits, index_bits, ymm)
     active = _mask_lanes(mask, lanes)
 
     scale = gather.props(GatherProperties).scale
@@ -222,7 +257,18 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
         add_reg_op(operation, op.OP_src1, _copy(ctx, block, passthru, data_bits))
     else:
         isel._isel_reg_op(ctx, operation, op.OP_src1, passthru)
-    if active is not None:
+    if ctx.zmm:
+        if active is None:
+            register = _mask_register(ctx, block, mask)
+        elif all(active):
+            ones = new_mi_operation(ins.I_KSET1W, block)
+            register = add_reg_res(ones, ins.I_KSET1W.RES_dst)
+        else:
+            bits = sum(1 << i for i, enabled in enumerate(active) if enabled)
+            constant = isel._isel_int_constant(ctx, bits, 32)
+            register = isel._register_move(ctx, block, ins.I_KMOVWkr, constant)
+        add_reg_op(operation, op.OP_mask, register)
+    elif active is not None:
         # The lanes of the register beyond those the form gathers (the
         # upper half of `vgatherqps`' XMM mask) are ignored: set, they let
         # a mask of all ones be the `pcmpeqd` idiom.
@@ -256,7 +302,7 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
 
 
 def _copy(ctx: X86ISel, block: object, value: Value, bits: int) -> Value:
-    op = ins.I_VMOVAPSYrr if bits == 256 else ins.I_MOVAPSrr
+    op = {128: ins.I_MOVAPSrr, 256: ins.I_VMOVAPSYrr, 512: ins.I_VMOVAPSZrr}[bits]
     operation = new_mi_operation(op, block)  # ty: ignore[invalid-argument-type]
     isel._isel_reg_op(ctx, operation, op.OP_src, value)
     return add_reg_res(operation, op.RES_dst)

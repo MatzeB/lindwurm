@@ -1854,6 +1854,12 @@ rule needs of the target for its guard (`free_narrow_bits`,
 `cheap_factors`) is the `prefer` side and stays a number in the policy.
 The family a rule implements is named in the comment at its function.
 
+When a target has a packed multiply, it can apply the same inverse test
+to fixed integer vectors with an odd splatted divisor before vector
+legalization. The compared remainder must also be a splat, including a zero
+initializer. Each lane follows the scalar rule. This keeps the remainder
+from forcing legal surrounding operations into scalar lanes.
+
 ### Call preparation
 
 `isel/rewrite.py:rewrite_calls(rewrites, ctx)` runs a call-preparation

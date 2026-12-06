@@ -31,14 +31,24 @@ remainder's comparison gave: any truth value, or poison. See doc/isel.md,
 
 from __future__ import annotations
 
+from functools import partial
+
 from ir.ir import Operation, Value
+from llvm_ir.constants import ConstantAggregateZero
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import FunctionType, IntegerType
+from llvm_ir.types import FunctionType, IntegerType, VectorType
 
 from . import generic_ops as ops
 from . import matchers as g
 from .calls import build_call, build_call_properties
-from .generic_build import build_constant, build_iconst, build_value, function_of
+from .gather import splat_constant
+from .generic_build import (
+    build_constant,
+    build_iconst,
+    build_splat,
+    build_value,
+    function_of,
+)
 from .generic_ops import BinOpProperties, CompareProperties, LegalizedScalarType
 from .magic_division import divisibility_test, is_power_of_two
 from .rewrite import RewriteContext, RewriteRule
@@ -94,31 +104,55 @@ def _rotate_right(
     return result
 
 
-def _divisibility_test(_ctx: RewriteContext, operation: Operation) -> bool:
+def _vector_constant(value: Value) -> int | None:
+    return (
+        0
+        if isinstance(g.payload(value), ConstantAggregateZero)
+        else splat_constant(value)
+    )
+
+
+def _divisibility_test(
+    _ctx: RewriteContext,
+    operation: Operation,
+    vector_widths: tuple[int, ...] = (),
+) -> bool:
     """`icmp eq/ne (urem x, c), k` with `k < c`, or `icmp eq/ne (srem x,
     c), 0`: `icmp ule/ugt (ror(x * inverse + bias, t)), limit`."""
     predicate = operation.props(CompareProperties).pred
     if predicate not in (Predicate.EQ, Predicate.NE):
         return False
     first, second = g.data_inputs(operation)
-    if g.int_constant(first) is not None:
-        first, second = second, first
-    compared = g.int_constant(second)
     typ = g.value_type(first)
+    if isinstance(typ, VectorType):
+        lane = typ.element_type
+        if (
+            typ.scalable
+            or not isinstance(lane, IntegerType)
+            or lane.bits not in vector_widths
+        ):
+            return False
+        constant_value = _vector_constant
+    elif not vector_widths and isinstance(typ, IntegerType) and typ.bits in _WIDTHS:
+        lane = typ
+        constant_value = g.int_constant
+    else:
+        return False
+    if constant_value(first) is not None:
+        first, second = second, first
+    compared = constant_value(second)
     if (
         compared is None
-        or not isinstance(typ, IntegerType)
-        or typ.bits not in _WIDTHS
-        or not (g.matches(first, ops.I_URem) or g.matches(first, ops.I_SRem))
+        or not g.matches(first, ops.I_URem, ops.I_SRem)
         or len(first.uses) != 1
     ):
         return False
     remainder = g.operation(first)
     dividend, divisor_value = g.data_inputs(remainder)
-    divisor = g.int_constant(divisor_value)
+    divisor = constant_value(divisor_value)
     if divisor is None:
         return False
-    bits = typ.bits
+    bits = lane.bits
     mask = (1 << bits) - 1
     signed = remainder.name is ops.I_SRem
     divisor = _signed(divisor, bits) if signed else divisor & mask
@@ -128,12 +162,18 @@ def _divisibility_test(_ctx: RewriteContext, operation: Operation) -> bool:
     if (signed and compared != 0) or (not signed and compared >= divisor):
         return False
     plan = divisibility_test(divisor, bits, signed=signed, remainder=compared)
+    if isinstance(typ, VectorType) and plan.rotate:
+        return False
     block = operation.block
+    if isinstance(typ, VectorType):
+        const = partial(_build_vector_constant, operation, typ, bits)
+    else:
+        const = partial(_constant, operation, first, bits)
     value = build_value(
         block,
         ops.I_Mul,
         first.type,  # ty: ignore[invalid-argument-type]
-        (dividend, _constant(operation, first, bits, plan.inverse)),
+        (dividend, const(plan.inverse)),
         BinOpProperties(),
     )
     if plan.bias:
@@ -141,16 +181,16 @@ def _divisibility_test(_ctx: RewriteContext, operation: Operation) -> bool:
             block,
             ops.I_Add,
             first.type,  # ty: ignore[invalid-argument-type]
-            (value, _constant(operation, first, bits, plan.bias)),
+            (value, const(plan.bias)),
             BinOpProperties(),
         )
     if plan.rotate:
-        value = _rotate_right(operation, value, typ, plan.rotate)
+        value = _rotate_right(operation, value, lane, plan.rotate)
     test = build_value(
         block,
         ops.I_ICmp,
         operation.results[0].type,  # ty: ignore[invalid-argument-type]
-        (value, _constant(operation, first, bits, plan.limit)),
+        (value, const(plan.limit)),
         CompareProperties(
             pred=Predicate.ULE if predicate is Predicate.EQ else Predicate.UGT
         ),
@@ -164,3 +204,18 @@ def _divisibility_test(_ctx: RewriteContext, operation: Operation) -> bool:
 # combinespec: none; LLVM's buildUREMEqFold and buildSREMEqFold (backend,
 # target-dependent). A target opts in by registering it, as x86 does.
 R_DIVISIBILITY_TEST = RewriteRule(_divisibility_test, operations=(ops.I_ICmp,))
+
+
+def _build_vector_constant(
+    operation: Operation, typ: VectorType, bits: int, value: int
+) -> Value:
+    return build_splat(function_of(operation.block), typ, _signed(value, bits))
+
+
+def vector_divisibility_rule(widths: tuple[int, ...]) -> RewriteRule[RewriteContext]:
+    """Fold splatted odd divisors before a target splits or unrolls vectors."""
+    return RewriteRule(
+        partial(_divisibility_test, vector_widths=widths),
+        operations=(ops.I_ICmp,),
+        name="vector_divisibility",
+    )
