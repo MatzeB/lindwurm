@@ -88,6 +88,130 @@ fn incdec(wide: bool, amount: i128) -> Opcode {
     }
 }
 
+/// The displacement of a three-input LEA with an encodable immediate and no state operands
+/// (Python's `_slow_lea_offset`).
+fn slow_lea_offset(cx: &Context, operation: OperationId) -> Option<i64> {
+    let address = memory_property(cx, operation, "src")?;
+    let constant = address.address.as_ref()?;
+    if cx.operation(operation).operands().len() != 2
+        || cx.operation(operation).results().len() != 1
+        || address.base < 0
+        || address.index < 0
+        || address.base == address.index
+        || address.segment.is_some()
+        || constant.relocation != Relocation::Absolute
+        || constant.target != AddressTarget::None
+        || constant.offset == 0
+        || !(-(1i64 << 31)..1i64 << 31).contains(&constant.offset)
+    {
+        return None;
+    }
+    Some(constant.offset)
+}
+
+/// Rewrite a three-input LEA whose output can reuse its assigned register (Python's
+/// `_split_slow_lea`).
+///
+/// As in LLVM's X86FixupLEAs, avoid RBP and R13 as the base of the new two-register LEA. With a
+/// scaled index, keep the displacement on the index and add the base separately if the
+/// assignment permits it.
+fn split_slow_lea(cx: &mut Context, operation: OperationId, amount: i64, use_inc_dec: bool) {
+    let wide = opcode_of(cx, operation) == Some(LEA64r);
+    let lea = if wide { LEA64r } else { LEA64_32r };
+    let address = memory_property(cx, operation, "src")
+        .expect("an address")
+        .clone();
+    let base = operand_value(cx, operation, address.base as usize);
+    let mut index = operand_value(cx, operation, address.index as usize);
+    let dest = assigned_register(cx, cx.operation(operation).results()[0]).expect("assigned");
+    let base_reg = assigned_register(cx, base).expect("an assigned base");
+    let index_reg = assigned_register(cx, index).expect("an assigned index");
+    let mut scale = address.scale;
+    let mut add_base = false;
+    let (prefix_base, displacement, suffix);
+    if scale == 0 && base_reg == index_reg {
+        // x + x + amount uses a single scaled term.
+        prefix_base = None;
+        scale = 1;
+        displacement = address.address.clone();
+        suffix = None;
+    } else {
+        let mut chosen_base = Some(base);
+        let mut chosen_displacement = None;
+        if matches!(base_reg, R_RBP | R_R13) {
+            if scale == 0 && !matches!(index_reg, R_RBP | R_R13) {
+                chosen_base = Some(index);
+                index = base;
+            } else if wide && dest != base_reg {
+                chosen_base = None;
+                chosen_displacement = address.address.clone();
+                add_base = true;
+            } else {
+                return;
+            }
+        }
+        prefix_base = chosen_base;
+        displacement = chosen_displacement;
+        suffix = Some(if add_base {
+            ADD64rr
+        } else if use_inc_dec && matches!(amount, -1 | 1) {
+            incdec(wide, i128::from(amount))
+        } else if wide {
+            ADD64ri32
+        } else {
+            ADD32ri
+        });
+    }
+    let block = block_of(cx, operation);
+    let prefix = built(
+        MachineBuilder::new(lea, block)
+            .before(operation)
+            .address(
+                "src",
+                crate::x86::builder::Address {
+                    constant: displacement,
+                    base: prefix_base.map(crate::x86::builder::Input::Now),
+                    index: Some(crate::x86::builder::Input::Now(index)),
+                    scale,
+                    segment: None,
+                },
+            )
+            .build(cx),
+    );
+    let result = prefix.result("dst");
+    assign(cx, result, Some(dest));
+    match suffix {
+        None => {
+            let old = cx.operation(operation).results()[0];
+            cx.replace_uses_with(old, Some(result));
+            cx.invalidate_operation(operation);
+        }
+        Some(opcode) if add_base => {
+            replace(
+                cx,
+                operation,
+                Replacement {
+                    opcode,
+                    sources: vec![result, base],
+                    immediate: None,
+                },
+            );
+        }
+        Some(opcode) => {
+            let immediate = matches!(opcode, ADD64ri32 | ADD32ri).then_some(i128::from(amount));
+            replace(
+                cx,
+                operation,
+                Replacement {
+                    opcode,
+                    sources: vec![result],
+                    immediate,
+                },
+            );
+        }
+    }
+}
+
 fn only_state_or_base(cx: &Context, operation: OperationId, base: usize) -> bool {
     operand_constraints(cx, operation)
         .iter()
@@ -1331,6 +1455,15 @@ pub fn x86_late_combine(
     // copies without widening values preserved across calls.
     let mut extensions = KnownExtensions::new(x86_extension_rule).with_argument_cycles();
     let entry = function.entry(cx).expect("an entry block");
+    // Apply length-growing splits after the liveness walk so the backward cursor does not need
+    // to rescan the block after each insertion.
+    let mut slow_leas: Vec<(OperationId, i64)> = Vec::new();
+    let split_slow_leas = policy
+        .features
+        .contains(crate::x86::gen_tables::features::TuningSlow3OpsLEA)
+        && !policy
+            .features
+            .contains(crate::x86::gen_tables::features::TuningSlowLEA);
     for &block in &blocks {
         let snapshot = cx.block(block).operations().to_vec();
         for &original in snapshot.iter().rev() {
@@ -1387,6 +1520,13 @@ pub fn x86_late_combine(
                         continue;
                     }
                     matched = match_lea(cx, operation, use_inc_dec, &mut flags_liveness);
+                    if matched.is_none()
+                        && split_slow_leas
+                        && let Some(offset) = slow_lea_offset(cx, operation)
+                        && flags_liveness.live_after(cx, operation).is_empty()
+                    {
+                        slow_leas.push((operation, offset));
+                    }
                 }
                 Some(MOV32ri) => matched = match_zero(cx, operation, &mut flags_liveness),
                 _ if use_inc_dec => {
@@ -1399,6 +1539,11 @@ pub fn x86_late_combine(
                 operation = replace(cx, operation, matched);
             }
             fold_negation(cx, operation, &mut extensions, &mut flags_liveness);
+        }
+    }
+    for (operation, offset) in slow_leas {
+        if cx.operation_exists(operation) && cx.operation(operation).block.is_some() {
+            split_slow_lea(cx, operation, offset, use_inc_dec);
         }
     }
     Ok(())
