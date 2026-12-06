@@ -31,6 +31,11 @@ pub struct X86Policy {
     pub high_multiply_division: bool,
     /// Lower shift/add factors on serial multiply/xorshift loop chains.
     pub split_serial_multiply: bool,
+    /// Extend a ZMM register's lanes to four or eight times their width from an XMM register in
+    /// two steps, the first into a YMM register (`vpmovzxbw` and `vpmovzxwd` for `vpmovzxbd`),
+    /// where the one 512-bit extension from an XMM register holds a loop up whose loads miss the
+    /// cache (tuning CPUs in [`WIDEN_THROUGH_YMM_CPUS`]).
+    pub widen_through_ymm: bool,
     /// A 64-bit divide of operands not known to fit 32 bits tests at run time whether they do and
     /// divides with DIV32 then (`select/divrem.rs`), as LLVM's BypassSlowDivision does on CPUs
     /// with TuningSlowDivide64, unless the function is optimized for size.
@@ -335,6 +340,13 @@ fn attribute_list(text: &str) -> Vec<(String, Option<String>)> {
     out
 }
 
+/// Tuning CPUs on which a 512-bit `vpmovzxbd` (or `vpmovzxbq`, `vpmovzxwq`, and the
+/// sign-extending forms) of an XMM register, in a loop that waits on loads missing the cache,
+/// slows it by a quarter, though by itself it is as quick as the 512-bit extension of a YMM
+/// register: Zen 5. Two steps through a YMM register take an instruction more and none of that
+/// (`widen_through_ymm`). LLVM uses the one instruction.
+pub const WIDEN_THROUGH_YMM_CPUS: &[&str] = &["znver5"];
+
 impl X86Policy {
     /// The policy of a function with these attributes (`MIFunction::attributes`).
     pub fn from_attributes(attributes: Option<&str>) -> Result<Self, String> {
@@ -404,6 +416,7 @@ impl X86Policy {
             select_diamonds: !optsize,
             high_multiply_division,
             split_serial_multiply: !optsize && tune_cpu == "znver5",
+            widen_through_ymm: !optsize && WIDEN_THROUGH_YMM_CPUS.contains(&tune_cpu.as_str()),
             guard_wide_divisions,
             fold_call_target_loads: optsize
                 || !REGISTER_CALL_TARGET_CPUS.contains(&tune_cpu.as_str()),

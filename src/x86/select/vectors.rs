@@ -3379,13 +3379,27 @@ impl Selector<'_> {
         }
         if width < target_width && self.policy.features.contains(FeatureSSE41) {
             // pmovsx/pmovzx extend the low lanes to any wider size at once.
-            let (register, memory) =
+            let (mut register, memory) =
                 packed_extend_forms(signed, width, target_width).ok_or("a pmovx form")?;
             if !in_register
                 && let Some(folded) =
                     self.extend_load(operation, block, memory, width, target_width)?
             {
                 return Ok(folded);
+            }
+            if self.zmm && self.policy.widen_through_ymm && target_width >= 4 * width {
+                // Into a YMM register first, then the 512-bit extension of that
+                // (`widen_through_ymm`).
+                let half = target_width / 2;
+                let (first, _) = packed_extend_forms(signed, width, half).ok_or("a pmovx form")?;
+                let outer = (self.ymm, self.zmm);
+                (self.ymm, self.zmm) = (true, false);
+                let widened = self.vector_unary(block, first, "src", result, None);
+                (self.ymm, self.zmm) = outer;
+                result = widened?;
+                register = packed_extend_forms(signed, half, target_width)
+                    .ok_or("a pmovx form")?
+                    .0;
             }
             return Ok(Selected::Value(
                 self.vector_unary(block, register, "src", result, None)?,
