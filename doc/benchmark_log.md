@@ -47,6 +47,43 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 07:30 UTC `1e5bda930`: Local x87 homes
+
+DynamoRIO instruction counts on Zen 5, baseline `563799849`, LLVM 23.1
+frontend and llc reference. The fixed-seed libstdc++ driver compiled
+its tested unit for generic x86-64. The three binaries printed the
+same hexadecimal results over 4,096 draws from each generator.
+
+| Scope | Baseline Ir | Candidate Ir | llc Ir |
+| --- | ---: | ---: | ---: |
+| libstdc++ driver, main image | 1,654,202 | 1,629,626 | 1,365,646 |
+| `generate_canonical<long double, 64>` wrapper | 507,980 | 491,596 | 323,584 |
+| `normal_distribution<double>::operator()` | 846,791 | 838,599 | 776,675 |
+| Basicmath, all images | 1,636,549,287 | 1,636,549,287 | 1,632,722,122 |
+| Basicmath `SolveCubic` | 8,427,031 | 8,427,031 | 4,950,609 |
+| `Misc/fp-convert`, all images | 5,733,146,322 | 5,733,146,322 | 5,731,646,325 |
+
+The canonical wrapper shrinks from 498 to 467 bytes. Its generator
+call still forces the loop-carried values to memory. The normal
+distribution body shrinks from 1,863 to 1,847 bytes. Basicmath
+`SolveCubic` grows from 1,147 to 1,156 bytes with matching-width
+scalar reloads. Both benchmark checks pass and `fp-convert` is
+byte-identical.
+
+The native plain default set passed all 126 checks in both arms.
+Every assembly unit and linked image was byte-identical. Neither
+the plain default IR nor the retained native PGO+ThinLTO default
+IR contained `x86_fp80`.
+
+A single-unit Folly `TDigestBenchmark.cpp` relink used the original
+native flags and a fixed seed for the count control. Adjacent
+`fstpt`/MOVUPS pairs at the same address fell from 12 to 8 and
+`fstpl`/MOVUPS pairs from 39 to zero. `estimateQuantile` setup
+retired four fewer instructions. The timed query body had identical
+counts for p50 and p999. The public Folly source generates the
+lognormal input in a suspended part of the benchmark. Store-forwarding
+stalls and the original Skylake timing remain unmeasured.
+
 ## 2026-12-06 07:09 UTC `5f7342d0c`: slow three-input LEAs
 
 DynamoRIO main-image Ir, LLVM 23.1 frontend, PGO+ThinLTO. Native
