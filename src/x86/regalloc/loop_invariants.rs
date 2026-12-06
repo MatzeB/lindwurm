@@ -25,7 +25,8 @@ use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
-use crate::x86::registers::RegisterClass;
+use crate::x86::registers::{RegisterClass, RegisterUnits};
+use crate::x86::schedule::normal::clobbered_register_units;
 
 /// A header argument standing in for a value throughout `loop_id`: `value` is what the edge into
 /// the loop passes it, holding the same bits.
@@ -188,12 +189,14 @@ pub fn carry_loop_invariants(
             .iter()
             .filter(|&v| is_register_value(cx, v))
             .collect();
-        let calls = loop_members.iter().any(|&block| {
-            cx.block(block)
-                .operations()
-                .iter()
-                .any(|&o| cx.has_trait(o, &Trait::Clobbers))
-        });
+        let mut clobbered = RegisterUnits::EMPTY;
+        for &block in &loop_members {
+            for &operation in cx.block(block).operations() {
+                if cx.has_trait(operation, &Trait::Clobbers) {
+                    clobbered.insert(&clobbered_register_units(cx, operation));
+                }
+            }
+        }
         // An inner loop leaves a constant-pool load defined outside its enclosing loop in place,
         // so entering the inner loop cannot repeat the load on every outer round.
         let enclosing = loop_info.loops[id.0]
@@ -217,12 +220,13 @@ pub fn carry_loop_invariants(
             {
                 continue;
             }
-            if calls && recipe {
-                // The allocator keeps loop constants in registers the call does not clobber
-                // already.
+            let Some(class) = register_class(cx, value) else {
                 continue;
-            }
-            if register_class(cx, value).is_none() {
+            };
+            if recipe && class.info().units.intersects(&clobbered) {
+                // The allocator keeps loop constants in registers the call does not clobber
+                // already. Inline assembly that clobbers only the flags leaves the class alone,
+                // as does a call that clobbers only vectors.
                 continue;
             }
             let mut value_reads = reads(cx, value, &loop_members);
