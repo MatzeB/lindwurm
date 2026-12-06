@@ -4440,32 +4440,31 @@ def _entry_state(
             and carried is None
             and "join-displaces-live-in" in ctx.experiments
             and _next_use_distance(next_uses, argument) < LOOP_EXIT_PENALTY
+            and _stored_on_some_edge(ctx, block, argument, allocated)
         ):
             # No edge brings the argument in a register, but it is read
             # before the loop is left: in memory, every edge stores it into
             # its slot and the read reloads it. A free register costs at
             # most the edge's reload; failing that, Belady at a join as at
             # a loop entry: a value living through that is read later
-            # gives up its register.
+            # gives up its register. Where every edge has its value in
+            # memory already, the read folds or reloads it as cheaply.
             register = _available_from_class(
                 assigned_units | reserved_units, argument_type.register_class
             )
-        if (
-            register is None
-            and not loop_entry
-            and carried is None
-            and "join-displaces-live-in" in ctx.experiments
-            and _next_use_distance(next_uses, argument) < LOOP_EXIT_PENALTY
-        ):
-            displaced = _displaced_live_in(
-                ctx,
-                state,
-                next_uses,
-                argument_type.register_class,
-                assigned_units,
-                reserved_units,
-                _next_use_distance(next_uses, argument),
-                _incoming_units(ctx, block, argument, allocated),
+            displaced = (
+                None
+                if register is not None
+                else _displaced_live_in(
+                    ctx,
+                    state,
+                    next_uses,
+                    argument_type.register_class,
+                    assigned_units,
+                    reserved_units,
+                    _next_use_distance(next_uses, argument),
+                    _incoming_units(ctx, block, argument, allocated),
+                )
             )
             if displaced is not None:
                 value, freed = displaced
@@ -6116,6 +6115,24 @@ def _rematerialized_on_every_edge(
             return False
         found = True
     return found
+
+
+def _stored_on_some_edge(
+    ctx: RegAllocContext, block: Block, argument: Value, allocated: list[Block]
+) -> bool:
+    """Whether an allocated edge into `block` has the value it passes to
+    `argument` outside memory, such as a constant, and so would store it
+    into the argument's slot if the argument went to memory."""
+    for edge in block.ins:
+        if edge.source not in allocated:
+            continue
+        value = edge.operands[argument.number].value
+        assert isinstance(value, Value)
+        if is_arbitrary(value):
+            continue
+        if value not in ctx.exit_states[edge.source].in_memory:
+            return True
+    return False
 
 
 def _check_demoted_arguments(ctx: RegAllocContext) -> None:
