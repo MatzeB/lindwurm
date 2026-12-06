@@ -47,6 +47,31 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 06:54 UTC `39597e35e`: static ELF addressing
+
+DynamoRIO main-image instruction counts with LLVM 23.1 IR and a
+non-PIE linker invocation in all arms. On the 126-workload default
+PGO+ThinLTO set, every reference check passed and the new PIC arm was
+byte-identical to `4a8f88fb2`. Explicit static changes 121 assembly
+files. Counts fall for 31, stay equal for 90 and increase for five
+workloads. Overall Ir is 1,129,044,752,946 → 1,127,756,961,909
+(−0.114%). Reed–Solomon and almabench save 603,333,013 and
+268,824,000 instructions, chiefly LEAs. Quicksort grows 1,859,895
+(+2.39%) as register assignment adds moves around the partition loop.
+Each of the other increases is one instruction.
+
+A focused plain screen passed all checks and saved instructions in
+almabench (−5.97%), Linpack (−5.75%), McGill queens (−4.45%) and
+Reed–Solomon (−0.65%). Quicksort was flat (−105 instructions).
+
+In the pinned-profile non-PIE Folly bits relink,
+`PartialLoadUnalignedSwitch` fell 1,785,837 → 1,523,671 Ir (−14.68%);
+the two controls stayed flat. Only the benchmark TU changed. The
+public to_ascii PGO hot symbol was byte-identical under both models
+because its radix table is preemptable in the retained IR. A locally
+bound control emits the indexed memory compare directly. No full
+to_ascii relink or cycles were measured.
+
 ## 2026-12-06 06:28 UTC `dc1868863`: counted unsigned comparisons
 
 DynamoRIO main-image Ir on Zen 5, LLVM 23.1 frontend, baseline
