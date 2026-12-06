@@ -143,12 +143,11 @@ func @add_ugt_wide_constant {
 // ```output
 // func @add_ugt_wide_constant {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.eflags = x.CMP64ri32 [2147483647] %1:x.gr64
-//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.above] %10:x.eflags
-//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
-//     %13:x.gr64 = x.LEA64r [(#0,#1)] %2:x.gr64, %12:x.gr64
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [2147483648]
+//     %11:x.eflags = x.CMP64rr %1:x.gr64, %10:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.SBB64ri32 [-1] %11:x.eflags, %2:x.gr64
 //     x.RET64
-//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```

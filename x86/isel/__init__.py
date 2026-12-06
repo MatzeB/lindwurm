@@ -5316,9 +5316,21 @@ def _carry_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[Value, bool] | Non
         carry = pred is LLVMPredicate.EQ
     else:
         return None
-    if bits == 64 and next_constant >= 1 << 31:
-        # Out of reach of the sign-extended 32-bit immediate.
-        return None
+    if bits == 64:
+        if next_constant >= 1 << 63:
+            next_constant -= 1 << 64
+        if not -(1 << 31) <= next_constant < 1 << 31:
+            # Compare against a register when the shifted bound needs one.
+            # A shared comparison can keep its original flags and use SETcc
+            # rather than materialize a second bound and compare again.
+            if len(users) != 1:
+                return None
+            op = _CMP_FORMS[64]["rr"]
+            compare = new_mi_operation(op, block)
+            _isel_reg_op(ctx, compare, op.OP_src1, lhs)
+            bound = _isel_int_constant(ctx, next_constant, 64)
+            add_reg_op(compare, op.OP_src2, bound)
+            return add_reg_res(compare, op.RES_EFLAGS), carry
     if (
         bits == 16
         and ctx.policy.promote_imm16_compares

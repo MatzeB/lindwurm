@@ -2590,9 +2590,12 @@ one `adc $0` in place of `setb`, `movzx` and `add`.
 - `_carry_flags()` puts the outcome in the carry: `<u` and `>=u` as they
   are, with the same `cmp` a branch or `cmov` on the comparison selects, so
   CSE shares it; `>u` and `<=u` with the operands swapped, or against a
-  constant with the next one (`a >u c` is `a >=u c + 1`), unless that does
-  not fit the immediate; `== 0` and `!= 0` as `cmp $1`. Signed comparisons
-  and other equalities keep `setcc`. A comparison of floats or doubles
+  constant with the next one (`a >u c` is `a >=u c + 1`). For a private
+  comparison the new bound can also be materialized in a register when it
+  does not fit the sign-extended immediate, as in a counted divisibility
+  test. The transformation requires a successor in the unsigned domain.
+  `== 0` and `!= 0` use `cmp $1`. Signed comparisons and other equalities
+  keep `setcc`. A comparison of floats or doubles
   qualifies where the carry of `ucomis` alone says its outcome
   (`_fcmp_carry_flags()`): it sets CF for less and for unordered, so `oge`,
   and `ole` with swapped operands, hold exactly when CF is clear, NaN

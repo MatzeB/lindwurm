@@ -1,0 +1,78 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @count_one(i64, i64)
+declare i64 @subtract_one(i64, i64)
+declare i64 @subtract_below_unsigned_max(i64, i64)
+}
+g = import generic
+func @count_one {
+  ^entry(%0:state, %x:llvm<i64>, %count:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [3]
+    %remainder:llvm<i64> = g.urem %x, %2, %1
+    %3:llvm<i64> = g.iconst [0]
+    %divides:llvm<i1> = g.icmp [pred=$g.eq] %remainder, %3
+    %increment:llvm<i64> = g.zext %divides
+    %result:llvm<i64> = g.add %count, %increment
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// count_one:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$6148914691236517206, %rax
+// 	cmpq	%rax, %rdi
+// 	movq	%rsi, %rax
+// 	adcq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @subtract_one {
+  ^entry(%0:state, %x:llvm<i64>, %count:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [3]
+    %remainder:llvm<i64> = g.urem %x, %2, %1
+    %3:llvm<i64> = g.iconst [0]
+    %divides:llvm<i1> = g.icmp [pred=$g.eq] %remainder, %3
+    %decrement:llvm<i64> = g.zext %divides
+    %result:llvm<i64> = g.sub %count, %decrement
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// subtract_one:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$6148914691236517206, %rax
+// 	cmpq	%rax, %rdi
+// 	movq	%rsi, %rax
+// 	sbbq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @subtract_below_unsigned_max {
+  ^entry(%0:state, %x:llvm<i64>, %count:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-2]
+    %test:llvm<i1> = g.icmp [pred=$g.ule] %x, %1
+    %decrement:llvm<i64> = g.zext %test
+    %result:llvm<i64> = g.sub %count, %decrement
+    g.return
+    > ^exit %0, %result
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// subtract_below_unsigned_max:
+// 	.cfi_startproc
+// 	cmpq	$-1, %rdi
+// 	movq	%rsi, %rax
+// 	sbbq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

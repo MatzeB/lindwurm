@@ -53,7 +53,7 @@ define i64 @add_ule_constant(i64 %a, i64 %x) {
   ret i64 %r
 }
 
-; The next constant does not fit a 64-bit compare: setcc as before.
+; The next constant takes a register: cmp and sbb $-1.
 define i64 @add_ugt_wide_constant(i64 %a, i64 %x) {
   %c = icmp ugt i64 %a, 2147483647
   %e = zext i1 %c to i64
