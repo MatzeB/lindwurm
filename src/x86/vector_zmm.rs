@@ -366,11 +366,13 @@ impl X86VectorLegalization {
             features: self.features.clone(),
             policy: X86VectorPolicy::ZMM,
             allow_zmm: false,
+            split_gather_lane_stores: false,
         };
         let ymm = X86VectorLegalization {
             features: self.features.clone(),
             policy: X86VectorPolicy::YMM,
             allow_zmm: false,
+            split_gather_lane_stores: false,
         };
         let mut wide = false;
         for &operation in component {
@@ -404,8 +406,89 @@ impl X86VectorLegalization {
         if !forced && cost(&zmm, cx, component) >= cost(&chosen, cx, component) {
             return chosen;
         }
+        // A full-width gather and operation followed by scalar stores delays the first stores
+        // from either half, even where packing cuts Ir.
+        if !forced
+            && self.split_gather_lane_stores
+            && component
+                .iter()
+                .any(|&op| cx.context.opcode(op) == GenericOp::Gather.id())
+            && stores_all_lanes(cx, component)
+        {
+            return chosen;
+        }
         zmm
     }
+}
+
+/// Whether a wide vector is consumed exclusively by scalar lane stores (Python
+/// `_stores_all_lanes`).
+fn stores_all_lanes(cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> bool {
+    let value_of = |operation: OperationId, index: usize| {
+        cx.context
+            .operand(cx.context.operation(operation).operands()[index])
+            .value
+            .expect("an operand value")
+    };
+    let mut seen: crate::hash::HashSet<ValueId> = crate::hash::HashSet::default();
+    for &operation in component {
+        if cx.context.opcode(operation) != GenericOp::ExtractElement.id() {
+            continue;
+        }
+        let vector_value = value_of(operation, 0);
+        if !seen.insert(vector_value) {
+            continue;
+        }
+        let ty = cx.value_type(vector_value);
+        let lanes = vector(&ty).expect("a vector").0;
+        if u64::from(element_bits(&ty)) * lanes < 512 {
+            continue;
+        }
+        let uses = cx.context.value(vector_value).uses();
+        if (uses.len() as u64) < lanes {
+            continue;
+        }
+        let mut found: crate::hash::HashSet<i128> = crate::hash::HashSet::default();
+        let mut complete = true;
+        for &use_ in uses {
+            let crate::ir::OperandOwner::Operation(extract) = cx.context.operand(use_).owner else {
+                complete = false;
+                break;
+            };
+            if cx.context.opcode(extract) != GenericOp::ExtractElement.id() {
+                complete = false;
+                break;
+            }
+            let lane = matchers::int_constant(cx.context, value_of(extract, 1))
+                .and_then(|c| i128::try_from(c).ok());
+            let element = cx.context.operation(extract).results()[0];
+            let store = {
+                let uses = cx.context.value(element).uses();
+                match uses {
+                    [only] => match cx.context.operand(*only).owner {
+                        crate::ir::OperandOwner::Operation(o) => Some(o),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            };
+            let Some(lane) = lane.filter(|&l| 0 <= l && l < i128::from(lanes)) else {
+                complete = false;
+                break;
+            };
+            if !store.is_some_and(|s| {
+                cx.context.opcode(s) == GenericOp::Store.id() && value_of(s, 0) == element
+            }) {
+                complete = false;
+                break;
+            }
+            found.insert(lane);
+        }
+        if complete && found.len() as u64 == lanes {
+            return true;
+        }
+    }
+    false
 }
 
 /// Split each PMADDWD intrinsic wider than the pieces vector legalization gives its graph into

@@ -390,6 +390,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
             features: policy.features.clone(),
             policy: X86VectorPolicy::default(),
             allow_zmm: super::vector_policy::zmm_registers(&policy),
+            split_gather_lane_stores: false,
         },
     );
     changed |= lower_vector_masks(&mut cx, &target, &excluded);
@@ -400,6 +401,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
             features: policy.features.clone(),
             policy: X86VectorPolicy::default(),
             allow_zmm: super::vector_policy::zmm_registers(&policy),
+            split_gather_lane_stores: false,
         },
     )?;
     // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
@@ -413,6 +415,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         features: policy.features.clone(),
         policy: X86VectorPolicy::default(),
         allow_zmm: super::vector_policy::zmm_registers(&policy),
+        split_gather_lane_stores: policy.tune_cpu.starts_with("znver"),
     };
     let components = crate::isel::vector_components::vector_components(&cx);
     let loops = crate::isel::vector_legalize::SharedLoopFacts::default();
@@ -1082,6 +1085,7 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
         policy: X86VectorPolicy::default(),
         // Expansion does not choose pieces.
         allow_zmm: false,
+        split_gather_lane_stores: false,
     };
     changed |= super::vector_saturation::form_saturating_arithmetic(cx, &policy);
     for operation in all(cx) {
@@ -1487,6 +1491,7 @@ fn lane_bound_masks(
         features: vectors.features.clone(),
         policy: super::vector_policy::X86VectorPolicy::ZMM,
         allow_zmm: vectors.allow_zmm,
+        split_gather_lane_stores: false,
     });
     let mut excluded: Vec<ValueId> = Vec::new();
     let mut lane_bound: HashSet<OperationId> = HashSet::default();

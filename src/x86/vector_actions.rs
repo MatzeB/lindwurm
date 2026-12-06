@@ -21,6 +21,8 @@ pub struct X86VectorLegalization {
     pub policy: X86VectorPolicy,
     /// Whether a graph may take ZMM pieces (`zmm_registers()` of the function's policy).
     pub allow_zmm: bool,
+    /// Whether a gather whose vector feeds only scalar lane stores keeps narrower pieces (Zen).
+    pub split_gather_lane_stores: bool,
 }
 
 fn vector(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
