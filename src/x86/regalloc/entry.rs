@@ -419,31 +419,31 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
             // No edge brings the argument in a register, but it is read before the loop is left:
             // in memory, an edge stores it into its slot and the read reloads it. A free register
             // costs at most the edge's reload. Where every edge has its value in memory already,
-            // the read folds or reloads it as cheaply. With join-displaces-live-in, failing a
-            // free register, Belady at a join as at a loop entry: a value living through that is
-            // read later gives up its register.
+            // the read folds or reloads it as cheaply. Failing a free register, Belady at a join
+            // as at a loop entry: a value living through that is read later gives up its
+            // register.
             register = available_from_class(
                 &assigned_units.union(&reserved_units),
                 argument_class.class,
                 &RegisterUnits::EMPTY,
                 None,
             );
-            let displaced = if register.is_some() || !experiment(&env.ctx, "join-displaces-live-in")
-            {
-                None
-            } else {
-                displaced_live_in(
-                    env,
-                    block,
-                    &state,
-                    next_uses,
-                    argument_class.class,
-                    &assigned_units,
-                    &reserved_units,
-                    next_use_distance(next_uses, argument),
-                    &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
-                )
-            };
+            let displaced =
+                if register.is_some() || experiment(&env.ctx, "no-join-displaces-live-in") {
+                    None
+                } else {
+                    displaced_live_in(
+                        env,
+                        block,
+                        &state,
+                        next_uses,
+                        argument_class.class,
+                        &assigned_units,
+                        &reserved_units,
+                        next_use_distance(next_uses, argument),
+                        &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
+                    )
+                };
             if let Some((value, freed)) = displaced {
                 state.register.remove(&value);
                 yield_register(env, &mut state, value);
