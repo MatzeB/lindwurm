@@ -47,6 +47,30 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 10:23 UTC `433474a3`: Keep gather-to-lane-store components split on Zen
+
+Zen 5 on CPU 2, baseline `18ba2e431`, candidate `433474a3`, same
+IR and profiles as the Folly packed divisibility entry. Five alternating
+pairs per workload and mode at one linked placement. All checked against
+their original output. Ratios are median and range of paired user cycles.
+
+| Workload | PGO+ThinLTO | Plain |
+| --- | ---: | ---: |
+| Gram–Schmidt | 0.9989 [0.9935, 1.0035] | 0.9997 [0.9945, 1.0036] |
+| SYR2K | 0.9551 [0.9489, 0.9705] | 0.9698 [0.9509, 0.9872] |
+| LU | 0.9869 [0.9828, 0.9907] | 0.9873 [0.9851, 0.9938] |
+
+The unrestricted patch made Gram–Schmidt 5.93% slower with PGO and
+6.03% slower plain. Its gather count halved, but PGO diagnostic counters
+on CPU 3 showed unchanged retired microcode ops, 9.15% more cycles with
+retirement blocked on an incomplete load, and 4.95% more L2 data
+accesses. Splitting the gather-fed components whose lanes all go to
+scalar stores restores byte-identical baseline assembly in both modes.
+Plain n-body has the same shape and also returns to baseline assembly.
+The other sixteen affected units retain their unrestricted candidate
+assembly, including SYR2K and LU. The pinned Folly module has no
+matching component.
+
 ## 2026-12-06 09:44 UTC `69ecdbf81`: Packed divisibility and unsigned qword division
 
 Pinned Folly PGO+ThinLTO DivisionBench, LLVM 23.1, native Zen 5. Relinked
