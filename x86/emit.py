@@ -1268,9 +1268,14 @@ def _emit_line_run(
                 pass
             else:
                 previous = layout[start - 1] if start else None
+                # A row without an alignment of its own pads only where it
+                # would cross a line, by at most `skip` bytes, and mostly not
+                # at all: a jump would mostly go to the next instruction.
                 if (
-                    previous is None or _falls_into_line_run(ctx, previous, first)
-                ) and reach >= ctx.line_run_entry_jump:
+                    (previous is None or _falls_into_line_run(ctx, previous, first))
+                    and alignment != 1
+                    and reach >= ctx.line_run_entry_jump
+                ):
                     if label is None:
                         label = ctx.format.private_label(
                             f"BB{ctx.function_number}_{start}"

@@ -635,10 +635,14 @@ padding of the row's ordinary alignment to fit in the same number of
 lines as the row itself. The row's ordinary alignment stays in place.
 
 Otherwise, when emission adds the fetch-line directive on a fall-through
-path, it puts a jump to the row's entry label before both alignment
-directives. Taken entries and backedges already target the label. The
-entry jump costs one instruction even if the assembler needs no padding
-at that address.
+path into a row with an alignment of its own, it puts a jump to the row's
+entry label before both alignment directives. Taken entries and backedges
+already target the label. The entry jump costs one instruction even if the
+assembler needs no padding at that address. A row without an alignment of
+its own pads only where it would cross one more line, by at most K bytes:
+with K = 17, in 47 of the 64 positions it does not pad at all, and a jump
+there would go to the next instruction. A fall-through into such a row
+runs the padding instead.
 
 Two experiments bound the entry jump (`X86Policy`, off by default).
 Behind the block's own alignment A, the directive pads 0 bytes or a
