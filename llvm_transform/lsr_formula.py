@@ -220,10 +220,15 @@ class Registers:
         for term, factor in linear.terms:
             if isinstance(term, Rec) and factor == 1:
                 # The start, the pointer base with it, then the rest.
-                inner, rest = self._split_recurrence(term, base, inner_depth)
+                inner, rest, kept = self._split_recurrence(term, base, inner_depth)
                 base = None
                 parts.extend((3, part) for part in inner)
-                parts.append((3, self._single(bits, rest)))
+                remainder = self._single(bits, rest)
+                if kept is not None:
+                    remainder = Expression(
+                        kept.type, remainder.start, remainder.step, kept
+                    )
+                parts.append((3, remainder))
                 continue
             if factor != 1:
                 rank = 2
@@ -243,28 +248,24 @@ class Registers:
 
     def _split_recurrence(
         self, term: Rec, base: Value | None, depth: int
-    ) -> tuple[list[Register], Rec]:
+    ) -> tuple[list[Register], Rec, Value | None]:
         """`CollectSubexprs` of a recurrence of an enclosing loop: the parts
-        split off its start, and the recurrence that remains. What remains
-        of a nested recurrence of yet another loop stays in its start, and
-        a start as deep as `depth` 3 stays whole, base included."""
-        if depth >= 3:
-            # Rec holds only the integer offset. Even when we stop splitting
-            # its start, the separately represented pointer base must survive.
-            parts = [] if base is None else [self.from_base(base, term.start.bits)]
-            return parts, term
-        if term.start.is_zero() and base is None:
-            return [], term
+        split off its start, the recurrence that remains, and the pointer
+        base that stays in its start. What remains of a nested recurrence
+        of yet another loop stays in its start, and a start as deep as
+        `depth` 3 stays whole, base included."""
+        if depth >= 3 or (term.start.is_zero() and base is None):
+            return [], term, base
         rec = self.recurrences
         start = term.start
         bits = start.bits
         nested = start.terms[0][0] if len(start.terms) == 1 else None
-        if depth >= 2 and not (
-            isinstance(nested, Rec)
-            and base is None
-            and not start.constant
-            and start.terms[0][1] == 1
-        ):
+        # A start that is one recurrence of yet another loop, the pointer
+        # base folded into its start as SCEV does.
+        nested_alone = (
+            isinstance(nested, Rec) and not start.constant and start.terms[0][1] == 1
+        )
+        if depth >= 2 and not nested_alone:
             # The start, one level deeper, stays whole with the base:
             # `{(4 + @a),+,804}` splits into `4 + @a` and `{0,+,804}`.
             whole = Expression(
@@ -273,20 +274,19 @@ class Registers:
                 rec.linear(bits),
                 base,
             )
-            return [whole], Rec(term.header, rec.linear(bits), term.step)
-        if (
-            isinstance(nested, Rec)
-            and base is None
-            and not start.constant
-            and start.terms[0][1] == 1
-        ):
-            inner, rest = self._split_recurrence(nested, None, depth + 1)
-            if rest is nested:
-                return [], term
-            kept = rec.linear(bits, 0, [(rest, 1)])
-            return inner, Rec(term.header, kept, term.step)
+            return [whole], Rec(term.header, rec.linear(bits), term.step), None
+        if nested_alone:
+            assert isinstance(nested, Rec)
+            # What remains of the nested recurrence stays in this one's start
+            # (LLVM: "unless it is part of a nested recurrence that does not
+            # pertain to this loop").
+            inner, rest, kept = self._split_recurrence(nested, base, depth + 1)
+            if rest is nested and not inner:
+                return [], term, kept
+            remains = rec.linear(bits, 0, [(rest, 1)])
+            return inner, Rec(term.header, remains, term.step), kept
         inner = self._collect(start, base, depth + 1)
-        return inner, Rec(term.header, rec.linear(bits), term.step)
+        return inner, Rec(term.header, rec.linear(bits), term.step), None
 
     def subexpressions(self, register: Register) -> list[Register]:
         """`CollectSubexprs`: the add operands of `register`, a recurrence

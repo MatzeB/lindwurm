@@ -337,8 +337,8 @@ choice depends on:
   sum it is part of; we keep it beside the linear form (`Expression.base`).
   `CollectSubexprs` stops splitting the start of an enclosing loop's
   recurrence three recurrences deep and returns what remains whole, base
-  included; `_split_recurrence()` makes the base a part of its own there,
-  since its caller treats a base it passes as split off.
+  included; `_split_recurrence()` returns the base that stays in the start
+  of what remains, so that its caller keeps the two together.
   McCat/05-eks' Jacobi addresses two rows through recurrences of three
   enclosing loops: without that, both became one address without either
   row (test/x86/loops/lsr_nested_base.ll). The depth counts SCEV's nodes:
@@ -352,6 +352,18 @@ choice depends on:
   the epilogue counts on from `%s` with nothing to set up. Splitting the
   start into `4` and `@a` lost that candidate and rebased both pointers
   and the trip count on every entry (test/x86/loops/lsr_epilogue_resume.ll).
+  A recurrence whose start is one recurrence of another enclosing loop
+  keeps what remains of that one in its start, pointer base or not
+  ("unless it is part of a nested recurrence that does not pertain to this
+  loop"): column j of Linpack's daxpy,
+  `{{(808 + @a),+,808}<k>,+,804}<j>`, splits into `808 + @a` and
+  `{{0,+,808}<k>,+,804}<j>`, never `{0,+,808}<k>` alone. That part
+  equals the register of column k's `{@a,+,808}<k>` once `@a` is added, and
+  offering it to the y use made the search's rule that a formula use the
+  registers earlier uses chose reject the x formula sharing the outer
+  loop's phi: the main loop gave column k a base of its own past its
+  halves' offset, one more register in all three loops
+  (test/x86/loops/lsr_shared_column.ll).
 
 What remains different:
 
