@@ -131,17 +131,21 @@ impl Registers<'_, '_> {
             if let Term::Recurrence { .. } = description
                 && factor == BigInt::from(1)
             {
-                let (inner, rest) = self.split_recurrence(*term, base, inner_depth)?;
+                let (inner, rest, kept) = self.split_recurrence(*term, base, inner_depth)?;
                 base = None;
                 parts.extend(inner.into_iter().map(|part| (3, part)));
                 let step = self.analysis.expressions_mut().constant(bits, 0)?;
+                let ty = match kept {
+                    Some(kept) => self.analysis.module().value(kept)?.ty.clone(),
+                    None => Type::Integer(bits),
+                };
                 parts.push((
                     3,
                     Expression {
-                        ty: Type::Integer(bits),
+                        ty,
                         start: rest,
                         step,
-                        base: None,
+                        base: kept,
                     },
                 ));
                 continue;
@@ -164,12 +168,17 @@ impl Registers<'_, '_> {
         parts.sort_by_key(|(rank, _)| *rank);
         Ok(parts.into_iter().map(|(_, part)| part).collect())
     }
+    /// `CollectSubexprs` of a recurrence of an enclosing loop (Python `_split_recurrence`): the
+    /// parts split off its start, the recurrence that remains, and the pointer base that stays in
+    /// its start. What remains of a nested recurrence of yet another loop stays in its start, and
+    /// a start as deep as `depth` 3 stays whole, base included.
+    #[allow(clippy::type_complexity)]
     fn split_recurrence(
         &mut self,
         term: TermId,
         base: Option<ValueId>,
         depth: u8,
-    ) -> Result<(Vec<Register>, Linear), RecurrenceError> {
+    ) -> Result<(Vec<Register>, Linear, Option<ValueId>), RecurrenceError> {
         let Term::Recurrence {
             header,
             start,
@@ -180,22 +189,19 @@ impl Registers<'_, '_> {
         };
         let bits = start.bits();
         if depth >= 3 || start.is_zero() && base.is_none() {
-            let parts = if let Some(base) = base {
-                vec![self.from_base(base, bits)?]
-            } else {
-                Vec::new()
-            };
             return Ok((
-                parts,
+                Vec::new(),
                 self.analysis.expressions_mut().linear(
                     bits,
                     BigInt::from(0),
                     [(term, BigInt::from(1))],
                 )?,
+                base,
             ));
         }
-        let nested_recurrence = base.is_none()
-            && start.constant().to_bigint() == BigInt::from(0)
+        // A start that is one recurrence of yet another loop, the pointer base folded into its
+        // start as SCEV does.
+        let nested_recurrence = start.constant().to_bigint() == BigInt::from(0)
             && matches!(start.terms(), [(nested, coefficient)]
             if coefficient.to_bigint() == BigInt::from(1)
                 && matches!(
@@ -219,18 +225,20 @@ impl Registers<'_, '_> {
                 .analysis
                 .expressions_mut()
                 .recurrence(header, &zero, &step)?;
-            return Ok((vec![whole], rest));
+            return Ok((vec![whole], rest, None));
         }
         if nested_recurrence {
             let [(nested, _)] = start.terms() else {
                 unreachable!()
             };
-            let (parts, rest) = self.split_recurrence(*nested, None, depth + 1)?;
+            // What remains of the nested recurrence stays in this one's start (LLVM: "unless it
+            // is part of a nested recurrence that does not pertain to this loop").
+            let (parts, rest, kept) = self.split_recurrence(*nested, base, depth + 1)?;
             let rebuilt = self
                 .analysis
                 .expressions_mut()
                 .recurrence(header, &rest, &step)?;
-            return Ok((parts, rebuilt));
+            return Ok((parts, rebuilt, kept));
         }
         let parts = self.collect(&start, base, depth + 1)?;
         let zero = self.analysis.expressions_mut().constant(bits, 0)?;
@@ -238,6 +246,6 @@ impl Registers<'_, '_> {
             .analysis
             .expressions_mut()
             .recurrence(header, &zero, &step)?;
-        Ok((parts, rest))
+        Ok((parts, rest, None))
     }
 }

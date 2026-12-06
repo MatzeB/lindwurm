@@ -1,12 +1,12 @@
 {
-  "python_revision": "88ffb8a99af196ce42bf05957f3676f720c67fcc",
+  "python_revision": "f2007acaaf6efb157bdb66ba055b1b1a3a0b8eed",
   "inputs": {
-    "llvm_analysis/recurrence.py": "07004f560ba34702774d238aa5e9435d35709e06d51118691a58c3b6a67b6227",
+    "llvm_analysis/recurrence.py": "e4cab38eba5f1c21ac3a6432452b5f5da9ac277d08c3197f18bf94e32f578865",
     "llvm_analysis/loops.py": "719dcde987e1ed019af35db2758002351fe1a266c6bd974362fd6974985c9738",
-    "isel/preparation.py": "95823d12ce498d01f5c25e76499c8743087d2f74f819c366eb2569b7a44daa25",
-    "llvm_transform/strength_reduction.py": "64c5a0227e3aca5c8f90e6903da87931e06dedc2a4a956890f823b96578ac8fd",
-    "llvm_transform/lsr_formula.py": "d1c20069e6c6f490d478ed5b359815a62264a3769ab8f8aeef9d99a2f8b93e0d",
-    "x86/strength_reduction.py": "e571902bbe4553471fb49e64ff9f965295ea8fcd22d20172b5afe555ec1ce1a1"
+    "isel/preparation.py": "09dc7628c6d90465d5b3b3616c50a5e0b1b7e777fae25df97e7fb5cecbaac290",
+    "llvm_transform/strength_reduction.py": "d1829c5a910b8c01e694d55401f3e52b9fb28182e4faf20804558df51f86cc45",
+    "llvm_transform/lsr_formula.py": "3dc40d9dbb66f3597bac976f2ff206d0d2ee20169e1565e2d653a94d128070c4",
+    "x86/strength_reduction.py": "9acaf3131c72c4969c5ad91c10e4295ce8777911a98ab5dc9397a1f0b292254c"
   },
   "fixtures": {
     "recurrence_expressions.ll": "1e0734a3ec65a37976e59bd92333a4ab515df53e819efc0fe7c77f61c0e1785b",
@@ -27,10 +27,10 @@
     "lsr_widening.ll": "59fba9b67fbbd7714f7df44e5b104d6c42dd72e318d859ee802cb7dffd2c8472",
     "lsr_cross_use.ll": "40032d66af68df46099626397d4142b0f91b2b37a923b91fd98663822ee71745"
   },
-  "observations": 5884,
+  "observations": 5703,
   "uses": 0,
   "loops": 50,
-  "output_sha256": "b1cd17e8989975405b8588e53923f2faf94d8d650a4319cf1512da8f267d37ed",
+  "output_sha256": "8fd73e0e71949ed02ec9f59b1a0db36738381fe9bc735920329b466e699e61ee",
   "slot_role_refinements": [],
   "phase": "seven staged reuse generators with compare rescaling, search and expansion omitted; chain-register input is empty",
   "groups": 97,
@@ -46,8 +46,8 @@
     "widen",
     "cross_use_offset"
   ],
-  "final_formulas": 868,
-  "candidate_observations": 4443,
-  "tracker_observations": 565,
+  "final_formulas": 843,
+  "candidate_observations": 4278,
+  "tracker_observations": 549,
   "factor_inputs": "Actual _collect_interesting_types_and_factors plus EQ/NE negated factors from initial use classification."
 }
