@@ -174,6 +174,9 @@ fn zmm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: 
         })
         .map(|ty| element_bits(&ty));
     let has_bw = features.contains(FeatureBWI);
+    if name == GenericOp::Gather {
+        return crate::x86::select::gather::gather_zmm_legal(cx.context, operation, features);
+    }
     if name == GenericOp::Scatter {
         return true;
     }

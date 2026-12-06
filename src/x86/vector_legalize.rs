@@ -233,6 +233,42 @@ fn serialized_scalar_bytes(cx: &mut RewriteContext<'_, ()>, operation: Operation
     true
 }
 
+/// Add a zero-extended mask by subtracting its all-ones form (Python `_add_vector_mask`).
+fn add_vector_mask(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    let result = cx.result(operation);
+    let ty = cx.value_type(result);
+    let LlvmType::Vector { element, .. } = &ty else {
+        return false;
+    };
+    if !matches!(**element, LlvmType::Integer(_)) {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (mut a, mut b) = (inputs[0], inputs[1]);
+    if matchers::matches(cx.context, a, &[GenericOp::Zext]) {
+        (a, b) = (b, a);
+    }
+    if !matchers::matches(cx.context, b, &[GenericOp::Zext])
+        || cx.context.value(b).uses().len() != 1
+    {
+        return false;
+    }
+    let extend = matchers::defining_op(cx.context, b).expect("an extension");
+    let mask = matchers::data_inputs(cx.context, extend)[0];
+    let LlvmType::Vector { element, .. } = cx.value_type(mask) else {
+        return false;
+    };
+    if *element != LlvmType::Integer(1) {
+        return false;
+    }
+    let block = cx.block_of(operation);
+    let signed_mask = cx.build_value(block, GenericOp::Sext, &ty, &[mask], Cast::new());
+    let result = cx.build_value(block, GenericOp::Sub, &ty, &[a, signed_mask], BinOp::new());
+    replace_pure(cx.context, operation, result);
+    replace_pure(cx.context, extend, result);
+    true
+}
+
 pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool, String> {
     let Module {
         contexts,
@@ -254,6 +290,29 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         &rewrites_of(vec![
             crate::isel::extracted_lanes::rule_load_word_for_lanes(),
             crate::isel::truncated_lanes::rule_extract_truncated_lane(),
+        ]),
+        &mut cx,
+        false,
+    )?;
+    let mut product_widths = if policy.features.contains(FeatureSSE41) {
+        vec![16, 32]
+    } else {
+        vec![16]
+    };
+    if [
+        super::features::FeatureAVX512,
+        FeatureDQI,
+        super::features::FeatureVLX,
+    ]
+    .iter()
+    .all(|&f| policy.features.contains(f))
+    {
+        product_widths.push(64);
+    }
+    changed |= apply_rewrites(
+        &rewrites_of(vec![
+            crate::isel::divisibility::vector_divisibility_rule(product_widths),
+            RewriteRule::new("R_ADD_VECTOR_MASK", add_vector_mask).on_operations(&[GenericOp::Add]),
         ]),
         &mut cx,
         false,

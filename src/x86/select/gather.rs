@@ -165,7 +165,11 @@ impl Selector<'_> {
         value: ValueId,
         bits: u32,
     ) -> Result<ValueId> {
-        let opcode = if bits == 256 { VMOVAPSYrr } else { MOVAPSrr };
+        let opcode = match bits {
+            512 => VMOVAPSZrr,
+            256 => VMOVAPSYrr,
+            _ => MOVAPSrr,
+        };
         self.register_move(block, opcode, value)
     }
 
@@ -314,10 +318,32 @@ impl Selector<'_> {
         let LlvmType::Integer(index_bits) = **index_element else {
             return Err("a gather with non-integer indices".into());
         };
-        let ymm = lanes as u32 > gather_lanes(lane_bits, index_bits, false);
-        let opcode = gather_form(lane_bits, floating, index_bits == 32, ymm);
-        let width = gather_lanes(lane_bits, index_bits, ymm);
-        let bits = data_bits(lane_bits, index_bits, ymm);
+        let (opcode, width, bits) = if self.zmm {
+            if !gather_zmm_legal(self.cx, gather, &self.policy.features) {
+                return Err("a ZMM gather that is not legal".into());
+            }
+            let opcode = match (lane_bits, floating, index_bits) {
+                (64, true, 32) => VGATHERDPDZrm,
+                (64, true, 64) => VGATHERQPDZrm,
+                (32, true, 32) => VGATHERDPSZrm,
+                (64, false, 32) => VPGATHERDQZrm,
+                (64, false, 64) => VPGATHERQQZrm,
+                (32, false, 32) => VPGATHERDDZrm,
+                _ => return Err("no ZMM gather form".into()),
+            };
+            let width = 512 / lane_bits;
+            if lanes as u32 != width {
+                return Err("a ZMM gather of other than full width".into());
+            }
+            (opcode, width, 512)
+        } else {
+            let ymm = lanes as u32 > gather_lanes(lane_bits, index_bits, false);
+            (
+                gather_form(lane_bits, floating, index_bits == 32, ymm),
+                gather_lanes(lane_bits, index_bits, ymm),
+                data_bits(lane_bits, index_bits, ymm),
+            )
+        };
         let active = self.mask_lanes(mask, lanes);
         let GenericProps::Gather(props) = matchers::generic(self.cx, gather).clone() else {
             return Err("a gather without its record".into());
@@ -357,7 +383,24 @@ impl Selector<'_> {
         } else {
             self.set_or_enqueue(built.empty[0], passthru);
         }
-        let mask_value: Option<ValueId> = if let Some(active) = &active {
+        let mask_value: Option<ValueId> = if self.zmm {
+            Some(match &active {
+                None => self.mask_register(block, mask)?,
+                Some(active) if active.iter().all(|&x| x) => self
+                    .build(MachineBuilder::new(KSET1W, block))?
+                    .result("dst"),
+                Some(active) => {
+                    let bits: i64 = active
+                        .iter()
+                        .enumerate()
+                        .filter(|&(_, &enabled)| enabled)
+                        .map(|(i, _)| 1i64 << i)
+                        .sum();
+                    let constant = self.int_constant(&bits.into(), 32)?;
+                    self.register_move(block, KMOVWkr, constant)?
+                }
+            })
+        } else if let Some(active) = &active {
             // The lanes of the register beyond those the form gathers are ignored: set, they let
             // a mask of all ones be the `pcmpeqd` idiom.
             let mut mask_bits = 0u128;
@@ -402,6 +445,37 @@ impl Selector<'_> {
         let value = built.result("dst");
         self.map_value(result, value);
         Ok((state, value))
+    }
+}
+
+/// Whether a gather can be selected with full ZMM data (Python's `gather_zmm_legal`): dword
+/// indices, or qword indices for qword lanes. KMOVQ copies and spills the mask; VPMOVD/Q2M can
+/// read an arbitrary mask.
+pub fn gather_zmm_legal(
+    cx: &crate::mir::Context,
+    operation: crate::ir::OperationId,
+    features: &crate::x86::features::Features,
+) -> bool {
+    use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureDQI};
+    if ![FeatureAVX512, FeatureBWI, FeatureDQI]
+        .iter()
+        .all(|&f| features.contains(f))
+    {
+        return false;
+    }
+    let ty = matchers::value_type(cx, matchers::result_value(cx, operation));
+    let index = matchers::value_type(cx, matchers::data_inputs(cx, operation)[1]);
+    let (LlvmType::Vector { element, .. }, LlvmType::Vector { element: index, .. }) = (&ty, &index)
+    else {
+        return false;
+    };
+    match **index {
+        LlvmType::Integer(32) => true,
+        LlvmType::Integer(64) => matches!(
+            **element,
+            LlvmType::Integer(64) | LlvmType::Double | LlvmType::Pointer { address_space: 0 }
+        ),
+        _ => false,
     }
 }
 

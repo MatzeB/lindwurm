@@ -49,7 +49,7 @@ mod fold;
 mod fp80;
 mod frame_intrinsics;
 mod funnel;
-mod gather;
+pub(crate) mod gather;
 mod inline_asm;
 mod intrinsics;
 mod jump_table;
