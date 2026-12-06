@@ -47,6 +47,34 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 06:28 UTC `dc1868863`: counted unsigned comparisons
+
+DynamoRIO main-image Ir on Zen 5, LLVM 23.1 frontend, baseline
+`4a8f88fb2`. The 126 default workloads all passed in plain and
+PGO+ThinLTO. In both modes, 125 programs emitted byte-identical
+assembly. FFTBench is the sole change. Plain Ir is unchanged
+(1,039,992,207,703 total); PGO+ThinLTO Ir drops by two
+(1,129,044,753,828 → 1,129,044,753,826). Its PGO function bytes rise
+from 14,697 to 14,715, including saves in two cold bit-reversal paths.
+
+The public Folly PGO+ThinLTO DivisionBench relink uses the same pinned
+profile and DivisionBench.cpp backend IR as LLVM 23.1. Only that
+native object changes between the two Lindwurm links. Main-image Ir
+subtracts two benchmark iterations from 65,536.
+
+| Registration | Baseline | Candidate | LLVM 23 |
+| --- | ---: | ---: | ---: |
+| literal_tput_divisor_of_u64 | 1,207,203 | 1,207,204 | 86,029 |
+| literal_laty_divisor_of_u64 | 483,293 | 417,757 | 417,781 |
+| literal_tput_divisor_of_u16 | 425,968 | 425,980 | 450,550 |
+| natural_tput_rem_u64 | 819,185 | 819,167 | 573,429 |
+
+The 64-bit latency benchmark's hot symbol saves one instruction per
+iteration as CMP/ADC replaces CMP/SETBE/ADD. The 64-bit throughput
+registration stays nearly flat. LLVM handles its vectorized loop with
+ZMM qword multiplies and mask arithmetic. Lindwurm splits it and
+scalarizes much of the mask handling. No cycles were measured.
+
 ## 2026-12-06 05:14 UTC — Join arguments read soon take a free register
 
 `60653465` (branch claude_2_zmm_linpack) gives a join argument a free
