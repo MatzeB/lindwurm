@@ -204,18 +204,21 @@ rematerializable values, such as the constants of a phi that placement
 hoisted out of its loop and the loop entry dropped, has no incoming register
 either, but takes a free one: each edge recreates its constant there as
 cheaply as it would for a store into a slot, which the join would then have
-to reload. The experiment `join-displaces-live-in` treats an argument
-the same way when no edge brings it in a register but it is read before
-the loop around it is left: the start index of a vector loop's remainder
-loop, zero on the edge that skips the vector loop and the spilled trip
-count on the other. In memory, both edges store it into its slot and the
-remainder loop reloads it at once. It takes a free register, or else the
-register of a value living through the join whose next read comes later,
-as at a loop entry (`_displaced_live_in()`), and the edges reload or
-recreate it there. Live-ins inherit the complete
-incoming location bundle with the greatest combined edge frequency. Before
-committing these choices, joins reject rarely used values that would create
-likely spill/reload work, as described below.
+to reload. An argument also takes a free register when no edge brings it
+in one but it is read before the loop around it is left and an allocated
+edge has its value outside memory (`_stored_on_some_edge()`): the start
+index of a vector loop's remainder loop, zero on the edge that skips the
+vector loop and the spilled trip count on the other. In memory, the zero is
+stored into the slot and the remainder loop reloads it at once; in a
+register, the edges recreate or reload it there. Where every edge has its
+value in memory already, the read folds or reloads it as cheaply, and a
+register would only add a reload per edge. `no-join-free-register` leaves
+such an argument in memory; `join-displaces-live-in` gives it, when no
+register is free, that of a value living through the join whose next read
+comes later, as at a loop entry (`_displaced_live_in()`). Live-ins
+inherit the complete incoming location bundle with the greatest combined
+edge frequency. Before committing these choices, joins reject rarely used
+values that would create likely spill/reload work, as described below.
 
 A join argument also votes for a loop header's already allocated register
 when an outgoing backedge passes it to that header argument
@@ -1826,10 +1829,12 @@ of a dispatch by its nearest reader ("Choosing locations").
 ("Stores into a filled slot"), and `store-on-edges` stores a value an edge
 brings in its register into a block that has it in memory on that edge,
 rather than leaving the store to deferred placement ("Shared phi spill
-slots"). `join-displaces-live-in` gives a join argument read before its loop is
-left a register although no edge brings it in one ("Choosing
-locations"). `join-hint-any-edge` withholds a loop header's register from the
-join in front of it wherever another argument arrives in it on any edge
+slots"). `no-join-free-register` leaves a join argument that no edge
+brings in a register in memory also where it is read before its loop is
+left, and `join-displaces-live-in` gives such an argument a register a
+value living through the join gives up ("Choosing locations").
+`join-hint-any-edge` withholds a loop header's register from the join in
+front of it wherever another argument arrives in it on any edge
 ("Choosing locations"). `entry-admits-unread` gives an argument a loop
 header does not read a register while one is free, also where the
 header block needs them all itself; `entry-unread-to-memory` is a

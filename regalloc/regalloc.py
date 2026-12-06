@@ -190,6 +190,13 @@ DEBUG = False
 #   next reads, rather than keeping it there when every edge into the join
 #   brings it in that register; the back edge then recreates it every
 #   round (_header_keeps()).
+# - no-join-free-register: a join argument that no edge brings in a
+#   register stays in memory also where it is read before the loop around
+#   it is left and an edge would store its value into the slot, rather
+#   than taking a free register (_entry_state()).
+# - join-displaces-live-in: such an argument, finding no free register,
+#   takes that of a value living through the join whose next read comes
+#   later (_displaced_live_in()), as at a loop entry.
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -218,6 +225,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "no-back-edge-header",
         "no-argument-homes",
         "no-header-keeps-recipes",
+        "no-join-free-register",
         "join-displaces-live-in",
     }
 )
@@ -4438,23 +4446,25 @@ def _entry_state(
             register is None
             and not loop_entry
             and carried is None
-            and "join-displaces-live-in" in ctx.experiments
+            and "no-join-free-register" not in ctx.experiments
             and _next_use_distance(next_uses, argument) < LOOP_EXIT_PENALTY
             and _stored_on_some_edge(ctx, block, argument, allocated)
         ):
             # No edge brings the argument in a register, but it is read
-            # before the loop is left: in memory, every edge stores it into
-            # its slot and the read reloads it. A free register costs at
-            # most the edge's reload; failing that, Belady at a join as at
-            # a loop entry: a value living through that is read later
-            # gives up its register. Where every edge has its value in
-            # memory already, the read folds or reloads it as cheaply.
+            # before the loop is left: in memory, an edge stores it into its
+            # slot and the read reloads it. A free register costs at most
+            # the edge's reload. Where every edge has its value in memory
+            # already, the read folds or reloads it as cheaply. With
+            # join-displaces-live-in, failing a free register, Belady at a
+            # join as at a loop entry: a value living through that is read
+            # later gives up its register.
             register = _available_from_class(
                 assigned_units | reserved_units, argument_type.register_class
             )
             displaced = (
                 None
                 if register is not None
+                or "join-displaces-live-in" not in ctx.experiments
                 else _displaced_live_in(
                     ctx,
                     state,

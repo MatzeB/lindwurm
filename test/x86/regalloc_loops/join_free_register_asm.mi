@@ -1,0 +1,341 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc
+// Column updates in the shape of linpack's daxpy: a vector loop over the
+// rounded-down count, then a remainder loop from %start, zero on the edge
+// that skips the vector loop and the rounded count on the other. Twelve
+// pointers live through every column, so no edge brings %start to the join
+// in a register.
+// %start is read before the remainder loop is left, so it takes a free
+// register at the join (rax at .LBB0_10): the skip edge zeroes it there and
+// the other edge reloads the rounded count into it, rather than storing into
+// a slot the remainder loop reloads. join_free_register_off_asm.mi has it
+// in memory.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @cols(ptr, ptr, ptr, i64, i64, i64, ptr)
+}
+g = import generic
+x = import x86
+func @cols scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+    %14:state = g.frame_setup %0:state
+    %15:x.gr64 = x.LEA64r [(,#0,4)] %6:x.gr64
+    %16:state, %17:x.gr64 = x.MOV64rm [stack] %0:state, %14:state
+    %18:state, %19:x.gr64 = x.MOV64rm [(#1)] %16:state, %17:x.gr64
+    %20:state, %21:x.gr64 = x.MOV64rm [8(#1)] %16:state, %17:x.gr64
+    %22:state, %23:x.gr64 = x.MOV64rm [16(#1)] %16:state, %17:x.gr64
+    %24:state, %25:x.gr64 = x.MOV64rm [24(#1)] %16:state, %17:x.gr64
+    %26:state, %27:x.gr64 = x.MOV64rm [32(#1)] %16:state, %17:x.gr64
+    %28:state, %29:x.gr64 = x.MOV64rm [40(#1)] %16:state, %17:x.gr64
+    %30:state, %31:x.gr64 = x.MOV64rm [48(#1)] %16:state, %17:x.gr64
+    %32:state, %33:x.gr64 = x.MOV64rm [56(#1)] %16:state, %17:x.gr64
+    %34:state, %35:x.gr64 = x.MOV64rm [64(#1)] %16:state, %17:x.gr64
+    %36:state, %37:x.gr64 = x.MOV64rm [72(#1)] %16:state, %17:x.gr64
+    %38:state, %39:x.gr64 = x.MOV64rm [80(#1)] %16:state, %17:x.gr64
+    %40:state, %41:x.gr64 = x.MOV64rm [88(#1)] %16:state, %17:x.gr64
+    %42:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %43:state = g.state_join %18:state, %20:state, %22:state, %24:state, %26:state, %28:state, %30:state, %32:state, %34:state, %36:state, %38:state, %40:state
+    x.JMP_1
+    > ^col %43, %1, %42
+  ^exit.0(%44:state):
+    x.RET64
+    > ^exit %44, %7, %8, %9, %10, %11, %12, %13
+  ^col.end(%45:state):
+    %46:state = x.MOV64mr [(#2,#3,8)] %45:state, %63:x.gr64, %19:x.gr64, %63:x.gr64
+    %47:state = x.MOV64mr [(#2,#3,8)] %46:state, %63:x.gr64, %21:x.gr64, %63:x.gr64
+    %48:state = x.MOV64mr [(#2,#3,8)] %47:state, %63:x.gr64, %23:x.gr64, %63:x.gr64
+    %49:state = x.MOV64mr [(#2,#3,8)] %48:state, %63:x.gr64, %25:x.gr64, %63:x.gr64
+    %50:state = x.MOV64mr [(#2,#3,8)] %49:state, %63:x.gr64, %27:x.gr64, %63:x.gr64
+    %51:state = x.MOV64mr [(#2,#3,8)] %50:state, %63:x.gr64, %29:x.gr64, %63:x.gr64
+    %52:state = x.MOV64mr [(#2,#3,8)] %51:state, %63:x.gr64, %31:x.gr64, %63:x.gr64
+    %53:state = x.MOV64mr [(#2,#3,8)] %52:state, %63:x.gr64, %33:x.gr64, %63:x.gr64
+    %54:state = x.MOV64mr [(#2,#3,8)] %53:state, %63:x.gr64, %35:x.gr64, %63:x.gr64
+    %55:state = x.MOV64mr [(#2,#3,8)] %54:state, %63:x.gr64, %37:x.gr64, %63:x.gr64
+    %56:state = x.MOV64mr [(#2,#3,8)] %55:state, %63:x.gr64, %39:x.gr64, %63:x.gr64
+    %57:state = x.MOV64mr [(#2,#3,8)] %56:state, %63:x.gr64, %41:x.gr64, %63:x.gr64
+    %58:x.gr64 = x.LEA64r [1(#0)] %63:x.gr64
+    %59:x.eflags = x.CMP64rr %58:x.gr64, %5:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %59:x.eflags
+    > ^exit.0 %57
+    > ^col.end_col
+  ^col.end_col:
+    %60:x.gr64 = x.LEA64r [(#0,#1)] %62:x.gr64, %15:x.gr64
+    x.JMP_1
+    > ^col %57, %60, %58
+  ^col(%61:state, %62:x.gr64, %63:x.gr64):
+    %64:state, %65:x.vr128 = x.MOVSSrm [(#1,#2,4)] %61:state, %3:x.gr64, %63:x.gr64
+    %66:x.gr64, %67:x.eflags = x.AND64ri32 [-8] %4:x.gr64
+    x.JCC_1 [$x.greater, probabilities=(0x50000000, 0x30000000)] %67:x.eflags
+    > ^vec.preheader %64
+    > ^col_rem.pre
+  ^col_rem.pre:
+    x.JMP_1
+    > ^rem.pre %64, %42
+  ^rem.pre(%68:state, %69:x.gr64):
+    %70:x.eflags = x.CMP64rr %69:x.gr64, %4:x.gr64
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %70:x.eflags
+    > ^rem.preheader %68
+    > ^rem.pre_col.end
+  ^rem.pre_col.end:
+    x.JMP_1
+    > ^col.end %68
+  ^rem.preheader(%71:state):
+    x.JMP_1
+    > ^rem %71, %69
+  ^rem.loopexit(%72:state):
+    x.JMP_1
+    > ^col.end %72
+  ^vec.preheader(%73:state):
+    %74:x.vr128 = x.PSHUFDri [0] %65:x.vr128
+    x.JMP_1
+    > ^vec %73, %42
+  ^vec.loopexit(%75:state):
+    x.JMP_1
+    > ^rem.pre %75, %66
+  ^rem(%76:state, %77:x.gr64):
+    %78:state, %79:x.vr128 = x.MULSSrm [(#2,#3,4)] %76:state, %65:x.vr128, %2:x.gr64, %77:x.gr64
+    %80:state, %81:x.vr128 = x.ADDSSrm [(#2,#3,4)] %76:state, %79:x.vr128, %62:x.gr64, %77:x.gr64
+    %82:state = g.state_join %78:state, %80:state
+    %83:state = x.MOVSSmr [(#2,#3,4)] %82:state, %81:x.vr128, %62:x.gr64, %77:x.gr64
+    %84:x.gr64 = x.LEA64r [1(#0)] %77:x.gr64
+    %85:x.eflags = x.CMP64rr %4:x.gr64, %84:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %85:x.eflags
+    > ^rem.loopexit %83
+    > ^rem_rem
+  ^rem_rem:
+    x.JMP_1
+    > ^rem %83, %84
+  ^vec(%86:state, %87:x.gr64):
+    %88:state, %89:x.vr128 = x.MULPSrm [(#2,#3,4)] %86:state, %74:x.vr128, %2:x.gr64, %87:x.gr64
+    %90:state, %91:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %89:x.vr128, %62:x.gr64, %87:x.gr64
+    %92:state, %93:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %91:x.vr128, %19:x.gr64, %87:x.gr64
+    %94:state, %95:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %93:x.vr128, %21:x.gr64, %87:x.gr64
+    %96:state, %97:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %95:x.vr128, %23:x.gr64, %87:x.gr64
+    %98:state, %99:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %97:x.vr128, %25:x.gr64, %87:x.gr64
+    %100:state, %101:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %99:x.vr128, %27:x.gr64, %87:x.gr64
+    %102:state, %103:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %101:x.vr128, %29:x.gr64, %87:x.gr64
+    %104:state, %105:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %103:x.vr128, %31:x.gr64, %87:x.gr64
+    %106:state, %107:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %105:x.vr128, %33:x.gr64, %87:x.gr64
+    %108:state, %109:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %107:x.vr128, %35:x.gr64, %87:x.gr64
+    %110:state, %111:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %109:x.vr128, %37:x.gr64, %87:x.gr64
+    %112:state, %113:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %111:x.vr128, %39:x.gr64, %87:x.gr64
+    %114:state, %115:x.vr128 = x.ADDPSrm [(#2,#3,4)] %86:state, %113:x.vr128, %41:x.gr64, %87:x.gr64
+    %116:x.vr128 = x.ADDPSrr %115:x.vr128, %89:x.vr128
+    %117:state, %118:x.vr128 = x.MULPSrm [16(#2,#3,4)] %86:state, %74:x.vr128, %2:x.gr64, %87:x.gr64
+    %119:state, %120:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %118:x.vr128, %62:x.gr64, %87:x.gr64
+    %121:state, %122:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %120:x.vr128, %19:x.gr64, %87:x.gr64
+    %123:state, %124:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %122:x.vr128, %21:x.gr64, %87:x.gr64
+    %125:state, %126:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %124:x.vr128, %23:x.gr64, %87:x.gr64
+    %127:state, %128:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %126:x.vr128, %25:x.gr64, %87:x.gr64
+    %129:state, %130:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %128:x.vr128, %27:x.gr64, %87:x.gr64
+    %131:state, %132:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %130:x.vr128, %29:x.gr64, %87:x.gr64
+    %133:state, %134:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %132:x.vr128, %31:x.gr64, %87:x.gr64
+    %135:state, %136:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %134:x.vr128, %33:x.gr64, %87:x.gr64
+    %137:state, %138:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %136:x.vr128, %35:x.gr64, %87:x.gr64
+    %139:state, %140:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %138:x.vr128, %37:x.gr64, %87:x.gr64
+    %141:state, %142:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %140:x.vr128, %39:x.gr64, %87:x.gr64
+    %143:state, %144:x.vr128 = x.ADDPSrm [16(#2,#3,4)] %86:state, %142:x.vr128, %41:x.gr64, %87:x.gr64
+    %145:state = g.state_join %88:state, %117:state
+    %146:state = g.state_join %90:state, %119:state
+    %147:state = g.state_join %92:state, %121:state
+    %148:state = g.state_join %94:state, %123:state
+    %149:state = g.state_join %96:state, %125:state
+    %150:state = g.state_join %98:state, %127:state
+    %151:state = g.state_join %100:state, %129:state
+    %152:state = g.state_join %102:state, %131:state
+    %153:state = g.state_join %104:state, %133:state
+    %154:state = g.state_join %106:state, %135:state
+    %155:state = g.state_join %108:state, %137:state
+    %156:state = g.state_join %110:state, %139:state
+    %157:state = g.state_join %112:state, %141:state
+    %158:state = g.state_join %114:state, %143:state
+    %159:state = g.state_join %145:state, %146:state, %147:state, %148:state, %149:state, %150:state, %151:state, %152:state, %153:state, %154:state, %155:state, %156:state, %157:state, %158:state
+    %160:state = x.MOVUPSmr [(#2,#3,4)] %159:state, %116:x.vr128, %62:x.gr64, %87:x.gr64
+    %161:x.vr128 = x.ADDPSrr %144:x.vr128, %118:x.vr128
+    %162:state = x.MOVUPSmr [16(#2,#3,4)] %160:state, %161:x.vr128, %62:x.gr64, %87:x.gr64
+    %163:x.gr64 = x.LEA64r [8(#0)] %87:x.gr64
+    %164:x.eflags = x.CMP64rr %66:x.gr64, %163:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %164:x.eflags
+    > ^vec.loopexit %162
+    > ^vec_vec
+  ^vec_vec:
+    x.JMP_1
+    > ^vec %162, %163
+  ^exit(%165:state, %166:x.rsp, %167:x.rbx, %168:x.rbp, %169:x.r12, %170:x.r13, %171:x.r14, %172:x.r15):
+  frame {
+    stack: size=8, align=8, incoming=8
+  }
+}
+// ```output
+// cols:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 128
+// 	shlq	$2, %r9
+// 	movq	128(%rsp), %rax
+// 	movq	(%rax), %r10
+// 	movq	8(%rax), %r11
+// 	movq	16(%rax), %rbx
+// 	movq	24(%rax), %r14
+// 	movq	32(%rax), %r15
+// 	movq	40(%rax), %r12
+// 	movq	48(%rax), %r13
+// 	movq	56(%rax), %rbp
+// 	movq	%r9, 56(%rsp)
+// 	movq	64(%rax), %r9
+// 	movq	%r8, 40(%rsp)
+// 	movq	72(%rax), %r8
+// 	movq	%rcx, 16(%rsp)
+// 	movq	80(%rax), %rcx
+// 	movq	88(%rax), %rax
+// 	movq	%rdx, 48(%rsp)
+// 	xorl	%edx, %edx
+// 	movq	%rax, 24(%rsp)
+// 	movq	%rcx, 32(%rsp)
+// 	movq	48(%rsp), %rax
+// 	movq	16(%rsp), %rcx
+// 	jmp	.LBB0_6
+// 	.p2align	4
+// 	.p2align	6,,46
+// .LBB0_1:
+// 	movq	8(%rsp), %rdi
+// 	.p2align	4
+// .LBB0_2:
+// 	movaps	%xmm0, %xmm1
+// 	mulss	(%rsi,%rax,4), %xmm1
+// 	addss	(%rdx,%rax,4), %xmm1
+// 	movss	%xmm1, (%rdx,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rax, %rdi
+// 	jne	.LBB0_2
+// 	movq	%rdi, %rax
+// 	movq	32(%rsp), %rcx
+// 	jmp	.LBB0_12
+// 	.p2align	4
+// .LBB0_4:
+// 	movq	%rcx, 8(%rsp)
+// 	movq	%rdx, 16(%rsp)
+// 	movq	%rdi, %rdx
+// 	xorl	%eax, %eax
+// 	movq	32(%rsp), %rcx
+// 	jmp	.LBB0_10
+// 	.p2align	4
+// .LBB0_5:
+// 	addq	56(%rsp), %rdx
+// 	movq	%rax, %rcx
+// 	movq	%rdx, %rax
+// 	movq	%rdi, %rdx
+// 	movq	%rax, %rdi
+// 	movq	48(%rsp), %rax
+// .LBB0_6:
+// 	movss	(%rax,%rdx,4), %xmm0
+// 	movq	%rcx, %rax
+// 	andq	$-8, %rax
+// 	jle	.LBB0_4
+// 	pshufd	$0, %xmm0, %xmm1
+// 	movq	%rax, (%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	movq	%rdx, 16(%rsp)
+// 	movq	%rdi, %rdx
+// 	xorl	%edi, %edi
+// 	movq	32(%rsp), %rcx
+// 	movq	24(%rsp), %rax
+// 	.p2align	4
+// .LBB0_8:
+// 	movaps	%xmm1, %xmm2
+// 	mulps	(%rsi,%rdi,4), %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	addps	(%rdx,%rdi,4), %xmm3
+// 	addps	(%r10,%rdi,4), %xmm3
+// 	addps	(%r11,%rdi,4), %xmm3
+// 	addps	(%rbx,%rdi,4), %xmm3
+// 	addps	(%r14,%rdi,4), %xmm3
+// 	addps	(%r15,%rdi,4), %xmm3
+// 	addps	(%r12,%rdi,4), %xmm3
+// 	addps	(%r13,%rdi,4), %xmm3
+// 	addps	(%rbp,%rdi,4), %xmm3
+// 	addps	(%r9,%rdi,4), %xmm3
+// 	addps	(%r8,%rdi,4), %xmm3
+// 	addps	(%rcx,%rdi,4), %xmm3
+// 	addps	(%rax,%rdi,4), %xmm3
+// 	addps	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm2
+// 	mulps	16(%rsi,%rdi,4), %xmm2
+// 	movaps	%xmm2, %xmm4
+// 	addps	16(%rdx,%rdi,4), %xmm4
+// 	addps	16(%r10,%rdi,4), %xmm4
+// 	addps	16(%r11,%rdi,4), %xmm4
+// 	addps	16(%rbx,%rdi,4), %xmm4
+// 	addps	16(%r14,%rdi,4), %xmm4
+// 	addps	16(%r15,%rdi,4), %xmm4
+// 	addps	16(%r12,%rdi,4), %xmm4
+// 	addps	16(%r13,%rdi,4), %xmm4
+// 	addps	16(%rbp,%rdi,4), %xmm4
+// 	addps	16(%r9,%rdi,4), %xmm4
+// 	addps	16(%r8,%rdi,4), %xmm4
+// 	addps	16(%rcx,%rdi,4), %xmm4
+// 	addps	16(%rax,%rdi,4), %xmm4
+// 	movups	%xmm3, (%rdx,%rdi,4)
+// 	addps	%xmm2, %xmm4
+// 	movups	%xmm4, 16(%rdx,%rdi,4)
+// 	addq	$8, %rdi
+// 	cmpq	(%rsp), %rdi
+// 	jne	.LBB0_8
+// 	movq	(%rsp), %rax
+// .LBB0_10:
+// 	cmpq	8(%rsp), %rax
+// 	jl	.LBB0_1
+// 	movq	8(%rsp), %rax
+// .LBB0_12:
+// 	movq	16(%rsp), %rdi
+// 	movq	%rdi, (%r10,%rdi,8)
+// 	movq	%rdi, (%r11,%rdi,8)
+// 	movq	%rdi, (%rbx,%rdi,8)
+// 	movq	%rdi, (%r14,%rdi,8)
+// 	movq	%rdi, (%r15,%rdi,8)
+// 	movq	%rdi, (%r12,%rdi,8)
+// 	movq	%rdi, (%r13,%rdi,8)
+// 	movq	%rdi, (%rbp,%rdi,8)
+// 	movq	%rdi, (%r9,%rdi,8)
+// 	movq	%rdi, (%r8,%rdi,8)
+// 	movq	%rdi, (%rcx,%rdi,8)
+// 	movq	24(%rsp), %rcx
+// 	movq	%rdi, (%rcx,%rdi,8)
+// 	incq	%rdi
+// 	cmpq	40(%rsp), %rdi
+// 	jne	.LBB0_5
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
