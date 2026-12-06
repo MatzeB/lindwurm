@@ -3202,6 +3202,13 @@ _LANE_OPS = {
         ins.I_PSRADri,
         ins.I_PSLLDri,
     ),
+    64: (
+        ins.I_PADDQrr,
+        ins.I_PSUBQrr,
+        ins.I_PSRLQri,
+        ins.I_VPSRAQZ128ri,
+        ins.I_PSLLQri,
+    ),
 }
 
 
@@ -3250,6 +3257,31 @@ def _multiply_high_dwords(
     return high
 
 
+def _multiply_high_qwords(ctx: X86ISel, block: Block, x: Value, magic: int) -> Value:
+    """The high half of each unsigned product, from four dword products.
+
+    PMULUDQ multiplies the low dwords of each qword. After adding the low
+    product's carry to the first cross product, split that result before
+    adding the other cross product so no partial sum loses a carry.
+    """
+    low_mask = (1 << 32) - 1
+    lo = _splat(ctx, magic & low_mask, 64)
+    hi = _splat(ctx, magic >> 32, 64)
+    xhi = _unary(ctx, block, ins.I_PSRLQri, x, 32)
+    low = _binary(ctx, block, ins.I_PMULUDQrr, x, lo)
+    high = _binary(ctx, block, ins.I_PMULUDQrr, xhi, hi)
+    cross_left = _binary(ctx, block, ins.I_PMULUDQrr, xhi, lo)
+    cross_right = _binary(ctx, block, ins.I_PMULUDQrr, x, hi)
+    carry = _unary(ctx, block, ins.I_PSRLQri, low, 32)
+    cross_left = _binary(ctx, block, ins.I_PADDQrr, cross_left, carry)
+    left_high = _unary(ctx, block, ins.I_PSRLQri, cross_left, 32)
+    left_low = _binary(ctx, block, ins.I_PANDrr, cross_left, _splat(ctx, low_mask, 64))
+    middle = _binary(ctx, block, ins.I_PADDQrr, cross_right, left_low)
+    right_high = _unary(ctx, block, ins.I_PSRLQri, middle, 32)
+    carries = _binary(ctx, block, ins.I_PADDQrr, left_high, right_high)
+    return _binary(ctx, block, ins.I_PADDQrr, high, carries)
+
+
 def _multiply_high(
     ctx: X86ISel,
     block: Block,
@@ -3261,6 +3293,9 @@ def _multiply_high(
 ) -> Value:
     """The high `width` bits of `x * magic` in each lane. Bytes are widened
     to words (`_divide_lanes()`), whose low product holds the whole one."""
+    if width == 64:
+        assert not signed and ctx.zmm
+        return _multiply_high_qwords(ctx, block, x, magic)
     if width == 32:
         return _multiply_high_dwords(ctx, block, x, magic, signed=signed)
     if width == 16:
@@ -3295,6 +3330,8 @@ def _multiply_low(
         low = _unary(ctx, block, shl, x, b) if b else x
         return _binary(ctx, block, add if plus else sub, high, low)
     value = _splat(ctx, factor, lane)
+    if lane == 64:
+        return _binary(ctx, block, ins.I_VPMULLQZ128rr, x, value)
     if lane == 16:
         return _binary(ctx, block, ins.I_PMULLWrr, x, value)
     return _multiply_dwords(ctx, block, x, value)
@@ -3367,15 +3404,10 @@ def _divide_lanes(
             elif width == 16:
                 dividend = _binary(ctx, block, ins.I_PADDUSWrr, dividend, ones)
             elif ctx.zmm:
-                # A compare of ZMM registers makes a mask register:
-                # min(x, 2^32 - 2) + 1 instead.
-                dividend = _binary(
-                    ctx,
-                    block,
-                    add,
-                    _binary(ctx, block, ins.I_PMINUDrr, dividend, _splat(ctx, -2, 32)),
-                    ones,
-                )
+                # min(x, MAX - 1) + 1 saturates without expanding the mask.
+                minimum = ins.I_VPMINUQZ128rr if width == 64 else ins.I_PMINUDrr
+                capped = _binary(ctx, block, minimum, dividend, _splat(ctx, -2, lane))
+                dividend = _binary(ctx, block, add, capped, ones)
             else:
                 all_ones = _bits(ctx, -1)
                 largest = _binary(ctx, block, ins.I_PCMPEQDrr, dividend, all_ones)
@@ -3433,10 +3465,9 @@ def select_constant_divrem(
     ctx: X86ISel,
     instruction: Operation,
 ) -> Value:
-    """Division and remainder of byte, word and dword lanes by one nonzero
-    constant in every lane (the legalizer scalarizes others): multiply-high
-    sequences as LLVM's, bytes widened to words for them and packed back.
-    The caller forwards the state chain."""
+    """Divide by one nonzero constant in every lane using multiply-high
+    sequences. Bytes widen to words; unsigned full-width qwords use
+    dword partial products. The caller forwards the state chain."""
     typ = g.value_type(instruction.results[0])
     assert isinstance(typ, VectorType)
     width = element_bits(typ)
@@ -3448,13 +3479,16 @@ def select_constant_divrem(
         and all(isinstance(lane, ConstantInt) for lane in constant.operands)
         else set()
     )
-    if width not in (8, 16, 32) or len(lanes) != 1 or 0 in lanes:
-        raise ValueError(
-            "X86 vector division requires one nonzero constant divisor of "
-            "i8/i16/i32 lanes"
-        )
     signed = instruction.name in (generic_ops.I_SDiv, generic_ops.I_SRem)
     remainder = instruction.name in (generic_ops.I_SRem, generic_ops.I_URem)
+    qword = (
+        width == 64
+        and ctx.zmm
+        and not signed
+        and (not remainder or X86Feature.FeatureDQI in ctx.policy.features)
+    )
+    if (width not in (8, 16, 32) and not qword) or len(lanes) != 1 or 0 in lanes:
+        raise ValueError("Unsupported x86 packed constant division")
     d = lanes.pop()
     if not signed:
         d &= (1 << width) - 1

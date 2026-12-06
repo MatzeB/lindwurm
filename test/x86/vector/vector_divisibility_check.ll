@@ -14,6 +14,7 @@ declare i64 @gather_divisible(ptr, ptr, ptr, ptr)
 declare i64 @gather_constant_mask(ptr, ptr, ptr)
 declare i32 @divisible_dwords(ptr)
 declare i16 @divisible_words(ptr)
+declare void @quot_rem_gather(ptr, ptr, ptr, ptr)
 declare i32 @puts(ptr)
 
 define internal void @check(i1 %ok) {
@@ -41,6 +42,33 @@ define i32 @main() {
   %w = call i16 @divisible_words(ptr @words)
   %wok = icmp eq i16 %w, 5
   call void @check(i1 %wok)
+  %out = alloca [16 x i64], align 8
+  call void @quot_rem_gather(ptr @values, ptr @indices, ptr @limits, ptr %out)
+  br label %lanes
+
+lanes:
+  %lane = phi i64 [0, %0], [%next, %lanes]
+  %ptr = getelementptr i64, ptr @values, i64 %lane
+  %element = load i64, ptr %ptr, align 8
+  %bit = and i64 %lane, 1
+  %active = icmp eq i64 %bit, 0
+  %x = select i1 %active, i64 %element, i64 -1
+  %want_q = udiv i64 %x, 1000003
+  %want_r = urem i64 %x, 1000002
+  %qptr = getelementptr i64, ptr %out, i64 %lane
+  %other = add i64 %lane, 8
+  %rptr = getelementptr i64, ptr %out, i64 %other
+  %have_q = load i64, ptr %qptr, align 8
+  %have_r = load i64, ptr %rptr, align 8
+  %eq_q = icmp eq i64 %want_q, %have_q
+  %eq_r = icmp eq i64 %want_r, %have_r
+  %ok = and i1 %eq_q, %eq_r
+  call void @check(i1 %ok)
+  %next = add i64 %lane, 1
+  %done = icmp eq i64 %next, 8
+  br i1 %done, label %exit, label %lanes
+
+exit:
   %ret = load i32, ptr @failures
   ret i32 %ret
 }

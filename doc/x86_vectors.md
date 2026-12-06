@@ -494,9 +494,13 @@ Implemented operations:
   Powers of two are shifts, signed ones rounding a negative dividend up
   first, bytes by the byte shifts above. `1` and `-1` are the dividend and
   its negation. No trapping divide is emitted, so selection forwards the
-  original state chain. Qword lanes have no multiply-high, and different
-  divisors per lane would need shifts per lane; both take the scalar
-  fallback, as LLVM scalarizes qwords too.
+  original state chain. Unsigned constant division in full ZMM qwords
+  synthesizes the high half from four `vpmuludq` products. It propagates
+  the low product's carry before combining the cross products so neither
+  sum loses a carry. A round-down plan saturates with unsigned minimum
+  and an add. Qword remainder additionally needs the DQ low-product
+  instruction. Signed qword division, narrower qword pieces, and
+  nonuniform divisors still fall back to scalar lanes.
 - Constant-index insert/extract and fixed shuffles. Common two-qword shuffles
   use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible;
   contiguous lanes of one source shift down with PSRLDQ, two halves join with

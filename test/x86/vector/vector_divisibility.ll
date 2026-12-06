@@ -48,4 +48,18 @@ define i16 @divisible_words(ptr %p) #0 {
   ret i16 %n
 }
 
+define void @quot_rem_gather(ptr %base, ptr %indices, ptr %limits, ptr %out) #0 {
+  %index = load <8 x i64>, ptr %indices, align 8
+  %limit = load <8 x i64>, ptr %limits, align 8
+  %active = icmp ult <8 x i64> %index, %limit
+  %ptrs = getelementptr i64, ptr %base, <8 x i64> %index
+  %values = call <8 x i64> @llvm.masked.gather.v8i64.v8p0(<8 x ptr> align 8 %ptrs, <8 x i1> %active, <8 x i64> splat (i64 -1))
+  %quot = udiv <8 x i64> %values, splat (i64 1000003)
+  %rem = urem <8 x i64> %values, splat (i64 1000002)
+  %second = getelementptr i64, ptr %out, i64 8
+  store <8 x i64> %quot, ptr %out, align 8
+  store <8 x i64> %rem, ptr %second, align 8
+  ret void
+}
+
 attributes #0 = { "target-cpu"="znver5" }

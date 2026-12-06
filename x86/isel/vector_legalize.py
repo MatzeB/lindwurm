@@ -925,9 +925,11 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     if name in _DIVISIONS:
         # Multiply-high sequences of word and dword lanes by one divisor in
         # all of them (`select_constant_divrem()`); the others unroll.
-        return (width == 32 or (width == 16 and has_bw)) and _splat_divisor(
-            operation
-        ) is not None
+        return (
+            width == 32
+            or (width == 16 and has_bw)
+            or (width == 64 and _zmm_qword_divrem(operation, features))
+        ) and _splat_divisor(operation) is not None
     if name in (ops.I_ICmp, ops.I_FCmp):
         # Into a mask register, the mask's lanes from there (`vpmovm2*`).
         return _zmm_mask_compare(operation, features)
@@ -1179,6 +1181,12 @@ def _broadcast(operation: Operation) -> bool:
     )
 
 
+def _zmm_qword_divrem(operation: Operation, features: X86Feature) -> bool:
+    return operation.name is ops.I_UDiv or (
+        operation.name is ops.I_URem and X86Feature.FeatureDQI in features
+    )
+
+
 def _splat_divisor(operation: Operation) -> int | None:
     """The divisor of every lane of a vector division, nonzero; `None` for
     differing or unknown ones."""
@@ -1353,10 +1361,18 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             return True
         # Packed multiply-high sequences for one divisor in all lanes
         # (`select_constant_divrem()`); qwords have no multiply-high.
-        if operation.name in _DIVISIONS and (
-            element_bits(typ) not in (8, 16, 32) or _splat_divisor(operation) is None
-        ):
-            return True
+        if operation.name in _DIVISIONS:
+            width = element_bits(typ)
+            qword = (
+                self.zmm
+                and width == 64
+                and _widest_bits(operation) >= 512
+                and _zmm_qword_divrem(operation, self.features)
+            )
+            if (width not in (8, 16, 32) and not qword) or _splat_divisor(
+                operation
+            ) is None:
+                return True
         if (
             operation.name is ops.I_InsertElement
             and element_bits(typ) * typ.num_elements > 128
@@ -2656,6 +2672,9 @@ def _lane_bound_masks(
     masks of target-legal masked loads: scalarizing their data users
     does not require a branch per lane for the load itself."""
     layout = function.data_layout
+    zmm = (
+        X86VectorLegalization(vectors.features, zmm=True) if vectors.allow_zmm else None
+    )
     excluded: set[Value] = set()
     lane_bound: set[Operation] = set()
     for block in function:
@@ -2678,6 +2697,12 @@ def _lane_bound_masks(
                         and compare_width(reader, vectors.features) is not None
                     )
                     and rejects(vectors, reader, layout)
+                    and not (
+                        zmm is not None
+                        and _widest_bits(reader) >= 512
+                        and _zmm_operation(reader, vectors.features)
+                        and not rejects(zmm, reader, layout)
+                    )
                     for reader in readers
                 )
             ):

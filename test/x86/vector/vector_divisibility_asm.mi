@@ -10,6 +10,7 @@ declare i64 @gather_divisible(ptr, ptr, ptr, ptr) #0
 declare i64 @gather_constant_mask(ptr, ptr, ptr) #0
 declare i32 @divisible_dwords(ptr) #0
 declare i16 @divisible_words(ptr) #0
+declare void @quot_rem_gather(ptr, ptr, ptr, ptr) #0
 attributes #0 = { "target-cpu"="znver5" }
 }
 g = import generic
@@ -247,4 +248,161 @@ func @divisible_words {
 // .Lconst.divisible_words.v128.6db76db76db76db76db76db76db76db7:
 // 	.quad	7905908305459375543
 // 	.quad	7905908305459375543
+// ```
+func @quot_rem_gather {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %limits:llvm<ptr>, %out:llvm<ptr>):
+    %index:llvm<<8 x i64>>, %1:state = g.load [align=8] %indices, %0
+    %limit:llvm<<8 x i64>>, %2:state = g.load [align=8] %limits, %0
+    %3:state = g.state_join %1:state, %2:state
+    %ptrs:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i64>] %base, %index
+    %active:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %index, %limit
+    %4:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1>"]
+    %values:llvm<<8 x i64>>, %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), ()), callee_name="llvm.masked.gather.v8i64.v8p0", function_type=llvm<"<8 x i64> (<8 x ptr>, <8 x i1>, <8 x i64>)">] %ptrs, %active, %4, %3
+    %6:state = g.arbitrary_state
+    %7:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 1000003, i64 1000003, i64 1000003, i64 1000003, i64 1000003, i64 1000003, i64 1000003, i64 1000003>"]
+    %quot:llvm<<8 x i64>> = g.udiv %values, %7, %6
+    %8:state = g.store [align=8] %quot, %out, %5
+    %9:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 1000002, i64 1000002, i64 1000002, i64 1000002, i64 1000002, i64 1000002, i64 1000002, i64 1000002>"]
+    %rem:llvm<<8 x i64>> = g.urem %values, %9, %6
+    %10:llvm<i64> = g.iconst [8]
+    %second:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %10
+    %11:state = g.store [align=8] %rem, %second, %8
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// quot_rem_gather:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vpcmpuq	$1, (%rdx), %zmm0, %k1
+// 	vpternlogd	$255, %zmm1, %zmm1, %zmm1
+// 	vpgatherqq	(%rdi,%zmm0,8), %zmm1 {%k1}
+// 	vmovups	.Lconst.quot_rem_gather.v512.fffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffe(%rip), %zmm0
+// 	vpminuq	%zmm0, %zmm1, %zmm0
+// 	vmovups	.Lconst.quot_rem_gather.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001(%rip), %zmm2
+// 	vpaddq	%zmm2, %zmm0, %zmm0
+// 	vpsrlq	$32, %zmm0, %zmm2
+// 	vmovups	.Lconst.quot_rem_gather.v512.000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d(%rip), %zmm3
+// 	vpmuludq	%zmm3, %zmm2, %zmm4
+// 	vpmuludq	%zmm3, %zmm0, %zmm3
+// 	vpsrlq	$32, %zmm3, %zmm3
+// 	vpaddq	%zmm3, %zmm4, %zmm4
+// 	vmovups	.Lconst.quot_rem_gather.v512.00000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a8(%rip), %zmm3
+// 	vpmuludq	%zmm3, %zmm0, %zmm0
+// 	vmovups	.Lconst.quot_rem_gather.v512.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff(%rip), %zmm5
+// 	vpandq	%zmm5, %zmm4, %zmm6
+// 	vpaddq	%zmm6, %zmm0, %zmm0
+// 	vpsrlq	$32, %zmm4, %zmm4
+// 	vpsrlq	$32, %zmm0, %zmm0
+// 	vpaddq	%zmm0, %zmm4, %zmm4
+// 	vpmuludq	%zmm3, %zmm2, %zmm2
+// 	vpaddq	%zmm4, %zmm2, %zmm2
+// 	vpsrlq	$17, %zmm2, %zmm2
+// 	vmovups	%zmm2, (%rcx)
+// 	vpsrlq	$1, %zmm1, %zmm0
+// 	vpsrlq	$32, %zmm0, %zmm2
+// 	vmovups	.Lconst.quot_rem_gather.v512.00000000183987390000000018398739000000001839873900000000183987390000000018398739000000001839873900000000183987390000000018398739(%rip), %zmm3
+// 	vpmuludq	%zmm3, %zmm2, %zmm4
+// 	vpmuludq	%zmm3, %zmm0, %zmm3
+// 	vpsrlq	$32, %zmm3, %zmm3
+// 	vpaddq	%zmm3, %zmm4, %zmm4
+// 	vpandq	%zmm5, %zmm4, %zmm5
+// 	vmovups	.Lconst.quot_rem_gather.v512.000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e(%rip), %zmm3
+// 	vpmuludq	%zmm3, %zmm0, %zmm0
+// 	vpaddq	%zmm5, %zmm0, %zmm0
+// 	vpsrlq	$32, %zmm4, %zmm4
+// 	vpsrlq	$32, %zmm0, %zmm0
+// 	vpaddq	%zmm0, %zmm4, %zmm4
+// 	vpmuludq	%zmm3, %zmm2, %zmm2
+// 	vpaddq	%zmm4, %zmm2, %zmm2
+// 	vpsrlq	$18, %zmm2, %zmm2
+// 	vmovups	.Lconst.quot_rem_gather.v512.00000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f4242(%rip), %zmm0
+// 	vpmullq	%zmm0, %zmm2, %zmm2
+// 	vpsubq	%zmm2, %zmm1, %zmm1
+// 	vmovups	%zmm1, 64(%rcx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.quot_rem_gather.v512.00000000183987390000000018398739000000001839873900000000183987390000000018398739000000001839873900000000183987390000000018398739:
+// 	.quad	406423353
+// 	.quad	406423353
+// 	.quad	406423353
+// 	.quad	406423353
+// 	.quad	406423353
+// 	.quad	406423353
+// 	.quad	406423353
+// 	.quad	406423353
+// .section	.rodata
+// .Lconst.quot_rem_gather.v512.000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e:
+// 	.quad	2251795310
+// 	.quad	2251795310
+// 	.quad	2251795310
+// 	.quad	2251795310
+// 	.quad	2251795310
+// 	.quad	2251795310
+// 	.quad	2251795310
+// 	.quad	2251795310
+// .section	.rodata
+// .Lconst.quot_rem_gather.v512.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff:
+// 	.quad	4294967295
+// 	.quad	4294967295
+// 	.quad	4294967295
+// 	.quad	4294967295
+// 	.quad	4294967295
+// 	.quad	4294967295
+// 	.quad	4294967295
+// 	.quad	4294967295
+// .section	.rodata
+// .Lconst.quot_rem_gather.v512.00000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f4242:
+// 	.quad	1000002
+// 	.quad	1000002
+// 	.quad	1000002
+// 	.quad	1000002
+// 	.quad	1000002
+// 	.quad	1000002
+// 	.quad	1000002
+// 	.quad	1000002
+// .section	.rodata
+// .Lconst.quot_rem_gather.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001:
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// 	.quad	1
+// .section	.rodata
+// .Lconst.quot_rem_gather.v512.fffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffe:
+// 	.quad	18446744073709551614
+// 	.quad	18446744073709551614
+// 	.quad	18446744073709551614
+// 	.quad	18446744073709551614
+// 	.quad	18446744073709551614
+// 	.quad	18446744073709551614
+// 	.quad	18446744073709551614
+// 	.quad	18446744073709551614
+// .section	.rodata
+// .Lconst.quot_rem_gather.v512.000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d:
+// 	.quad	2476127117
+// 	.quad	2476127117
+// 	.quad	2476127117
+// 	.quad	2476127117
+// 	.quad	2476127117
+// 	.quad	2476127117
+// 	.quad	2476127117
+// 	.quad	2476127117
+// .section	.rodata
+// .Lconst.quot_rem_gather.v512.00000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a8:
+// 	.quad	562948264
+// 	.quad	562948264
+// 	.quad	562948264
+// 	.quad	562948264
+// 	.quad	562948264
+// 	.quad	562948264
+// 	.quad	562948264
+// 	.quad	562948264
 // ```
