@@ -215,9 +215,11 @@ fn legal_gather(features: &Features, access: &MaskedAccess) -> bool {
 /// The masked accesses x86 selects as they are.
 pub fn masked_memory_legality(policy: &X86Policy) -> impl Fn(&MaskedAccess) -> bool + use<> {
     let features = policy.features.clone();
+    let zen = policy.tune_cpu.starts_with("znver");
     move |access| match access.kind {
         MaskedKind::Load | MaskedKind::Store => legal_masked_load_store(&features, access),
-        MaskedKind::Scatter => legal_scatter(&features, &access.ty),
+        // On Zen, native scatters cost more than lane extracts and stores in hot loops.
+        MaskedKind::Scatter => !zen && legal_scatter(&features, &access.ty),
         MaskedKind::Gather => legal_gather(&features, access),
     }
 }

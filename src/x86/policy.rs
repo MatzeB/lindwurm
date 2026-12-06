@@ -12,6 +12,8 @@ pub enum ObjectFormat {
 
 #[derive(Clone, Debug)]
 pub struct X86Policy {
+    /// The `tune-cpu` the function is tuned for.
+    pub tune_cpu: String,
     pub features: Features,
     /// Expand constant-size memcmp/bcmp calls; off with `minsize`, as LLVM's ExpandMemCmp.
     pub expand_memcmp: bool,
@@ -394,6 +396,7 @@ impl X86Policy {
             && HIGH_MULTIPLY_DIVISION_CPUS.contains(&tune_cpu.as_str())
             && features.contains(super::gen_tables::features::FeatureBMI2);
         Ok(Self {
+            tune_cpu: tune_cpu.clone(),
             features,
             expand_memcmp: !minsize,
             tail_calls,
