@@ -1468,7 +1468,11 @@ impl<'a> Emitter<'a> {
                     // The directive could never pad: neither it nor the jump.
                 } else {
                     let previous = start.checked_sub(1).map(|i| layout[i]);
+                    // A row without an alignment of its own pads only where it would cross a
+                    // line, by at most `skip` bytes, and mostly not at all: a jump would mostly
+                    // go to the next instruction.
                     if previous.is_none_or(|previous| self.falls_into_line_run(previous, first))
+                        && alignment != 1
                         && reach as i64 >= self.line_run_entry_jump
                     {
                         // Preserve the alignment, but skip all its padding on the entry edge.
