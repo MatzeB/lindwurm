@@ -33,6 +33,11 @@ rethreaded and are left in place, and so are instructions writing flags: a
 zeroing `xor` has to be a `mov` for that, so the pass runs before late
 combining turns one into the other.
 
+An indirect branch's edge blocks qualify together (`_hoist_indirect()`):
+where several hold the same moves of the same values into the same
+registers, one copy of them goes in front of the branch, under the same
+conditions for the edges that do not have them.
+
 The other way round, a constant in front of P's branch that only B reads,
 on its edge or in it, goes into B where B fails that frequency test
 (`_sink_constants()`): placement puts a constant with several uses at
@@ -399,6 +404,163 @@ def _hoist(
     return None
 
 
+def _move_key(
+    operations: list[Operation], passed: dict[Value, Value]
+) -> tuple[object, ...] | None:
+    """What makes the moves of an edge block the same as another's: each
+    instruction's opcode, properties, operands (block arguments as what the
+    edge passes) and result registers. None for what cannot be compared."""
+    key: list[object] = []
+    for operation in operations:
+        if operation.has_trait(DISTINCT):
+            return None
+        operands = tuple(
+            passed.get(operand.value, operand.value) for operand in operation.operands
+        )
+        registers = tuple(assigned_register(result) for result in operation.results)
+        if None in registers:
+            return None
+        key.append((operation.name, operation.properties, operands, registers))
+    return tuple(key)
+
+
+def _hoist_indirect(
+    function: MIFunction,
+    frequencies: BlockFrequencyInfo[Block],
+    live_in: dict[Block, RegisterUnits],
+) -> tuple[Block, ...] | None:
+    """Hoist the moves that the edge blocks of an indirect branch repeat.
+
+    A jump table's targets are often joins, so every edge to them has a
+    block of its own, and where all those edges pass the same value into
+    the same register each block holds the same copy and a jump. Read
+    once in front of the branch, the copy serves them all, and the blocks
+    are left empty: folly's `crc32c_hw` dispatches into a chain of
+    `crc32q` with the running value, and each of its 26 table entries
+    was `mov %rcx, %rax; jmp`. A successor with no other predecessor
+    that starts with the same copy has it dropped (`_merge_duplicates()`).
+    The blocks with the copy must run at least a third as often as the
+    other successors, as for a conditional branch.
+    """
+    for predecessor in function.blocks:
+        if not predecessor.operations:
+            continue
+        branch = predecessor.terminator()
+        name = branch.name
+        if (
+            not isinstance(name, MIOperationName)
+            or name.control_flow is not ControlFlowShape.INDIRECT
+        ):
+            continue
+        # Properties need not hash: compare the keys one by one.
+        groups: list[tuple[tuple[object, ...], list[Block]]] = []
+        for edge in predecessor.outs:
+            block = edge.dest
+            if len(block.ins) != 1 or block is predecessor or not _movable(block):
+                continue
+            passed = {
+                argument: operand.value
+                for argument, operand in zip(
+                    block.arguments, edge.operands, strict=True
+                )
+            }
+            key = _move_key(block.operations[:-1], passed)
+            if key is None:
+                continue
+            for known, blocks in groups:
+                if known == key:
+                    blocks.append(block)
+                    break
+            else:
+                groups.append((key, [block]))
+        if not groups:
+            continue
+        group = max(
+            (blocks for _, blocks in groups),
+            key=lambda blocks: (
+                sum(frequencies.scaled_weight(block) for block in blocks),
+                len(blocks),
+            ),
+        )
+        if len(group) < 2:
+            continue
+        members = set(group)
+        others = [edge for edge in predecessor.outs if edge.dest not in members]
+        weight = sum(frequencies.scaled_weight(block) for block in group)
+        other_weight = sum(frequencies.scaled_weight(edge.dest) for edge in others)
+        if weight < _MIN_SHARE * other_weight:
+            continue
+        first = group[0]
+        operations = first.operations[:-1]
+        written = 0
+        for operation in operations:
+            for result in operation.results:
+                written |= _units(result)
+        blocked = 0
+        for operand in branch.operands:
+            blocked |= _units(operand.value)
+        for edge in others:
+            blocked |= live_in[edge.dest]
+            for operand in edge.operands:
+                if not is_arbitrary(operand.value):
+                    blocked |= _units(operand.value)
+        for block in group:
+            edge = block.ins[0]
+            moved = set(block.operations[:-1])
+            for argument, operand in zip(block.arguments, edge.operands, strict=True):
+                if any(
+                    not isinstance(use, OpOperand) or use.owner not in moved
+                    for use in argument.uses
+                ):
+                    blocked |= _units(operand.value)
+            # What the edge passes on besides the moves' results has to
+            # survive them.
+            for operand in block.outs[0].operands:
+                value = operand.value
+                if value.owner not in moved and not is_arbitrary(value):
+                    blocked |= _units(value)
+        if written & blocked:
+            continue
+
+        for block in group:
+            edge = block.ins[0]
+            passed = {
+                argument: operand.value
+                for argument, operand in zip(
+                    block.arguments, edge.operands, strict=True
+                )
+            }
+            for operation in block.operations[:-1]:
+                for operand in operation.operands:
+                    if operand.value.owner is block:
+                        operand.set(passed[operand.value])
+        index = predecessor.operations.index(branch)
+        for operation in operations:
+            first.operations.remove(operation)
+            predecessor.operations.insert(index, operation)
+            operation.block = predecessor
+            index += 1
+        for block in group[1:]:
+            for operation, twin in zip(
+                list(block.operations[:-1]), operations, strict=True
+            ):
+                for result, kept in zip(operation.results, twin.results, strict=True):
+                    replace_uses_with(result, kept)
+                invalidate_operation(operation)
+        for block in group:
+            for argument in reversed(list(block.arguments)):
+                if not argument.uses:
+                    remove_block_argument(argument)
+        if DEBUG:
+            print(
+                f"Hoisted the moves of {len(group)} edge blocks into "
+                f"{get_value_name(predecessor)}"
+            )
+        merged = _merge_duplicates(operations, [edge.dest for edge in others])
+        return predecessor, *group, *merged
+    return None
+
+
 def _merge_duplicates(moves: list[Operation], blocks: list[Block]) -> list[Block]:
     """Drop what repeats a hoisted move at the top of another successor.
 
@@ -519,7 +681,7 @@ def hoist_edge_moves(
         frequencies,
         live_in,
         should_schedule_adjacent,
-    ):
+    ) or _hoist_indirect(function, frequencies, live_in):
         _refresh_live_in(changed, transfers, live_in)
     # A hoisted ARBITRARY that the edge it stays on reads needs one there.
     localize_unallocated_arbitrary(function)

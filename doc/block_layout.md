@@ -31,6 +31,14 @@ register no later hoisted move overwrites still holds its value at the
 branch: gobmk's `attack_move_reason_known` loads a table address into RCX
 on both edges and then replaces it with an element address.
 
+A jump table's edges get the same treatment as a group: where the edge
+blocks of an indirect branch hold the same copy, it goes in front of the
+branch once, and the table points at the joins themselves. folly's
+`crc32c_hw` dispatches into a Duff's device whose cases each join the
+value loaded before the dispatch with the previous case's result; the
+table's 26 targets were `mov %rcx, %rax; jmp` blocks, two taken branches
+per dispatch where one does.
+
 The pass first does the reverse where that test fails
 (`_sink_constants()`): a constant standing in front of the branch that
 only the edge block reads, in it or on its edge, goes into that block.

@@ -1,0 +1,79 @@
+// RUN: --run-pass=scheduler.edge_moves.hoist_edge_moves
+// A Duff's device over a jump table (folly's crc32c_hw): each case joins the
+// value loaded before the dispatch with the previous case's result. Every
+// table edge to a join copies the loaded value into the join's register, so
+// the copy goes in front of the indirect jump once, after the table load
+// that last read RAX, and the edge blocks are left empty. The first case,
+// which only the table reaches, starts with the same copy and loses it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+
+func @duff scheduled registers_assigned {
+  ^entry(%state:state, %p:x.rdi, %index:x.rax, %crc:x.rcx):
+    %table:x.gr64[x.rdx] = x.LEA64r [jt(0)@RIPREL]
+    %s1:state, %offset:x.gr64[x.rax] = x.MOVSX64rm32 [(#1,#2,4)] %state:state, %table:x.gr64, %index:x.gr64
+    %target:x.gr64[x.rdx], %f:x.eflags = x.ADD64rr %table:x.gr64, %offset:x.gr64
+    x.JMP64r %target:x.gr64
+    > ^first %s1
+    > ^entry_second
+    > ^entry_third
+  ^entry_second:
+    %c2:x.gr64[x.rax] = x.MOV64rr %crc:x.gr64
+    x.JMP_1
+    > ^second %s1, %c2
+  ^entry_third:
+    %c3:x.gr64[x.rax] = x.MOV64rr %crc:x.gr64
+    x.JMP_1
+    > ^third %s1, %c3
+  ^first(%s2:state):
+    %c1:x.gr64[x.rax] = x.MOV64rr %crc:x.gr64
+    %s3:state, %r1:x.gr64[x.rax] = x.CRC32r64m64 [-16(#2)] %s2:state, %c1:x.gr64, %p:x.gr64
+    x.JMP_1
+    > ^second %s3, %r1
+  ^second(%s4:state, %v2:x.gr64[x.rax]):
+    %s5:state, %r2:x.gr64[x.rax] = x.CRC32r64m64 [-8(#2)] %s4:state, %v2:x.gr64, %p:x.gr64
+    x.JMP_1
+    > ^third %s5, %r2
+  ^third(%s6:state, %v3:x.gr64[x.rax]):
+    x.RET64
+    > ^exit %s6, %v3
+  ^exit(%exit_state:state, %return:x.rax):
+  jump_tables {
+    0: ^entry, 0, 1, 2
+  }
+}
+// ```output
+// func @duff scheduled registers_assigned {
+//   ^entry(%state:state, %p:x.rdi, %index:x.rax, %crc:x.rcx):
+//     %table:x.gr64[x.rdx] = x.LEA64r [jt(0)@RIPREL]
+//     %s1:state, %offset:x.gr64[x.rax] = x.MOVSX64rm32 [(#1,#2,4)] %state:state, %table:x.gr64, %index:x.gr64
+//     %target:x.gr64[x.rdx], %f:x.eflags = x.ADD64rr %table:x.gr64, %offset:x.gr64
+//     %c2:x.gr64[x.rax] = x.MOV64rr %crc:x.gr64
+//     x.JMP64r %target:x.gr64
+//     > ^first %s1
+//     > ^entry_second
+//     > ^entry_third
+//   ^entry_second:
+//     x.JMP_1
+//     > ^second %s1, %c2
+//   ^entry_third:
+//     x.JMP_1
+//     > ^third %s1, %c2
+//   ^first(%s2:state):
+//     %s3:state, %r1:x.gr64[x.rax] = x.CRC32r64m64 [-16(#2)] %s2:state, %c2:x.gr64, %p:x.gr64
+//     x.JMP_1
+//     > ^second %s3, %r1
+//   ^second(%s4:state, %v2:x.gr64[x.rax]):
+//     %s5:state, %r2:x.gr64[x.rax] = x.CRC32r64m64 [-8(#2)] %s4:state, %v2:x.gr64, %p:x.gr64
+//     x.JMP_1
+//     > ^third %s5, %r2
+//   ^third(%s6:state, %v3:x.gr64[x.rax]):
+//     x.RET64
+//     > ^exit %s6, %v3
+//   ^exit(%exit_state:state, %return:x.rax):
+//   jump_tables {
+//     0: ^entry, 0, 1, 2
+//   }
+// }
+// ```
