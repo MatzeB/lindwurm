@@ -441,7 +441,9 @@ fn stores_all_lanes(cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> b
         }
         let ty = cx.value_type(vector_value);
         let lanes = vector(&ty).expect("a vector").0;
-        if u64::from(element_bits(&ty)) * lanes < 512 {
+        let mask_lanes =
+            matches!(&ty, LlvmType::Vector { element, .. } if **element == LlvmType::Integer(1));
+        if mask_lanes || lane_only(&ty) || u64::from(element_bits(&ty)) * lanes < 512 {
             continue;
         }
         let uses = cx.context.value(vector_value).uses();
