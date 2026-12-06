@@ -47,6 +47,54 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 23:18 UTC `ef84cd62` and `379a2f25` — Packed word shifts and byte truncation
+
+Baseline `21b64c2d8` and llc -O3 on the same LLVM 23.1.0 IR. Plain
+public Folly relinks use the upstream IPAddressBenchmark driver,
+rebuild its network-address member, and share the rest of the
+objects. All three arms in each target mode produce the exact
+IPv6 output and length.
+
+Zen 5 on CPU 2, five alternating paired perf-stat samples at one
+linked placement per image. The same physical machine runs Haswell
+and native Zen 5 code. The workload instruction counts are the
+DynamoRIO main-image differences between 65,536 and two iterations.
+The cycle samples use 1,048,576 iterations minus a two-iteration
+startup control.
+
+| Target | Folly registration | Base Ir | New Ir | llc Ir | Cycles new/base [range] | Cycles new/llc |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| haswell | `%ipv6_to_fully_qualified` | 18,218,542 | 12,058,372 | 11,796,210 | 0.4420 [0.4344, 0.4500] | 1.0050 |
+| haswell | `ipv6_to_fully_qualified_port` | 51,182,262 | 45,022,066 | 44,759,930 | 0.6466 [0.6398, 0.6509] | 0.9910 |
+| haswell | `%ipv6_append_to_fully_qualified_port` | 25,820,510 | 19,660,266 | 19,856,870 | 0.5971 [0.5934, 0.6144] | 1.0043 |
+| znver5 | `%ipv6_to_fully_qualified` | 12,517,304 | 11,468,509 | 10,157,851 | 0.9396 [0.9262, 0.9587] | 1.0253 |
+| znver5 | `ipv6_to_fully_qualified_port` | 45,480,848 | 44,432,293 | 43,121,573 | 0.9974 [0.9726, 1.0106] | 0.9972 |
+| znver5 | `%ipv6_append_to_fully_qualified_port` | 20,315,623 | 19,267,092 | 18,873,905 | 0.9648 [0.9550, 0.9836] | 1.0044 |
+
+
+The public Haswell formatter has 217 → 123 static instructions,
+against llc's 122. The native Zen 5 formatter goes 130 → 114, against
+97. On identical formatter IR retargeted to znver4 or znver5, the
+native path uses `vpsrlvw` and `vpmovwb`. The main Zen 5 differences
+to llc are the direct word broadcasts and unsigned compare-to-mask
+plus masked moves. The paired new/llc cycle range for the main
+Zen 5 workload is 0.9406–1.0476.
+
+The default PIC guard is byte-identical in all 252 plain and PGO
+contexts. The affected OpenSSL, zstd, and SPEC GCC units were
+independently relinked with common objects. All 32 affected external
+workloads passed. Their whole-program Ir counts matched exactly
+and the changed functions had zero executed instructions. External
+ratios compare candidate cycles to the frozen Lindwurm baseline.
+
+| External suite and mode | Workloads | Cycles geomean | Range of workload medians |
+| --- | ---: | ---: | ---: |
+| openssl-plain | 22 | 1.0003 | 0.9955–1.0061 |
+| spec2006-redist-plain | 2 | 0.9996 | 0.9995–0.9996 |
+| zstd-pgo | 4 | 1.0001 | 0.9994–1.0007 |
+| zstd-plain | 4 | 1.0025 | 0.9996–1.0079 |
+
+
 ## 2026-12-06 22:44 UTC `72e45999` and `fbf3e016` — Absolute address bases and byte products
 
 Baseline `e4c563711`. Public Folly relinks replace the changed units and
