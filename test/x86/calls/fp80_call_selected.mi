@@ -34,9 +34,6 @@ func @independent_calls80 {
 // 	subq	$88, %rsp
 // 	.cfi_def_cfa_offset 96
 // 	fldt	96(%rsp)
-// 	fld	%st(0)
-// 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm0
 // 	fstpt	(%rsp)
 // 	callq	sinl@PLT
 // 	fstpt	16(%rsp)

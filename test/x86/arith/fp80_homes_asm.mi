@@ -1,0 +1,131 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @spill(ptr, ptr)
+declare i64 @canonical(i64, double)
+declare i64 @canonical_sse3(i64, double) "target-features"="+sse3"
+}
+g = import generic
+func @spill {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<x86_fp80>, %1:state = g.load [volatile=true] %a, %0
+    %y:llvm<x86_fp80>, %2:state = g.load [volatile=true] %b, %1
+    %3:state = g.arbitrary_state
+    %first:llvm<x86_fp80>, %4:state = g.builtin_call [callee_name="llvm.sqrt.f80", function_type=llvm<"x86_fp80 (x86_fp80)">] %x, %3
+    %r:llvm<x86_fp80> = g.fadd %first, %y
+    %out:llvm<double> = g.fptrunc %r
+    g.return
+    > ^exit %2, %out
+  ^exit(%5:state, %6:llvm<double>):
+}
+// ```output
+// spill:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	fldt	(%rdi)
+// 	fldt	(%rsi)
+// 	fstpt	16(%rsp)
+// 	fsqrt
+// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpl	16(%rsp)
+// 	movsd	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @canonical {
+  ^entry(%0:state, %raw:llvm<i64>, %divisor:llvm<double>):
+    %a:llvm<x86_fp80> = g.uitofp %raw
+    %d:llvm<x86_fp80> = g.fpext %divisor
+    %scaled:llvm<x86_fp80> = g.fdiv %a, %d
+    %r:llvm<i64> = g.fptoui %scaled
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// canonical:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	movq	%rdi, (%rsp)
+// 	fildll	(%rsp)
+// 	testq	%rdi, %rdi
+// 	jns	1f
+// 	movl	$1602224128, (%rsp)
+// 	fadds	(%rsp)
+// 	1:
+// 	fdivp	%st, %st(1)
+// 	movl	$1593835520, 16(%rsp)
+// 	fnstcw	32(%rsp)
+// 	fnstcw	34(%rsp)
+// 	orw	$3072, 34(%rsp)
+// 	fldcw	34(%rsp)
+// 	flds	16(%rsp)
+// 	fxch	%st(1)
+// 	fucomi	%st(1), %st
+// 	fldz
+// 	fcmovnb	%st(2), %st
+// 	fstp	%st(2)
+// 	fsubp	%st, %st(1)
+// 	fistpll	16(%rsp)
+// 	fldcw	32(%rsp)
+// 	setae	(%rsp)
+// 	movzbq	(%rsp), %rax
+// 	shlq	$63, %rax
+// 	xorq	16(%rsp), %rax
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @canonical_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %raw:llvm<i64>, %divisor:llvm<double>):
+    %a:llvm<x86_fp80> = g.uitofp %raw
+    %d:llvm<x86_fp80> = g.fpext %divisor
+    %scaled:llvm<x86_fp80> = g.fdiv %a, %d
+    %r:llvm<i64> = g.fptoui %scaled
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// canonical_sse3:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	movq	%rdi, (%rsp)
+// 	fildll	(%rsp)
+// 	testq	%rdi, %rdi
+// 	jns	1f
+// 	movl	$1602224128, (%rsp)
+// 	fadds	(%rsp)
+// 	1:
+// 	fdivp	%st, %st(1)
+// 	movl	$1593835520, 16(%rsp)
+// 	flds	16(%rsp)
+// 	fxch	%st(1)
+// 	fucomi	%st(1), %st
+// 	fldz
+// 	fcmovnb	%st(2), %st
+// 	fstp	%st(2)
+// 	fsubp	%st, %st(1)
+// 	fisttpll	16(%rsp)
+// 	setae	(%rsp)
+// 	movzbq	(%rsp), %rax
+// 	shlq	$63, %rax
+// 	xorq	16(%rsp), %rax
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

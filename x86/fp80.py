@@ -140,9 +140,12 @@ EXTEND = {
 TRUNCATE = {
     typ: _opcode(
         f"X87_TRUNC80{bits}",
-        f"movups\t$src1, $a\n\tfldt\t$a\n\tfstp{suffix}\t$b\n\tmovups\t$b, $dst",
+        f"movups\t$src1, $a\n\tfldt\t$a\n\tfstp{suffix}\t$b\n\tmov{move}\t$b, $dst",
     )
-    for typ, bits, suffix in ((typ_float, 32, "s"), (typ_double, 64, "l"))
+    for typ, bits, suffix, move in (
+        (typ_float, 32, "s", "ss"),
+        (typ_double, 64, "l", "sd"),
+    )
 }
 FROM_INT = {
     bits: _opcode(
@@ -179,21 +182,31 @@ FROM_UINT64 = _opcode(
     source=CLS_GR64,
     flags=True,
 )
-TO_UINT64 = {
-    truncate: _opcode(
-        "X87_80TOUI64" + ("_TRUNCATE" if truncate else ""),
-        "movups\t$src1, $a\n\tmovl\t$1593835520, $b\n\t"
+
+
+def unsigned64_result(truncate: bool, load: str = "") -> str:
+    """Convert the value on ST0, or load it with the supplied instruction."""
+    return (
+        "movl\t$1593835520, $b\n\t"
         + (
             ""
             if truncate
             else "fnstcw\t$cw\n\tfnstcw\t$trunc_cw\n\torw\t$3072, $trunc_cw\n\t"
             "fldcw\t$trunc_cw\n\t"
         )
-        + "fldt\t$a\n\tflds\t$b\n\tfxch\t%st(1)\n\t"
+        + load
+        + "flds\t$b\n\tfxch\t%st(1)\n\t"
         "fucomi\t%st(1), %st\n\tfldz\n\tfcmovnb\t%st(2), %st\n\t"
         "fstp\t%st(2)\n\tfsubp\t%st, %st(1)\n\t"
         + ("fisttpll\t$b\n\t" if truncate else "fistpll\t$b\n\tfldcw\t$cw\n\t")
-        + "setae\t$a\n\tmovzbq\t$a, $dst\n\tshlq\t$63, $dst\n\txorq\t$b, $dst",
+        + "setae\t$a\n\tmovzbq\t$a, $dst\n\tshlq\t$63, $dst\n\txorq\t$b, $dst"
+    )
+
+
+TO_UINT64 = {
+    truncate: _opcode(
+        "X87_80TOUI64" + ("_TRUNCATE" if truncate else ""),
+        "movups\t$src1, $a\n\t" + unsigned64_result(truncate, "fldt\t$a\n\t"),
         destination=CLS_GR64,
         flags=True,
         early_dst=True,

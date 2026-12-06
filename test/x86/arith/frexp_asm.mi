@@ -83,9 +83,6 @@ func @decompose_fp80 {
 // 	subq	$88, %rsp
 // 	.cfi_def_cfa_offset 96
 // 	fldt	96(%rsp)
-// 	fld	%st(0)
-// 	fstpt	48(%rsp)
-// 	movups	48(%rsp), %xmm0
 // 	fstpt	(%rsp)
 // 	movq	%rdi, 24(%rsp)
 // 	leaq	16(%rsp), %rdi

@@ -2027,8 +2027,8 @@ values, so existing copies, phis and spills preserve the full representation.
 Arithmetic and conversions use custom MIR pseudos with balanced x87 sequences.
 `x86/fp80_expression.py` describes a postfix expression program, independently
 of selection, so the MIR parser and emitter share its operand model. Selection
-covers local single-use arithmetic and exact float/double extensions that
-stand at the same state as the expression. Inputs load through private scratch, while intermediate
+covers local single-use arithmetic, exact float/double extensions, and
+64-bit integer conversions that stand at the same state as the expression. Inputs load through private scratch, while intermediate
 results remain on the x87 stack. Repeated inputs already on that stack use
 `fld st(i)`; popping arithmetic consumes both operands. Truncation, signed
 integer conversion and comparison can terminate the expression directly.
@@ -2037,8 +2037,7 @@ Expressions have bounded operation count, input-register demand and stack
 depth. Shared arithmetic, calls, effects and block arguments remain XMM
 boundaries in MIR; single-op pseudos handle expressions that cannot be covered.
 The ordinary expansion balances each pseudo. The costed region planner below
-can retain a stack mirror across these boundaries. No stack-register allocator
-is needed. The program records its variadic operand indices and register
+can retain a value in the x87 stack or in a local scratch slot. The program records its variadic operand indices and register
 classes so verification, register allocation and operand remapping see every
 input. The emitter validates stack depth and balance before expansion.
 
@@ -2089,6 +2088,17 @@ remain resident only when every predecessor can provide the corresponding
 value without an edge reload. Conflicting demands and unavailable incoming
 values fall back to balanced boundaries.
 
+The other live value can use a local ten-byte spill. The spill stays in the
+existing private scratch slot across compatible pseudos in the same block.
+A later expression loads it directly with `fldt`; any instruction that
+may overwrite that slot or obscure its address ends the spill's lifetime.
+The emitter skips the XMM copy only when every allocated use is served by
+the stack or this spill. It tracks actual reads during expansion because a
+program can consume a stack input and later read the same input again.
+Copies, block arguments, allocator spills, and opaque operations still
+require a register copy when they read the result. Narrowing conversions
+reload their binary32 or binary64 result with a matching scalar move.
+
 Calls, inline assembly, opaque x87 operations, and expressions needing the
 whole physical stack terminate residency. An edge leaving a region pops its
 mirror. A shared pop goes before the terminator; a path-specific pop uses a
@@ -2099,9 +2109,9 @@ The planner counts expanded instructions and memory accesses, including
 retention duplicates, pops and edge jumps, weighted by block frequencies.
 It admits only a cheaper plan. Post-layout cost reports use the selected
 expansions and edge costs. `--no-fp80-stack-regions` in `cg_test.py` and `llpc`
-selects the balanced expansion for comparisons. Retaining multiple values,
-eliminating the mirrored XMM copies, broader stack scheduling, and edge
-reloads remain future work; there is no general x87 spill allocator.
+selects the balanced expansion for comparisons. Allocator-visible homes
+across calls, stack scheduling for multiple residents, and edge reloads
+remain future work.
 
 Explicit fp80 memory operations use balanced load/store pseudos. Their user
 memory operand is exactly ten bytes (`fldt`/`fstpt`), even when unaligned or

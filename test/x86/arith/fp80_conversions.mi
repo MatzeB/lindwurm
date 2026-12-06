@@ -307,11 +307,10 @@ func @uitofp64_sse3 {
 //   attributes "target-features"="+sse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.vr128, %11:x.eflags = x.X87_UI64TO80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %9:state, %1:x.gr64, %9:state, %9:state, %9:state, %9:state
-//     %12:x.vr128 = x.X87_TRUNC8064 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %9:state, %10:x.vr128, %9:state, %9:state, %9:state, %9:state
+//     %10:x.vr128, %11:x.eflags = x.X87_EXPR80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34, "u64:1 outf64"] %9:state, %1:x.gr64, %9:state, %9:state, %9:state, %9:state
 //     x.RET64
-//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 //   frame {
 //     fp80.scratch: size=48, align=16, does_not_escape=true
 //   }
@@ -593,11 +592,10 @@ func @uitofp64_sse2 {
 //   attributes "target-features"="-sse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.vr128, %11:x.eflags = x.X87_UI64TO80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %9:state, %1:x.gr64, %9:state, %9:state, %9:state, %9:state
-//     %12:x.vr128 = x.X87_TRUNC8064 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %9:state, %10:x.vr128, %9:state, %9:state, %9:state, %9:state
+//     %10:x.vr128, %11:x.eflags = x.X87_EXPR80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34, "u64:1 outf64"] %9:state, %1:x.gr64, %9:state, %9:state, %9:state, %9:state
 //     x.RET64
-//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 //   frame {
 //     fp80.scratch: size=48, align=16, does_not_escape=true
 //   }

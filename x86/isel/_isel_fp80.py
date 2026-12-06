@@ -34,7 +34,7 @@ from x86 import fp80 as opcodes
 from x86 import fp80_expression, isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
-from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_ST0, R_ST1
+from x86.gen.registers import R_ST0, R_ST1
 from x86.isel import _isel_vectors as vectors
 from x86.isel.isel_context import X86ISel
 from x86.operands import (
@@ -230,6 +230,13 @@ def _append_expression(ctx: X86ISel, expression: _Expression, value: Value) -> b
             expression.operations += 1
             return _expression_input(expression, source, kind)
         if (
+            name is generic_ops.I_UIToFP
+            and source is not None
+            and g.value_type(source) == IntegerType(64)
+        ):
+            expression.operations += 1
+            return _expression_input(expression, source, "u64")
+        if (
             name is generic_ops.I_SIToFP
             and source is not None
             and g.value_type(source) in (IntegerType(32), IntegerType(64))
@@ -305,14 +312,9 @@ def _select_expression(ctx: X86ISel, operation: Operation) -> Value | None:
     )
     add_state_op(selected, opcode.OP_state, frame_setup(ctx.function))
     for value, source_kind in expression.inputs:
-        cls = (
-            CLS_GR32
-            if source_kind == "s32"
-            else CLS_GR64
-            if source_kind == "s64"
-            else CLS_VR128
+        spec = ReadRegister(
+            None, len(selected.operands), fp80_expression.input_class(source_kind)
         )
-        spec = ReadRegister(None, len(selected.operands), cls)
         if g.is_selected(value, ctx.function):
             add_reg_op(selected, spec, value)
         else:

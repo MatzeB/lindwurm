@@ -35,9 +35,6 @@ func @region_shared {
 // 	movups	%xmm0, (%rsp)
 // 	fldl	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm1
 // 	movups	%xmm0, (%rsp)
 // 	fldl	(%rsp)
 // 	fld	%st(1)
@@ -46,7 +43,7 @@ func @region_shared {
 // 	fmulp	%st, %st(1)
 // 	fdivp	%st, %st(1)
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -107,7 +104,7 @@ func @region_loop {
 // 	fldt	(%rsp)
 // 	fsubrp	%st, %st(1)
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -169,7 +166,7 @@ func @region_call {
 // 	fsubp	%st, %st(1)
 // 	faddp	%st, %st(1)
 // 	fstpl	32(%rsp)
-// 	movups	32(%rsp), %xmm0
+// 	movsd	32(%rsp), %xmm0
 // 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -238,7 +235,7 @@ func @region_join {
 // 	fldt	(%rsp)
 // 	fsubrp	%st, %st(1)
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq

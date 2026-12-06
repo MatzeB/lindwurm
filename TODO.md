@@ -3785,12 +3785,12 @@ lead L10; the completed FMA-addend work also covers that review's miniGMG case.
 - **Basicmath `SolveCubic`: fp80 scratch traffic.** Internal extended
   precision uses the balanced x87 pseudos documented in `doc/x86_isel.md`:
   local expression trees now fuse into one balanced pseudo, keeping their
-  intermediate values on the x87 stack. Costed regions now retain one mirror
-  across shared expressions and compatible block arguments. XMM boundary
-  copies remain; llc can retain several values across a larger region.
-  Broader scheduling, multiple resident values and eliminating those copies
-  remain follow-ups; expanded sequences and region exits have explicit costs. Preserve extended precision and the empty-stack
-  invariant at calls; never substitute double arithmetic.
+  intermediate values on the x87 stack. Costed regions retain one value
+  across shared expressions and compatible block arguments, and another in
+  a local ten-byte spill. Their XMM copies disappear where all uses can read
+  the x87 homes. General spill homes and scheduling more residents remain
+  follow-ups, particularly where values need to survive a call. Preserve
+  extended precision and the empty-stack invariant at calls.
 
 miniAMR repeats the vector seed-broadcast and short-row setup patterns;
 miniGMG `smooth` now uses the signed FMA forms. Its `DoBufferCopy`

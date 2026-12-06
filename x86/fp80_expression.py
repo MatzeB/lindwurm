@@ -21,9 +21,17 @@ from mir.mioperation import (
     remapped_operand_index,
 )
 from mir.registers import RegisterClass
-from x86.fp80 import COMPARE, ScratchProperties
+from x86.fp80 import COMPARE, ScratchProperties, unsigned64_result
 from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS
 from x86.operands import AddressOperand
+
+
+def input_class(kind: str) -> RegisterClass:
+    if kind == "s32":
+        return CLS_GR32
+    if kind in ("s64", "u64"):
+        return CLS_GR64
+    return CLS_VR128
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -39,14 +47,7 @@ class ExpressionProgram:
         for word in self.code.split():
             if ":" in word:
                 kind, index = word.split(":", 1)
-                cls = (
-                    CLS_GR32
-                    if kind == "s32"
-                    else CLS_GR64
-                    if kind == "s64"
-                    else CLS_VR128
-                )
-                yield int(index), cls
+                yield int(index), input_class(kind)
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
         words = []
@@ -96,10 +97,15 @@ def assembly(
     *,
     keep_result: bool = False,
     consume_resident: bool = False,
+    materialize: bool = True,
+    spill_input: str | None = None,
+    xmm_reads: set[int] | None = None,
 ) -> str:
     """An assembly template whose input numbers are MIR operand indices.
 
     Inputs and private scratch addresses are substituted by the emitter.
+    Record the actual XMM reads when requested. Consuming a resident on its
+    first use may still leave a later read of the same input in the program.
     Integer-result programs have one terminal truncating conversion; fcmp
     materializes the same ordered/unordered boolean as the standalone pseudo.
     """
@@ -122,9 +128,29 @@ def assembly(
                 consume = False
             elif word in sources:
                 code.append(f"fld\t%st({sources.index(word)})")
+            elif word == spill_input:
+                if kind != "f80":
+                    raise ValueError("Only extended inputs may use the x87 spill")
+                code.append("fldt\t$b")
             elif kind in ("f80", "f64", "f32"):
+                if xmm_reads is not None:
+                    xmm_reads.add(int(number))
                 suffix = {"f80": "t", "f64": "l", "f32": "s"}[kind]
                 code.extend((f"movups\t$input{number}, $a", f"fld{suffix}\t$a"))
+            elif kind == "u64":
+                # Interpret the input as signed, then add exactly 2**64
+                # when the original unsigned value was in the upper half.
+                code.extend(
+                    (
+                        f"movq\t$input{number}, $a",
+                        "fildll\t$a",
+                        f"testq\t$input{number}, $input{number}",
+                        "jns\t1f",
+                        "movl\t$1602224128, $a",
+                        "fadds\t$a",
+                        "1:",
+                    )
+                )
             elif kind in ("s32", "s64"):
                 move, suffix = ("l", "l") if kind == "s32" else ("q", "ll")
                 code.extend((f"mov{move}\t$input{number}, $a", f"fild{suffix}\t$a"))
@@ -175,9 +201,24 @@ def assembly(
                     raise ValueError("Only extended results may remain resident")
                 if base:
                     code.append("fstp\t%st(1)")
-                code.append("fld\t%st(0)")
-            code.extend((f"fstp{suffix}\t$b", "movups\t$b, $dst"))
+                if materialize:
+                    code.append("fld\t%st(0)")
+            if not keep_result or materialize:
+                code.append(f"fstp{suffix}\t$b")
+            if materialize:
+                move = {"t": "ups", "s": "ss", "l": "sd"}[suffix]
+                code.append(f"mov{move}\t$b, $dst")
+            elif word != "out80":
+                raise ValueError("Only extended results may omit the register copy")
             sources[:] = sources[-base:] if base else []
+            depth = base
+            finished = True
+        elif word in ("outui64", "outui64t"):
+            if depth != base + 1 or depth + 2 > 8:
+                raise ValueError(
+                    "x87 unsigned conversion needs one value and two temporaries"
+                )
+            code.append(unsigned64_result(word.endswith("t")))
             depth = base
             finished = True
         elif word in ("outi32", "outi64", "outi32t", "outi64t"):

@@ -42,7 +42,7 @@ func @chain {
 // 	fmulp	%st, %st(1)
 // 	fsubp	%st, %st(1)
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -72,7 +72,7 @@ func @precision {
 // 	faddp	%st, %st(1)
 // 	fsubp	%st, %st(1)
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -102,7 +102,7 @@ func @range {
 // 	fmulp	%st, %st(1)
 // 	fdivp	%st, %st(1)
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -126,7 +126,7 @@ func @negate {
 // 	fldl	(%rsp)
 // 	fchs
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -191,9 +191,6 @@ func @shared {
 // 	movups	%xmm0, (%rsp)
 // 	fldl	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm2
 // 	movups	%xmm1, (%rsp)
 // 	fldl	(%rsp)
 // 	fld	%st(1)
@@ -204,7 +201,7 @@ func @shared {
 // 	fsubp	%st, %st(1)
 // 	fmulp	%st, %st(1)
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	fstp	%st(0)
@@ -237,7 +234,7 @@ func @across_call {
 // 	faddp	%st, %st(1)
 // 	fsubp	%st, %st(1)
 // 	fstpl	32(%rsp)
-// 	movups	32(%rsp), %xmm0
+// 	movsd	32(%rsp), %xmm0
 // 	movups	%xmm0, (%rsp)
 // 	callq	clobber@PLT
 // 	movups	(%rsp), %xmm0
@@ -278,19 +275,13 @@ func @branch_phi {
 // 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldl	(%rsp)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm1
 // 	testb	$1, %dil
 // 	jne	.LBB7_2
 // 	movups	%xmm0, (%rsp)
 // 	fldt	(%rsp)
 // 	fsubp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -299,11 +290,8 @@ func @branch_phi {
 // 	movups	%xmm0, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
@@ -413,89 +401,47 @@ func @deep {
 // 	faddp	%st, %st(1)
 // 	faddp	%st, %st(1)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
 // 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq

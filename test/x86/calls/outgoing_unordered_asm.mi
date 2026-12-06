@@ -50,7 +50,7 @@ func @two_logs {
 // 	fldt	16(%rsp)
 // 	fdivp	%st, %st(1)
 // 	fstpl	32(%rsp)
-// 	movups	32(%rsp), %xmm0
+// 	movsd	32(%rsp), %xmm0
 // 	addq	$88, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
