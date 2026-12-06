@@ -7,6 +7,7 @@ target triple = "x86_64-unknown-linux-gnu"
 
 declare ptr @local_address()
 declare i64 @local_element(i64)
+declare i64 @local_byte_offset(i64)
 declare i64 @external_element(i64)
 declare void @dense_dispatch(i32, ptr)
 declare i32 @puts(ptr)
@@ -31,13 +32,16 @@ entry:
   %ptr = call ptr @local_address()
   %direct = load i64, ptr %ptr, align 8
   %indexed = call i64 @local_element(i64 1)
+  %byte_offset = call i64 @local_byte_offset(i64 16)
   %external = call i64 @external_element(i64 3)
   %a = icmp eq i64 %direct, 45
   %b = icmp eq i64 %indexed, 61
   %c = icmp eq i64 %external, 44
+  %d = icmp eq i64 %byte_offset, 45
   %ab = and i1 %a, %b
-  %abc = and i1 %ab, %c
-  %address_errors = call i32 @check(i1 %abc, ptr @address_message)
+  %cd = and i1 %c, %d
+  %addresses = and i1 %ab, %cd
+  %address_errors = call i32 @check(i1 %addresses, ptr @address_message)
   br label %loop
 loop:
   %i = phi i32 [ 0, %entry ], [ %next, %loop ]

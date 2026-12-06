@@ -72,3 +72,9 @@ case11:
   call void @record(ptr %destination, i32 30)
   ret void
 }
+
+define i64 @local_byte_offset(i64 %offset) {
+  %p = getelementptr i8, ptr @local_values, i64 %offset
+  %value = load i64, ptr %p, align 8
+  ret i64 %value
+}

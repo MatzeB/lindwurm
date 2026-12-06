@@ -605,7 +605,7 @@ _SMALL_SYMBOL_OFFSET = 16 * 1024 * 1024
 
 
 def _static_indexed_address(address: AddressMatch) -> AddressMatch:
-    """Move a locally bound symbol from a register into an indexed disp32."""
+    """Move a locally bound symbol from a register into disp32."""
     constant = address.address
     if (
         address.base is None
@@ -627,6 +627,10 @@ def _static_indexed_address(address: AddressMatch) -> AddressMatch:
     displacement = ConstantAddress(
         offset, RelocationType.ABSOLUTE, SymbolName(global_value.name)
     )
+    if address.scale == 0:
+        # An unscaled register can be the base. This avoids requiring a
+        # SIB byte and keeps the address eligible for Intel micro-fusion.
+        return AddressMatch(displacement, index, None, 0)
     return AddressMatch(displacement, None, index, address.scale)
 
 

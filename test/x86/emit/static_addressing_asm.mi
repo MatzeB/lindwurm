@@ -9,6 +9,7 @@ declare ptr @local_address()
 declare i64 @local_element(i64)
 declare i64 @external_element(i64)
 declare void @dense_dispatch(i32, ptr)
+declare i64 @local_byte_offset(i64)
 }
 g = import generic
 func @local_address {
@@ -228,4 +229,20 @@ func @dense_dispatch {
 // 	.quad	.LBB3_11
 // 	.quad	.LBB3_12
 // 	.quad	.LBB3_13
+// ```
+func @local_byte_offset {
+  ^entry(%0:state, %offset:llvm<i64>):
+    %local_values:llvm<ptr> = g.global [@local_values]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %local_values, %offset
+    %value:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    g.return
+    > ^exit %1, %value
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// local_byte_offset:
+// 	.cfi_startproc
+// 	movq	local_values(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
 // ```

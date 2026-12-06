@@ -1262,9 +1262,11 @@ or scalar legalization run from the selection worklists.
 - A `dso_local` global is a RIP-relative LEA in PIC code, including PIE.
   Explicit static ELF relocation lets selection materialize its small-model
   address with a zero-extending move. An indexed access folds the symbol
-  into the displacement when the addend fits. Unindexed memory accesses
-  keep RIP-relative addressing. Preemptable globals use the GOT
-  (`_isel_got_address()`). The dynamic linker fills the GOT before
+  into the displacement when the addend fits. With one unscaled address
+  register, it becomes the base, which usually saves a SIB byte and
+  preserves Intel micro-fusion where the instruction supports it. A memory
+  access to a symbol alone keeps RIP-relative addressing. Preemptable globals
+  use the GOT (`_isel_got_address()`). The dynamic linker fills the GOT before
   the program runs and nothing writes it afterwards, so the load takes the
   ARBITRARY state, as a pool load: placement moves it to its uses or out of
   loops, CSE merges loads of one symbol, and the allocator recreates the

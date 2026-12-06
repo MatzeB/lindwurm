@@ -7,6 +7,7 @@ Static and PIC code use their respective jump table and symbol encodings.
   $ grep -Eq 'jmpq[[:space:]]+\*\.LJTI[^()]*\(,%rdi,8\)' static.s
   $ grep -Eq '\.quad[[:space:]]+\.LBB' static.s
   $ grep -Eq 'movq[[:space:]]+local_values\(,%rdi,8\)' static.s
+  $ grep -Eq 'movq[[:space:]]+local_values\(%rdi\)' static.s
   $ grep -Eq 'movl[[:space:]]+\$local_values\+16' static.s
   $ grep -Eq '\.long[[:space:]]+\.LBB[^-]*-\.LJTI' pic.s
   $ grep -Eq 'leaq[[:space:]]+local_values\(%rip\)' pic.s
