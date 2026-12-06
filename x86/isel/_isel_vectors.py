@@ -2643,6 +2643,14 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     result: Value = source
     if width > target_width:
         top = _top_bits(instruction, width, target_width)
+    if (
+        width == 16
+        and target_width == 8
+        and top.sign <= 8
+        and top.zero < 8
+        and X86Feature.FeatureSSSE3 in ctx.policy.features
+    ):
+        return _truncate_words_to_bytes(ctx, block, source)
     if vector_bits(source_type) == 256 and width > target_width:
         # The first halving in each half of the YMM register, then the two
         # halves joined into one XMM register; the rest as for 128 bits.
@@ -2764,6 +2772,20 @@ class _TopBits:
     def halved(self, width: int) -> _TopBits:
         """The same of the lanes of `width` bits that keep the low halves."""
         return _TopBits(max(self.sign - width, 1), max(self.zero - width, 0))
+
+
+def _truncate_words_to_bytes(ctx: X86ISel, block: Block, source: Value) -> Value:
+    """Keep each word's low byte without rounding or saturation."""
+    native = X86Feature.FeatureAVX512 | X86Feature.FeatureBWI | X86Feature.FeatureVLX
+    if native in ctx.policy.features:
+        return _unary(ctx, block, ins.I_VPMOVWBZ128rr, source)
+    # PSHUFB picks the low bytes in each 128-bit half. The high eight
+    # output bytes of each half are zero, and only the low ones are used.
+    pattern = sum((2 * i if i < 8 else 0x80) << (8 * i) for i in range(16))
+    shuffled = _binary(ctx, block, ins.I_PSHUFBrr, source, _bits(ctx, pattern))
+    if ctx.ymm:
+        return _fold_halves(ctx, block, ins.I_PUNPCKLQDQrr, shuffled)
+    return shuffled
 
 
 def _top_bits(truncation: Operation, width: int, target_width: int) -> _TopBits:

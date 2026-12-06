@@ -422,8 +422,12 @@ Implemented operations:
   uses the native per-word shift instead. Splat counts still use the
   ordinary packed shift.
 - Integer truncation, zero extension, and sign extension between supported
-  vector shapes. Truncation first sign-extends each lane's retained low bits,
-  making signed saturation packs exact. Qword-to-dword truncation gathers the
+  vector shapes. A word-to-byte truncation uses a low-byte shuffle with
+  SSSE3 (joining the two shuffled halves of a YMM source), or a native
+  narrowing move with AVX-512BW and VL. A signed or unsigned pack takes
+  precedence where the lane bits make it exact. Other truncations first
+  sign-extend each lane's retained low bits to make signed packs exact.
+  Qword-to-dword truncation gathers the
   low halves with PSHUFD. Lanes whose top half and one more bit already copy
   the sign (`num_sign_bits()` of the source, isel/generic_analysis/known_bits.py),
   as compare masks narrowed to the width of the data they select do, pack

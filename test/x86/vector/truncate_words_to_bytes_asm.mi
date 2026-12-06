@@ -1,0 +1,105 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @narrow_xmm(ptr, ptr) #0
+declare void @narrow_ymm(ptr, ptr) #0
+declare void @narrow_bw(ptr, ptr) #1
+declare void @narrow_unsigned(ptr, ptr) #0
+attributes #0 = { "target-cpu"="haswell" }
+attributes #1 = { "target-cpu"="znver5" }
+}
+g = import generic
+func @narrow_xmm {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<8 x i16>>, %1:state = g.load [align=1] %in, %0
+    %bytes:llvm<<8 x i8>> = g.trunc %source
+    %2:state = g.store [align=1] %bytes, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// narrow_xmm:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vpshufb	.Lconst.narrow_xmm.v128.80808080808080800e0c0a0806040200(%rip), %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.narrow_xmm.v128.80808080808080800e0c0a0806040200:
+// 	.quad	1012195045828461056
+// 	.quad	9259542123273814144
+// ```
+func @narrow_ymm {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<16 x i16>>, %1:state = g.load [align=1] %in, %0
+    %bytes:llvm<<16 x i8>> = g.trunc %source
+    %2:state = g.store [align=1] %bytes, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// narrow_ymm:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vpshufb	.Lconst.narrow_ymm.v256.80808080808080800e0c0a080604020080808080808080800e0c0a0806040200(%rip), %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpunpcklqdq	%xmm1, %xmm0, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.narrow_ymm.v256.80808080808080800e0c0a080604020080808080808080800e0c0a0806040200:
+// 	.quad	1012195045828461056
+// 	.quad	9259542123273814144
+// 	.quad	1012195045828461056
+// 	.quad	9259542123273814144
+// ```
+func @narrow_bw {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<16 x i16>>, %1:state = g.load [align=1] %in, %0
+    %bytes:llvm<<16 x i8>> = g.trunc %source
+    %2:state = g.store [align=1] %bytes, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// narrow_bw:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vpmovwb	%ymm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @narrow_unsigned {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %source:llvm<<8 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 8, i16 8, i16 8, i16 8, i16 8, i16 8, i16 8, i16 8>"]
+    %masked:llvm<<8 x i16>> = g.lshr %source, %2
+    %bytes:llvm<<8 x i8>> = g.trunc %masked
+    %3:state = g.store [align=1] %bytes, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// narrow_unsigned:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vpsrlw	$8, %xmm0, %xmm0
+// 	vpackuswb	%xmm0, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
