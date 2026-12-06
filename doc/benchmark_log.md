@@ -47,6 +47,56 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 14:59 UTC `a7a5ff04b` — Packed gather masks and dword index arithmetic
+
+Folly DivisionBench PGO+ThinLTO, frozen baseline `f2007acaa` and llc
+on the same LLVM IR and pinned profile. DynamoRIO counts are the change
+from two to 65,536 iterations. Only the eight throughput registrations
+below changed assembly. The checked u8/u16 and latency cases were flat.
+
+Zen 5, CPU 2, LLVM 23.1.0. Five alternating perf-stat pairs at
+one linked placement, with static binary hashes checked before timing.
+Folly uses 16,777,216 iterations minus the median startup cost at two
+iterations. Ranges are the minimum and maximum paired new/base ratios.
+The Folly samples were too short for the sibling-occupancy threshold.
+
+| Folly PGO+ThinLTO registration | Base Ir | New Ir | llc Ir | Cycles new/base [range] | Cycles new/llc |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| literal_tput_u32 | 125,402 | 85,975 | 94,190 | 0.7992 [0.7972, 0.8066] | 0.9404 |
+| literal_tput_u64 | 226,273 | 220,158 | 225,261 | 0.9757 [0.9689, 0.9806] | 0.9642 |
+| literal_tput_div_u32 | 112,659 | 73,231 | 77,822 | 0.8202 [0.8111, 0.8307] | 1.0043 |
+| literal_tput_div_u64 | 200,713 | 193,536 | 200,681 | 0.9760 [0.9713, 0.9825] | 0.9810 |
+| literal_tput_rem_u32 | 124,926 | 85,484 | 90,101 | 0.8027 [0.8002, 0.8077] | 0.9768 |
+| literal_tput_rem_u64 | 217,080 | 210,905 | 217,058 | 0.9495 [0.9458, 0.9512] | 0.9514 |
+| literal_tput_divisor_of_u32 | 96,778 | 57,351 | 57,353 | 0.8165 [0.8020, 0.8228] | 1.0400 |
+| literal_tput_divisor_of_u64 | 95,242 | 88,083 | 86,026 | 0.9455 [0.6461, 0.9573] | 0.9590 |
+
+The u32 division ratio to llc fell from 1.2254 to 1.0043. The u32
+divisibility ratio fell from 1.2737 to 1.0400, with all five new/llc
+pairs between 1.0230 and 1.0470. llc overlaps the next gather's mask
+and index preparation with the current multiply and reduction.
+Lindwurm groups these operations by gather. That makes scheduling a
+candidate explanation for the remaining gap at equal instruction
+counts. The fixed-placement comparison does not isolate it.
+
+The u64 divisibility baseline had one high cycle sample with the
+same retired instruction count. The range includes that sample and
+the other four pairs put new/base between 0.910 and 0.958.
+
+The static guard screened 252 default-suite modules in plain and
+PGO+ThinLTO modes, compiling 30 possible gather/scatter callers with
+`--check-regalloc`. Sharing the packed mask restores byte-identical
+Reed–Solomon in both modes. Among 118 retained external-suite modules
+with gather/scatter calls, the same guard restores the affected gobmk
+PGO functions. Only OpenSSL PGO's `X509_NAME_oneline` remains changed
+outside DivisionBench.
+
+All 22 OpenSSL PGO relinks passed their reference checks. The changed
+symbol executed zero instructions and whole-image Ir changed by −30 to
++255 instructions per workload. The cycle ratio geomean was 1.0001.
+Individual workload medians ranged from 0.9996 to 1.0021, with all
+paired samples between 0.9959 and 1.0044.
+
 ## 2026-12-06 10:23 UTC `433474a3`: Keep gather-to-lane-store components split on Zen
 
 Zen 5 on CPU 2, baseline `18ba2e431`, candidate `433474a3`, same
