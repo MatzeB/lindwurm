@@ -59,8 +59,8 @@ func @field_loop {
 // 	movq	(%rdi,%rdx,8), %r8
 // 	movq	%r8, %r9
 // 	andl	$1073741823, %r9d
-// 	addl	%r9d, %eax
 // 	bextrq	%rcx, %r8, %r8
+// 	addl	%r9d, %r8d
 // 	addl	%r8d, %eax
 // 	incq	%rdx
 // 	cmpq	%rsi, %rdx
@@ -112,8 +112,8 @@ func @signed_field_loop {
 // 	movq	(%rdi,%rdx,8), %r8
 // 	movq	%r8, %r9
 // 	andl	$1073741823, %r9d
-// 	addl	%r9d, %eax
 // 	bextrq	%rcx, %r8, %r8
+// 	addl	%r9d, %r8d
 // 	addl	%r8d, %eax
 // 	incq	%rdx
 // 	cmpq	%rsi, %rdx
@@ -180,8 +180,8 @@ func @keep_call_loop {
 // 	movq	(%r14,%r15,8), %rax
 // 	movq	%rax, %rcx
 // 	andl	$1073741823, %ecx
-// 	addl	%ecx, %r13d
 // 	shrq	$30, %rax
+// 	addl	%ecx, %eax
 // 	addl	%eax, %r13d
 // 	callq	poll@PLT
 // 	incq	%r15
@@ -245,9 +245,9 @@ func @keep_shared_shift {
 // 	movq	(%rdi,%rcx,8), %r8
 // 	movq	%r8, %r9
 // 	andl	$1073741823, %r9d
-// 	addl	%r9d, %eax
 // 	shrq	$30, %r8
-// 	addl	%r8d, %eax
+// 	addl	%r8d, %r9d
+// 	addl	%r9d, %eax
 // 	movq	%r8, (%rdx)
 // 	incq	%rcx
 // 	cmpq	%rsi, %rcx
@@ -298,8 +298,8 @@ func @keep_overrun {
 // 	movq	(%rdi,%rcx,8), %rdx
 // 	movq	%rdx, %r8
 // 	andl	$1073741823, %r8d
-// 	addl	%r8d, %eax
 // 	shrq	$33, %rdx
+// 	addl	%r8d, %edx
 // 	addl	%edx, %eax
 // 	incq	%rcx
 // 	cmpq	%rsi, %rcx
@@ -350,8 +350,8 @@ func @keep_without_bmi {
 // 	movq	(%rdi,%rcx,8), %rdx
 // 	movq	%rdx, %r8
 // 	andl	$1073741823, %r8d
-// 	addl	%r8d, %eax
 // 	shrq	$30, %rdx
+// 	addl	%r8d, %edx
 // 	addl	%edx, %eax
 // 	incq	%rcx
 // 	cmpq	%rsi, %rcx

@@ -145,7 +145,7 @@ def reassociate_scheduled(
 
 
 def _carried_chain(block: Block, target: ReassociationTarget) -> dict[Value, Value]:
-    """The operand that carries the recurrence at each associative operation.
+    """The carried operand for each two-operation accumulator update.
 
     Follow a direct backedge or a single-entry latch. Only associative
     operations of the same family may link the loop argument to its update.
@@ -209,8 +209,19 @@ def _carried_chain(block: Block, target: ReassociationTarget) -> dict[Value, Val
             carried = first if first_dep else second
             path[value] = carried
             value = carried
-        if value is root and len(path) >= 2:
-            chain.update(path)
+        if value is root:
+            for result, intermediate in path.items():
+                carried = path.get(intermediate)
+                if carried is None:
+                    continue
+                # Each interior sum already has one reader on the path.
+                # Another use observes a partial accumulator. Rebalance
+                # one two-operation update, leaving unobserved runs of
+                # many sums in their established accumulator register.
+                begins_update = carried is root or len(carried.uses) > 1
+                ends_update = result is update or len(result.uses) > 1
+                if begins_update and ends_update:
+                    chain[result] = carried
     return chain
 
 
@@ -268,8 +279,7 @@ def _reassociate(
             depth.get(value, 0)
             for value in (inner.operands[x].value, inner.operands[y].value, c)
         )
-        links = chain.get(outer.results[0]) is inner.results[0]
-        carried = chain.get(inner.results[0]) if links else None
+        carried = chain.get(outer.results[0])
         if carried is inner.operands[x].value:
             late, early = x, y
         elif carried is inner.operands[y].value or dy >= dx:
@@ -341,8 +351,7 @@ def _reassociate(
             value = outer.operands[first].value
             outer.operands[first].set(late_value)
             outer.operands[second].set(value)
-        chain[outer.results[0]] = late_value
-        del chain[inner.results[0]]
+        del chain[outer.results[0]]
     inner_family = target.family(inner)
     assert inner_family is not None
     _, x, y = inner_family

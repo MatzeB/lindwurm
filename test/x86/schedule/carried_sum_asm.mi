@@ -3,6 +3,7 @@ target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
 data {
 declare i32 @sum(ptr, i64, i16, i32)
+declare i32 @unobserved_sum(ptr, i64, i32)
 }
 g = import generic
 func @sum {
@@ -51,6 +52,62 @@ func @sum {
 // 	cmpq	%rax, %rsi
 // 	jne	.LBB0_1
 // 	movl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unobserved_sum {
+  ^entry(%0:state, %p:llvm<ptr>, %count:llvm<i64>, %start:llvm<i32>):
+    %1:llvm<i64> = g.iconst [4]
+    %scevgep:llvm<ptr> = g.ptr_add %p, %1
+    %2:llvm<i64> = g.iconst [-4]
+    %3:llvm<i64> = g.iconst [-2]
+    %4:llvm<i64> = g.iconst [-1]
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [6]
+    g.br
+    > ^loop %0, %scevgep, %count, %start
+  ^loop(%7:state, %lsr.iv1:llvm<ptr>, %lsr.iv:llvm<i64>, %carry:llvm<i32>):
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv1, %2
+    %v0:llvm<i16>, %8:state = g.load [align=2] %scevgep2, %7
+    %scevgep3:llvm<ptr> = g.ptr_add %lsr.iv1, %3
+    %v1:llvm<i16>, %9:state = g.load [align=2] %scevgep3, %7
+    %v2:llvm<i16>, %10:state = g.load [align=2] %lsr.iv1, %7
+    %11:state = g.state_join %8:state, %9:state, %10:state
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %5
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv1, %6
+    %a:llvm<i32> = g.zext %v0
+    %partial1:llvm<i32> = g.add %carry, %a
+    %b:llvm<i32> = g.zext %v1
+    %partial2:llvm<i32> = g.add %partial1, %b
+    %c:llvm<i32> = g.zext %v2
+    %next:llvm<i32> = g.add %partial2, %c
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %11
+    > ^loop %11, %scevgep1, %lsr.iv.next, %next
+  ^exit(%12:state):
+    g.return
+    > ^abi_exit %12, %next
+  ^abi_exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// unobserved_sum:
+// 	.cfi_startproc
+// 	addq	$4, %rdi
+// 	movl	%edx, %eax
+// 	jmp	.LBB1_1
+// 	.p2align	4
+// 	.p2align	6,,25
+// .LBB1_1:
+// 	movzwl	-4(%rdi), %ecx
+// 	addl	%ecx, %eax
+// 	movzwl	-2(%rdi), %ecx
+// 	addl	%ecx, %eax
+// 	movzwl	(%rdi), %ecx
+// 	addl	%ecx, %eax
+// 	addq	$6, %rdi
+// 	decq	%rsi
+// 	jne	.LBB1_1
 // 	retq
 // 	.cfi_endproc
 // ```

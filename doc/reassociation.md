@@ -33,7 +33,11 @@ must identify exactly one carried operand at each step. An operand that
 also depends on the accumulator, even through an address or a different
 operation, stops this special case. The pass prefers the carried input
 in the outer operation and puts it first when both slots are interchangeable,
-so it can remain in its register.
+so it can remain in its register. The middle sum must have one reader,
+and the pair must span the complete update between two observations
+of the accumulator (including its header argument or backedge update).
+The pass leaves longer unobserved sums in their established register,
+where forming a separate partial sum can add a move or another add.
 
 ## Where it runs
 
