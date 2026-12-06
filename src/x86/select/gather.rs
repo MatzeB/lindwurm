@@ -4,7 +4,7 @@
 //! index takes a YMM register. A form gathers a fixed number of lanes, and a gather of fewer has
 //! the mask clear in the others, which the instruction then neither loads nor faults on.
 use super::{Result, Selected, Selector};
-use crate::ir::{OperationId, ValueId};
+use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType};
 use crate::x86::builder::{Address, Input, MachineBuilder};
@@ -17,6 +17,14 @@ fn gather_lanes(lane_bits: u32, index_bits: u32, ymm: bool) -> u32 {
     (if ymm { 256 } else { 128 }) / lane_bits.max(index_bits)
 }
 
+fn vector_of(element: LlvmType, count: u64) -> LlvmType {
+    LlvmType::Vector {
+        count,
+        scalable: false,
+        element: Box::new(element),
+    }
+}
+
 fn data_bits(lane_bits: u32, index_bits: u32, ymm: bool) -> u32 {
     if ymm {
         gather_lanes(lane_bits, index_bits, ymm) * lane_bits
@@ -26,6 +34,70 @@ fn data_bits(lane_bits: u32, index_bits: u32, ymm: bool) -> u32 {
 }
 
 impl Selector<'_> {
+    /// The compare of qword or double lanes whose mask `value` is, truncated to dwords after a
+    /// sign extension to qwords (Python's `_qword_compare_half`).
+    fn qword_compare_half(&self, value: ValueId) -> Option<OperationId> {
+        if !matchers::matches(self.cx, value, &[GenericOp::Trunc]) {
+            return None;
+        }
+        let extended = matchers::input_value(self.cx, value, 0);
+        if matchers::value_type(self.cx, extended) != vector_of(LlvmType::Integer(64), 8)
+            || !matchers::matches(self.cx, extended, &[GenericOp::Sext])
+        {
+            return None;
+        }
+        let mask = matchers::input_value(self.cx, extended, 0);
+        if !matchers::matches(self.cx, mask, &[GenericOp::Icmp, GenericOp::Fcmp]) {
+            return None;
+        }
+        let compare = matchers::defining_op(self.cx, mask)?;
+        let LlvmType::Vector { element, .. } =
+            matchers::value_type(self.cx, matchers::input_value(self.cx, mask, 0))
+        else {
+            return None;
+        };
+        if !matches!(*element, LlvmType::Integer(64) | LlvmType::Double) {
+            return None;
+        }
+        Some(compare)
+    }
+
+    /// Concatenate two eight-lane compare masks in the opmask registers (Python's
+    /// `_joined_compare_mask`).
+    fn joined_compare_mask(&mut self, block: BlockId, mask: ValueId) -> Result<Option<ValueId>> {
+        if matchers::value_type(self.cx, mask) != vector_of(LlvmType::Integer(32), 16)
+            || !matchers::matches(self.cx, mask, &[GenericOp::ShuffleVector])
+        {
+            return Ok(None);
+        }
+        let inputs = matchers::data_inputs(
+            self.cx,
+            matchers::defining_op(self.cx, mask).expect("a shuffle"),
+        );
+        let (low, high) = (inputs[0], inputs[1]);
+        if matchers::value_type(self.cx, low) != vector_of(LlvmType::Integer(32), 8) {
+            return Ok(None);
+        }
+        let in_order = matchers::vector_mask(self.cx, mask)
+            .is_some_and(|order| order.iter().enumerate().all(|(i, &lane)| lane == Some(i)));
+        if !in_order {
+            return Ok(None);
+        }
+        let (Some(low_compare), Some(high_compare)) =
+            (self.qword_compare_half(low), self.qword_compare_half(high))
+        else {
+            return Ok(None);
+        };
+        let lo = self.compare_into_mask(low_compare)?;
+        let hi = self.compare_into_mask(high_compare)?;
+        let joined = self.build(
+            MachineBuilder::new(KUNPCKBWkk, block)
+                .reg("src1", Input::Now(hi))
+                .reg("src2", Input::Now(lo)),
+        )?;
+        Ok(Some(joined.result("dst")))
+    }
+
     /// Which lanes a constant mask loads: true `i1` lanes, integer lanes with the sign bit set;
     /// none for a variable mask.
     fn mask_lanes(&self, mask: ValueId, lanes: usize) -> Option<Vec<bool>> {
@@ -385,7 +457,10 @@ impl Selector<'_> {
         }
         let mask_value: Option<ValueId> = if self.zmm {
             Some(match &active {
-                None => self.mask_register(block, mask)?,
+                None => match self.joined_compare_mask(block, mask)? {
+                    Some(register) => register,
+                    None => self.mask_register(block, mask)?,
+                },
                 Some(active) if active.iter().all(|&x| x) => self
                     .build(MachineBuilder::new(KSET1W, block))?
                     .result("dst"),
