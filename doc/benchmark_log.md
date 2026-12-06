@@ -47,6 +47,64 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-06 16:51 UTC `897ab81ac`: join arguments displace later-read live-ins by default
+
+A join argument read before its loop is left, which no edge brings in a
+register and an edge would store into its slot, already took a free
+register (`60653465`). With no register free, it now takes the register
+of a value living through the join that is read later
+(`no-join-displaces-live-in` turns that off). The seven-suite instruction
+ledger is in the `60653465` entry below. This entry covers what had no
+cycle data yet: spec2006-redist and folly, against the parent `17573bafa`.
+
+Instruction counts (DynamoRIO), changed workloads only:
+
+| Suite | PGO+ThinLTO Ir | direct jmp | plain Ir | direct jmp |
+|---|---:|---:|---:|---:|
+| spec2006-redist | -0.29% (19) | -3.0% | -0.004% (21) | -0.8% |
+| folly | -0.03% (9) | -0.24% | -0.05% (15) | +0.74% |
+
+gobmk drops 0.28% to 0.50% on all 15 inputs with PGO+ThinLTO; plain only
+two inputs move, by 0.02%.
+
+Cycles, CPU 2, `-r 3 --offsets 2`:
+
+| Suite | PGO+ThinLTO | plain |
+|---|---:|---:|
+| spec2006-redist | -0.20% (10 timed) | +0.38% (11) |
+| folly | -0.02% (6) | +0.01% (10) |
+
+- **spec2006-redist PGO+ThinLTO:** gobmk is 0.2% to 0.5% faster, and nothing
+  is slower.
+- **spec2006-redist plain:** gobmk is 0.4% to 1.1% slower with unchanged
+  instruction counts. gcc's integrate is 0.5% faster.
+- **folly suite, plain:** f14 is 1.0% and 1.2% slower, conv 0.8% and 0.9%
+  faster.
+
+folly's own benchmarks, relinked units, base and candidate interleaved x3:
+
+| Unit | Geomean | Notes |
+|---|---:|---|
+| hash | -2.16% | RapidHashMicro k=4..16: -10% to -14.5%; MurmurHash k=1 +11.8%, k=4 -8.5% |
+| f14 (f14vec Iter/SparseIter) | +1.02% | SparseIter std::string a[128] at 11264: +17.8% |
+| gallop no_tail_init1 | -0.05% | n1k_stride1 +6.1% |
+| find_first_of json scalar | -0.22% | sub-nanosecond cases noisy |
+| crc32c | +0.21% | |
+| fingerprint | -0.03% | |
+
+Two losses were steady over all three runs. To separate code from
+addresses, I swapped single functions between the two units and relinked
+(untimed, CPU 3):
+
+- **MurmurHash k=1 is the code:** `bmHasher<MurmurHash>` with the
+  candidate's body is slower at k=1 and faster at k=4 in either binary,
+  and the other way round with the base's body. It is a trade inside one
+  function.
+- **f14 SparseIter is placement:** its hot function,
+  `benchmarkFilledMap<f14vec, std::string, std::array<uint8_t, 128>,
+  benchmarkSparseIter<...>>`, is identical in both units; it only moved
+  0x480 bytes.
+
 ## 2026-12-06 14:59 UTC `a7a5ff04b` — Packed gather masks and dword index arithmetic
 
 Folly DivisionBench PGO+ThinLTO, frozen baseline `f2007acaa` and llc
