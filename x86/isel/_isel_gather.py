@@ -20,7 +20,7 @@ the allocator copies the tied one.
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value
+from ir.ir import Block, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ext_ops import GatherProperties, I_PtrAdd, ScatterProperties
@@ -59,7 +59,7 @@ from ..operands import (
     add_state_res,
 )
 from ._isel_address import AddressMatch, match_address
-from ._isel_vectors import _mask_register, constant_bits
+from ._isel_vectors import _mask_register, compare_into_mask, constant_bits
 from .isel_context import X86ISel
 
 # (lane bits, floating point, index bits, Y form) -> instruction.
@@ -119,6 +119,55 @@ def _lanes(lane_bits: int, index_bits: int, ymm: bool) -> int:
 def _data_bits(lane_bits: int, index_bits: int, ymm: bool) -> int:
     """The register width of the data and the mask."""
     return _lanes(lane_bits, index_bits, ymm) * lane_bits if ymm else 128
+
+
+def _qword_compare_half(value: Value) -> Operation | None:
+    if not g.matches(value, ops.I_Trunc):
+        return None
+    extended = g.input_value(value, 0)
+    if g.value_type(extended) != VectorType(IntegerType(64), 8) or not g.matches(
+        extended, ops.I_SExt
+    ):
+        return None
+    mask = g.input_value(extended, 0)
+    if not g.matches(mask, ops.I_ICmp, ops.I_FCmp):
+        return None
+    compare = g.operation(mask)
+    typ = g.value_type(g.input_value(mask, 0))
+    if not isinstance(typ, VectorType) or typ.element_type not in (
+        IntegerType(64),
+        typ_double,
+    ):
+        return None
+    return compare
+
+
+def _joined_compare_mask(ctx: X86ISel, block: Block, mask: Value) -> Value | None:
+    """Concatenate two eight-lane compare masks in the opmask registers."""
+    if g.value_type(mask) != VectorType(IntegerType(32), 16) or not g.matches(
+        mask, ops.I_ShuffleVector
+    ):
+        return None
+    low, high, indices = g.data_inputs(g.operation(mask))
+    if g.value_type(low) != VectorType(IntegerType(32), 8):
+        return None
+    order = g.payload(indices)
+    if not isinstance(order, ConstantVector) or any(
+        not isinstance(lane, ConstantInt) or lane.value != i
+        for i, lane in enumerate(order.operands)
+    ):
+        return None
+    low_compare = _qword_compare_half(low)
+    high_compare = _qword_compare_half(high)
+    if low_compare is None or high_compare is None:
+        return None
+    lo = compare_into_mask(ctx, low_compare)
+    hi = compare_into_mask(ctx, high_compare)
+    opcode = ins.I_KUNPCKBWkk
+    joined = new_mi_operation(opcode, block)
+    add_reg_op(joined, opcode.OP_src1, hi)
+    add_reg_op(joined, opcode.OP_src2, lo)
+    return add_reg_res(joined, opcode.RES_dst)
 
 
 def _mask_lanes(mask: Value, lanes: int) -> list[bool] | None:
@@ -259,7 +308,9 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
         isel._isel_reg_op(ctx, operation, op.OP_src1, passthru)
     if ctx.zmm:
         if active is None:
-            register = _mask_register(ctx, block, mask)
+            register = _joined_compare_mask(ctx, block, mask)
+            if register is None:
+                register = _mask_register(ctx, block, mask)
         elif all(active):
             ones = new_mi_operation(ins.I_KSET1W, block)
             register = add_reg_res(ones, ins.I_KSET1W.RES_dst)

@@ -1,0 +1,71 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @gather_split_mask(ptr, ptr, ptr, ptr) #0
+attributes #0 = { "target-cpu"="znver5" }
+}
+g = import generic
+func @gather_split_mask {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %bounds:llvm<ptr>, %output:llvm<ptr>):
+    %i:llvm<<16 x i64>>, %1:state = g.load [align=8] %indices, %0
+    %bound:llvm<<16 x i64>>, %2:state = g.load [align=8] %bounds, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<16 x i64>> = g.constant [constant="<16 x i64> <i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3, i64 -3>"]
+    %sum:llvm<<16 x i64>> = g.add %i, %4
+    %5:llvm<<16 x i64>> = g.constant [constant="<16 x i64> <i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31, i64 31>"]
+    %index:llvm<<16 x i64>> = g.and %sum, %5
+    %ptrs:llvm<<16 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %index
+    %active:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %i, %bound
+    %6:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %values:llvm<<16 x i32>>, %7:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=4, is_string=false)), (), ()), callee_name="llvm.masked.gather.v16i32.v16p0", function_type=llvm<"<16 x i32> (<16 x ptr>, <16 x i1>, <16 x i32>)">] %ptrs, %active, %6, %3
+    %8:state = g.store [align=4] %values, %output, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// gather_split_mask:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	64(%rsi), %zmm1
+// 	vpcmpuq	$1, (%rdx), %zmm0, %k0
+// 	vpcmpuq	$1, 64(%rdx), %zmm1, %k1
+// 	vmovups	.Lconst.gather_split_mask.v512.fffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffd(%rip), %zmm2
+// 	vpaddq	%zmm2, %zmm0, %zmm0
+// 	vpaddq	%zmm2, %zmm1, %zmm1
+// 	vmovups	.Lconst.gather_split_mask.v512.000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f(%rip), %zmm2
+// 	vandps	%zmm2, %zmm0, %zmm0
+// 	vandps	%zmm2, %zmm1, %zmm1
+// 	vpmovqd	%zmm0, %ymm0
+// 	vpmovqd	%zmm1, %ymm1
+// 	vinserti64x4	$1, %ymm1, %zmm0, %zmm0
+// 	kunpckbw	%k0, %k1, %k1
+// 	vpternlogd	$255, %zmm1, %zmm1, %zmm1
+// 	vpgatherdd	(%rdi,%zmm0,4), %zmm1 {%k1}
+// 	vmovups	%zmm1, (%rcx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.gather_split_mask.v512.000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f000000000000001f:
+// 	.quad	31
+// 	.quad	31
+// 	.quad	31
+// 	.quad	31
+// 	.quad	31
+// 	.quad	31
+// 	.quad	31
+// 	.quad	31
+// .section	.rodata
+// .Lconst.gather_split_mask.v512.fffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffdfffffffffffffffd:
+// 	.quad	18446744073709551613
+// 	.quad	18446744073709551613
+// 	.quad	18446744073709551613
+// 	.quad	18446744073709551613
+// 	.quad	18446744073709551613
+// 	.quad	18446744073709551613
+// 	.quad	18446744073709551613
+// 	.quad	18446744073709551613
+// ```

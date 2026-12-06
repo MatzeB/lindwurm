@@ -1219,6 +1219,9 @@ stores (`isel/vector_masks.py`, `set_masked_mask()`).
 `lower_masked_memory_masks()` then forms the gather with that mask, whose
 sign bits say which lanes load, or expands it where the mask stayed
 `<N x i1>` because its other readers go lane by lane.
+When a full-width gather of dwords reads two joined halves of a qword
+comparison, selection joins their opmasks with `kunpckbw`. The halves
+stay in mask registers across the change of lane width.
 
 ### Legalization
 
