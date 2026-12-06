@@ -3,6 +3,29 @@ use crate::x86::gen_tables::folds::fp80_compare;
 
 type Res<T> = Result<T, String>;
 
+/// Convert the value on ST0 to an unsigned 64-bit integer, or load it with `load` first (Python
+/// `fp80.unsigned64_result`).
+pub fn unsigned64_result(truncate: bool, load: &str) -> String {
+    let mut code = String::from("movl\t$1593835520, $b\n\t");
+    if !truncate {
+        code.push_str(
+            "fnstcw\t$cw\n\tfnstcw\t$trunc_cw\n\torw\t$3072, $trunc_cw\n\tfldcw\t$trunc_cw\n\t",
+        );
+    }
+    code.push_str(load);
+    code.push_str(
+        "flds\t$b\n\tfxch\t%st(1)\n\tfucomi\t%st(1), %st\n\tfldz\n\tfcmovnb\t%st(2), %st\n\t\
+         fstp\t%st(2)\n\tfsubp\t%st, %st(1)\n\t",
+    );
+    code.push_str(if truncate {
+        "fisttpll\t$b\n\t"
+    } else {
+        "fistpll\t$b\n\tfldcw\t$cw\n\t"
+    });
+    code.push_str("setae\t$a\n\tmovzbq\t$a, $dst\n\tshlq\t$63, $dst\n\txorq\t$b, $dst");
+    code
+}
+
 /// An assembly template whose input numbers are MIR operand indices. Inputs and private scratch
 /// addresses are substituted by the emitter.
 pub fn expression_assembly(
@@ -10,6 +33,31 @@ pub fn expression_assembly(
     resident: Option<&str>,
     keep_result: bool,
     consume_resident: bool,
+) -> Res<String> {
+    expression_assembly_with(
+        program,
+        resident,
+        keep_result,
+        consume_resident,
+        true,
+        None,
+        None,
+    )
+}
+
+/// [`expression_assembly`] with the planner's choices (Python `assembly`): without `materialize`
+/// an extended result kept on the stack gets no register copy, `spill_input` names the input
+/// read back from the private ten-byte spill, and `xmm_reads` records the inputs read from their
+/// registers. Consuming a resident on its first use may still leave a later read of the same
+/// input in the program.
+pub fn expression_assembly_with(
+    program: &str,
+    resident: Option<&str>,
+    keep_result: bool,
+    consume_resident: bool,
+    materialize: bool,
+    spill_input: Option<&str>,
+    mut xmm_reads: Option<&mut HashSet<usize>>,
 ) -> Res<String> {
     let words: Vec<&str> = program.split_whitespace().collect();
     let mut code: Vec<String> = Vec::new();
@@ -49,7 +97,15 @@ pub fn expression_assembly(
                 consume = false;
             } else if let Some(position) = sources.iter().position(|s| s.as_deref() == Some(word)) {
                 code.push(format!("fld\t%st({position})"));
+            } else if Some(word) == spill_input {
+                if kind != "f80" {
+                    return Err("Only extended inputs may use the x87 spill".into());
+                }
+                code.push("fldt\t$b".into());
             } else if matches!(kind, "f80" | "f64" | "f32") {
+                if let Some(reads) = xmm_reads.as_deref_mut() {
+                    reads.insert(number.parse().expect("an input number"));
+                }
                 let suffix = match kind {
                     "f80" => "t",
                     "f64" => "l",
@@ -57,6 +113,18 @@ pub fn expression_assembly(
                 };
                 code.push(format!("movups\t$input{number}, $a"));
                 code.push(format!("fld{suffix}\t$a"));
+            } else if kind == "u64" {
+                // Interpret the input as signed, then add exactly 2**64 when the original
+                // unsigned value was in the upper half.
+                code.extend([
+                    format!("movq\t$input{number}, $a"),
+                    "fildll\t$a".into(),
+                    format!("testq\t$input{number}, $input{number}"),
+                    "jns\t1f".into(),
+                    "movl\t$1602224128, $a".into(),
+                    "fadds\t$a".into(),
+                    "1:".into(),
+                ]);
             } else if matches!(kind, "s32" | "s64") {
                 let (movement, suffix) = if kind == "s32" {
                     ("l", "l")
@@ -126,11 +194,31 @@ pub fn expression_assembly(
                 if base != 0 {
                     code.push("fstp\t%st(1)".into());
                 }
-                code.push("fld\t%st(0)".into());
+                if materialize {
+                    code.push("fld\t%st(0)".into());
+                }
             }
-            code.push(format!("fstp{suffix}\t$b"));
-            code.push("movups\t$b, $dst".into());
+            if !keep_result || materialize {
+                code.push(format!("fstp{suffix}\t$b"));
+            }
+            if materialize {
+                let movement = match suffix {
+                    "t" => "ups",
+                    "s" => "ss",
+                    _ => "sd",
+                };
+                code.push(format!("mov{movement}\t$b, $dst"));
+            } else if word != "out80" {
+                return Err("Only extended results may omit the register copy".into());
+            }
             keep_base(&mut sources);
+            depth = base;
+            finished = true;
+        } else if matches!(word, "outui64" | "outui64t") {
+            if depth != base + 1 || depth + 2 > 8 {
+                return Err("x87 unsigned conversion needs one value and two temporaries".into());
+            }
+            code.push(unsigned64_result(word.ends_with('t'), ""));
             depth = base;
             finished = true;
         } else if matches!(word, "outi32" | "outi64" | "outi32t" | "outi64t") {
@@ -176,20 +264,21 @@ pub fn expression_assembly(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Costed one-value x87 residency over allocated, laid-out MIR (Python `x86/fp80_regions.py`).
+// Costed x87 stack and local spill homes over allocated, laid-out MIR (Python
+// `x86/fp80_regions.py`).
 //
-// XMM copies remain the allocator's source of truth. A region retains a mirror on the x87
-// stack, substitutes stack-register reads, and can consume its last use directly. Across CFG
-// edges every predecessor must provide the same value (or the corresponding block argument).
-// Edges leaving a region only pop; this planner never introduces memory accesses outside an
-// existing scratch pseudo. Calls, inline assembly, opaque x87 operations and deep programs end
-// residency. No MIR, scheduling, frame or register-allocation decision is changed here.
+// The planner keeps one stack resident and can keep a second value in private scratch until its
+// next x87 read. Across CFG edges every predecessor must provide the same resident value (or the
+// corresponding block argument). A register copy can disappear only if every final SSA use reads
+// the x87 stack or the exact-width spill instead. Calls, inline assembly, opaque x87 operations
+// and deep programs end stack residency. The local spill cannot cross blocks. No MIR,
+// scheduling, frame or register-allocation decision is changed here.
 
 use crate::hash::{HashMap, HashSet};
 
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::loops::compute_loopinfo;
-use crate::ir::{BlockId, EdgeId, OperationId, ValueId, ValueProducer};
+use crate::ir::{BlockId, EdgeId, OperandId, OperationId, ValueId, ValueProducer};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::{Context, MIFunction};
 use crate::x86::extension_analysis::opcode_of;
@@ -304,6 +393,8 @@ fn peak(code: &str) -> usize {
             peak = peak.max(depth);
         } else if matches!(word, "add" | "sub" | "mul" | "div") {
             depth = depth.saturating_sub(1);
+        } else if matches!(word, "outui64" | "outui64t") {
+            peak = peak.max(depth + 2);
         }
     }
     peak
@@ -466,6 +557,134 @@ fn next_use(
     }
 }
 
+/// The offset and base value of the local frame scratch area, if `operation`'s scratch
+/// addresses have its layout (Python `_scratch_b`).
+fn scratch_b(cx: &Context, operation: OperationId) -> Option<(i64, ValueId)> {
+    use crate::x86::extension_analysis::memory_property;
+    use crate::x86::operands::{AddressTarget, Relocation};
+    let b = memory_property(cx, operation, "b")?;
+    let address = b.address.as_ref()?;
+    if b.base < 0 {
+        return None;
+    }
+    let value = operand_of(cx, operation, b.base as usize)?;
+    for (name, offset) in [("a", -16), ("b", 0), ("cw", 16), ("trunc_cw", 18)] {
+        let scratch = memory_property(cx, operation, name)?;
+        let addr = scratch.address.as_ref()?;
+        if scratch.index >= 0
+            || scratch.segment.is_some()
+            || scratch.base < 0
+            || operand_of(cx, operation, scratch.base as usize) != Some(value)
+            || addr.relocation != Relocation::Absolute
+            || addr.target != AddressTarget::None
+            || addr.offset != address.offset + offset
+        {
+            return None;
+        }
+    }
+    Some((address.offset, value))
+}
+
+/// How the plan expands one pseudo (Python `_Expansion`).
+struct Expansion {
+    operation: OperationId,
+    code: String,
+    resident: Option<String>,
+    keep: bool,
+    consume: bool,
+    omit_copy: bool,
+    spill_input: Option<String>,
+}
+
+impl Expansion {
+    fn assembly(&self, xmm_reads: Option<&mut HashSet<usize>>) -> Res<String> {
+        expression_assembly_with(
+            &self.code,
+            self.resident.as_deref(),
+            self.keep,
+            self.consume,
+            !self.omit_copy,
+            self.spill_input.as_deref(),
+            xmm_reads,
+        )
+    }
+}
+
+fn may_store(cx: &Context, operation: OperationId) -> bool {
+    opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::MAY_STORE))
+}
+
+/// The second scratch slot can hold one otherwise nonresident value, local to a block (Python
+/// `_spill_homes`). A kept value whose register copy is already redundant does not overwrite
+/// this slot. Unknown memory writes invalidate the home.
+fn spill_homes(
+    cx: &Context,
+    function: &MIFunction,
+    expansions: &mut [Expansion],
+    positions: &HashMap<OperationId, usize>,
+    x87_uses: &mut HashSet<OperandId>,
+) -> Res<()> {
+    let blocks = function.blocks(cx);
+    let mut spilled: Vec<(ValueId, usize)> = Vec::new();
+    for &block in &blocks[..blocks.len() - 1] {
+        let mut spill: Option<ValueId> = None;
+        let mut address: Option<(i64, ValueId)> = None;
+        for &operation in cx.block(block).operations() {
+            let Some(&position) = positions.get(&operation) else {
+                if barrier(cx, operation) || may_store(cx, operation) {
+                    spill = None;
+                }
+                continue;
+            };
+            let slot = scratch_b(cx, operation);
+            if spill.is_some() && (slot.is_none() || slot != address) {
+                spill = None;
+            }
+            if let Some(spilled_value) = spill {
+                let expansion = &mut expansions[position];
+                for (word, value) in inputs(cx, operation, &expansion.code) {
+                    if value == spilled_value {
+                        expansion.spill_input = Some(word.clone());
+                        let mut reads = HashSet::default();
+                        expansion.assembly(Some(&mut reads))?;
+                        let index: usize = word[4..].parse().expect("an input number");
+                        if !reads.contains(&index) {
+                            x87_uses.insert(cx.operation(operation).operands()[index]);
+                        }
+                        break;
+                    }
+                }
+            }
+            let expansion = &expansions[position];
+            let out = output(cx, operation, &expansion.code);
+            if let Some(out) = out
+                && !expansion.keep
+                && slot.is_some()
+            {
+                spill = Some(out);
+                address = slot;
+                match spilled.iter_mut().find(|(v, _)| *v == out) {
+                    Some(entry) => entry.1 = position,
+                    None => spilled.push((out, position)),
+                }
+            } else if may_store(cx, operation)
+                || expansion
+                    .assembly(None)?
+                    .replace("fldt\t$b", "")
+                    .contains("$b")
+            {
+                spill = None;
+            }
+        }
+    }
+    for (value, position) in spilled {
+        if cx.value(value).uses().iter().all(|u| x87_uses.contains(u)) {
+            expansions[position].omit_copy = true;
+        }
+    }
+    Ok(())
+}
+
 /// Static instructions, memory reads and writes in one expanded pseudo (Python
 /// `expansion_counts`): labels are free.
 fn expansion_cost(template: &str) -> i64 {
@@ -537,6 +756,10 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
     let (entries, exits) = entries(cx, function, &programs);
     let mut result = RegionPlan::default();
     let mut saving = 0.0f64;
+    let mut x87_uses: HashSet<OperandId> = HashSet::default();
+    let mut expansions: Vec<Expansion> = Vec::new();
+    let mut positions: HashMap<OperationId, usize> = HashMap::default();
+    let mut retained: Vec<(ValueId, usize)> = Vec::new();
     for &block in &blocks[..blocks.len() - 1] {
         let weight = bounded_weight(&frequencies, block);
         let mut cache = entries.get(&block).copied();
@@ -585,18 +808,32 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
                 && next_output <= operations.len()
                 && (cache != wanted || wanted.is_none() || consume)
                 && (next_output <= next_cache || out == wanted);
-            let template = expression_assembly(&code, resident.as_deref(), keep, consume)?;
-            let opcode = opcode_of(cx, operation).ok_or("an x87 program of no instruction")?;
-            let original = if matches!(opcode, X87_EXPR32 | X87_EXPR64 | X87_EXPR80) {
-                expression_assembly(&code, None, false, false)?
-            } else {
-                if opcode.info().asm.is_empty() {
-                    return Err(format!("{} has no template", opcode.name()));
-                }
-                opcode.info().asm.to_string()
+            let expansion = Expansion {
+                operation,
+                code: code.clone(),
+                resident: resident.clone(),
+                keep,
+                consume,
+                omit_copy: false,
+                spill_input: None,
             };
-            saving += weight * (expansion_cost(&original) - expansion_cost(&template)) as f64;
-            result.templates.insert(operation, template);
+            let mut xmm_reads = HashSet::default();
+            expansion.assembly(Some(&mut xmm_reads))?;
+            for (word, _) in &inputs {
+                let operand_index: usize = word[4..].parse().expect("an input number");
+                if !xmm_reads.contains(&operand_index) {
+                    x87_uses.insert(cx.operation(operation).operands()[operand_index]);
+                }
+            }
+            positions.insert(operation, expansions.len());
+            if keep {
+                let out = out.expect("a kept output");
+                match retained.iter_mut().find(|(v, _)| *v == out) {
+                    Some(entry) => entry.1 = expansions.len(),
+                    None => retained.push((out, expansions.len())),
+                }
+            }
+            expansions.push(expansion);
             if keep {
                 cache = out;
             } else if consume {
@@ -633,7 +870,35 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
             }
         }
     }
-    // A nonprofitable region falls back to the ordinary balanced templates.
+    for (value, position) in retained {
+        // A surviving copy, spill, block argument, or opaque consumer still reads the physical
+        // XMM register. Check exact SSA uses, not roots.
+        if cx.value(value).uses().iter().all(|u| x87_uses.contains(u)) {
+            expansions[position].omit_copy = true;
+        }
+    }
+    spill_homes(cx, function, &mut expansions, &positions, &mut x87_uses)?;
+    for expansion in &expansions {
+        let operation = expansion.operation;
+        let opcode = opcode_of(cx, operation).ok_or("an x87 program of no instruction")?;
+        let original = if matches!(opcode, X87_EXPR32 | X87_EXPR64 | X87_EXPR80) {
+            let program = super::function::property_template(cx, operation, opcode, "program")
+                .ok_or("an expression without its program")?;
+            expression_assembly(&program, None, false, false)?
+        } else {
+            if opcode.info().asm.is_empty() {
+                return Err(format!("{} has no template", opcode.name()));
+            }
+            opcode.info().asm.to_string()
+        };
+        let template = expansion.assembly(None)?;
+        let block = cx.operation(operation).block.ok_or("an unplaced pseudo")?;
+        saving += bounded_weight(&frequencies, block)
+            * (expansion_cost(&original) - expansion_cost(&template)) as f64;
+        result.templates.insert(operation, template);
+    }
+    // Count expanded instructions and memory accesses, including every exit. A nonprofitable
+    // region falls back to the ordinary balanced templates.
     if saving <= 0.0 {
         return Ok(RegionPlan::default());
     }

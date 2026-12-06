@@ -266,6 +266,10 @@ impl Selector<'_> {
                     expression.operations += 1;
                     return expression_input(expression, source, kind);
                 }
+                if op == Some(GenericOp::Uitofp) && source_type == LlvmType::Integer(64) {
+                    expression.operations += 1;
+                    return expression_input(expression, source, "u64");
+                }
                 if op == Some(GenericOp::Sitofp)
                     && matches!(source_type, LlvmType::Integer(32 | 64))
                 {
@@ -392,7 +396,7 @@ impl Selector<'_> {
         for (value, source_kind) in &expression.inputs {
             let class = match source_kind.as_str() {
                 "s32" => crate::x86::registers::CLS_GR32,
-                "s64" => crate::x86::registers::CLS_GR64,
+                "s64" | "u64" => crate::x86::registers::CLS_GR64,
                 _ => crate::x86::registers::CLS_VR128,
             };
             builder = builder.extra_operand(

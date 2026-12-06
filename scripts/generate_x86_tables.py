@@ -1083,6 +1083,9 @@ def instruction_groups() -> list[str]:
     for collection, suffix in ((fp80.TO_INT, ""), (fp80.TO_INT_TRUNCATE, "t")):
         for bits, op in collection.items():
             programs[op.name] = f'"f80:1 outi{bits}{suffix}"'
+    programs[fp80.FROM_UINT64.name] = '"u64:1 out80"'
+    for truncate, op in fp80.TO_UINT64.items():
+        programs[op.name] = '"f80:1 outui64t"' if truncate else '"f80:1 outui64"'
     programs[fp80.SQRT80.name] = '"f80:1 sqrt out80"'
     programs[fp80.LOAD80.name] = '"mem80 out80"'
     programs[fp80.STORE80.name] = '"f80:1 outmem80"'
