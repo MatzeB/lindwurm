@@ -9,7 +9,7 @@
 //!
 //! Python decompresses `SHF_COMPRESSED` sections (zlib, zstd); this port has no zlib and
 //! reports them as an error: `--dwarf-dump` asks the assembler for uncompressed sections.
-use super::dwarf::FORM;
+use super::dwarf::{AT, FORM, UT};
 use crate::hash::HashMap;
 
 const SHT_SYMTAB: u32 = 2;
@@ -55,6 +55,8 @@ pub struct ElfObject {
     pub symbols: Vec<Symbol>,
     /// Per section, the relocated places that point into code or data.
     pub targets: HashMap<String, HashMap<u64, Target>>,
+    /// The debug sections that have relocations at all.
+    pub relocated: Vec<String>,
 }
 
 impl ElfObject {
@@ -247,6 +249,9 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
             continue;
         }
         let contents = raw.get_mut(target_section).unwrap();
+        if header.size != 0 && !obj.relocated.contains(target_section) {
+            obj.relocated.push(target_section.clone());
+        }
         let places = obj.targets.entry(target_section.clone()).or_default();
         let step = if header.entsize == 0 {
             24
@@ -436,6 +441,11 @@ pub struct Unit {
     pub by_offset: HashMap<usize, DieIndex>,
     /// The structural problems found reading.
     pub problems: Vec<String>,
+    /// Split DWARF: a full unit of `.debug_info.dwo`, the DWO ID of it or of a skeleton, and
+    /// a full unit's skeleton (its index in the units read).
+    pub split: bool,
+    pub dwo_id: Option<u64>,
+    pub skeleton: Option<usize>,
 }
 
 impl Unit {
@@ -546,6 +556,8 @@ fn form_value(
             "ref_udata",
             "strx",
             "addrx",
+            "GNU_str_index",
+            "GNU_addr_index",
             "loclistx",
             "rnglistx",
         ],
@@ -578,11 +590,33 @@ fn form_value(
     fail(format!("unknown form 0x{form:x}"))
 }
 
+/// The units of `.debug_info`, then those of `.debug_info.dwo`, each linked to the skeleton
+/// with its DWO ID.
 pub fn read_units(obj: &ElfObject) -> Result<Vec<Unit>> {
-    let info = obj.section(".debug_info");
-    let abbrev = obj.section(".debug_abbrev");
+    let mut units = read_section_units(obj, ".debug_info", ".debug_abbrev", false)?;
+    let mut split = read_section_units(obj, ".debug_info.dwo", ".debug_abbrev.dwo", true)?;
+    for unit in &mut split {
+        // A later skeleton with the same DWO ID wins, as in Python's dict.
+        unit.skeleton = unit.dwo_id.and_then(|id| {
+            units
+                .iter()
+                .rposition(|skeleton| skeleton.dwo_id == Some(id))
+        });
+    }
+    units.append(&mut split);
+    Ok(units)
+}
+
+fn read_section_units(
+    obj: &ElfObject,
+    section: &str,
+    abbrev_section: &str,
+    split: bool,
+) -> Result<Vec<Unit>> {
+    let info = obj.section(section);
+    let abbrev = obj.section(abbrev_section);
     let empty = HashMap::default();
-    let targets = obj.targets_of(".debug_info").unwrap_or(&empty);
+    let targets = obj.targets_of(section).unwrap_or(&empty);
     let mut units = Vec::new();
     let mut offset = 0;
     while offset < info.len() {
@@ -594,10 +628,14 @@ pub fn read_units(obj: &ElfObject) -> Result<Vec<Unit>> {
         let end = offset + 4 + length;
         let version = cursor.fixed(2)? as u32;
         let (address_size, abbrev_offset);
+        let mut dwo_id = None;
         if version >= 5 {
-            cursor.fixed(1)?;
+            let unit_type = cursor.fixed(1)? as u32;
             address_size = cursor.fixed(1)? as usize;
             abbrev_offset = cursor.fixed(4)? as usize;
+            if unit_type == UT.get("skeleton") || unit_type == UT.get("split_compile") {
+                dwo_id = Some(cursor.fixed(8)?);
+            }
         } else {
             abbrev_offset = cursor.fixed(4)? as usize;
             address_size = cursor.fixed(1)? as usize;
@@ -613,6 +651,9 @@ pub fn read_units(obj: &ElfObject) -> Result<Vec<Unit>> {
             dies: Vec::new(),
             by_offset: HashMap::default(),
             problems: Vec::new(),
+            split,
+            dwo_id,
+            skeleton: None,
         };
         let mut stack: Vec<DieIndex> = Vec::new();
         let mut root = false;
@@ -687,6 +728,14 @@ pub fn read_units(obj: &ElfObject) -> Result<Vec<Unit>> {
         }
         if !root {
             return fail(format!("unit at 0x{offset:x} has no DIE"));
+        }
+        if unit.dwo_id.is_none() {
+            // Version 4's GNU extension has it as an attribute.
+            if let Some(attribute) = unit.root().get(AT.get("GNU_dwo_id"))
+                && let AttributeValue::Integer(value) = attribute.value
+            {
+                unit.dwo_id = Some(value as u64);
+            }
         }
         units.push(unit);
         offset = end;

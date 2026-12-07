@@ -167,6 +167,10 @@ fn parse_arguments(
     );
     let strip_debug_info = selection.strip_debug_info || explicit_selection.strip_debug_info;
     let dwarf_dump = selection.dwarf_dump || explicit_selection.dwarf_dump;
+    let split_dwarf_file = explicit_selection
+        .split_dwarf_file
+        .clone()
+        .or_else(|| selection.split_dwarf_file.clone());
     let verify_each = selection.verify_each || explicit_selection.verify_each;
     let (header_policy, explicit_policy) =
         (selection.policy.clone(), explicit_selection.policy.clone());
@@ -180,6 +184,7 @@ fn parse_arguments(
     }
     options.selection.strip_debug_info = strip_debug_info;
     options.selection.dwarf_dump = dwarf_dump;
+    options.selection.split_dwarf_file = split_dwarf_file;
     options.selection.verify_each = verify_each;
     // Policy choices combine: an explicit one replaces the header's.
     options.selection.policy = header_policy;

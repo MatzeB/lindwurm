@@ -8,8 +8,12 @@
 //! - strings start inside `.debug_str` at the start of a string;
 //! - `DW_AT_decl_file` indexes the unit's line table;
 //! - each subprogram's range lies in its section and in its unit's range, and no two
-//!   subprograms overlap.
-use super::dump::{dump_units, format_value, is_reference_form, unit_context};
+//!   subprograms overlap;
+//! - split DWARF: each full unit of `.debug_info.dwo` has a skeleton with its DWO ID, and no
+//!   `.dwo` section has relocations.
+use super::dump::{
+    Address, UnitContext, dump_units, format_value, is_reference_form, unit_context,
+};
 use super::dwarf::{AT, FORM, TAG};
 use super::reader::{
     AttributeValue, Cursor, Die, ElfObject, Target, Unit, read_object, read_units,
@@ -75,12 +79,13 @@ fn walk(unit: &Unit, index: usize, result: &mut Vec<usize>) {
     }
 }
 
-fn code_range(die: &Die) -> Option<(Target, i128)> {
+fn code_range(die: &Die, ctx: &UnitContext<'_>) -> Option<(Target, i128)> {
     let low = die.get(AT.get("low_pc"))?;
     let high = die.get(AT.get("high_pc"))?;
-    let AttributeValue::Target(low) = &low.value else {
+    let Address::Target(low) = ctx.address(low.form, &low.value) else {
         return None;
     };
+    let low = &low;
     if high.form == FORM.get("addr") {
         let AttributeValue::Target(end) = &high.value else {
             return None;
@@ -94,19 +99,40 @@ fn code_range(die: &Die) -> Option<(Target, i128)> {
 }
 
 pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
-    let mut errors = Vec::new();
+    let mut relocated: Vec<&String> = obj
+        .relocated
+        .iter()
+        .filter(|section| section.ends_with(".dwo"))
+        .collect();
+    relocated.sort();
+    let mut errors: Vec<String> = relocated
+        .into_iter()
+        .map(|section| format!("{section} has relocations"))
+        .collect();
     let strings = obj.section(".debug_str");
     for unit in units {
-        let place = format!("unit at 0x{:x}", unit.offset);
+        let place = format!(
+            "{}unit at 0x{:x}",
+            if unit.split { "split " } else { "" },
+            unit.offset
+        );
         errors.extend(unit.problems.iter().map(|p| format!("{place}: {p}")));
-        if unit.root().tag != TAG.get("compile_unit") && unit.root().tag != TAG.get("partial_unit")
-        {
+        let tops: &[&str] = if unit.dwo_id.is_some() && !unit.split && unit.version >= 5 {
+            &["skeleton_unit"]
+        } else {
+            &["compile_unit", "partial_unit"]
+        };
+        if !tops.iter().any(|top| TAG.get(top) == unit.root().tag) {
             errors.push(format!(
                 "{place}: its top DIE is {}",
                 TAG.name(unit.root().tag)
             ));
         }
-        let ctx = unit_context(obj, unit);
+        if unit.split && unit.skeleton.is_none() {
+            errors.push(format!("{place}: no skeleton unit has its DWO ID"));
+        }
+        let skeleton = unit.skeleton.map(|index| &units[index]);
+        let ctx = unit_context(obj, unit, skeleton);
         let mut dies = Vec::new();
         walk(unit, 0, &mut dies);
         let mut subprogram_ranges: Vec<(Target, i128, usize)> = Vec::new();
@@ -163,7 +189,7 @@ pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
                 }
             }
             if die.tag == TAG.get("subprogram")
-                && let Some((begin, length)) = code_range(die)
+                && let Some((begin, length)) = code_range(die, &ctx)
             {
                 let size = obj.section(&begin.section).len() as i128;
                 if begin.offset + length > size {
@@ -172,7 +198,11 @@ pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
                 subprogram_ranges.push((begin, length, index));
             }
         }
-        let spans = unit_spans(obj, unit, code_range(unit.root()));
+        // A split unit's code is in its skeleton's range.
+        let owner = skeleton.unwrap_or(unit);
+        let owner_skeleton = owner.skeleton.map(|index| &units[index]);
+        let unit_range = code_range(owner.root(), &unit_context(obj, owner, owner_skeleton));
+        let spans = unit_spans(obj, owner, unit_range);
         for (begin, length, index) in &subprogram_ranges {
             if let Some(spans) = &spans
                 && !spans.iter().any(|(section, low, high)| {

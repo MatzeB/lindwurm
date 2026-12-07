@@ -117,8 +117,12 @@ clang --target=x86_64-unknown-linux-gnu -flto=thin -fuse-ld=lld -fcodegen-execut
 Clang runs it on the optimized module's IR text with `-mcmodel`, `-mrelocation-model`,
 `-mtls-dialect`, `-f[no-]emulated-tls` and `-S` for assembly output, and assembles the assembly
 it writes when it wants an object. It compiles as `cg_test` does, with `--enable-tlsdesc` for
-`-mtls-dialect=gnu2`. Code models other than small, relocation models other than static and
-PIC, emulated TLS and any other option are refused with exit status 1.
+`-mtls-dialect=gnu2`. `-split-dwarf-file NAME` (`-gsplit-dwarf`) turns on split DWARF, as
+`cg_test --split-dwarf-file=NAME`: NAME becomes the skeleton unit's `DW_AT_dwo_name`, and the
+`.dwo` sections go into the same assembly, for LLVM's assembler to move into the `.dwo` file.
+`-split-dwarf-output PATH` is accepted and ignored. Code models other than small, relocation
+models other than static and PIC, emulated TLS and any other option are refused with exit
+status 1.
 
 ## Checks
 

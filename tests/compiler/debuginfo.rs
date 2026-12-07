@@ -3,9 +3,9 @@
 //! transfer keeps what the records say on the function, and the DWARF writer's output reads
 //! back. The tests that assemble use `$LLPARSE_AS` (GNU as or LLVM's `llvm-mc`), or GNU as on
 //! PATH, and are skipped without one.
-use llparse::debuginfo::die::{Dies, Value};
+use llparse::debuginfo::die::{Dies, Part, Value};
 use llparse::debuginfo::dwarf::{AT, ATE, TAG};
-use llparse::debuginfo::emit::{EncodedUnit, write_units};
+use llparse::debuginfo::emit::{EncodedUnit, SplitUnit, write_split_units, write_units};
 use llparse::debuginfo::verify::dump_object;
 use llparse::driver::{self, Options, Selection};
 use llparse::hash::HashMap;
@@ -45,6 +45,29 @@ fn stripping_debug_info_leaves_the_code() {
         );
         assert!(!stripped.contains(".debug_"), "{name}");
         assert_eq!(code_lines(&with_debug), code_lines(&stripped), "{name}");
+    }
+}
+
+#[test]
+fn split_dwarf_leaves_the_code() {
+    for name in ["debuginfo/split_dwarf.ll", "debuginfo/split_dwarf4.ll"] {
+        let text = python_test(name);
+        let split = assemble(
+            Selection {
+                split_dwarf_file: Some("out.dwo".into()),
+                ..Selection::default()
+            },
+            &text,
+        );
+        assert!(split.contains(".section\t.debug_info.dwo"), "{name}");
+        let stripped = assemble(
+            Selection {
+                strip_debug_info: true,
+                ..Selection::default()
+            },
+            &text,
+        );
+        assert_eq!(code_lines(&split), code_lines(&stripped), "{name}");
     }
 }
 
@@ -308,6 +331,146 @@ fn verifier_finds_a_file_without_a_line_table() {
     };
     assert!(
         dump.contains("DW_AT_decl_file: the unit has no line table"),
+        "{dump}"
+    );
+}
+
+/// `hand_unit()` as split DWARF: the skeleton has the code range and the .dwo name, the full
+/// unit the rest, and a global's location.
+fn split_assembly(version: i128) -> String {
+    let EncodedUnit {
+        mut dies,
+        root: unit,
+        ..
+    } = hand_unit();
+    dies.dies[unit].attributes = vec![(AT.get("name"), Value::String(b"hand.c".to_vec()))];
+    let dwo_name = AT.get(if version >= 5 {
+        "dwo_name"
+    } else {
+        "GNU_dwo_name"
+    });
+    dies.add(unit, dwo_name, Value::String(b"hand.dwo".to_vec()));
+    let variable = dies.child(unit, TAG.get("variable"));
+    dies.add(variable, AT.get("name"), Value::String(b"g".to_vec()));
+    dies.add(
+        variable,
+        AT.get("location"),
+        Value::Expression(vec![Part::AddressOperation("g".into())]),
+    );
+    let skeleton = dies.new_die(
+        TAG.get(if version >= 5 {
+            "skeleton_unit"
+        } else {
+            "compile_unit"
+        }),
+        None,
+    );
+    dies.add(skeleton, dwo_name, Value::String(b"hand.dwo".to_vec()));
+    dies.add(skeleton, AT.get("low_pc"), Value::Address("f".into()));
+    dies.add(
+        skeleton,
+        AT.get("high_pc"),
+        Value::Length {
+            end: ".Lfunc_end0".into(),
+            begin: "f".into(),
+        },
+    );
+    let mut out = format!("{FUNCTION}.data\ng:\n\t.long\t0\n");
+    let names = HashMap::default();
+    write_split_units(
+        &mut out,
+        &mut [SplitUnit {
+            dies,
+            skeleton,
+            unit,
+            ranges: None,
+        }],
+        version,
+        &X86DebugTarget { symbols: &names },
+    );
+    out
+}
+
+#[test]
+fn split_unit_reads_back() {
+    for version in [4, 5] {
+        let gnu = if version < 5 { "GNU_" } else { "" };
+        let skeleton = if version >= 5 {
+            "skeleton_unit"
+        } else {
+            "compile_unit"
+        };
+        let dwo_id = if version < 5 {
+            "\n  DW_AT_GNU_dwo_id <dwo id>"
+        } else {
+            ""
+        };
+        let operation = if version >= 5 {
+            "DW_OP_addrx"
+        } else {
+            "DW_OP_GNU_addr_index"
+        };
+        let Some(dump) = dump(&split_assembly(version), &format!("split{version}")) else {
+            return;
+        };
+        let start = format!(
+            "skeleton unit DWARF {version}, 8-byte addresses
+DW_TAG_{skeleton}
+  DW_AT_{gnu}dwo_name \"hand.dwo\"{dwo_id}
+  DW_AT_low_pc f
+  DW_AT_high_pc end of f
+  DW_AT_{gnu}addr_base <base>
+split unit DWARF {version}, 8-byte addresses
+DW_TAG_compile_unit
+  DW_AT_name \"hand.c\"
+  DW_AT_{gnu}dwo_name \"hand.dwo\"{dwo_id}
+  DW_TAG_base_type
+"
+        );
+        assert!(dump.starts_with(&start), "{dump}");
+        assert!(
+            dump.contains("  DW_TAG_subprogram\n    DW_AT_low_pc f\n    DW_AT_high_pc end of f\n"),
+            "{dump}"
+        );
+        assert!(
+            dump.contains(&format!("DW_AT_location ({operation} g)")),
+            "{dump}"
+        );
+        assert!(!dump.contains("error"), "{dump}");
+    }
+}
+
+#[test]
+fn verifier_finds_a_split_unit_without_skeleton() {
+    let assembly = split_assembly(5);
+    // Another DWO ID in the full unit's header than in the skeleton's.
+    let first = assembly.find("# DWO ID").unwrap();
+    let second = first + 1 + assembly[first + 1..].find("# DWO ID").unwrap();
+    let line_start = assembly[..second].rfind('\n').unwrap() + 1;
+    let broken = format!(
+        "{}\t.quad\t1\t{}",
+        &assembly[..line_start],
+        &assembly[second..]
+    );
+    let Some(dump) = dump(&broken, "noskeleton") else {
+        return;
+    };
+    assert!(dump.contains("split unit, no skeleton DWARF 5"), "{dump}");
+    assert!(dump.contains("no skeleton unit has its DWO ID"), "{dump}");
+}
+
+#[test]
+fn verifier_finds_relocations_in_dwo_sections() {
+    let assembly = split_assembly(5).replace(
+        ".long\t0\t# Offset Into Abbrev. Section\n\t.quad",
+        ".long\t.Lsection_debug_abbrev_dwo\t# Offset Into Abbrev. Section\n\t.quad",
+    );
+    assert!(assembly.contains(".Lsection_debug_abbrev_dwo\t#"));
+    let Some(dump) = dump(&assembly, "relocated") else {
+        return;
+    };
+    assert!(
+        dump.contains("error: .debug_info.dwo has relocations"),
         "{dump}"
     );
 }

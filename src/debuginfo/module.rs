@@ -10,14 +10,18 @@
 //! debug.begin_function(out, module, subprogram)   // .file, .loc at the entry
 //! debug.add_function(DebugFunction { .. })
 //! debug.finish(out, module, target)            // .debug_* sections
+//! // split DWARF: a skeleton unit here, the rest in `.dwo` sections
+//! debug = ModuleDebug::create_split(module, Some(b"a.dwo".to_vec()))?
 //! ```
 //!
 //! It owns the file table: the assembler builds `.debug_line` from the `.file` directives
 //! written here, and `DW_AT_decl_file` indexes it.
 use super::builder::{DebugFunction, UnitBuilder, expression_operations, is_constant};
 use super::die::Value;
-use super::dwarf::{AT, FORM, LNCT};
-use super::emit::{EncodedUnit, asm_string, ranges_label, write_units};
+use super::dwarf::{AT, FORM, LNCT, TAG};
+use super::emit::{
+    EncodedUnit, SplitUnit, asm_string, ranges_label, write_split_units, write_units,
+};
 use super::metadata::{DI, debug_units, dwarf_version, is_kind};
 use super::target::DebugTarget;
 use crate::hash::HashMap;
@@ -107,11 +111,21 @@ pub struct ModuleDebug {
     functions: Vec<DebugFunction>,
     rows: usize,
     has_line_table: bool,
+    /// The `.dwo` file's name as the skeleton records it; None writes no split DWARF.
+    split_dwarf_file: Option<Vec<u8>>,
 }
 
 impl ModuleDebug {
     /// The debug information of a module with compile units to emit, None without.
     pub fn create(module: &Module) -> Result<Option<Self>, UnsupportedDebugInfoError> {
+        Self::create_split(module, None)
+    }
+
+    /// As [`Self::create`], with split DWARF when `split_dwarf_file` names the `.dwo` file.
+    pub fn create_split(
+        module: &Module,
+        split_dwarf_file: Option<Vec<u8>>,
+    ) -> Result<Option<Self>, UnsupportedDebugInfoError> {
         let units: Vec<MetadataId> = debug_units(module)
             .into_iter()
             .filter(|&unit| {
@@ -147,6 +161,7 @@ impl ModuleDebug {
             functions: Vec::new(),
             rows: 0,
             has_line_table: false,
+            split_dwarf_file,
         }))
     }
 
@@ -257,9 +272,37 @@ impl ModuleDebug {
         if builders.is_empty() {
             return;
         }
+        if self.split_dwarf_file.is_some() {
+            let mut split = Vec::new();
+            for (index, (mut builder, functions)) in builders.into_iter().enumerate() {
+                let tag = TAG.get(if self.version >= 5 {
+                    "skeleton_unit"
+                } else {
+                    "compile_unit"
+                });
+                let skeleton = builder.tree.new_die(tag, None);
+                let ranges = self.unit_attributes(
+                    &mut builder,
+                    &functions,
+                    index,
+                    &line_label,
+                    target,
+                    Some(skeleton),
+                );
+                split.push(SplitUnit {
+                    dies: builder.tree,
+                    skeleton,
+                    unit: builder.die,
+                    ranges,
+                });
+            }
+            write_split_units(out, &mut split, self.version, target);
+            return;
+        }
         let mut encoded = Vec::new();
         for (index, (mut builder, functions)) in builders.into_iter().enumerate() {
-            let ranges = self.unit_attributes(&mut builder, &functions, index, &line_label, target);
+            let ranges =
+                self.unit_attributes(&mut builder, &functions, index, &line_label, target, None);
             encoded.push(EncodedUnit {
                 dies: builder.tree,
                 root: builder.die,
@@ -352,8 +395,11 @@ impl ModuleDebug {
         index: usize,
         line_label: &str,
         target: &dyn DebugTarget,
+        skeleton: Option<usize>,
     ) -> Option<Vec<(String, String)>> {
-        let die = builder.die;
+        // Those attributes that say where the unit's code and line table are go to `skeleton`
+        // if there is one, as llc does: the full unit gets no line table, comp_dir or ranges.
+        let mut die = builder.die;
         let module = builder.module;
         let view = DI::new(module, builder.unit);
         let file = view.node("file").map(|f| DI::new(module, f));
@@ -379,6 +425,16 @@ impl ModuleDebug {
                 Value::String(file.string("filename").to_vec()),
             );
         }
+        let dwo_name = AT.get(if self.version >= 5 {
+            "dwo_name"
+        } else {
+            "GNU_dwo_name"
+        });
+        if let Some(skeleton) = skeleton {
+            let name = self.split_dwarf_file.clone().expect("split DWARF");
+            tree.add(die, dwo_name, Value::String(name));
+            die = skeleton;
+        }
         if self.has_line_table {
             tree.add(
                 die,
@@ -394,6 +450,10 @@ impl ModuleDebug {
                 AT.get("comp_dir"),
                 Value::String(file.string("directory").to_vec()),
             );
+        }
+        if skeleton.is_some() {
+            let name = self.split_dwarf_file.clone().expect("split DWARF");
+            tree.add(die, dwo_name, Value::String(name));
         }
         if functions.is_empty() {
             return None;

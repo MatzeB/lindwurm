@@ -18,11 +18,14 @@ impl DebugTarget for X86DebugTarget<'_> {
         "#"
     }
     fn section(&self, name: &str) -> String {
-        // Sections other than these have no flags.
-        let flags = if name == "debug_str" {
-            "\"MS\",@progbits,1"
-        } else {
-            "\"\",@progbits"
+        // Sections other than these have no flags. Split DWARF's sections (`.dwo` suffix) are
+        // SHF_EXCLUDE: the linker drops them, and LLVM's assembler moves them into the `.dwo`
+        // file.
+        let flags = match name {
+            "debug_str" => "\"MS\",@progbits,1",
+            "debug_str.dwo" => "\"eMS\",@progbits,1",
+            _ if name.ends_with(".dwo") => "\"e\",@progbits",
+            _ => "\"\",@progbits",
         };
         format!(".section\t.{name},{flags}")
     }

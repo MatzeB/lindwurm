@@ -15,6 +15,7 @@ pub mod dump;
 pub mod dwarf;
 pub mod emit;
 pub mod leb128;
+pub mod md5;
 pub mod metadata;
 pub mod module;
 pub mod reader;

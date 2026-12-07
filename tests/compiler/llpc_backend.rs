@@ -109,3 +109,96 @@ fn unsupported_options_fail_before_compiling() {
     assert!(!directory.join("rejected.s").exists());
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+/// Split DWARF: `-split-dwarf-file` names the `.dwo` file in the skeleton unit and turns it on;
+/// the `.dwo` sections go into the same assembly, for the assembler to move.
+/// `-split-dwarf-output` is LLVM's temporary path: it is accepted, never recorded and never
+/// written. Without debug information the options change nothing.
+#[test]
+fn split_dwarf_names_the_dwo_file() {
+    let directory = elsewhere("split_dwarf");
+    let debug = Path::new(env!("CARGO_MANIFEST_DIR")).join("python/test/debuginfo/split_dwarf.ll");
+    let debug = debug.to_str().unwrap();
+    let temporary = directory.join("llpc-split-tmp");
+    let temporary_output = temporary.join("a.dwo");
+    let output_option = format!("-split-dwarf-output={}", temporary_output.to_str().unwrap());
+    let compile = |arguments: &[&str], output: &str| {
+        let result = backend(&directory, arguments);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        std::fs::read_to_string(directory.join(output)).unwrap()
+    };
+    let split = compile(
+        &[
+            "-mcmodel=small",
+            "-mrelocation-model=pic",
+            "-split-dwarf-file=lib/a.dwo",
+            &output_option,
+            "-S",
+            debug,
+            "-o",
+            "split.s",
+        ],
+        "split.s",
+    );
+    let mut sections: Vec<&str> = split
+        .lines()
+        .filter_map(|line| line.strip_prefix(".section\t."))
+        .filter_map(|rest| rest.split_once(','))
+        .map(|(name, _)| name)
+        .filter(|name| name.starts_with("debug_") && name.ends_with(".dwo"))
+        .collect();
+    sections.sort_unstable();
+    sections.dedup();
+    assert_eq!(
+        sections,
+        [
+            "debug_abbrev.dwo",
+            "debug_info.dwo",
+            "debug_str.dwo",
+            "debug_str_offsets.dwo"
+        ]
+    );
+    assert_eq!(split.matches("\"lib/a.dwo\"").count(), 2);
+    assert!(!split.contains("llpc-split-tmp") && !split.contains("split.dwo"));
+    assert!(!temporary.exists());
+    let unsplit = compile(
+        &[
+            "-mcmodel=small",
+            "-mrelocation-model=pic",
+            debug,
+            "-o",
+            "unsplit.s",
+        ],
+        "unsplit.s",
+    );
+    assert!(!unsplit.contains(".dwo"));
+    let input = input();
+    let input = input.to_str().unwrap();
+    let plain = compile(
+        &[
+            "-mcmodel=small",
+            "-mrelocation-model=pic",
+            input,
+            "-o",
+            "plain.s",
+        ],
+        "plain.s",
+    );
+    let nodebug = compile(
+        &[
+            "-mcmodel=small",
+            "-mrelocation-model=pic",
+            "-split-dwarf-file=a.dwo",
+            input,
+            "-o",
+            "nodebug.s",
+        ],
+        "nodebug.s",
+    );
+    assert_eq!(plain, nodebug);
+    let _ = std::fs::remove_dir_all(&directory);
+}

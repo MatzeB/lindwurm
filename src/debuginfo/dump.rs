@@ -43,12 +43,23 @@ pub fn is_string_form(form: u32) -> bool {
             "strx2",
             "strx3",
             "strx4",
+            "GNU_str_index",
         ],
     )
 }
 
 fn is_addrx_form(form: u32) -> bool {
-    form_in(form, &["addrx", "addrx1", "addrx2", "addrx3", "addrx4"])
+    form_in(
+        form,
+        &[
+            "addrx",
+            "addrx1",
+            "addrx2",
+            "addrx3",
+            "addrx4",
+            "GNU_addr_index",
+        ],
+    )
 }
 
 pub fn is_reference_form(form: u32) -> bool {
@@ -68,6 +79,8 @@ fn is_base(name: u32) -> bool {
         "addr_base",
         "loclists_base",
         "rnglists_base",
+        "GNU_addr_base",
+        "GNU_ranges_base",
     ]
     .iter()
     .any(|base| AT.get(base) == name)
@@ -79,10 +92,13 @@ pub enum Address {
     Number(i128),
 }
 
-/// What reading a unit's values needs: the object, the unit, its line table's files.
+/// What reading a unit's values needs: the object, the unit, its line table's files. A split
+/// unit reads strings from the `.dwo` sections, and addresses and the line table through its
+/// skeleton.
 pub struct UnitContext<'a> {
     pub obj: &'a ElfObject,
     pub unit: &'a Unit,
+    pub skeleton: Option<&'a Unit>,
     pub files: Option<Vec<Option<LineFile>>>,
 }
 
@@ -105,25 +121,33 @@ impl UnitContext<'_> {
         if form == FORM.get("line_strp") {
             return cstring(".debug_line_str", number);
         }
-        let base = unit_base(self.unit, AT.get("str_offsets_base"))
-            .filter(|&b| b != 0)
-            .unwrap_or(8) as usize;
-        let offset = Cursor::new(self.obj.section(".debug_str_offsets"), base + 4 * number)
+        let (base, suffix) = if self.unit.split {
+            // The offsets of a split unit start after version 5's header.
+            (if self.unit.version >= 5 { 8 } else { 0 }, ".dwo")
+        } else {
+            let base = unit_base(self.unit, AT.get("str_offsets_base"))
+                .filter(|&b| b != 0)
+                .unwrap_or(8) as usize;
+            (base, "")
+        };
+        let offsets = self.obj.section(&format!(".debug_str_offsets{suffix}"));
+        let offset = Cursor::new(offsets, base + 4 * number)
             .fixed(4)
             .unwrap_or(0) as usize;
-        cstring(".debug_str", offset)
+        cstring(&format!(".debug_str{suffix}"), offset)
     }
 
-    fn address(&self, form: u32, value: &AttributeValue) -> Address {
+    pub fn address(&self, form: u32, value: &AttributeValue) -> Address {
         let number = match value {
             AttributeValue::Target(target) => return Address::Target(target.clone()),
             AttributeValue::Integer(number) => *number,
             AttributeValue::Bytes(_) => 0,
         };
         if is_addrx_form(form) {
-            let base = unit_base(self.unit, AT.get("addr_base"))
-                .filter(|&b| b != 0)
-                .unwrap_or(8);
+            let owner = self.skeleton.unwrap_or(self.unit);
+            let base = unit_base(owner, AT.get("addr_base"))
+                .or_else(|| unit_base(owner, AT.get("GNU_addr_base")))
+                .unwrap_or(if owner.version >= 5 { 8 } else { 0 });
             let place = base + self.unit.address_size as i128 * number;
             if let Some(target) = u64::try_from(place)
                 .ok()
@@ -213,10 +237,15 @@ fn decode(
 ) -> Result<String, super::reader::DwarfError> {
     let mut cursor = Cursor::new(block, 0);
     let mut parts: Vec<String> = Vec::new();
+    let section = if ctx.unit.split {
+        ".debug_info.dwo"
+    } else {
+        ".debug_info"
+    };
     let target = |place: i128| {
         u64::try_from(place)
             .ok()
-            .and_then(|place| ctx.obj.target_at(".debug_info", place))
+            .and_then(|place| ctx.obj.target_at(section, place))
     };
     let op = |name: &str| OP.get(name);
     while cursor.position < block.len() {
@@ -264,7 +293,14 @@ fn decode(
             parts.push(format!("{name} {}", cursor.uleb()?));
         } else if opcode == op("consts") || opcode == op("fbreg") {
             parts.push(format!("{name} {}", cursor.sleb()?));
-        } else if opcode == op("addrx") || opcode == op("constx") {
+        } else if [
+            op("addrx"),
+            op("constx"),
+            op("GNU_addr_index"),
+            op("GNU_const_index"),
+        ]
+        .contains(&opcode)
+        {
             let index = cursor.uleb()? as i128;
             let address = ctx.address(FORM.get("addrx"), &AttributeValue::Integer(index));
             parts.push(format!("{name} {}", ctx.describe_address(&address)));
@@ -299,6 +335,10 @@ pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> String {
     let (name, form, value) = (attribute.name, attribute.form, &attribute.value);
     if is_base(name) {
         return "<base>".into();
+    }
+    if name == AT.get("GNU_dwo_id") {
+        // A hash of the unit, which changes with anything in it.
+        return "<dwo id>".into();
     }
     if is_string_form(form) {
         return quote(&ctx.string(form, value));
@@ -456,13 +496,25 @@ fn range(begin: Option<Target>, end: Option<Target>, ctx: &UnitContext<'_>) -> S
     format!("{} to {closing}", ctx.obj.describe(&begin))
 }
 
-pub fn unit_context<'a>(obj: &'a ElfObject, unit: &'a Unit) -> UnitContext<'a> {
-    let files = unit
+/// The context of `unit` and its skeleton, if it is a split unit that has one.
+pub fn unit_context<'a>(
+    obj: &'a ElfObject,
+    unit: &'a Unit,
+    skeleton: Option<&'a Unit>,
+) -> UnitContext<'a> {
+    // A split unit's DW_AT_decl_file indexes its skeleton's line table.
+    let files = skeleton
+        .unwrap_or(unit)
         .root()
         .get(AT.get("stmt_list"))
         .and_then(|statement| statement.value.integer())
         .and_then(|offset| read_line_files(obj, offset as usize).ok());
-    UnitContext { obj, unit, files }
+    UnitContext {
+        obj,
+        unit,
+        skeleton,
+        files,
+    }
 }
 
 fn dump_die(index: usize, ctx: &UnitContext<'_>, depth: usize, lines: &mut Vec<String>) {
@@ -484,9 +536,21 @@ fn dump_die(index: usize, ctx: &UnitContext<'_>, depth: usize, lines: &mut Vec<S
 pub fn dump_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
     let mut lines = Vec::new();
     for unit in units {
-        let ctx = unit_context(obj, unit);
+        let skeleton = unit.skeleton.map(|index| &units[index]);
+        let ctx = unit_context(obj, unit, skeleton);
+        let kind = if unit.split {
+            if skeleton.is_some() {
+                "split unit"
+            } else {
+                "split unit, no skeleton"
+            }
+        } else if unit.dwo_id.is_some() {
+            "skeleton unit"
+        } else {
+            "unit"
+        };
         lines.push(format!(
-            "unit DWARF {}, {}-byte addresses",
+            "{kind} DWARF {}, {}-byte addresses",
             unit.version, unit.address_size
         ));
         if let Some(files) = &ctx.files {

@@ -252,6 +252,10 @@ pub static AT: Constants = Constants {
         ("GNU_all_tail_call_sites", 0x2116),
         ("GNU_all_call_sites", 0x2117),
         ("GNU_template_name", 0x2110),
+        ("GNU_dwo_name", 0x2130),
+        ("GNU_dwo_id", 0x2131),
+        ("GNU_ranges_base", 0x2132),
+        ("GNU_addr_base", 0x2133),
         ("GNU_pubnames", 0x2134),
         ("LLVM_include_path", 0x3e00),
         ("LLVM_config_macros", 0x3e01),
@@ -313,6 +317,8 @@ pub static FORM: Constants = Constants {
         ("addrx2", 0x2a),
         ("addrx3", 0x2b),
         ("addrx4", 0x2c),
+        ("GNU_addr_index", 0x1f01),
+        ("GNU_str_index", 0x1f02),
     ],
 };
 
@@ -464,6 +470,8 @@ pub static OP: Constants = Constants {
         ("entry_value", 0xa3),
         ("convert", 0xa8),
         ("GNU_push_tls_address", 0xe0),
+        ("GNU_addr_index", 0xfb),
+        ("GNU_const_index", 0xfc),
     ],
 };
 

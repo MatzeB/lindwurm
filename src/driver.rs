@@ -105,6 +105,12 @@ pub struct Selection {
     /// `--dwarf-dump`: assemble the output and put the dump of its DWARF in place of the
     /// module's assembly.
     pub dwarf_dump: bool,
+    /// `--split-dwarf-file=NAME`: write split DWARF, a skeleton unit naming NAME
+    /// (`DW_AT_dwo_name`) and the rest in `.dwo` sections of the same assembly, which the
+    /// assembler moves to the `.dwo` file. (`--split-dwarf-output=PATH`, where the assembler is
+    /// to write it, is accepted for LLVM's interface, never recorded, and nothing is written
+    /// there.)
+    pub split_dwarf_file: Option<String>,
     /// `--verify-each` (or `LLPARSE_VERIFY_EACH=1`): verify the result of every pass, whatever
     /// `LLPARSE_VERIFY` says.
     pub verify_each: bool,
@@ -337,6 +343,10 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
             "--strip-debug-info" => selection.strip_debug_info = true,
             "--dwarf-dump" => selection.dwarf_dump = true,
+            "--split-dwarf-file" => selection.split_dwarf_file = Some(value(&mut iter)?),
+            "--split-dwarf-output" => {
+                value(&mut iter)?;
+            }
             "--layout-ties" => {
                 let text = value(&mut iter)?;
                 let ties = crate::x86::block_layout::LayoutTies::named(&text).ok_or_else(|| {
@@ -632,7 +642,10 @@ fn write_functions(
         .iter()
         .position(|s| *s == "x86.emit.x86_emit_function");
     let emitting = emit_stage.is_some_and(|e| stages.clone().any(|s| s == e));
-    let mut writer = crate::x86::emit::AsmWriter::new(module);
+    let mut writer = crate::x86::emit::AsmWriter::with_split_dwarf(
+        module,
+        selection.split_dwarf_file.as_deref(),
+    );
     if let Some(error) = writer.debug_error.take() {
         return fail(error);
     }

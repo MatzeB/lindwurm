@@ -977,15 +977,10 @@ impl<'m, 't> UnitBuilder<'m, 't> {
                 let Some(offset) = self.target.thread_local_offset(&symbol) else {
                     continue;
                 };
-                parts.push(Part::Bytes(vec![OP.get("const8u") as u8]));
-                parts.push(Part::Data {
-                    directive: offset,
-                    size: 8,
-                });
+                parts.push(Part::ConstantOperation(offset));
                 parts.push(Part::Bytes(vec![OP.get("GNU_push_tls_address") as u8]));
             } else {
-                parts.push(Part::Bytes(vec![OP.get("addr") as u8]));
-                parts.push(Part::Address(symbol));
+                parts.push(Part::AddressOperation(symbol));
             }
             let Some(encoded) = encode_operations(&operations) else {
                 return;

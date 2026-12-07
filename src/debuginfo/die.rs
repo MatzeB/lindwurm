@@ -11,7 +11,10 @@
 //! - `Address`: an assembly expression of a code or data address (`addr`);
 //! - `Length`: the difference of two labels, as `high_pc` (`data4`);
 //! - `SectionOffset`: a label in another debug section (`sec_offset`);
-//! - `Expression`: a DWARF expression, bytes and addresses (`exprloc`).
+//! - `Expression`: a DWARF expression, bytes and operations on addresses (`exprloc`).
+//!
+//! With split DWARF the writer turns strings and addresses into indexes of
+//! `.debug_str_offsets.dwo` and `.debug_addr` (emit.rs); the tree is the same.
 
 pub type DieId = usize;
 
@@ -19,13 +22,13 @@ pub type DieId = usize;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Part {
     Bytes(Vec<u8>),
-    /// The address of an assembly expression, written with the target's address directive.
-    Address(String),
-    /// `size` bytes the assembler fills in, such as `.quad x@DTPOFF`.
-    Data {
-        directive: String,
-        size: usize,
-    },
+    /// `DW_OP_addr symbol`; with split DWARF `DW_OP_addrx` (`DW_OP_GNU_addr_index` in version
+    /// 4) of its `.debug_addr` entry.
+    AddressOperation(String),
+    /// `DW_OP_const8u` of an address-sized value the assembler fills in, such as
+    /// `.quad x@DTPOFF` (the directive); with split DWARF `DW_OP_GNU_const_index` of its
+    /// `.debug_addr` entry, as llc writes.
+    ConstantOperation(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

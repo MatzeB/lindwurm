@@ -44,6 +44,12 @@ pub struct AsmWriter {
 
 impl AsmWriter {
     pub fn new(module: &Module) -> Self {
+        Self::with_split_dwarf(module, None)
+    }
+
+    /// A writer whose debug information is split DWARF when `split_dwarf_file` names the `.dwo`
+    /// file the skeleton records.
+    pub fn with_split_dwarf(module: &Module, split_dwarf_file: Option<&str>) -> Self {
         let mut writer = Self {
             fp80_stack_regions: true,
             ..Self::default()
@@ -65,7 +71,8 @@ impl AsmWriter {
                 writer.global_names = data::GlobalNames::new(ir, format);
             }
             if object_format == crate::x86::policy::ObjectFormat::Elf {
-                match crate::debuginfo::module::ModuleDebug::create(ir) {
+                let split = split_dwarf_file.map(|name| name.as_bytes().to_vec());
+                match crate::debuginfo::module::ModuleDebug::create_split(ir, split) {
                     Ok(debug) => writer.debug = debug,
                     Err(error) => writer.debug_error = Some(error.0),
                 }
