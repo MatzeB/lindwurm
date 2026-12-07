@@ -9,9 +9,10 @@ lowering is separate from the internal XMM representation.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
-from ir.ir import Block, Operation, OperationName, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import CompareProperties
@@ -23,21 +24,24 @@ from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
     MIOperationName,
+    MIOperationProperties,
     ReadRegister,
     add_mi_operand,
     new_mi_operation,
+    operand_constraints,
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from mir.registers import Register
 from x86 import fp80 as opcodes
-from x86 import fp80_expression, isel
+from x86 import fp80_call, fp80_expression, fp80_regions, isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
 from x86.gen.registers import R_ST0, R_ST1
 from x86.isel import _isel_vectors as vectors
 from x86.isel.isel_context import X86ISel
 from x86.operands import (
+    ConstantAddress,
     add_address_op,
     add_reg_op,
     add_reg_res,
@@ -151,6 +155,120 @@ def _scratch_addresses(
             None,
             0,
         )
+
+
+def _clone(
+    source: Operation,
+    name: MIOperationName,
+    properties: MIOperationProperties,
+    dependencies: dict[int, Value] | None = None,
+) -> Operation:
+    operation = new_mi_operation(name, source.block, properties)
+    for operand, constraint in zip(
+        source.operands, operand_constraints(source), strict=True
+    ):
+        if dependencies is not None and operand.number in dependencies:
+            add_mi_operand(operation, type_state, dependencies[operand.number])
+        else:
+            assert constraint is not None
+            add_mi_operand(operation, constraint, operand.value)
+    return operation
+
+
+def _direct_reader(
+    operation: Operation,
+    program: fp80_expression.ExpressionProgram,
+    inputs: dict[int, tuple[Value, str, ConstantAddress]],
+) -> None:
+    assert isinstance(operation.name, MIOperationName)
+    assert isinstance(operation.properties, MIOperationProperties)
+    opcode = fp80_expression.direct_input_opcode(
+        operation.name, tuple((index, inputs[index][1]) for index in sorted(inputs))
+    )
+    words = program.code.split()
+    replacements = {
+        f"f80:{index}": f"fld{suffix}:{index}"
+        for index, (_, suffix, _) in inputs.items()
+    }
+    props = opcode.properties_type(
+        **{
+            item.name: getattr(operation.properties, item.name)
+            for item in fields(operation.properties)
+            if item.init and item.name != "program"
+        },
+        program=fp80_expression.ExpressionProgram(
+            " ".join(replacements.get(word, word) for word in words)
+        ),
+    )
+    reader = _clone(
+        operation,
+        opcode,
+        props,
+        {index: state for index, (state, _, _) in inputs.items()},
+    )
+    for index in sorted(inputs):
+        address = inputs[index][2]
+        add_address_op(
+            reader, getattr(opcode, f"OP_fp80_in{index}"), address, None, None, 0
+        )
+    for result in operation.results:
+        replace_uses_with(result, reader.add_result(result.type))
+    invalidate_operation(operation)
+
+
+def home_call_results(ctx: X86ISel) -> None:
+    """Drain scalar x87 returns to private homes when every use can read them.
+
+    An ordinary call's state orders each home read, even across later calls.
+    Restrict the fold to readers in the call's block. An edge use or opaque
+    register reader still needs the usual XMM representation.
+    """
+    if ctx.fp80_scratch is None:
+        return
+    readers: dict[Operation, dict[int, tuple[Value, str, ConstantAddress]]] = {}
+    programs: dict[Operation, fp80_expression.ExpressionProgram] = {}
+    old_calls: list[Operation] = []
+    for block in ctx.function.blocks:
+        for call in tuple(block.operations):
+            name = call.name
+            if not isinstance(name, MIOperationName) or not fp80_call.is_call(name):
+                continue
+            opcode = fp80_call.home_opcode(name)
+            if opcode is None or len(call.results) != 2:
+                continue
+            state, result = call.results
+            uses = []
+            for use in result.uses:
+                if not isinstance(use, OpOperand) or use.owner.block is not block:
+                    break
+                program = fp80_regions.program(use.owner)
+                if program is None or f"f80:{use.number}" not in program.code.split():
+                    break
+                uses.append(use)
+                programs[use.owner] = program
+            if not uses or len(uses) != len(result.uses):
+                continue
+
+            address = isel._stack_address(
+                StackObject(16, 16, name="fp80.call", does_not_escape=True)
+            )
+            assert isinstance(call.properties, MIOperationProperties)
+            props = fp80_call.properties(opcode, call.properties, home_address=address)
+            new_call = _clone(call, opcode, props)
+            new_state = new_call.add_result(type_state)
+            replace_uses_with(state, new_state)
+            for use in uses:
+                readers.setdefault(use.owner, {})[use.number] = new_state, "t", address
+            old_calls.append(call)
+
+    # Use lists need not be in definition order. Visit the readers in the
+    # selected block order so the transformation is deterministic.
+    for block in ctx.function.blocks:
+        for operation in tuple(block.operations):
+            if operation in readers:
+                _direct_reader(operation, programs[operation], readers[operation])
+    for call in old_calls:
+        invalidate_operation(call)
 
 
 @dataclass(slots=True)

@@ -50,7 +50,7 @@ from mir_parse.scan import (
 from mir_print.print import format_register_class
 from x86.lifetime import LIFETIME_CONTENTS, LIFETIME_MARKERS
 
-from . import fp80_call, generic_ops
+from . import fp80_call, fp80_expression, generic_ops
 from .division import GUARDED_DIVISIONS
 from .fp80 import OPCODES as FP80_OPCODES
 from .fp80_expression import OPCODES as FP80_EXPRESSION_OPCODES
@@ -88,7 +88,11 @@ class _X86Operations(Mapping[str, OperationName]):
     data: dict[str, OperationName]
 
     def __getitem__(self, key: str) -> OperationName:
-        operation = self.data.get(key) or fp80_call.lookup(key)
+        operation = (
+            self.data.get(key)
+            or fp80_call.lookup(key)
+            or fp80_expression.lookup_direct_input(key, self.data)
+        )
         if operation is None:
             raise KeyError(key)
         return operation

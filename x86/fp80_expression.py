@@ -8,13 +8,16 @@ the emitter validates the stack program again when expanding it.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, make_dataclass
+from functools import cache
 
+from ir.ir import OperationName
 from llvm_ir.instructions import Predicate
 from mir.mioperation import (
     MIOperandSpec,
     MIOperationName,
+    ReadRegister,
     ReadState,
     WriteRegister,
     mioperation_name,
@@ -23,7 +26,10 @@ from mir.mioperation import (
 from mir.registers import RegisterClass
 from x86.fp80 import COMPARE, ScratchProperties, unsigned64_result
 from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS
-from x86.operands import AddressOperand
+from x86.operands import AddressOperand, AddressProperties
+
+_DIRECT_LOAD_BITS = {"s": 32, "l": 64, "t": 80}
+_DIRECT_SUFFIX = "__DIRECT"
 
 
 def input_class(kind: str) -> RegisterClass:
@@ -40,19 +46,19 @@ class ExpressionProgram:
 
     def operand_indices(self) -> Iterable[int]:
         for word in self.code.split():
-            if ":" in word:
+            if ":" in word and not word.startswith("fld"):
                 yield int(word.split(":", 1)[1])
 
     def operand_classes(self) -> Iterable[tuple[int, RegisterClass]]:
         for word in self.code.split():
-            if ":" in word:
+            if ":" in word and not word.startswith("fld"):
                 kind, index = word.split(":", 1)
                 yield int(index), input_class(kind)
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
         words = []
         for word in self.code.split():
-            if ":" in word:
+            if ":" in word and not word.startswith("fld"):
                 kind, index = word.split(":", 1)
                 word = f"{kind}:{remapped_operand_index(mapping, int(index))}"
             words.append(word)
@@ -89,6 +95,81 @@ OPCODES: dict[str, MIOperationName] = {
     )
     for kind, cls in (("80", CLS_VR128), ("32", CLS_GR32), ("64", CLS_GR64))
 }
+
+
+@cache
+def direct_input_opcode(
+    original: MIOperationName, loads: tuple[tuple[int, str], ...]
+) -> MIOperationName:
+    """Keep input indices stable when register reads become memory reads."""
+    name = (
+        original.name
+        + _DIRECT_SUFFIX
+        + "_".join(f"{index}{suffix}" for index, suffix in loads)
+    )
+    specs = {
+        key: spec
+        for key, spec in vars(original).items()
+        if isinstance(spec, MIOperandSpec)
+    }
+    fields = [
+        ("mem", "AddressProperties", field(default_factory=AddressProperties))
+        for spec in specs.values()
+        if isinstance(spec, AddressOperand) and spec.name == "mem"
+    ]
+    for index, suffix in loads:
+        for key, spec in specs.items():
+            if isinstance(spec, ReadRegister) and spec.operand_index == index:
+                specs[key] = ReadState(None, index)
+                break
+        else:
+            # Expression operands were already variadic.
+            specs[f"OP_dependency{index}"] = ReadState(None, index)
+        address = f"fp80_in{index}"
+        specs[f"OP_{address}"] = AddressOperand(address, _DIRECT_LOAD_BITS[suffix])
+        fields.append(
+            (address, "AddressProperties", field(default_factory=AddressProperties))
+        )
+    specs["OP_program"] = ExpressionProgramSpec("program")
+    properties_type = make_dataclass(
+        name + "Properties",
+        fields,
+        bases=(ExpressionProperties,),
+        slots=True,
+        unsafe_hash=True,
+    )
+    return mioperation_name(
+        name,
+        None,
+        properties_type,
+        tuple(original.traits),
+        namespace="x86",
+        text_name=name,
+        **specs,
+    )
+
+
+def lookup_direct_input(
+    name: str, opcodes: Mapping[str, OperationName]
+) -> MIOperationName | None:
+    original, separator, layout = name.partition(_DIRECT_SUFFIX)
+    if not separator:
+        return None
+    opcode = opcodes.get(original)
+    if not isinstance(opcode, MIOperationName):
+        return None
+    words = layout.split("_")
+    if any(
+        len(word) != 2 or word[0] not in "12345678" or word[1] not in _DIRECT_LOAD_BITS
+        for word in words
+    ):
+        return None
+    loads = tuple((int(word[0]), word[1]) for word in words)
+    if tuple(sorted({index for index, _ in loads})) != tuple(
+        index for index, _ in loads
+    ):
+        return None
+    return direct_input_opcode(opcode, loads)
 
 
 def assembly(
@@ -132,6 +213,8 @@ def assembly(
                 if kind != "f80":
                     raise ValueError("Only extended inputs may use the x87 spill")
                 code.append("fldt\t$b")
+            elif kind in ("flds", "fldl", "fldt"):
+                code.append(f"{kind}\t$fp80_in{number}")
             elif kind in ("f80", "f64", "f32"):
                 if xmm_reads is not None:
                     xmm_reads.add(int(number))

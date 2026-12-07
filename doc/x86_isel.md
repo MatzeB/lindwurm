@@ -2113,9 +2113,16 @@ The planner counts expanded instructions and memory accesses, including
 retention duplicates, pops and edge jumps, weighted by block frequencies.
 It admits only a cheaper plan. Post-layout cost reports use the selected
 expansions and edge costs. `--no-fp80-stack-regions` in `cg_test.py` and `llpc`
-selects the balanced expansion for comparisons. Allocator-visible homes
-across calls, stack scheduling for multiple residents, and edge reloads
-remain future work.
+selects the balanced expansion for comparisons. Stack scheduling for multiple
+residents and edge reloads remain future work.
+
+Before allocation, a scalar x87 return from an ordinary call can use its own
+16-byte frame slot. The call drains ST0 there with `fstpt`, and x87 readers
+load the ten significant bytes with `fldt` and depend on that call's state.
+Separate homes let an earlier return survive a later call without either an
+XMM carrier or a shared scratch lifetime. This requires every use to be a
+supported x87 reader in the call's block. Edge uses, opaque bit readers, and
+exceptional or multi-result calls keep the ordinary register representation.
 
 Explicit fp80 memory operations use balanced load/store pseudos. Their user
 memory operand is exactly ten bytes (`fldt`/`fstpt`), even when unaligned or

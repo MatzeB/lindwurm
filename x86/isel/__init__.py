@@ -9559,6 +9559,7 @@ def _select_function(ctx: X86ISel) -> MIFunction:
 
     _isel_dynamic_stack.thread_stack_pointer(ctx)
     _order_outgoing_stack_arguments(ctx.stack_argument_starts)
+    _isel_fp80.home_call_results(ctx)
     discard_unused_lifetimes(stack_addresses(ctx.function))
     return ctx.function
 

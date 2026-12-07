@@ -26,32 +26,26 @@ func @two_logs {
 // ```output
 // two_logs:
 // 	.cfi_startproc
-// 	subq	$88, %rsp
-// 	.cfi_def_cfa_offset 96
+// 	subq	$104, %rsp
+// 	.cfi_def_cfa_offset 112
 // 	movups	.Lconst.two_logs.v128.00000000000040008000000000000000(%rip), %xmm0
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	fstpt	(%rsp)
 // 	callq	logl@PLT
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	movups	.Lconst.two_logs.v128.000000000000401f8000000000000000(%rip), %xmm1
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
-// 	fstpt	(%rsp)
-// 	movups	%xmm0, 64(%rsp)
-// 	callq	logl@PLT
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm1
-// 	movups	64(%rsp), %xmm0
+// 	fstpt	64(%rsp)
+// 	movups	.Lconst.two_logs.v128.000000000000401f8000000000000000(%rip), %xmm0
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	fstpt	(%rsp)
+// 	callq	logl@PLT
+// 	fstpt	80(%rsp)
+// 	fldt	64(%rsp)
+// 	fldt	80(%rsp)
 // 	fdivp	%st, %st(1)
 // 	fstpl	32(%rsp)
 // 	movsd	32(%rsp), %xmm0
-// 	addq	$88, %rsp
+// 	addq	$104, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

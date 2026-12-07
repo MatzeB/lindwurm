@@ -359,7 +359,9 @@ def _spill_homes(
 
 
 def _cost(template: str) -> int:
-    return sum(fp80.expansion_counts(template, ("a", "b", "cw", "trunc_cw", "mem")))
+    return sum(
+        fp80.expansion_counts(template, ("a", "b", "cw", "trunc_cw", "mem", "fp80_in"))
+    )
 
 
 def plan(function: MIFunction) -> RegionPlan:

@@ -1,0 +1,72 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @call_homes(ptr, ptr, ptr)
+declare i64 @opaque_call_home(ptr)
+declare x86_fp80 @read_extended(ptr)
+}
+g = import generic
+func @call_homes {
+  ^entry(%0:state, %left:llvm<ptr>, %right:llvm<ptr>, %observed:llvm<ptr>):
+    %read_extended:llvm<ptr> = g.global [@read_extended]
+    %a:llvm<x86_fp80>, %1:state = g.call [function_type=llvm<"x86_fp80 (ptr)">] %read_extended, %left, %0
+    %b:llvm<x86_fp80>, %2:state = g.call [function_type=llvm<"x86_fp80 (ptr)">] %read_extended, %right, %1
+    %3:state = g.store [align=16] %a, %observed, %2
+    %quotient:llvm<x86_fp80> = g.fdiv %a, %b
+    %result:llvm<double> = g.fptrunc %quotient
+    g.return
+    > ^exit %3, %result
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// call_homes:
+// 	.cfi_startproc
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 16
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 24
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 112
+// 	callq	read_extended@PLT
+// 	fstpt	(%rsp)
+// 	movq	88(%rsp), %rdi
+// 	callq	read_extended@PLT
+// 	fstpt	64(%rsp)
+// 	movq	96(%rsp), %rax
+// 	fldt	(%rsp)
+// 	fstpt	(%rax)
+// 	fldt	64(%rsp)
+// 	fldt	(%rsp)
+// 	fdivp	%st, %st(1)
+// 	fstpl	32(%rsp)
+// 	movsd	32(%rsp), %xmm0
+// 	addq	$104, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @opaque_call_home {
+  ^entry(%0:state, %source:llvm<ptr>):
+    %read_extended:llvm<ptr> = g.global [@read_extended]
+    %value:llvm<x86_fp80>, %1:state = g.call [function_type=llvm<"x86_fp80 (ptr)">] %read_extended, %source, %0
+    %bits:llvm<i80> = g.bitcast %value
+    %low:llvm<i64> = g.trunc %bits
+    g.return
+    > ^exit %1, %low
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// opaque_call_home:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	callq	read_extended@PLT
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movq	%xmm0, %rax
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

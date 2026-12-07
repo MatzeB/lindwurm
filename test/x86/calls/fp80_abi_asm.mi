@@ -102,46 +102,40 @@ func @calls80 {
 // ```output
 // calls80:
 // 	.cfi_startproc
-// 	pushq	%rbx
-// 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %rbx, -16
-// 	subq	$80, %rsp
-// 	.cfi_def_cfa_offset 96
-// 	fldt	96(%rsp)
-// 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm0
+// 	subq	$104, %rsp
+// 	.cfi_def_cfa_offset 112
+// 	fldt	112(%rsp)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm0, 64(%rsp)
 // 	callq	stack_empty@PLT
 // 	movups	64(%rsp), %xmm0
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	fstpt	(%rsp)
-// 	xorl	%ebx, %ebx
-// 	testb	$1, %al
-// 	setne	%bl
-// 	negl	%ebx
+// 	movl	%eax, 64(%rsp)
 // 	callq	identity80@PLT
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	movd	%ebx, %xmm1
-// 	pshufd	$0, %xmm1, %xmm1
-// 	xorps	%xmm2, %xmm2
-// 	movaps	%xmm1, %xmm3
-// 	andnps	%xmm2, %xmm3
-// 	andps	.Lconst.calls80.v128.0000000000003fff8000000000000000(%rip), %xmm1
-// 	orps	%xmm3, %xmm1
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	fstpt	80(%rsp)
+// 	xorl	%eax, %eax
+// 	testb	$1, 64(%rsp)
+// 	setne	%al
+// 	negl	%eax
+// 	movd	%eax, %xmm0
+// 	pshufd	$0, %xmm0, %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	andnps	%xmm1, %xmm2
+// 	andps	.Lconst.calls80.v128.0000000000003fff8000000000000000(%rip), %xmm0
+// 	orps	%xmm2, %xmm0
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
+// 	fldt	80(%rsp)
 // 	faddp	%st, %st(1)
 // 	fstpt	32(%rsp)
 // 	movups	32(%rsp), %xmm0
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
-// 	addq	$80, %rsp
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbx
+// 	addq	$104, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
@@ -259,19 +253,17 @@ func @sine80 {
 // ```output
 // sine80:
 // 	.cfi_startproc
-// 	subq	$72, %rsp
-// 	.cfi_def_cfa_offset 80
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 96
 // 	movups	%xmm0, 16(%rsp)
 // 	fldl	16(%rsp)
 // 	fstpt	(%rsp)
 // 	callq	sinl@PLT
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	fstpt	64(%rsp)
+// 	fldt	64(%rsp)
 // 	fstpl	32(%rsp)
 // 	movsd	32(%rsp), %xmm0
-// 	addq	$72, %rsp
+// 	addq	$88, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
@@ -847,32 +839,26 @@ func @independent_calls80 {
 // ```output
 // independent_calls80:
 // 	.cfi_startproc
-// 	subq	$88, %rsp
-// 	.cfi_def_cfa_offset 96
-// 	fldt	96(%rsp)
+// 	subq	$104, %rsp
+// 	.cfi_def_cfa_offset 112
+// 	fldt	112(%rsp)
 // 	fstpt	(%rsp)
 // 	callq	sinl@PLT
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	xorps	%xmm1, %xmm1
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
-// 	fstpt	(%rsp)
-// 	movups	%xmm0, 64(%rsp)
-// 	callq	sinl@PLT
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm1
-// 	movups	64(%rsp), %xmm0
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	fstpt	64(%rsp)
+// 	xorps	%xmm0, %xmm0
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
+// 	fstpt	(%rsp)
+// 	callq	sinl@PLT
+// 	fstpt	80(%rsp)
+// 	fldt	80(%rsp)
+// 	fldt	64(%rsp)
 // 	faddp	%st, %st(1)
 // 	fstpt	32(%rsp)
 // 	movups	32(%rsp), %xmm0
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
-// 	addq	$88, %rsp
+// 	addq	$104, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
