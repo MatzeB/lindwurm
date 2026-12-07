@@ -1139,7 +1139,7 @@ impl<'a> Emitter<'a> {
             asmstring = asmstring.replace(&format!("${{{name}}}"), &text);
             asmstring = asmstring.replace(&format!("${name}"), &text);
         }
-        if matches!(opcode, X87_EXPR32 | X87_EXPR64 | X87_EXPR80) || planned {
+        if crate::x86::fp80_opcodes::is_expression(opcode) || planned {
             // Input registers are variadic; addresses append only state operands. Descending
             // indices avoid replacing input1 inside input10.
             let count = cx.operation(operation).operands().len();
@@ -1221,7 +1221,7 @@ impl<'a> Emitter<'a> {
 
     /// The program of a fused x87 expression.
     fn expression_program(&self, operation: OperationId, opcode: Opcode) -> Res<Option<String>> {
-        if !matches!(opcode, X87_EXPR32 | X87_EXPR64 | X87_EXPR80) {
+        if !crate::x86::fp80_opcodes::is_expression(opcode) {
             return Ok(None);
         }
         match field(self.cx, operation, opcode, "program")? {

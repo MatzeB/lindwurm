@@ -102,6 +102,10 @@ pub fn expression_assembly_with(
                     return Err("Only extended inputs may use the x87 spill".into());
                 }
                 code.push("fldt\t$b".into());
+            } else if matches!(kind, "flds" | "fldl" | "fldt") {
+                code.push(format!("{kind}\t$fp80_in{number}"));
+            } else if matches!(kind, "fldz" | "fld1") {
+                code.push(kind.to_string());
             } else if matches!(kind, "f80" | "f64" | "f32") {
                 if let Some(reads) = xmm_reads.as_deref_mut() {
                     reads.insert(number.parse().expect("an input number"));
@@ -142,6 +146,12 @@ pub fn expression_assembly_with(
             code.push("fldt\t$mem".into());
             sources.insert(0, None);
             depth += 1;
+        } else if word == "outst0" {
+            if depth != 1 || base != 0 || resident.is_some() {
+                return Err("An x87 ABI result needs a single resident value".into());
+            }
+            depth = 0; // Ownership of ST0 passes to the surrounding ABI code.
+            finished = true;
         } else if word == "outmem80" {
             if depth != base + 1 || keep_result {
                 return Err("x87 memory store needs one value".into());
@@ -294,10 +304,12 @@ pub struct RegionPlan {
 }
 
 /// The x87 program an operation stands for, if it is one of the pseudos.
-fn program_of(cx: &Context, operation: OperationId) -> Option<String> {
+pub(crate) fn program_of(cx: &Context, operation: OperationId) -> Option<String> {
     let opcode = opcode_of(cx, operation)?;
-    if matches!(opcode, X87_EXPR32 | X87_EXPR64 | X87_EXPR80) {
-        return super::function::property_template(cx, operation, opcode, "program");
+    if crate::x86::fp80_opcodes::is_expression(opcode) {
+        // A program handing its value to the ABI on ST0 is no region's.
+        return super::function::property_template(cx, operation, opcode, "program")
+            .filter(|program| !program.ends_with("outst0"));
     }
     fp80_program(opcode).map(str::to_string)
 }
@@ -382,6 +394,7 @@ fn barrier(cx: &Context, operation: OperationId) -> bool {
     ) || info.has_trait(traits::IS_CALL)
         || opcode == INLINEASM
         || is_fp80_pseudo(opcode)
+        || crate::x86::fp80_opcodes::is_expression(opcode)
         || is_x87_stack_barrier(opcode)
 }
 
@@ -688,7 +701,7 @@ fn spill_homes(
 /// Static instructions, memory reads and writes in one expanded pseudo (Python
 /// `expansion_counts`): labels are free.
 fn expansion_cost(template: &str) -> i64 {
-    const NAMES: [&str; 5] = ["a", "b", "cw", "trunc_cw", "mem"];
+    const NAMES: [&str; 6] = ["a", "b", "cw", "trunc_cw", "mem", "fp80_in"];
     let (mut instructions, mut loads, mut stores) = (0i64, 0i64, 0i64);
     for line in template.lines() {
         let line = line.trim();
@@ -881,7 +894,7 @@ pub fn plan(cx: &Context, function: &MIFunction) -> Result<RegionPlan, String> {
     for expansion in &expansions {
         let operation = expansion.operation;
         let opcode = opcode_of(cx, operation).ok_or("an x87 program of no instruction")?;
-        let original = if matches!(opcode, X87_EXPR32 | X87_EXPR64 | X87_EXPR80) {
+        let original = if crate::x86::fp80_opcodes::is_expression(opcode) {
             let program = super::function::property_template(cx, operation, opcode, "program")
                 .ok_or("an expression without its program")?;
             expression_assembly(&program, None, false, false)?

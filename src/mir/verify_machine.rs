@@ -420,8 +420,10 @@ impl MachineCheck<'_> {
         // The register inputs an x87 expression program names (`f64:1`, `s32:2`).
         for (field, value) in info.properties().iter().zip(&properties.machine) {
             if let (true, PropValue::Template(program)) = (field.name == "program", value) {
+                // A direct input (`fldt:1`) is a state dependency its own spec describes.
                 for word in program.split_whitespace() {
-                    if let Some((_, number)) = word.split_once(':')
+                    if let Some((kind, number)) = word.split_once(':')
+                        && !kind.starts_with("fld")
                         && let Ok(number) = number.parse::<usize>()
                     {
                         described.insert(number);

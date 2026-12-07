@@ -4,7 +4,7 @@
 use super::generic::{GENERIC_OP_COUNT, GenericTrait};
 use super::x86_ops::{NAMESPACE, X86_OP_COUNT};
 use crate::ir::{Context, OpId, OperationName, StaticOps, Trait};
-use crate::x86::instructions::{INSTRUCTION_COUNT, INSTRUCTIONS, Opcode, traits};
+use crate::x86::instructions::{DYNAMIC_CAPACITY, INSTRUCTION_COUNT, INSTRUCTIONS, Opcode, traits};
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
@@ -36,29 +36,39 @@ pub const INSTRUCTION_BASE: usize = GENERIC_OP_COUNT + X86_OP_COUNT;
 /// table's.
 fn names() -> &'static [OperationName] {
     static NAMES: OnceLock<Vec<OperationName>> = OnceLock::new();
-    NAMES.get_or_init(|| {
-        INSTRUCTIONS
-            .iter()
-            .map(|info| {
-                let mut name = OperationName::new(info.name)
-                    .in_namespace(NAMESPACE)
-                    .with_trait(GenericTrait::MiOperation.to_trait());
-                for (bit, t) in &TRAITS {
-                    if info.has_trait(*bit) {
-                        name = name.with_trait(t.clone());
-                    }
-                }
-                name
-            })
-            .collect()
-    })
+    NAMES.get_or_init(|| INSTRUCTIONS.iter().map(operation_name).collect())
+}
+
+fn operation_name(info: &'static crate::x86::instructions::InstructionInfo) -> OperationName {
+    let mut name = OperationName::new(info.name)
+        .in_namespace(NAMESPACE)
+        .with_trait(GenericTrait::MiOperation.to_trait());
+    for (bit, t) in &TRAITS {
+        if info.has_trait(*bit) {
+            name = name.with_trait(t.clone());
+        }
+    }
+    name
+}
+
+/// The name of the instruction at `index` of the range: one of the table, or one defined while
+/// the program runs (`Opcode::define`).
+fn name_at(index: usize) -> &'static OperationName {
+    if index < INSTRUCTION_COUNT {
+        return &names()[index];
+    }
+    static DEFINED_NAMES: [OnceLock<OperationName>; DYNAMIC_CAPACITY] =
+        [const { OnceLock::new() }; DYNAMIC_CAPACITY];
+    let opcode = Opcode::from_index(index).expect("an instruction defined before its use");
+    DEFINED_NAMES[index - INSTRUCTION_COUNT].get_or_init(|| operation_name(opcode.info()))
 }
 
 static STATIC_OPS: StaticOps = StaticOps {
     namespace: NAMESPACE,
-    len: INSTRUCTION_COUNT,
-    name: |index| &names()[index],
+    len: INSTRUCTION_COUNT + DYNAMIC_CAPACITY,
+    name: name_at,
     find: |name| Opcode::by_name(name).map(|opcode| usize::from(opcode.0)),
+    dynamic_from: INSTRUCTION_COUNT,
 };
 
 /// Give the machine instructions their ids in a MIR context, after the x86 preparation ops.
@@ -90,7 +100,7 @@ pub fn instruction_of<T, B>(context: &Context<T, B>, op: OpId) -> Option<Opcode>
         return None;
     }
     let index = op.index().checked_sub(INSTRUCTION_BASE)?;
-    (index < INSTRUCTION_COUNT).then_some(Opcode(index as u16))
+    Opcode::from_index(index)
 }
 
 #[cfg(test)]
@@ -105,7 +115,7 @@ mod tests {
         assert_eq!(load, MOV32rm.op_id(), "a constant id");
         assert_eq!(
             context.registered_ops(),
-            INSTRUCTION_BASE + INSTRUCTION_COUNT
+            INSTRUCTION_BASE + INSTRUCTION_COUNT + DYNAMIC_CAPACITY
         );
         assert_eq!(context.op_name(load).name, "MOV32rm");
         assert!(

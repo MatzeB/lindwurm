@@ -136,6 +136,10 @@ pub struct StaticOps {
     pub name: fn(usize) -> &'static OperationName,
     /// The index of the opcode with this name, if it is one of the range.
     pub find: fn(&str) -> Option<usize>,
+    /// The first index whose opcode may be defined only later, while the program runs (x86's
+    /// opcodes made on demand, Python's dynamically created `MIOperationName`s): their traits
+    /// are read from their names on each query rather than once at installation.
+    pub dynamic_from: usize,
 }
 impl fmt::Debug for StaticOps {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -216,7 +220,13 @@ impl OpRegistry {
     fn traits(&self, id: OpId) -> u64 {
         match self.slot(id) {
             Slot::Entry(entry) => entry.traits,
-            Slot::Static(installed, offset) => installed.traits[offset],
+            Slot::Static(installed, offset) => match installed.traits.get(offset) {
+                Some(&traits) => traits,
+                None => (installed.ops.name)(offset)
+                    .traits
+                    .iter()
+                    .fold(0, |mask, t| mask | self.trait_mask(t).unwrap_or(0)),
+            },
         }
     }
     fn find_static(&self, name: &OperationName) -> Option<OpId> {
@@ -230,7 +240,7 @@ impl OpRegistry {
     fn install(&mut self, ops: &'static StaticOps) -> OpId {
         assert!(self.installed.is_none(), "one static range per context");
         let base = self.entries.len();
-        let traits = (0..ops.len)
+        let traits = (0..ops.dynamic_from.min(ops.len))
             .map(|offset| {
                 (ops.name)(offset)
                     .traits

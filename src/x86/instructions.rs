@@ -229,6 +229,9 @@ pub struct InstructionInfo {
     operands_start: u32,
     operands_len: u8,
     layout: u16,
+    /// The operands and properties of an instruction made while the program runs
+    /// ([`Opcode::define`]), which are not in the generated pools.
+    owned: Option<(&'static [OperandSpec], &'static [PropField])>,
 }
 
 impl InstructionInfo {
@@ -249,14 +252,21 @@ impl InstructionInfo {
             operands_start,
             operands_len,
             layout,
+            owned: None,
         }
     }
     /// The fields of the properties, in the order the text format writes them.
     pub fn properties(&self) -> &'static [PropField] {
+        if let Some((_, properties)) = self.owned {
+            return properties;
+        }
         PROP_LAYOUTS[usize::from(self.layout)]
     }
     /// The operands and results in Python's order (`operands_results`).
     pub fn operands(&self) -> &'static [OperandSpec] {
+        if let Some((operands, _)) = self.owned {
+            return operands;
+        }
         let start = self.operands_start as usize;
         &OPERAND_POOL[start..start + usize::from(self.operands_len)]
     }
@@ -388,18 +398,112 @@ pub mod spec {
     }
 }
 
+/// How many instructions the program may define while it runs ([`Opcode::define`]), after the
+/// generated ones.
+pub const DYNAMIC_CAPACITY: usize = 4096;
+
+/// The instructions defined while the program runs, by their index after the generated ones, and
+/// their names. Python creates such `MIOperationName`s on demand (`fp80_call.opcode()`,
+/// `fp80_expression.direct_input_opcode()`); here each is defined once per process and keeps its
+/// opcode, as Python's caches keep the object.
+struct Dynamic {
+    defined: Vec<&'static InstructionInfo>,
+    by_name: crate::hash::HashMap<&'static str, Opcode>,
+}
+
+fn dynamic() -> &'static std::sync::Mutex<Dynamic> {
+    static DYNAMIC: std::sync::OnceLock<std::sync::Mutex<Dynamic>> = std::sync::OnceLock::new();
+    DYNAMIC.get_or_init(|| {
+        std::sync::Mutex::new(Dynamic {
+            defined: Vec::new(),
+            by_name: Default::default(),
+        })
+    })
+}
+
+/// Lock-free reads of the defined instructions: each slot is set once.
+static DEFINED: [std::sync::OnceLock<&'static InstructionInfo>; DYNAMIC_CAPACITY] =
+    [const { std::sync::OnceLock::new() }; DYNAMIC_CAPACITY];
+
 impl Opcode {
     pub fn info(self) -> &'static InstructionInfo {
-        &INSTRUCTIONS[usize::from(self.0)]
+        let index = usize::from(self.0);
+        if index < INSTRUCTION_COUNT {
+            return &INSTRUCTIONS[index];
+        }
+        DEFINED[index - INSTRUCTION_COUNT]
+            .get()
+            .expect("an instruction defined before its use")
     }
     pub fn name(self) -> &'static str {
         self.info().name
     }
     pub fn by_name(name: &str) -> Option<Self> {
-        INSTRUCTIONS
-            .binary_search_by(|info| info.name.cmp(name))
-            .ok()
-            .map(|index| Self(index as u16))
+        if let Ok(index) = INSTRUCTIONS.binary_search_by(|info| info.name.cmp(name)) {
+            return Some(Self(index as u16));
+        }
+        if let Some(&opcode) = dynamic().lock().expect("the registry").by_name.get(name) {
+            return Some(opcode);
+        }
+        // Names the text format may spell before anything defined them (Python's
+        // `fp80_call.lookup()` and `fp80_expression.lookup_direct_input()`).
+        super::fp80_opcodes::lookup(name)
+    }
+    /// The instruction at `index` of the table and the instructions defined after it, if there
+    /// is one.
+    pub fn from_index(index: usize) -> Option<Self> {
+        if index < INSTRUCTION_COUNT
+            || DEFINED
+                .get(index - INSTRUCTION_COUNT)
+                .is_some_and(|slot| slot.get().is_some())
+        {
+            return Some(Self(index as u16));
+        }
+        None
+    }
+    /// Whether the instruction was defined while the program runs.
+    pub fn is_defined(self) -> bool {
+        usize::from(self.0) >= INSTRUCTION_COUNT
+    }
+    /// The instruction named `name`, defined with these operands, properties, traits, control flow
+    /// and assembly if it is not yet: the same opcode for the same name.
+    pub fn define(
+        name: String,
+        asm: Option<String>,
+        traits: u16,
+        control_flow: ControlFlow,
+        operands: Vec<OperandSpec>,
+        properties: Vec<PropField>,
+    ) -> Self {
+        let mut registry = dynamic().lock().expect("the registry");
+        if let Some(&opcode) = registry.by_name.get(name.as_str()) {
+            return opcode;
+        }
+        let index = registry.defined.len();
+        assert!(index < DYNAMIC_CAPACITY, "too many instructions defined");
+        let name: &'static str = Box::leak(name.into_boxed_str());
+        let asm: &'static str = asm.map_or("", |asm| Box::leak(asm.into_boxed_str()));
+        let operands: &'static [OperandSpec] = Box::leak(operands.into_boxed_slice());
+        let properties: &'static [PropField] = Box::leak(properties.into_boxed_slice());
+        let info: &'static InstructionInfo = Box::leak(Box::new(InstructionInfo {
+            name,
+            asm,
+            traits,
+            control_flow,
+            operands_start: 0,
+            operands_len: 0,
+            layout: 0,
+            owned: Some((operands, properties)),
+        }));
+        let opcode = Self((INSTRUCTION_COUNT + index) as u16);
+        assert!(DEFINED[index].set(info).is_ok(), "a slot defined once");
+        registry.defined.push(info);
+        registry.by_name.insert(name, opcode);
+        opcode
+    }
+    /// How many instructions are defined, the generated ones and those defined since.
+    pub fn defined_count() -> usize {
+        INSTRUCTION_COUNT + dynamic().lock().expect("the registry").defined.len()
     }
 }
 

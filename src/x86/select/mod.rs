@@ -185,6 +185,9 @@ pub struct Selector<'a> {
     pub own_byval: bool,
     /// The frame slot of the scratch memory of the x87 pseudos, made on first use.
     fp80_scratch: Option<usize>,
+    /// The bits of each extended-precision constant selected, in selection order, for
+    /// `fold_direct_inputs` (Python's `ctx.fp80_constants`).
+    fp80_constants: Vec<(ValueId, u128)>,
     varargs: Option<varargs::VarArgs>,
     value_map: HashMap<ValueId, ValueId>,
     block_map: HashMap<BlockId, BlockId>,
@@ -481,6 +484,7 @@ impl<'a> Selector<'a> {
             variadic: false,
             own_byval: false,
             fp80_scratch: None,
+            fp80_constants: Vec::new(),
             varargs: None,
             value_map: HashMap::default(),
             block_map,
@@ -495,6 +499,7 @@ impl<'a> Selector<'a> {
     fn finish(mut self) -> Result<MIFunction> {
         self.thread_stack_pointer();
         self.order_outgoing_stack_arguments();
+        self.fold_direct_inputs()?;
         self.discard_unused_lifetimes();
         crate::mir::dead_code::remove_unused_block_arguments(self.cx, &self.function);
         if !self.pool_entries.is_empty() {

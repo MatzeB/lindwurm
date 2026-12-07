@@ -22,6 +22,7 @@ pub mod false_dependencies;
 pub mod features;
 pub mod flags_late;
 pub mod fold;
+pub mod fp80_opcodes;
 pub mod frame;
 pub mod gen_tables;
 pub mod inline_asm;

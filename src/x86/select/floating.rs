@@ -130,7 +130,15 @@ impl Selector<'_> {
         };
         if ty == LlvmType::X86Fp80 {
             let bits = super::fp80::x87_bits(&constant.text)?;
-            return Ok(Selected::Value(self.bits128(bits)?));
+            let result = self.bits128(bits)?;
+            if !self
+                .fp80_constants
+                .iter()
+                .any(|&(value, _)| value == result)
+            {
+                self.fp80_constants.push((result, bits));
+            }
+            return Ok(Selected::Value(result));
         }
         let digits = constant.text.trim().trim_start_matches('-');
         let zero = digits.strip_prefix("0x").is_some_and(|rest| {

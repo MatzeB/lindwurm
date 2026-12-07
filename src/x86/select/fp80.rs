@@ -5,7 +5,7 @@
 //! memory in the frame; whole expressions fuse into one `X87_EXPR` pseudo.
 
 use super::{Result, Selected, Selector};
-use crate::ir::{OperationId, ValueId};
+use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
@@ -735,5 +735,431 @@ impl Selector<'_> {
             converted[position] = built.result(&format!("dst{}", number + 1));
         }
         Ok((built.state().expect("a bridge's state"), converted))
+    }
+}
+
+/// An x87 input a reader loads itself (Python `_DirectInput`): the state ordering the load, the
+/// load's suffix (`s`, `l`, `t`, or `z` and `1` for `fldz` and `fld1`) and its memory.
+#[derive(Clone)]
+struct DirectInput {
+    state: ValueId,
+    suffix: char,
+    address: Option<crate::x86::operands::ConstantAddress>,
+}
+
+/// The single or double bits of an extended value they hold exactly as a normal number or zero
+/// (Python's exact `convert` to `fmt` whose result is not subnormal).
+fn exact_narrowing(bits: u128, width: u32, fraction: u32) -> Option<u128> {
+    let sign = (bits >> 79) & 1;
+    let exponent = ((bits >> 64) & 0x7FFF) as i64;
+    let mantissa = bits & ((1u128 << 64) - 1);
+    if exponent == 0 && mantissa == 0 {
+        return Some(sign << (width - 1));
+    }
+    let bias = (1i64 << (width - fraction - 2)) - 1;
+    let unbiased = exponent - 16383;
+    if unbiased < 1 - bias || unbiased > bias || mantissa & ((1u128 << (63 - fraction)) - 1) != 0 {
+        return None;
+    }
+    Some(
+        (sign << (width - 1))
+            | (((unbiased + bias) as u128) << fraction)
+            | ((mantissa >> (63 - fraction)) & ((1u128 << fraction) - 1)),
+    )
+}
+
+impl Selector<'_> {
+    /// `float_pool_entry` of the legalization: the exact `width` bits in the MIR pool.
+    fn float_pool_entry(&mut self, width: u32, bits: u128) -> String {
+        let base = format!(
+            "const.{}.f{width}.{bits:0w$x}",
+            self.source.name,
+            w = (width / 4) as usize
+        );
+        let (mut name, mut suffix) = (base.clone(), 0);
+        while self
+            .data
+            .is_some_and(|d| d.named_global(name.as_bytes()).is_some())
+        {
+            suffix += 1;
+            name = format!("{base}.{suffix}");
+        }
+        let prefix = format!("@{name} =");
+        let known = self
+            .pool_entries
+            .iter()
+            .any(|l| l.trim_start().starts_with(&prefix))
+            || self
+                .source
+                .constant_pool
+                .as_deref()
+                .is_some_and(|p| p.lines().any(|l| l.trim_start().starts_with(&prefix)));
+        if !known {
+            let llvm = if width == 32 {
+                LlvmType::Float
+            } else {
+                LlvmType::Double
+            }
+            .to_llvm()
+            .expect("a float type");
+            let literal = crate::llvm_text::floating::format_floating_bits(&llvm, bits)
+                .expect("a float literal");
+            let type_text = if width == 32 { "float" } else { "double" };
+            self.pool_entries.push(format!(
+                "@{name} = private unnamed_addr constant {type_text} {literal}, align {}",
+                width / 8
+            ));
+        }
+        name
+    }
+
+    /// How a reader loads the constant `bits` (Python `_constant_input`).
+    fn constant_input(&mut self, bits: u128) -> DirectInput {
+        use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
+        let state = self.frame_setup();
+        if bits == 0 {
+            return DirectInput {
+                state,
+                suffix: 'z',
+                address: None,
+            };
+        }
+        if bits == 0x3FFF_8000_0000_0000_0000 {
+            return DirectInput {
+                state,
+                suffix: '1',
+                address: None,
+            };
+        }
+        // Narrow only canonical finite encodings. A narrower subnormal could raise the
+        // denormal-operand exception even when the extended value was normal, so use the
+        // full-width pool for those values.
+        let exponent = (bits >> 64) & 0x7FFF;
+        let mut entry = None;
+        let mut suffix = 't';
+        if (0 < exponent && exponent < 0x7FFF && bits & (1 << 63) != 0) || bits == 1 << 79 {
+            for (width, fraction, narrower) in [(32, 23, 's'), (64, 52, 'l')] {
+                if let Some(narrow) = exact_narrowing(bits, width, fraction) {
+                    entry = Some(self.float_pool_entry(width, narrow));
+                    suffix = narrower;
+                    break;
+                }
+            }
+        }
+        let entry = entry.unwrap_or_else(|| self.vector_pool_entry_public(bits, 0, 128));
+        DirectInput {
+            state,
+            suffix,
+            address: Some(ConstantAddress {
+                offset: 0,
+                relocation: Relocation::RipRel,
+                target: AddressTarget::Symbol(entry),
+            }),
+        }
+    }
+
+    /// A copy of `source` as `opcode` with these properties, in `source`'s block (Python
+    /// `_clone`): the same operands and constraints, except the `dependencies` by operand
+    /// number, which become state operands.
+    fn clone_as(
+        &mut self,
+        source: OperationId,
+        opcode: Opcode,
+        machine: Vec<crate::x86::operands::PropValue>,
+        dependencies: &[(usize, ValueId)],
+    ) -> OperationId {
+        let block = self.cx.operation(source).block.expect("a placed operation");
+        let constraints = self
+            .cx
+            .operation(source)
+            .properties::<crate::mir::OperationProperties>()
+            .expect("MIR properties")
+            .operand_constraints
+            .clone();
+        let mut properties = crate::mir::OperationProperties::machine(opcode);
+        properties.machine = machine;
+        let id = crate::mir::x86_instructions::instruction_op(self.cx, opcode);
+        let operation = self.cx.add_operation(block, id, properties);
+        // `new_mi_operation`: in front of the block's terminator.
+        if !opcode.info().has_trait(traits::TERMINATOR) {
+            let operations = self.cx.block(block).operations();
+            if operations.len() >= 2
+                && self.cx.has_trait(
+                    operations[operations.len() - 2],
+                    &crate::ir::Trait::Terminator,
+                )
+            {
+                let index = operations.len() - 2;
+                self.cx.move_operation(operation, block, index);
+            }
+        }
+        let operands = self.cx.operation(source).operands().to_vec();
+        for (number, (operand, constraint)) in operands.into_iter().zip(constraints).enumerate() {
+            match dependencies.iter().find(|(n, _)| *n == number) {
+                Some(&(_, state)) => {
+                    crate::mir::add_mi_operand(self.cx, operation, Some(state), Some(Type::State));
+                }
+                None => {
+                    let value = self.cx.operand(operand).value;
+                    crate::mir::add_mi_operand(self.cx, operation, value, constraint);
+                }
+            }
+        }
+        operation
+    }
+
+    /// `operation` reading the `inputs` directly (Python `_direct_reader`).
+    fn direct_reader(
+        &mut self,
+        operation: OperationId,
+        program: &str,
+        inputs: &[(usize, DirectInput)],
+    ) {
+        use crate::x86::operands::{AddressProps, PropValue, Relocation};
+        let original =
+            crate::x86::extension_analysis::opcode_of(self.cx, operation).expect("an x87 reader");
+        let mut sorted = inputs.to_vec();
+        sorted.sort_by_key(|(index, _)| *index);
+        let loads: Vec<(usize, char)> = sorted
+            .iter()
+            .map(|(index, input)| (*index, input.suffix))
+            .collect();
+        let opcode = crate::x86::fp80_opcodes::direct_input_opcode(original, &loads);
+        let code: Vec<String> = program
+            .split_whitespace()
+            .map(|word| {
+                sorted
+                    .iter()
+                    .find(|(index, _)| word == format!("f80:{index}"))
+                    .map_or_else(
+                        || word.to_string(),
+                        |(index, input)| format!("fld{}:{index}", input.suffix),
+                    )
+            })
+            .collect();
+        let old_fields = original.info().properties();
+        let old_values = self
+            .cx
+            .operation(operation)
+            .properties::<crate::mir::OperationProperties>()
+            .expect("MIR properties")
+            .machine
+            .clone();
+        let layout = opcode.info().properties();
+        let mut machine = crate::x86::operands::default_properties(layout);
+        for (field, slot) in layout.iter().zip(machine.iter_mut()) {
+            if field.name == "program" {
+                *slot = PropValue::Template(code.join(" "));
+            } else if let Some(position) = old_fields.iter().position(|f| f.name == field.name) {
+                *slot = old_values[position].clone();
+            }
+        }
+        let dependencies: Vec<(usize, ValueId)> = sorted
+            .iter()
+            .map(|(index, input)| (*index, input.state))
+            .collect();
+        let reader = self.clone_as(operation, opcode, machine, &dependencies);
+        for (index, input) in &sorted {
+            let Some(address) = &input.address else {
+                continue;
+            };
+            let name = format!("fp80_in{index}");
+            let position = layout
+                .iter()
+                .position(|field| field.name == name)
+                .expect("a direct input's address");
+            let mut props = AddressProps::new(AddressKind::Plain);
+            props.address = Some(address.clone());
+            props.scale = 0;
+            self.cx
+                .properties_mut::<crate::mir::OperationProperties>(reader)
+                .expect("MIR properties")
+                .machine[position] = PropValue::Mem(props);
+            if address.relocation == Relocation::StackAddress {
+                let frame = self.frame_setup();
+                crate::mir::add_mi_operand(self.cx, reader, Some(frame), Some(Type::State));
+            }
+        }
+        for result in self.cx.operation(operation).results().to_vec() {
+            let ty = self.cx.value(result).ty.clone();
+            let new = self.cx.add_result(reader, ty);
+            self.cx.replace_uses_with(result, Some(new));
+        }
+        self.cx.invalidate_operation(operation);
+    }
+
+    /// Fold literals and private scalar x87 return homes into their readers (Python
+    /// `fold_direct_inputs`).
+    ///
+    /// An ordinary call's state orders each home read, even across later calls. Restrict the
+    /// fold to readers in the call's block. An edge use or opaque register reader still needs
+    /// the usual XMM representation.
+    pub(super) fn fold_direct_inputs(&mut self) -> Result<()> {
+        use crate::ir::OperandOwner;
+        use crate::x86::emit::fp80::program_of;
+        use crate::x86::extension_analysis::opcode_of;
+        use crate::x86::operands::{AddressProps, PropValue};
+        if self.fp80_scratch.is_none() {
+            return Ok(());
+        }
+        let mut readers: Vec<(OperationId, Vec<(usize, DirectInput)>)> = Vec::new();
+        let mut programs: crate::hash::HashMap<OperationId, String> = Default::default();
+        let mut old_calls = Vec::new();
+        fn reader_inputs(
+            readers: &mut Vec<(OperationId, Vec<(usize, DirectInput)>)>,
+            reader: OperationId,
+            number: usize,
+            input: DirectInput,
+        ) {
+            let position = match readers.iter().position(|(r, _)| *r == reader) {
+                Some(position) => position,
+                None => {
+                    readers.push((reader, Vec::new()));
+                    readers.len() - 1
+                }
+            };
+            let inputs = &mut readers[position].1;
+            match inputs.iter_mut().find(|(n, _)| *n == number) {
+                Some(entry) => entry.1 = input,
+                None => inputs.push((number, input)),
+            }
+        }
+        for block in self.function.blocks(self.cx).to_vec() {
+            for call in self.cx.block(block).operations().to_vec() {
+                let Some(name) = opcode_of(self.cx, call) else {
+                    continue;
+                };
+                if !crate::x86::fp80_opcodes::is_call(name) {
+                    continue;
+                }
+                let Some(opcode) = crate::x86::fp80_opcodes::home_opcode(name) else {
+                    continue;
+                };
+                let results = self.cx.operation(call).results().to_vec();
+                let [state, result] = results[..] else {
+                    continue;
+                };
+                let uses = self.cx.value(result).uses().to_vec();
+                let mut taken = Vec::new();
+                for &operand in &uses {
+                    let operand = self.cx.operand(operand);
+                    let OperandOwner::Operation(owner) = operand.owner else {
+                        break;
+                    };
+                    if self.cx.operation(owner).block != Some(block) {
+                        break;
+                    }
+                    let Some(program) = program_of(self.cx, owner) else {
+                        break;
+                    };
+                    let word = format!("f80:{}", operand.number);
+                    if !program.split_whitespace().any(|w| w == word) {
+                        break;
+                    }
+                    taken.push((owner, operand.number));
+                    programs.insert(owner, program);
+                }
+                if taken.is_empty() || taken.len() != uses.len() {
+                    continue;
+                }
+                let slot = self.argument_slot(None, None);
+                self.slots[slot].base_name = "fp80.call".to_string();
+                self.slots[slot].size = 16;
+                self.slots[slot].alignment = 16;
+                self.slots[slot].does_not_escape = true;
+                let address = self.stack_address(slot, 0);
+                let fields = name.info().properties();
+                let mut machine = self
+                    .cx
+                    .operation(call)
+                    .properties::<crate::mir::OperationProperties>()
+                    .expect("MIR properties")
+                    .machine
+                    .clone();
+                let a = fields
+                    .iter()
+                    .position(|field| field.name == "a")
+                    .expect("a call's home");
+                let mut home = AddressProps::new(AddressKind::Plain);
+                home.address = Some(address.clone());
+                machine[a] = PropValue::Mem(home);
+                let new_call = self.clone_as(call, opcode, machine, &[]);
+                let new_state = self.cx.add_result(new_call, Type::State);
+                self.cx.replace_uses_with(state, Some(new_state));
+                for (owner, number) in taken {
+                    reader_inputs(
+                        &mut readers,
+                        owner,
+                        number,
+                        DirectInput {
+                            state: new_state,
+                            suffix: 't',
+                            address: Some(address.clone()),
+                        },
+                    );
+                }
+                old_calls.push(call);
+            }
+        }
+
+        for (value, bits) in self.fp80_constants.clone() {
+            let mut source = None;
+            for operand in self.cx.value(value).uses().to_vec() {
+                let operand = self.cx.operand(operand);
+                let OperandOwner::Operation(reader) = operand.owner else {
+                    continue;
+                };
+                let number = operand.number;
+                let mut program = program_of(self.cx, reader);
+                if opcode_of(self.cx, reader) == Some(X87_TO_ABI80) {
+                    program = Some("f80:1 outst0".to_string());
+                }
+                let Some(program) = program else {
+                    continue;
+                };
+                let word = format!("f80:{number}");
+                if !program.split_whitespace().any(|w| w == word) {
+                    continue;
+                }
+                if source.is_none() {
+                    source = Some(self.constant_input(bits));
+                }
+                reader_inputs(&mut readers, reader, number, source.clone().expect("made"));
+                programs.insert(reader, program);
+            }
+        }
+
+        // Use lists need not be in definition order. Visit the readers in the selected block
+        // order so the transformation is deterministic.
+        for block in self.function.blocks(self.cx).to_vec() {
+            for operation in self.cx.block(block).operations().to_vec() {
+                if let Some((_, inputs)) = readers.iter().find(|(r, _)| *r == operation) {
+                    let inputs = inputs.clone();
+                    let program = programs[&operation].clone();
+                    self.direct_reader(operation, &program, &inputs);
+                }
+            }
+        }
+        for call in old_calls {
+            self.cx.invalidate_operation(call);
+        }
+        for (value, _) in self.fp80_constants.clone() {
+            let ValueProducer::Operation(owner) = self.cx.value(value).owner else {
+                continue;
+            };
+            if self.cx.operation(owner).block.is_none() {
+                continue;
+            }
+            let used = self
+                .cx
+                .operation(owner)
+                .results()
+                .iter()
+                .any(|&result| !self.cx.value(result).uses().is_empty());
+            if !used {
+                self.cx.invalidate_operation(owner);
+            }
+        }
+        Ok(())
     }
 }
