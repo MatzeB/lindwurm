@@ -47,6 +47,45 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-07 00:22 UTC `072d6125` and `6b474d95` — Direct x87 call homes and literal loads
+
+Zen 5 Ryzen 9 9950X, baseline `7cf28657`, LLVM 23.1.0. The two
+stages are private call-result homes, then direct extended constants.
+Fixed-seed Folly TDigest relinks replace one TU against the same
+remaining inputs. The libstdc++ driver checks identical hexadecimal sums
+for 4,096 normal and canonical draws in each arm.
+
+| DynamoRIO scope | Base Ir | Homes Ir | Both Ir | llc Ir |
+| --- | ---: | ---: | ---: | ---: |
+| `generate_canonical` wrapper | 491,596 | 462,924 | 426,060 | 323,584 |
+| `normal_distribution::operator()` | 838,599 | 826,311 | 805,607 | 776,675 |
+| Driver main image | 1,629,626 | 1,588,666 | 1,531,098 | 1,365,646 |
+| Public TDigest p999 wrapper, two-query run | 6,132,590 | 6,132,585 | 5,955,173 | 5,932,135 |
+| `automotive-basicmath` `SolveCubic` | 8,427,031 | 8,427,031 | 7,658,738 | 4,950,609 |
+
+The canonical wrapper shrinks from 467 to 400 bytes (llc 265).
+Basicmath passes every reference check and shrinks from 3,922 to
+3,862 static code bytes (llc 3,543). Its main image excluding padding
+falls from 39,628,520 to 38,860,227 instructions. The default
+plain and PGO+ThinLTO assembly inputs contain no `x86_fp80` IR.
+
+Perf 7.3.7, alternating compiler order, five pairs per CPU on CPUs 2
+and 10. Paired median cycles ratios with the full observed range:
+
+| Command | Homes/base | Both/base | Both/llc |
+| --- | ---: | ---: | ---: |
+| Canonical driver repeated 64 times | 0.973 (0.960–0.989) | 0.914 (0.901–0.921) | 1.115 (1.076–1.120) |
+| TDigest p999, setup and 262,146 queries | 0.999 (0.948–1.007) | 0.995 (0.931–1.004) | 1.009 (1.002–1.018) |
+| Basicmath reference | 1.001 (0.988–1.016) | 1.002 (0.991–1.007) | 1.021 (1.010–1.031) |
+
+Zen 5 nonforwardable store-to-load conflicts
+(`ls_bad_status2.stli_other`) in the repeated canonical driver fall
+from 4.17M to 1.90M with homes and 1.84M with both changes. The
+call homes remove all eight static adjacent FSTPT/MOVUPS pairs in the
+public TDigest TU. Its timed query still takes 3,129,344 instructions
+for 16,384 extra iterations in every arm. The lognormal generator
+runs in suspended setup in the public benchmark.
+
 ## 2026-12-06 23:18 UTC `ef84cd62` and `379a2f25` — Packed word shifts and byte truncation
 
 Baseline `21b64c2d8` and llc -O3 on the same LLVM 23.1.0 IR. Plain

@@ -3788,9 +3788,11 @@ lead L10; the completed FMA-addend work also covers that review's miniGMG case.
   intermediate values on the x87 stack. Costed regions retain one value
   across shared expressions and compatible block arguments, and another in
   a local ten-byte spill. Their XMM copies disappear where all uses can read
-  the x87 homes. General spill homes and scheduling more residents remain
-  follow-ups, particularly where values need to survive a call. Preserve
-  extended precision and the empty-stack invariant at calls.
+  the x87 homes. Scalar x87 call results with local x87 readers use
+  private frame homes, and x87 readers load constants directly. General
+  spill homes for other live values and scheduling more residents remain
+  follow-ups. Preserve extended precision and the empty-stack invariant
+  at calls.
 
 miniAMR repeats the vector seed-broadcast and short-row setup patterns;
 miniGMG `smooth` now uses the signed FMA forms. Its `DoBufferCopy`
