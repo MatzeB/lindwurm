@@ -1,0 +1,249 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// From gallop_tail.ll: a gallop search ends in a linear scan loop, which the
+// test in front of the search also enters directly. The scan follows the
+// search and is entered and left by falling through; the direct entry jumps.
+// The bypass goes through the block of its edge, which holds a copy.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @sweep(ptr, i64, i32)
+}
+g = import generic
+func @sweep {
+  ^entry(%0:state, %base:llvm<ptr>, %n:llvm<i64>, %iters:llvm<i32>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [2]
+    %limit:llvm<i64> = g.shl %n, %5
+    %6:llvm<i64> = g.iconst [-4]
+    %short:llvm<i64> = g.add %limit, %6
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %n, %4
+    %end:llvm<ptr> = g.ptr_add %base, %gep.prep.0
+    %endint:llvm<i64> = g.ptrtoint %end
+    %7:llvm<i64> = g.iconst [32]
+    %8:llvm<i32> = g.iconst [1]
+    %baseint:llvm<i64> = g.ptrtoint %base
+    g.br
+    > ^round %0, %1, %1, %2
+  ^round(%9:state, %pos:llvm<i64>, %acc:llvm<i64>, %i:llvm<i32>):
+    %want:llvm<i64> = g.add %pos, %3
+    %inside:llvm<i1> = g.icmp [pred=$g.ult] %want, %n
+    %next:llvm<i64> = g.select %inside, %want, %3
+    %gep.prep.2:llvm<i64> = g.mul [flags=("nsw")] %next, %4
+    %tptr:llvm<ptr> = g.ptr_add %base, %gep.prep.2
+    %t:llvm<i32>, %10:state = g.load [align=4] %tptr, %9
+    %offset:llvm<i64> = g.shl [flags=("nuw", "nsw")] %pos, %5
+    %start.off:llvm<i64> = g.select %inside, %offset, %1
+    %far:llvm<i1> = g.icmp [pred=$g.ult] %start.off, %short
+    %start:llvm<ptr> = g.ptr_add %base, %start.off
+    g.br [probabilities=(0x40000000, 0x40000000)] %far
+    > ^gallop.preheader %10
+    > ^scan.entry %10, %end, %start
+  ^gallop.preheader(%11:state):
+    g.br
+    > ^gallop %11, %start, %3
+  ^gallop(%12:state, %g.first:llvm<ptr>, %step:llvm<i64>):
+    %gep.prep.5:llvm<i64> = g.mul [flags=("nsw")] %step, %4
+    %probe:llvm<ptr> = g.ptr_add %g.first, %gep.prep.5
+    %pv:llvm<i32>, %13:state = g.load [align=4] %probe, %12
+    %plt:llvm<i1> = g.icmp [pred=$g.ult] %pv, %t
+    g.br [probabilities=(0x7c000000, 0x04000000)] %plt
+    > ^grow %13
+    > ^narrowed %13, %step, %g.first, %probe
+  ^grow(%14:state):
+    %step2:llvm<i64> = g.shl [flags=("nsw")] %step, %3
+    %g.next:llvm<ptr> = g.ptr_add %probe, %4
+    %gint:llvm<i64> = g.ptrtoint %g.next
+    %left.b:llvm<i64> = g.sub %endint, %gint
+    %left:llvm<i64> = g.ashr [flags=("exact")] %left.b, %5
+    %more:llvm<i1> = g.icmp [pred=$g.slt] %step2, %left
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^gallop %14, %g.next, %step2
+    > ^narrowed %14, %left, %g.next, %end
+  ^narrowed(%15:state, %len:llvm<i64>, %lo:llvm<ptr>, %hi:llvm<ptr>):
+    %wide:llvm<i1> = g.icmp [pred=$g.sgt] %len, %7
+    g.br [probabilities=(0x40000000, 0x40000000)] %wide
+    > ^bisect.preheader %15
+    > ^scan.entry %15, %hi, %lo
+  ^bisect.preheader(%16:state):
+    g.br
+    > ^bisect %16, %len, %lo, %hi
+  ^bisect(%17:state, %b.len:llvm<i64>, %b.lo:llvm<ptr>, %b.hi:llvm<ptr>):
+    %half:llvm<i64> = g.lshr %b.len, %3
+    %gep.prep.8:llvm<i64> = g.mul [flags=("nsw")] %half, %4
+    %mid:llvm<ptr> = g.ptr_add %b.lo, %gep.prep.8
+    %mv:llvm<i32>, %18:state = g.load [align=4] %mid, %17
+    %mlt:llvm<i1> = g.icmp [pred=$g.ult] %mv, %t
+    %b.hi2:llvm<ptr> = g.select %mlt, %b.hi, %mid
+    %hint:llvm<i64> = g.ptrtoint %b.hi2
+    %mid1:llvm<ptr> = g.ptr_add %mid, %4
+    %b.lo2:llvm<ptr> = g.select %mlt, %mid1, %b.lo
+    %loint:llvm<i64> = g.ptrtoint %b.lo2
+    %span:llvm<i64> = g.sub %hint, %loint
+    %b.len2:llvm<i64> = g.ashr [flags=("exact")] %span, %5
+    %still:llvm<i1> = g.icmp [pred=$g.sgt] %b.len2, %7
+    g.br [probabilities=(0x7c000000, 0x04000000)] %still
+    > ^bisect %18, %b.len2, %b.lo2, %b.hi2
+    > ^bisect.loopexit %18
+  ^bisect.loopexit(%19:state):
+    g.br
+    > ^scan.entry %19, %b.hi2, %b.lo2
+  ^scan.entry(%20:state, %s.hi:llvm<ptr>, %s.lo:llvm<ptr>):
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %s.lo, %s.hi
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^scanned %20, %s.hi
+    > ^scan.preheader %20
+  ^scan.preheader(%21:state):
+    g.br
+    > ^scan %21, %s.lo
+  ^scan(%22:state, %s:llvm<ptr>):
+    %sv:llvm<i32>, %23:state = g.load [align=4] %s, %22
+    %slt:llvm<i1> = g.icmp [pred=$g.ult] %sv, %t
+    g.br [probabilities=(0x7c000000, 0x04000000)] %slt
+    > ^scan.next %23
+    > ^scan.scan.loopexit_crit_edge %23
+  ^scan.next(%24:state):
+    %s.inc:llvm<ptr> = g.ptr_add %s, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %s.inc, %s.hi
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^scan.loopexit %24, %s.hi
+    > ^scan %24, %s.inc
+  ^scan.scan.loopexit_crit_edge(%25:state):
+    g.br
+    > ^scan.loopexit %25, %s
+  ^scan.loopexit(%26:state, %found.merge:llvm<ptr>):
+    g.br
+    > ^scanned %26, %found.merge
+  ^scanned(%27:state, %found:llvm<ptr>):
+    %i.next:llvm<i32> = g.add %i, %8
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %iters
+    %fint:llvm<i64> = g.ptrtoint %found
+    %fo:llvm<i64> = g.sub %fint, %baseint
+    %fi:llvm<i64> = g.ashr [flags=("exact")] %fo, %5
+    %acc.next:llvm<i64> = g.add %acc, %fi
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^round %27, %next, %acc.next, %i.next
+    > ^out %27
+  ^out(%28:state):
+    g.return
+    > ^exit %28, %acc.next
+  ^exit(%29:state, %30:llvm<i64>):
+}
+// ```output
+// sweep:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r12, -32
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %rbx, -40
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 48
+// 	leaq	-4(,%rsi,4), %rax
+// 	leaq	(%rdi,%rsi,4), %rcx
+// 	xorl	%r8d, %r8d
+// 	xorl	%r9d, %r9d
+// 	xorl	%r10d, %r10d
+// 	.p2align	4
+// .LBB0_1:
+// 	leaq	(,%r9,4), %r11
+// 	incq	%r9
+// 	xorl	%r14d, %r14d
+// 	cmpq	%rsi, %r9
+// 	movl	$1, %ebx
+// 	cmovaeq	%rbx, %r9
+// 	cmovaeq	%r14, %r11
+// 	leaq	(%rdi,%r11), %r15
+// 	movl	(%rdi,%r9,4), %r12d
+// 	cmpq	%rax, %r11
+// 	jae	.LBB0_18
+// 	movl	$1, %r11d
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// 	.p2align	6,,35
+// .LBB0_3:
+// 	leaq	(%r15,%r11,4), %r14
+// 	cmpl	%r12d, (%r15,%r11,4)
+// 	jae	.LBB0_6
+// 	leaq	4(%r14), %r15
+// 	addq	%r11, %r11
+// 	movq	%rcx, %r14
+// 	subq	%r15, %r14
+// 	sarq	$2, %r14
+// 	cmpq	%r14, %r11
+// 	jl	.LBB0_3
+// 	movq	%r14, %r11
+// 	movq	%rcx, %r14
+// .LBB0_6:
+// 	cmpq	$32, %r11
+// 	jg	.LBB0_9
+// 	jmp	.LBB0_11
+// 	.p2align	4
+// 	.p2align	6,,33
+// .LBB0_7:
+// 	leaq	(%r15,%r11,4), %r14
+// .LBB0_8:
+// 	movq	%r14, %r11
+// 	subq	%r15, %r11
+// 	sarq	$2, %r11
+// 	cmpq	$32, %r11
+// 	jle	.LBB0_11
+// .LBB0_9:
+// 	shrq	$1, %r11
+// 	cmpl	%r12d, (%r15,%r11,4)
+// 	jae	.LBB0_7
+// 	leaq	(%r15,%r11,4), %r15
+// 	addq	$4, %r15
+// 	jmp	.LBB0_8
+// 	.p2align	4
+// .LBB0_11:
+// 	movq	%r14, %r11
+// .LBB0_12:
+// 	cmpq	%r11, %r15
+// 	jne	.LBB0_14
+// 	movq	%r11, %r15
+// 	jmp	.LBB0_17
+// 	.p2align	5
+// .LBB0_14:
+// 	cmpl	%r12d, (%r15)
+// 	jae	.LBB0_17
+// 	addq	$4, %r15
+// 	cmpq	%r11, %r15
+// 	jne	.LBB0_14
+// 	movq	%r11, %r15
+// .LBB0_17:
+// 	subq	%rdi, %r15
+// 	sarq	$2, %r15
+// 	addq	%r15, %r10
+// 	incl	%r8d
+// 	cmpl	%edx, %r8d
+// 	jb	.LBB0_1
+// 	jmp	.LBB0_19
+// 	.p2align	4
+// .LBB0_18:
+// 	movq	%rcx, %r11
+// 	jmp	.LBB0_12
+// .LBB0_19:
+// 	movq	%r10, %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 40
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -67,15 +67,12 @@ func @push_back {
 // 	movq	8(%rdi), %rbx
 // 	leaq	16(%rdi), %rcx
 // 	cmpq	%rcx, %rax
-// 	jne	.LBB0_2
-// 	movl	$15, %ecx
-// 	jmp	.LBB0_3
-// .LBB0_2:
+// 	je	.LBB0_5
 // 	movq	(%rcx), %rcx
-// .LBB0_3:
+// .LBB0_2:
 // 	leaq	1(%rbx), %r14
 // 	cmpq	%rcx, %r14
-// 	jbe	.LBB0_5
+// 	jbe	.LBB0_4
 // 	movl	%esi, (%rsp)
 // 	movq	%r14, %rsi
 // 	movq	%rdi, 8(%rsp)
@@ -85,7 +82,7 @@ func @push_back {
 // 	movq	%rax, %rdi
 // 	movq	%rcx, %rax
 // 	movl	(%rsp), %esi
-// .LBB0_5:
+// .LBB0_4:
 // 	movb	%sil, (%rax,%rbx)
 // 	movq	%r14, 8(%rdi)
 // 	movb	$0, 1(%rax,%rbx)
@@ -96,6 +93,10 @@ func @push_back {
 // 	popq	%r14
 // 	.cfi_def_cfa_offset 8
 // 	retq
+// .LBB0_5:
+// 	.cfi_def_cfa_offset 48
+// 	movl	$15, %ecx
+// 	jmp	.LBB0_2
 // 	.cfi_endproc
 // ```
 func @either {

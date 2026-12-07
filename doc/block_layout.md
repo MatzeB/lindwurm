@@ -348,6 +348,18 @@ retain their separate policy. This covers nested triangles as well as diamonds;
 strongly cold arms can still be outlined. It is a constraint on the existing
 greedy algorithm, not a port of LLVM's full chain builder or tail duplication.
 
+Two things hid such a triangle. Allocation leaves the copies an edge needs
+in a block of its own, so a branch that bypasses the arm goes to that block
+and only its jump reaches the join; the rule judges the branch, through the
+block, against the join and lets the block's jump stand or fall with it. And
+the join may be the header of a loop nested in the source's loop, entered
+from the arm and straight from the test in front of it: folly's gallop
+search narrows a range and ends in a linear scan, unless the range is short
+from the start. On a frequency tie the scan went in front of the search,
+behind the bypass's block; the search then jumped into the scan and the
+scan jumped out over the search. Kept in order, the search falls into the
+scan and the scan out of the loop.
+
 A simple diamond needs one jump over a sibling arm whichever arm comes first.
 For balanced diamonds, keep the more frequent arm next to the join and put the
 other arm first, so the less frequent path pays for that jump. On a

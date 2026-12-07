@@ -99,6 +99,7 @@ from mir.mifunction import (
 )
 from mir.mioperation import (
     IS_CALL,
+    MI_CLOBBERS,
     ControlFlowShape,
     MIOperationName,
     ReadState,
@@ -278,9 +279,43 @@ def _diamond_constraints(
     return preferred, rejected
 
 
+def _edge_block_target(
+    block: Block,
+    incoming: dict[Block, list[_Edge]],
+    outgoing: dict[Block, list[_Edge]],
+) -> _Edge | None:
+    """The edge out of `block` if it is the block of one edge: one way in,
+    one jump out, and nothing but what the edge alone needs, copies and
+    constants allocation put there. A branch into it is a branch into where
+    it jumps; an arm that computes something is an arm of its own."""
+    ins = incoming.get(block, [])
+    outs = outgoing.get(block, [])
+    if len(ins) != 1 or len(outs) != 1 or len(block.outs) != 1:
+        return None
+    if not all(_edge_move(operation) for operation in block.operations[:-1]):
+        return None
+    return outs[0]
+
+
+def _edge_move(operation: Operation) -> bool:
+    """Whether `operation` is a copy or constant: one result from at most
+    one operand, no state, no clobbers."""
+    name = operation.name
+    return (
+        isinstance(name, MIOperationName)
+        and len(operation.results) == 1
+        and len(operation.operands) <= 1
+        and not name.has_trait(MI_CLOBBERS)
+        and not any(
+            isinstance(spec, (ReadState, WriteState)) for spec in name.operands_results
+        )
+    )
+
+
 def _preserves_join_order(
     edge: _Edge,
     incoming: dict[Block, list[_Edge]],
+    outgoing: dict[Block, list[_Edge]],
     position: dict[Block, int],
     loops: LoopInfo[Block],
     odds: _JoinOdds,
@@ -291,24 +326,51 @@ def _preserves_join_order(
     Like LLVM's placement rule, require a candidate to carry more than
     its `odds` times a competing edge before breaking the CFG order. Loop
     backedges and exits keep the separate rotation/exit policy.
+
+    A conditional edge into the block of an edge counts as an edge into the
+    block it jumps to, and so does that block's jump, which then stands or
+    falls with it. The join may be the header of a loop nested in the
+    source's: a search that ends in a linear scan loop enters the loop
+    from its arm or straight from the test in front of the arm.
     """
-    # An unconditional predecessor cannot bypass a conditional arm itself.
-    # Preserve its greedy fall-through choice for complex diamonds; imposing
-    # RPO on their sibling arms can put the jump on the more frequent path.
-    if len(edge.source.outs) == 1:
-        return True
-    loop = loops.node2loop[edge.source]
-    if loops.node2loop[edge.target] is not loop:
-        return True
-    start, end = position[edge.source], position[edge.target]
-    if len(incoming[edge.target]) > 1000:
-        return True  # Bound predecessor scans for unusually large joins.
-    for other in incoming[edge.target]:
+    source = edge.source
+    frequency = edge.frequency
+    if len(source.outs) == 1:
+        # The block of an edge from a conditional branch: judge the
+        # branch's edge, through this block, to where it jumps.
+        ins = incoming.get(source, [])
         if (
-            start < position[other.source] < end
+            len(ins) != 1
+            or _edge_block_target(source, incoming, outgoing) is not edge
+            or len(ins[0].source.outs) == 1
+        ):
+            # An unconditional predecessor cannot bypass a conditional arm
+            # itself. Preserve its greedy fall-through choice for complex
+            # diamonds; imposing RPO on their sibling arms can put the jump
+            # on the more frequent path.
+            return True
+        bypass = edge
+        source, frequency = ins[0].source, ins[0].frequency
+        join = edge.target
+    else:
+        through = _edge_block_target(edge.target, incoming, outgoing)
+        bypass = through if through is not None else edge
+        join = bypass.target
+    loop = loops.node2loop[source]
+    join_loop = loops.node2loop[join]
+    if join_loop is not loop and not (
+        join_loop.parent is loop and join_loop.members[0] is join
+    ):
+        return True
+    start, end = position[source], position[join]
+    if len(incoming[join]) > 1000:
+        return True  # Bound predecessor scans for unusually large joins.
+    for other in incoming[join]:
+        if (
+            other is not bypass
+            and start < position[other.source] < end
             and loops.node2loop[other.source] is loop
-            and edge.frequency
-            <= odds.of(edge.source, edge.target, other.frequency) * other.frequency
+            and frequency <= odds.of(source, join, other.frequency) * other.frequency
         ):
             return False
     return True
@@ -1229,8 +1291,10 @@ def layout_blocks(
         edge.hottest_in = True
 
     incoming: dict[Block, list[_Edge]] = {}
+    outgoing: dict[Block, list[_Edge]] = {}
     for edge in edges:
         incoming.setdefault(edge.target, []).append(edge)
+        outgoing.setdefault(edge.source, []).append(edge)
     odds = _join_odds(function, blocks, loops, frequencies, successors)
     preferred, rejected = _diamond_constraints(edges, incoming, loops, odds, ties)
     edges = [
@@ -1239,7 +1303,7 @@ def layout_blocks(
         if (edge.source, edge.target) not in rejected
         and (
             (edge.source, edge.target) in preferred
-            or _preserves_join_order(edge, incoming, position, loops, odds)
+            or _preserves_join_order(edge, incoming, outgoing, position, loops, odds)
         )
     ]
 
