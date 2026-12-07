@@ -85,6 +85,9 @@ _DEFAULT_TAGS = {
 }
 
 
+_TYPE_KINDS = ("DIBasicType", "DIDerivedType", "DICompositeType", "DISubroutineType")
+
+
 def _tag(node: MDNode) -> int | None:
     view = DI(node)
     word = view.keyword("tag")
@@ -658,6 +661,11 @@ class UnitBuilder:
         types = self._types(node)
         if len(types) > 1 and types[-1] is None:
             die.child(TAG["unspecified_parameters"])
+        # Types declared in the function: retainedNodes keeps them, and
+        # their scope puts their DIEs under the subprogram's, as llc does.
+        for retained in DI(node).nodes("retainedNodes"):
+            if any(is_kind(retained, kind) for kind in _TYPE_KINDS):
+                self.type_die(retained)
         if object_pointer is not None:
             # llc adds it with the code's attributes, before the rest.
             die.attributes.insert(2, (AT["object_pointer"], Reference(object_pointer)))

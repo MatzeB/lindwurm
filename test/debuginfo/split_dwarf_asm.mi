@@ -6,7 +6,8 @@
 // .debug_info.dwo with the same DWO ID, its strings and addresses indexes
 // into .debug_str_offsets.dwo and .debug_addr (DW_FORM_strx1,
 // DW_FORM_addrx, DW_OP_addrx, DW_OP_GNU_const_index for the thread-local
-// offset), and no relocations in the .dwo sections.
+// offset), a type declared in a function under its subprogram, and no
+// relocations in the .dwo sections.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -252,6 +253,21 @@ func @norm1 {
 //       DW_AT_decl_file "/src/split.c"
 //       DW_AT_decl_line 12
 //       DW_AT_type -> DW_TAG_typedef "point_t"
+//     DW_TAG_structure_type
+//       DW_AT_name "local"
+//       DW_AT_byte_size 8
+//       DW_AT_decl_file "/src/split.c"
+//       DW_AT_decl_line 13
+//       DW_TAG_member
+//         DW_AT_name "sum"
+//         DW_AT_type -> DW_TAG_base_type "long"
+//         DW_AT_decl_file "/src/split.c"
+//         DW_AT_decl_line 13
+//         DW_AT_data_member_location 0
+//   DW_TAG_base_type
+//     DW_AT_name "long"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 8
 //   DW_TAG_variable
 //     DW_AT_name "origin"
 //     DW_AT_type -> DW_TAG_typedef "point_t"

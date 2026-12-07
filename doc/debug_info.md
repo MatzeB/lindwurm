@@ -272,7 +272,8 @@ are rejected as without split DWARF.
   (llc 23 writes none on declarations). Children:
   `formal_parameter`s for the `arg:` variables of `retainedNodes` and of
   the function's records, by argument number, with name, decl and type,
-  and no location yet.
+  and no location yet; then the types declared in the function, which
+  `retainedNodes` keeps too.
 - **Globals**: `DW_TAG_variable` with name, type, `DW_AT_external`, decl,
   `DW_AT_linkage_name`, `DW_AT_location` as `DW_OP_addr sym` (with
   `DW_OP_plus_uconst` for a fragment offset expression) when a global
