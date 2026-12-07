@@ -15,6 +15,13 @@ use crate::hash::HashMap;
 use crate::llvm_ir::{DebugNodeKind as K, GlobalId, MetadataId, MetadataValue, Module};
 use std::cell::RefCell;
 
+const TYPE_KINDS: [K; 4] = [
+    K::BasicType,
+    K::DerivedType,
+    K::CompositeType,
+    K::SubroutineType,
+];
+
 /// What emission says about one function with a subprogram: the subprogram, the local
 /// variables its records name, and its code's labels and section.
 #[derive(Clone, Debug)]
@@ -872,6 +879,16 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         let types = self.types(node);
         if types.len() > 1 && types.last() == Some(&MetadataValue::Null) {
             self.tree.child(die, TAG.get("unspecified_parameters"));
+        }
+        // Types declared in the function: retainedNodes keeps them, and their scope puts their
+        // DIEs under the subprogram's, as llc does.
+        for retained in self.di(node).nodes("retainedNodes") {
+            if TYPE_KINDS
+                .iter()
+                .any(|&kind| is_kind(self.module, Some(retained), kind))
+            {
+                self.type_die(Some(retained));
+            }
         }
         if let Some(object_pointer) = object_pointer {
             // llc adds it with the code's attributes, before the rest.
