@@ -661,6 +661,20 @@ off loops whose trip count the IR does not say. That is where a hot entry
 into a short loop pays the most: an outer loop around a search that
 usually stops at once. A profile gives the real rounds.
 
+Tried and dropped (`68f6542a` on branch `claude_3_ii3`, reverted there by
+`2d9cf45a`): jumping only where a fall-through would run 16 bytes of padding
+or more on average. Where the code before the row ends is unknown, the own
+alignment A pads (A - 1) / 2 bytes on average, and the directive then
+starts at each multiple of A in the line alike; behind a 16-byte alignment
+with K below 32 that is 11.5 bytes, and the entry fell through. It was meant
+for Folly's `stdfind_scalar` json loop, entered by a jump over 13 bytes of
+ordinary alignment in a work report's binary. In ours the same loop
+landed where the directive added 16 more, and the fall-through ran 29
+bytes of nops, slower than the jump; the same assembly with only that jump
+turned into a nop, at unchanged addresses, was as slow. An average cannot
+see where the code lands, and a bound on the expected padding moves
+neither way reliably (`doc/benchmark_log.md`, 2026-12-07).
+
 ## History
 
 The first version was plain Pettis–Hansen chaining in one run over all edges,

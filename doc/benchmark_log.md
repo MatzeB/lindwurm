@@ -47,6 +47,76 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-07 03:50 UTC `99e0a61a` to `aaf35403`, parked: store windows above escaping objects; `68f6542a`, dropped: expected-padding entry jumps
+
+Branch `claude_3_ii3` on main `e4c56371`, all variants parked or dropped
+(doc/x86_stack_coloring.md, "Not done: store windows above escaping
+objects"; doc/block_layout.md, "Line runs"). Zen 5.
+
+**The hazard on Zen 5.** Microbenchmark
+`~/bench_reports_keep/ii3/sfmask/sfmask.ll` (untimed, CPU 3, 200M
+iterations): a 32-byte `vmovdqu8` store under a 12-byte mask, then an
+8-byte reload.
+
+| Reload | Cycles per iteration | `ls_bad_status2.stli_other` per iteration |
+| --- | ---: | ---: |
+| at +0, inside the masked bytes | 14.0 | 2.0 |
+| at +16, past the mask, inside 32 | 14.0 | 1.0 |
+| at +24, past the mask, inside 32 | 14.0 | 1.0 |
+| at +32, outside | 1.0 | 0 |
+| unmasked 32-byte store, reload at +16 | 1.0 | 0 (forwarded) |
+
+**The target.** Folly `ConvBenchmark.cpp` built with our backend against
+the folly_full build: `u64ToStringClibMeasure(12)` took 4.61 ns on main and
+4.60 ns with `99e0a61a`, and blocked loads were equal (about 50K per
+untimed run). Our frame never had the hazard; only the pushed RBX lies in
+the window.
+
+**Variants** (what each guards: doc/x86_stack_coloring.md): `99e0a61a` (c1)
+all escaping objects, every reloaded slot; `0b87d88f` (c3) objects below 32
+bytes; `4f1e1fd5` (c4) only slots read within 16 instructions after a
+call; `b9efd872` (c5) c4 without guarding escaping objects read after the
+call; `aaf35403` (c6) c5 with escaping objects at the far end of the frame.
+`0b87d88f` sits on `68f6542a`, which changes no frame. Static frame bytes
+(all programs) and DynamoRIO-executed 32-bit RSP displacements (programs
+whose assembly changed) against main, PGO+ThinLTO / plain. RBP-relative
+accesses did not move; executed instructions stayed within 0.01% for the
+frame changes alone.
+
+| Frame bytes | c1 | c3 | c4 | c5 | c6 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| default | +2.7 / +3.9% | +2.0 / +3.0% | +1.6 / +4.4% | +1.4 / +2.0% | +1.0 / +1.8% |
+| folly | +16.5 / +18.9% | +13.6 / +15.7% | +8.9 / +11.0% | +7.1 / +7.9% | +3.2 / +4.3% |
+| spec2006-redist | +2.7 / +3.1% | +2.1 / +2.4% | +2.3 / +2.7% | +1.4 / +1.6% | +0.8 / +1.0% |
+
+| Executed RSP disp32 | c1 | c3 | c4 | c5 | c6 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| default | +2.1 / +1.5% | +0.2 / +0.2% | +1.1 / +1.6% | +0.8 / +1.0% | +15.8 / +5.5% |
+| folly | +14.9 / +31.9% | +9.8 / +11.5% | +3.2 / +7.1% | +1.2 / +6.7% | +24.1 / +24.7% |
+| spec2006-redist | +11.6 / +41.0% | +11.6 / +41.0% | +5.2 / +27.6% | +5.2 / +11.2% | +2.1 / +44.0% |
+
+With c5, gobmk's frames grew 1.2 / 1.3% and its executed 32-bit RSP
+displacements 4.8 / 11.8% (`order_moves`: slots read after `countlib`
+above the windows of its escaping arrays). sqlite3 (built on its own),
+c1 against c5: frame bytes +8.5 against +4.8% with PGO and +8.0 against
++3.6% plain, executed 32-bit RSP displacements +2.6 against +0.8% and
++21.5 against +13.7%; c5 added 0.055% instructions plain.
+
+**Cycles**, CPU 2, three rounds, two offsets, the 12 to 15 timed workloads
+whose assembly changed, against main: c1 +0.14% default PGO
+(Shootout-C++/lists1 +1.2%), +0.11% folly PGO (conv-train +1.1%), +0.36%
+default plain (lists1 +4.9%), -0.12% folly plain. With `68f6542a` on top:
++0.10%, +0.20%, -0.22% and -0.08%.
+
+**Expected-padding entry jumps** (`68f6542a`). DynamoRIO: executed direct
+jumps -1.5% default PGO, -7.0% default plain, -5.6% folly plain, with
+instructions +0.007% to +0.017% from the nops run instead. The relinked
+`find_first_of_bench` json case got slower: `stdfind_scalar(0x00)` 70 ->
+99 ps (96 to 103 in every round against 67 to 70), `(0x01)` 178 -> 265 ps.
+The fall-through there ran 29 bytes of padding (13 of the loop's own
+alignment, 16 of the fetch-line directive); `99e0a61a` with only that jump
+turned into a two-byte nop, at unchanged addresses, was as slow.
+
 ## 2026-12-07 00:22 UTC `072d6125` and `6b474d95` — Direct x87 call homes and literal loads
 
 Zen 5 Ryzen 9 9950X, baseline `7cf28657`, LLVM 23.1.0. The two

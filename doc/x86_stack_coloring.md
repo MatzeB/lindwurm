@@ -80,6 +80,50 @@ can set `CGContext.stack_coloring` or pass `stack_coloring=False` to
 `x86_layout_frame`. The generic algorithm is described in
 [stack_coloring.md](stack_coloring.md).
 
+### Not done: store windows above escaping objects
+
+A callee given the address of a local may store past the bytes it was asked
+to. glibc's AVX-512 `memset` and `memcpy` write one masked 32-byte vector for
+any size below 32, and store forwarding treats a masked store as covering all
+32 bytes: a load from any of them, masked or not, that issues while the store
+is in flight waits for it to retire. Measured on Skylake in a work report
+(Folly `u64ToStringClib`, a pushed argument reloaded right after the `memset`
+that clears a `std::string` buffer 24 bytes below it) and on Zen 5 with a
+microbenchmark. Frame layout could keep
+the slots it reloads out of the 32 bytes above every address into an
+escaping object, up to the object's last byte plus 31. Five variants were
+tried on branch `claude_3_ii3`:
+
+- `99e0a61a`: no reloaded slot, pushed register, pushed store or frame
+  record in any escaping object's window; escaping objects take no holes.
+- `0b87d88f`: the same, for escaping objects below 32 bytes only, since
+  from 32 bytes glibc stores unmasked vectors ending at the buffer's end.
+  It misses the report's own case: the buffer inside a 32-byte
+  `std::string` starts at +16, and a short store there reaches 16 bytes past
+  the object.
+- `4f1e1fd5`: only slots read within 16 instructions after a call in its
+  block, before another call, stay out of the windows, and the pushes and
+  frame record only where a return follows a call that soon; every other
+  slot may fill a window.
+- `b9efd872`: as `4f1e1fd5`, but an escaping object read after a call (an
+  out-parameter) is not itself guarded. This was the best: it guards the
+  hazard, including the `std::string` and `frexp(x, &e)` shapes, at a
+  fraction of the first variant's cost.
+- `aaf35403`: `b9efd872` with escaping objects at the far end of the frame
+  from its address register. It moved hot, directly indexed arrays out of
+  8-bit displacement range and cost the most executed bytes.
+
+It is parked: our own frames never showed the hazard (in
+`u64ToStringClib` only the pushed RBX, popped at return, lies in the
+window), and every variant costs stack and turns 8-bit stack displacements
+into 32-bit ones, which instruction counts do not see. `b9efd872` still
+cost gobmk and sqlite3 many executed 32-bit RSP displacements, because
+slots read right after a call moved above the windows of their escaping
+arrays; `doc/benchmark_log.md` (2026-12-07) has the counts. To revive it, start from
+`b9efd872` (on `claude_3_ii3`, with `X86Policy.call_store_window` and
+`cg_test.py --call-store-window`), and place the guarded slots below the
+escaping objects rather than above their windows.
+
 ## Lifetime boundaries and remaining alloca work
 
 Fixed allocas start opaque; only those with proven direct access coverage are
