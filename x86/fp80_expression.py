@@ -29,6 +29,7 @@ from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS
 from x86.operands import AddressOperand, AddressProperties
 
 _DIRECT_LOAD_BITS = {"s": 32, "l": 64, "t": 80}
+_DIRECT_LOADS = (*_DIRECT_LOAD_BITS, "z", "1")
 _DIRECT_SUFFIX = "__DIRECT"
 
 
@@ -125,11 +126,12 @@ def direct_input_opcode(
         else:
             # Expression operands were already variadic.
             specs[f"OP_dependency{index}"] = ReadState(None, index)
-        address = f"fp80_in{index}"
-        specs[f"OP_{address}"] = AddressOperand(address, _DIRECT_LOAD_BITS[suffix])
-        fields.append(
-            (address, "AddressProperties", field(default_factory=AddressProperties))
-        )
+        if suffix in _DIRECT_LOAD_BITS:
+            address = f"fp80_in{index}"
+            specs[f"OP_{address}"] = AddressOperand(address, _DIRECT_LOAD_BITS[suffix])
+            fields.append(
+                (address, "AddressProperties", field(default_factory=AddressProperties))
+            )
     specs["OP_program"] = ExpressionProgramSpec("program")
     properties_type = make_dataclass(
         name + "Properties",
@@ -156,11 +158,13 @@ def lookup_direct_input(
     if not separator:
         return None
     opcode = opcodes.get(original)
-    if not isinstance(opcode, MIOperationName):
+    if not isinstance(opcode, MIOperationName) or not issubclass(
+        opcode.properties_type, ScratchProperties
+    ):
         return None
     words = layout.split("_")
     if any(
-        len(word) != 2 or word[0] not in "12345678" or word[1] not in _DIRECT_LOAD_BITS
+        len(word) != 2 or word[0] not in "12345678" or word[1] not in _DIRECT_LOADS
         for word in words
     ):
         return None
@@ -215,6 +219,8 @@ def assembly(
                 code.append("fldt\t$b")
             elif kind in ("flds", "fldl", "fldt"):
                 code.append(f"{kind}\t$fp80_in{number}")
+            elif kind in ("fldz", "fld1"):
+                code.append(kind)
             elif kind in ("f80", "f64", "f32"):
                 if xmm_reads is not None:
                     xmm_reads.add(int(number))
@@ -245,6 +251,11 @@ def assembly(
             code.append("fldt\t$mem")
             sources.insert(0, None)
             depth += 1
+        elif word == "outst0":
+            if depth != 1 or base or resident is not None:
+                raise ValueError("An x87 ABI result needs a single resident value")
+            depth = 0  # Ownership of ST0 passes to the surrounding ABI code.
+            finished = True
         elif word == "outmem80":
             if depth != base + 1 or keep_result:
                 raise ValueError("x87 memory store needs one value")

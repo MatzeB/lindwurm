@@ -53,7 +53,8 @@ class RegionPlan:
 def program(operation: Operation) -> expression.ExpressionProgram | None:
     name = operation.name
     if isinstance(operation.properties, expression.ExpressionProperties):
-        return operation.properties.program
+        code = operation.properties.program
+        return None if code.code.endswith("outst0") else code
     for kind, opcode in fp80.BINARY.items():
         if name is opcode:
             mnemonic = kind.name.removeprefix("f")
@@ -142,6 +143,7 @@ def _barrier(operation: Operation) -> bool:
         or name.has_trait(IS_CALL)
         or name is I_INLINEASM
         or name in fp80.OPCODES
+        or isinstance(operation.properties, expression.ExpressionProperties)
         or name in X87_STACK_BARRIERS
     )
 

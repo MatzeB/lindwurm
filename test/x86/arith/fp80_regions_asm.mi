@@ -29,9 +29,7 @@ func @region_shared {
 // 	.cfi_startproc
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
-// 	movups	.Lconst.region_shared.v128.0000000000003fff8000000000000000(%rip), %xmm1
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	movups	%xmm0, (%rsp)
 // 	fldl	(%rsp)
 // 	faddp	%st, %st(1)
@@ -48,10 +46,6 @@ func @region_shared {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.region_shared.v128.0000000000003fff8000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16383
 // ```
 func @region_loop {
   attributes uwtable
@@ -86,18 +80,14 @@ func @region_loop {
 // 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
-// 	movups	.Lconst.region_loop.v128.0000000000003fff8000000000000000(%rip), %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	jmp	.LBB1_1
+// 	movaps	%xmm0, %xmm1
 // 	.p2align	5
-// 	.p2align	6,,35
 // .LBB1_1:
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
 // 	fld	%st(0)
 // 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm2
+// 	movups	16(%rsp), %xmm1
 // 	decl	%edi
 // 	jne	.LBB1_1
 // 	movups	%xmm0, (%rsp)
@@ -109,10 +99,6 @@ func @region_loop {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.region_loop.v128.0000000000003fff8000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16383
 // ```
 func @region_call {
   attributes uwtable
@@ -147,21 +133,19 @@ func @region_call {
 // 	retq
 // .LBB2_2:
 // 	.cfi_def_cfa_offset 80
-// 	movups	.Lconst.region_call.v128.0000000000003fff8000000000000000(%rip), %xmm0
-// 	movups	(%rsp), %xmm1
+// 	movups	(%rsp), %xmm0
+// 	fld1
 // 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
-// 	movups	%xmm1, 16(%rsp)
 // 	fldl	16(%rsp)
 // 	faddp	%st, %st(1)
 // 	fld	%st(0)
 // 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm0
+// 	movups	32(%rsp), %xmm1
 // 	fld	%st(0)
 // 	fdivp	%st, %st(1)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldl	16(%rsp)
 // 	movups	%xmm0, 16(%rsp)
+// 	fldl	16(%rsp)
+// 	movups	%xmm1, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	fsubp	%st, %st(1)
 // 	faddp	%st, %st(1)
@@ -174,10 +158,6 @@ func @region_call {
 // .section	.rodata
 // .Lconst.region_call.f64.bff0000000000000:
 // 	.quad	13830554455654793216
-// .section	.rodata
-// .Lconst.region_call.v128.0000000000003fff8000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16383
 // ```
 func @region_join {
   attributes uwtable
@@ -213,19 +193,16 @@ func @region_join {
 // 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
-// 	movups	.Lconst.region_join.v128.0000000000003fff8000000000000000(%rip), %xmm1
 // 	testb	$1, %dil
 // 	je	.LBB3_2
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
 // 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm1
 // 	jmp	.LBB3_3
 // .LBB3_2:
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	fsubrp	%st, %st(1)
 // 	fld	%st(0)
 // 	fstpt	16(%rsp)
@@ -240,10 +217,6 @@ func @region_join {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.region_join.v128.0000000000003fff8000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16383
 // ```
 func @region_edge {
   attributes uwtable
@@ -279,13 +252,11 @@ func @region_edge {
 // 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
-// 	movups	.Lconst.region_edge.v128.0000000000003fff8000000000000000(%rip), %xmm1
 // 	jmp	.LBB4_1
 // 	.p2align	5
-// 	.p2align	6,,44
+// 	.p2align	6,,37
 // .LBB4_1:
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
 // 	fld	%st(0)
 // 	fstpt	16(%rsp)
@@ -305,8 +276,4 @@ func @region_edge {
 // 	fstp	%st(0)
 // 	jmp	.LBB4_2
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.region_edge.v128.0000000000003fff8000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16383
 // ```

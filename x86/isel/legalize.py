@@ -88,7 +88,7 @@ def pool_name_prefix(function_name: str) -> str:
     return f"const.{function_name}."
 
 
-def _float_pool_entry(function: MIFunction, typ: Type, bits: int) -> GlobalVariable:
+def float_pool_entry(function: MIFunction, typ: Type, bits: int) -> GlobalVariable:
     """Intern exact bits in the MIR pool, without modifying the LLVM module."""
     assert typ in (typ_float, typ_double)
     width = 32 if typ is typ_float else 64
@@ -167,7 +167,7 @@ def _legalize_float_constant(
     if bits == 0:
         # +0.0 is directly selectable as a zeroing idiom. -0.0 is not.
         return False
-    entry = _float_pool_entry(function, typ, bits)
+    entry = float_pool_entry(function, typ, bits)
     pointer = build_constant(function, entry, LegalizedScalarType(PointerType(0), 64))
     block = operation.block
     arbitrary = Operation(ARBITRARY_STATE, block, MIOperationProperties())

@@ -9171,7 +9171,10 @@ def _isel_float_constant(ctx: X86ISel, operation: Operation) -> Value:
     assert isinstance(operation.properties, generic_ops.FConstProperties)
     typ = g.value_type(operation.results[0])
     if typ is typ_x86_fp80:
-        return _isel_vectors._bits(ctx, operation.properties.bits)
+        bits = operation.properties.bits
+        result = _isel_vectors._bits(ctx, bits)
+        ctx.fp80_constants[result] = bits
+        return result
     assert typ in (typ_float, typ_double)
     assert operation.properties.bits == 0, "Nonzero FP constant requires legalization"
     zero = new_mi_operation(x86_instructions.I_V_SET0, ctx.entry)
@@ -9559,7 +9562,7 @@ def _select_function(ctx: X86ISel) -> MIFunction:
 
     _isel_dynamic_stack.thread_stack_pointer(ctx)
     _order_outgoing_stack_arguments(ctx.stack_argument_starts)
-    _isel_fp80.home_call_results(ctx)
+    _isel_fp80.fold_direct_inputs(ctx)
     discard_unused_lifetimes(stack_addresses(ctx.function))
     return ctx.function
 

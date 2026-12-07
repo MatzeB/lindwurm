@@ -2124,6 +2124,13 @@ XMM carrier or a shared scratch lifetime. This requires every use to be a
 supported x87 reader in the call's block. Edge uses, opaque bit readers, and
 exceptional or multi-result calls keep the ordinary register representation.
 
+An x87 reader or a scalar x87 return can load an extended literal directly.
+Positive zero and one use `fldz` and `fld1`. Exact normal binary32 or binary64
+encodings, including the narrower encoding of negative zero, use `flds` or
+`fldl` from the constant pool. Other values use `fldt` with the original bits.
+In particular, narrowing to a subnormal could introduce a denormal-operand
+exception on a load of an originally normal value.
+
 Explicit fp80 memory operations use balanced load/store pseudos. Their user
 memory operand is exactly ten bytes (`fldt`/`fstpt`), even when unaligned or
 volatile; sixteen-byte transfers access only private frame scratch. The

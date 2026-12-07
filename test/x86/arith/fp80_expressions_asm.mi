@@ -148,9 +148,7 @@ func @compare_sum {
 // 	.cfi_startproc
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
-// 	xorps	%xmm2, %xmm2
-// 	movups	%xmm2, (%rsp)
-// 	fldt	(%rsp)
+// 	fldz
 // 	movups	%xmm1, (%rsp)
 // 	fldl	(%rsp)
 // 	movups	%xmm0, (%rsp)
@@ -313,9 +311,7 @@ func @integer_chain {
 // 	.cfi_startproc
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
-// 	movups	.Lconst.integer_chain.v128.0000000000003fff8000000000000000(%rip), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	movq	%rdi, (%rsp)
 // 	fildll	(%rsp)
 // 	faddp	%st, %st(1)
@@ -325,10 +321,6 @@ func @integer_chain {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.integer_chain.v128.0000000000003fff8000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16383
 // ```
 func @deep {
   ^entry(%0:state, %x:llvm<double>):
@@ -383,9 +375,7 @@ func @deep {
 // 	.cfi_startproc
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
-// 	movups	.Lconst.deep.v128.0000000000003fff8000000000000000(%rip), %xmm1
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	fld	%st(0)
 // 	fld	%st(0)
 // 	fld	%st(0)
@@ -401,44 +391,31 @@ func @deep {
 // 	faddp	%st, %st(1)
 // 	faddp	%st, %st(1)
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
 // 	fstpl	16(%rsp)
 // 	movsd	16(%rsp), %xmm0
@@ -446,8 +423,4 @@ func @deep {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.deep.v128.0000000000003fff8000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16383
 // ```

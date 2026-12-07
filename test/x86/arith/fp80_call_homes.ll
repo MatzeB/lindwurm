@@ -17,3 +17,28 @@ define i64 @opaque_call_home(ptr %source) {
   ret i64 %low
 }
 declare x86_fp80 @read_extended(ptr)
+
+define x86_fp80 @literal_zero() {
+  ret x86_fp80 0xK00000000000000000000
+}
+
+define x86_fp80 @literal_one() {
+  ret x86_fp80 0xK3FFF8000000000000000
+}
+
+define x86_fp80 @literal_negative_zero() {
+  ret x86_fp80 0xK80000000000000000000
+}
+
+define x86_fp80 @literal_single() {
+  ret x86_fp80 0xK4000A000000000000000
+}
+
+define x86_fp80 @literal_double() {
+  ret x86_fp80 0xK3FFF8000000000800000
+}
+
+define void @literal_store(ptr %destination) {
+  store x86_fp80 0xK3FFF8000000000000001, ptr %destination, align 16
+  ret void
+}

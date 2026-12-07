@@ -5,6 +5,12 @@ data {
 declare double @call_homes(ptr, ptr, ptr)
 declare i64 @opaque_call_home(ptr)
 declare x86_fp80 @read_extended(ptr)
+declare x86_fp80 @literal_zero()
+declare x86_fp80 @literal_one()
+declare x86_fp80 @literal_negative_zero()
+declare x86_fp80 @literal_single()
+declare x86_fp80 @literal_double()
+declare void @literal_store(ptr)
 }
 g = import generic
 func @call_homes {
@@ -69,4 +75,127 @@ func @opaque_call_home {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
+// ```
+func @literal_zero {
+  ^entry(%0:state):
+    %1:llvm<x86_fp80> = g.fconst [0x0p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<x86_fp80>):
+}
+// ```output
+// literal_zero:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	fldz
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @literal_one {
+  ^entry(%0:state):
+    %1:llvm<x86_fp80> = g.fconst [0x1p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<x86_fp80>):
+}
+// ```output
+// literal_one:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	fld1
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @literal_negative_zero {
+  ^entry(%0:state):
+    %1:llvm<x86_fp80> = g.fconst [-0x0p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<x86_fp80>):
+}
+// ```output
+// literal_negative_zero:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	flds	.Lconst.literal_negative_zero.f32.80000000(%rip)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.literal_negative_zero.f32.80000000:
+// 	.long	2147483648
+// ```
+func @literal_single {
+  ^entry(%0:state):
+    %1:llvm<x86_fp80> = g.fconst [0x1.4p+1]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<x86_fp80>):
+}
+// ```output
+// literal_single:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	flds	.Lconst.literal_single.f32.40200000(%rip)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.literal_single.f32.40200000:
+// 	.long	1075838976
+// ```
+func @literal_double {
+  ^entry(%0:state):
+    %1:llvm<x86_fp80> = g.fconst [0x1.0000000001p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<x86_fp80>):
+}
+// ```output
+// literal_double:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	fldl	.Lconst.literal_double.f64.3ff0000000001000(%rip)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.literal_double.f64.3ff0000000001000:
+// 	.quad	4607182418800021504
+// ```
+func @literal_store {
+  ^entry(%0:state, %destination:llvm<ptr>):
+    %1:llvm<x86_fp80> = g.fconst [0x1.0000000000000002p+0]
+    %2:state = g.store [align=16] %1, %destination, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// literal_store:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	fldt	.Lconst.literal_store.v128.0000000000003fff8000000000000001(%rip)
+// 	fstpt	(%rdi)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.literal_store.v128.0000000000003fff8000000000000001:
+// 	.quad	9223372036854775809
+// 	.quad	16383
 // ```

@@ -66,6 +66,7 @@ class X86ISel(ISelContext):
     # (`CallingConvention.return_pointer`).
     return_pointer: Value | None = field(default=None, repr=False)
     fp80_scratch: StackObject | None = None
+    fp80_constants: dict[Value, int] = field(default_factory=dict, repr=False)
     # The incoming argument slot at each offset from the stack pointer of
     # the entry, by offset and size: one object for the load of an argument
     # and the store of a tail call forwarding stack arguments there, so

@@ -17,6 +17,7 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import CompareProperties
 from isel.isel import Forward, isel_parent
+from llvm_ir.float_format import DOUBLE, SINGLE, X87_EXTENDED, convert
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import Type as LLVMType
@@ -33,6 +34,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from mir.registers import Register
+from mir.symbol import SymbolName
 from x86 import fp80 as opcodes
 from x86 import fp80_call, fp80_expression, fp80_regions, isel
 from x86.gen import instructions as ins
@@ -40,8 +42,10 @@ from x86.gen.features import X86Feature
 from x86.gen.registers import R_ST0, R_ST1
 from x86.isel import _isel_vectors as vectors
 from x86.isel.isel_context import X86ISel
+from x86.isel.legalize import float_pool_entry, vector_pool_entry
 from x86.operands import (
     ConstantAddress,
+    RelocationType,
     add_address_op,
     add_reg_op,
     add_reg_res,
@@ -175,20 +179,27 @@ def _clone(
     return operation
 
 
+@dataclass(slots=True, frozen=True)
+class _DirectInput:
+    state: Value
+    suffix: str
+    address: ConstantAddress | None
+
+
 def _direct_reader(
     operation: Operation,
     program: fp80_expression.ExpressionProgram,
-    inputs: dict[int, tuple[Value, str, ConstantAddress]],
+    inputs: dict[int, _DirectInput],
 ) -> None:
     assert isinstance(operation.name, MIOperationName)
     assert isinstance(operation.properties, MIOperationProperties)
     opcode = fp80_expression.direct_input_opcode(
-        operation.name, tuple((index, inputs[index][1]) for index in sorted(inputs))
+        operation.name, tuple((index, inputs[index].suffix) for index in sorted(inputs))
     )
     words = program.code.split()
     replacements = {
-        f"f80:{index}": f"fld{suffix}:{index}"
-        for index, (_, suffix, _) in inputs.items()
+        f"f80:{index}": f"fld{source.suffix}:{index}"
+        for index, source in inputs.items()
     }
     props = opcode.properties_type(
         **{
@@ -204,20 +215,49 @@ def _direct_reader(
         operation,
         opcode,
         props,
-        {index: state for index, (state, _, _) in inputs.items()},
+        {index: source.state for index, source in inputs.items()},
     )
     for index in sorted(inputs):
-        address = inputs[index][2]
-        add_address_op(
-            reader, getattr(opcode, f"OP_fp80_in{index}"), address, None, None, 0
-        )
+        address = inputs[index].address
+        if address is not None:
+            add_address_op(
+                reader, getattr(opcode, f"OP_fp80_in{index}"), address, None, None, 0
+            )
     for result in operation.results:
         replace_uses_with(result, reader.add_result(result.type))
     invalidate_operation(operation)
 
 
-def home_call_results(ctx: X86ISel) -> None:
-    """Drain scalar x87 returns to private homes when every use can read them.
+def _constant_input(ctx: X86ISel, bits: int) -> _DirectInput:
+    state = frame_setup(ctx.function)
+    if bits == 0:
+        return _DirectInput(state, "z", None)
+    if bits == 0x3FFF_8000_0000_0000_0000:
+        return _DirectInput(state, "1", None)
+
+    # Narrow only canonical finite encodings. A narrower subnormal could
+    # raise the denormal-operand exception even when the extended value
+    # was normal, so use the full-width pool for those values.
+    exponent = (bits >> 64) & 0x7FFF
+    entry = None
+    suffix = "t"
+    if (0 < exponent < 0x7FFF and bits & (1 << 63)) or bits == 1 << 79:
+        for fmt, typ, narrower in ((SINGLE, typ_float, "s"), (DOUBLE, typ_double, "l")):
+            narrow, exact = convert(bits, X87_EXTENDED, fmt)
+            magnitude = narrow & ((1 << (fmt.bits - 1)) - 1)
+            if exact and (magnitude == 0 or magnitude >= 1 << fmt.fraction_bits):
+                entry = float_pool_entry(ctx.source, typ, narrow)
+                suffix = narrower
+                break
+    if entry is None:
+        entry = vector_pool_entry(ctx.source, bits)
+    return _DirectInput(
+        state, suffix, ConstantAddress(0, RelocationType.RIPREL, SymbolName(entry.name))
+    )
+
+
+def fold_direct_inputs(ctx: X86ISel) -> None:
+    """Fold literals and private scalar x87 return homes into their readers.
 
     An ordinary call's state orders each home read, even across later calls.
     Restrict the fold to readers in the call's block. An edge use or opaque
@@ -225,7 +265,7 @@ def home_call_results(ctx: X86ISel) -> None:
     """
     if ctx.fp80_scratch is None:
         return
-    readers: dict[Operation, dict[int, tuple[Value, str, ConstantAddress]]] = {}
+    readers: dict[Operation, dict[int, _DirectInput]] = {}
     programs: dict[Operation, fp80_expression.ExpressionProgram] = {}
     old_calls: list[Operation] = []
     for block in ctx.function.blocks:
@@ -258,8 +298,26 @@ def home_call_results(ctx: X86ISel) -> None:
             new_state = new_call.add_result(type_state)
             replace_uses_with(state, new_state)
             for use in uses:
-                readers.setdefault(use.owner, {})[use.number] = new_state, "t", address
+                readers.setdefault(use.owner, {})[use.number] = _DirectInput(
+                    new_state, "t", address
+                )
             old_calls.append(call)
+
+    for value, bits in ctx.fp80_constants.items():
+        source = None
+        for use in value.uses:
+            if not isinstance(use, OpOperand):
+                continue
+            reader = use.owner
+            program = fp80_regions.program(reader)
+            if reader.name is opcodes.ABI_TO[80,]:
+                program = fp80_expression.ExpressionProgram("f80:1 outst0")
+            if program is None or f"f80:{use.number}" not in program.code.split():
+                continue
+            if source is None:
+                source = _constant_input(ctx, bits)
+            readers.setdefault(reader, {})[use.number] = source
+            programs[reader] = program
 
     # Use lists need not be in definition order. Visit the readers in the
     # selected block order so the transformation is deterministic.
@@ -269,6 +327,11 @@ def home_call_results(ctx: X86ISel) -> None:
                 _direct_reader(operation, programs[operation], readers[operation])
     for call in old_calls:
         invalidate_operation(call)
+    for value in ctx.fp80_constants:
+        owner = value.owner
+        assert isinstance(owner, Operation)
+        if not any(result.uses for result in owner.results):
+            invalidate_operation(owner)
 
 
 @dataclass(slots=True)

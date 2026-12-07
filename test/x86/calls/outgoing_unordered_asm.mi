@@ -28,15 +28,11 @@ func @two_logs {
 // 	.cfi_startproc
 // 	subq	$104, %rsp
 // 	.cfi_def_cfa_offset 112
-// 	movups	.Lconst.two_logs.v128.00000000000040008000000000000000(%rip), %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	flds	.Lconst.two_logs.f32.40000000(%rip)
 // 	fstpt	(%rsp)
 // 	callq	logl@PLT
 // 	fstpt	64(%rsp)
-// 	movups	.Lconst.two_logs.v128.000000000000401f8000000000000000(%rip), %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	flds	.Lconst.two_logs.f32.4f800000(%rip)
 // 	fstpt	(%rsp)
 // 	callq	logl@PLT
 // 	fstpt	80(%rsp)
@@ -50,13 +46,11 @@ func @two_logs {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.two_logs.v128.00000000000040008000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16384
+// .Lconst.two_logs.f32.40000000:
+// 	.long	1073741824
 // .section	.rodata
-// .Lconst.two_logs.v128.000000000000401f8000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16415
+// .Lconst.two_logs.f32.4f800000:
+// 	.long	1333788672
 // ```
 func @two_integers {
   ^entry(%0:state, %p:llvm<i64>, %q:llvm<i64>):

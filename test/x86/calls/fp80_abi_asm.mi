@@ -220,14 +220,11 @@ func @memory80 {
 // 	fldt	64(%rsp)
 // 	fld	%st(0)
 // 	fstpt	(%rdi)
-// 	movups	.Lconst.memory80.v128.0000000000003fff8000000000000000(%rip), %xmm1
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
 // 	fld	%st(0)
 // 	fstpt	16(%rdi)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
+// 	fld1
 // 	faddp	%st, %st(1)
 // 	fstpt	32(%rdi)
 // 	movq	%rdi, %rax
@@ -235,10 +232,6 @@ func @memory80 {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.memory80.v128.0000000000003fff8000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	16383
 // ```
 func @sine80 {
   ^entry(%0:state, %x:llvm<double>):
@@ -538,19 +531,15 @@ func @invoke_check80 {
 // 	.cfi_offset %rbx, -16
 // 	subq	$64, %rsp
 // 	.cfi_def_cfa_offset 80
-// 	movups	.Lconst.invoke_check80.v128.000000000000403e8000000000000001(%rip), %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	fldt	.Lconst.invoke_check80.v128.000000000000403e8000000000000001(%rip)
 // 	fstpt	(%rsp)
 // .Leh12_1:
 // 	callq	maybe80@PLT
 // 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm1
+// 	movups	16(%rsp), %xmm0
 // .Leh12_2:
-// 	movups	.Lconst.invoke_check80.v128.000000000000403e8000000000000001(%rip), %xmm0
-// 	movups	%xmm1, 16(%rsp)
-// 	movups	%xmm0, 32(%rsp)
-// 	fldt	32(%rsp)
+// 	fldt	.Lconst.invoke_check80.v128.000000000000403e8000000000000001(%rip)
+// 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	fucomip	%st(1), %st
 // 	fstp	%st(0)
@@ -749,8 +738,10 @@ func @invoke_phi80 {
 // 	retq
 // .LBB14_3:
 // 	.cfi_def_cfa_offset 80
-// 	xorps	%xmm0, %xmm0
-// 	jmp	.LBB14_2
+// 	fldz
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
 // 	.cfi_endproc
 // .section	.gcc_except_table,"a",@progbits
 // 	.p2align	2, 0x0
@@ -845,9 +836,7 @@ func @independent_calls80 {
 // 	fstpt	(%rsp)
 // 	callq	sinl@PLT
 // 	fstpt	64(%rsp)
-// 	xorps	%xmm0, %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	fldz
 // 	fstpt	(%rsp)
 // 	callq	sinl@PLT
 // 	fstpt	80(%rsp)
