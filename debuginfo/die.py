@@ -17,7 +17,11 @@ value says what it is, not how it is encoded; the writer picks the form:
 - `Address`: an assembly expression of a code or data address (`addr`);
 - `Length`: the difference of two labels, as `high_pc` (`data4`);
 - `SectionOffset`: a label in another debug section (`sec_offset`);
-- `Expression`: a DWARF expression, bytes and addresses (`exprloc`).
+- `Expression`: a DWARF expression, bytes and operations on addresses
+  (`exprloc`).
+
+With split DWARF the writer turns strings and addresses into indexes of
+`.debug_str_offsets.dwo` and `.debug_addr` (emit.py); the tree is the same.
 """
 
 from __future__ import annotations
@@ -68,18 +72,27 @@ class SectionOffset:
 
 @dataclass(slots=True, frozen=True)
 class Expression:
-    """A DWARF expression: bytes, and addresses (`Address`, written with
-    the target's address directive) or other assembly data (`Data`)."""
+    """A DWARF expression: bytes, and the operations whose operand the
+    assembler fills in."""
 
-    parts: tuple[bytes | Address | Data, ...]
+    parts: tuple[bytes | AddressOperation | ConstantOperation, ...]
 
 
 @dataclass(slots=True, frozen=True)
-class Data:
-    """`size` bytes the assembler fills in, such as `.quad x@DTPOFF`."""
+class AddressOperation:
+    """`DW_OP_addr symbol`; with split DWARF `DW_OP_addrx`
+    (`DW_OP_GNU_addr_index` in version 4) of its `.debug_addr` entry."""
+
+    symbol: str
+
+
+@dataclass(slots=True, frozen=True)
+class ConstantOperation:
+    """`DW_OP_const8u` of an address-sized value the assembler fills in,
+    such as `.quad x@DTPOFF` (`directive`); with split DWARF
+    `DW_OP_GNU_const_index` of its `.debug_addr` entry, as llc writes."""
 
     directive: str
-    size: int
 
 
 @dataclass(slots=True, eq=False)

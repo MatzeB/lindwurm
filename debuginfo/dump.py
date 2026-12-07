@@ -56,10 +56,12 @@ _STRING_FORMS = frozenset(
         "strx2",
         "strx3",
         "strx4",
+        "GNU_str_index",
     )
 )
 _ADDRX_FORMS = frozenset(
-    FORM[name] for name in ("addrx", "addrx1", "addrx2", "addrx3", "addrx4")
+    FORM[name]
+    for name in ("addrx", "addrx1", "addrx2", "addrx3", "addrx4", "GNU_addr_index")
 )
 _REFERENCE_FORMS = frozenset(
     FORM[name] for name in ("ref1", "ref2", "ref4", "ref8", "ref_udata")
@@ -67,14 +69,22 @@ _REFERENCE_FORMS = frozenset(
 _BLOCK_PREFIX = {FORM["block1"]: 1, FORM["block2"]: 2, FORM["block4"]: 4}
 _BASES = frozenset(
     AT[name]
-    for name in ("str_offsets_base", "addr_base", "loclists_base", "rnglists_base")
+    for name in (
+        "str_offsets_base",
+        "addr_base",
+        "loclists_base",
+        "rnglists_base",
+        "GNU_addr_base",
+        "GNU_ranges_base",
+    )
 )
 
 
 @dataclass(slots=True)
 class UnitContext:
     """What reading a unit's values needs: the object, the unit, its line
-    table's files."""
+    table's files. A split unit reads strings from the `.dwo` sections, and
+    addresses and the line table through its skeleton."""
 
     obj: ElfObject
     unit: Unit
@@ -90,17 +100,29 @@ class UnitContext:
             return Cursor(
                 self.obj.sections.get(".debug_line_str", b""), value
             ).cstring()
-        base = unit_base(self.unit, AT["str_offsets_base"]) or 8
-        offsets = self.obj.sections.get(".debug_str_offsets", b"")
+        if self.unit.split:
+            # The offsets of a split unit start after version 5's header.
+            base = 8 if self.unit.version >= 5 else 0
+            suffix = ".dwo"
+        else:
+            base = unit_base(self.unit, AT["str_offsets_base"]) or 8
+            suffix = ""
+        offsets = self.obj.sections.get(f".debug_str_offsets{suffix}", b"")
         offset = Cursor(offsets, base + 4 * value).fixed(4)
-        return Cursor(self.obj.sections.get(".debug_str", b""), offset).cstring()
+        strings = self.obj.sections.get(f".debug_str{suffix}", b"")
+        return Cursor(strings, offset).cstring()
 
     def address(self, form: int, value: object) -> Target | int:
         if isinstance(value, Target):
             return value
         assert isinstance(value, int)
         if form in _ADDRX_FORMS:
-            base = unit_base(self.unit, AT["addr_base"]) or 8
+            owner = self.unit.skeleton or self.unit
+            base = unit_base(owner, AT["addr_base"])
+            if base is None:
+                base = unit_base(owner, AT["GNU_addr_base"])
+            if base is None:
+                base = 8 if owner.version >= 5 else 0
             place = base + self.unit.address_size * value
             target = self.obj.targets.get(".debug_addr", {}).get(place)
             if target is not None:
@@ -155,10 +177,11 @@ def describe_reference(die: DIE | None, ctx: UnitContext, depth: int = 0) -> str
 
 def decode_expression(block: bytes, start: int, ctx: UnitContext) -> str:
     """The operations of a DWARF expression whose bytes start at offset
-    `start` of `.debug_info`."""
+    `start` of the unit's `.debug_info` section."""
     cursor = Cursor(block)
     parts: list[str] = []
-    targets = ctx.obj.targets.get(".debug_info", {})
+    section = ".debug_info.dwo" if ctx.unit.split else ".debug_info"
+    targets = ctx.obj.targets.get(section, {})
     while cursor.position < len(block):
         opcode = cursor.fixed(1)
         if OP["reg0"] <= opcode < OP["reg0"] + 32:
@@ -189,7 +212,12 @@ def decode_expression(block: bytes, start: int, ctx: UnitContext) -> str:
             parts.append(f"{name} {cursor.uleb()}")
         elif opcode in (OP["consts"], OP["fbreg"]):
             parts.append(f"{name} {cursor.sleb()}")
-        elif opcode in (OP["addrx"], OP["constx"]):
+        elif opcode in (
+            OP["addrx"],
+            OP["constx"],
+            OP["GNU_addr_index"],
+            OP["GNU_const_index"],
+        ):
             index = cursor.uleb()
             parts.append(
                 f"{name} {ctx.describe_address(ctx.address(FORM['addrx'], index))}"
@@ -222,6 +250,9 @@ def format_value(die: DIE, index: int, ctx: UnitContext) -> str:
     name, form, value = attribute.name, attribute.form, attribute.value
     if name in _BASES:
         return "<base>"
+    if name == AT["GNU_dwo_id"]:
+        # A hash of the unit, which changes with anything in it.
+        return "<dwo id>"
     if form in _STRING_FORMS:
         return _quote(ctx.string(form, value))
     if form == FORM["flag_present"] or (form == FORM["flag"] and value):
@@ -324,7 +355,8 @@ def _range(begin: Target | None, end: Target | None, ctx: UnitContext) -> str:
 
 def unit_context(obj: ElfObject, unit: Unit) -> UnitContext:
     files = None
-    statement = unit.die.get(AT["stmt_list"])
+    # A split unit's DW_AT_decl_file indexes its skeleton's line table.
+    statement = (unit.skeleton or unit).die.get(AT["stmt_list"])
     if statement is not None and isinstance(statement.value, int):
         try:
             files = read_line_files(obj, statement.value)
@@ -348,7 +380,14 @@ def dump_units(obj: ElfObject, units: list[Unit]) -> list[str]:
     lines: list[str] = []
     for unit in units:
         ctx = unit_context(obj, unit)
-        lines.append(f"unit DWARF {unit.version}, {unit.address_size}-byte addresses")
+        kind = "unit"
+        if unit.split:
+            kind = (
+                "split unit" if unit.skeleton is not None else "split unit, no skeleton"
+            )
+        elif unit.dwo_id is not None:
+            kind = "skeleton unit"
+        lines.append(f"{kind} DWARF {unit.version}, {unit.address_size}-byte addresses")
         if ctx.files is not None:
             names = ", ".join(
                 _quote(file_path(entry)) + (" md5" if entry.md5 else "")

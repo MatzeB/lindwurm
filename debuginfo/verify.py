@@ -9,7 +9,9 @@ verifier"):
 - strings start inside `.debug_str` at the start of a string;
 - `DW_AT_decl_file` indexes the unit's line table;
 - each subprogram's range lies in its section and in its unit's range, and
-  no two subprograms overlap.
+  no two subprograms overlap;
+- split DWARF: each full unit of `.debug_info.dwo` has a skeleton with its
+  DWO ID, and no `.dwo` section has relocations.
 
     errors = verify_units(obj, units)   # [] when all hold
     text = dump_object(Path("a.o").read_bytes())   # the dump, then errors
@@ -19,7 +21,7 @@ from __future__ import annotations
 
 from itertools import pairwise
 
-from .dump import dump_units, format_value, unit_context
+from .dump import UnitContext, dump_units, format_value, unit_context
 from .dwarf import AT, FORM, TAG
 from .reader import (
     DIE,
@@ -102,30 +104,39 @@ def _walk(die: DIE) -> list[DIE]:
     return result
 
 
-def _code_range(die: DIE) -> tuple[Target, int] | None:
+def _code_range(die: DIE, ctx: UnitContext) -> tuple[Target, int] | None:
     low = die.get(AT["low_pc"])
     high = die.get(AT["high_pc"])
-    if low is None or high is None or not isinstance(low.value, Target):
+    if low is None or high is None:
+        return None
+    begin = ctx.address(low.form, low.value)
+    if not isinstance(begin, Target):
         return None
     if high.form == FORM["addr"]:
-        if (
-            not isinstance(high.value, Target)
-            or high.value.section != low.value.section
-        ):
+        if not isinstance(high.value, Target) or high.value.section != begin.section:
             return None
-        return low.value, high.value.offset - low.value.offset
+        return begin, high.value.offset - begin.offset
     assert isinstance(high.value, int)
-    return low.value, high.value
+    return begin, high.value
 
 
 def verify_units(obj: ElfObject, units: list[Unit]) -> list[str]:
-    errors: list[str] = []
+    errors: list[str] = [
+        f"{section} has relocations"
+        for section in sorted(obj.relocated)
+        if section.endswith(".dwo")
+    ]
     strings = obj.sections.get(".debug_str", b"")
     for unit in units:
-        where = f"unit at 0x{unit.offset:x}"
+        where = f"{'split ' if unit.split else ''}unit at 0x{unit.offset:x}"
         errors.extend(f"{where}: {problem}" for problem in unit.problems)
-        if unit.die.tag not in (TAG["compile_unit"], TAG["partial_unit"]):
+        tops = [TAG["compile_unit"], TAG["partial_unit"]]
+        if unit.dwo_id is not None and not unit.split and unit.version >= 5:
+            tops = [TAG["skeleton_unit"]]
+        if unit.die.tag not in tops:
             errors.append(f"{where}: its top DIE is {TAG.name(unit.die.tag)}")
+        if unit.split and unit.skeleton is None:
+            errors.append(f"{where}: no skeleton unit has its DWO ID")
         ctx = unit_context(obj, unit)
         dies = _walk(unit.die)
         subprogram_ranges: list[tuple[Target, int, DIE]] = []
@@ -171,15 +182,17 @@ def verify_units(obj: ElfObject, units: list[Unit]) -> list[str]:
                             f"{label}: no file {attribute.value} in the line table"
                         )
             if die.tag == TAG["subprogram"]:
-                code = _code_range(die)
+                code = _code_range(die, ctx)
                 if code is not None:
                     begin, length = code
                     size = len(obj.sections.get(begin.section, b""))
                     if begin.offset + length > size:
                         errors.append(f"{name}: its range ends beyond {begin.section}")
                     subprogram_ranges.append((begin, length, die))
-        unit_range = _code_range(unit.die)
-        spans = _unit_spans(obj, unit, unit_range)
+        # A split unit's code is in its skeleton's range.
+        owner = unit.skeleton or unit
+        unit_range = _code_range(owner.die, unit_context(obj, owner))
+        spans = _unit_spans(obj, owner, unit_range)
         for begin, length, die in subprogram_ranges:
             if spans is not None and not any(
                 section == begin.section

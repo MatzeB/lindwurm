@@ -27,6 +27,16 @@ def main() -> None:
     tls.add_argument("-femulated-tls", action="store_true", help="unsupported")
     tls.add_argument("-fno-emulated-tls", dest="femulated_tls", action="store_false")
     parser.add_argument("-S", action="store_true", help="emit assembly for a -S build")
+    parser.add_argument(
+        "-split-dwarf-file",
+        metavar="NAME",
+        help="split DWARF: the .dwo file's name as the skeleton records it",
+    )
+    parser.add_argument(
+        "-split-dwarf-output",
+        metavar="PATH",
+        help="accepted; the assembler writes the .dwo file, not this backend",
+    )
     parser.add_argument("llvm_ir")
     parser.add_argument("-o", required=True, help="path for the generated assembly")
     args = parser.parse_args()
@@ -36,6 +46,8 @@ def main() -> None:
     options = ["--enable-tlsdesc"] if args.mtls_dialect == "gnu2" else []
     if args.mrelocation_model is not None:
         options.append(f"--relocation-model={args.mrelocation_model}")
+    if args.split_dwarf_file is not None:
+        options.append(f"--split-dwarf-file={args.split_dwarf_file}")
     try:
         codegen([*options, f"--output={args.o}", "--", args.llvm_ir])
     except (OSError, UnicodeError) as error:

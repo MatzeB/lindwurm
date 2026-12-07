@@ -7,11 +7,14 @@ that offsets into other debug sections become plain numbers and addresses
 keep the section and offset they point to. `read_units()` parses
 `.debug_info` with `.debug_abbrev`, `.debug_str` (and, as llc writes them,
 `.debug_str_offsets`, `.debug_addr`), and `read_line_files()` the file
-table of `.debug_line`:
+table of `.debug_line`. With split DWARF in the same object (GNU as, or
+LLVM's assembler without a `.dwo` file) it also reads the full units of
+`.debug_info.dwo` and links each to its skeleton by DWO ID:
 
     obj = read_object(Path("a.o").read_bytes())
     units = read_units(obj)
     units[0].die.tag          # 0x11, DW_TAG_compile_unit
+    units[1].skeleton         # a split unit's skeleton, units[0]
 
 Nothing here depends on an external tool.
 """
@@ -23,7 +26,7 @@ import struct
 import zlib
 from dataclasses import dataclass, field
 
-from .dwarf import FORM
+from .dwarf import AT, FORM, UT
 
 SHT_SYMTAB = 2
 SHT_RELA = 4
@@ -89,6 +92,8 @@ class ElfObject:
     symbols: list[Symbol] = field(default_factory=list)
     # Per section, the relocated places that point into code or data.
     targets: dict[str, dict[int, Target]] = field(default_factory=dict)
+    # The debug sections that have relocations at all.
+    relocated: set[str] = field(default_factory=set)
 
     def describe(self, target: Target) -> str:
         """`f`, `f+4` or `.text+0x10` for an address."""
@@ -171,6 +176,8 @@ def read_object(data: bytes) -> ElfObject:
         if not target_section.startswith(".debug"):
             continue
         contents = raw[target_section]
+        if header[5]:
+            obj.relocated.add(target_section)
         places = obj.targets.setdefault(target_section, {})
         for offset in range(header[4], header[4] + header[5], header[9] or 24):
             place, info, addend = struct.unpack_from("<QQq", data, offset)
@@ -305,6 +312,11 @@ class Unit:
     # Where the unit's DIEs end, and the structural problems found reading.
     end: int = 0
     problems: list[str] = field(default_factory=list)
+    # Split DWARF: a full unit of `.debug_info.dwo`, the DWO ID of it or
+    # of a skeleton, and a full unit's skeleton.
+    split: bool = False
+    dwo_id: int | None = None
+    skeleton: Unit | None = field(default=None, repr=False)
 
 
 def read_abbreviations(data: bytes, offset: int) -> dict[int, Abbreviation]:
@@ -372,6 +384,8 @@ def _form_value(
         FORM["ref_udata"],
         FORM["strx"],
         FORM["addrx"],
+        FORM["GNU_str_index"],
+        FORM["GNU_addr_index"],
         FORM["loclistx"],
         FORM["rnglistx"],
     ):
@@ -397,9 +411,22 @@ def _form_value(
 
 
 def read_units(obj: ElfObject) -> list[Unit]:
-    info = obj.sections.get(".debug_info", b"")
-    abbrev = obj.sections.get(".debug_abbrev", b"")
-    targets = obj.targets.get(".debug_info", {})
+    """The units of `.debug_info`, then those of `.debug_info.dwo`, each
+    linked to the skeleton with its DWO ID."""
+    units = _read_units(obj, ".debug_info", ".debug_abbrev", split=False)
+    split = _read_units(obj, ".debug_info.dwo", ".debug_abbrev.dwo", split=True)
+    skeletons = {unit.dwo_id: unit for unit in units if unit.dwo_id is not None}
+    for unit in split:
+        unit.skeleton = skeletons.get(unit.dwo_id)
+    return units + split
+
+
+def _read_units(
+    obj: ElfObject, section: str, abbrev_section: str, *, split: bool
+) -> list[Unit]:
+    info = obj.sections.get(section, b"")
+    abbrev = obj.sections.get(abbrev_section, b"")
+    targets = obj.targets.get(section, {})
     units: list[Unit] = []
     offset = 0
     while offset < len(info):
@@ -409,10 +436,13 @@ def read_units(obj: ElfObject) -> list[Unit]:
             raise DwarfError("64-bit DWARF is not supported")
         end = offset + 4 + length
         version = cursor.fixed(2)
+        dwo_id = None
         if version >= 5:
             unit_type = cursor.fixed(1)
             address_size = cursor.fixed(1)
             abbrev_offset = cursor.fixed(4)
+            if unit_type in (UT["skeleton"], UT["split_compile"]):
+                dwo_id = cursor.fixed(8)
         else:
             unit_type = 1
             abbrev_offset = cursor.fixed(4)
@@ -423,6 +453,8 @@ def read_units(obj: ElfObject) -> list[Unit]:
         unit = Unit(
             offset, length, version, unit_type, address_size, abbrev_offset, DIE(0, 0)
         )
+        unit.split = split
+        unit.dwo_id = dwo_id
         stack: list[DIE] = []
         root: DIE | None = None
         while cursor.position < end:
@@ -473,6 +505,11 @@ def read_units(obj: ElfObject) -> list[Unit]:
         if root is None:
             raise DwarfError(f"unit at 0x{offset:x} has no DIE")
         unit.die = root
+        if unit.dwo_id is None:
+            # Version 4's GNU extension has it as an attribute.
+            attribute = root.get(AT["GNU_dwo_id"])
+            if attribute is not None and isinstance(attribute.value, int):
+                unit.dwo_id = attribute.value
         units.append(unit)
         offset = end
     return units

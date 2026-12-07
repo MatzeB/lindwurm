@@ -1,0 +1,275 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --split-dwarf-file=objs/split_dwarf.dwo --dwarf-dump
+// Split DWARF 5 of split_dwarf.ll, read back from the one object GNU as
+// makes (--dwarf-dump): the skeleton unit in .debug_info with the line
+// table, the code range, the address table's base and the .dwo name from
+// --split-dwarf-file, not the unit's splitDebugFilename; the full unit in
+// .debug_info.dwo with the same DWO ID, its strings and addresses indexes
+// into .debug_str_offsets.dwo and .debug_addr (DW_FORM_strx1,
+// DW_FORM_addrx, DW_OP_addrx, DW_OP_GNU_const_index for the thread-local
+// offset), and no relocations in the .dwo sections.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.point = type { i32, i32 }
+@origin = global %struct.point { i32 1, i32 2 }, align 4, !dbg !0
+@calls = internal unnamed_addr global i32 0, align 4, !dbg !7
+@depth = thread_local local_unnamed_addr global i32 0, align 4, !dbg !9
+declare i32 @dot(ptr nofree noundef readonly captures(none), ptr nofree noundef readonly captures(none)) local_unnamed_addr #0
+declare i32 @norm1(i64) local_unnamed_addr #1
+declare nonnull ptr @llvm.threadlocal.address.p0(ptr nonnull) #2
+attributes #0 = { mustprogress nofree noinline norecurse nosync nounwind willreturn memory(readwrite, argmem: read, inaccessiblemem: none, target_mem: none) uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #1 = { mustprogress nofree noinline norecurse nosync nounwind willreturn memory(readwrite, inaccessiblemem: none, target_mem: none) uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #2 = { mustprogress nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+!llvm.dbg.cu = !{!2}
+!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())
+!1 = distinct !DIGlobalVariable(name: "origin", scope: !2, file: !3, line: 5, type: !11, isLocal: false, isDefinition: true)
+!2 = distinct !DICompileUnit(language: DW_LANG_C11, file: !3, producer: "clang version 23.1.0", isOptimized: true, runtimeVersion: 0, splitDebugFilename: "split.dwo", emissionKind: FullDebug, retainedTypes: !4, globals: !6, splitDebugInlining: false, nameTableKind: GNU)
+!3 = !DIFile(filename: "split.c", directory: "/src", checksumkind: CSK_MD5, checksum: "09694236bb9d9c0f4745155ba31bfae6")
+!4 = !{!5}
+!5 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+!6 = !{!0, !7, !9}
+!7 = !DIGlobalVariableExpression(var: !8, expr: !DIExpression())
+!8 = distinct !DIGlobalVariable(name: "calls", scope: !2, file: !3, line: 3, type: !5, isLocal: true, isDefinition: true)
+!9 = !DIGlobalVariableExpression(var: !10, expr: !DIExpression())
+!10 = distinct !DIGlobalVariable(name: "depth", scope: !2, file: !3, line: 4, type: !5, isLocal: false, isDefinition: true)
+!11 = !DIDerivedType(tag: DW_TAG_typedef, name: "point_t", file: !3, line: 2, baseType: !12)
+!12 = distinct !DICompositeType(tag: DW_TAG_structure_type, name: "point", file: !3, line: 1, size: 64, elements: !13)
+!13 = !{!14, !15}
+!14 = !DIDerivedType(tag: DW_TAG_member, name: "x", scope: !12, file: !3, line: 1, baseType: !5, size: 32)
+!15 = !DIDerivedType(tag: DW_TAG_member, name: "y", scope: !12, file: !3, line: 1, baseType: !5, size: 32, offset: 32)
+!29 = distinct !DISubprogram(name: "dot", scope: !3, file: !3, line: 7, type: !30, scopeLine: 7, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, retainedNodes: !34, keyInstructions: true)
+!30 = !DISubroutineType(types: !31)
+!31 = !{!5, !32, !32}
+!32 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !33, size: 64)
+!33 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !11)
+!34 = !{!35, !36}
+!35 = !DILocalVariable(name: "a", arg: 1, scope: !29, file: !3, line: 7, type: !32)
+!36 = !DILocalVariable(name: "b", arg: 2, scope: !29, file: !3, line: 7, type: !32)
+!llvm.module.flags = !{!16, !17, !18, !19, !20, !21, !22}
+!16 = !{i32 7, !"Dwarf Version", i32 5}
+!17 = !{i32 2, !"Debug Info Version", i32 3}
+!18 = !{i32 4, !"probe-stack", !"inline-asm"}
+!19 = !{i32 8, !"PIC Level", i32 2}
+!20 = !{i32 7, !"uwtable", i32 2}
+!21 = !{i32 7, !"frame-pointer", i32 2}
+!22 = !{i32 7, !"debug-info-assignment-tracking", i1 true}
+}
+g = import generic
+func @dot {
+  attributes nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !29
+  ^entry(%0:state, %1:llvm<ptr>, %2:llvm<ptr>):
+    %calls:llvm<ptr> = g.global [@calls]
+    %3:llvm<i32>, %4:state = g.load [align=4, tbaa=TBAATag(access=26, chain=(26, 27, 28), path=((26, 0), (27, 0), (28, 0)))] %calls, %0
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i32> = g.add %3, %5
+    %7:state = g.store [align=4, tbaa=TBAATag(access=26, chain=(26, 27, 28), path=((26, 0), (27, 0), (28, 0)))] %6, %calls, %4
+    %8:llvm<i32>, %9:state = g.load [align=4, tbaa=TBAATag(access=26, chain=(26, 27, 28), path=((44, 0), (26, 0), (27, 0), (28, 0)))] %1, %7
+    %10:llvm<i32>, %11:state = g.load [align=4, tbaa=TBAATag(access=26, chain=(26, 27, 28), path=((44, 0), (26, 0), (27, 0), (28, 0)))] %2, %7
+    %12:llvm<i64> = g.iconst [4]
+    %13:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %12
+    %14:llvm<i32>, %15:state = g.load [align=4, tbaa=TBAATag(access=26, chain=(26, 27, 28), path=((44, 4), (26, 0), (27, 0), (28, 0)))] %13, %7
+    %16:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %2, %12
+    %17:llvm<i32>, %18:state = g.load [align=4, tbaa=TBAATag(access=26, chain=(26, 27, 28), path=((44, 4), (26, 0), (27, 0), (28, 0)))] %16, %7
+    %19:state = g.state_join %9:state, %11:state, %15:state, %18:state
+    %20:llvm<i32> = g.mul %17, %14
+    %21:llvm<i32> = g.mul %10, %8
+    %22:llvm<i32> = g.add %20, %21
+    g.return
+    > ^exit %19, %22
+  ^exit(%23:state, %24:llvm<i32>):
+}
+// ```output
+// dot:
+// .Lfunc_begin0:
+// 	.file	0 "/src" "split.c" md5 0x09694236bb9d9c0f4745155ba31bfae6
+// 	.loc	0 7 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	incl	calls(%rip)
+// 	movl	(%rsi), %eax
+// 	imull	(%rdi), %eax
+// 	movl	4(%rsi), %esi
+// 	imull	4(%rdi), %esi
+// 	addl	%esi, %eax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!53 = distinct !DISubprogram(name: "norm1", scope: !3, file: !3, line: 12, type: !54, scopeLine: 12, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, retainedNodes: !56, keyInstructions: true)
+!54 = !DISubroutineType(types: !55)
+!55 = !{!5, !11}
+!56 = !{!57, !58, !62}
+!57 = !DILocalVariable(name: "p", arg: 1, scope: !53, file: !3, line: 12, type: !11)
+!58 = distinct !DICompositeType(tag: DW_TAG_structure_type, name: "local", scope: !53, file: !3, line: 13, size: 64, elements: !59)
+!59 = !{!60}
+!60 = !DIDerivedType(tag: DW_TAG_member, name: "sum", scope: !58, file: !3, line: 13, baseType: !61, size: 64)
+!61 = !DIBasicType(name: "long", size: 64, encoding: DW_ATE_signed)
+!62 = !DILocalVariable(name: "l", scope: !53, file: !3, line: 13, type: !58)
+}
+func @norm1 {
+  attributes nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !53
+  ^entry(%0:state, %1:llvm<i64>):
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<%struct.point>] %2
+    %4:state = g.store [align=8] %1, %3, %0
+    %5:llvm<i64> = g.iconst [32]
+    %6:llvm<i64> = g.lshr %1, %5
+    %7:llvm<i32> = g.trunc [flags=("nuw")] %6
+    %8:llvm<i32> = g.trunc %1
+    %9:llvm<i32> = g.add %7, %8
+    %depth:llvm<ptr> = g.thread_local [@depth]
+    %10:state = g.store [align=4, tbaa=TBAATag(access=26, chain=(26, 27, 28), path=((26, 0), (27, 0), (28, 0)))] %9, %depth, %4
+    %dot:llvm<ptr> = g.global [@dot]
+    %origin:llvm<ptr> = g.global [@origin]
+    %11:llvm<i32>, %12:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), function_type=llvm<"i32 (ptr, ptr)">] %dot, %3, %origin, %10
+    %calls:llvm<ptr> = g.global [@calls]
+    %13:llvm<i32>, %14:state = g.load [align=4, tbaa=TBAATag(access=26, chain=(26, 27, 28), path=((26, 0), (27, 0), (28, 0)))] %calls, %12
+    %15:llvm<i32> = g.add %13, %11
+    g.return
+    > ^exit %14, %15
+  ^exit(%16:state, %17:llvm<i32>):
+}
+// ```output
+// norm1:
+// .Lfunc_begin1:
+// 	.loc	0 12 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
+// 	movq	%rdi, %rax
+// 	shrq	$32, %rax
+// 	leal	(%rax,%rdi), %ebx
+// 	movq	%rdi, -16(%rbp)
+// 	data16
+// 	leaq	depth@TLSGD(%rip), %rdi
+// 	data16
+// 	data16
+// 	rex64
+// 	callq	__tls_get_addr@PLT
+// 	movl	%ebx, (%rax)
+// 	leaq	-16(%rbp), %rdi
+// 	movq	origin@GOTPCREL(%rip), %rsi
+// 	callq	dot@PLT
+// 	addl	calls(%rip), %eax
+// 	popq	%rcx
+// 	popq	%rbx
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+// ```postamble
+// skeleton unit DWARF 5, 8-byte addresses
+// line table files: "/src/split.c" md5
+// DW_TAG_skeleton_unit
+//   DW_AT_stmt_list <line table>
+//   DW_AT_comp_dir "/src"
+//   DW_AT_dwo_name "objs/split_dwarf.dwo"
+//   DW_AT_low_pc dot
+//   DW_AT_high_pc end of norm1
+//   DW_AT_addr_base <base>
+// split unit DWARF 5, 8-byte addresses
+// line table files: "/src/split.c" md5
+// DW_TAG_compile_unit
+//   DW_AT_producer "clang version 23.1.0 (lindwurm 0.1.0)"
+//   DW_AT_language DW_LANG_C11
+//   DW_AT_name "split.c"
+//   DW_AT_dwo_name "objs/split_dwarf.dwo"
+//   DW_TAG_base_type
+//     DW_AT_name "int"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 4
+//   DW_TAG_subprogram
+//     DW_AT_low_pc dot
+//     DW_AT_high_pc end of dot
+//     DW_AT_name "dot"
+//     DW_AT_decl_file "/src/split.c"
+//     DW_AT_decl_line 7
+//     DW_AT_prototyped true
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_TAG_formal_parameter
+//       DW_AT_name "a"
+//       DW_AT_decl_file "/src/split.c"
+//       DW_AT_decl_line 7
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_typedef "point_t"
+//     DW_TAG_formal_parameter
+//       DW_AT_name "b"
+//       DW_AT_decl_file "/src/split.c"
+//       DW_AT_decl_line 7
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_typedef "point_t"
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_typedef "point_t"
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_typedef "point_t"
+//   DW_TAG_typedef
+//     DW_AT_type -> DW_TAG_structure_type "point"
+//     DW_AT_name "point_t"
+//     DW_AT_decl_file "/src/split.c"
+//     DW_AT_decl_line 2
+//   DW_TAG_structure_type
+//     DW_AT_name "point"
+//     DW_AT_byte_size 8
+//     DW_AT_decl_file "/src/split.c"
+//     DW_AT_decl_line 1
+//     DW_TAG_member
+//       DW_AT_name "x"
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/split.c"
+//       DW_AT_decl_line 1
+//       DW_AT_data_member_location 0
+//     DW_TAG_member
+//       DW_AT_name "y"
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/split.c"
+//       DW_AT_decl_line 1
+//       DW_AT_data_member_location 4
+//   DW_TAG_subprogram
+//     DW_AT_low_pc norm1
+//     DW_AT_high_pc end of norm1
+//     DW_AT_name "norm1"
+//     DW_AT_decl_file "/src/split.c"
+//     DW_AT_decl_line 12
+//     DW_AT_prototyped true
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_TAG_formal_parameter
+//       DW_AT_name "p"
+//       DW_AT_decl_file "/src/split.c"
+//       DW_AT_decl_line 12
+//       DW_AT_type -> DW_TAG_typedef "point_t"
+//   DW_TAG_variable
+//     DW_AT_name "origin"
+//     DW_AT_type -> DW_TAG_typedef "point_t"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/split.c"
+//     DW_AT_decl_line 5
+//     DW_AT_location (DW_OP_addrx origin)
+//   DW_TAG_variable
+//     DW_AT_name "calls"
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_decl_file "/src/split.c"
+//     DW_AT_decl_line 3
+//     DW_AT_location (DW_OP_addrx calls)
+//   DW_TAG_variable
+//     DW_AT_name "depth"
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/split.c"
+//     DW_AT_decl_line 4
+//     DW_AT_location (DW_OP_GNU_const_index depth@dtpoff, DW_OP_GNU_push_tls_address)
+// ```

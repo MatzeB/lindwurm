@@ -1089,6 +1089,19 @@ def main(argv: list[str] | None = None) -> None:
         "module's assembly (doc/debug_info.md)",
     )
     parser.add_argument(
+        "--split-dwarf-file",
+        metavar="NAME",
+        help="write split DWARF: a skeleton unit naming NAME (DW_AT_dwo_name) "
+        "and the rest in .dwo sections of the same assembly, which the "
+        "assembler moves to the .dwo file (doc/debug_info.md)",
+    )
+    parser.add_argument(
+        "--split-dwarf-output",
+        metavar="PATH",
+        help="where the assembler is to write the .dwo file; accepted for "
+        "LLVM's interface, never recorded, and nothing is written there",
+    )
+    parser.add_argument(
         "--capture-data",
         choices=("referenced", "all"),
         default="referenced",
@@ -1679,7 +1692,13 @@ def main(argv: list[str] | None = None) -> None:
         if object_format is ObjectFormat.ELF:
             try:
                 cg_context.debug = ModuleDebug.create(
-                    llvm_module, X86DebugTarget(partial(_debug_symbol, symbol_names))
+                    llvm_module,
+                    X86DebugTarget(partial(_debug_symbol, symbol_names)),
+                    split_dwarf_file=(
+                        os.fsencode(args.split_dwarf_file)
+                        if args.split_dwarf_file is not None
+                        else None
+                    ),
                 )
             except UnsupportedDebugInfoError as error:
                 parser.error(str(error))

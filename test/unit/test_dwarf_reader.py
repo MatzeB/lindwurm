@@ -11,9 +11,19 @@ from pathlib import Path
 
 import pytest
 
-from debuginfo.die import Address, Constant, Die, Flag, Length, Reference, String
+from debuginfo.die import (
+    Address,
+    AddressOperation,
+    Constant,
+    Die,
+    Expression,
+    Flag,
+    Length,
+    Reference,
+    String,
+)
 from debuginfo.dwarf import AT, ATE, TAG
-from debuginfo.emit import write_units
+from debuginfo.emit import SplitUnit, write_split_units, write_units
 from debuginfo.leb128 import sleb128, uleb128
 from debuginfo.verify import dump_object
 from x86.debug_info import X86DebugTarget
@@ -130,3 +140,85 @@ def test_verifier_finds_a_file_without_a_line_table(tmp_path: Path) -> None:
     write_units(out, [(unit, None)], version=5, target=X86DebugTarget(str))
     dump = _dump(out.getvalue(), tmp_path)
     assert "DW_AT_decl_file: the unit has no line table" in dump
+
+
+def _split_assembly(version: int) -> str:
+    """`_unit()` as split DWARF: the skeleton has the code range and the
+    .dwo name, the full unit the rest, and a global's location."""
+    unit = _unit()
+    unit.attributes = [(AT["name"], String(b"hand.c"))]
+    dwo_name = AT["dwo_name"] if version >= 5 else AT["GNU_dwo_name"]
+    unit.add(dwo_name, String(b"hand.dwo"))
+    variable = unit.child(TAG["variable"])
+    variable.add(AT["name"], String(b"g"))
+    variable.add(AT["location"], Expression((AddressOperation("g"),)))
+    skeleton = Die(TAG["skeleton_unit"] if version >= 5 else TAG["compile_unit"])
+    skeleton.add(dwo_name, String(b"hand.dwo"))
+    skeleton.add(AT["low_pc"], Address("f"))
+    skeleton.add(AT["high_pc"], Length(".Lfunc_end0", "f"))
+    out = StringIO()
+    out.write(".text\n.globl\tf\n.type\tf,@function\nf:\n\tretq\n.Lfunc_end0:\n")
+    out.write(".size\tf, .Lfunc_end0-f\n.data\ng:\n\t.long\t0\n")
+    write_split_units(
+        out,
+        [SplitUnit(skeleton, unit, None)],
+        version=version,
+        target=X86DebugTarget(str),
+    )
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("version", [4, 5])
+def test_split_unit_reads_back(version: int, tmp_path: Path) -> None:
+    gnu = "GNU_" if version < 5 else ""
+    skeleton = "skeleton_unit" if version >= 5 else "compile_unit"
+    dwo_id = "\n  DW_AT_GNU_dwo_id <dwo id>" if version < 5 else ""
+    operation = "DW_OP_addrx" if version >= 5 else "DW_OP_GNU_addr_index"
+    dump = _dump(_split_assembly(version), tmp_path)
+    assert dump.startswith(
+        f"""\
+skeleton unit DWARF {version}, 8-byte addresses
+DW_TAG_{skeleton}
+  DW_AT_{gnu}dwo_name "hand.dwo"{dwo_id}
+  DW_AT_low_pc f
+  DW_AT_high_pc end of f
+  DW_AT_{gnu}addr_base <base>
+split unit DWARF {version}, 8-byte addresses
+DW_TAG_compile_unit
+  DW_AT_name "hand.c"
+  DW_AT_{gnu}dwo_name "hand.dwo"{dwo_id}
+  DW_TAG_base_type
+"""
+    )
+    assert (
+        """\
+  DW_TAG_subprogram
+    DW_AT_low_pc f
+    DW_AT_high_pc end of f
+"""
+        in dump
+    )
+    assert f"DW_AT_location ({operation} g)" in dump
+    assert "error" not in dump
+
+
+def test_verifier_finds_a_split_unit_without_skeleton(tmp_path: Path) -> None:
+    assembly = _split_assembly(5)
+    # Another DWO ID in the full unit's header than in the skeleton's.
+    first = assembly.index("# DWO ID")
+    second = assembly.index("# DWO ID", first + 1)
+    line_start = assembly.rindex("\n", 0, second) + 1
+    broken = assembly[:line_start] + "\t.quad\t1\t" + assembly[second:]
+    dump = _dump(broken, tmp_path)
+    assert "split unit, no skeleton DWARF 5" in dump
+    assert "no skeleton unit has its DWO ID" in dump
+
+
+def test_verifier_finds_relocations_in_dwo_sections(tmp_path: Path) -> None:
+    assembly = _split_assembly(5).replace(
+        ".long\t0\t# Offset Into Abbrev. Section\n\t.quad",
+        ".long\t.Lsection_debug_abbrev_dwo\t# Offset Into Abbrev. Section\n\t.quad",
+    )
+    assert ".Lsection_debug_abbrev_dwo\t#" in assembly
+    dump = _dump(assembly, tmp_path)
+    assert "error: .debug_info.dwo has relocations" in dump

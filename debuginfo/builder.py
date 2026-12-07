@@ -23,8 +23,9 @@ from llvm_ir.metadata import MDInteger, MDKeyword, MDNode, MDSpecializedNode, Me
 
 from .die import (
     Address,
+    AddressOperation,
     Constant,
-    Data,
+    ConstantOperation,
     Die,
     Expression,
     Flag,
@@ -713,7 +714,7 @@ class UnitBuilder:
         die: Die,
         locations: Sequence[tuple[GlobalVariable | None, MDNode | None]],
     ) -> None:
-        parts: list[bytes | Address | Data] = []
+        parts: list[bytes | AddressOperation | ConstantOperation] = []
         for global_variable, expression in locations:
             operations = expression_operations(expression)
             if operations is None:
@@ -732,12 +733,10 @@ class UnitBuilder:
                 offset = self.target.thread_local_offset(symbol)
                 if offset is None:
                     continue
-                parts.append(bytes([OP["const8u"]]))
-                parts.append(Data(offset, 8))
+                parts.append(ConstantOperation(offset))
                 parts.append(bytes([OP["GNU_push_tls_address"]]))
             else:
-                parts.append(bytes([OP["addr"]]))
-                parts.append(Address(symbol))
+                parts.append(AddressOperation(symbol))
             encoded = _encode_operations(operations)
             if encoded is None:
                 return

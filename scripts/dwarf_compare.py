@@ -2,7 +2,8 @@
 """Compare our DWARF with llc's, and check that debug info does not change
 our code (doc/debug_info.md, "Differential check against llc").
 
-    nice -n 19 python scripts/dwarf_compare.py --llvm-bin DIR [--debugify] FILE.ll...
+    nice -n 19 python scripts/dwarf_compare.py --llvm-bin DIR [--debugify]
+        [--split-dwarf] FILE.ll...
 
 DIR holds the pinned LLVM's `llc`, `opt`, `clang` and `llvm-dwarfdump`
 (`nix build .#bench-llvm23`). For each input, with `--debugify` after
@@ -26,6 +27,12 @@ DIR holds the pinned LLVM's `llc`, `opt`, `clang` and `llvm-dwarfdump`
    and the string offset and address table bases. Types only those
    removed DIEs used go from both sides. The unit's children compare as a
    set, all other children in order, attributes as a set.
+
+With `--split-dwarf` both compilers write split DWARF under one `.dwo`
+name (`--split-dwarf-file`, llc's `-split-dwarf-file`); step 2 also has
+LLVM's assembler move the `.dwo` sections into a `.dwo` file, which must
+verify and have no relocations, and step 3 compares the skeletons and the
+full units, each assembled into one object.
 
 The last line counts inputs that compared equal, differed, or failed a
 step; `-v` prints each difference.
@@ -367,8 +374,9 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
                 else ""
             ]
     ours = work / "ours.s"
+    split = [f"--split-dwarf-file={_DWO_NAME}"] if args.split_dwarf else []
     result = _run(
-        [sys.executable, str(ROOT / "cg_test.py"), str(source), "-o", str(ours)]
+        [sys.executable, str(ROOT / "cg_test.py"), str(source), *split, "-o", str(ours)]
     )
     if result.returncode != 0:
         return "llpc failed", result.stderr.strip().splitlines()[-1:]
@@ -421,12 +429,20 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
     if result.returncode != 0:
         errors = [line for line in result.stdout.splitlines() if "error" in line]
         return "llvm-dwarfdump --verify", errors[:10]
+    if args.split_dwarf:
+        failure = _check_dwo_file(llvm, ours, work)
+        if failure is not None:
+            return failure
     llc_assembly = work / "llc.s"
     result = _run(
         [
             str(llvm / "llc"),
             "-O3",
             "-relocation-model=pic",
+            *(f"-split-dwarf-file={_DWO_NAME}" for _ in split),
+            # One address per function, as ours: llc shares one base
+            # address among the functions of a section by default.
+            *("-minimize-addr-in-v5=Disabled" for _ in split),
             str(source),
             "-o",
             str(llc_assembly),
@@ -459,11 +475,52 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
     return ("differs", differences) if differences else ("same", [])
 
 
+_DWO_NAME = "out.dwo"
+
+
+def _check_dwo_file(
+    llvm: Path, assembly: Path, work: Path
+) -> tuple[str, list[str]] | None:
+    """Have LLVM's assembler write the `.dwo` file as clang's
+    `-gsplit-dwarf` does: both files must verify, the object must keep no
+    full unit and the `.dwo` file must have no relocations."""
+    obj, dwo = work / "split.o", work / "split.dwo"
+    result = _run(
+        [
+            str(llvm / "llvm-mc"),
+            "-filetype=obj",
+            "-triple=x86_64-unknown-linux-gnu",
+            f"-split-dwarf-file={dwo}",
+            str(assembly),
+            "-o",
+            str(obj),
+        ]
+    )
+    if result.returncode != 0:
+        return "llvm-mc --split-dwarf-file failed", _errors(result)
+    for path in (obj, dwo):
+        result = _run([str(llvm / "llvm-dwarfdump"), "--verify", str(path)])
+        if result.returncode != 0:
+            errors = [line for line in result.stdout.splitlines() if "error" in line]
+            return f"llvm-dwarfdump --verify ({path.suffix})", errors[:10]
+    try:
+        skeleton = read_object(obj.read_bytes())
+        split = read_object(dwo.read_bytes())
+    except DwarfError as error:
+        return "reader failed (.dwo)", [str(error)]
+    if any(name.endswith(".dwo") for name in skeleton.sections):
+        return ".dwo sections left in the object", []
+    if split.relocated:
+        return ".dwo file has relocations", sorted(split.relocated)
+    return None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("inputs", nargs="+", type=Path)
     parser.add_argument("--llvm-bin", type=Path, required=True)
     parser.add_argument("--debugify", action="store_true")
+    parser.add_argument("--split-dwarf", action="store_true")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     outcomes: Counter[str] = Counter()

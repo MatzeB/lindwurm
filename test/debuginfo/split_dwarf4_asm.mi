@@ -1,0 +1,273 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --split-dwarf-file=split_dwarf4.dwo --dwarf-dump
+// Split DWARF 4 of split_dwarf4.ll, the GNU extension, read back from the
+// one object GNU as makes (--dwarf-dump): the skeleton is a compile unit
+// with DW_AT_GNU_dwo_name, DW_AT_GNU_dwo_id and DW_AT_GNU_addr_base and the
+// range list of the .text functions and the comdat one between them; the
+// full unit has the same DW_AT_GNU_dwo_id, DW_FORM_GNU_str_index strings
+// and DW_FORM_GNU_addr_index addresses.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%"struct.geo::box" = type { i32, i32 }
+$_ZNK3geo3box4areaEv = comdat any
+@total = local_unnamed_addr global i32 0, align 4, !dbg !0
+declare noundef i32 @_Z7measureN3geo3boxE(i64) local_unnamed_addr #0
+declare linkonce_odr noundef i32 @_ZNK3geo3box4areaEv(ptr noundef nonnull align 4 dereferenceable(8)) local_unnamed_addr #0 comdat align 2
+declare noundef range(i32 0, -1) i32 @_Z5twiceRKN3geo3boxE(ptr noundef nonnull align 4 dereferenceable(8)) local_unnamed_addr #0
+attributes #0 = { mustprogress noinline nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+!llvm.dbg.cu = !{!2}
+!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())
+!1 = distinct !DIGlobalVariable(name: "total", scope: !2, file: !3, line: 4, type: !5, isLocal: false, isDefinition: true)
+!2 = distinct !DICompileUnit(language: DW_LANG_C_plus_plus_14, file: !3, producer: "clang version 23.1.0", isOptimized: true, runtimeVersion: 0, splitDebugFilename: "split4.dwo", emissionKind: FullDebug, globals: !4, splitDebugInlining: false, nameTableKind: GNU)
+!3 = !DIFile(filename: "split4.cpp", directory: "/src")
+!4 = !{!0}
+!5 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+!19 = distinct !DISubprogram(name: "measure", linkageName: "_Z7measureN3geo3boxE", scope: !3, file: !3, line: 5, type: !20, scopeLine: 5, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, retainedNodes: !32, keyInstructions: true)
+!20 = !DISubroutineType(types: !21)
+!21 = !{!5, !22}
+!22 = distinct !DICompositeType(tag: DW_TAG_structure_type, name: "box", scope: !23, file: !3, line: 2, size: 64, flags: DIFlagTypePassByValue, elements: !24, identifier: "_ZTSN3geo3boxE")
+!23 = !DINamespace(name: "geo", scope: null)
+!24 = !{!25, !26, !27}
+!25 = !DIDerivedType(tag: DW_TAG_member, name: "w", scope: !22, file: !3, line: 2, baseType: !5, size: 32)
+!26 = !DIDerivedType(tag: DW_TAG_member, name: "h", scope: !22, file: !3, line: 2, baseType: !5, size: 32, offset: 32)
+!27 = !DISubprogram(name: "area", linkageName: "_ZNK3geo3box4areaEv", scope: !22, file: !3, line: 2, type: !28, scopeLine: 2, flags: DIFlagPrototyped, spFlags: DISPFlagOptimized)
+!28 = !DISubroutineType(types: !29)
+!29 = !{!5, !30}
+!30 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !31, size: 64, flags: DIFlagArtificial | DIFlagObjectPointer)
+!31 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !22)
+!32 = !{!33}
+!33 = !DILocalVariable(name: "b", arg: 1, scope: !19, file: !3, line: 5, type: !22)
+!llvm.module.flags = !{!6, !7, !8, !9, !10, !11, !12}
+!6 = !{i32 7, !"Dwarf Version", i32 4}
+!7 = !{i32 2, !"Debug Info Version", i32 3}
+!8 = !{i32 4, !"probe-stack", !"inline-asm"}
+!9 = !{i32 8, !"PIC Level", i32 2}
+!10 = !{i32 7, !"uwtable", i32 2}
+!11 = !{i32 7, !"frame-pointer", i32 2}
+!12 = !{i32 7, !"debug-info-assignment-tracking", i1 true}
+}
+g = import generic
+func @_Z7measureN3geo3boxE {
+  attributes nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !19
+  ^entry(%0:state, %1:llvm<i64>):
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<%"struct.geo::box">] %2
+    %4:state = g.store [align=8] %1, %3, %0
+    %_ZNK3geo3box4areaEv:llvm<ptr> = g.global [@_ZNK3geo3box4areaEv]
+    %5:llvm<i32>, %6:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="align", argument=4, is_string=false), Attribute(name="dereferenceable", argument=8, is_string=false))), function_type=llvm<"i32 (ptr)">, return_attributes=(Attribute(name="noundef", argument=null, is_string=false))] %_ZNK3geo3box4areaEv, %3, %4
+    %total:llvm<ptr> = g.global [@total]
+    %7:llvm<i32>, %8:state = g.load [align=4, tbaa=TBAATag(access=16, chain=(16, 17, 18), path=((16, 0), (17, 0), (18, 0)))] %total, %6
+    %9:llvm<i32> = g.add %7, %5
+    %10:state = g.store [align=4, tbaa=TBAATag(access=16, chain=(16, 17, 18), path=((16, 0), (17, 0), (18, 0)))] %9, %total, %8
+    g.return
+    > ^exit %10, %9
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// _Z7measureN3geo3boxE:
+// .Lfunc_begin0:
+// 	.file	1 "/src/split4.cpp"
+// 	.loc	1 5 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	subq	$16, %rsp
+// 	movq	%rdi, -16(%rbp)
+// 	leaq	-16(%rbp), %rdi
+// 	callq	_ZNK3geo3box4areaEv@PLT
+// 	movq	total@GOTPCREL(%rip), %rcx
+// 	addl	(%rcx), %eax
+// 	movl	%eax, (%rcx)
+// 	addq	$16, %rsp
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!43 = distinct !DISubprogram(name: "area", linkageName: "_ZNK3geo3box4areaEv", scope: !22, file: !3, line: 2, type: !28, scopeLine: 2, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, declaration: !27, retainedNodes: !44, keyInstructions: true)
+!44 = !{!45}
+!45 = !DILocalVariable(name: "this", arg: 1, scope: !43, type: !46, flags: DIFlagArtificial | DIFlagObjectPointer)
+!46 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !31, size: 64)
+}
+func @_ZNK3geo3box4areaEv {
+  attributes nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !43
+  ^entry(%0:state, %1:llvm<ptr>):
+    %2:llvm<i32>, %3:state = g.load [align=4, tbaa=TBAATag(access=16, chain=(16, 17, 18), path=((50, 0), (16, 0), (17, 0), (18, 0)))] %1, %0
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %4
+    %6:llvm<i32>, %7:state = g.load [align=4, tbaa=TBAATag(access=16, chain=(16, 17, 18), path=((50, 4), (16, 0), (17, 0), (18, 0)))] %5, %0
+    %8:state = g.state_join %3:state, %7:state
+    %9:llvm<i32> = g.mul %6, %2
+    g.return
+    > ^exit %8, %9
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// .section	.text._ZNK3geo3box4areaEv,"axG",@progbits,_ZNK3geo3box4areaEv,comdat
+// .weak	_ZNK3geo3box4areaEv
+// _ZNK3geo3box4areaEv:
+// .Lfunc_begin1:
+// 	.loc	1 2 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	movl	4(%rdi), %eax
+// 	imull	(%rdi), %eax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!55 = distinct !DISubprogram(name: "twice", linkageName: "_Z5twiceRKN3geo3boxE", scope: !3, file: !3, line: 6, type: !56, scopeLine: 6, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, retainedNodes: !59, keyInstructions: true)
+!56 = !DISubroutineType(types: !57)
+!57 = !{!5, !58}
+!58 = !DIDerivedType(tag: DW_TAG_reference_type, baseType: !31, size: 64)
+!59 = !{!60}
+!60 = !DILocalVariable(name: "b", arg: 1, scope: !55, file: !3, line: 6, type: !58)
+}
+func @_Z5twiceRKN3geo3boxE {
+  attributes nounwind uwtable "frame-pointer"="all" "min-legal-vector-width"="0" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic"
+  debug !55
+  ^entry(%0:state, %1:llvm<ptr>):
+    %_ZNK3geo3box4areaEv:llvm<ptr> = g.global [@_ZNK3geo3box4areaEv]
+    %2:llvm<i32>, %3:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="align", argument=4, is_string=false), Attribute(name="dereferenceable", argument=8, is_string=false))), function_type=llvm<"i32 (ptr)">, return_attributes=(Attribute(name="noundef", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %_ZNK3geo3box4areaEv, %1, %0
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.shl %2, %4
+    g.return
+    > ^exit %3, %5
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// _Z5twiceRKN3geo3boxE:
+// .Lfunc_begin2:
+// 	.loc	1 6 0
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	callq	_ZNK3geo3box4areaEv@PLT
+// 	addl	%eax, %eax
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// 	.cfi_endproc
+// ```
+// ```postamble
+// skeleton unit DWARF 4, 8-byte addresses
+// line table files: "/src/split4.cpp"
+// DW_TAG_compile_unit
+//   DW_AT_stmt_list <line table>
+//   DW_AT_comp_dir "/src"
+//   DW_AT_GNU_dwo_name "split_dwarf4.dwo"
+//   DW_AT_GNU_dwo_id <dwo id>
+//   DW_AT_low_pc 0x0
+//   DW_AT_ranges [_Z7measureN3geo3boxE to end of _Z7measureN3geo3boxE, _ZNK3geo3box4areaEv to end of _ZNK3geo3box4areaEv, _Z5twiceRKN3geo3boxE to end of _Z5twiceRKN3geo3boxE]
+//   DW_AT_GNU_addr_base <base>
+// split unit DWARF 4, 8-byte addresses
+// line table files: "/src/split4.cpp"
+// DW_TAG_compile_unit
+//   DW_AT_producer "clang version 23.1.0 (lindwurm 0.1.0)"
+//   DW_AT_language DW_LANG_C_plus_plus_14
+//   DW_AT_name "split4.cpp"
+//   DW_AT_GNU_dwo_name "split_dwarf4.dwo"
+//   DW_AT_GNU_dwo_id <dwo id>
+//   DW_TAG_subprogram
+//     DW_AT_low_pc _Z7measureN3geo3boxE
+//     DW_AT_high_pc end of _Z7measureN3geo3boxE
+//     DW_AT_linkage_name "_Z7measureN3geo3boxE"
+//     DW_AT_name "measure"
+//     DW_AT_decl_file "/src/split4.cpp"
+//     DW_AT_decl_line 5
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_TAG_formal_parameter
+//       DW_AT_name "b"
+//       DW_AT_decl_file "/src/split4.cpp"
+//       DW_AT_decl_line 5
+//       DW_AT_type -> DW_TAG_structure_type "box"
+//   DW_TAG_base_type
+//     DW_AT_name "int"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 4
+//   DW_TAG_namespace
+//     DW_AT_name "geo"
+//     DW_TAG_structure_type
+//       DW_AT_calling_convention DW_CC_pass_by_value
+//       DW_AT_name "box"
+//       DW_AT_byte_size 8
+//       DW_AT_decl_file "/src/split4.cpp"
+//       DW_AT_decl_line 2
+//       DW_TAG_member
+//         DW_AT_name "w"
+//         DW_AT_type -> DW_TAG_base_type "int"
+//         DW_AT_decl_file "/src/split4.cpp"
+//         DW_AT_decl_line 2
+//         DW_AT_data_member_location 0
+//       DW_TAG_member
+//         DW_AT_name "h"
+//         DW_AT_type -> DW_TAG_base_type "int"
+//         DW_AT_decl_file "/src/split4.cpp"
+//         DW_AT_decl_line 2
+//         DW_AT_data_member_location 4
+//       DW_TAG_subprogram
+//         DW_AT_linkage_name "_ZNK3geo3box4areaEv"
+//         DW_AT_name "area"
+//         DW_AT_decl_file "/src/split4.cpp"
+//         DW_AT_decl_line 2
+//         DW_AT_type -> DW_TAG_base_type "int"
+//         DW_AT_declaration true
+//         DW_AT_external true
+//         DW_TAG_formal_parameter
+//           DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_structure_type "box"
+//           DW_AT_artificial true
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_structure_type "box"
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_structure_type "box"
+//   DW_TAG_subprogram
+//     DW_AT_low_pc _ZNK3geo3box4areaEv
+//     DW_AT_high_pc end of _ZNK3geo3box4areaEv
+//     DW_AT_object_pointer -> DW_TAG_formal_parameter "this"
+//     DW_AT_specification -> DW_TAG_subprogram "area"
+//     DW_TAG_formal_parameter
+//       DW_AT_name "this"
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_structure_type "box"
+//       DW_AT_artificial true
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_structure_type "box"
+//   DW_TAG_subprogram
+//     DW_AT_low_pc _Z5twiceRKN3geo3boxE
+//     DW_AT_high_pc end of _Z5twiceRKN3geo3boxE
+//     DW_AT_linkage_name "_Z5twiceRKN3geo3boxE"
+//     DW_AT_name "twice"
+//     DW_AT_decl_file "/src/split4.cpp"
+//     DW_AT_decl_line 6
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_TAG_formal_parameter
+//       DW_AT_name "b"
+//       DW_AT_decl_file "/src/split4.cpp"
+//       DW_AT_decl_line 6
+//       DW_AT_type -> DW_TAG_reference_type -> DW_TAG_const_type -> DW_TAG_structure_type "box"
+//   DW_TAG_reference_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_structure_type "box"
+//   DW_TAG_variable
+//     DW_AT_name "total"
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/split4.cpp"
+//     DW_AT_decl_line 4
+//     DW_AT_location (DW_OP_GNU_addr_index total)
+// ```

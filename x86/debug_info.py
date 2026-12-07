@@ -17,7 +17,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 # Sections other than these have no flags.
-_ELF_FLAGS = {"debug_str": '"MS",@progbits,1'}
+# Split DWARF's sections (`.dwo` suffix) are SHF_EXCLUDE: the linker drops
+# them, and LLVM's assembler moves them into the `.dwo` file.
+_ELF_FLAGS = {
+    "debug_str": '"MS",@progbits,1',
+    "debug_str.dwo": '"eMS",@progbits,1',
+}
 
 
 @dataclass(slots=True, frozen=True)
@@ -33,7 +38,8 @@ class X86DebugTarget:
         return "#"
 
     def section(self, name: str) -> str:
-        flags = _ELF_FLAGS.get(name, '"",@progbits')
+        default = '"e",@progbits' if name.endswith(".dwo") else '"",@progbits'
+        flags = _ELF_FLAGS.get(name, default)
         return f".section\t.{name},{flags}"
 
     def private_label(self, name: str) -> str:

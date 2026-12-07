@@ -21,6 +21,15 @@ Clang or LLD assembles it for object output.
   `-mtls-dialect=gnu2` forwards `--enable-tlsdesc`.
   `-fno-emulated-tls` is accepted. Emulated TLS is unsupported.
 - `-S` is optional. Supply the input path and `-o` for the assembly path.
+- `-split-dwarf-file NAME` turns on split DWARF (`-gsplit-dwarf`): NAME,
+  the logical name LLVM passes (task-specific under LTO), becomes the
+  skeleton unit's `DW_AT_dwo_name` (`DW_AT_GNU_dwo_name` for DWARF 4). The
+  `.dwo` sections go into the same assembly file at `-o`; LLVM's assembler
+  moves them into the `.dwo` file, or keeps them in the object for
+  `-gsplit-dwarf=single`. `-split-dwarf-output PATH` is accepted and
+  ignored: the backend neither records that temporary path nor creates the
+  file. Without debug information both change nothing
+  (doc/debug_info.md, "Split DWARF").
 
 Unsupported options and option values produce a diagnostic on stderr and
 exit with status 1. To exercise the interface without a patched Clang, call

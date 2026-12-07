@@ -34,6 +34,14 @@ def test_stripping_debug_info_leaves_the_code(name: str) -> None:
     assert code_lines(with_debug) == code_lines(_assembly(path, "--strip-debug-info"))
 
 
+@pytest.mark.parametrize("name", ["split_dwarf.ll", "split_dwarf4.ll"])
+def test_split_dwarf_leaves_the_code(name: str) -> None:
+    path = DEBUG_INPUTS / name
+    split = _assembly(path, "--split-dwarf-file=out.dwo")
+    assert ".section\t.debug_info.dwo" in split
+    assert code_lines(split) == code_lines(_assembly(path, "--strip-debug-info"))
+
+
 def test_debug_records_do_not_count_as_uses() -> None:
     """A record for every value of an interpreter whose target reads fold
     into the jumps only while they have no other use."""

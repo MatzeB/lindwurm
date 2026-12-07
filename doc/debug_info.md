@@ -186,7 +186,56 @@ the driver writes no debug information for Mach-O yet. Nothing in
   (`.cfi_sections .debug_frame`); with `uwtable` on every function, as
   clang emits, nothing changes. Supporting that is a later step.
 - **No accelerator tables** (`.debug_names`, `.debug_aranges`): llc writes
-  them only on request for ELF.
+  them only on request for ELF. Nor `.debug_gnu_pubnames`, which llc
+  writes for a unit with `nameTableKind: GNU`, as clang's `-gsplit-dwarf`
+  asks.
+
+### Split DWARF
+
+With `-gsplit-dwarf` most of the debug information goes into a `.dwo`
+file next to the object, which the linker never reads; the object keeps a
+small skeleton unit that says where the code and the line table are and
+names the `.dwo` file. `cg_test.py --split-dwarf-file=NAME` (and
+`llpc_backend.py -split-dwarf-file NAME`, doc/external_backend.md) turns it
+on; NAME is what the skeleton records, the logical name clang derives
+(task-specific under LTO), not the unit's `splitDebugFilename`, which is
+metadata only. The backend writes assembly, so both halves go into the one
+`.s`: the full unit's sections carry the `.dwo` suffix and the `e`
+(`SHF_EXCLUDE`) flag. LLVM's assembler moves them into the `.dwo` file when
+it is given one (`llvm-mc --split-dwarf-file`, clang's object output with
+`-gsplit-dwarf`) and keeps them in the object otherwise (`-gsplit-dwarf=single`); GNU as
+keeps them. `--split-dwarf-output` is accepted and ignored: the backend
+never writes the `.dwo` file and never records its path.
+
+`write_split_units()` (`debuginfo/emit.py`) writes, as llc does:
+- **The skeleton** in `.debug_info`: `DW_TAG_skeleton_unit` in a
+  `DW_UT_skeleton` header (version 5), a `DW_TAG_compile_unit` (version 4)
+  with `DW_AT_stmt_list`, `DW_AT_comp_dir`, `DW_AT_dwo_name`
+  (`DW_AT_GNU_dwo_name`), the code range (`low_pc`/`high_pc` or
+  `DW_AT_ranges`) and `DW_AT_addr_base` (`DW_AT_GNU_addr_base`).
+  `ModuleDebug.finish()` builds it next to the full unit and puts these
+  attributes there instead.
+- **The full unit** in `.debug_info.dwo` (`DW_UT_split_compile`) with its
+  own abbreviations in `.debug_abbrev.dwo`: producer, language, name,
+  `DW_AT_dwo_name` and everything below. Nothing in the `.dwo` sections may
+  need a relocation, the linker never sees them: strings are indexes
+  (`DW_FORM_strx1`/`strx2`/`strx4`, `DW_FORM_GNU_str_index` in version 4)
+  into `.debug_str_offsets.dwo`, whose entries are plain offsets into
+  `.debug_str.dwo`; addresses are indexes (`DW_FORM_addrx`,
+  `DW_FORM_GNU_addr_index`; `DW_OP_addrx`, `DW_OP_GNU_addr_index`) into
+  `.debug_addr`, which stays in the object, and a thread-local offset is
+  `DW_OP_GNU_const_index` of its entry, as llc writes it in both versions;
+  the abbreviation offset is 0; a `high_pc` is a difference of two labels
+  of one section. The unit has no line table of its own: its
+  `DW_AT_decl_file` indexes the skeleton's.
+- **The DWO ID**, which pairs the two, is in both headers (version 5) or a
+  `DW_AT_GNU_dwo_id` of both units (version 4): the first 8 bytes of an MD5
+  of the full unit's DIE tree, as LLVM's is a hash of the unit's contents.
+- **`.debug_addr`**: version 5 with its header, the base after it;
+  version 4 (the GNU extension) without one.
+
+Version 4 is the GNU extension that GDB and LLVM read; versions before 4
+are rejected as without split DWARF.
 
 ### Metadata to DIEs (milestone 1)
 
@@ -270,8 +319,10 @@ DIEs with the same attribute values, up to order, forms and offsets.
    `DW_AT_frame_base`, `.debug_frame` for functions without unwind tables,
    `DW_TAG_imported_declaration`/`module`, template parameters, labels,
    `DW_AT_noreturn`, `DW_AT_calling_convention`, string offsets and the
-   address table in version 5, split DWARF, Mach-O sections and
-   compression.
+   address table for unsplit version 5 units, Mach-O sections and
+   compression. Split DWARF is done (above); its full unit gets lexical
+   blocks, inlined subroutines and location lists (`.debug_loclists.dwo`)
+   as the unsplit unit does.
 
 ## Testing
 
@@ -315,13 +366,26 @@ Why a reader of our own and not `llvm-dwarfdump`:
 
 `test/unit/test_dwarf_reader.py` writes a unit by hand, reads it back in
 both versions and makes the verifier find a dangling reference and a
-file index without a line table.
+file index without a line table; it does the same with a split unit and
+makes the verifier find a full unit without a skeleton and a relocation
+in a `.dwo` section.
+
+With split DWARF in one object the reader also reads `.debug_info.dwo`
+and links each full unit to the skeleton with its DWO ID; the dump prints
+the skeleton, then the full unit, whose strings, addresses and files it
+reads through the `.dwo` sections and the skeleton
+(`test/debuginfo/split_dwarf_asm.mi` for version 5,
+`split_dwarf4_asm.mi` for version 4). The DWO ID, a hash, prints as
+`<dwo id>`.
 
 ### The verifier
 
 `debuginfo/verify.py` checks what the reader read:
 - every unit's length matches its DIEs, children lists are terminated
-  and not empty, there is one top DIE and it is a unit;
+  and not empty, there is one top DIE and it is a unit (a skeleton unit
+  for a version 5 skeleton);
+- a full unit of `.debug_info.dwo` has a skeleton with its DWO ID, and no
+  `.dwo` section has a relocation;
 - forms introduced by version 5 appear only in version 5 units;
 - every `DW_FORM_ref*` lands on a DIE of the same unit, `DW_AT_type` and
   `DW_AT_containing_type` on a type, `DW_AT_specification` on a
@@ -351,6 +415,15 @@ for each input:
    function's end (llc's, where we write a trap) as a function end. The
    unit's children compare as a set, all others in order, attributes as a
    set.
+
+`--split-dwarf` runs the same steps with split DWARF from both compilers
+under one `.dwo` name (llc with `-minimize-addr-in-v5=Disabled`, so that
+each subprogram has its own `low_pc` as ours, not a range list from a
+shared base address). LLVM's assembler then also writes a `.dwo` file
+(`llvm-mc --split-dwarf-file`): both files must pass `llvm-dwarfdump
+--verify`, the object must keep no `.dwo` section and the `.dwo` file no
+relocation. The trees compare skeleton with skeleton and full unit with
+full unit.
 
 Inputs: no test input or suite IR carried debug info except
 `test/llvm_parse/debug_records.ll`. The script takes:

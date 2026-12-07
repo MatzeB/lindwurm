@@ -5,6 +5,8 @@ function's emission write its line-table row, records the emitted
 functions, and asks for the debug sections at the end (doc/debug_info.md):
 
     debug = ModuleDebug.create(module, target)   # None without debug info
+    # split DWARF: a skeleton unit here, the rest in `.dwo` sections
+    debug = ModuleDebug.create(module, target, split_dwarf_file=b"a.dwo")
     debug.begin_function(out, subprogram)        # .file, .loc at the entry
     debug.add_function(DebugFunction(...))
     debug.finish(out)                            # .debug_* sections
@@ -24,9 +26,9 @@ from llvm_ir.module import Module
 from passes.version import IDENT
 
 from .builder import DebugFunction, UnitBuilder, expression_operations, is_constant
-from .die import Address, Constant, Length, SectionOffset, String
-from .dwarf import AT, FORM, LNCT
-from .emit import asm_string, ranges_label, write_units
+from .die import Address, Constant, Die, Length, SectionOffset, String
+from .dwarf import AT, FORM, LNCT, TAG
+from .emit import SplitUnit, asm_string, ranges_label, write_split_units, write_units
 from .metadata import DI, debug_units, dwarf_version, is_kind
 from .target import DebugTarget
 
@@ -37,10 +39,17 @@ class UnsupportedDebugInfoError(ValueError):
 
 class ModuleDebug:
     def __init__(
-        self, module: Module, target: DebugTarget, units: list[MDNode]
+        self,
+        module: Module,
+        target: DebugTarget,
+        units: list[MDNode],
+        split_dwarf_file: bytes | None = None,
     ) -> None:
         self.module = module
         self.target = target
+        # The `.dwo` file's name as the skeleton records it; None writes
+        # no split DWARF.
+        self.split_dwarf_file = split_dwarf_file
         self.version = dwarf_version(module)
         if self.version not in (4, 5):
             raise UnsupportedDebugInfoError(
@@ -62,13 +71,18 @@ class ModuleDebug:
         self.md5 = bool(units) and _md5(DI(units[0]).node("file")) is not None
 
     @classmethod
-    def create(cls, module: Module, target: DebugTarget) -> ModuleDebug | None:
+    def create(
+        cls,
+        module: Module,
+        target: DebugTarget,
+        split_dwarf_file: bytes | None = None,
+    ) -> ModuleDebug | None:
         units = [
             unit
             for unit in debug_units(module)
             if DI(unit).keyword("emissionKind") not in (None, "NoDebug")
         ]
-        return cls(module, target, units) if units else None
+        return cls(module, target, units, split_dwarf_file) if units else None
 
     # ------------------------------------------------------------ files
 
@@ -193,6 +207,17 @@ class ModuleDebug:
         self.has_line_table = bool(self.rows) or explicit
         if not builders:
             return
+        if self.split_dwarf_file is not None:
+            split = []
+            for index, (builder, functions) in enumerate(builders):
+                tag = TAG["skeleton_unit" if self.version >= 5 else "compile_unit"]
+                skeleton = Die(tag)
+                ranges = self._unit_attributes(
+                    builder, functions, index, line_label, skeleton
+                )
+                split.append(SplitUnit(skeleton, builder.die, ranges))
+            write_split_units(out, split, version=self.version, target=self.target)
+            return
         encoded = []
         for index, (builder, functions) in enumerate(builders):
             ranges = self._unit_attributes(builder, functions, index, line_label)
@@ -263,7 +288,11 @@ class ModuleDebug:
         functions: list[DebugFunction],
         index: int,
         line_label: str,
+        skeleton: Die | None = None,
     ) -> list[tuple[str, str]] | None:
+        """Add the unit's attributes, those that say where its code and
+        line table are to `skeleton` if there is one, as llc does: the
+        full unit gets no line table, comp_dir or ranges."""
         die = builder.die
         view = DI(builder.unit)
         file = view.node("file")
@@ -273,10 +302,18 @@ class ModuleDebug:
             die.add(AT["language"], Constant(builder.language, "data2"))
         if file_view is not None and file_view.string("filename"):
             die.add(AT["name"], String(file_view.string("filename")))
+        dwo_name = AT["dwo_name"] if self.version >= 5 else AT["GNU_dwo_name"]
+        if skeleton is not None:
+            assert self.split_dwarf_file is not None
+            die.add(dwo_name, String(self.split_dwarf_file))
+            die = skeleton
         if self.has_line_table:
             die.add(AT["stmt_list"], SectionOffset(line_label))
         if file_view is not None and file_view.string("directory"):
             die.add(AT["comp_dir"], String(file_view.string("directory")))
+        if skeleton is not None:
+            assert self.split_dwarf_file is not None
+            die.add(dwo_name, String(self.split_dwarf_file))
         if not functions:
             return None
         positions = [function.number for function in functions]

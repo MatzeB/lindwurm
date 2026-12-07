@@ -40,3 +40,30 @@ Unsupported options fail before compiling.
   [1]
   $ grep -q -- 'unrecognized arguments: --stop-before=' error
   $ test ! -e rejected.s
+
+Split DWARF: -split-dwarf-file names the .dwo file in the skeleton unit and
+turns it on; the .dwo sections go into the same assembly, for the
+assembler to move. -split-dwarf-output is LLVM's temporary path: it is
+accepted, never recorded and never written. Without debug information the
+options change nothing.
+
+  $ debug=${TESTDIR}/../../debuginfo/split_dwarf.ll
+  $ "$backend" -mcmodel=small -mrelocation-model=pic -split-dwarf-file=lib/a.dwo -split-dwarf-output=/tmp/llpc-split-tmp/a.dwo -S "$debug" -o split.s
+  $ grep -o 'section.\.debug_[a-z_]*\.dwo,' split.s | sort -u
+  section	.debug_abbrev.dwo,
+  section	.debug_info.dwo,
+  section	.debug_str.dwo,
+  section	.debug_str_offsets.dwo,
+  $ grep -o '"lib/a.dwo"' split.s
+  "lib/a.dwo"
+  "lib/a.dwo"
+  $ grep -c 'llpc-split-tmp\|split\.dwo' split.s
+  0
+  [1]
+  $ test ! -e /tmp/llpc-split-tmp
+  $ "$backend" -mcmodel=small -mrelocation-model=pic "$debug" -o unsplit.s
+  $ grep -c '\.dwo' unsplit.s
+  0
+  [1]
+  $ "$backend" -mcmodel=small -mrelocation-model=pic -split-dwarf-file=a.dwo "$input" -o nodebug.s
+  $ cmp 'with spaces.s' nodebug.s
