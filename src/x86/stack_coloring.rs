@@ -505,6 +505,23 @@ fn entry_masks(
     accesses: bool,
 ) -> HashMap<BlockId, u8> {
     let entry = function.entry(cx);
+    // The last effective event fixes the outgoing state for any reachable entry. Compute it once
+    // so loops do not rescan the instruction stream.
+    let mut block_exit: HashMap<BlockId, u8> = HashMap::default();
+    let event_blocks: HashSet<BlockId> = events
+        .keys()
+        .map(|&operation| crate::x86::access::block_of(cx, operation))
+        .collect();
+    for block in event_blocks {
+        for &operation in cx.block(block).operations().iter().rev() {
+            if let Some(&event) = events.get(&operation)
+                && (event != LifetimeEvent::Access || accesses)
+            {
+                block_exit.insert(block, transfer(1, Some(event), accesses));
+                break;
+            }
+        }
+    }
     let mut incoming: HashMap<BlockId, u8> = HashMap::default();
     let mut outgoing: HashMap<BlockId, u8> = HashMap::default();
     let mut changed = true;
@@ -516,8 +533,8 @@ fn entry_masks(
                 mask |= outgoing.get(&cx.edge(edge).source).copied().unwrap_or(0);
             }
             incoming.insert(block, mask);
-            for &operation in cx.block(block).operations() {
-                mask = transfer(mask, events.get(&operation).copied(), accesses);
+            if mask != 0 {
+                mask = block_exit.get(&block).copied().unwrap_or(mask);
             }
             if mask != outgoing.get(&block).copied().unwrap_or(0) {
                 outgoing.insert(block, mask);

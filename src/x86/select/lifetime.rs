@@ -17,6 +17,7 @@ enum Event {
     Start,
     End,
     Access,
+    Observe,
 }
 
 impl Selector<'_> {
@@ -66,8 +67,14 @@ impl Selector<'_> {
                 continue;
             }
             for &use_ in self.cx.value(value).uses() {
-                let OperandOwner::Operation(operation) = self.cx.operand(use_).owner else {
-                    return None;
+                let operation = match self.cx.operand(use_).owner {
+                    OperandOwner::Edge(edge) => {
+                        let dest = self.cx.edge(edge).dest;
+                        let number = self.cx.operand(use_).number;
+                        pending.push(self.cx.block(dest).arguments()[number]);
+                        continue;
+                    }
+                    OperandOwner::Operation(operation) => operation,
                 };
                 let number = self
                     .cx
@@ -76,10 +83,17 @@ impl Selector<'_> {
                     .iter()
                     .position(|&o| o == use_)?;
                 let op = GenericOp::from_id(self.cx.opcode(operation))?;
-                if matches!(op, GenericOp::PtrAdd | GenericOp::Bitcast) && number == 0 {
+                if (matches!(op, GenericOp::PtrAdd | GenericOp::Bitcast) && number == 0)
+                    || (op == GenericOp::Select && matches!(number, 1 | 2))
+                {
                     let result = matchers::result_value(self.cx, operation);
                     matchers::pointer_address_space(self.cx, result)?;
                     pending.push(result);
+                    continue;
+                }
+                if op == GenericOp::Icmp {
+                    events.insert(operation, Event::Observe);
+                    does_not_escape = false;
                     continue;
                 }
                 crate::mir::state::optional_input_state(self.cx, operation)?;
@@ -163,67 +177,100 @@ impl Selector<'_> {
         mask
     }
 
-    /// The scoped-lifetime proof and, independently, nonescape within it (Python's
-    /// `scoped_lifetime`).
-    pub(super) fn scoped_lifetime(&self, pointer: ValueId, size: i128) -> (bool, bool) {
-        let Some((events, does_not_escape)) = self.lifetime_events(pointer, size) else {
-            return (false, false);
-        };
-        let kinds: crate::hash::HashSet<_> = events.values().map(|e| *e as u8).collect();
-        if kinds.len() != 3 {
-            return (false, false);
-        }
+    /// The lifetime state of every state value reached from the entry (Python's
+    /// `_flow_lifetimes`).
+    fn flow_lifetimes(&self, events: &HashMap<OperationId, Event>) -> HashMap<ValueId, u8> {
         let entry = self.source.entry(self.cx).expect("an entry");
-        let exit = self.source.exit(self.cx).expect("an exit");
+        let entry_state = self.cx.block(entry).arguments()[0];
         let mut states: HashMap<ValueId, u8> = HashMap::default();
-        states.insert(self.cx.block(entry).arguments()[0], DEAD);
-        let blocks = self.source.blocks(self.cx).to_vec();
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for &block in &blocks {
-                if block != entry {
-                    let arguments = self.cx.block(block).arguments().to_vec();
-                    for (number, &argument) in arguments.iter().enumerate() {
-                        if self.cx.value(argument).ty != Type::State {
+        states.insert(entry_state, DEAD);
+        let mut pending = std::collections::VecDeque::from([entry_state]);
+        // State masks grow by union. A boundary's transfer distributes over the union, so each
+        // use propagates its incoming mask without rescanning other operands. Only the fixed
+        // point matters, independent of use-list order.
+        while let Some(state) = pending.pop_front() {
+            let mask = states[&state];
+            for &use_ in self.cx.value(state).uses() {
+                match self.cx.operand(use_).owner {
+                    OperandOwner::Edge(edge) => {
+                        let dest = self.cx.edge(edge).dest;
+                        let argument =
+                            self.cx.block(dest).arguments()[self.cx.operand(use_).number];
+                        if argument == entry_state {
                             continue;
                         }
-                        let mut mask = 0;
-                        for &edge in self.cx.block(block).incoming() {
-                            let operand = self.cx.edge(edge).operands()[number];
-                            if let Some(value) = self.cx.operand(operand).value {
-                                mask |= states.get(&value).copied().unwrap_or(0);
+                        let old = states.get(&argument).copied().unwrap_or(0);
+                        if old | mask != old {
+                            states.insert(argument, old | mask);
+                            pending.push_back(argument);
+                        }
+                    }
+                    OperandOwner::Operation(operation) => {
+                        let outgoing = match events.get(&operation) {
+                            Some(Event::Start) => LIVE,
+                            Some(Event::End) => DEAD,
+                            _ => mask,
+                        };
+                        for &result in self.cx.operation(operation).results() {
+                            if self.cx.value(result).ty != Type::State {
+                                continue;
                             }
-                        }
-                        if mask != states.get(&argument).copied().unwrap_or(0) {
-                            states.insert(argument, mask);
-                            changed = true;
-                        }
-                    }
-                }
-                for &operation in self.cx.block(block).operations() {
-                    let mut mask = self.input_mask(operation, &states);
-                    if mask != 0
-                        && let Some(event) = events.get(&operation)
-                    {
-                        if *event == Event::Start {
-                            mask = LIVE;
-                        } else if *event == Event::End {
-                            mask = DEAD;
-                        }
-                    }
-                    for &result in self.cx.operation(operation).results() {
-                        if self.cx.value(result).ty == Type::State
-                            && mask != states.get(&result).copied().unwrap_or(0)
-                        {
-                            states.insert(result, mask);
-                            changed = true;
+                            let old = states.get(&result).copied().unwrap_or(0);
+                            if old | outgoing != old {
+                                states.insert(result, old | outgoing);
+                                pending.push_back(result);
+                            }
                         }
                     }
                 }
             }
         }
+        states
+    }
+
+    /// The scoped-lifetime proof and, independently, nonescape within it (Python's
+    /// `scoped_lifetime`).
+    pub(super) fn scoped_lifetime(&self, pointer: ValueId, size: i128) -> (bool, bool) {
+        // Whole-object markers must name the alloca itself. Avoid traversing all aliases of
+        // locals that have no start marker.
+        let starts = self.cx.value(pointer).uses().iter().any(|&use_| {
+            matches!(self.cx.operand(use_).owner, OperandOwner::Operation(operation)
+                if GenericOp::from_id(self.cx.opcode(operation)) == Some(GenericOp::BuiltinCall)
+                    && matchers::callee_name(self.cx, operation)
+                        .is_some_and(|name| name.starts_with("llvm.lifetime.start")))
+        });
+        if !starts {
+            return (false, false);
+        }
+        let Some((events, does_not_escape)) = self.lifetime_events(pointer, size) else {
+            return (false, false);
+        };
+        if ![Event::Start, Event::End, Event::Access]
+            .iter()
+            .all(|kind| events.values().any(|event| event == kind))
+        {
+            return (false, false);
+        }
+        let exit = self.source.exit(self.cx).expect("an exit");
+        let states = self.flow_lifetimes(&events);
+        let boundary_blocks: crate::hash::HashSet<_> = events
+            .iter()
+            .filter(|(_, event)| matches!(event, Event::Start | Event::End))
+            .map(|(&operation, _)| crate::x86::access::block_of(self.cx, operation))
+            .collect();
         for (&operation, event) in &events {
+            if *event == Event::Observe {
+                // Pointer comparisons are unordered. Require the whole block to be in scope so an
+                // address observation cannot compare two dead stack objects that would otherwise
+                // get the same color.
+                let block = crate::x86::access::block_of(self.cx, operation);
+                if boundary_blocks.contains(&block)
+                    || states.get(&self.cx.block(block).arguments()[0]).copied() != Some(LIVE)
+                {
+                    return (false, false);
+                }
+                continue;
+            }
             let expected = if *event == Event::Start { DEAD } else { LIVE };
             if self.input_mask(operation, &states) != expected {
                 return (false, false);
