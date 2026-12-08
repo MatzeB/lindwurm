@@ -10,8 +10,9 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 46] = [
+pub const STAGES: [&str; 48] = [
     "isel.debug_records.detach_debug_records",
+    "x86.stack_protector.x86_protect_stack",
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -54,6 +55,7 @@ pub const STAGES: [&str; 46] = [
     "scheduler.block_layout.layout_blocks",
     "x86.passes.x86_duplicate_jump_targets",
     "x86.false_dependencies.x86_break_false_dependencies",
+    "x86.zero_call_used_regs.x86_zero_call_used_registers",
     "x86.evex.x86_use_evex_forms",
     "x86.entry_alignment.x86_align_hot_entry",
     "x86.emit.x86_emit_function",
@@ -519,6 +521,18 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
             if naked.contains(&function) {
                 continue;
             }
+            timing::time(STAGES[1], || {
+                crate::x86::stack_protector::x86_protect_stack(&mut llvm, function)
+            })
+            .map_err(DriverError)?;
+        }
+        llvm_transform::verify_module_between_passes(&llvm).ctx()?;
+    }
+    if last >= 3 {
+        for &function in &targets {
+            if naked.contains(&function) {
+                continue;
+            }
             // A function without loops needs no LLVM preparation.
             // (Loops through an indirect branch are not found by the loop analysis here.)
             let indirect = llvm.function(function).ctx()?.blocks().iter().any(|&b| {
@@ -539,7 +553,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
                 continue;
             }
             let before = llvm_transform::snapshot_values(&llvm, function).ctx()?;
-            timing::time(STAGES[1], || {
+            timing::time(STAGES[2], || {
                 llvm_transform::x86_strength_reduce_with_layout(&mut llvm, function, &layout)
             })
             .ctx()?;
@@ -547,7 +561,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
         }
         llvm_transform::verify_module_between_passes(&llvm).ctx()?;
     }
-    if last < 3 {
+    if last < 4 {
         return crate::llvm_print::print_module(&llvm)
             .ctx()
             .map(|text| (text, Vec::new()));
@@ -569,7 +583,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     // function in hand has been transferred and its definition stripped.
     let mut roots = llvm2mir::llvm_references(
         &llvm,
-        if last == 3 {
+        if last == 4 {
             &targets
         } else {
             &targets[targets.len().min(1)..]
@@ -597,7 +611,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
                     .unwrap_or_default(),
                 ..TransferOptions::default()
             };
-            timing::time(STAGES[2], || {
+            timing::time(STAGES[3], || {
                 llvm2mir::llvm2mir(&llvm, &printer, function, &mut module, &options)
             })
             .map_err(|error| DriverError(error.to_string()))?;
@@ -612,12 +626,12 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     }
     module.set_data(llvm);
     // The transfer ends with simplifying what it built (Python's `llvm2mir(simplify=True)`).
-    timing::time(STAGES[2], || simplify_transferred(&mut module))?;
+    timing::time(STAGES[3], || simplify_transferred(&mut module))?;
     // The data block of a transfer that stops here holds everything the functions reach.
     let extra = roots;
     write_functions(
         &mut module,
-        3..last,
+        4..last,
         extra,
         &options.selection,
         false,
@@ -1420,6 +1434,23 @@ fn run_stage(
             )
             .map_err(DriverError)?;
         }
+        "x86.zero_call_used_regs.x86_zero_call_used_registers" => {
+            let mut policy =
+                crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                    .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module {
+                contexts,
+                functions,
+                ..
+            } = module;
+            crate::x86::zero_call_used_regs::x86_zero_call_used_registers(
+                &mut contexts[function],
+                &functions[function],
+                &policy,
+            )
+            .map_err(DriverError)?;
+        }
         "x86.evex.x86_use_evex_forms" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
@@ -1505,7 +1536,7 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
     } else {
         Vec::new()
     };
-    if stages.iter().any(|&stage| stage < 3) {
+    if stages.iter().any(|&stage| stage < 4) {
         return fail("the passes before llvm2mir take LLVM input");
     }
     let mut module = crate::mir_parse::parse_file(text).ctx()?;

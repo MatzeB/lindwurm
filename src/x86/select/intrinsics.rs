@@ -427,6 +427,9 @@ impl Selector<'_> {
             if name == "llvm.prefetch.p0" || name.starts_with("llvm.prefetch.") {
                 return self.select_prefetch(call, &name);
             }
+            if name == "llvm.stackprotector" {
+                return self.select_stack_protector(call);
+            }
             if super::cache_state::is_cache_state_intrinsic(&name) {
                 return self.select_cache_state(call, &name);
             }
@@ -907,6 +910,35 @@ impl Selector<'_> {
 }
 
 impl Selector<'_> {
+    /// `llvm.stackprotector(ptr guard, ptr slot)`: the store of the guard into its slot, a static
+    /// alloca, which frame layout then puts above the other locals
+    /// (`x86/stack_protector.rs`).
+    fn select_stack_protector(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
+        let arguments = matchers::call_arguments(self.cx, call);
+        let (guard, slot) = (arguments[0], arguments[1]);
+        if !self.is_static_alloca(Some(slot)) {
+            return Err("llvm.stackprotector requires a static alloca slot".into());
+        }
+        let alloca = matchers::defining_op(self.cx, slot).expect("an alloca");
+        let object = self.alloca_slot(alloca)?;
+        self.slots[object].protector = true;
+        let block = self.parent(call);
+        let state = self.state_input(call);
+        let frame = self.frame_setup();
+        let builder = MachineBuilder::new(MOV64mr, block)
+            .state(Input::Later(state))
+            .reg("src", Input::Later(guard))
+            .frame_state(frame)
+            .address(
+                "dst",
+                crate::x86::builder::Address::constant(self.stack_address(object, 0)),
+            );
+        let built = self.build(builder)?;
+        let result = Selected::Value(built.state().expect("a store's state"));
+        self.map_state(call, result);
+        Ok((result, None))
+    }
+
     /// `llvm.prefetch.p0(ptr, rw, locality, data)`: a prefetch instruction for data accesses.
     fn select_prefetch(
         &mut self,

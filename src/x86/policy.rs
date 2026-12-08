@@ -25,6 +25,9 @@ pub struct X86Policy {
     /// Calls in tail position may become tail jumps; `"disable-tail-calls"="true"` leaves only
     /// `musttail` ones.
     pub tail_calls: bool,
+    /// The registers zeroed in front of returns and tail calls, `"zero-call-used-regs"`
+    /// (`x86/zero_call_used_regs.rs`): "skip" for none.
+    pub zero_call_used_regs: String,
     /// `optsize` or `minsize`: smaller store budgets for inlined memory operations.
     pub optimize_for_size: bool,
     /// Turn expensive integer-conditioned FP selects into conditional work; off for size.
@@ -384,6 +387,7 @@ impl X86Policy {
         let mut min_legal_vector_width = 0;
         let mut minsize = false;
         let mut tail_calls = true;
+        let mut zero_call_used_regs = "skip".to_string();
         let mut optsize = false;
         let mut jump_tables = true;
         let mut frame_pointer = FramePointerKind::None;
@@ -414,6 +418,13 @@ impl X86Policy {
                 }
                 ("no-jump-tables", Some(value)) => jump_tables = value == "false",
                 ("disable-tail-calls", Some(value)) => tail_calls = value != "true",
+                ("zero-call-used-regs", value) => {
+                    let value = value.unwrap_or_default();
+                    if !ZERO_CALL_USED_REGS_KINDS.contains(&value.as_str()) {
+                        return Err(format!("unsupported \"zero-call-used-regs\"=\"{value}\""));
+                    }
+                    zero_call_used_regs = value;
+                }
                 _ => {}
             }
         }
@@ -447,6 +458,7 @@ impl X86Policy {
             min_legal_vector_width,
             expand_memcmp: !minsize,
             tail_calls,
+            zero_call_used_regs,
             optimize_for_size: optsize,
             select_diamonds: !optsize,
             high_multiply_division,
@@ -491,6 +503,19 @@ impl X86Policy {
         })
     }
 }
+
+/// The kinds of `"zero-call-used-regs"` clang and LLVM know (`llvm::ZeroCallUsedRegs`).
+pub const ZERO_CALL_USED_REGS_KINDS: [&str; 9] = [
+    "skip",
+    "used-gpr-arg",
+    "used-gpr",
+    "used-arg",
+    "used",
+    "all-gpr-arg",
+    "all-gpr",
+    "all-arg",
+    "all",
+];
 
 /// Tuning CPUs whose 64-bit `mulx` delivers the high half as quickly as `imul r64, imm` its
 /// product, so that dropping the increment and shift around the `imul` shortens a division
@@ -655,5 +680,26 @@ impl X86Policy {
         function: &crate::mir::MIFunction,
     ) -> bool {
         self.decide_frame_pointer(context, function) != FramePointerKind::None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_call_used_regs_kinds() {
+        let policy =
+            X86Policy::from_attributes(Some(r#""zero-call-used-regs"="used-gpr""#)).unwrap();
+        assert_eq!(policy.zero_call_used_regs, "used-gpr");
+        assert_eq!(
+            X86Policy::from_attributes(None)
+                .unwrap()
+                .zero_call_used_regs,
+            "skip"
+        );
+        let error =
+            X86Policy::from_attributes(Some(r#""zero-call-used-regs"="unknown""#)).unwrap_err();
+        assert_eq!(error, r#"unsupported "zero-call-used-regs"="unknown""#);
     }
 }

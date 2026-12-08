@@ -5,6 +5,7 @@ mod linked_exit_conditions;
 mod linked_exit_values;
 mod linked_gep;
 mod python_names;
+pub mod stack_protector;
 pub mod strength_reduction;
 pub use python_names::{snapshot_values, uniquify_new_names};
 mod linked_increment_placement;

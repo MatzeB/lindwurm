@@ -484,6 +484,10 @@ pub struct StackObject {
     /// rest of the frame subtracted after it; its reloads stay. Frame layout decides it and puts
     /// the slot right below the pushed callee-saved registers (`pushed_store=true`).
     pub pushed_store: bool,
+    /// The stack protector's copy of the guard (`llvm.stackprotector`): frame layout puts it
+    /// above every other local, below the pushed registers, so that an overflowing local reaches
+    /// it before the return address (`protector=true`).
+    pub protector: bool,
     /// The name the slot gets when the function is first printed (`finalize_frame_names`).
     pub base_name: Option<String>,
 }
@@ -501,6 +505,7 @@ impl StackObject {
             model: StackModel::Opaque,
             pushed: None,
             pushed_store: false,
+            protector: false,
             base_name: None,
         }
     }

@@ -666,6 +666,9 @@ pub fn print_function_with_notes(
             if slot.pushed_store {
                 out.push_str(", pushed_store=true");
             }
+            if slot.protector {
+                out.push_str(", protector=true");
+            }
             out.push('\n');
         }
         if function.frame_size != 0 {

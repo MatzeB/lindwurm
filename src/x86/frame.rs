@@ -458,7 +458,8 @@ fn by_density(
 ///
 /// Record each object's body-rsp-relative offset and the frame size, then set FRAME_LAYOUTED. The
 /// slots of pushed callee-saved registers go at the top, in push order, just below the return
-/// address. Prologue/epilogue lowering resolves the symbolic addresses. Objects go in order of
+/// address, and below them the stack protector's slot (`protector`). Prologue/epilogue lowering
+/// resolves the symbolic addresses. Objects go in order of
 /// access density, weighted by block frequency, the densest nearest the register that addresses
 /// them. By default, private contents-SSA objects with disjoint lifetimes share offsets. Opaque
 /// objects with proven scoped, nonescaping uses can share separate region colors.
@@ -500,7 +501,14 @@ pub fn x86_layout_frame(
         // would go: selection gives each call an area of its own instead.
         return Err("Outgoing argument slots with a dynamic stack".into());
     }
-    let saved: HashSet<usize> = pushes.iter().map(|push| push.slot).collect();
+    // Pushed slots and the stack protector's slot share no offset.
+    let mut saved: HashSet<usize> = pushes.iter().map(|push| push.slot).collect();
+    saved.extend(
+        stack_objects
+            .iter()
+            .copied()
+            .filter(|&o| objects[o].protector),
+    );
     let colors = colors(
         cx,
         function,
@@ -930,6 +938,8 @@ impl Layout<'_> {
             .unwrap_or(0);
         let mut units: Vec<Unit> = Vec::new();
         let mut placed: HashSet<usize> = HashSet::default();
+        // The stack protector's slot, above the other locals (`protector`).
+        let mut protectors: Vec<usize> = Vec::new();
         for &slot in stack_objects {
             let object = &objects[slot];
             let alignment = object.alignment as i64;
@@ -950,6 +960,10 @@ impl Layout<'_> {
                 continue;
             }
             if pushed.contains(&slot) {
+                continue;
+            }
+            if object.protector {
+                protectors.push(slot);
                 continue;
             }
             if colors.of.get(&slot).is_some_and(|&color| {
@@ -993,6 +1007,11 @@ impl Layout<'_> {
                 }
             };
             unit_offsets.insert(unit, offset);
+        }
+        for slot in protectors {
+            let offset = align_up(size, objects[slot].alignment as i64);
+            unit_offsets.insert(Unit::Object(slot), offset);
+            size = offset + objects[slot].size_bytes as i64;
         }
         for &slot in stack_objects {
             let unit = match colors.of.get(&slot) {

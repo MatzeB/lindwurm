@@ -898,7 +898,7 @@ fn kept_attributes(
     function: FunctionId,
     all: bool,
 ) -> Result<Option<String>, Error> {
-    const KEPT: [&str; 13] = [
+    const KEPT: [&str; 14] = [
         "frame-pointer",
         "target-cpu",
         "tune-cpu",
@@ -912,6 +912,7 @@ fn kept_attributes(
         "no-jump-tables",
         "disable-tail-calls",
         "no-builtins",
+        "zero-call-used-regs",
     ];
     let mut kept = Vec::new();
     for attribute in llvm.function_attributes(function)? {

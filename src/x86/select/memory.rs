@@ -26,6 +26,8 @@ pub struct Slot {
     pub incoming_offset: Option<i64>,
     /// Where an outgoing stack argument goes, from the stack pointer at the call.
     pub outgoing_offset: Option<i64>,
+    /// The stack protector's slot (`StackObject::protector`).
+    pub protector: bool,
 }
 
 /// The name a slot has until the function is finished.
@@ -160,6 +162,7 @@ impl Selector<'_> {
             lifetime_scoped: scoped,
             incoming_offset: None,
             outgoing_offset: None,
+            protector: false,
         });
         self.alloca_slots.insert(alloca, slot);
         Ok(slot)
@@ -175,6 +178,7 @@ impl Selector<'_> {
             lifetime_scoped: false,
             incoming_offset: incoming,
             outgoing_offset: outgoing,
+            protector: false,
         });
         self.slots.len() - 1
     }
@@ -963,6 +967,7 @@ impl Selector<'_> {
             object.lifetime_scoped = slot.lifetime_scoped;
             object.incoming_offset = slot.incoming_offset;
             object.outgoing_offset = slot.outgoing_offset;
+            object.protector = slot.protector;
             self.function.stack_objects.push(object);
         }
         self.function.slots_named = false;

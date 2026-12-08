@@ -1107,6 +1107,13 @@ impl<'a> Parser<'a> {
                                 _ => return Err(self.error("expected true or false")),
                             }
                         }
+                        "protector" => {
+                            slot.protector = match self.name()?.as_str() {
+                                "true" => true,
+                                "false" => false,
+                                _ => return Err(self.error("expected true or false")),
+                            }
+                        }
                         "does_not_escape" => {
                             slot.does_not_escape = match self.name()?.as_str() {
                                 "true" => true,
