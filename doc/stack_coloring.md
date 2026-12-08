@@ -35,6 +35,16 @@ not infer memory effects from machine opcode names.
 
 ## Reconstruction
 
+A slot with one full store and only reads dominated by that store can
+attach the reads directly to its contents result. This avoids discovering
+and then removing a chain of identical block arguments, for example when
+a spill precedes a chain of invokes and its reload follows the chain.
+Large exception-handling graphs use this shortcut when the number of
+slots times the total blocks and incoming edges exceeds the budget.
+If the remaining slots still exceed the budget, they keep their
+direct-access model and receive separate storage from other contents
+slots. The ordinary path uses the lazy SSA constructor directly.
+
 `regalloc/stack_ssa.py` accepts the target's complete access sequence in schedule
 order. It uses the existing lazy SSA constructor with one logical variable per
 object. Reads request that variable; stores update it; sealing predecessors

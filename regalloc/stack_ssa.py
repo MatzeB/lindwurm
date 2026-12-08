@@ -12,7 +12,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from ir.ir import Operation
+from graph.dominance import compute_dominator_tree
+from ir.ir import Operation, predecessor_blocks, successor_blocks
 from ir.mutate import remove_block_argument
 from ir.ssa_construction import (
     SSAConstruct,
@@ -26,6 +27,8 @@ from mir.mioperation import add_mi_operand, operand_constraints, remove_mi_opera
 from mir.mistack import StackObject
 from mir.stack_model import StackContentsType, StackModel
 
+_STACK_SSA_BUDGET = 1 << 20
+
 
 @dataclass(slots=True, frozen=True)
 class StackAccess:
@@ -36,8 +39,47 @@ class StackAccess:
     full_write: bool = False
 
 
-def reconstruct_stack_contents(
+def _single_store_slots(
     function: MIFunction, accesses: Sequence[StackAccess]
+) -> dict[StackObject, Operation]:
+    """Find slots whose single full store supplies every read."""
+    writes: dict[StackObject, int | None] = {}
+    for index, access in enumerate(accesses):
+        if access.writes:
+            slot = access.stack_object
+            writes[slot] = (
+                index
+                if slot not in writes and access.full_write and not access.reads
+                else None
+            )
+    candidates = {slot: index for slot, index in writes.items() if index is not None}
+    if not candidates:
+        return {}
+    dominators = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
+    for index, access in enumerate(accesses):
+        slot = access.stack_object
+        store_index = candidates.get(slot)
+        if not access.reads or store_index is None:
+            continue
+        store = accesses[store_index].operation.block
+        reader = access.operation.block
+        if (
+            (store is reader and store_index >= index)
+            or not dominators.is_reachable(store)
+            or not dominators.is_reachable(reader)
+            or not dominators.dominates(store, reader)
+        ):
+            del candidates[slot]
+    return {slot: accesses[index].operation for slot, index in candidates.items()}
+
+
+def reconstruct_stack_contents(
+    function: MIFunction,
+    accesses: Sequence[StackAccess],
+    *,
+    budget: int | None = None,
 ) -> None:
     """Append contents uses/definitions to modeled accesses, then seal SSA.
 
@@ -69,18 +111,42 @@ def reconstruct_stack_contents(
             indices[slot] = len(indices)
             types[slot] = StackContentsType(slot)
     construct = SSAConstruct()
+    # A lazy read can reach every block and edge for each remaining slot.
+    # Frame layout can give these slots separate storage without contents SSA.
+    # Consider this fallback only for the large cleanup graphs that produce
+    # those artificial contents ranges. Other functions use ordinary SSA.
+    boundaries = (
+        len(function.blocks) + sum(len(block.ins) for block in function.blocks)
+        if budget is not None or function.exceptions is not None
+        else 0
+    )
+    limit = _STACK_SSA_BUDGET if budget is None else budget
+    definitions = {}
+    if len(indices) * boundaries > limit:
+        definitions = {
+            slot: operation.add_result(types[slot])
+            for slot, operation in _single_store_slots(function, accesses).items()
+        }
+    build_phis = (len(indices) - len(definitions)) * boundaries <= limit
     for access in accesses:
         slot = access.stack_object
         operation = access.operation
-        values = ssa_values(construct, operation.block)
         index, type = indices[slot], types[slot]
+        if slot in definitions:
+            if access.reads:
+                add_mi_operand(operation, type, definitions[slot])
+            continue
+        if not build_phis:
+            continue
+        values = ssa_values(construct, operation.block)
         if access.reads or (access.writes and not access.full_write):
             add_mi_operand(operation, type, ssa_read(values, index, type))
         if access.writes:
             ssa_write(values, index, operation.add_result(type))
-    for block in function.blocks:
-        ssa_seal_predecessors(ssa_values(construct, block))
-    for slot in indices:
+    if build_phis:
+        for block in function.blocks:
+            ssa_seal_predecessors(ssa_values(construct, block))
+    for slot in indices if build_phis else definitions:
         slot.model = StackModel.CONTENTS_SSA
     # A read can precede all stores on some paths, e.g. after allocation of
     # a loop phi initialized with undef. Retain predecessorless arguments

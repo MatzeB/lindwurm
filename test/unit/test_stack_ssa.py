@@ -17,7 +17,7 @@ from mir.stack_model import StackContentsType, StackModel
 from mir.verify import MIVerifyContext, check_function
 from mir_print.print import print_function
 from regalloc.liveness_query import SSALivenessQuery
-from regalloc.stack_ssa import remove_stack_contents
+from regalloc.stack_ssa import reconstruct_stack_contents, remove_stack_contents
 from test.mir.fixtures import parse_mir_fragment
 from x86.frame import x86_layout_frame
 from x86.gen.instructions import I_POP64r, I_PUSH64r
@@ -27,7 +27,7 @@ from x86.policy import x86_policy
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
-from x86.stack_ssa import x86_reconstruct_stack_contents
+from x86.stack_ssa import stack_accesses, x86_reconstruct_stack_contents
 
 
 def _verify(function: MIFunction) -> None:
@@ -122,7 +122,8 @@ def test_folded_reload_uses_the_reaching_store() -> None:
     assert load.operands[-1].value is _contents(store)
 
 
-def test_branch_stores_merge_through_a_contents_argument() -> None:
+@pytest.mark.parametrize("budget", (0, 100))
+def test_branch_stores_merge_through_a_contents_argument(budget: int) -> None:
     function = _parse("""func @diamond scheduled registers_assigned {
       ^entry(%s:state, %x:x.rdi):
         %f:state = g.frame_setup %s:state
@@ -145,15 +146,46 @@ def test_branch_stores_merge_through_a_contents_argument() -> None:
         ^exit(%e:state, %result:x.rax):
       frame { slot: size=8, align=8, does_not_escape=true, model=direct }
     }""")
-    x86_reconstruct_stack_contents(function)
+    accesses = stack_accesses(function)
+    reconstruct_stack_contents(function, accesses, budget=budget)
     _verify(function)
     _, left, right, join, _ = function.blocks
+    if budget == 0:
+        assert len(join.arguments) == 1
+        assert accesses[0].stack_object.model is StackModel.DIRECT_ACCESSES
+        return
     contents = join.arguments[-1]
     assert isinstance(contents.type, StackContentsType)
     assert join.operations[0].operands[-1].value is contents
     assert left.outs[0].operands[-1].value is _contents(left.operations[0])
     assert right.outs[0].operands[-1].value is _contents(right.operations[0])
     assert _text(_parse(_text(function))) == _text(function)
+
+
+def test_single_store_contents_across_branches() -> None:
+    function = _parse("""func @diamond scheduled registers_assigned {
+      ^entry(%s:state, %x:x.rdi):
+        %f:state = g.frame_setup %s:state
+        %init:state = x.MOV64mr [slot] %f:state, %x:x.gr64
+        %flags:x.eflags = x.CMP64ri32 [0] %x:x.gr64
+        x.JCC_1 [$x.equal] %flags:x.eflags
+        > ^join %init
+        > ^right %init
+      ^right(%r:state):
+        x.JMP_1
+        > ^join %r
+      ^join(%j:state):
+        %out:state, %v:x.gr64[x.rax] = x.MOV64rm [slot] %f:state
+        x.RET64
+        > ^exit %out, %v
+      ^exit(%e:state, %result:x.rax):
+      frame { slot: size=8, align=8, does_not_escape=true, model=direct }
+    }""")
+    reconstruct_stack_contents(function, stack_accesses(function), budget=0)
+    _verify(function)
+    entry, right, join, _ = function.blocks
+    assert len(right.arguments) == len(join.arguments) == 1
+    assert join.operations[0].operands[-1].value is _contents(entry.operations[1])
 
 
 @pytest.mark.parametrize("initialized", (True, False))
