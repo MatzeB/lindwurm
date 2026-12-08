@@ -62,6 +62,7 @@ mod rmw;
 mod rounding;
 mod rules;
 mod shifts;
+mod simd;
 mod string_compare;
 mod tls;
 mod umul;

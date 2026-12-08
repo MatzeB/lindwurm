@@ -259,6 +259,9 @@ pub(super) fn ymm_operation(
     }
     if name == GenericOp::BuiltinCall {
         let target = cx.callee_name(operation).unwrap_or_default();
+        if let Some(intrinsic) = super::simd_intrinsics::simd_intrinsic(&target) {
+            return intrinsic.bits == 256;
+        }
         if let Some(lanes) = super::integer_multiply::pmadd_lanes(&target) {
             // One of ZMM registers becomes two of YMM ones (`narrow_target_intrinsics()`).
             return lanes == 8 || lanes == 16;

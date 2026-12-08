@@ -1,0 +1,181 @@
+//! Select the SSE and AVX target intrinsics of `simd_intrinsic()` (`x86/simd_intrinsics.rs`),
+//! one instruction each (Python's `_isel_simd.py`).
+//!
+//! `llvm.x86.avx2.packuswb(a, b)` is `vpackuswb b, a, dst`: the 128-bit instruction of the
+//! table, or its YMM form for an intrinsic of 256 bits. A load of the second operand that only
+//! the call reads is the memory operand where the instruction has one (`PACKED_MEMORY_FORMS`).
+//! An i32 shift count that is not a constant moves into an XMM register (`movd`), as in LLVM;
+//! PTEST and VTESTPS/PD give the condition of their flags as an i32, whose compare a branch or
+//! select reads as those flags.
+use super::vectors::vector_bits;
+use super::{Result, Selected, Selector};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::rewrite::matchers;
+use crate::mir::LlvmType;
+use crate::x86::builder::MachineBuilder;
+use crate::x86::features::FeatureAVX;
+use crate::x86::instructions::*;
+use crate::x86::simd_intrinsics::{SimdIntrinsic, SimdKind, simd_intrinsic};
+
+/// The forms of the shifts by an XMM count that take an immediate count.
+fn immediate_form(opcode: Opcode) -> Opcode {
+    match opcode {
+        PSLLWrr => PSLLWri,
+        PSLLDrr => PSLLDri,
+        PSLLQrr => PSLLQri,
+        PSRLWrr => PSRLWri,
+        PSRLDrr => PSRLDri,
+        PSRLQrr => PSRLQri,
+        PSRAWrr => PSRAWri,
+        PSRADrr => PSRADri,
+        _ => unreachable!("a shift by an XMM count"),
+    }
+}
+
+impl Selector<'_> {
+    fn check_simd(&self, call: OperationId, name: &str) -> Result<&'static SimdIntrinsic> {
+        let intrinsic = simd_intrinsic(name).ok_or("not a SIMD intrinsic")?;
+        if !self.policy.features.contains(intrinsic.feature) {
+            return Err(format!(
+                "{name} requires the {} target feature",
+                intrinsic.spelling
+            ));
+        }
+        let function_type = matchers::call_view(self.cx, call).map(|view| view.function_type);
+        let signature = match function_type {
+            Some(crate::mir::Type::Llvm(text)) => match LlvmType::from_mir_text(text) {
+                LlvmType::Function {
+                    result, variadic, ..
+                } => Some((*result, variadic)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let arguments: Vec<LlvmType> = matchers::call_arguments(self.cx, call)
+            .into_iter()
+            .map(|argument| matchers::value_type(self.cx, argument))
+            .collect();
+        if signature != Some((intrinsic.result.clone(), false)) || arguments != intrinsic.arguments
+        {
+            return Err(format!("Invalid signature for {name}"));
+        }
+        Ok(intrinsic)
+    }
+
+    /// The instruction of the `simd_intrinsic()` entry `name` for `call`.
+    pub(super) fn select_simd_intrinsic(
+        &mut self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<ValueId> {
+        let intrinsic = self.check_simd(call, name)?;
+        let arguments = matchers::call_arguments(self.cx, call);
+        let block = self.parent(call);
+        let op = intrinsic.op;
+        match intrinsic.kind {
+            SimdKind::Binary => {
+                let (a, b) = (arguments[0], arguments[1]);
+                let bits = vector_bits(&intrinsic.result)?;
+                if let Some(Selected::Value(folded)) =
+                    self.fold_binary_load_hoisting(block, op, a, b, false, bits, Some(call))?
+                {
+                    return Ok(folded);
+                }
+                self.vector_binary(block, op, a, b)
+            }
+            SimdKind::Permute => {
+                // The indices come first: `vpermd table, indices, dst`.
+                let (a, indices) = (arguments[0], arguments[1]);
+                let (indices, a) = (self.vector_input(indices), self.vector_input(a));
+                let built = self.build(
+                    MachineBuilder::new(op, block)
+                        .reg("src1", indices)
+                        .reg("src2", a),
+                )?;
+                Ok(built.result("dst"))
+            }
+            SimdKind::Shift => self.vector_binary(block, op, arguments[0], arguments[1]),
+            SimdKind::ShiftImmediate => {
+                let (a, count) = (arguments[0], arguments[1]);
+                if let Some(constant) = matchers::int_constant(self.cx, count) {
+                    // Counts from the width on shift all bits out, or give the sign, as the
+                    // immediate does from the width to 255.
+                    let low = constant & num_bigint::BigInt::from(0xFFFF_FFFFu32);
+                    let immediate = low.min(num_bigint::BigInt::from(255));
+                    let immediate = i128::try_from(immediate).expect("a byte");
+                    return self.vector_unary(
+                        block,
+                        immediate_form(op),
+                        "src1",
+                        a,
+                        Some(immediate),
+                    );
+                }
+                let moved = self.register_move(block, MOVDI2PDIrr, count)?;
+                self.vector_binary(block, op, a, moved)
+            }
+            SimdKind::Blend => {
+                let (a, b, mask) = (arguments[0], arguments[1], arguments[2]);
+                self.simd_blend(call, op, a, b, mask)
+            }
+            SimdKind::Test => {
+                let (a, b) = (arguments[0], arguments[1]);
+                let op = self.form(op)?;
+                let (a, b) = (self.vector_input(a), self.vector_input(b));
+                let built =
+                    self.build(MachineBuilder::new(op, block).reg("src1", a).reg("src2", b))?;
+                let flags = built.result("eflags");
+                self.setcc(
+                    block,
+                    flags,
+                    intrinsic.condition.expect("a test's condition"),
+                )
+            }
+        }
+    }
+
+    /// `b` where `mask`'s lane has its sign bit set, `a` elsewhere: the VEX form with AVX, the
+    /// legacy one `op` with the mask in XMM0.
+    fn simd_blend(
+        &mut self,
+        call: OperationId,
+        op: Opcode,
+        a: ValueId,
+        b: ValueId,
+        mask: ValueId,
+    ) -> Result<ValueId> {
+        let block = self.parent(call);
+        let built = if self.policy.features.contains(FeatureAVX) {
+            let vex = match op {
+                BLENDVPSrr0 => VBLENDVPSrrr,
+                BLENDVPDrr0 => VBLENDVPDrrr,
+                _ => unreachable!("a variable blend"),
+            };
+            let op = self.form(vex)?;
+            let (a, b, mask) = (
+                self.vector_input(a),
+                self.vector_input(b),
+                self.vector_input(mask),
+            );
+            self.build(
+                MachineBuilder::new(op, block)
+                    .reg("src1", a)
+                    .reg("src2", b)
+                    .reg("src3", mask),
+            )?
+        } else {
+            let (mask, a, b) = (
+                self.vector_input(mask),
+                self.vector_input(a),
+                self.vector_input(b),
+            );
+            self.build(
+                MachineBuilder::new(op, block)
+                    .reg("xmm0", mask)
+                    .reg("src1", a)
+                    .reg("src2", b),
+            )?
+        };
+        Ok(built.result("dst"))
+    }
+}

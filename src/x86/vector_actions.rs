@@ -488,6 +488,11 @@ impl X86VectorLegalization {
             {
                 return true;
             }
+            if target.starts_with("llvm.x86.") {
+                // Taken as it is, on legal types (Python's `_check_target_intrinsics()`): its
+                // lanes need not line up, as PSADBW's quadwords of bytes do not.
+                return false;
+            }
         }
         let results = cx.context.operation(operation).results();
         if results.is_empty() || cx.context.value(results[0]).ty == Type::State {

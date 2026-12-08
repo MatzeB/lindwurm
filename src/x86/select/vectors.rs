@@ -30,6 +30,10 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (ANDPSrr, ANDPSrm),
     (DIVPDrr, DIVPDrm),
     (DIVPSrr, DIVPSrm),
+    (HADDPDrr, HADDPDrm),
+    (HADDPSrr, HADDPSrm),
+    (HSUBPDrr, HSUBPDrm),
+    (HSUBPSrr, HSUBPSrm),
     (MAXPDrr, MAXPDrm),
     (MAXPSrr, MAXPSrm),
     (MINPDrr, MINPDrm),
@@ -37,6 +41,10 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (MULPDrr, MULPDrm),
     (MULPSrr, MULPSrm),
     (ORPSrr, ORPSrm),
+    (PACKSSDWrr, PACKSSDWrm),
+    (PACKSSWBrr, PACKSSWBrm),
+    (PACKUSDWrr, PACKUSDWrm),
+    (PACKUSWBrr, PACKUSWBrm),
     (PADDBrr, PADDBrm),
     (PADDDrr, PADDDrm),
     (PADDQrr, PADDQrm),
@@ -45,6 +53,8 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (PADDUSBrr, PADDUSBrm),
     (PADDUSWrr, PADDUSWrm),
     (PADDWrr, PADDWrm),
+    (PAVGBrr, PAVGBrm),
+    (PAVGWrr, PAVGWrm),
     (PCMPEQBrr, PCMPEQBrm),
     (PCMPEQDrr, PCMPEQDrm),
     (PCMPEQQrr, PCMPEQQrm),
@@ -53,15 +63,26 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (PCMPGTDrr, PCMPGTDrm),
     (PCMPGTQrr, PCMPGTQrm),
     (PCMPGTWrr, PCMPGTWrm),
+    (PHADDDrr, PHADDDrm),
+    (PHADDSWrr, PHADDSWrm),
+    (PHADDWrr, PHADDWrm),
+    (PHSUBDrr, PHSUBDrm),
+    (PHSUBSWrr, PHSUBSWrm),
+    (PHSUBWrr, PHSUBWrm),
     (PMADDUBSWrr, PMADDUBSWrm),
     (PMADDWDrr, PMADDWDrm),
     (PMULDQrr, PMULDQrm),
+    (PMULHRSWrr, PMULHRSWrm),
     (PMULHUWrr, PMULHUWrm),
     (PMULHWrr, PMULHWrm),
     (PMULLDrr, PMULLDrm),
     (PMULLWrr, PMULLWrm),
     (PMULUDQrr, PMULUDQrm),
+    (PSADBWrr, PSADBWrm),
     (PSHUFBrr, PSHUFBrm),
+    (PSIGNBrr, PSIGNBrm),
+    (PSIGNDrr, PSIGNDrm),
+    (PSIGNWrr, PSIGNWrm),
     (PSUBBrr, PSUBBrm),
     (PSUBDrr, PSUBDrm),
     (PSUBQrr, PSUBQrm),
@@ -73,6 +94,8 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (PUNPCKLDQrr, PUNPCKLDQrm),
     (SUBPDrr, SUBPDrm),
     (SUBPSrr, SUBPSrm),
+    (VPERMILPDrr, VPERMILPDrm),
+    (VPERMILPSrr, VPERMILPSrm),
     (VPMULLQZ128rr, VPMULLQZ128rm),
     (VPROLVDZ128rr, VPROLVDZ128rm),
     (VPROLVQZ128rr, VPROLVQZ128rm),
@@ -1466,7 +1489,11 @@ impl Selector<'_> {
         let outer = (self.ymm, self.zmm);
         self.ymm = self.is_ymm_operation(call);
         self.zmm = self.is_zmm_operation(call);
-        let selected = self.vector_intrinsic_inner(call, name, &arguments, block, &return_type);
+        let selected = if crate::x86::simd_intrinsics::simd_intrinsic(name).is_some() {
+            self.select_simd_intrinsic(call, name).map(Some)
+        } else {
+            self.vector_intrinsic_inner(call, name, &arguments, block, &return_type)
+        };
         (self.ymm, self.zmm) = outer;
         selected
     }

@@ -224,8 +224,10 @@ pub fn masked_memory_legality(policy: &X86Policy) -> impl Fn(&MaskedAccess) -> b
     }
 }
 
-/// Expand memory intrinsics, then masked accesses, after tail returns; then rewrite `lddqu`,
-/// constant PMADDUBSW and lane-independent ZMM intrinsics.
+/// Expand memory intrinsics, then masked accesses, after tail returns, taking the AVX2 gather
+/// intrinsics as `g.gather` (`x86/gather_intrinsics.rs`) and gathering the bytes of wide masked
+/// byte loads through ZMM pieces first where the CPU can (`x86/masked_byte_gather.rs`); then
+/// rewrite `lddqu`, constant PMADDUBSW and lane-independent ZMM intrinsics.
 pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<bool, String> {
     let policy = X86Policy::of_function(&module.functions[function])?;
     let memory = rewrites_of(vec![memory_intrinsic_rule(
@@ -234,12 +236,13 @@ pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<
     )]);
     let legal: std::rc::Rc<crate::isel::masked_memory::MaskedMemoryLegality> =
         std::rc::Rc::new(masked_memory_legality(&policy));
-    let mut masked_rules = vec![super::masked_byte_gather::masked_byte_gather_rule(
-        policy.clone(),
-    )];
+    let refused = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let mut masked_rules = vec![
+        super::gather_intrinsics::gather_intrinsic_rule(policy.clone(), refused.clone()),
+        super::masked_byte_gather::masked_byte_gather_rule(policy.clone()),
+    ];
     masked_rules.extend(masked_memory_rules(legal));
     let masked = rewrites_of(masked_rules);
-    let refused = std::rc::Rc::new(std::cell::RefCell::new(None));
     let unaligned = rewrites_of(vec![
         unaligned_load_rule(&policy, refused.clone()),
         super::pmaddubsw::pmaddubsw_rule(policy.features.clone(), refused.clone()),
