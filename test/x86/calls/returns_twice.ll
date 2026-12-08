@@ -568,6 +568,24 @@ second:
   ret i32 %t
 }
 
+; A value computed between two setjmps, the first one's result unread: a
+; longjmp to the second keeps it, as nothing modifies it in between.
+define i32 @between(i32 %n) #4 {
+  %r1 = call i32 @_setjmp(ptr @env2) #12
+  %x = load volatile i32, ptr @counter, align 4
+  %x2 = mul i32 %x, %n
+  %r2 = call i32 @_setjmp(ptr @env) #12
+  %z = icmp eq i32 %r2, 0
+  br i1 %z, label %first, label %second
+first:
+  call void @jump_env(i32 1)
+  unreachable
+second:
+  ret i32 %x2
+}
+
+@counter = global i32 7, align 4
+
 attributes #0 = { noinline noreturn nounwind }
 attributes #1 = { noreturn nounwind }
 attributes #2 = { noinline nounwind }

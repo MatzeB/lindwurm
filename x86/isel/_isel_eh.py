@@ -342,8 +342,13 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
         # returns, in its registers (`arrival_arguments()`).
         call = state.owner
         assert isinstance(call, Operation)
-        registers = tuple(
-            value for value in call.results if not isinstance(value.type, StateType)
+        # Unless its result is read nowhere, and the argument gone.
+        registers = (
+            tuple(
+                value for value in call.results if not isinstance(value.type, StateType)
+            )
+            if len(normal.arguments) > 1
+            else ()
         )
         isel._isel_jumptarget(ctx, source_block, normal, state=state, values=registers)
         _invoke_side_edges(ctx, llvm_invoke, source_block, block, state)

@@ -24,6 +24,7 @@ target triple = "x86_64-unknown-linux-gnu"
 @name16 = private constant [27 x i8] c"jump past result in memory\00"
 @name17 = private constant [22 x i8] c"second return in xmm0\00"
 @name18 = private constant [22 x i8] c"second return of i128\00"
+@name20 = private constant [26 x i8] c"value between two setjmps\00"
 @name19 = private constant [24 x i8] c"second return of a pair\00"
 
 declare i32 @across(i32, i32, i32)
@@ -44,6 +45,7 @@ declare i32 @big_jump(i32)
 declare i32 @twice_double(i32)
 declare i32 @twice_i128(i32)
 declare i32 @twice_pair(i32)
+declare i32 @between(i32)
 declare i32 @puts(ptr)
 
 define i32 @check(i1 %ok, ptr %name) {
@@ -136,5 +138,9 @@ define i32 @main() {
   %c19 = icmp eq i32 %v19, 7005
   %e19 = call i32 @check(i1 %c19, ptr @name19)
   %s19 = add i32 %s18, %e19
-  ret i32 %s19
+  %v20 = call i32 @between(i32 6)
+  %c20 = icmp eq i32 %v20, 42
+  %e20 = call i32 @check(i1 %c20, ptr @name20)
+  %s20 = add i32 %s19, %e20
+  ret i32 %s20
 }
