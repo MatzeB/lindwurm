@@ -179,6 +179,9 @@ class X86Policy:
     # measured fastest; a threshold trades some of that for code size.
     early_tail_duplication_frame_frequency: float = 0.0
     jump_tables: bool = True
+    # The registers zeroed in front of returns and tail calls,
+    # `"zero-call-used-regs"` (x86/zero_call_used_regs.py): "skip" for none.
+    zero_call_used_regs: str = "skip"
     # Calls in tail position may become tail jumps; `"disable-tail-calls"`
     # turns that off for all but `musttail` calls, as in LLVM's LowerCall.
     tail_calls: bool = True
@@ -228,6 +231,22 @@ class X86Policy:
         return self.frame_pointer is not FramePointerKind.NONE
 
 
+# The kinds clang and LLVM know (llvm::ZeroCallUsedRegs).
+ZERO_CALL_USED_REGS_KINDS = frozenset(
+    (
+        "skip",
+        "used-gpr-arg",
+        "used-gpr",
+        "used-arg",
+        "used",
+        "all-gpr-arg",
+        "all-gpr",
+        "all-arg",
+        "all",
+    )
+)
+
+
 class UnsupportedAttributeError(Exception):
     """A function attribute that asks for code we do not generate."""
 
@@ -257,6 +276,8 @@ _HANDLED = frozenset(
         # -fno-builtin, `no-builtin-NAME` for one function
         # (`builtin_disabled()` in isel/calls.py).
         "no-builtins",
+        # Registers zeroed before returning (x86/zero_call_used_regs.py).
+        "zero-call-used-regs",
     )
 )
 # `no-builtin-NAME`, clang's -fno-builtin-NAME, as "no-builtins" for NAME.
@@ -306,7 +327,12 @@ _NO_EFFECT = frozenset(
         "approx-func-fp-math",
         "unsafe-fp-math",
         "less-precise-fpmad",
-        # Only takes effect together with a stack protector, which is rejected.
+        # The stack protector (llvm_transform/stack_protector.py) and the
+        # size from which `ssp` protects a character array.
+        "ssp",
+        "sspstrong",
+        "sspreq",
+        "nossp",
         "stack-protector-buffer-size",
     )
 )
@@ -320,10 +346,9 @@ def check_attributes(function: Function) -> None:
 
     Attributes of the definition only; parameter and return attributes, and
     those of called declarations, are not checked yet. `x86_policy()` calls
-    this, so an attribute nobody has looked at, a stack protector for
-    instance, stops the compilation: add a new one to one of the lists above
-    with the reason, rather than dropping the check. `llpc` and
-    `scripts/bench.py` compile without hardening for this.
+    this, so an attribute nobody has looked at stops the compilation: add a
+    new one to one of the lists above with the reason, rather than dropping
+    the check.
     """
     for attribute in (
         *(a for group in function.attribute_groups for a in group.attributes),
@@ -458,6 +483,7 @@ POLICY_ATTRIBUTES = frozenset(
         "no-jump-tables",
         "disable-tail-calls",
         "no-builtins",
+        "zero-call-used-regs",
     }
 )
 
@@ -537,6 +563,7 @@ def policy_from_attributes(
     uwtable = False
     naked = False
     nounwind = False
+    zero_call_used_regs = "skip"
     for attribute in attributes:
         if attribute.name == "frame-pointer":
             try:
@@ -579,6 +606,12 @@ def policy_from_attributes(
                     "disable-tail-calls requires true or false"
                 )
             tail_calls = attribute.argument == "false"
+        elif attribute.name == "zero-call-used-regs":
+            if attribute.argument not in ZERO_CALL_USED_REGS_KINDS:
+                raise UnsupportedAttributeError(
+                    f'@{name}: unsupported "zero-call-used-regs"="{attribute.argument}"'
+                )
+            zero_call_used_regs = str(attribute.argument)
     # As X86TargetMachine: "x86-64", the default of many front ends, asks for
     # generic tuning unless a tune-cpu says otherwise.
     if tune_cpu is None:
@@ -631,6 +664,7 @@ def policy_from_attributes(
         isel_am_latency_folds=not optimize_for_size,
         jump_tables=jump_tables,
         tail_calls=tail_calls,
+        zero_call_used_regs=zero_call_used_regs,
         jump_table_density=0.4 if optimize_for_size else 0.1,
     )
 

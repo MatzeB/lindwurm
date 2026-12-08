@@ -9,7 +9,7 @@ import pytest
 
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
-from x86.policy import UnsupportedAttributeError, check_attributes
+from x86.policy import check_attributes
 
 SOURCE = """
 target triple = "x86_64-unknown-linux-gnu"
@@ -62,6 +62,6 @@ def test_allocator_kind_and_family_have_no_effect(name: str) -> None:
     check_attributes(function(name))
 
 
-def test_stack_protector_refused() -> None:
-    with pytest.raises(UnsupportedAttributeError, match="sspstrong"):
-        check_attributes(function("guarded"))
+def test_stack_protector_accepted() -> None:
+    """llvm_transform/stack_protector.py inserts the protector."""
+    check_attributes(function("guarded"))

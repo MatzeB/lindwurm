@@ -244,6 +244,7 @@ removed, and by the checks in the last column.
 | Pass | Needs | Leaves | Enforced |
 |---|---|---|---|
 | `detach_debug_records` (LLVM IR) | an LLVM function | no debug records or `llvm.dbg.*` calls; the subprogram and their variables kept for the transfer | runs first, so no pass sees records as uses (doc/debug_info.md) |
+| `x86_protect_stack` (LLVM IR) | an LLVM function with `ssp`, `sspstrong` or `sspreq` | the guard stored into a slot through `llvm.stackprotector`, compared before returns, tail calls and throwing `noreturn` calls, with a shared `__stack_chk_fail` block (llvm_transform/stack_protector.py) | runs before the transfer, which selection's marking of the slot needs |
 | `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |
 | `llvm2mir` | an LLVM function | unscheduled generic MIR with state and never-taken exits for infinite loops, simplified once in reverse postorder (`simplify_transferred()`); GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | every reachable block reaches an end (doc/infinite_loops.md) |
 | `x86_rewrite_libcalls` | generic MIR from the transfer | scalar libcalls and memcmp rewritten; remaining cold libcalls retained | registry callbacks check eligibility and plan before mutation |
@@ -373,6 +374,13 @@ The surrounding passes and callee-save value model make allocation tractable:
   BreakFalseDeps) run after layout: an instruction writing only part of its
   register, such as `cvtsi2sd`, gets a zeroing `xorps` in front where the
   register was written less than 64 instructions before on some path.
+- **Zeroing call-used registers** (`x86/zero_call_used_regs.py`, LLVM's
+  `PEI::insertZeroCallUsedRegs()`): a function with
+  `"zero-call-used-regs"`, clang's `-fzero-call-used-regs`, zeroes the
+  caller-saved registers it used, or all of them, or its argument
+  registers, in front of each return and tail call, except those the exit
+  passes on. It runs last among the passes that place instructions, so
+  that none of them moves a register write past the zeroing.
 - **EVEX registers** (`x86/evex.py`): on AVX-512 targets the operands of
   instructions with an EVEX form may take xmm16 to xmm31 in allocation, and
   the instructions given one of those take their EVEX opcodes last.

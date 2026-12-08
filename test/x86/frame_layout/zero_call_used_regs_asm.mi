@@ -1,0 +1,182 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @callee(i64, i64)
+declare i64 @used_gpr(i64, i64, i64) "zero-call-used-regs"="used-gpr"
+declare i64 @all_gpr(i64) "zero-call-used-regs"="all-gpr"
+declare void @all_gpr_arg() "zero-call-used-regs"="all-gpr-arg"
+declare i64 @used_gpr_arg(i64, i64) "zero-call-used-regs"="used-gpr-arg"
+declare double @used(double, double, double) "zero-call-used-regs"="used"
+declare i64 @tail(i64, i64) "zero-call-used-regs"="used-gpr"
+declare i64 @skip(i64, i64) "zero-call-used-regs"="skip"
+declare <4 x double> @used_avx(<4 x double>, <4 x double>, <4 x double>) "zero-call-used-regs"="used" "target-features"="+avx2"
+}
+g = import generic
+func @used_gpr {
+  attributes "zero-call-used-regs"="used-gpr"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %x:llvm<i64> = g.mul %a, %b
+    %y:llvm<i64> = g.add %x, %c
+    %z:llvm<i64>, %1:state = g.udiv %y, %b, %0
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// used_gpr:
+// 	.cfi_startproc
+// 	imulq	%rsi, %rdi
+// 	leaq	(%rdi,%rdx), %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 2:
+// 	xorl	%edx, %edx
+// 	xorl	%esi, %esi
+// 	xorl	%edi, %edi
+// 	retq
+// 	.cfi_endproc
+// ```
+func @all_gpr {
+  attributes "zero-call-used-regs"="all-gpr"
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %x:llvm<i64> = g.add %a, %1
+    g.return
+    > ^exit %0, %x
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// all_gpr:
+// 	.cfi_startproc
+// 	leaq	1(%rdi), %rax
+// 	xorl	%ecx, %ecx
+// 	xorl	%edx, %edx
+// 	xorl	%esi, %esi
+// 	xorl	%edi, %edi
+// 	xorl	%r8d, %r8d
+// 	xorl	%r9d, %r9d
+// 	xorl	%r10d, %r10d
+// 	xorl	%r11d, %r11d
+// 	retq
+// 	.cfi_endproc
+// ```
+func @all_gpr_arg {
+  attributes "zero-call-used-regs"="all-gpr-arg"
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// all_gpr_arg:
+// 	.cfi_startproc
+// 	xorl	%ecx, %ecx
+// 	xorl	%edx, %edx
+// 	xorl	%esi, %esi
+// 	xorl	%edi, %edi
+// 	xorl	%r8d, %r8d
+// 	xorl	%r9d, %r9d
+// 	retq
+// 	.cfi_endproc
+// ```
+func @used_gpr_arg {
+  attributes "zero-call-used-regs"="used-gpr-arg"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [3]
+    %x:llvm<i64> = g.shl %a, %1
+    g.return
+    > ^exit %0, %x
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// used_gpr_arg:
+// 	.cfi_startproc
+// 	leaq	(,%rdi,8), %rax
+// 	xorl	%esi, %esi
+// 	xorl	%edi, %edi
+// 	retq
+// 	.cfi_endproc
+// ```
+func @used {
+  attributes "zero-call-used-regs"="used"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %x:llvm<double> = g.fmul %a, %b
+    %y:llvm<double> = g.fadd %x, %c
+    g.return
+    > ^exit %0, %y
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// used:
+// 	.cfi_startproc
+// 	mulsd	%xmm1, %xmm0
+// 	addsd	%xmm2, %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tail {
+  attributes "zero-call-used-regs"="used-gpr"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %callee:llvm<ptr> = g.global [@callee]
+    %x:llvm<i64> = g.mul %a, %b
+    %1:llvm<i64> = g.iconst [7]
+    %y:llvm<i64> = g.add %x, %1
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64, i64)">, tail_kind=$g.tail_call.tail] %callee, %y, %x, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// tail:
+// 	.cfi_startproc
+// 	imulq	%rdi, %rsi
+// 	leaq	7(%rsi), %rdi
+// 	jmp	callee@PLT
+// 	.cfi_endproc
+// ```
+func @skip {
+  attributes "zero-call-used-regs"="skip"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i64> = g.mul %a, %b
+    %y:llvm<i64> = g.add %x, %b
+    g.return
+    > ^exit %0, %y
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// skip:
+// 	.cfi_startproc
+// 	imulq	%rsi, %rdi
+// 	leaq	(%rdi,%rsi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @used_avx {
+  attributes "zero-call-used-regs"="used" "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>, %c:llvm<<4 x double>>):
+    %x:llvm<<4 x double>> = g.fmul %a, %b
+    %y:llvm<<4 x double>> = g.fadd %x, %c
+    g.return
+    > ^exit %0, %y
+  ^exit(%1:state, %2:llvm<<4 x double>>):
+}
+// ```output
+// used_avx:
+// 	.cfi_startproc
+// 	vmulpd	%ymm1, %ymm0, %ymm0
+// 	vaddpd	%ymm2, %ymm0, %ymm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	retq
+// 	.cfi_endproc
+// ```

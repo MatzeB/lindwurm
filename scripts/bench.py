@@ -153,9 +153,10 @@ a given .profdata. The profile is an entry keyed by the program, its flags,
 the LTO mode and the training input, the IR by the profile's contents.
 Never on by default; -c gcc is refused (doc/bench_pgo.md).
 
-The IR is built without hardening, since our backend refuses the attributes
-it becomes (stack protectors, zeroing used registers on return, stack
-probes); a warning says when the IR carries them anyway.
+The IR is built without hardening: our backend refuses some of the
+attributes it becomes (stack probes), and the others (stack protectors,
+zeroing used registers on return) cost both compilers alike; a warning says
+when the IR carries them anyway.
 
 A test-suite program runs as the suite runs it: no arguments, stdin from its
 `.reference_input` if there is one, and its output plus `exit N` must equal
@@ -347,8 +348,8 @@ SUITE_BUILD = ROOT / "build" / "test-suite"
 DEFAULT_EVENTS = ("cycles", "instructions", "branch-misses")
 # The flags the test suite's CMake build records for these programs, and no
 # hardening: distributions and compiler wrappers enable stack protectors and
-# the like by default, which become attributes our backend refuses
-# (x86/policy.py) and llc would pay for.
+# the like by default, which become attributes both compilers would pay for
+# and some of which our backend refuses (x86/policy.py).
 SUITE_FLAGS = (
     "-O3",
     "-DNDEBUG",
@@ -645,9 +646,7 @@ def gcc_version(tool: str) -> dict[str, str]:
 
 # Attributes llc acts on that our backend ignores: IR with them is not a fair
 # comparison.
-IGNORED_ATTRIBUTES = re.compile(
-    r'\bssp(strong|req)?\b|"zero-call-used-regs"|"probe-stack"'
-)
+IGNORED_ATTRIBUTES = re.compile(r'"probe-stack"')
 # Functions are 16-byte aligned, so finer padding moves nothing: 0, 16, 32 and
 # 48 bytes are the positions a function can have within a cache line.
 PAD_STEP = 16
@@ -8475,8 +8474,7 @@ def _run_benchmarks(args: argparse.Namespace) -> None:
         if IGNORED_ATTRIBUTES.search(code):
             print(
                 f"warning: {benchmark.name}: the IR has attributes llc honors and "
-                "our backend ignores (stack protector, zero-call-used-regs, "
-                "probe-stack); the comparison is not fair",
+                "our backend ignores (probe-stack); the comparison is not fair",
                 file=sys.stderr,
             )
 

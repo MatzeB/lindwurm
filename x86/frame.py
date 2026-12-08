@@ -526,7 +526,8 @@ def x86_layout_frame(
     FRAME_LAYOUTED. The slots of pushed callee-saved registers go at the top,
     in push order, below the frame record when present and otherwise below
     the return address, and below them the spill slots frame setup pushes
-    a store into (`setup_stores()`). Prologue/epilogue lowering
+    a store into (`setup_stores()`), and below them the stack protector's
+    slot (`protector`). Prologue/epilogue lowering
     resolves the symbolic addresses. Objects go in order of access density,
     weighted by block frequency, the densest nearest the register that
     addresses them. By default, private contents-SSA objects with disjoint
@@ -561,8 +562,12 @@ def x86_layout_frame(
         # outgoing arguments would go: selection gives each call an area of
         # its own instead (x86/isel/_isel_dynamic_stack.py).
         raise AssertionError("Outgoing argument slots with a dynamic stack")
-    saved = {push.slot for push in pushes}
-    colors = _colors(function, stack_objects, saved, stack_coloring)
+    # Pushed slots and the stack protector's slot share no offset.
+    uncolored = {push.slot for push in pushes}
+    uncolored |= {
+        stack_object for stack_object in stack_objects if stack_object.protector
+    }
+    colors = _colors(function, stack_objects, uncolored, stack_coloring)
     offsets, frame_size = _offsets(function, policy, stack_objects, colors, pushes, [])
     if spill_pushes:
         compact = policy.compact_frame
@@ -570,7 +575,7 @@ def x86_layout_frame(
         # slot (_pushed_colors()); with a compact frame, the others stay
         # stores (_profitable_spill_pushes()), without one they leave it.
         pushed_colors = _pushed_colors(
-            function, stack_objects, saved, spill_pushes, stack_coloring, compact
+            function, stack_objects, uncolored, spill_pushes, stack_coloring, compact
         )
         kept = _profitable_spill_pushes(
             function,
@@ -583,7 +588,7 @@ def x86_layout_frame(
         )
         if kept and len(kept) < len(spill_pushes):
             pushed_colors = _pushed_colors(
-                function, stack_objects, saved, kept, stack_coloring, compact
+                function, stack_objects, uncolored, kept, stack_coloring, compact
             )
         spill_pushes = []
         if kept:
@@ -757,6 +762,8 @@ def _offsets(
     # or an uncolored object.
     units: list[StackColor | StackObject] = []
     placed: set[StackColor] = set()
+    # The stack protector's slot, above the other locals (`protector`).
+    protectors: list[StackObject] = []
     for stack_object in stack_objects:
         if (
             stack_object.alignment <= 0
@@ -778,6 +785,9 @@ def _offsets(
             continue
         if stack_object in pushed:
             continue
+        if stack_object.protector:
+            protectors.append(stack_object)
+            continue
         color = colors.get(stack_object)
         if color is not None and any(member in pushed for member in color.objects):
             continue
@@ -798,6 +808,10 @@ def _offsets(
                 holes.append((size, offset))
             size = offset + unit.size_bytes
         unit_offsets[unit] = offset
+    for stack_object in protectors:
+        offset = _align_up(size, stack_object.alignment)
+        unit_offsets[stack_object] = offset
+        size = offset + stack_object.size_bytes
     for stack_object in stack_objects:
         color = colors.get(stack_object)
         unit = stack_object if color is None else color

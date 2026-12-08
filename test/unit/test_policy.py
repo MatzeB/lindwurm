@@ -63,8 +63,7 @@ def test_attributes_known_to_make_no_difference_pass() -> None:
 
 def test_attributes_asking_for_other_code_are_refused() -> None:
     for attributes in (
-        "sspstrong",
-        '"zero-call-used-regs"="used-gpr"',
+        '"zero-call-used-regs"="unknown"',
         '"probe-stack"="inline-asm"',
         "alignstack(16)",
         "noimplicitfloat",

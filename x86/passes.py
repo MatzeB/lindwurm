@@ -119,10 +119,12 @@ from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 from x86.register_pressure import x86_pressure_banks
 from x86.setcc import widen_setcc
 from x86.setcc_spill import store_spilled_setcc
+from x86.stack_protector import x86_protect_stack
 from x86.stack_ssa import x86_reconstruct_stack_contents
 from x86.strength_reduction import x86_strength_reduce
 from x86.unwind import unwind_entry_states, unwind_state_after
 from x86.vzeroupper import x86_insert_vzeroupper
+from x86.zero_call_used_regs import x86_zero_call_used_registers
 
 
 def x86_split_critical_edges(function: MIFunction) -> None:
@@ -532,6 +534,7 @@ def pipeline_stages() -> tuple[Stage[StageContext], ...]:
 _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
     (
         Stage(detach_debug_records, StageContext.llvm, execute=_detach_debug),
+        Stage(x86_protect_stack, StageContext.llvm),
         Stage(
             x86_strength_reduce,
             StageContext.llvm,
@@ -678,6 +681,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 arguments=lambda state: (state.policy.tail_duplication,),
             ),
             _mir_stage(x86_break_false_dependencies),
+            _mir_stage(x86_zero_call_used_registers),
             _mir_stage(x86_use_evex_forms, arguments=lambda state: (state.policy,)),
             _mir_stage(
                 x86_align_hot_entry,

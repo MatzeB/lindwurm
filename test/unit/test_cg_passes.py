@@ -25,6 +25,7 @@ from isel.wide_integers import lower_wide_integers
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from passes.pipeline import Stage
 from passes.run import PassRunContext, pass_name
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
@@ -34,7 +35,9 @@ from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.parse import parse_mir
+from x86.passes import StageContext
 from x86.policy import X86Policy, function_policy
+from x86.stack_protector import x86_protect_stack
 from x86.strength_reduction import x86_strength_reduce
 
 SOURCE = "define i32 @f(i32 %x) { %y = add i32 %x, 7 ret i32 %y }"
@@ -232,6 +235,10 @@ def _break_entry(function: MIFunction, *_args: object, **_kwargs: object) -> Non
     function.entry().operations.clear()
 
 
+def _transfer_index(stages: tuple[Stage[StageContext], ...]) -> int:
+    return [stage.function for stage in stages].index(llvm2mir)
+
+
 def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
     checked: list[str] = []
     monkeypatch.setattr(cg_test, "check_mir", lambda _f, where: checked.append(where))
@@ -250,7 +257,7 @@ def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
     stages = x86_passes.pipeline_stages()
     # The stages before the transfer work on LLVM IR.
-    mir_stages = stages[2:]
+    mir_stages = stages[_transfer_index(stages) :]
     assert len(checked) == sum(stage.verified for stage in mir_stages)
 
 
@@ -283,7 +290,7 @@ def test_verify_each_checks_every_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     stages = x86_passes.pipeline_stages()
     # One check per stage, where a default run checks those of
     # test_merged_passes_verify_once().
-    assert len(checked) == len(stages[2:])
+    assert len(checked) == len(stages[_transfer_index(stages) :])
 
 
 def test_verify_each_names_the_failing_pass(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -324,6 +331,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         cg_function(ctx, function, index)
     phases = [
         detach_debug_records,
+        x86_protect_stack,
         x86_strength_reduce,
         llvm2mir,
         x86_rewrite_libcalls,

@@ -44,6 +44,10 @@ class StackObject:
     # reloads stay. Frame layout decides it and puts the slot right below
     # the pushed callee-saved registers (x86/frame.py, `setup_stores()`).
     pushed_store: bool = False
+    # The stack protector's copy of the guard (`llvm.stackprotector`): frame
+    # layout puts it above every other local, below the pushed registers,
+    # so that an overflowing local reaches it before the return address.
+    protector: bool = False
     # Conservative unless the creator or an escape analysis proves otherwise.
     # This describes the object's address, not pointer values stored inside it.
     # Nonescaping objects still need access/liveness analysis before slot reuse.

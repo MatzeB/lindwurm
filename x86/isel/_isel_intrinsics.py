@@ -81,7 +81,7 @@ from .. import isel
 from ..gen import instructions as insn
 from ..gen.features import X86Feature
 from ..gen.registers import CLS_GR64
-from ..operands import CCODE, add_reg_op, add_reg_res, add_state_res
+from ..operands import CCODE, add_address_op, add_reg_op, add_reg_res, add_state_res
 from . import _isel_vectors
 from ._isel_address import match_address
 from ._isel_atomics import (
@@ -481,6 +481,27 @@ def _prefetch(ctx: X86ISel, llvm_call: Operation, name: str) -> Value | Forward:
     return state
 
 
+def _stack_protector(ctx: X86ISel, llvm_call: Operation) -> Value:
+    """The state after `llvm.stackprotector(ptr guard, ptr slot)`: the store
+    of the guard into its slot, a static alloca, which frame layout then
+    puts above the other locals (llvm_transform/stack_protector.py)."""
+    guard, slot = g.call_arguments(llvm_call)
+    if not isel._is_static_alloca(ctx, slot):
+        raise ValueError("llvm.stackprotector requires a static alloca slot")
+    stack_object = isel._alloca_slot(ctx, g.operation(slot))
+    stack_object.protector = True
+    op = insn.I_MOV64mr
+    operation = new_mi_operation(op, isel_parent(ctx, llvm_call))
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, llvm_call))
+    isel._isel_reg_op(ctx, operation, op.OP_src, guard)
+    add_address_op(
+        operation, op.OP_dst, isel._stack_address(stack_object), None, None, 0
+    )
+    state = add_state_res(operation, op.RES_state)
+    isel_map_state(ctx, llvm_call, state)
+    return state
+
+
 def _bzhi(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     """`llvm.x86.bmi.bzhi.N(src, index)`: `src` with the bits from `index` up
     cleared."""
@@ -611,6 +632,8 @@ def select_intrinsic(
         result = isel.isel_undef_value(CLS_GR64, isel_parent(ctx, llvm_call))
     elif base == "prefetch":
         return _prefetch(ctx, llvm_call, name), None
+    elif name == "llvm.stackprotector":
+        return _stack_protector(ctx, llvm_call), None
     elif name in ("llvm.x86.bmi.bzhi.32", "llvm.x86.bmi.bzhi.64"):
         result = _bzhi(ctx, llvm_call, name)
     elif name in ("llvm.x86.bmi.bextr.32", "llvm.x86.bmi.bextr.64"):

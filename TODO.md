@@ -477,6 +477,17 @@ folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
 rejection fixtures for the remaining constraints are absent. See doc/x86_isel.md,
 "Inline assembly".
 
+## Hardening attributes: what is left
+
+- Stack protector (llvm_transform/stack_protector.py): LLVM orders large
+  arrays, then small arrays, then other address-taken locals next to the
+  guard's slot, so that an overflow reaches the slot before scalars; frame
+  layout puts only the slot itself at the top.
+- `"zero-call-used-regs"` (x86/zero_call_used_regs.py): `all`, and `used`
+  where x87 or mask registers are used, are refused; LLVM zeroes the x87
+  stack with `fldz`/`fstp` and the mask registers with `kxor`.
+- `"probe-stack"` (`-fstack-clash-protection`) is still refused.
+
 ## Vector legalization: what is left
 
 `isel/vector_legalize.py` now decides per type and per operation, after
