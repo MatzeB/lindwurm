@@ -331,7 +331,6 @@ fn lifetime_events(
         .filter(|&slot| {
             let object = &function.stack_objects[slot];
             object.lifetime_scoped
-                && object.does_not_escape
                 && object.model == StackModel::Opaque
                 && !pushed.contains(&slot)
                 && object.pushed.is_none()
@@ -368,9 +367,8 @@ fn lifetime_events(
                 LifetimeEvent::End
             };
         } else if matches!(opcode, LEA64r | LEA32r | LEA64_32r) {
-            // The source proof follows every derived pointer use and rejects address
-            // observations/captures. Computing that pointer early is harmless: all its memory
-            // uses remain ordered inside the region.
+            // Computing the address does not access the storage. Selection checked explicit
+            // accesses against the ordered source markers.
             continue;
         }
         events

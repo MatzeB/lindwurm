@@ -475,7 +475,9 @@ pub struct StackObject {
     pub outgoing_offset: Option<i64>,
     pub offset: Option<i64>,
     pub does_not_escape: bool,
-    /// All indirect uses are ordered inside whole-object lifetime regions.
+    /// Explicit uses are checked against balanced whole-object lifetime boundaries. Escaped
+    /// pointers still obey the object's lifetime. This does not promise direct-access coverage
+    /// or contents SSA.
     pub lifetime_scoped: bool,
     pub model: StackModel,
     /// The callee-saved register the slot is pushed from (`pushed=$x.rbx`).

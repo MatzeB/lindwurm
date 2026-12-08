@@ -25,9 +25,6 @@ impl Selector<'_> {
         let Some(view) = matchers::call_view(self.cx, call) else {
             return false;
         };
-        if index >= view.num_arguments as usize || !view.bundles.is_empty() {
-            return false;
-        }
         let text = |s: String| {
             let s = s.to_ascii_lowercase();
             s.contains("nocapture")
@@ -54,8 +51,14 @@ impl Selector<'_> {
         false
     }
 
-    fn lifetime_events(&self, pointer: ValueId, size: i128) -> Option<HashMap<OperationId, Event>> {
+    /// The lifetime events of the pointer's uses, and whether none of them lets it escape.
+    fn lifetime_events(
+        &self,
+        pointer: ValueId,
+        size: i128,
+    ) -> Option<(HashMap<OperationId, Event>, bool)> {
         let mut events = HashMap::default();
+        let mut does_not_escape = true;
         let mut pending = vec![pointer];
         let mut visited = crate::hash::HashSet::default();
         while let Some(value) = pending.pop() {
@@ -116,19 +119,36 @@ impl Selector<'_> {
                             Event::End
                         },
                     );
+                } else if op == GenericOp::Store && number == 0 {
+                    events.insert(operation, Event::Access);
+                    does_not_escape = false;
                 } else if matches!(
                     op,
-                    GenericOp::Call | GenericOp::BuiltinCall | GenericOp::InlineAsmCall
-                ) && self
-                    .noncapturing(operation, number - usize::from(op == GenericOp::Call))
-                {
+                    GenericOp::Call
+                        | GenericOp::BuiltinCall
+                        | GenericOp::InlineAsmCall
+                        | GenericOp::Invoke
+                ) {
+                    let index = number as isize
+                        - isize::from(matches!(op, GenericOp::Call | GenericOp::Invoke));
+                    let view = matchers::call_view(self.cx, operation)?;
+                    if !view.bundles.is_empty() || index < 0 || index >= view.num_arguments as isize
+                    {
+                        return None;
+                    }
+                    let noncapturing =
+                        op != GenericOp::Invoke && self.noncapturing(operation, index as usize);
+                    if op == GenericOp::InlineAsmCall && !noncapturing {
+                        return None;
+                    }
                     events.insert(operation, Event::Access);
+                    does_not_escape &= noncapturing;
                 } else {
                     return None;
                 }
             }
         }
-        Some(events)
+        Some((events, does_not_escape))
     }
 
     fn input_mask(&self, operation: OperationId, states: &HashMap<ValueId, u8>) -> u8 {
@@ -143,14 +163,15 @@ impl Selector<'_> {
         mask
     }
 
-    /// All pointer uses are noncapturing accesses within whole-object regions.
-    pub(super) fn has_scoped_lifetime(&self, pointer: ValueId, size: i128) -> bool {
-        let Some(events) = self.lifetime_events(pointer, size) else {
-            return false;
+    /// The scoped-lifetime proof and, independently, nonescape within it (Python's
+    /// `scoped_lifetime`).
+    pub(super) fn scoped_lifetime(&self, pointer: ValueId, size: i128) -> (bool, bool) {
+        let Some((events, does_not_escape)) = self.lifetime_events(pointer, size) else {
+            return (false, false);
         };
         let kinds: crate::hash::HashSet<_> = events.values().map(|e| *e as u8).collect();
         if kinds.len() != 3 {
-            return false;
+            return (false, false);
         }
         let entry = self.source.entry(self.cx).expect("an entry");
         let exit = self.source.exit(self.cx).expect("an exit");
@@ -205,11 +226,16 @@ impl Selector<'_> {
         for (&operation, event) in &events {
             let expected = if *event == Event::Start { DEAD } else { LIVE };
             if self.input_mask(operation, &states) != expected {
-                return false;
+                return (false, false);
             }
         }
+        // An unclosed region on a returning path remains conservative. Closed loops are checked
+        // at their state merges and at every repeated boundary.
         let exit_state = self.cx.block(exit).arguments()[0];
-        matches!(states.get(&exit_state).copied().unwrap_or(DEAD), 0 | DEAD)
+        if !matches!(states.get(&exit_state).copied().unwrap_or(DEAD), 0 | DEAD) {
+            return (false, false);
+        }
+        (true, does_not_escape)
     }
 
     /// `llvm.lifetime.start/end` of a static alloca: a marker in the state chain; other pointers

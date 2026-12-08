@@ -152,13 +152,13 @@ impl Selector<'_> {
             (Some(name), false) => name.clone(),
             _ => "stack".to_string(),
         };
-        let scoped = self.has_scoped_lifetime(result, i128::from(size));
+        let (scoped, does_not_escape) = self.scoped_lifetime(result, i128::from(size));
         let slot = self.slots.len();
         self.slots.push(Slot {
             base_name,
             size: size.max(1),
             alignment,
-            does_not_escape: scoped,
+            does_not_escape,
             lifetime_scoped: scoped,
             incoming_offset: None,
             outgoing_offset: None,
