@@ -608,6 +608,9 @@ pub struct Module {
     /// only declarations and function properties change in `data` while its functions are MIR.
     /// Made anew with `data` ([`Self::set_data`]).
     pub initializers: crate::isel::simplify::context::Initializers,
+    /// Whether every `DIFile` of the LLVM module had an MD5 checksum before its debug records
+    /// were detached (`debuginfo::module::all_debug_files_md5`); None where not taken.
+    pub debug_files_md5: Option<bool>,
 }
 
 impl Module {
@@ -639,6 +642,7 @@ impl Module {
             data: None,
             functions: Vec::new(),
             initializers: Default::default(),
+            debug_files_md5: None,
         }
     }
     /// Make `data` the module's data, with no initializers read from it yet.

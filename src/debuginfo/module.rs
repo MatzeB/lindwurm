@@ -11,7 +11,7 @@
 //! debug.add_function(DebugFunction { .. })
 //! debug.finish(out, module, target)            // .debug_* sections
 //! // split DWARF: a skeleton unit here, the rest in `.dwo` sections
-//! debug = ModuleDebug::create_split(module, Some(b"a.dwo".to_vec()))?
+//! debug = ModuleDebug::create_split(module, Some(b"a.dwo".to_vec()), None)?
 //! ```
 //!
 //! It owns the file table: the assembler builds `.debug_line` from the `.file` directives
@@ -118,13 +118,17 @@ pub struct ModuleDebug {
 impl ModuleDebug {
     /// The debug information of a module with compile units to emit, None without.
     pub fn create(module: &Module) -> Result<Option<Self>, UnsupportedDebugInfoError> {
-        Self::create_split(module, None)
+        Self::create_split(module, None, None)
     }
 
     /// As [`Self::create`], with split DWARF when `split_dwarf_file` names the `.dwo` file.
+    ///
+    /// `files_md5` is [`all_debug_files_md5`] of the module before its debug records were
+    /// detached, where the caller took it; else it is taken of `module`.
     pub fn create_split(
         module: &Module,
         split_dwarf_file: Option<Vec<u8>>,
+        files_md5: Option<bool>,
     ) -> Result<Option<Self>, UnsupportedDebugInfoError> {
         let units: Vec<MetadataId> = debug_units(module)
             .into_iter()
@@ -144,9 +148,13 @@ impl ModuleDebug {
             )));
         }
         let unit_file = DI::new(module, units[0]).node("file");
-        // The line table has checksums for all files or none; the unit's file decides, as
-        // llc's does.
-        let md5 = md5(module, unit_file).is_some();
+        // Directives are streamed before their first .loc. Decide the whole table's checksum
+        // format before writing any of them.
+        let md5 = version >= 5
+            && units
+                .iter()
+                .all(|&unit| md5(module, DI::new(module, unit).node("file")).is_some())
+            && files_md5.unwrap_or_else(|| all_debug_files_md5(module));
         Ok(Some(Self {
             version,
             files: RefCell::new(FileTable {
@@ -521,6 +529,105 @@ fn path(directory: &[u8], filename: &[u8]) -> Vec<u8> {
         directory = rest;
     }
     [directory, b"/", filename].concat()
+}
+
+/// The metadata the writer may reach: the numbered nodes, the named metadata's operands, the
+/// `!dbg` of globals and functions, and the inline nodes the debug records of a function with
+/// a subprogram name (Python's `_debug_roots`).
+fn debug_roots(module: &Module) -> Vec<MetadataId> {
+    let mut roots: Vec<MetadataId> = module
+        .metadata_nodes()
+        .filter(|(_, node)| node.number.is_some())
+        .map(|(id, _)| id)
+        .collect();
+    for (_, named) in module.named_metadata_entries() {
+        roots.extend(named.operands.iter().copied());
+    }
+    let dbg = |attachments: &[crate::llvm_ir::MetadataAttachment]| -> Vec<MetadataId> {
+        attachments
+            .iter()
+            .filter(|a| a.kind.as_bytes() == b"dbg")
+            .map(|a| a.node)
+            .collect()
+    };
+    for (_, global) in module.globals() {
+        roots.extend(dbg(global.metadata()));
+    }
+    for (_, function) in module.functions() {
+        roots.extend(dbg(function.metadata()));
+    }
+    // The writer also uses parameters named by debug records, which may spell a variable's
+    // metadata inline rather than by number.
+    for (id, function) in module.functions() {
+        if dbg(function.metadata()).is_empty() {
+            continue;
+        }
+        let Ok(items) = crate::isel::debug_records::debug_items(module, id) else {
+            continue;
+        };
+        for item in items {
+            let operands = match item {
+                crate::llvm_ir::BlockItem::DebugRecord(record) => module
+                    .debug_record(record)
+                    .map(|r| r.operands().to_vec())
+                    .unwrap_or_default(),
+                crate::llvm_ir::BlockItem::Instruction(instruction) => module
+                    .instruction(instruction)
+                    .map(|i| i.operands().to_vec())
+                    .unwrap_or_default(),
+            };
+            for operand in operands {
+                if let Some(node) = crate::isel::debug_records::metadata_operand(module, operand)
+                    && module
+                        .metadata_node(node)
+                        .is_ok_and(|node| node.number.is_none())
+                {
+                    roots.push(node);
+                }
+            }
+        }
+    }
+    roots
+}
+
+/// Whether every `DIFile` the writer may reach has an MD5 checksum (Python's `_debug_files`
+/// under `all(_md5(file) ...)`).
+pub fn all_debug_files_md5(module: &Module) -> bool {
+    for root in debug_roots(module) {
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            let Some(data) = module
+                .metadata_node(node)
+                .ok()
+                .and_then(|n| n.data.as_ref())
+            else {
+                continue;
+            };
+            let children: Vec<&crate::llvm_ir::MetadataValue> = match data {
+                crate::llvm_ir::MetadataNodeData::Specialized { kind, fields } => {
+                    if *kind == K::File {
+                        if md5(module, Some(node)).is_none() {
+                            return false;
+                        }
+                        continue;
+                    }
+                    fields.iter().map(|(_, value)| value).collect()
+                }
+                crate::llvm_ir::MetadataNodeData::Tuple { operands } => operands.iter().collect(),
+            };
+            // Every numbered child is visited as a root, including cycles.
+            for child in children {
+                if let crate::llvm_ir::MetadataValue::Node(child) = child
+                    && module
+                        .metadata_node(*child)
+                        .is_ok_and(|node| node.number.is_none())
+                {
+                    pending.push(*child);
+                }
+            }
+        }
+    }
+    true
 }
 
 fn md5(module: &Module, file: Option<MetadataId>) -> Option<String> {

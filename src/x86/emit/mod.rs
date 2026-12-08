@@ -72,7 +72,11 @@ impl AsmWriter {
             }
             if object_format == crate::x86::policy::ObjectFormat::Elf {
                 let split = split_dwarf_file.map(|name| name.as_bytes().to_vec());
-                match crate::debuginfo::module::ModuleDebug::create_split(ir, split) {
+                match crate::debuginfo::module::ModuleDebug::create_split(
+                    ir,
+                    split,
+                    module.debug_files_md5,
+                ) {
                     Ok(debug) => writer.debug = debug,
                     Err(error) => writer.debug_error = Some(error.0),
                 }

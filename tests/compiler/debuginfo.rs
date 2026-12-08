@@ -72,6 +72,26 @@ fn split_dwarf_leaves_the_code() {
 }
 
 #[test]
+fn mixed_md5_table_has_no_checksums() {
+    let asm = assemble(Selection::default(), &python_test("debuginfo/mixed_md5.ll"));
+    let files: Vec<&str> = asm
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| {
+            line.strip_prefix(".file\t")
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ".file\t0 \"/src\" \"main.c\"",
+            ".file\t1 \"/src\" \"header.h\""
+        ]
+    );
+}
+
+#[test]
 fn debug_records_name_variables_and_transfer_to_no_operation() {
     let mir = driver::compile_llvm(
         &python_test("llvm_parse/debug_records.ll"),

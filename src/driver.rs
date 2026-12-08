@@ -440,6 +440,9 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     if selection.strip_debug_info {
         crate::isel::debug_records::strip_debug_info(&mut llvm).ctx()?;
     }
+    // Python's debug writer looks at the module before the records are taken off the code.
+    let debug_files_md5 = (!crate::debuginfo::metadata::debug_units(&llvm).is_empty())
+        .then(|| crate::debuginfo::module::all_debug_files_md5(&llvm));
     // Globals without a name (`@0`) are named `__unnamed_N` as LLVM does, before anything else:
     // code and data refer to globals by name (Python `name_unnamed_globals`).
     {
@@ -560,6 +563,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
         triple,
         data_layout,
     });
+    module.debug_files_md5 = debug_files_md5;
     // The data block that starts the file holds what the functions still to come need; a stop
     // right after the transfer keeps the definitions whole, and so needs everything. Later, the
     // function in hand has been transferred and its definition stripped.

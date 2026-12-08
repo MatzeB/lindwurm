@@ -33,7 +33,7 @@ pub fn is_debug_call(llvm: &Module, instruction: InstructionId) -> bool {
 }
 
 /// The debug items of a block: its records and its `llvm.dbg.*` calls.
-fn debug_items(llvm: &Module, function: FunctionId) -> Result<Vec<BlockItem>, IrError> {
+pub(crate) fn debug_items(llvm: &Module, function: FunctionId) -> Result<Vec<BlockItem>, IrError> {
     let mut items = Vec::new();
     for &block in llvm.function(function)?.blocks() {
         for &item in llvm.block(block)?.items() {
@@ -49,7 +49,7 @@ fn debug_items(llvm: &Module, function: FunctionId) -> Result<Vec<BlockItem>, Ir
     Ok(items)
 }
 
-fn metadata_operand(llvm: &Module, operand: OperandId) -> Option<MetadataId> {
+pub(crate) fn metadata_operand(llvm: &Module, operand: OperandId) -> Option<MetadataId> {
     let value = llvm.operand(operand).ok()?.value?;
     let ValueKind::MetadataAsValue(id) = llvm.value(value).ok()?.kind else {
         return None;
