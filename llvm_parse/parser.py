@@ -151,7 +151,11 @@ from llvm_ir.instructions import (
     indexed_member_type,
     shuffle_mask,
 )
-from llvm_ir.intrinsics import assign_intrinsic_attributes, lookup_intrinsic
+from llvm_ir.intrinsics import (
+    assign_intrinsic_attributes,
+    lookup_intrinsic,
+    upgrade_deposit_extract_intrinsics,
+)
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import (
     MDFieldString,
@@ -4092,15 +4096,14 @@ class Parser:
         return node
 
     def _parse_specialized_metadata_field(
-        self, patch: Callable[[MDNode], None]
+        self, patch: Callable[[MDNode], None], *, bare_tuple: bool = False
     ) -> Metadata | None:
         t = self._t
         if (integer := self._maybe_eat_cls(IntegerLiteral)) is not None:
             return MDInteger(integer.value)
         if (string := self._maybe_eat_cls(StringLiteral)) is not None:
             return MDFieldString(string.value)
-        if t is lcurly:
-            # `operands: {!0, !1}` of a GenericDINode.
+        if bare_tuple and t is lcurly:
             operands = self._parse_metadata_tuple()
             operands.bare = True
             return operands
@@ -4137,7 +4140,10 @@ class Parser:
             ) -> None:
                 fields[index] = (field_name, resolved)
 
-            fields.append((field_name, self._parse_specialized_metadata_field(patch)))
+            field = self._parse_specialized_metadata_field(
+                patch, bare_tuple=kind == "GenericDINode" and field_name == "operands"
+            )
+            fields.append((field_name, field))
             if self._maybe_eat(rparen) is not None:
                 break
             if self._expect(comma) is None:
@@ -4491,8 +4497,9 @@ def parse(
     `errors` if given. The parser carries on after one to report more, so
     the first is the cause and later ones may only follow from it.
 
-    The module is what the text says, where LLVM's reader changes some of
-    it: constant expressions stay as written (LLVM folds `bitcast (float
+    Apart from the legacy intrinsic spellings we upgrade, the module is
+    what the text says, where LLVM's reader changes some of it:
+    constant expressions stay as written (LLVM folds `bitcast (float
     1.0 to i32)` to `i32 1065353216` while reading), and the attributes of
     ATTRIBUTE_WORDS keep their arguments as written. A word LLVM 23 knows as
     no attribute is rejected, as LLVM rejects it. Not all that LLVM's parser
@@ -4513,8 +4520,10 @@ def parse(
         # A lexical error the parser managed to step over still means the
         # module is not what the file said.
         return None
-    if module is not None and llvm_intrinsic_attributes:
-        assign_intrinsic_attributes(module)
+    if module is not None:
+        upgrade_deposit_extract_intrinsics(module)
+        if llvm_intrinsic_attributes:
+            assign_intrinsic_attributes(module)
     return module
 
 

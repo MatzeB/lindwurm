@@ -25,7 +25,8 @@ x86/llvmtables/README). It lists the target-independent intrinsics and
 those of x86, with their function attributes only. A name it does not
 know, such as an intrinsic another release added or one LLVM upgrades on
 reading, keeps the declaration's attributes. Unlike LLVM, the signature is
-not checked first.
+not checked first for attribute lookup. The reader upgrades the old x86
+PDEP/PEXT declarations to their generic LLVM 23 names.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ from itertools import starmap
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.module import Module
+from llvm_ir.transform import replace_all_uses_with
+from llvm_ir.types import FunctionType, IntegerType
 
 
 @dataclass(slots=True, frozen=True)
@@ -104,6 +107,36 @@ def intrinsic_attributes(name: str) -> tuple[Attribute, ...] | None:
     if intrinsic is None:
         return None
     return _attribute_set(_table().intrinsics[intrinsic][1])
+
+
+def upgrade_deposit_extract_intrinsics(module: Module) -> None:
+    """Use LLVM 23's generic PDEP/PEXT names for older x86 declarations."""
+    for operation in ("pdep", "pext"):
+        for bits in (32, 64):
+            old_name = f"llvm.x86.bmi.{operation}.{bits}"
+            declaration = module.symbols.get(old_name)
+            if not isinstance(declaration, Function) or declaration.basic_blocks:
+                continue
+            word = IntegerType(bits)
+            signature = FunctionType(word, (word, word), False)
+            if declaration.value_type != signature:
+                continue
+            name = f"llvm.{operation}.i{bits}"
+            canonical = module.symbols.get(name)
+            if canonical is None:
+                declaration.name = name
+                module.symbols[name] = declaration
+            elif (
+                isinstance(canonical, Function)
+                and canonical.value_type == signature
+                and canonical.type == declaration.type
+            ):
+                replace_all_uses_with(declaration, canonical)
+                module.functions.remove(declaration)
+                module.globals.remove(declaration)
+            else:
+                continue
+            del module.symbols[old_name]
 
 
 def assign_intrinsic_attributes(module: Module) -> None:
