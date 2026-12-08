@@ -635,7 +635,7 @@ fn narrow_truncated_arithmetic(
 /// `narrow_truncated_arithmetic` for `features` (Python `narrow_truncated_arithmetic_rule`).
 fn narrow_truncated_arithmetic_rule(features: &Features) -> RewriteRule<()> {
     let features = features.clone();
-    RewriteRule::new("R_NARROW_TRUNCATED_ARITHMETIC", move |cx, op| {
+    RewriteRule::new("narrow_truncated_arithmetic", move |cx, op| {
         narrow_truncated_arithmetic(cx, op, &features)
     })
     .on_operations(&NARROWABLE)
