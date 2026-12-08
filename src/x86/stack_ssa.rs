@@ -348,11 +348,80 @@ fn remove_stack_contents(cx: &mut Context, function: &mut MIFunction) {
     }
 }
 
-/// Append contents uses/definitions to modeled accesses, then seal SSA.
+/// Above this many possible edge and block facts (slots times blocks and edges), stack-contents
+/// SSA of a function with landing pads is bounded (Python's `_STACK_SSA_BUDGET`).
+const STACK_SSA_BUDGET: usize = 1 << 20;
+
+/// The slots whose single full store supplies every read, which it dominates: each with that
+/// store (Python's `_single_store_slots`), in the order of their first stores.
+fn single_store_slots(
+    cx: &Context,
+    function: &MIFunction,
+    accesses: &[StackAccess],
+) -> Vec<(usize, OperationId)> {
+    // Per slot in the order of its first write: the index of its only access that writes, if
+    // that is a full store that reads nothing.
+    let mut writes: Vec<(usize, Option<usize>)> = Vec::new();
+    let mut position: HashMap<usize, usize> = HashMap::default();
+    for (index, access) in accesses.iter().enumerate() {
+        if access.writes {
+            match position.get(&access.slot) {
+                Some(&at) => writes[at].1 = None,
+                None => {
+                    position.insert(access.slot, writes.len());
+                    writes.push((
+                        access.slot,
+                        (access.full_write && !access.reads).then_some(index),
+                    ));
+                }
+            }
+        }
+    }
+    let mut candidates: Vec<(usize, usize)> = writes
+        .into_iter()
+        .filter_map(|(slot, index)| index.map(|index| (slot, index)))
+        .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let entry = function.entry(cx).expect("an entry block");
+    let dominators = crate::graph::dominance::compute_dominator_tree(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
+    for (index, access) in accesses.iter().enumerate() {
+        let Some(at) = candidates.iter().position(|&(slot, _)| slot == access.slot) else {
+            continue;
+        };
+        if !access.reads {
+            continue;
+        }
+        let store_index = candidates[at].1;
+        let store = block_of(cx, accesses[store_index].operation);
+        let reader = block_of(cx, access.operation);
+        if (store == reader && store_index >= index)
+            || !dominators.is_reachable(store)
+            || !dominators.is_reachable(reader)
+            || !dominators.dominates(store, reader)
+        {
+            candidates.remove(at);
+        }
+    }
+    candidates
+        .into_iter()
+        .map(|(slot, index)| (slot, accesses[index].operation))
+        .collect()
+}
+
+/// Append contents uses/definitions to modeled accesses, then seal SSA. Above the budget, slots
+/// whose single full store dominates every read take that store's contents directly, and without
+/// room for the remaining slots' SSA only those slots become contents SSA.
 fn reconstruct_stack_contents(
     cx: &mut Context,
     function: &mut MIFunction,
     accesses: &[StackAccess],
+    budget: Option<usize>,
 ) -> Result<(), String> {
     let properties = &function.properties;
     if !properties.contains(&FunctionProperty::Scheduled)
@@ -377,12 +446,47 @@ fn reconstruct_stack_contents(
             indices.len() - 1
         });
     }
+    let contents_type = |function: &MIFunction, slot: usize| {
+        Type::StackContents(function.stack_objects[slot].name.clone())
+    };
     let mut construct = SSAConstruct::new();
+    // A lazy read can reach every block and edge for each remaining slot. Frame layout can give
+    // these slots separate storage without contents SSA. This fallback is only for the large
+    // cleanup graphs that produce those artificial contents ranges; other functions use
+    // ordinary SSA.
+    let blocks = function.blocks(cx).to_vec();
+    let boundaries = if budget.is_some() || function.type_infos.is_some() {
+        blocks.len()
+            + blocks
+                .iter()
+                .map(|&b| cx.block(b).incoming().len())
+                .sum::<usize>()
+    } else {
+        0
+    };
+    let limit = budget.unwrap_or(STACK_SSA_BUDGET);
+    let mut definitions: Vec<(usize, crate::ir::ValueId)> = Vec::new();
+    if indices.len() * boundaries > limit {
+        for (slot, operation) in single_store_slots(cx, function, accesses) {
+            let ty = contents_type(function, slot);
+            definitions.push((slot, cx.add_result(operation, ty)));
+        }
+    }
+    let build_phis = (indices.len() - definitions.len()) * boundaries <= limit;
     for access in accesses {
         let operation = access.operation;
+        let ty = contents_type(function, access.slot);
+        if let Some(&(_, definition)) = definitions.iter().find(|(slot, _)| *slot == access.slot) {
+            if access.reads {
+                add_mi_operand(cx, operation, Some(definition), Some(ty));
+            }
+            continue;
+        }
+        if !build_phis {
+            continue;
+        }
         let block = block_of(cx, operation);
         let index = numbers[&access.slot];
-        let ty = Type::StackContents(function.stack_objects[access.slot].name.clone());
         if access.reads || (access.writes && !access.full_write) {
             let value = construct.read(cx, block, index, ty.clone());
             add_mi_operand(cx, operation, Some(value), Some(ty.clone()));
@@ -392,10 +496,15 @@ fn reconstruct_stack_contents(
             construct.write(block, index, result);
         }
     }
-    let blocks = function.blocks(cx).to_vec();
-    construct.seal_all(cx, &blocks);
-    for &slot in &indices {
-        function.stack_objects[slot].model = StackModel::ContentsSSA;
+    if build_phis {
+        construct.seal_all(cx, &blocks);
+        for &slot in &indices {
+            function.stack_objects[slot].model = StackModel::ContentsSSA;
+        }
+    } else {
+        for &(slot, _) in &definitions {
+            function.stack_objects[slot].model = StackModel::ContentsSSA;
+        }
     }
     Ok(())
 }
@@ -414,5 +523,5 @@ pub fn x86_reconstruct_stack_contents(
     let references = stack_addresses(cx, function)?;
     discard_unused_lifetimes(cx, &references);
     let accesses = stack_accesses(cx, function)?;
-    reconstruct_stack_contents(cx, function, &accesses)
+    reconstruct_stack_contents(cx, function, &accesses, None)
 }
