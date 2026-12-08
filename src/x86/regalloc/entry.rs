@@ -674,12 +674,13 @@ const HEADER_WALK_BLOCKS: usize = 32;
 /// Whether the header of `loop_id`, the innermost loop of join `block`, already holds
 /// live-through `value` in `register` and nothing between the join and the back edges to the
 /// header takes that register: for a value with a home in memory, in a loop that calls, where some
-/// edge into the join brings it in memory only; for a rematerializable value, in any loop, where
-/// every edge into the join brings it in `register`.
+/// edge into the join has its stack copy; for a rematerializable value, in any loop, where every
+/// edge into the join brings it in `register`.
 ///
 /// The header then wants the value in `register` on every round. Turning it out at the join for a
 /// rare read does not spare a restore: it moves the restore from the edges that bring the value
-/// here in memory to the back edges, which run whenever the join does.
+/// here in memory to the back edges, which run whenever the join does, or adds one there where
+/// every edge brings it in `register`.
 ///
 /// A rematerializable value turned out there is recreated in the header's register by the back
 /// edges on every round (no-header-keeps-recipes leaves it to that).
@@ -718,14 +719,12 @@ fn header_keeps(
         // on every round that takes it.
         return false;
     }
-    // Nothing to restore: keeping the register spares no edge anything.
+    // No stack copy to fall back on: the join rule decides.
     if !recipe
         && !cx.block(block).incoming().iter().any(|&edge| {
             ctx.exit_states
                 .get(&cx.edge(edge).source)
-                .is_some_and(|incoming| {
-                    incoming.in_memory.contains(&value) && !incoming.register.contains_key(&value)
-                })
+                .is_some_and(|incoming| incoming.in_memory.contains(&value))
         })
     {
         return false;
