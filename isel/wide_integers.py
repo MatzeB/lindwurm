@@ -205,7 +205,7 @@ def _join(anchor: Operation, words: list[Value]) -> Value:
 
 
 def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
-    """Bridge i128 and vectors through two i64 lanes before vector legalization.
+    """Bridge power-of-two wide integers and vectors through i64 lanes.
 
     Keeping the vector-to-vector bitcast lets that legalizer regroup unusual
     lanes and masks. Packed vectors can keep their representation while the
@@ -213,7 +213,6 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
     """
     layout = function.data_layout
     changed = False
-    word_vector = LLVMValueType(VectorType(_LIMB.llvm_type, 2))
     pending = [operation for block in function for operation in block]
     while pending:
         operation = pending.pop()
@@ -235,18 +234,19 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
         else:
             continue
         typ = g.value_type(operation.results[0])
-        to_vector = (
-            isinstance(source_type, IntegerType)
-            and source_type.bits == 128
-            and isinstance(typ, VectorType)
-        )
-        from_vector = (
-            isinstance(typ, IntegerType)
-            and typ.bits == 128
-            and isinstance(source_type, VectorType)
-        )
-        if not (to_vector or from_vector):
+        if isinstance(source_type, IntegerType) and isinstance(typ, VectorType):
+            integer_type = source_type
+            to_vector = True
+        elif isinstance(typ, IntegerType) and isinstance(source_type, VectorType):
+            integer_type = typ
+            to_vector = False
+        else:
             continue
+        bits = integer_type.bits
+        if not 128 <= bits <= MAX_WIDE_BITS or bits & (bits - 1):
+            continue
+        limbs = bits // 64
+        word_vector = LLVMValueType(VectorType(_LIMB.llvm_type, limbs))
         if not layout.little_endian:
             raise ValueError("Wide integer/vector bitcasts require little endian")
         if isinstance(constant, ConstantExpr):
@@ -256,9 +256,8 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
         else:
             source = operation.operands[0].value
         if to_vector:
-            low, high = _parts(operation.block, source)
             result = build_poison(function_of(block), word_vector)
-            for index, part in enumerate((low, high)):
+            for index, part in enumerate(_parts(block, source)):
                 result = build_value(
                     operation.block,
                     ops.I_InsertElement,
@@ -287,7 +286,7 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
                     (source, _constant(operation.block, index)),
                     MIOperationProperties(),
                 )
-                for index in range(2)
+                for index in range(limbs)
             ]
             result = _join(operation, parts)
         replace_pure(operation, result)

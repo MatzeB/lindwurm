@@ -1,0 +1,184 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { i8, i64 } @llvm.x86.addcarry.64(i8, i64, i64)
+declare { i8, i32 } @llvm.x86.subborrow.32(i8, i32, i32)
+declare i64 @add_chain(i64, i64, i64, i64, ptr)
+declare i32 @sub_chain(i8, i32, i32, i32, i32, ptr)
+declare i64 @uses_low(i64)
+declare i64 @add_across_call(i64, i64, i64)
+declare i64 @long_chain_call(i64, i64, i64, i64)
+declare { i8, i32 } @llvm.x86.addcarry.32(i8, i32, i32)
+declare { i8, i64 } @llvm.x86.subborrow.64(i8, i64, i64)
+declare i32 @add_chain32(i32, i32, i32, i32, ptr)
+declare { i8, i64 } @borrow64(i8, i64, i64)
+}
+g = import generic
+func @add_chain {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %s:llvm<{ i8, i64 }>, %2:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %1, %a, %b, %0
+    %low:llvm<i64> = g.extract_value [indices=(1)] %s
+    %3:state = g.store %low, %out, %2
+    %carry:llvm<i8> = g.extract_value [indices=(0)] %s
+    %s2:llvm<{ i8, i64 }>, %4:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %carry, %c, %d, %3
+    %high:llvm<i64> = g.extract_value [indices=(1)] %s2
+    g.return
+    > ^exit %4, %high
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// add_chain:
+// 	.cfi_startproc
+// 	addq	%rsi, %rdi
+// 	movq	%rdi, (%r8)
+// 	movq	%rdx, %rax
+// 	adcq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_chain {
+  ^entry(%0:state, %initial:llvm<i8>, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>, %d:llvm<i32>, %out:llvm<ptr>):
+    %s:llvm<{ i8, i32 }>, %1:state = g.builtin_call [callee_name="llvm.x86.subborrow.32", function_type=llvm<"{ i8, i32 } (i8, i32, i32)">] %initial, %a, %b, %0
+    %low:llvm<i32> = g.extract_value [indices=(1)] %s
+    %2:state = g.store %low, %out, %1
+    %carry:llvm<i8> = g.extract_value [indices=(0)] %s
+    %s2:llvm<{ i8, i32 }>, %3:state = g.builtin_call [callee_name="llvm.x86.subborrow.32", function_type=llvm<"{ i8, i32 } (i8, i32, i32)">] %carry, %c, %d, %2
+    %high:llvm<i32> = g.extract_value [indices=(1)] %s2
+    g.return
+    > ^exit %3, %high
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// sub_chain:
+// 	.cfi_startproc
+// 	addb	$255, %dil
+// 	sbbl	%edx, %esi
+// 	movl	%esi, (%r9)
+// 	movl	%ecx, %eax
+// 	sbbl	%r8d, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_across_call {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %d:llvm<i64>):
+    %1:llvm<i8> = g.iconst [0]
+    %s:llvm<{ i8, i64 }>, %2:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %1, %a, %b, %0
+    %uses_low:llvm<ptr> = g.global [@uses_low]
+    %low:llvm<i64> = g.extract_value [indices=(1)] %s
+    %c:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64)">] %uses_low, %low, %2
+    %carry:llvm<i8> = g.extract_value [indices=(0)] %s
+    %s2:llvm<{ i8, i64 }>, %4:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %carry, %c, %d, %3
+    %high:llvm<i64> = g.extract_value [indices=(1)] %s2
+    g.return
+    > ^exit %4, %high
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// add_across_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	xorl	%ebx, %ebx
+// 	addq	%rsi, %rdi
+// 	setb	%bl
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	callq	uses_low@PLT
+// 	btl	$0, %ebx
+// 	movq	8(%rsp), %rcx
+// 	adcq	%rcx, %rax
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @long_chain_call {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>):
+    %1:llvm<i8> = g.iconst [0]
+    %s:llvm<{ i8, i64 }>, %2:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %1, %a, %b, %0
+    %carry:llvm<i8> = g.extract_value [indices=(0)] %s
+    %s2:llvm<{ i8, i64 }>, %3:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %carry, %c, %d, %2
+    %uses_low:llvm<ptr> = g.global [@uses_low]
+    %mid:llvm<i64> = g.extract_value [indices=(1)] %s2
+    %next:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64)">] %uses_low, %mid, %3
+    %c2:llvm<i8> = g.extract_value [indices=(0)] %s2
+    %s3:llvm<{ i8, i64 }>, %5:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %c2, %next, %b, %4
+    %high:llvm<i64> = g.extract_value [indices=(1)] %s3
+    g.return
+    > ^exit %5, %high
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// long_chain_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	addq	%rsi, %rdi
+// 	movq	%rdx, %rdi
+// 	adcq	%rcx, %rdi
+// 	setb	%bl
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	callq	uses_low@PLT
+// 	movzbl	%bl, %ebx
+// 	btl	$0, %ebx
+// 	movq	8(%rsp), %rcx
+// 	adcq	%rcx, %rax
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_chain32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>, %d:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %s:llvm<{ i8, i32 }>, %2:state = g.builtin_call [callee_name="llvm.x86.addcarry.32", function_type=llvm<"{ i8, i32 } (i8, i32, i32)">] %1, %a, %b, %0
+    %low:llvm<i32> = g.extract_value [indices=(1)] %s
+    %3:state = g.store [align=4] %low, %out, %2
+    %carry:llvm<i8> = g.extract_value [indices=(0)] %s
+    %s2:llvm<{ i8, i32 }>, %4:state = g.builtin_call [callee_name="llvm.x86.addcarry.32", function_type=llvm<"{ i8, i32 } (i8, i32, i32)">] %carry, %c, %d, %3
+    %high:llvm<i32> = g.extract_value [indices=(1)] %s2
+    g.return
+    > ^exit %4, %high
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// add_chain32:
+// 	.cfi_startproc
+// 	addl	%esi, %edi
+// 	movl	%edi, (%r8)
+// 	movl	%edx, %eax
+// 	adcl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @borrow64 {
+  ^entry(%0:state, %carry:llvm<i8>, %a:llvm<i64>, %b:llvm<i64>):
+    %s:llvm<{ i8, i64 }>, %1:state = g.builtin_call [callee_name="llvm.x86.subborrow.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %carry, %a, %b, %0
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<{ i8, i64 }>):
+}
+// ```output
+// borrow64:
+// 	.cfi_startproc
+// 	addb	$255, %dil
+// 	sbbq	%rdx, %rsi
+// 	setb	%al
+// 	movzbl	%al, %eax
+// 	movq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```

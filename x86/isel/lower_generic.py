@@ -21,7 +21,7 @@ from dataclasses import replace
 from functools import partial
 from math import gcd
 
-from ir.ir import Block, Operation, OperationName, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -59,9 +59,11 @@ from isel.generic_build import (
 from isel.generic_ext_ops import (
     I_FMA,
     FMAProperties,
+    I_AddCarry,
     I_ExtractInteger,
     I_JoinIntegers,
     I_PtrAdd,
+    I_SubBorrow,
 )
 from isel.generic_ops import (
     AllocaProperties,
@@ -318,11 +320,13 @@ def _lower_libm_call(
     parts = name.split(".")
     if len(parts) != 3:
         return False
-    if parts[1] in ROUNDING_IMMEDIATES and X86Feature.FeatureSSE41 in policy.features:
+    rounding = parts[1] in ROUNDING_IMMEDIATES
+    if rounding and parts[2] != "f80" and X86Feature.FeatureSSE41 in policy.features:
         # `roundss`/`roundsd` (`_rounding_intrinsic()` in x86/isel).
         return False
     if not (
         parts[1] in _LIBM
+        or (rounding and parts[2] == "f80")
         or (
             # fma rounds once: without FMA3, fma(), fmaf() or fmal(),
             # never a product and a sum.
@@ -923,6 +927,77 @@ def _lower_float_pair(ctx: RewriteContext, operation: Operation) -> bool:
 
 
 R_LOWER_FLOAT_PAIR = RewriteRule(_lower_float_pair, callees=tuple(_FLOAT_PAIR_LIBCALLS))
+
+
+_X86_CARRY = {
+    f"llvm.x86.{stem}.{bits}": (opcode, IntegerType(bits))
+    for stem, opcode in (("addcarry", I_AddCarry), ("subborrow", I_SubBorrow))
+    for bits in (32, 64)
+}
+
+
+def _lower_x86_carry(_ctx: RewriteContext, operation: Operation) -> bool:
+    if g.call_properties(operation).bundles:
+        return False
+    name = callee_name(operation)
+    opcode, word_type = _X86_CARRY[name]
+    byte = IntegerType(8)
+    bit = IntegerType(1)
+    pair_type = StructType((byte, word_type))
+    arguments = g.call_arguments(operation)
+    if g.call_properties(operation).function_type.return_type != pair_type or tuple(
+        g.value_type(argument) for argument in arguments
+    ) != (byte, word_type, word_type):
+        raise ValueError(f"Invalid signature for {name}")
+    carry, lhs, rhs = arguments
+    block = operation.block
+    function = function_of(block)
+    carry_in = build_value(
+        block,
+        ops.I_ICmp,
+        bit,
+        (carry, build_iconst(function, byte, 0)),
+        CompareProperties(pred=Predicate.NE),
+    )
+    word, carry_out = build_values(
+        block,
+        opcode,
+        (word_type, bit),
+        (lhs, rhs, carry_in),
+        MIOperationProperties(),
+    )
+    flag = build_value(block, ops.I_ZExt, byte, (carry_out,), CastProperties())
+    result = g.result_value(operation)
+    for use in tuple(result.uses):
+        if isinstance(use, OpOperand) and use.owner.name is ops.I_ExtractValue:
+            reader = use.owner
+            (index,) = reader.props(IndicesProperties).indices
+            # Name neither replacement after a projection: several
+            # projections can read the same field in any use-list order.
+            replace_uses_with(reader.results[0], (flag, word)[index])
+            invalidate_operation(reader)
+    if not result.uses:
+        replace_pure(operation, word)
+        return True
+    pair = build_value(
+        block,
+        ops.I_InsertValue,
+        pair_type,
+        (build_poison(function, pair_type), flag),
+        IndicesProperties(indices=(0,)),
+    )
+    pair = build_value(
+        block,
+        ops.I_InsertValue,
+        pair_type,
+        (pair, word),
+        IndicesProperties(indices=(1,)),
+    )
+    replace_pure(operation, pair)
+    return True
+
+
+R_LOWER_X86_CARRY = RewriteRule(_lower_x86_carry, callees=tuple(_X86_CARRY))
 
 
 # The widths `_with_overflow()` of x86/isel/_isel_intrinsics.py selects an
@@ -1546,6 +1621,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_LOWER_MINMAX,
         R_EXPAND_I128_BIT_INTRINSIC,
         R_EXPAND_ODD_BIT_COUNT,
+        R_LOWER_X86_CARRY,
         RewriteRule(
             partial(_lower_ctpop, policy=policy), callee_prefixes=("llvm.ctpop.",)
         ),

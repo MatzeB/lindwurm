@@ -139,6 +139,15 @@ makes it 0 or 1, and `bt $0` of such a value puts it back into CF for a
 link it comes from elsewhere, another block or another reader. The pass
 makes no such carries; they keep the operations usable by themselves.
 
+Clang's scalar x86 add-carry and subtract-borrow intrinsics also lower
+to these operations, using i32 or i64. The original aggregate has a
+byte carry first and the word second. Extracted fields go directly to
+their readers, so converting a carry out to a byte and testing that byte
+for nonzero simplifies back to the carry out. A separate byte input
+uses an eight-bit add of 255 to set CF for any nonzero value. Selection
+materializes the carry when an intervening call or a dependent operand
+computation could require clobbering CF.
+
 A chain of flags that each link reads and defines again constrains the
 scheduler: nothing may clobber the flags between two links, and they cannot
 be recomputed without the flags they read. The scheduler reaches each chain
@@ -150,15 +159,14 @@ their block: an operation reading EFLAGS is pinned there.
 ## Vector bitcasts
 
 `lower_wide_integer_bitcasts()` runs before vector legalization. It bridges
-i128 and a fixed vector of the same size through `<2 x i64>`: integer words
-become the two lanes, or lane extraction supplies the words of a join. Lane
+a supported power-of-two integer width and a fixed vector of the same size
+through one i64 lane per word. Integer words become lanes, or lane
+extraction supplies the words of a join. Lane
 zero carries the low word on little-endian targets. The remaining bitcast
 between vectors can keep its packed representation even when lane counts
 differ; it must not be checked as a lane-wise conversion to narrower chunks.
 
-A bitcast between a wider integer and a vector never reaches this pass:
-vector legalization scalarizes it into extensions, constant shifts and ors
-of the lanes, or the reverse, and the constant shifts become moves of limbs.
+Other widths use the vector legalizer's scalar expansion where supported.
 
 Vector legalization handles unusual lane shapes, including `<1 x i128>` and
 `<128 x i1>`, through its existing regrouping and scalarization rules. Floating

@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 72 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 76 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 26 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,587 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 1,583 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -22,7 +22,8 @@ implement that call. For example, generic `ptest` recognition does not accept
 `llvm.x86.sse41.ptestz`. Likewise, `llvm.pdep`, `llvm.pext` and ordinary
 `llvm.fma` are outside this inventory. The numbering and work order in
 [TODO.md](../TODO.md) follow shared implementation needs. The first three
-groups address reported inputs.
+groups address reported inputs. Before selection, the reader upgrades older
+`llvm.x86.bmi.{pdep,pext}.{32,64}` declarations to the generic LLVM 23 names.
 
 ## Existing implementation
 
@@ -338,16 +339,16 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.addcarry.32` | `{ i8, i32 } (i8, i32, i32)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results, IC | Missing |
-| `llvm.x86.addcarry.64` | `{ i8, i64 } (i8, i64, i64)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results, IC | Missing |
+| `llvm.x86.addcarry.32` | `{ i8, i32 } (i8, i32, i32)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results, IC | Well |
+| `llvm.x86.addcarry.64` | `{ i8, i64 } (i8, i64, i64)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results, IC | Well |
 | `llvm.x86.rdrand.16` | `{ i16, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
 | `llvm.x86.rdrand.32` | `{ i32, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
 | `llvm.x86.rdrand.64` | `{ i64, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
 | `llvm.x86.rdseed.16` | `{ i16, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
 | `llvm.x86.rdseed.32` | `{ i32, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
 | `llvm.x86.rdseed.64` | `{ i64, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
-| `llvm.x86.subborrow.32` | `{ i8, i32 } (i8, i32, i32)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results | Missing |
-| `llvm.x86.subborrow.64` | `{ i8, i64 } (i8, i64, i64)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results | Missing |
+| `llvm.x86.subborrow.32` | `{ i8, i32 } (i8, i32, i32)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results | Well |
+| `llvm.x86.subborrow.64` | `{ i8, i64 } (i8, i64, i64)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results | Well |
 
 ### Scalar bit manipulation and CRC
 

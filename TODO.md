@@ -391,9 +391,9 @@ family tables to track later work.
    form's flags looks only for a mask call of the same operand values:
    with an equal constant defined twice, a projection and a mask still
    take two instructions.
-4. **Carry and borrow.** Lower `addcarry.{32,64}` and
-   `subborrow.{32,64}` via existing ADC/SBB building blocks. Preserve
-   the aggregate field order and connect adjacent flag users where safe.
+4. **Carry and borrow.** Done for `addcarry.{32,64}` and
+   `subborrow.{32,64}`. Adjacent links keep CF where it can survive, and
+   the public result keeps the intrinsic's byte-first field order.
 5. **Random and seed values.** Add `rdrand.*` and `rdseed.*` together,
    with a real state chain, width-specific results and CF materialization.
 6. **Scalar bit manipulation and CRC.** Add BMI memory forms and constant

@@ -1,5 +1,4 @@
-"""Select the carry chains of wide integer arithmetic, `g.add_carry` and
-`g.sub_borrow` on i64 limbs, for x86/isel/__init__.py.
+"""Select `g.add_carry` and `g.sub_borrow` chains on i32 or i64.
 
 A link is `adc` or `sbb`, or `add` or `sub` where no carry comes in (a
 constant zero). The carry passes in CF: a link whose carry comes from the
@@ -11,13 +10,14 @@ read, `setb` gives it as 0 or 1, and `bt $0` puts it back into CF.
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value
+from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_ext_ops import I_AddCarry, I_SubBorrow
-from isel.generic_ops import CompareProperties, I_ICmp
+from isel.generic_ops import CompareProperties, I_Call, I_ICmp, I_InlineAsmCall, I_ZExt
 from isel.isel import isel_map_state, isel_map_value, isel_parent
 from llvm_ir.instructions import Predicate
 from mir.mioperation import new_mi_operation
+from mir.mistate import type_state
 
 from .. import isel
 from ..gen import instructions as insn
@@ -28,14 +28,67 @@ CARRY_OPERATIONS = frozenset((I_AddCarry, I_SubBorrow))
 
 # The register, memory and immediate forms, without and with a carry in.
 _FORMS = {
-    (False, False): (insn.I_ADD64rr, insn.I_ADD64rm, insn.I_ADD64ri32),
-    (False, True): (insn.I_ADC64rr, insn.I_ADC64rm, insn.I_ADC64ri32),
-    (True, False): (insn.I_SUB64rr, insn.I_SUB64rm, insn.I_SUB64ri32),
-    (True, True): (insn.I_SBB64rr, insn.I_SBB64rm, insn.I_SBB64ri32),
+    (32, False, False): (insn.I_ADD32rr, insn.I_ADD32rm, insn.I_ADD32ri),
+    (32, False, True): (insn.I_ADC32rr, insn.I_ADC32rm, insn.I_ADC32ri),
+    (32, True, False): (insn.I_SUB32rr, insn.I_SUB32rm, insn.I_SUB32ri),
+    (32, True, True): (insn.I_SBB32rr, insn.I_SBB32rm, insn.I_SBB32ri),
+    (64, False, False): (insn.I_ADD64rr, insn.I_ADD64rm, insn.I_ADD64ri32),
+    (64, False, True): (insn.I_ADC64rr, insn.I_ADC64rm, insn.I_ADC64ri32),
+    (64, True, False): (insn.I_SUB64rr, insn.I_SUB64rm, insn.I_SUB64ri32),
+    (64, True, True): (insn.I_SBB64rr, insn.I_SBB64rm, insn.I_SBB64ri32),
 }
 
 
-def _chained_carry(carry: Value, link: Operation) -> Operation | None:
+def _needed_before(producer: Operation, call: Operation) -> bool:
+    """Whether the first link needs this call to have returned."""
+    pending = [operand.value.owner for operand in producer.operands]
+    seen: set[Operation] = set()
+    while pending and len(seen) < 64:
+        owner = pending.pop()
+        if not isinstance(owner, Operation) or owner.block is not call.block:
+            continue
+        if owner is call:
+            return True
+        if owner not in seen:
+            seen.add(owner)
+            pending.extend(operand.value.owner for operand in owner.operands)
+    return False
+
+
+def _chain_can_schedule(ctx: X86ISel, producer: Operation, link: Operation) -> bool:
+    """Check that computing operands or crossing an effect needn't clobber CF."""
+    pending = [
+        value for value in g.data_inputs(link)[:2] if value.owner is not producer
+    ]
+    before = ctx.standing.get(producer)
+    after = ctx.standing.get(link)
+    if after is not None:
+        pending.append(after)
+    seen: set[Value] = set()
+    while pending:
+        value = pending.pop()
+        if value is before or value in seen:
+            continue
+        owner = value.owner
+        if not isinstance(owner, Operation) or owner.block is not link.block:
+            continue
+        if owner is producer or len(seen) == 64:
+            return False
+        seen.add(value)
+        if owner.name in (I_Call, I_InlineAsmCall):
+            if not _needed_before(producer, owner):
+                return False
+            # A call both links need runs before either of them.
+            continue
+        pending.extend(
+            operand.value
+            for operand in owner.operands
+            if value.type is not type_state or operand.value.type is type_state
+        )
+    return True
+
+
+def _chained_carry(ctx: X86ISel, carry: Value, link: Operation) -> Operation | None:
     """The link whose carry out `link` takes in CF, if it can."""
     producer = carry.owner
     if (
@@ -43,17 +96,47 @@ def _chained_carry(carry: Value, link: Operation) -> Operation | None:
         or producer.name not in CARRY_OPERATIONS
         or carry.number != 1
         or producer.block is not link.block
-        or len(carry.uses) != 1
     ):
         return None
-    return producer
+    # Aggregate extraction and comparison simplification may leave the
+    # now-unused byte extension of an intrinsic's carry in the graph.
+    live_uses = 0
+    for use in carry.uses:
+        if (
+            isinstance(use, OpOperand)
+            and use.owner.name is I_ZExt
+            and not use.owner.results[0].uses
+        ):
+            continue
+        live_uses += 1
+        if live_uses > 1:
+            return None
+    return producer if _chain_can_schedule(ctx, producer, link) else None
 
 
 def _carry_in(ctx: X86ISel, link: Operation, carry: Value) -> Value | None:
     """The EFLAGS whose CF holds the carry into `link`, or None for none."""
     if g.int_constant(carry) == 0:
         return None
-    producer = _chained_carry(carry, link)
+    condition = g.defining_op(carry)
+    if (
+        condition is not None
+        and condition.name is I_ICmp
+        and condition.props(CompareProperties).pred is Predicate.NE
+        and condition.block is link.block
+        and len(carry.uses) == 1
+    ):
+        lhs, rhs = g.data_inputs(condition)
+        if g.int_constant(rhs) == 0 and g.integer_bits(lhs) == 8:
+            # Adding 255 overflows exactly when an incoming byte is nonzero.
+            op = insn.I_ADD8ri
+            test = new_mi_operation(
+                op, isel_parent(ctx, link), op.properties_type(src2=255)
+            )
+            isel._isel_reg_op(ctx, test, op.OP_src1, lhs)
+            add_reg_res(test, op.RES_dst)
+            return add_reg_res(test, op.RES_EFLAGS)
+    producer = _chained_carry(ctx, carry, link)
     if producer is not None:
         return _select_link(ctx, producer)[1]
     producer = g.defining_op(carry)
@@ -91,7 +174,9 @@ def _select_link(ctx: X86ISel, link: Operation) -> tuple[Value, Value]:
     lhs, rhs, carry = g.data_inputs(link)
     subtract = link.name is I_SubBorrow
     flags = _carry_in(ctx, link, carry)
-    register, memory, immediate = _FORMS[subtract, flags is not None]
+    register, memory, immediate = _FORMS[
+        isel._gpr_bits(lhs), subtract, flags is not None
+    ]
     if not subtract and isel._match_arithmetic_immediate(lhs) is not None:
         lhs, rhs = rhs, lhs
     imm = isel._match_arithmetic_immediate(rhs)
