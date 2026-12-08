@@ -1155,6 +1155,7 @@ fn run_stage(
             if enabled("compare") {
                 crate::x86::fold::fold_compared_loads(context, &functions[function]);
             }
+            crate::x86::placement::localize_fixed_addresses(context, &functions[function]);
         }
         "x86.cmov_conversion.x86_convert_cmovs" => {
             let mir::Module {

@@ -1744,3 +1744,184 @@ pub fn place_operations(
         restore_order(cx, block, &operations);
     }
 }
+
+// ---- fixed addresses in large cleanup graphs (Python `x86/placement.py`)
+
+/// Below this potential number of cross-block facts, keep ordinary placement. Large cleanup
+/// ladders can otherwise carry hundreds of fixed addresses through thousands of blocks, even
+/// though each address has a few readers.
+const FIXED_ADDRESS_BUDGET: usize = 1 << 17;
+
+/// The address an `LEA64r` computes if it is fixed: a frame slot outside the argument areas, or a
+/// RIP-relative symbol, with no base, index or segment, reading nothing but the frame-ready state
+/// (Python's `_fixed_address`).
+fn fixed_address(
+    cx: &Context,
+    function: &MIFunction,
+    operation: OperationId,
+) -> Option<crate::x86::operands::ConstantAddress> {
+    use crate::x86::operands::{AddressTarget, Relocation};
+    let Some(PropValue::Mem(source)) =
+        crate::x86::extension_analysis::property(cx, operation, "src")
+    else {
+        return None;
+    };
+    let address = source.address.as_ref()?;
+    if source.base >= 0
+        || source.index >= 0
+        || source.segment.is_some()
+        || cx
+            .operation(operation)
+            .operands()
+            .iter()
+            .any(|&operand| !is_frame_ready(cx, cx.operand(operand).value.expect("an operand")))
+    {
+        return None;
+    }
+    match (&address.relocation, &address.target) {
+        (Relocation::RipRel, AddressTarget::Symbol(_)) => Some(address.clone()),
+        (Relocation::StackAddress, AddressTarget::FrameSlot(name)) => {
+            let slot = function.stack_objects.iter().find(|s| &s.name == name)?;
+            (slot.incoming_offset.is_none() && slot.outgoing_offset.is_none())
+                .then(|| address.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Recreate fixed frame and symbol addresses in large EH graphs, once per reading block (Python's
+/// `localize_fixed_addresses`).
+///
+/// This runs after CSE and before the first scheduler/allocator liveness walk. With one
+/// definition per reading block, these recipes have no long live-through ranges. No
+/// materialization goes into a new loop.
+pub fn localize_fixed_addresses(cx: &mut Context, function: &MIFunction) {
+    localize_fixed_addresses_with_budget(cx, function, FIXED_ADDRESS_BUDGET);
+}
+
+pub fn localize_fixed_addresses_with_budget(
+    cx: &mut Context,
+    function: &MIFunction,
+    budget: usize,
+) {
+    if function.type_infos.is_none() {
+        return;
+    }
+    let blocks = function.blocks(cx).to_vec();
+    let mut candidates: Vec<(ValueId, crate::x86::operands::ConstantAddress)> = Vec::new();
+    for &block in &blocks {
+        for &operation in cx.block(block).operations() {
+            if opcode_of(cx, operation) != Some(LEA64r) {
+                continue;
+            }
+            let Some(address) = fixed_address(cx, function, operation) else {
+                continue;
+            };
+            let value = cx.operation(operation).results()[0];
+            // Frequently read addresses are worth sharing. This bounds the rewriting work too.
+            if !matches!(cx.value(value).ty, Type::Class(_)) || cx.value(value).uses().len() > 128 {
+                continue;
+            }
+            if cx
+                .value(value)
+                .uses()
+                .iter()
+                .any(|&use_| use_block(cx, use_) != block)
+            {
+                candidates.push((value, address));
+            }
+        }
+    }
+    if candidates.len() * blocks.len() <= budget {
+        return;
+    }
+
+    crate::mir::definition_order::sort_into_definition_order(cx, function);
+    let entry = function.entry(cx).expect("an entry block");
+    let loops = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
+    let loop_of = |block: BlockId| {
+        loops
+            .node_to_loop
+            .get(&block)
+            .copied()
+            .unwrap_or(loops.root)
+    };
+    let mut recipes: HashMap<ValueId, crate::x86::operands::ConstantAddress> = HashMap::default();
+    let mut recipe_order: Vec<ValueId> = Vec::new();
+    for (value, address) in candidates {
+        let ValueProducer::Operation(definition) = cx.value(value).owner else {
+            unreachable!("an LEA result")
+        };
+        let home = loop_of(cx.operation(definition).block.expect("a placed LEA"));
+        if cx.value(value).uses().iter().all(|&use_| {
+            let destination = loop_of(use_block(cx, use_));
+            destination == home || destination == loops.root
+        }) {
+            recipes.insert(value, address);
+            recipe_order.push(value);
+        }
+    }
+
+    for &block in &blocks {
+        let mut local: HashMap<ValueId, ValueId> = HashMap::default();
+        let mut operands: Vec<OperandId> = cx
+            .block(block)
+            .operations()
+            .iter()
+            .flat_map(|&operation| cx.operation(operation).operands().to_vec())
+            .collect();
+        for &edge in cx.block(block).outgoing() {
+            operands.extend_from_slice(cx.edge(edge).operands());
+        }
+        for operand in operands {
+            let value = cx.operand(operand).value.expect("an operand");
+            let Some(address) = recipes.get(&value) else {
+                continue;
+            };
+            let ValueProducer::Operation(definition) = cx.value(value).owner else {
+                unreachable!("an LEA result")
+            };
+            if cx.operation(definition).block == Some(block) {
+                continue;
+            }
+            let result = match local.get(&value) {
+                Some(&result) => result,
+                None => {
+                    let frame = cx
+                        .operation(definition)
+                        .operands()
+                        .first()
+                        .map(|&o| cx.operand(o).value.expect("the frame state"));
+                    let mut builder = crate::x86::builder::MachineBuilder::new(LEA64r, block)
+                        .address(
+                            "src",
+                            crate::x86::builder::Address::constant(address.clone()),
+                        );
+                    if let Some(frame) = frame {
+                        builder = builder.frame_state(crate::x86::builder::Input::Now(frame));
+                    }
+                    let built = builder.build(cx).expect("an LEA");
+                    let result = built.result("dst");
+                    let ty = cx.value(value).ty.clone();
+                    cx.set_value_type(result, ty);
+                    local.insert(value, result);
+                    result
+                }
+            };
+            cx.set_operand(operand, Some(result));
+        }
+    }
+
+    for value in recipe_order {
+        if cx.value(value).uses().is_empty() {
+            let ValueProducer::Operation(definition) = cx.value(value).owner else {
+                unreachable!("an LEA result")
+            };
+            cx.invalidate_operation(definition);
+        }
+    }
+}
