@@ -213,6 +213,122 @@ pub struct BlockFlow {
     at_exit: HashMap<ValueId, Summary>,
 }
 
+/// The live values during the reverse walk of a block, each with the units clobbered since its
+/// next read, grouped by (possible units, those clobbered units) (Python's `_LiveClobbers`): a
+/// clobber is an event of a value only where it widens what is clobbered before that read.
+#[derive(Default)]
+struct LiveClobbers {
+    /// Per live value: its possible units and the units clobbered since its next read.
+    covered: HashMap<ValueId, (RegisterUnits, RegisterUnits)>,
+    /// The groups in the order they were made (Python's dict order).
+    groups: Vec<((RegisterUnits, RegisterUnits), Vec<ValueId>)>,
+}
+
+impl LiveClobbers {
+    /// A read of `value` with possible units `domain`: from here back, nothing is clobbered
+    /// before its next read.
+    fn add_read(&mut self, value: ValueId, domain: Option<RegisterUnits>) {
+        let Some(domain) = domain else {
+            return;
+        };
+        if self
+            .covered
+            .get(&value)
+            .is_some_and(|(_, covered)| covered.is_empty())
+        {
+            return;
+        }
+        self.discard(value);
+        self.covered.insert(value, (domain, RegisterUnits::EMPTY));
+        self.join((domain, RegisterUnits::EMPTY), &[value]);
+    }
+
+    fn join(&mut self, key: (RegisterUnits, RegisterUnits), values: &[ValueId]) {
+        match self.groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, group)) => {
+                for &value in values {
+                    if !group.contains(&value) {
+                        group.push(value);
+                    }
+                }
+            }
+            None => self.groups.push((key, values.to_vec())),
+        }
+    }
+
+    fn discard(&mut self, value: ValueId) {
+        if let Some(key) = self.covered.remove(&value) {
+            let at = self
+                .groups
+                .iter()
+                .position(|(k, _)| *k == key)
+                .expect("the value's group");
+            let group = &mut self.groups[at].1;
+            group.retain(|&v| v != value);
+            if group.is_empty() {
+                self.groups.remove(at);
+            }
+        }
+    }
+
+    fn clobber(
+        &mut self,
+        events: &mut Vec<Event>,
+        position: i64,
+        units: RegisterUnits,
+        reader: Option<ValueId>,
+    ) {
+        if units.is_empty() {
+            return;
+        }
+        let keys: Vec<(RegisterUnits, RegisterUnits)> =
+            self.groups.iter().map(|(k, _)| *k).collect();
+        for key in keys {
+            let (domain, covered) = key;
+            if !units.intersects(&domain) || units.without(&covered).is_empty() {
+                continue;
+            }
+            let Some(at) = self.groups.iter().position(|(k, _)| *k == key) else {
+                continue;
+            };
+            // A clobber clears register hints and contributes its union to the summary. Across a
+            // read, hints and local hazards reset.
+            let updated = units.union(&covered);
+            let group = &mut self.groups[at].1;
+            let targets: Vec<ValueId> = match reader {
+                Some(reader) if group.contains(&reader) => {
+                    let targets: Vec<ValueId> =
+                        group.iter().copied().filter(|&v| v != reader).collect();
+                    if targets.is_empty() {
+                        continue;
+                    }
+                    group.retain(|&v| v == reader);
+                    targets
+                }
+                _ => {
+                    let targets = std::mem::take(group);
+                    self.groups.remove(at);
+                    targets
+                }
+            };
+            self.join((domain, updated), &targets);
+            for &value in &targets {
+                self.covered.insert(value, (domain, updated));
+                // Keep the entire write mask: a fixed value may be copied elsewhere to survive
+                // this instruction.
+                events.push(Event {
+                    value,
+                    position,
+                    kind: Kind::Clobber,
+                    units,
+                    fixed: None,
+                    tied: None,
+                });
+            }
+        }
+    }
+}
+
 fn block_events(
     cx: &Context,
     block: BlockId,
@@ -221,50 +337,9 @@ fn block_events(
 ) -> BlockFlow {
     let nonzero = |v: ValueId| possible_units.get(&v).copied().filter(|u| !u.is_empty());
     let mut events: Vec<Event> = Vec::new();
-    // Live values grouped by possible units, in insertion order of the groups.
-    let mut live: Vec<(RegisterUnits, Vec<ValueId>)> = Vec::new();
-
-    fn add(live: &mut Vec<(RegisterUnits, Vec<ValueId>)>, units: RegisterUnits, value: ValueId) {
-        match live.iter_mut().find(|(u, _)| *u == units) {
-            Some((_, values)) => {
-                if !values.contains(&value) {
-                    values.push(value);
-                }
-            }
-            None => live.push((units, vec![value])),
-        }
-    }
-    fn clobber(
-        events: &mut Vec<Event>,
-        live: &[(RegisterUnits, Vec<ValueId>)],
-        position: i64,
-        units: RegisterUnits,
-        reader: Option<ValueId>,
-    ) {
-        for (mask, values) in live {
-            if units.intersects(mask) {
-                for &value in values {
-                    if Some(value) != reader {
-                        // Keep the entire write mask: a fixed value may be copied into another
-                        // register to survive this clobber.
-                        events.push(Event {
-                            value,
-                            position,
-                            kind: Kind::Clobber,
-                            units,
-                            fixed: None,
-                            tied: None,
-                        });
-                    }
-                }
-            }
-        }
-    }
-
+    let mut live = LiveClobbers::default();
     for value in liveness[&block].live_out.iter() {
-        if let Some(units) = nonzero(value) {
-            add(&mut live, units, value);
-        }
+        live.add_read(value, nonzero(value));
     }
     let operations = cx.block(block).operations();
     let mut positions: HashMap<OperationId, i64> = HashMap::default();
@@ -278,10 +353,8 @@ fn block_events(
     for &operation in operations.iter().rev() {
         let position = positions[&operation];
         for &result in cx.operation(operation).results() {
-            if let Some(units) = nonzero(result) {
-                if let Some((_, values)) = live.iter_mut().find(|(u, _)| *u == units) {
-                    values.retain(|&v| v != result);
-                }
+            if nonzero(result).is_some() {
+                live.discard(result);
                 events.push(Event {
                     value: result,
                     position: position + 3,
@@ -292,9 +365,8 @@ fn block_events(
                 });
             }
         }
-        clobber(
+        live.clobber(
             &mut events,
-            &live,
             position + 2,
             clobbered_register_units(cx, operation),
             None,
@@ -316,7 +388,7 @@ fn block_events(
                 // A read of an ARBITRARY value is not a use: it is never live.
                 continue;
             }
-            add(&mut live, units, value);
+            live.add_read(value, Some(units));
             let mut fixed = None;
             let mut tied = None;
             match constraint {
@@ -341,7 +413,7 @@ fn block_events(
             });
         }
         for (reader, register) in fixed_reads {
-            clobber(&mut events, &live, position, register.units(), Some(reader));
+            live.clobber(&mut events, position, register.units(), Some(reader));
         }
         for &result in cx.operation(operation).results() {
             // Written before the reads: no input of the operation can stay in it, so they learn
@@ -349,7 +421,7 @@ fn block_events(
             if let Type::Register(fixed) = &cx.value(result).ty
                 && fixed.early_clobber
             {
-                clobber(&mut events, &live, position, fixed.register.units(), None);
+                live.clobber(&mut events, position, fixed.register.units(), None);
             }
         }
     }
