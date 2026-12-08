@@ -29,6 +29,7 @@ from ir.ir import (
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     DYNAMIC_STACK,
+    EXPOSES_RETURNS_TWICE,
     FRAME_LAYOUTED,
     MIFunction,
 )
@@ -529,9 +530,9 @@ def x86_layout_frame(
     resolves the symbolic addresses. Objects go in order of access density,
     weighted by block frequency, the densest nearest the register that
     addresses them. By default, private contents-SSA objects with disjoint
-    lifetimes share offsets. Opaque objects with proven scoped, nonescaping
-    uses can share separate region colors. stack_coloring=False disables
-    both.
+    lifetimes share offsets. Opaque objects with proven scoped uses can
+    share separate region colors. Returning-twice calls and the
+    stack_coloring=False option disable both forms of sharing.
     """
     assert not function.has_property(FRAME_LAYOUTED), "Frame is already laid out"
     if policy is None:
@@ -721,7 +722,7 @@ def _colors(
     stack_coloring: bool,
 ) -> dict[StackObject, StackColor]:
     """The colors whose members share an offset; pushed slots take none."""
-    if not stack_coloring:
+    if not stack_coloring or function.has_property(EXPOSES_RETURNS_TWICE):
         return {}
     colors = color_stack_objects(function, stack_objects, excluded=excluded)
     colors.update(

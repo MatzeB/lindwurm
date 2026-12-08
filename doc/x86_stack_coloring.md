@@ -175,6 +175,13 @@ boundaries and moved direct accesses after the proof was recorded.
 `lifetime_scope_proof.mi` reverses the physical order of calls while
 preserving their state dependencies. Runtime checks use both frame policies.
 
+Frame layout disables both lifetime and contents coloring in functions that
+expose a returning-twice call. Selection records `exposes_returns_twice`
+from the call site or its direct callee's declaration. A nonlocal return can
+reenter the frame on an edge absent from the liveness analysis.
+`lifetime_nonlocal.ll` checks direct and indirect setjmp/longjmp and an invoke
+whose normal edge alone ends a local's lifetime.
+
 Unknown pointers, dynamic allocas and partial extents are ignored. Old MIR
 captures with stateless markers also stay conservative.
 

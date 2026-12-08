@@ -6,6 +6,7 @@ declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)
 declare i64 @touch(ptr nocapture, i64)
 declare i64 @touch_site(ptr, i64)
 declare i64 @observe(ptr, i64)
+declare i64 @note_address(ptr)
 
 ; Declaration and call-site noncapture promises both count. The scheduler may
 ; compute b's address before a's end: only its ordered memory uses matter.
@@ -147,7 +148,7 @@ join:
 define i64 @before_start(i64 %x, i64 %y) {
   %a = alloca [8 x i64], align 16
   %b = alloca [8 x i64], align 16
-  %early = call i64 @observe(ptr %a, i64 %x)
+  %early = call i64 @note_address(ptr %a)
   call void @llvm.lifetime.start.p0(i64 64, ptr %a)
   %av = call i64 @observe(ptr %a, i64 %x)
   call void @llvm.lifetime.end.p0(i64 64, ptr %a)
@@ -195,4 +196,31 @@ next:
   %bit = zext i1 %same to i64
   %total = add i64 %sum, %bit
   ret i64 %total
+}
+
+; Both arms start b, and its contents overlap a's through the merge.
+define i64 @interleaved_helpers(i1 %choose, i64 %x, i64 %y) {
+entry:
+  %a = alloca [8 x i64], align 16
+  %b = alloca [8 x i64], align 16
+  call void @llvm.lifetime.start.p0(i64 64, ptr %a)
+  call i64 @observe(ptr %a, i64 %x)
+  br i1 %choose, label %left, label %right
+left:
+  call void @llvm.lifetime.start.p0(i64 64, ptr %b)
+  %l = call i64 @observe(ptr %b, i64 %y)
+  br label %join
+right:
+  call void @llvm.lifetime.start.p0(i64 64, ptr %b)
+  %r = call i64 @observe(ptr %b, i64 %x)
+  br label %join
+join:
+  %bv = phi i64 [ %l, %left ], [ %r, %right ]
+  call void @llvm.lifetime.end.p0(i64 64, ptr %b)
+  br label %next
+next:
+  %av = load volatile i64, ptr %a, align 16
+  call void @llvm.lifetime.end.p0(i64 64, ptr %a)
+  %sum = add i64 %av, %bv
+  ret i64 %sum
 }

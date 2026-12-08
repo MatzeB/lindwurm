@@ -75,6 +75,9 @@ it again gives the same text. A file may still write a use in front of its
 definition; the parser takes the lists as written. A `scheduled` function
 is shown as its lists are, which is its schedule.
 
+`exposes_returns_twice` records a call that can reenter the frame on a
+nonlocal return. Frame layout uses it to keep stack objects separate.
+
 Two entries before the first block carry what MIR keeps of the function's
 LLVM definition, each LLVM text up to the end of its line: `attributes`
 with the function attributes its policy and the generic passes read

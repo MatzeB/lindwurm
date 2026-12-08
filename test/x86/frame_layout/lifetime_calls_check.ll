@@ -18,6 +18,10 @@ target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
 
 declare i32 @puts(ptr)
 declare i64 @forwarded_regions(i1, ptr, i64, i64)
+declare i64 @before_start(i64, i64)
+declare i64 @interleaved_helpers(i1, i64, i64)
+@early_name = private constant [6 x i8] c"early\00"
+@interleaved_name = private constant [12 x i8] c"interleaved\00"
 declare i64 @derived_regions(i64, i64)
 declare i64 @incomplete_path(i1)
 declare i64 @helper_regions(i64, i64)
@@ -47,6 +51,12 @@ define i64 @observe(ptr %p, i64 %value) {
   %escaped = load volatile ptr, ptr @escaped
   %result = call i64 @touch(ptr %escaped, i64 %value)
   ret i64 %result
+}
+
+; Observing the address before START is valid without a memory access.
+define i64 @note_address(ptr %p) {
+  store volatile ptr %p, ptr @escaped
+  ret i64 13
 }
 
 define internal void @check(i64 %actual, i64 %expected, ptr %name) {
@@ -88,6 +98,12 @@ define i32 @main() {
   call void @check(i64 %k, i64 85, ptr @forwarded_name)
   %l = call i64 @forwarded_regions(i1 false, ptr @external, i64 37, i64 5)
   call void @check(i64 %l, i64 84, ptr @forwarded_name)
+  %m = call i64 @before_start(i64 37, i64 5)
+  call void @check(i64 %m, i64 97, ptr @early_name)
+  %n = call i64 @interleaved_helpers(i1 true, i64 37, i64 5)
+  call void @check(i64 %n, i64 47, ptr @interleaved_name)
+  %o = call i64 @interleaved_helpers(i1 false, i64 37, i64 5)
+  call void @check(i64 %o, i64 111, ptr @interleaved_name)
   %result = load i32, ptr @failures
   ret i32 %result
 }
