@@ -12,99 +12,183 @@ declare i64 @guarded_setjmp_indirect(ptr)
 g = import generic
 func @guarded_setjmp {
   ^entry(%0:state):
-    %1:llvm<i32> = g.iconst [1]
-    %longjmp:llvm<ptr> = g.global [@longjmp]
-    %2:llvm<i64> = g.iconst [99]
-    %3:llvm<i32> = g.iconst [0]
-    %context:llvm<ptr> = g.global [@context]
-    %_setjmp:llvm<ptr> = g.global [@_setjmp]
     %value:llvm<ptr> = g.global [@value]
-    %old:llvm<i64>, %4:state = g.load [align=8] %value, %0
-    %r:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (ptr)">] %_setjmp, %context, %4
-    %resumed:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
-    g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
-    > ^yes %5
-    > ^no %5
-  ^yes(%6:state):
+    %old:llvm<i64>, %1:state = g.load [align=8] %value, %0
+    %_setjmp:llvm<ptr> = g.global [@_setjmp]
+    %context:llvm<ptr> = g.global [@context]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [99]
+    %longjmp:llvm<ptr> = g.global [@longjmp]
+    %4:llvm<i32> = g.iconst [1]
+    %r:llvm<i32>, %5:state = g.invoke [function_type=llvm<"i32 (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %_setjmp, %context, %1
+    > ^entry.arrival %5, %r
+    > ^dispatch %5
+  ^entry.arrival(%6:state, %7:llvm<i32>) abnormal_entry:
+    %resumed:llvm<i1> = g.icmp [pred=$g.ne] %7, %2
+    g.br [probabilities=(0x80000000, 0x00000000)] %resumed
+    > ^yes %6
+    > ^no %6
+  ^yes(%8:state):
     g.return
-    > ^exit %6, %old
-  ^no(%7:state):
-    %8:state = g.store [align=8] %2, %value, %7
-    %9:state = g.call [function_type=llvm<"void (ptr, i32)">] %longjmp, %context, %1, %8
-    g.unreachable %9
-  ^exit(%10:state, %11:llvm<i64>):
+    > ^exit %8, %old
+  ^no(%9:state):
+    %10:state = g.store [align=8] %3, %value, %9
+    %11:state = g.invoke [function_type=llvm<"void (ptr, i32)">, probabilities=(0x7fffffff, 0x00000001)] %longjmp, %context, %4, %10
+    > ^no.resume %11
+    > ^dispatch %11
+  ^no.resume(%12:state):
+    g.unreachable %12
+  ^dispatch(%13:state) abnormal_entry:
+    %14:llvm<i32> = g.arbitrary [state]
+    g.abnormal_dispatch
+    > ^entry.arrival %13, %14
+  ^exit(%15:state, %16:llvm<i64>):
 }
 // ```output
 // guarded_setjmp:
 // 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
 // 	movq	context@GOTPCREL(%rip), %rdi
 // 	movq	value@GOTPCREL(%rip), %rax
 // 	movq	(%rax), %rcx
 // 	pushq	%rcx
-// 	.cfi_def_cfa_offset 16
+// 	.cfi_def_cfa_offset 64
 // 	callq	_setjmp@PLT
 // 	testl	%eax, %eax
-// 	je	.LBB0_2
-// 	movq	(%rsp), %rax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_2:
-// 	.cfi_def_cfa_offset 16
+// 	jne	.LBB0_3
 // 	movq	value@GOTPCREL(%rip), %rax
 // 	movq	$99, (%rax)
 // 	movl	$1, %esi
 // 	movq	context@GOTPCREL(%rip), %rdi
 // 	callq	longjmp@PLT
+// 	jmp	.LBB0_4
+// .LBB0_3:
+// 	movq	(%rsp), %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_4:
+// 	.cfi_def_cfa_offset 64
 // 	ud2
 // 	.cfi_endproc
 // ```
 func @guarded_setjmp_indirect {
   ^entry(%0:state, %fn:llvm<ptr>):
-    %1:llvm<i32> = g.iconst [1]
-    %longjmp:llvm<ptr> = g.global [@longjmp]
-    %2:llvm<i64> = g.iconst [99]
-    %3:llvm<i32> = g.iconst [0]
-    %context:llvm<ptr> = g.global [@context]
     %value:llvm<ptr> = g.global [@value]
-    %old:llvm<i64>, %4:state = g.load [align=8] %value, %0
-    %r:llvm<i32>, %5:state = g.call [attributes=(Attribute(name="returns_twice", argument=null, is_string=false), Attribute(name="memory", argument="argmem: readwrite, other: read", is_string=false)), function_type=llvm<"i32 (ptr)">] %fn, %context, %4
-    %resumed:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
-    g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
-    > ^yes %5
-    > ^no %5
-  ^yes(%6:state):
+    %old:llvm<i64>, %1:state = g.load [align=8] %value, %0
+    %context:llvm<ptr> = g.global [@context]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [99]
+    %longjmp:llvm<ptr> = g.global [@longjmp]
+    %4:llvm<i32> = g.iconst [1]
+    %r:llvm<i32>, %5:state = g.invoke [attributes=(Attribute(name="returns_twice", argument=null, is_string=false), Attribute(name="memory", argument="argmem: readwrite, other: read", is_string=false)), function_type=llvm<"i32 (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %fn, %context, %1
+    > ^entry.arrival %5, %r
+    > ^dispatch %5
+  ^entry.arrival(%6:state, %7:llvm<i32>) abnormal_entry:
+    %resumed:llvm<i1> = g.icmp [pred=$g.ne] %7, %2
+    g.br [probabilities=(0x80000000, 0x00000000)] %resumed
+    > ^yes %6
+    > ^no %6
+  ^yes(%8:state):
     g.return
-    > ^exit %6, %old
-  ^no(%7:state):
-    %8:state = g.store [align=8] %2, %value, %7
-    %9:state = g.call [function_type=llvm<"void (ptr, i32)">] %longjmp, %context, %1, %8
-    g.unreachable %9
-  ^exit(%10:state, %11:llvm<i64>):
+    > ^exit %8, %old
+  ^no(%9:state):
+    %10:state = g.store [align=8] %3, %value, %9
+    %11:state = g.invoke [function_type=llvm<"void (ptr, i32)">, probabilities=(0x7fffffff, 0x00000001)] %longjmp, %context, %4, %10
+    > ^no.resume %11
+    > ^dispatch %11
+  ^no.resume(%12:state):
+    g.unreachable %12
+  ^dispatch(%13:state) abnormal_entry:
+    %14:llvm<i32> = g.arbitrary [state]
+    g.abnormal_dispatch
+    > ^entry.arrival %13, %14
+  ^exit(%15:state, %16:llvm<i64>):
 }
 // ```output
 // guarded_setjmp_indirect:
 // 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
 // 	movq	%rdi, %rax
 // 	movq	context@GOTPCREL(%rip), %rdi
 // 	movq	value@GOTPCREL(%rip), %rcx
 // 	movq	(%rcx), %rdx
 // 	pushq	%rdx
-// 	.cfi_def_cfa_offset 16
+// 	.cfi_def_cfa_offset 64
 // 	callq	*%rax
 // 	testl	%eax, %eax
-// 	je	.LBB1_2
-// 	movq	(%rsp), %rax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB1_2:
-// 	.cfi_def_cfa_offset 16
+// 	jne	.LBB1_3
 // 	movq	value@GOTPCREL(%rip), %rax
 // 	movq	$99, (%rax)
 // 	movl	$1, %esi
 // 	movq	context@GOTPCREL(%rip), %rdi
 // 	callq	longjmp@PLT
+// 	jmp	.LBB1_4
+// .LBB1_3:
+// 	movq	(%rsp), %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_4:
+// 	.cfi_def_cfa_offset 64
 // 	ud2
 // 	.cfi_endproc
 // ```

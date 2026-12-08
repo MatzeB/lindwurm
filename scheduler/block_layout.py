@@ -93,6 +93,7 @@ from mir.mifunction import (
     block_address,
     block_alignment,
     has_profiled_probabilities,
+    is_abnormal_entry,
     is_landing_pad,
     set_block_alignment,
     set_block_line_run,
@@ -454,8 +455,13 @@ def forwarding_blocks(function: MIFunction) -> dict[Block, Block]:
     for block in function.blocks:
         if block is entry or len(block.outs) != 1 or not block.operations:
             continue
-        # The unwinder lands there, whatever it holds, or an indirect branch.
-        if is_landing_pad(block) or block_address(block) is not None:
+        # The unwinder lands there, whatever it holds, an indirect branch, or
+        # a second return.
+        if (
+            is_landing_pad(block)
+            or is_abnormal_entry(block)
+            or block_address(block) is not None
+        ):
             continue
         terminator = block.terminator()
         name = terminator.name

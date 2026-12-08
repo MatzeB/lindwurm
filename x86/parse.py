@@ -26,6 +26,7 @@ from mir.mioperation import (
 from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import STATE_JOIN, type_state
 from mir.registers import Register, RegisterClass
+from mir.returns_twice import ABNORMAL_DISPATCH
 from mir.symbol import SymbolName
 from mir_parse.parse import ParseContext, Parser, parse_file
 from mir_parse.scan import (
@@ -120,6 +121,7 @@ def _operation_names() -> dict[str, OperationName]:
         I_TRAP_KEEP.name: I_TRAP_KEEP,
         I_INLINEASM.name: I_INLINEASM,
         LOOP_INFINITE.name: LOOP_INFINITE,
+        ABNORMAL_DISPATCH.name: ABNORMAL_DISPATCH,
         I_SETCC32r.name: I_SETCC32r,
     }
     result.update((opcode.name, opcode) for opcode in GUARDED_DIVISIONS)

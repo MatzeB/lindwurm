@@ -42,6 +42,7 @@ from .mifunction import (
     set_successor_probabilities,
     successor_probabilities,
 )
+from .returns_twice import is_dispatch
 
 _TRIP_COUNT = LBH_TAKEN_WEIGHT // LBH_NONTAKEN_WEIGHT
 
@@ -68,7 +69,7 @@ def estimated_weights(
     weights = []
     for edge in block.outs:
         target = edge.dest
-        if is_landing_pad(target):
+        if is_landing_pad(target) or is_dispatch(target):
             weight = WEIGHT_UNWIND
         elif not target.outs and target is not exit_block:
             weight = WEIGHT_NORETURN

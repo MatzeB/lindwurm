@@ -1,0 +1,304 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Returns-twice calls to emission (doc/returns_twice.md): what lives into
+// an arrival is stored before the call that may jump there and loaded
+// behind it; a `__builtin_setjmp` stores its receiver's address, where the
+// result 1 is set. The dispatch block emits nothing (returns_twice.ll;
+// cg.returns_twice.t runs it).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.__jmp_buf_tag = type { [8 x i64], i32, %struct.__sigset_t }
+%struct.__sigset_t = type { [16 x i64] }
+@env = global [1 x %struct.__jmp_buf_tag] zeroinitializer, align 16
+@bbuf = global [5 x ptr] zeroinitializer, align 16
+declare void @deep1(i32 noundef) #2
+declare void @jump_env(i32 noundef) #0
+declare void @bjump() #0
+declare i32 @across(i32 noundef, i32 noundef, i32 noundef) #4
+declare i32 @_setjmp(ptr noundef) #6
+declare noundef i32 @builtin(i32 noundef) #4
+declare ptr @llvm.frameaddress.p0(i32 immarg) #9
+declare ptr @llvm.stacksave.p0() #10
+declare i32 @llvm.eh.sjlj.setjmp(ptr) #11
+declare i32 @local_store(i32)
+attributes #0 = { noinline noreturn nounwind }
+attributes #2 = { noinline nounwind }
+attributes #4 = { nounwind }
+attributes #6 = { nounwind returns_twice }
+attributes #11 = { nounwind }
+attributes #9 = { mustprogress nocallback nofree nosync nounwind willreturn memory(none) }
+attributes #10 = { mustprogress nocallback nofree nosync nounwind willreturn }
+}
+g = import generic
+func @across {
+  attributes nounwind
+  ^entry(%0:state, %1:llvm<i32>, %2:llvm<i32>, %3:llvm<i32>):
+    %_setjmp:llvm<ptr> = g.global [@_setjmp]
+    %env:llvm<ptr> = g.global [@env]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [10]
+    %6:llvm<i32> = g.iconst [100]
+    %7:llvm<i32> = g.iconst [1000]
+    %deep1:llvm<ptr> = g.global [@deep1]
+    %8:llvm<i32> = g.iconst [-1]
+    %9:llvm<i32>, %10:state = g.invoke [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), attributes=(Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="returns_twice", argument=null, is_string=false)), function_type=llvm<"i32 (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %_setjmp, %env, %0
+    > ^bb.arrival %10, %9
+    > ^dispatch %10
+  ^bb.arrival(%11:state, %12:llvm<i32>) abnormal_entry:
+    %13:llvm<i1> = g.icmp [pred=$g.eq] %12, %4
+    g.br [probabilities=(0x30000000, 0x50000000)] %13
+    > ^bb3 %11
+    > ^bb2 %11
+  ^bb2(%14:state):
+    %15:llvm<i32> = g.mul %2, %5
+    %16:llvm<i32> = g.mul %1, %6
+    %17:llvm<i32> = g.add %15, %16
+    %18:llvm<i32> = g.add %17, %3
+    %19:llvm<i32> = g.mul %12, %7
+    %20:llvm<i32> = g.add %18, %19
+    g.br
+    > ^bb5 %14, %20
+  ^bb3(%21:state):
+    %22:llvm<i32> = g.add %2, %1
+    %23:llvm<i32> = g.add %22, %3
+    %24:state = g.invoke [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"void (i32)">, probabilities=(0x7fffffff, 0x00000001)] %deep1, %23, %21
+    > ^bb.resume %24
+    > ^dispatch %24
+  ^bb.resume(%25:state):
+    g.br
+    > ^bb5 %25, %8
+  ^bb5(%26:state, %27:llvm<i32>):
+    g.return
+    > ^exit %26, %27
+  ^dispatch(%28:state) abnormal_entry:
+    %29:llvm<i32> = g.arbitrary [state]
+    g.abnormal_dispatch
+    > ^bb.arrival %28, %29
+  ^exit(%30:state, %31:llvm<i32>):
+}
+// ```output
+// across:
+// 	pushq	%rbp
+// 	pushq	%r15
+// 	pushq	%r14
+// 	pushq	%r13
+// 	pushq	%r12
+// 	pushq	%rbx
+// 	subq	$24, %rsp
+// 	movl	%edx, (%rsp)
+// 	movl	%esi, 4(%rsp)
+// 	movl	%edi, 8(%rsp)
+// 	movq	env@GOTPCREL(%rip), %rdi
+// 	callq	_setjmp@PLT
+// 	testl	%eax, %eax
+// 	jne	.LBB0_3
+// 	movl	4(%rsp), %eax
+// 	movl	8(%rsp), %ecx
+// 	leal	(%rax,%rcx), %edx
+// 	movl	%edx, %edi
+// 	addl	(%rsp), %edi
+// 	callq	deep1@PLT
+// 	jmp	.LBB0_4
+// .LBB0_3:
+// 	movl	8(%rsp), %ecx
+// 	imull	$100, %ecx, %ecx
+// 	movl	4(%rsp), %edx
+// 	leal	(%rdx,%rdx,4), %edx
+// 	leal	(%rcx,%rdx,2), %ecx
+// 	addl	(%rsp), %ecx
+// 	imull	$1000, %eax, %eax
+// 	addl	%ecx, %eax
+// 	addq	$24, %rsp
+// 	popq	%rbx
+// 	popq	%r12
+// 	popq	%r13
+// 	popq	%r14
+// 	popq	%r15
+// 	popq	%rbp
+// 	retq
+// .LBB0_4:
+// 	movl	$4294967295, %eax
+// 	addq	$24, %rsp
+// 	popq	%rbx
+// 	popq	%r12
+// 	popq	%r13
+// 	popq	%r14
+// 	popq	%r15
+// 	popq	%rbp
+// 	retq
+// ```
+func @builtin {
+  attributes nounwind
+  block_addresses ["bb.receiver"]
+  ^entry(%0:state, %1:llvm<i32>):
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<ptr>, %4:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.frameaddress.p0", function_type=llvm<"ptr (i32)">, tail_kind=$g.tail_call.tail] %2, %0
+    %bbuf:llvm<ptr> = g.global [@bbuf]
+    %5:state = g.store [align=16] %3, %bbuf, %4
+    %6:llvm<ptr>, %7:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">, tail_kind=$g.tail_call.tail] %5
+    %8:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @bbuf, i64 16)"]
+    %9:state = g.store [align=16] %6, %8, %7
+    %10:llvm<ptr> = g.constant [constant="ptr blockaddress(@builtin, %bb.receiver)"]
+    %11:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @bbuf, i64 8)"]
+    %12:state = g.store [align=8] %10, %11, %9
+    %13:llvm<i32> = g.iconst [1]
+    %14:llvm<i32> = g.iconst [5]
+    %bjump:llvm<ptr> = g.global [@bjump]
+    g.br
+    > ^bb.arrival %12, %2
+  ^bb.arrival(%15:state, %16:llvm<i32>):
+    %17:llvm<i1> = g.icmp [pred=$g.eq] %16, %2
+    g.br [probabilities=(0x00000000, 0x80000000)] %17
+    > ^bb4 %15
+    > ^bb3 %15
+  ^bb.receiver(%18:state) abnormal_entry block_address="bb.receiver":
+    g.br
+    > ^bb.arrival %18, %13
+  ^bb3(%19:state):
+    %20:llvm<i32> = g.mul %1, %14
+    %21:llvm<i32> = g.add %20, %13
+    g.return
+    > ^exit %19, %21
+  ^bb4(%22:state):
+    %23:state = g.invoke [function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail, probabilities=(0x7fffffff, 0x00000001)] %bjump, %22
+    > ^bb.resume %23
+    > ^dispatch %23
+  ^bb.resume(%24:state):
+    g.unreachable %24
+  ^dispatch(%25:state) abnormal_entry:
+    g.abnormal_dispatch
+    > ^bb.receiver %25
+  ^exit(%26:state, %27:llvm<i32>):
+}
+// ```output
+// builtin:
+// 	pushq	%rbp
+// 	movq	%rsp, %rbp
+// 	pushq	%r15
+// 	pushq	%r14
+// 	pushq	%r13
+// 	pushq	%r12
+// 	pushq	%rbx
+// 	pushq	%rax
+// 	movq	bbuf@GOTPCREL(%rip), %rax
+// 	movq	%rbp, %rcx
+// 	movq	%rcx, (%rax)
+// 	movq	%rsp, %rcx
+// 	movq	%rcx, 16(%rax)
+// 	leaq	.LBA7_builtin_bb.receiver(%rip), %rcx
+// 	movq	%rcx, 8(%rax)
+// 	xorl	%eax, %eax
+// .LBB1_1:
+// 	testl	%eax, %eax
+// 	jne	.LBB1_4
+// 	movl	%edi, -48(%rbp)
+// 	callq	bjump@PLT
+// 	jmp	.LBB1_5
+// .LBA7_builtin_bb.receiver:
+// 	movl	$1, %eax
+// 	movl	-48(%rbp), %edi
+// 	jmp	.LBB1_1
+// .LBB1_4:
+// 	leal	(%rdi,%rdi,4), %eax
+// 	incl	%eax
+// 	popq	%rcx
+// 	popq	%rbx
+// 	popq	%r12
+// 	popq	%r13
+// 	popq	%r14
+// 	popq	%r15
+// 	popq	%rbp
+// 	retq
+// .LBB1_5:
+// 	ud2
+// ```
+func @local_store {
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %slot:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %2
+    %3:state = g.store [align=4] %1, %slot, %0
+    %_setjmp:llvm<ptr> = g.global [@_setjmp]
+    %env:llvm<ptr> = g.global [@env]
+    %jump_env:llvm<ptr> = g.global [@jump_env]
+    %r:llvm<i32>, %4:state = g.invoke [function_type=llvm<"i32 (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %_setjmp, %env, %3
+    > ^bb.arrival %4, %r
+    > ^dispatch %4
+  ^bb.arrival(%5:state, %6:llvm<i32>) abnormal_entry:
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %6, %1
+    g.br [probabilities=(0x00000000, 0x80000000)] %z
+    > ^go %5
+    > ^back %5
+  ^go(%7:state):
+    %8:state = g.store [align=4] %n, %slot, %7
+    %9:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7fffffff, 0x00000001)] %jump_env, %2, %8
+    > ^go.resume %9
+    > ^dispatch %9
+  ^go.resume(%10:state):
+    g.unreachable %10
+  ^back(%11:state):
+    %v:llvm<i32>, %12:state = g.load [align=4] %slot, %11
+    g.return
+    > ^exit %12, %v
+  ^dispatch(%13:state) abnormal_entry:
+    %14:llvm<i32> = g.arbitrary [state]
+    g.abnormal_dispatch
+    > ^bb.arrival %13, %14
+  ^exit(%15:state, %16:llvm<i32>):
+}
+// ```output
+// local_store:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 64
+// 	movl	%edi, 4(%rsp)
+// 	movl	$0, (%rsp)
+// 	movq	env@GOTPCREL(%rip), %rdi
+// 	callq	_setjmp@PLT
+// 	testl	%eax, %eax
+// 	jne	.LBB2_3
+// 	movl	4(%rsp), %eax
+// 	movl	%eax, (%rsp)
+// 	movl	$1, %edi
+// 	callq	jump_env@PLT
+// 	jmp	.LBB2_4
+// .LBB2_3:
+// 	movl	(%rsp), %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_4:
+// 	.cfi_def_cfa_offset 64
+// 	ud2
+// 	.cfi_endproc
+// ```

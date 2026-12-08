@@ -10,6 +10,7 @@ from ir.ir import Block, BlockEdge
 from .arbitrary import carry_edge_arbitrary
 from .block_address import move_block_address
 from .mifunction import MIFunction, get_value_name, set_value_name
+from .returns_twice import is_abnormal_edge
 
 
 def split_edge(function: MIFunction, edge: BlockEdge) -> Block:
@@ -45,5 +46,12 @@ def split_critical_edges(function: MIFunction) -> list[Block]:
     values in the same register. Noncritical edges can need private transfers
     too once allocation has chosen their successor homes; the allocator uses
     `split_edge()` for those without changing the original edge's identity.
+    Abnormal edges stay whole: no instruction takes them, and they carry
+    nothing but state (doc/returns_twice.md).
     """
-    return split_edges(function, ir_critical_edges(function))
+    edges = [
+        edge
+        for edge in ir_critical_edges(function)
+        if not is_abnormal_edge(edge.source, edge.dest)
+    ]
+    return split_edges(function, edges)

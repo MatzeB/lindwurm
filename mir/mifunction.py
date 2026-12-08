@@ -106,6 +106,11 @@ class MIBlockProperties:
     # Preparation deliberately made this computation conditional. Do not
     # undo that choice by speculating its instructions in edge-move hoisting.
     no_edge_hoist: bool = False
+    # Entered by a second return of a returns-twice call or through the
+    # dispatch block of the abnormal edges that lead there, with every
+    # register clobbered: what lives into the block other than its fixed
+    # arguments is in memory (doc/returns_twice.md).
+    abnormal_entry: bool = False
     # Where an indirect branch lands for `blockaddress(@function, %label)`:
     # the label as LLVM writes it after `%` (mir/block_address.py). The
     # block's only in-edge comes from that branch; it is never bypassed.
@@ -177,6 +182,22 @@ def set_landing_pad(block: Block, actions: LandingPadActions | None = None) -> N
     assert isinstance(properties, MIBlockProperties)
     properties.landing_pad = True
     properties.actions = actions
+
+
+def is_abnormal_entry(block: Block) -> bool:
+    """Whether `block` is entered with every register clobbered, as the
+    arrival of a returns-twice call or the dispatch block before it."""
+    properties = block.properties
+    return isinstance(properties, MIBlockProperties) and properties.abnormal_entry
+
+
+def set_abnormal_entry(block: Block) -> None:
+    properties = block.properties
+    if properties is None:
+        properties = MIBlockProperties()
+        block.properties = properties
+    assert isinstance(properties, MIBlockProperties)
+    properties.abnormal_entry = True
 
 
 def landing_pad_actions(block: Block) -> LandingPadActions | None:

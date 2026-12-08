@@ -97,6 +97,7 @@ from mir.mifunction import (
     MIFunction,
     block_address,
     copy_successor_probabilities,
+    is_abnormal_entry,
     is_landing_pad,
 )
 from mir.mioperation import (
@@ -324,6 +325,7 @@ def duplicate_indirect_branches(
             block.parent is None
             or block is function.entry()
             or is_landing_pad(block)
+            or is_abnormal_entry(block)
             or block_address(block) is not None
             or block_jump_table(block) is not None
             or instruction_count(block) > limit
@@ -383,7 +385,12 @@ def duplicate_return_blocks(
             mir_branch_probabilities(loops),
         ).frequency
     for block in list(function.blocks):
-        if block is entry or block.parent is None or is_landing_pad(block):
+        if (
+            block is entry
+            or block.parent is None
+            or is_landing_pad(block)
+            or is_abnormal_entry(block)
+        ):
             continue
         if _shape(block) is not ControlFlowShape.EXIT:
             continue
@@ -429,6 +436,7 @@ def _jump_tail(
     return (
         _jumps(block)
         and not is_landing_pad(block)
+        and not is_abnormal_entry(block)
         and block_address(block) is None
         and block.outs[0].dest is not block
         # A block that falls through saves nothing by being copied.

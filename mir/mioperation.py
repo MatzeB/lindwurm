@@ -220,6 +220,12 @@ class ControlFlowShape(Enum):
     must stay recoverable while the loop runs (LOOP_INFINITE in
     mir/infinite_loops.py, doc/infinite_loops.md). Only `outs[0]` can fall
     through, and emission writes nothing but the jump to it."""
+    DISPATCH = auto()
+    """Edges no instruction takes: the dispatch block of the abnormal edges
+    of a function with returns-twice calls leads to each place a second
+    return arrives (mir/returns_twice.py, doc/returns_twice.md). Its
+    in-edges come from calls that may jump back; emission leaves the block
+    out, and no edge of it ever holds code."""
     INVOKE = auto()
     """Two edges from a call that may throw: `outs[0]` continues when it
     returns, `outs[1]` is where the unwinder lands when it throws, a

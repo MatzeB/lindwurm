@@ -31,6 +31,7 @@ from mir.mifunction import (
     FunctionDebug,
     MIFunction,
     register_stack_object,
+    set_abnormal_entry,
     set_block_address,
     set_block_alignment,
     set_block_line_run,
@@ -817,6 +818,8 @@ class Parser:
             )
         if self.maybe_name("no_edge_hoist"):
             set_no_edge_hoist(block)
+        if self.maybe_name("abnormal_entry"):
+            set_abnormal_entry(block)
         if self.maybe_name("block_address"):
             self.expect(EQUAL)
             set_block_address(block, self._quoted_text("a blockaddress label"))

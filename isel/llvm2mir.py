@@ -50,6 +50,7 @@ from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CallProperties
 from isel.generic_simplify import simplify_transferred
 from isel.infinite_loops import end_infinite_loops
+from isel.returns_twice import add_abnormal_edges
 from llvm_analysis.branch_probability import (
     branch_weights,
     function_entry_count,
@@ -100,6 +101,7 @@ from llvm_ir.module import Module
 from llvm_ir.transform import block_labels, is_debug_instruction
 from llvm_ir.types import FunctionType, IntegerType, PointerType, VectorType, typ_void
 from llvm_ir.values import Value as LLVMValue
+from llvm_transform.returns_twice import prepare_returns_twice
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
 from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
 from mir.mifunction import (
@@ -1202,6 +1204,7 @@ def llvm2mir(
     with the transfer need."""
     if not llvm_function.basic_blocks:
         raise ValueError("Cannot transfer a function declaration")
+    returns_twice = prepare_returns_twice(llvm_function)
     strictfp = _strictfp(llvm_function)
     for block in llvm_function.basic_blocks:
         for instruction in block:
@@ -1469,6 +1472,8 @@ def llvm2mir(
             assert isinstance(properties, CallProperties)
             properties = callee_properties(target, properties)
         operation.properties = properties
+    if returns_twice is not None:
+        add_abnormal_edges(llvm_function, function, returns_twice, blocks, operations)
     # After the instructions' properties: the merged indirectbrs are gone.
     _merge_indirect_branches(
         function,

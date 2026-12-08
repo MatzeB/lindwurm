@@ -1546,6 +1546,10 @@ def _print_group_reference(out: _PrintContext, group: AttributeGroup) -> None:
         out.write(f" #{group.number}")
 
 
+def _group_number(group: AttributeGroup) -> int:
+    return group.number
+
+
 def print_attribute_group(out: _PrintContext, group: AttributeGroup) -> None:
     out.write(f"attributes #{group.number} = {{")
     for attribute in group.attributes:
@@ -1755,7 +1759,9 @@ class DataPrinter:
                 groups.update(map(identity_key, global_value.attribute_groups))
             elif isinstance(global_value, (GlobalAlias, GlobalIFunc)):
                 print_alias_or_ifunc(ctx, global_value, attachments=False)
-        for group in module.attribute_groups.values():
+        # By number: read back, the groups come in the order the data block
+        # refers to them.
+        for group in sorted(module.attribute_groups.values(), key=_group_number):
             key = identity_key(group)
             if key in groups and key not in self.printed_groups and group.attributes:
                 self.printed_groups.add(key)

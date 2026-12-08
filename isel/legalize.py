@@ -38,7 +38,12 @@ from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.definition_order import sort_into_definition_order
-from mir.mifunction import MIFunction, inherit_value_name, is_landing_pad
+from mir.mifunction import (
+    MIFunction,
+    inherit_value_name,
+    is_abnormal_entry,
+    is_landing_pad,
+)
 
 from . import generic_ops as ops
 from . import matchers as g
@@ -556,6 +561,7 @@ def _extends(argument: Value) -> bool:
         and isinstance(block, Block)
         and bool(block.ins)
         and not is_landing_pad(block)
+        and not is_abnormal_entry(block)
     )
 
 

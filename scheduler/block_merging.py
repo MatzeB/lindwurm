@@ -88,6 +88,7 @@ from mir.mifunction import (
     block_address,
     get_value_name,
     has_profiled_probabilities,
+    is_abnormal_entry,
     is_landing_pad,
     set_successor_probabilities,
     set_value_name,
@@ -215,7 +216,7 @@ def _ends_alike(block: Block, entry: Block) -> bool:
         return False
     if is_landing_pad(block) or block_address(block) is not None:
         return False
-    if never_reached(block):
+    if is_abnormal_entry(block) or never_reached(block):
         return False
     name = block.terminator().name
     if not isinstance(name, MIOperationName) or name.control_flow not in _SHAPES:

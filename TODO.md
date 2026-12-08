@@ -201,19 +201,13 @@ Nobody works on these unless the user lifts the exclusion.
   selected. What already landed (`llvm.get.rounding`/`set.rounding`, the
   attribute check) stays, but nothing builds on it.
 
-- `setjmp`/`longjmp`, including `__builtin_setjmp`/`__builtin_longjmp`
-  and `llvm.eh.sjlj.*`: no further work for now. Programs that need them
-  (the four `__builtin_longjmp` cases from the inventory) stay unsupported
-  until the user resumes it. Plain calls marked `returns_twice` (`setjmp`,
-  `sigsetjmp`, `vfork`, `getcontext`) compile today behind ad hoc guards:
-  they are memory barriers (doc/memory_disambiguation.md) and turn off
-  stack slot sharing in their function. The intended full model replaces
-  those guards with CFG edges: an abnormal edge from every call that may
-  jump back, `noreturn` ones included (a `vfork` child's `_exit`), through
-  one dispatch block to the return of each returns-twice call; the arrival
-  treated like a landing pad, with every register clobbered; the call never
-  duplicated, merged or made a tail call. Liveness then keeps slots and
-  memory order right without special rules.
+- Returns-twice calls (`setjmp`, `vfork`, `__builtin_setjmp`) have their
+  abnormal edges (doc/returns_twice.md). Left: `__builtin_longjmp` in a function with
+  returns-twice calls, and an `invoke` there; keeping values across the
+  setjmp in callee-saved registers, which the jump restores, instead of
+  clobbering every register on entry; and removing codex_2's slot-sharing
+  guard (`call_returns_twice`, `EXPOSES_RETURNS_TWICE`) once it is on
+  main, which the abnormal edges make unnecessary.
 
 ## Backend coverage and next steps
 
@@ -383,7 +377,7 @@ libatomic's `__atomic_*_16`; a `cmpxchg` of i128 read whole raises, as
 wide integers have no `insertvalue`. Atomic FP/vector loads and stores
 remain unsupported. `_isel_call()`
 rejects operand bundles except on discarded intrinsics. The intrinsic
-selector still needs `llvm.ptrmask`. Setjmp/longjmp remains excluded beyond the `returns_twice` guards.
+selector still needs `llvm.ptrmask`.
 The [x86 target-intrinsic inventory](doc/x86_intrinsics.md) lists the LLVM 23
 signatures, operand properties and current lowering coverage. Use its
 family tables to track later work.

@@ -26,7 +26,7 @@ from copy import copy
 from dataclasses import dataclass, field, fields
 from enum import Enum
 from functools import partial
-from math import isfinite, isnan
+from math import inf, isfinite, isnan
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -61,7 +61,7 @@ from ir_transform.cse import CSEPolicy, StructuralCSE, cse_function
 from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.equal_arguments import merge_equal_arguments
-from mir.mifunction import MIFunction, get_value_name, is_landing_pad
+from mir.mifunction import MIFunction, get_value_name, is_abnormal_entry, is_landing_pad
 from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
@@ -75,6 +75,7 @@ from mir.mioperation import (
 from mir.mistack import is_frame_ready
 from mir.mistate import AntiDependencyType, StateType
 from mir.registers import Register
+from mir.returns_twice import dispatch_block
 from mir.traits import DISTINCT, UNSCHEDULED
 
 DEBUG = False
@@ -1200,10 +1201,15 @@ _MERGE_ROUNDS = 4
 def _may_merge_argument(exit_block: Block, argument: Value) -> bool:
     """Whether `argument` may be replaced by a value it always holds: not
     one of the function's results, which are the arguments of its exit, nor
-    of a landing pad, which the unwinder enters."""
+    of a landing pad, which the unwinder enters, nor of a block entered by
+    a second return (doc/returns_twice.md)."""
     block = argument.owner
     assert isinstance(block, Block)
-    return block is not exit_block and not is_landing_pad(block)
+    return (
+        block is not exit_block
+        and not is_landing_pad(block)
+        and not is_abnormal_entry(block)
+    )
 
 
 def place_operations(
@@ -1255,6 +1261,11 @@ def place_operations(
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
     probabilities = mir_branch_probabilities(loops)
     frequencies = compute_block_frequencies(loops, probabilities)
+    dispatch = dispatch_block(function)
+    if dispatch is not None:
+        # Nothing is emitted for it, so it is never the place for code, as
+        # rare as it is (doc/returns_twice.md).
+        frequencies.frequencies[dispatch] = inf
     path_minimum = _DominatorPathMinimum(tree, frequencies)
     policy = cse_policy if cse_policy is not None else StructuralCSE()
     rounds = 0

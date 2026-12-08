@@ -54,6 +54,7 @@ from llvm_ir.types import Type as LLVMType
 from mir.exceptions import FunctionExceptions, exception_type_ids
 from mir.mifunction import MIFunction, landing_pads
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
+from mir.returns_twice import is_dispatch
 
 from .. import isel
 from ..calling_convention import aggregate_members
@@ -225,6 +226,18 @@ def landing_pad_arguments(ctx: X86ISel, source_block: Block, block: Block) -> No
         ctx.aggregate_parts[value] = parts
 
 
+def arrival_arguments(ctx: X86ISel, source_block: Block, block: Block) -> None:
+    """The result a second return of a returns-twice call arrives with: in
+    RAX, where the jump puts it (doc/returns_twice.md)."""
+    for value in source_block.arguments[1:]:
+        typ = g.value_type(value)
+        if not isinstance(typ, (IntegerType, PointerType)) or (
+            isinstance(typ, IntegerType) and typ.bits > 64
+        ):
+            raise ValueError(f"A returns-twice call returning {typ}")
+        isel_map_value(ctx, value, block.add_argument(FixedRegisterResult(R_RAX)))
+
+
 def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
     """The personality and type infos of a generic function with landing
     pads, numbered as `llvm.eh.typeid.for` was (exception_type_ids()); None
@@ -294,6 +307,12 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
         elif result is not None:
             isel_map_value(ctx, llvm_invoke, result)
     isel._isel_jumptarget(ctx, source_block, normal, state=state, values=tuple(values))
+    if is_dispatch(unwind):
+        # The abnormal edge of a call that may jump back passes its state
+        # alone (doc/returns_twice.md).
+        isel._isel_jumptarget(ctx, source_block, unwind, state=state, values=())
+        isel_enqueue_terminator(ctx, unwind.terminator())
+        return state
     # The landing pad: the unwinder sets its arguments, and the call passes
     # them nothing.
     isel._isel_jumptarget(

@@ -48,6 +48,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.registers import RegisterClass
+from mir.returns_twice import dispatch_block
 from regalloc.liveness import compute_liveness
 
 
@@ -144,7 +145,13 @@ def carry_loop_invariants(
     has its reads in the loop take their memory form instead, where the
     target has one (as `RegAllocContext.fold_constant`): kept in a register
     it would be rebuilt on every round anyway.
+
+    A function with abnormal edges carries nothing.
     """
+    if dispatch_block(function) is not None:
+        # A stand-in could flow along an abnormal edge into a block entered
+        # with every register clobbered (doc/returns_twice.md).
+        return {}, False
     banks = pressure.banks
     liveness = compute_liveness(set(), function)
     cache: dict[Loop[Block], set[Block]] = {}

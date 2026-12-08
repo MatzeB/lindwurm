@@ -20,6 +20,7 @@ from collections.abc import Iterable
 from ir.ir import TERMINATOR, Block
 
 from .mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
+from .returns_twice import is_dispatch
 
 LOOP_INFINITE = mioperation_name(
     "loop_infinite",
@@ -54,5 +55,9 @@ def never_reached(block: Block) -> bool:
 
 
 def emitted_blocks(blocks: Iterable[Block]) -> list[Block]:
-    """The laid-out blocks that code is emitted for."""
-    return [block for block in blocks if not never_reached(block)]
+    """The laid-out blocks that code is emitted for: not a trap nothing
+    reaches, nor the dispatch block of abnormal edges, which no instruction
+    takes (mir/returns_twice.py)."""
+    return [
+        block for block in blocks if not never_reached(block) and not is_dispatch(block)
+    ]

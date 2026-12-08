@@ -36,7 +36,8 @@ no:
 declare i32 @resume_decl() returns_twice memory(none)
 declare i32 @resume_site() memory(none)
 
-; Even memory(none) cannot preserve bytes across a later resumed return.
+; Nothing jumps back to these returns-twice calls, so only the call itself
+; is on the abnormal path into its arrival.
 define i64 @declaration_barrier() {
 entry:
   %old = load i64, ptr @value, align 8
@@ -61,7 +62,7 @@ no:
   ret i64 0
 }
 
-; A private local cannot bypass this barrier via the escape proof either.
+; The same with a private local.
 define i64 @local_barrier() {
 entry:
   %p = alloca i64, align 8

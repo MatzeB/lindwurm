@@ -139,6 +139,7 @@ from mir.mifunction import (
     PROFILED,
     MIFunction,
     copy_successor_probabilities,
+    is_abnormal_entry,
     is_landing_pad,
 )
 from mir.mifunction import (
@@ -182,6 +183,7 @@ from mir.mistate import (
 )
 from mir.mistate import StateType as StateType
 from mir.registers import Register, RegisterClass, assigned_register
+from mir.returns_twice import ABNORMAL_DISPATCH, is_dispatch
 from mir.symbol import SymbolName
 from x86 import fp80_call
 from x86.division import (
@@ -824,6 +826,9 @@ def _add_block_arguments(ctx: X86ISel, source_block: Block) -> Value:
     state_argument = block.add_argument(type_state)
     if is_landing_pad(source_block):
         _isel_eh.landing_pad_arguments(ctx, source_block, block)
+        return state_argument
+    if is_abnormal_entry(source_block) and not is_dispatch(source_block):
+        _isel_eh.arrival_arguments(ctx, source_block, block)
         return state_argument
     for argument in source_block.arguments[1:]:
         _isel_eh.parameter_block_arguments(ctx, block, argument)
@@ -4109,6 +4114,18 @@ def _isel_loop_infinite(ctx: X86ISel, source: Operation) -> None:
     properties = MIOperationProperties()
     copy_successor_probabilities(source_block, block)
     new_mi_operation(LOOP_INFINITE, block, properties)
+
+
+def _isel_abnormal_dispatch(ctx: X86ISel, source: Operation) -> None:
+    """The dispatch block of abnormal edges stays one, with an edge to each
+    arrival (doc/returns_twice.md)."""
+    source_block = g.value_block(source)
+    assert source_block is not INVALID_BLOCK
+    block = isel_block(ctx, source_block)
+    for edge in source_block.outs:
+        _isel_jumptarget(ctx, source_block, edge.dest)
+    copy_successor_probabilities(source_block, block)
+    new_mi_operation(ABNORMAL_DISPATCH, block, MIOperationProperties())
 
 
 def _isel_br(ctx: X86ISel, llvm_br: Operation) -> None:
@@ -9322,6 +9339,7 @@ STATE_RULES: dict[OperationName, StateRule] = {
     I_CmpXchgPair: _isel_atomics.select_cmpxchg_pair,
     generic_ops.I_AtomicRMW: _state_atomic_rmw,
     LOOP_INFINITE: _isel_loop_infinite,
+    ABNORMAL_DISPATCH: _isel_abnormal_dispatch,
     I_JumpTable: _isel_switch.select_jump_table,
     generic_ops.I_Return: _isel_return,
     generic_ops.I_Unreachable: _isel_unreachable,

@@ -17,7 +17,9 @@ from isel.memory_disambiguate import (
 )
 from llvm_parse.parser import parse
 from mir.arbitrary import arbitrary_state
+from mir.mifunction import is_abnormal_entry
 from mir.mistate import join_states, state_operand, state_result
+from mir.returns_twice import is_dispatch
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir
 from x86.parse import parse_mir
@@ -57,17 +59,29 @@ def test_exhausted_proof_is_nonmutating(
     ] == edges
 
 
+def test_stack_restore_is_a_contents_barrier() -> None:
+    directory = Path(__file__).parents[1] / "x86/memory"
+    with (directory / "guarded_load_returns_twice.ll").open() as stream:
+        module = parse(stream)
+    assert module is not None
+    function = transfer_to_mir(
+        next(f for f in module.functions if f.name == "stack_restore_barrier")
+    )
+    load = next(op for op in function.entry() if op.name is ops.I_Load)
+    call = [op for op in function.entry() if op.name is ops.I_BuiltinCall][-1]
+    assert not load_unchanged_at(
+        load, state_result(call), function.data_layout, DEFAULT_DISAMBIGUATION
+    )
+    assert not sink_guarded_loads(function, DEFAULT_DISAMBIGUATION)
+
+
 @pytest.mark.parametrize(
-    "name",
-    [
-        "declaration_barrier",
-        "site_barrier",
-        "local_barrier",
-        "stack_restore_barrier",
-        "sjlj_barrier",
-    ],
+    "name", ["guarded_setjmp", "guarded_setjmp_indirect", "sjlj_barrier"]
 )
-def test_nonlocal_effect_is_a_contents_barrier(name: str) -> None:
+def test_second_return_sees_stores_before_the_jump(name: str) -> None:
+    """Where a store lies on the way to a call that may jump back, a load in
+    front of the setjmp does not read the same bytes behind it: the state
+    of the arrival joins that of the jumping call (doc/returns_twice.md)."""
     directory = Path(__file__).parents[1] / "x86/memory"
     if name == "sjlj_barrier":
         with (directory / "guarded_load_sjlj.mi").open() as stream:
@@ -78,12 +92,16 @@ def test_nonlocal_effect_is_a_contents_barrier(name: str) -> None:
         assert module is not None
         function = transfer_to_mir(next(f for f in module.functions if f.name == name))
     load = next(op for op in function.entry() if op.name is ops.I_Load)
-    call = [
-        op for op in function.entry() if op.name in (ops.I_Call, ops.I_BuiltinCall)
-    ][-1]
-    assert not load_unchanged_at(
-        load, state_result(call), function.data_layout, DEFAULT_DISAMBIGUATION
-    )
+    entered = [
+        block
+        for block in function.blocks
+        if is_abnormal_entry(block) and not is_dispatch(block)
+    ]
+    assert entered
+    for block in entered:
+        assert not load_unchanged_at(
+            load, block.arguments[0], function.data_layout, DEFAULT_DISAMBIGUATION
+        )
     assert not sink_guarded_loads(function, DEFAULT_DISAMBIGUATION)
 
 

@@ -338,12 +338,15 @@ def _simplify_phis(
     """Replace the PHIs (data arguments fed by edges) of `block` that
     simplify, and remove them."""
     # The arguments of the exit block are the function's results, those of a
-    # landing pad come from the unwinder.
+    # landing pad come from the unwinder, those of an arrival from a jump.
     properties = block.properties
     if (
         not block.ins
         or block is function.exit()
-        or (isinstance(properties, MIBlockProperties) and properties.landing_pad)
+        or (
+            isinstance(properties, MIBlockProperties)
+            and (properties.landing_pad or properties.abnormal_entry)
+        )
     ):
         return False
     changed = False

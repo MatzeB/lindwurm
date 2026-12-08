@@ -79,6 +79,7 @@ from .mifunction import (
     MIFunction,
     block_address,
     get_value_name,
+    is_abnormal_entry,
     is_landing_pad,
 )
 from .mioperation import (
@@ -105,6 +106,7 @@ from .mioperation import (
 )
 from .mistack import FRAME_SETUP, ReferencesFrame
 from .mistate import STATE_JOIN, StateType
+from .returns_twice import is_dispatch
 from .stack_model import StackContentsType, StackModel
 from .traits import UNSCHEDULED
 from .verify_registers import assigned_register, check_register_lifetimes
@@ -818,6 +820,9 @@ def _check_control_flow(
     with context_operation(ctx, terminator):
         if shape is ControlFlowShape.INDIRECT and not block.outs:
             ctx.error("INDIRECT requires at least one outgoing edge")
+        elif shape is ControlFlowShape.DISPATCH:
+            _check_dispatch(ctx, block)
+            return
         elif expected is not None and len(block.outs) != expected:
             ctx.error(
                 f"{shape.name} requires {expected} outgoing edges, "
@@ -834,13 +839,42 @@ def _check_control_flow(
         if any(edge.dest is exit_block for edge in block.outs):
             ctx.error(f"{shape.name} edge must not target the function's exit block")
         landing_pads = [is_landing_pad(edge.dest) for edge in block.outs]
+        dispatches = [is_dispatch(edge.dest) for edge in block.outs]
         if shape is ControlFlowShape.INVOKE:
-            if landing_pads != [False, True]:
+            if landing_pads != [False, True] and dispatches != [False, True]:
                 ctx.error("INVOKE needs a normal successor, then a landing pad")
+        elif any(dispatches):
+            ctx.error(f"{shape.name} edge must not target the dispatch block")
         elif any(landing_pads):
             ctx.error(f"{shape.name} edge must not target a landing pad")
         if shape is ControlFlowShape.ALWAYS:
             _check_never_taken(ctx, block.outs[1].dest)
+
+
+def _check_dispatch(ctx: MIVerifyContext, block: Block) -> None:
+    """The dispatch block of abnormal edges: entered only by the abnormal
+    edges of invokes, leaving only to arrivals, both sides abnormal_entry
+    (doc/returns_twice.md)."""
+    if not is_abnormal_entry(block):
+        ctx.error("The dispatch block must be abnormal_entry")
+    if not block.outs:
+        ctx.error("DISPATCH requires at least one outgoing edge")
+    for edge in block.ins:
+        outs = edge.source.outs
+        if len(outs) != 2 or outs[1] is not edge:
+            ctx.error("The dispatch block is entered by the second edge of invokes")
+    for edge in block.outs:
+        if not is_abnormal_entry(edge.dest) or is_dispatch(edge.dest):
+            ctx.error("A DISPATCH edge must lead to an abnormal_entry arrival")
+    # Emission leaves the block out: an ARBITRARY there is an edge's, which
+    # transfers nothing.
+    if any(
+        not operation.has_trait(TERMINATOR)
+        and not operation.has_trait(UNSCHEDULED)
+        and operation.name is not ARBITRARY
+        for operation in block.operations
+    ):
+        ctx.error("The dispatch block holds code, which is never emitted")
 
 
 def _check_never_taken(ctx: MIVerifyContext, block: Block) -> None:

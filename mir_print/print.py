@@ -38,6 +38,7 @@ from mir.mifunction import (
     get_value_name,
     has_no_edge_hoist,
     irr_loop_weight,
+    is_abnormal_entry,
     is_landing_pad,
     landing_pad_actions,
     prepare_value_names,
@@ -224,7 +225,8 @@ def format_landing_pad_actions(actions: LandingPadActions) -> str:
 def print_block_attributes(out: PrintContext, block: Block) -> None:
     """`align=16` after the block arguments, when layout aligned the block,
     `line_run=N` where it starts a loop emission keeps within its lines, and
-    `landing_pad` for an unwind target, `no_edge_hoist` for deliberately
+    `landing_pad` for an unwind target, `abnormal_entry` for one entered
+    with every register clobbered, `no_edge_hoist` for deliberately
     conditional computation that edge-move hoisting must preserve, and
     `block_address="label"` where an indirect branch lands for that label,
     and `irr_loop_weight=N` for a profile's irreducible loop header weight."""
@@ -241,6 +243,8 @@ def print_block_attributes(out: PrintContext, block: Block) -> None:
             out.write(f"({format_landing_pad_actions(actions)})")
     if has_no_edge_hoist(block):
         out.write(" no_edge_hoist")
+    if is_abnormal_entry(block):
+        out.write(" abnormal_entry")
     label = block_address(block)
     if label is not None:
         out.write(f" block_address={quote_string(label)}")

@@ -1,57 +1,100 @@
 // RUN: --run-pass=isel.guarded_loads.sink_guarded_loads
+// A load in front of `__builtin_setjmp` stays there: the store behind it
+// reaches the receiver along the abnormal edge of the call that may jump
+// back (doc/returns_twice.md).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 @buffer = global [64 x i64] zeroinitializer, align 16
-declare i32 @llvm.eh.sjlj.setjmp(ptr)
+@cell = global i64 7, align 8
+declare void @jump(ptr)
 declare i64 @sjlj_barrier()
 }
 g = import generic
+x = import x86
 func @sjlj_barrier {
+  block_addresses ["entry.receiver"]
   ^entry(%0:state):
-    %1:llvm<i64> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [0]
-    %buffer:llvm<ptr> = g.global [@buffer]
-    %3:llvm<i64> = g.iconst [7]
-    %4:llvm<i32> = g.iconst [1]
-    %p:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %4
-    %5:state = g.store [align=8] %3, %p, %0
-    %old:llvm<i64>, %6:state = g.load [align=8] %p, %5
-    %r:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.eh.sjlj.setjmp", function_type=llvm<"i32 (ptr)">] %buffer, %6
-    %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %2
+    %cell:i64<ptr> = g.global [@cell]
+    %old:i64, %1:state = g.load [align=8] %cell, %0
+    %2:i64<ptr> = g.constant [constant="ptr blockaddress(@sjlj_barrier, %entry.receiver)"]
+    %3:i64<ptr> = g.global [@buffer]
+    %4:i64 = g.iconst [8]
+    %5:i64<ptr> = g.ptr_add %3, %4
+    %6:state = g.store [align=8] %2, %5, %1
+    %7:i32 = g.iconst [0]
+    %8:i32 = g.iconst [1]
+    %9:i64 = g.iconst [99]
+    %jump:i64<ptr> = g.global [@jump]
+    %buffer:i64<ptr> = g.global [@buffer]
+    %10:i64 = g.iconst [0]
+    g.br
+    > ^entry.arrival %6, %7
+  ^entry.arrival(%11:state, %r:i32):
+    %take:i32<i1> = g.icmp [pred=$g.ne] %r, %7
     g.br [probabilities=(0x50000000, 0x30000000)] %take
-    > ^yes %7
-    > ^no %7
-  ^yes(%8:state):
+    > ^yes %11
+    > ^no %11
+  ^entry.receiver(%12:state) abnormal_entry block_address="entry.receiver":
+    g.br
+    > ^entry.arrival %12, %8
+  ^yes(%13:state):
     g.return
-    > ^exit %8, %old
-  ^no(%9:state):
+    > ^exit %13, %old
+  ^no(%14:state):
+    %15:state = g.store [align=8] %9, %cell, %14
+    %16:state = g.invoke [function_type=llvm<"void (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %jump, %buffer, %15
+    > ^no.resume %16
+    > ^dispatch %16
+  ^no.resume(%17:state):
     g.return
-    > ^exit %9, %1
-  ^exit(%10:state, %11:llvm<i64>):
+    > ^exit %17, %10
+  ^dispatch(%18:state) abnormal_entry:
+    g.abnormal_dispatch
+    > ^entry.receiver %18
+  ^exit(%19:state, %20:i64[x.rax]):
 }
 // ```output
 // func @sjlj_barrier {
+//   block_addresses ["entry.receiver"]
 //   ^entry(%0:state):
-//     %1:llvm<i64> = g.iconst [7]
-//     %2:llvm<i32> = g.iconst [1]
-//     %p:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %2
-//     %3:state = g.store [align=8] %1, %p, %0
-//     %old:llvm<i64>, %4:state = g.load [align=8] %p, %3
-//     %buffer:llvm<ptr> = g.global [@buffer]
-//     %r:llvm<i32>, %5:state = g.builtin_call [callee_name="llvm.eh.sjlj.setjmp", function_type=llvm<"i32 (ptr)">] %buffer, %4
-//     %6:llvm<i32> = g.iconst [0]
-//     %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %6
-//     %7:llvm<i64> = g.iconst [0]
+//     %cell:i64<ptr> = g.global [@cell]
+//     %old:i64, %1:state = g.load [align=8] %cell, %0
+//     %2:i64<ptr> = g.constant [constant="ptr blockaddress(@sjlj_barrier, %entry.receiver)"]
+//     %3:i64<ptr> = g.global [@buffer]
+//     %4:i64 = g.iconst [8]
+//     %5:i64<ptr> = g.ptr_add %3, %4
+//     %6:state = g.store [align=8] %2, %5, %1
+//     %7:i32 = g.iconst [0]
+//     %8:i32 = g.iconst [1]
+//     %9:i64 = g.iconst [99]
+//     %jump:i64<ptr> = g.global [@jump]
+//     %buffer:i64<ptr> = g.global [@buffer]
+//     %10:i64 = g.iconst [0]
+//     g.br
+//     > ^entry.arrival %6, %7
+//   ^entry.arrival(%11:state, %r:i32):
+//     %take:i32<i1> = g.icmp [pred=$g.ne] %r, %7
 //     g.br [probabilities=(0x50000000, 0x30000000)] %take
-//     > ^yes %5
-//     > ^no %5
-//   ^yes(%8:state):
+//     > ^yes %11
+//     > ^no %11
+//   ^entry.receiver(%12:state) abnormal_entry block_address="entry.receiver":
+//     g.br
+//     > ^entry.arrival %12, %8
+//   ^yes(%13:state):
 //     g.return
-//     > ^exit %8, %old
-//   ^no(%9:state):
+//     > ^exit %13, %old
+//   ^no(%14:state):
+//     %15:state = g.store [align=8] %9, %cell, %14
+//     %16:state = g.invoke [function_type=llvm<"void (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %jump, %buffer, %15
+//     > ^no.resume %16
+//     > ^dispatch %16
+//   ^no.resume(%17:state):
 //     g.return
-//     > ^exit %9, %7
-//   ^exit(%10:state, %11:llvm<i64>):
+//     > ^exit %17, %10
+//   ^dispatch(%18:state) abnormal_entry:
+//     g.abnormal_dispatch
+//     > ^entry.receiver %18
+//   ^exit(%19:state, %20:i64[x.rax]):
 // }
 // ```

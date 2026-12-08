@@ -57,6 +57,7 @@ from mir.mifunction import (
     MIFunction,
     get_value_name,
     has_profiled_probabilities,
+    is_abnormal_entry,
     is_landing_pad,
 )
 from mir.mioperation import (
@@ -83,6 +84,7 @@ from mir.registers import (
     assigned_register,
     step_backward,
 )
+from mir.returns_twice import is_abnormal_edge
 from mir.traits import AS_CHEAP_AS_MOVE, DISTINCT, REMATERIALIZABLE, UNSCHEDULED
 
 from .check import Transfer as ValueTransfer
@@ -3910,7 +3912,11 @@ def _isolate_edge_moves(
     changed = False
     for edge in edges:
         source = edge.source
-        if len(source.outs) <= 1 or is_landing_pad(edge.dest):
+        if (
+            len(source.outs) <= 1
+            or is_landing_pad(edge.dest)
+            or is_abnormal_edge(source, edge.dest)
+        ):
             continue
         name = source.terminator().name
         assert isinstance(name, MIOperationName)
@@ -4174,6 +4180,18 @@ def _entry_state(
     """
     state = AllocState()
     predecessors = predecessor_blocks(block)
+    if is_abnormal_entry(block):
+        # Entered with every register clobbered: what lives in is in memory,
+        # fixed arguments in their registers (doc/returns_twice.md).
+        for value in ctx.liveness[block].live_in:
+            if value.owner is not block and _tracked(ctx, value):
+                # Stored at the definition, which dominates the block.
+                _yield_register(ctx, state, value)
+        for argument in _block_arguments(ctx, block):
+            argument_type = argument.type
+            assert isinstance(argument_type, FixedRegisterResult)
+            state.register[argument] = argument_type.register
+        return state
     if not predecessors:
         for argument in _block_arguments(ctx, block):
             argument_type = argument.type

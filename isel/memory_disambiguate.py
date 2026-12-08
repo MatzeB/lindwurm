@@ -486,23 +486,16 @@ def call_may_modify(
     `errnomem` is no access wider than an `int` and no object the function
     owns. And
     `other` cannot reach an object whose address never escapes. Stack
-    restoration and returning-twice calls are barriers regardless of mod/ref:
-    a read can lose its storage or resume after intervening caller writes."""
+    restoration is a barrier regardless of mod/ref: a read can lose its
+    storage. A second return of a returns-twice call needs no rule: the
+    state its arrival takes joins those of the calls that may jump there
+    (doc/returns_twice.md)."""
     if not policy.calls:
         return True
     if call.name is ops.I_BuiltinCall and call.props(
         BuiltinCallProperties
-    ).callee_name.startswith(("llvm.stackrestore", "llvm.eh.sjlj.setjmp")):
+    ).callee_name.startswith("llvm.stackrestore"):
         return True
-    for attributes in (
-        g.call_properties(call).attributes,
-        _callee_attributes(call) or (),
-    ):
-        if any(
-            not attribute.is_string and attribute.name == "returns_twice"
-            for attribute in attributes
-        ):
-            return True
     effects = call_effects(call)
     if not effects.writes():
         return False
