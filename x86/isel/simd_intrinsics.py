@@ -1,0 +1,354 @@
+"""The SSE and AVX target intrinsics that are one instruction: their
+instructions, features and signatures, for selection
+(x86/isel/_isel_simd.py) and vector legalization, which keeps those of 256
+bits on YMM pieces.
+
+`SIMD_INTRINSICS["llvm.x86.avx2.packuswb"]` is a `SimdIntrinsic` of kind
+`BINARY`, the 128-bit instruction `PACKUSWBrr` (whose YMM form selection
+takes for 256 bits), the feature AVX2, the result `<32 x i8>` and two
+arguments `<16 x i16>`. The kinds:
+
+- `BINARY`: `op a, b` of the two arguments: the packs, PSADBW, the
+  horizontal additions and subtractions, PMULHRSW, PSIGN, PAVG, the
+  per-lane shifts of AVX2 and VPERMILPS/PD by a variable control.
+- `PERMUTE`: VPERMD and VPERMPS, which take the indices (the intrinsic's
+  second argument) first.
+- `SHIFT`: a shift of all lanes by the count in the low quadword of an XMM
+  register; the 256-bit forms take their count in an XMM register too.
+- `SHIFT_IMMEDIATE`: the same by an i32: a constant is the immediate, any
+  other value moves into an XMM register for the `SHIFT` form, as LLVM's
+  `getTargetVShiftNode()` does.
+- `BLEND`: BLENDVPS/PD, the second argument where the third's lane has its
+  sign bit set; the legacy form takes that mask in XMM0.
+- `TEST`: PTEST and VTESTPS/PD, an i32 that is a condition of their flags:
+  ZF for `testz`, CF for `testc`, neither for `testnzc`.
+
+Clang 23 still emits all of these as target intrinsics; those it turns into
+generic IR (constant shifts, `pmulh`, the blends of constant selectors) are
+selected as such.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum, auto
+
+from llvm_ir.types import IntegerType, Type, VectorType, typ_double, typ_float
+from mir.mioperation import MIOperationName
+
+from ..gen import instructions as ins
+from ..gen.features import X86Feature
+from ..operands import CCODE
+
+
+class SimdKind(Enum):
+    BINARY = auto()
+    PERMUTE = auto()
+    SHIFT = auto()
+    SHIFT_IMMEDIATE = auto()
+    BLEND = auto()
+    TEST = auto()
+
+
+@dataclass(slots=True, frozen=True)
+class SimdIntrinsic:
+    """An intrinsic of `kind`: `op` is the 128-bit instruction, the YMM
+    form of which selection takes for `bits` 256 (VPERMD and VPERMPS are
+    their 256-bit instructions); `condition` is a `TEST`'s."""
+
+    kind: SimdKind
+    op: MIOperationName
+    bits: int
+    feature: X86Feature
+    spelling: str
+    result: Type
+    arguments: tuple[Type, ...]
+    condition: CCODE | None = None
+
+
+_I8 = IntegerType(8)
+_I16 = IntegerType(16)
+_I32 = IntegerType(32)
+_I64 = IntegerType(64)
+_ELEMENTS = {"b": _I8, "w": _I16, "d": _I32, "q": _I64}
+_FLOATS = {"ps": typ_float, "pd": typ_double}
+_SSE2 = (X86Feature.FeatureSSE2, "sse2")
+_SSE3 = (X86Feature.FeatureSSE3, "sse3")
+_SSSE3 = (X86Feature.FeatureSSSE3, "ssse3")
+_SSE41 = (X86Feature.FeatureSSE41, "sse4.1")
+_AVX = (X86Feature.FeatureAVX, "avx")
+_AVX2 = (X86Feature.FeatureAVX2, "avx2")
+
+
+def _vector(element: Type, bits: int) -> VectorType:
+    width = (
+        element.bits
+        if isinstance(element, IntegerType)
+        else (32 if element is typ_float else 64)
+    )
+    return VectorType(element, bits // width)
+
+
+SIMD_INTRINSICS: dict[str, SimdIntrinsic] = {}
+
+
+def _add(
+    name: str,
+    kind: SimdKind,
+    op: MIOperationName,
+    bits: int,
+    feature: tuple[X86Feature, str],
+    result: Type,
+    *arguments: Type,
+    condition: CCODE | None = None,
+) -> None:
+    SIMD_INTRINSICS[f"llvm.x86.{name}"] = SimdIntrinsic(
+        kind, op, bits, feature[0], feature[1], result, arguments, condition
+    )
+
+
+def _binary(
+    name128: str | None,
+    name256: str | None,
+    op: MIOperationName,
+    feature128: tuple[X86Feature, str],
+    feature256: tuple[X86Feature, str],
+    result: Type,
+    argument: Type,
+) -> None:
+    """The 128-bit intrinsic `name128` and the 256-bit `name256` of `op`,
+    with results of `result` lanes and arguments of `argument` lanes."""
+    for name, bits, feature in ((name128, 128, feature128), (name256, 256, feature256)):
+        if name is not None:
+            arg = _vector(argument, bits)
+            _add(
+                name,
+                SimdKind.BINARY,
+                op,
+                bits,
+                feature,
+                _vector(result, bits),
+                arg,
+                arg,
+            )
+
+
+# Packs: signed words to signed or unsigned bytes, dwords to words.
+for _stem, _op, _from, _to, _feature in (
+    ("packsswb", ins.I_PACKSSWBrr, _I16, _I8, _SSE2),
+    ("packssdw", ins.I_PACKSSDWrr, _I32, _I16, _SSE2),
+    ("packuswb", ins.I_PACKUSWBrr, _I16, _I8, _SSE2),
+    ("packusdw", ins.I_PACKUSDWrr, _I32, _I16, _SSE41),
+):
+    _binary(
+        f"sse41.{_stem}" if _feature is _SSE41 else f"sse2.{_stem}.128",
+        f"avx2.{_stem}",
+        _op,
+        _feature,
+        _AVX2,
+        _to,
+        _from,
+    )
+_binary("sse2.psad.bw", "avx2.psad.bw", ins.I_PSADBWrr, _SSE2, _AVX2, _I64, _I8)
+_binary(
+    "ssse3.pmul.hr.sw.128",
+    "avx2.pmul.hr.sw",
+    ins.I_PMULHRSWrr,
+    _SSSE3,
+    _AVX2,
+    _I16,
+    _I16,
+)
+for _letter, _ops in (
+    ("b", (ins.I_PAVGBrr, ins.I_PSIGNBrr)),
+    ("w", (ins.I_PAVGWrr, ins.I_PSIGNWrr)),
+    ("d", (None, ins.I_PSIGNDrr)),
+):
+    _element = _ELEMENTS[_letter]
+    if _ops[0] is not None:
+        _binary(
+            f"sse2.pavg.{_letter}",
+            f"avx2.pavg.{_letter}",
+            _ops[0],
+            _SSE2,
+            _AVX2,
+            _element,
+            _element,
+        )
+    _binary(
+        f"ssse3.psign.{_letter}.128",
+        f"avx2.psign.{_letter}",
+        _ops[1],
+        _SSSE3,
+        _AVX2,
+        _element,
+        _element,
+    )
+# Horizontal additions and subtractions, of integers with or without
+# signed saturation and of floating point.
+for _kind, _letter, _op in (
+    ("add.w", "w", ins.I_PHADDWrr),
+    ("add.d", "d", ins.I_PHADDDrr),
+    ("add.sw", "w", ins.I_PHADDSWrr),
+    ("sub.w", "w", ins.I_PHSUBWrr),
+    ("sub.d", "d", ins.I_PHSUBDrr),
+    ("sub.sw", "w", ins.I_PHSUBSWrr),
+):
+    _element = _ELEMENTS[_letter]
+    _binary(
+        f"ssse3.ph{_kind}.128",
+        f"avx2.ph{_kind}",
+        _op,
+        _SSSE3,
+        _AVX2,
+        _element,
+        _element,
+    )
+for _kind, _precision, _op in (
+    ("hadd", "ps", ins.I_HADDPSrr),
+    ("hadd", "pd", ins.I_HADDPDrr),
+    ("hsub", "ps", ins.I_HSUBPSrr),
+    ("hsub", "pd", ins.I_HSUBPDrr),
+):
+    _element = _FLOATS[_precision]
+    _binary(
+        f"sse3.{_kind}.{_precision}",
+        f"avx.{_kind}.{_precision}.256",
+        _op,
+        _SSE3,
+        _AVX,
+        _element,
+        _element,
+    )
+# The per-lane shifts of AVX2; out-of-range counts give zero, or the sign
+# for `psrav`, unlike LLVM's shifts.
+for _kind, _letter, _op in (
+    ("psllv", "d", ins.I_VPSLLVDrr),
+    ("psllv", "q", ins.I_VPSLLVQrr),
+    ("psrlv", "d", ins.I_VPSRLVDrr),
+    ("psrlv", "q", ins.I_VPSRLVQrr),
+    ("psrav", "d", ins.I_VPSRAVDrr),
+):
+    _element = _ELEMENTS[_letter]
+    _binary(
+        f"avx2.{_kind}.{_letter}",
+        f"avx2.{_kind}.{_letter}.256",
+        _op,
+        _AVX2,
+        _AVX2,
+        _element,
+        _element,
+    )
+# Permutes by a variable control: in each 128-bit lane (VPERMILPS/PD), or
+# across the register (VPERMD/PS).
+for _precision, _index, _op in (
+    ("ps", _I32, ins.I_VPERMILPSrr),
+    ("pd", _I64, ins.I_VPERMILPDrr),
+):
+    for _bits, _suffix in ((128, ""), (256, ".256")):
+        _data = _vector(_FLOATS[_precision], _bits)
+        _add(
+            f"avx.vpermilvar.{_precision}{_suffix}",
+            SimdKind.BINARY,
+            _op,
+            _bits,
+            _AVX,
+            _data,
+            _data,
+            _vector(_index, _bits),
+        )
+_add(
+    "avx2.permd",
+    SimdKind.PERMUTE,
+    ins.I_VPERMDYrr,
+    256,
+    _AVX2,
+    _vector(_I32, 256),
+    _vector(_I32, 256),
+    _vector(_I32, 256),
+)
+_add(
+    "avx2.permps",
+    SimdKind.PERMUTE,
+    ins.I_VPERMPSYrr,
+    256,
+    _AVX2,
+    _vector(typ_float, 256),
+    _vector(typ_float, 256),
+    _vector(_I32, 256),
+)
+# Shifts of all lanes by one count.
+for _kind, _letters, _ops in (
+    ("psll", "wdq", (ins.I_PSLLWrr, ins.I_PSLLDrr, ins.I_PSLLQrr)),
+    ("psrl", "wdq", (ins.I_PSRLWrr, ins.I_PSRLDrr, ins.I_PSRLQrr)),
+    ("psra", "wd", (ins.I_PSRAWrr, ins.I_PSRADrr)),
+):
+    for _letter, _op in zip(_letters, _ops, strict=True):
+        _element = _ELEMENTS[_letter]
+        for _bits, _prefix, _feature in ((128, "sse2", _SSE2), (256, "avx2", _AVX2)):
+            _data = _vector(_element, _bits)
+            _add(
+                f"{_prefix}.{_kind}.{_letter}",
+                SimdKind.SHIFT,
+                _op,
+                _bits,
+                _feature,
+                _data,
+                _data,
+                _vector(_element, 128),
+            )
+            _add(
+                f"{_prefix}.{_kind}i.{_letter}",
+                SimdKind.SHIFT_IMMEDIATE,
+                _op,
+                _bits,
+                _feature,
+                _data,
+                _data,
+                _I32,
+            )
+# Variable blends of floating-point lanes; `pblendvb` is in
+# TARGET_INSTRUCTIONS.
+for _precision, _op in (("ps", ins.I_BLENDVPSrr0), ("pd", ins.I_BLENDVPDrr0)):
+    for _bits, _name, _feature in (
+        (128, f"sse41.blendv{_precision}", _SSE41),
+        (256, f"avx.blendv.{_precision}.256", _AVX),
+    ):
+        _data = _vector(_FLOATS[_precision], _bits)
+        _add(_name, SimdKind.BLEND, _op, _bits, _feature, _data, _data, _data, _data)
+# Bit tests into flags.
+for _test, _condition in (
+    ("testz", CCODE.EQUAL),
+    ("testc", CCODE.BELOW),
+    ("testnzc", CCODE.ABOVE),
+):
+    for _bits, _name, _feature in (
+        (128, f"sse41.p{_test}", _SSE41),
+        (256, f"avx.p{_test}.256", _AVX),
+    ):
+        _data = _vector(_I64, _bits)
+        _add(
+            _name,
+            SimdKind.TEST,
+            ins.I_PTESTrr,
+            _bits,
+            _feature,
+            _I32,
+            _data,
+            _data,
+            condition=_condition,
+        )
+    for _precision, _op in (("ps", ins.I_VTESTPSrr), ("pd", ins.I_VTESTPDrr)):
+        for _bits, _suffix in ((128, ""), (256, ".256")):
+            _data = _vector(_FLOATS[_precision], _bits)
+            _add(
+                f"avx.v{_test}.{_precision}{_suffix}",
+                SimdKind.TEST,
+                _op,
+                _bits,
+                _AVX,
+                _I32,
+                _data,
+                _data,
+                condition=_condition,
+            )

@@ -1,0 +1,175 @@
+"""Rewrite the AVX2 gather intrinsics as `g.gather` (isel/gather.py).
+
+`llvm.x86.avx2.gather.d.ps.256(src, base, index, mask, scale)` loads lane
+`i` from `base + sext(index[i]) * scale` where lane `i` of `mask` has its
+sign bit set, and takes lane `i` of `src` elsewhere: `g.gather` with an
+integer mask, the floating-point mask bitcast to integer lanes. The name
+says the index lanes (`d`, `q`) and the data lanes (`d`, `q`, `ps`, `pd`),
+and `.256` a YMM register for the wider of the two. Where the index has more
+lanes than the data (`gather.d.q`, `gather.d.pd`), the data's number of low
+index lanes is gathered; where the data has more (`gather.q.d`,
+`gather.q.ps`), as many lanes as the index has are gathered from the low
+lanes of `src` and `mask`, and the rest of the result is zero, as the
+instruction leaves it. Selection then takes the VGATHER of the shapes
+(x86/isel/_isel_gather.py), as for `llvm.masked.gather`.
+"""
+
+from __future__ import annotations
+
+import re
+from functools import partial
+
+from ir.ir import Operation, Value
+from ir.mutate import invalidate_operation, replace_uses_with
+from isel import matchers as g
+from isel.generic_build import (
+    build_constant,
+    build_poison,
+    build_value,
+    build_values,
+    function_of,
+)
+from isel.generic_ext_ops import GatherProperties, I_Gather
+from isel.generic_ops import (
+    BuiltinCallProperties,
+    CastProperties,
+    I_BitCast,
+    I_Constant,
+    I_ShuffleVector,
+)
+from isel.rewrite import RewriteContext, RewriteRule
+from llvm_ir.constants import (
+    ConstantAggregateZero,
+    ConstantFP,
+    ConstantInt,
+    ConstantVector,
+)
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
+from mir.mioperation import MIOperationProperties
+from mir.mistate import input_state, state_result, type_state
+from x86.gen.features import X86Feature
+from x86.policy import X86Policy
+
+_NAME = re.compile(r"llvm\.x86\.avx2\.gather\.([dq])\.([dq]|ps|pd)(\.256)?")
+_I32 = IntegerType(32)
+_DATA = {
+    "d": IntegerType(32),
+    "q": IntegerType(64),
+    "ps": typ_float,
+    "pd": typ_double,
+}
+
+
+def gather_intrinsic_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
+    return RewriteRule(
+        partial(_rewrite, policy), callee_prefixes=("llvm.x86.avx2.gather.",)
+    )
+
+
+def _signature(call: Operation, name: str) -> tuple[VectorType, VectorType]:
+    """The data and index types of gather intrinsic `name`."""
+    match = _NAME.fullmatch(name)
+    if match is None:
+        raise ValueError(f"Unknown gather intrinsic {name}")
+    index_letter, data_letter, wide = match.groups()
+    bits = 256 if wide else 128
+    element = _DATA[data_letter]
+    index_bits = 32 if index_letter == "d" else 64
+    data_bits = 32 if data_letter in ("d", "ps") else 64
+    # The wider of the lanes fills the register; the other fills 128 bits.
+    lanes = bits // max(data_bits, index_bits)
+    data = VectorType(element, max(lanes, 128 // data_bits))
+    index = VectorType(IntegerType(index_bits), max(lanes, 128 // index_bits))
+    function_type = g.call_properties(call).function_type
+    arguments = g.call_arguments(call)
+    if (
+        function_type.return_type != data
+        or function_type.variable_arguments
+        or [g.value_type(argument) for argument in arguments]
+        != [data, PointerType(0), index, data, IntegerType(8)]
+    ):
+        raise ValueError(f"Invalid signature for {name}")
+    return data, index
+
+
+def _low_lanes(call: Operation, value: Value, lanes: int) -> Value:
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    if typ.num_elements == lanes:
+        return value
+    return _shuffle(
+        call, value, build_poison(function_of(call), typ), list(range(lanes))
+    )
+
+
+def _shuffle(call: Operation, first: Value, second: Value, lanes: list[int]) -> Value:
+    typ = g.value_type(first)
+    assert isinstance(typ, VectorType)
+    indices = build_constant(
+        function_of(call),
+        ConstantVector(
+            VectorType(_I32, len(lanes)), [ConstantInt(_I32, lane) for lane in lanes]
+        ),
+    )
+    return build_value(
+        call.block,
+        I_ShuffleVector,
+        VectorType(typ.element_type, len(lanes)),
+        (first, second, indices),
+        MIOperationProperties(),
+    )
+
+
+def _all_lanes(mask: Value, bits: int) -> bool:
+    """Whether constant `mask` has the sign bit of every lane set."""
+    payload = g.payload(mask) if g.matches(mask, I_Constant) else None
+    if not isinstance(payload, ConstantVector):
+        return False
+    return all(
+        (isinstance(lane, ConstantInt) and lane.value < 0)
+        or (isinstance(lane, ConstantFP) and lane.bits >> (bits - 1) & 1)
+        for lane in payload.operands
+    )
+
+
+def _rewrite(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> bool:
+    name = call.props(BuiltinCallProperties).callee_name
+    data, index_type = _signature(call, name)
+    if X86Feature.FeatureAVX2 not in policy.features:
+        raise ValueError(f"{name} requires the avx2 target feature")
+    source, base, index, mask, scale_value = g.call_arguments(call)
+    scale = g.int_constant(scale_value)
+    if scale not in (1, 2, 4, 8):
+        raise ValueError(f"{name} needs a constant scale of 1, 2, 4 or 8")
+    bits = 32 if data.element_type in (_I32, typ_float) else 64
+    if _all_lanes(mask, bits):
+        # Every lane loads: the source is not read.
+        source = build_poison(function_of(call), data)
+    lanes = min(data.num_elements, index_type.num_elements)
+    gathered = VectorType(data.element_type, lanes)
+    index = _low_lanes(call, index, lanes)
+    source = _low_lanes(call, source, lanes)
+    mask = _low_lanes(call, mask, lanes)
+    if not isinstance(data.element_type, IntegerType):
+        mask = build_value(
+            call.block,
+            I_BitCast,
+            VectorType(IntegerType(bits), lanes),
+            (mask,),
+            CastProperties(),
+        )
+    value, state = build_values(
+        call.block,
+        I_Gather,
+        (gathered, type_state),
+        (base, index, mask, source, input_state(call)),
+        GatherProperties(scale=scale, align=1),
+    )
+    if lanes < data.num_elements:
+        # The lanes above the gathered ones are zero.
+        zeros = build_constant(function_of(call), ConstantAggregateZero(gathered))
+        value = _shuffle(call, value, zeros, list(range(data.num_elements)))
+    replace_uses_with(call.results[0], value)
+    replace_uses_with(state_result(call), state)
+    invalidate_operation(call)
+    return True

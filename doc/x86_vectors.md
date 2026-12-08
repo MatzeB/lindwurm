@@ -1154,7 +1154,10 @@ bytes (x86/mutate.py), and calls clobber them all (`CALL_CLOBBERS`).
 
 `isel/gather.py` forms the generic gather, vector legalization splits it,
 and `x86/isel/_isel_gather.py` selects it. Gathers on other CPUs are
-expanded lane by lane.
+expanded lane by lane. The AVX2 gather intrinsics
+(`llvm.x86.avx2.gather.*`) are the generic gather of their base, index,
+sign-bit mask and scale from the start (x86/isel/gather_intrinsics.py),
+whatever the tuning.
 
 ### When a gather is kept
 
@@ -1475,7 +1478,7 @@ Operations on legal types are legal where selection has a packed form
 
 | Operation | Now | Next |
 | --- | --- | --- |
-| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type; `pshufb`, `pmulhuw`, `pmulhw` and `pblendvb`, AVX2's of 256 bits too, are one instruction (`TARGET_INSTRUCTIONS`), and so are `pclmulqdq` (`CARRYLESS_MULTIPLY`), `pternlog` (`TERNARY_LOGIC`) and AES-NI with VAES (`AES_INSTRUCTIONS`) of 128 and 256 bits, and of 512 bits in a graph of ZMM pieces, which such a call asks for; the 512-bit PCLMUL and ternary logic calls split before vector legalization where the target keeps to YMM registers, and in `narrow_target_intrinsics()` for a graph that takes narrower pieces (x86/isel/wide_intrinsics.py); `lddqu` becomes a load first (x86/isel/memops.py); a YMM form keeps their graph in YMM pieces; a PMADDWD wider than its graph's pieces is split into theirs first (`narrow_target_intrinsics()`) | others split the same way |
+| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type; `pshufb`, `pmulhuw`, `pmulhw` and `pblendvb`, AVX2's of 256 bits too, are one instruction (`TARGET_INSTRUCTIONS`), and so are the packs, PSADBW, horizontal sums, shifts by an XMM or i32 count, variable permutes, `blendvps`/`blendvpd` and PTEST/VTEST of 128 and 256 bits (`SIMD_INTRINSICS`, x86/isel/simd_intrinsics.py), never unrolled or narrowed, as well as `pclmulqdq` (`CARRYLESS_MULTIPLY`), `pternlog` (`TERNARY_LOGIC`) and AES-NI with VAES (`AES_INSTRUCTIONS`) of 128 and 256 bits, and of 512 bits in a graph of ZMM pieces, which such a call asks for; the 512-bit PCLMUL and ternary logic calls split before vector legalization where the target keeps to YMM registers, and in `narrow_target_intrinsics()` for a graph that takes narrower pieces (x86/isel/wide_intrinsics.py); `lddqu` becomes a load first (x86/isel/memops.py); a YMM form keeps their graph in YMM pieces; a PMADDWD wider than its graph's pieces is split into theirs first (`narrow_target_intrinsics()`) | others split the same way |
 | element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, SSSE3 integer `abs`, supported integer min/max and byte/word saturating arithmetic | unroll; dword saturating arithmetic, and qword with SSE4.2, expanded | qword saturation without SSE4.2 through dword compares; `abs` of qwords and without SSSE3 as sign mask, `pxor`, `psub` |
 | reductions | add/and/or/xor packed; power-of-two products and integer min/max with a packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |

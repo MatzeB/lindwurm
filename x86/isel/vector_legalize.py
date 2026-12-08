@@ -106,6 +106,7 @@ from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
 from x86.isel.memops import has_narrow_masked_moves
 from x86.isel.pmaddubsw import PMADDUBSW_INTRINSICS
+from x86.isel.simd_intrinsics import SIMD_INTRINSICS
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
     CARRYLESS_MULTIPLY,
@@ -693,6 +694,8 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         if target in TARGET_INSTRUCTIONS:
             # An AVX2 intrinsic of 256 bits is its YMM instruction.
             return TARGET_INSTRUCTIONS[target][1] == 256
+        if target in SIMD_INTRINSICS:
+            return SIMD_INTRINSICS[target].bits == 256
         if target in CARRYLESS_MULTIPLY:
             return CARRYLESS_MULTIPLY[target] == 256
         if target in AES_INSTRUCTIONS:
@@ -1341,6 +1344,11 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 operation, name, self.features
             ):
                 return True
+            if name.startswith("llvm.x86."):
+                # Taken as it is, on legal types (`_check_target_intrinsics()`
+                # in isel/vector_legalize.py): its lanes need not line up, as
+                # PSADBW's quadwords of bytes do not.
+                return False
         if not operation.results or operation.results[0].type is type_state:
             return False
         typ = g.value_type(operation.results[0])

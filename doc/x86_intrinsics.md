@@ -11,15 +11,15 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 76 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
-| Handled but incomplete | 26 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,583 | A call with that LLVM 23 name has no selection or lowering route. |
+| Handled well | 124 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled but incomplete | 109 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
+| Missing | 1,452 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
 opcode from generic MIR, or having a generated opcode definition, does not
-implement that call. For example, generic `ptest` recognition does not accept
-`llvm.x86.sse41.ptestz`. Likewise, `llvm.pdep`, `llvm.pext` and ordinary
+implement that call. For example, generic `ptest` recognition did not
+accept `llvm.x86.sse41.ptestz` until it had its own selector. Likewise, `llvm.pdep`, `llvm.pext` and ordinary
 `llvm.fma` are outside this inventory. The numbering and work order in
 [TODO.md](../TODO.md) follow shared implementation needs. The first three
 groups address reported inputs. Before selection, the reader upgrades older
@@ -73,6 +73,32 @@ groups address reported inputs. Before selection, the reader upgrades older
   even where the instruction has a memory form. The early PSHUFB rewrite
   covers a particular serialized-byte permutation. LLVM's additional
   constant simplifications for these families are separate.
+- `SIMD_INTRINSICS` (x86/isel/simd_intrinsics.py, selected in
+  x86/isel/_isel_simd.py) holds 112 SSE/AVX calls of one instruction each,
+  every 128-bit SSE and 256-bit AVX/AVX2 form of their families: the four
+  packs, PSADBW, PMULHRSW, PAVG, PSIGN, the integer and floating-point
+  horizontal additions and subtractions, the AVX2 per-lane shifts,
+  VPERMILPS/PD by a variable control and VPERMD/VPERMPS (indices first);
+  the shifts by an XMM count, and the `*i` forms by an i32, an immediate
+  when constant (255 for any count from the width) and otherwise moved
+  into an XMM register with MOVD, as LLVM does; BLENDVPS/PD (the mask in
+  XMM0 without AVX); and PTEST and VTESTPS/PD, a SETcc of ZF, CF or
+  neither, whose compare a branch or select reads as the flags. The
+  binary ones fold a load of their second operand (`PACKED_MEMORY_FORMS`).
+  The 256-bit calls need AVX2 for YMM pieces even where the instruction
+  needs only AVX. Vector legalization neither unrolls nor narrows an
+  `llvm.x86.*` call, whose lanes need not line up (PSADBW). Open: LLVM's
+  InstCombine folds (constant shifts and packs, demanded lanes), the
+  shift, permute, blend and test memory forms. Clang 23 still emits all of
+  these as target intrinsics.
+- The 16 AVX2 gathers `llvm.x86.avx2.gather.{d,q}.{d,q,ps,pd}[.256]`
+  become `g.gather` before vector legalization
+  (x86/isel/gather_intrinsics.py) and are selected as masked gathers are,
+  as VGATHER/VPGATHER: the floating-point mask is bitcast to integer
+  lanes, an all-set constant mask makes the source unread, and where the
+  index has fewer lanes than the result (`gather.q.d`, `gather.q.ps`) the
+  upper half is zero. That zero is an explicit unpack where the
+  instruction already gives it.
 - RDTSC, RDTSCP, RDPMC, RDPRU and RDPID use
   `x86/isel/_isel_counters.py`. Their state edges order the reads with
   surrounding effects, including when their results are discarded. EDX:EAX
@@ -260,7 +286,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx10.vpdpwuuds.512` | `<16 x i32> (<16 x i32>, <32 x i16>, <32 x i16>)` | `none` | — | D | Missing |
 | `llvm.x86.avx2.pmadd.ub.sw` | `<16 x i16> (<32 x i8>, <32 x i8>)` | `none` | — | D, IC | Well |
 | `llvm.x86.avx2.pmadd.wd` | `<8 x i32> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
-| `llvm.x86.avx2.pmul.hr.sw` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative, IC | Missing |
+| `llvm.x86.avx2.pmul.hr.sw` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
 | `llvm.x86.avx2.pmulh.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
 | `llvm.x86.avx2.pmulhu.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
 | `llvm.x86.avx2.vpdpbssd.128` | `<4 x i32> (<4 x i32>, <16 x i8>, <16 x i8>)` | `none` | — | D | Missing |
@@ -314,7 +340,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.sse2.pmulh.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
 | `llvm.x86.sse2.pmulhu.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
 | `llvm.x86.ssse3.pmadd.ub.sw.128` | `<8 x i16> (<16 x i8>, <16 x i8>)` | `none` | — | D, IC | Well |
-| `llvm.x86.ssse3.pmul.hr.sw.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative, IC | Missing |
+| `llvm.x86.ssse3.pmul.hr.sw.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative, IC | Incomplete |
 
 ### Packed string comparisons
 
@@ -369,21 +395,21 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.avx.ptestc.256` | `i32 (<4 x i64>, <4 x i64>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.ptestnzc.256` | `i32 (<4 x i64>, <4 x i64>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.ptestz.256` | `i32 (<4 x i64>, <4 x i64>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestc.pd` | `i32 (<2 x double>, <2 x double>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestc.pd.256` | `i32 (<4 x double>, <4 x double>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestc.ps` | `i32 (<4 x float>, <4 x float>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestc.ps.256` | `i32 (<8 x float>, <8 x float>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestnzc.pd` | `i32 (<2 x double>, <2 x double>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestnzc.pd.256` | `i32 (<4 x double>, <4 x double>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestnzc.ps` | `i32 (<4 x float>, <4 x float>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestnzc.ps.256` | `i32 (<8 x float>, <8 x float>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestz.pd` | `i32 (<2 x double>, <2 x double>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestz.pd.256` | `i32 (<4 x double>, <4 x double>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestz.ps` | `i32 (<4 x float>, <4 x float>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.avx.vtestz.ps.256` | `i32 (<8 x float>, <8 x float>)` | `none` | — | D, defines EFLAGS | Missing |
+| `llvm.x86.avx.ptestc.256` | `i32 (<4 x i64>, <4 x i64>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.ptestnzc.256` | `i32 (<4 x i64>, <4 x i64>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.ptestz.256` | `i32 (<4 x i64>, <4 x i64>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestc.pd` | `i32 (<2 x double>, <2 x double>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestc.pd.256` | `i32 (<4 x double>, <4 x double>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestc.ps` | `i32 (<4 x float>, <4 x float>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestc.ps.256` | `i32 (<8 x float>, <8 x float>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestnzc.pd` | `i32 (<2 x double>, <2 x double>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestnzc.pd.256` | `i32 (<4 x double>, <4 x double>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestnzc.ps` | `i32 (<4 x float>, <4 x float>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestnzc.ps.256` | `i32 (<8 x float>, <8 x float>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestz.pd` | `i32 (<2 x double>, <2 x double>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestz.pd.256` | `i32 (<4 x double>, <4 x double>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestz.ps` | `i32 (<4 x float>, <4 x float>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.avx.vtestz.ps.256` | `i32 (<8 x float>, <8 x float>)` | `none` | — | D, defines EFLAGS | Incomplete |
 | `llvm.x86.avx10.vcomisbf16eq` | `i32 (<8 x bfloat>, <8 x bfloat>)` | `none` | — | D, defines EFLAGS | Missing |
 | `llvm.x86.avx10.vcomisbf16ge` | `i32 (<8 x bfloat>, <8 x bfloat>)` | `none` | — | D, defines EFLAGS | Missing |
 | `llvm.x86.avx10.vcomisbf16gt` | `i32 (<8 x bfloat>, <8 x bfloat>)` | `none` | — | D, defines EFLAGS | Missing |
@@ -429,9 +455,9 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.sse2.ucomile.sd` | `i32 (<2 x double>, <2 x double>)` | `none` | — | D, defines EFLAGS, IC | Missing |
 | `llvm.x86.sse2.ucomilt.sd` | `i32 (<2 x double>, <2 x double>)` | `none` | — | D, defines EFLAGS, IC | Missing |
 | `llvm.x86.sse2.ucomineq.sd` | `i32 (<2 x double>, <2 x double>)` | `none` | — | D, defines EFLAGS, IC | Missing |
-| `llvm.x86.sse41.ptestc` | `i32 (<2 x i64>, <2 x i64>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.sse41.ptestnzc` | `i32 (<2 x i64>, <2 x i64>)` | `none` | — | D, defines EFLAGS | Missing |
-| `llvm.x86.sse41.ptestz` | `i32 (<2 x i64>, <2 x i64>)` | `none` | — | D, defines EFLAGS | Missing |
+| `llvm.x86.sse41.ptestc` | `i32 (<2 x i64>, <2 x i64>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.sse41.ptestnzc` | `i32 (<2 x i64>, <2 x i64>)` | `none` | — | D, defines EFLAGS | Incomplete |
+| `llvm.x86.sse41.ptestz` | `i32 (<2 x i64>, <2 x i64>)` | `none` | — | D, defines EFLAGS | Incomplete |
 | `llvm.x86.testui` | `i8 ()` | `unknown` | — | defines EFLAGS | Missing |
 | `llvm.x86.xtest` | `i32 ()` | `unknown` | — | defines EFLAGS | Missing |
 
@@ -494,22 +520,22 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.avx2.gather.d.d` | `<4 x i32> (<4 x i32>, ptr, <4 x i32>, <4 x i32>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.d.d.256` | `<8 x i32> (<8 x i32>, ptr, <8 x i32>, <8 x i32>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.d.pd` | `<2 x double> (<2 x double>, ptr, <4 x i32>, <2 x double>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.d.pd.256` | `<4 x double> (<4 x double>, ptr, <4 x i32>, <4 x double>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.d.ps` | `<4 x float> (<4 x float>, ptr, <4 x i32>, <4 x float>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.d.ps.256` | `<8 x float> (<8 x float>, ptr, <8 x i32>, <8 x float>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.d.q` | `<2 x i64> (<2 x i64>, ptr, <4 x i32>, <2 x i64>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.d.q.256` | `<4 x i64> (<4 x i64>, ptr, <4 x i32>, <4 x i64>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.q.d` | `<4 x i32> (<4 x i32>, ptr, <2 x i64>, <4 x i32>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.q.d.256` | `<4 x i32> (<4 x i32>, ptr, <4 x i64>, <4 x i32>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.q.pd` | `<2 x double> (<2 x double>, ptr, <2 x i64>, <2 x double>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.q.pd.256` | `<4 x double> (<4 x double>, ptr, <4 x i64>, <4 x double>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.q.ps` | `<4 x float> (<4 x float>, ptr, <2 x i64>, <4 x float>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.q.ps.256` | `<4 x float> (<4 x float>, ptr, <4 x i64>, <4 x float>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.q.q` | `<2 x i64> (<2 x i64>, ptr, <2 x i64>, <2 x i64>, i8)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx2.gather.q.q.256` | `<4 x i64> (<4 x i64>, ptr, <4 x i64>, <4 x i64>, i8)` | `read` | 4 | D | Missing |
+| `llvm.x86.avx2.gather.d.d` | `<4 x i32> (<4 x i32>, ptr, <4 x i32>, <4 x i32>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.d.d.256` | `<8 x i32> (<8 x i32>, ptr, <8 x i32>, <8 x i32>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.d.pd` | `<2 x double> (<2 x double>, ptr, <4 x i32>, <2 x double>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.d.pd.256` | `<4 x double> (<4 x double>, ptr, <4 x i32>, <4 x double>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.d.ps` | `<4 x float> (<4 x float>, ptr, <4 x i32>, <4 x float>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.d.ps.256` | `<8 x float> (<8 x float>, ptr, <8 x i32>, <8 x float>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.d.q` | `<2 x i64> (<2 x i64>, ptr, <4 x i32>, <2 x i64>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.d.q.256` | `<4 x i64> (<4 x i64>, ptr, <4 x i32>, <4 x i64>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.q.d` | `<4 x i32> (<4 x i32>, ptr, <2 x i64>, <4 x i32>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.q.d.256` | `<4 x i32> (<4 x i32>, ptr, <4 x i64>, <4 x i32>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.q.pd` | `<2 x double> (<2 x double>, ptr, <2 x i64>, <2 x double>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.q.pd.256` | `<4 x double> (<4 x double>, ptr, <4 x i64>, <4 x double>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.q.ps` | `<4 x float> (<4 x float>, ptr, <2 x i64>, <4 x float>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.q.ps.256` | `<4 x float> (<4 x float>, ptr, <4 x i64>, <4 x float>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.q.q` | `<2 x i64> (<2 x i64>, ptr, <2 x i64>, <2 x i64>, i8)` | `read` | 4 | D | Well |
+| `llvm.x86.avx2.gather.q.q.256` | `<4 x i64> (<4 x i64>, ptr, <4 x i64>, <4 x i64>, i8)` | `read` | 4 | D | Well |
 | `llvm.x86.avx512.gather.dpd.512` | `<8 x double> (<8 x double>, ptr, <8 x i32>, i8, i32)` | `read` | 4 | D | Missing |
 | `llvm.x86.avx512.gather.dpi.512` | `<16 x i32> (<16 x i32>, ptr, <16 x i32>, i16, i32)` | `read` | 4 | D | Missing |
 | `llvm.x86.avx512.gather.dpq.512` | `<8 x i64> (<8 x i64>, ptr, <8 x i32>, i8, i32)` | `read` | 4 | D | Missing |
@@ -639,17 +665,17 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.avx.blendv.pd.256` | `<4 x double> (<4 x double>, <4 x double>, <4 x double>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx.blendv.ps.256` | `<8 x float> (<8 x float>, <8 x float>, <8 x float>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.avx.blendv.pd.256` | `<4 x double> (<4 x double>, <4 x double>, <4 x double>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx.blendv.ps.256` | `<8 x float> (<8 x float>, <8 x float>, <8 x float>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx.movmsk.pd.256` | `i32 (<4 x double>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx.movmsk.ps.256` | `i32 (<8 x float>)` | `none` | — | D, IC | Incomplete |
-| `llvm.x86.avx.vpermilvar.pd` | `<2 x double> (<2 x double>, <2 x i64>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx.vpermilvar.pd.256` | `<4 x double> (<4 x double>, <4 x i64>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx.vpermilvar.ps` | `<4 x float> (<4 x float>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx.vpermilvar.ps.256` | `<8 x float> (<8 x float>, <8 x i32>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.avx.vpermilvar.pd` | `<2 x double> (<2 x double>, <2 x i64>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx.vpermilvar.pd.256` | `<4 x double> (<4 x double>, <4 x i64>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx.vpermilvar.ps` | `<4 x float> (<4 x float>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx.vpermilvar.ps.256` | `<8 x float> (<8 x float>, <8 x i32>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx2.pblendvb` | `<32 x i8> (<32 x i8>, <32 x i8>, <32 x i8>)` | `none` | — | D, IC | Incomplete |
-| `llvm.x86.avx2.permd` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.permps` | `<8 x float> (<8 x float>, <8 x i32>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.avx2.permd` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.permps` | `<8 x float> (<8 x float>, <8 x i32>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx2.pmovmskb` | `i32 (<32 x i8>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx2.pshuf.b` | `<32 x i8> (<32 x i8>, <32 x i8>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx512.broadcastmb.128` | `<2 x i64> (i8)` | `none` | — | D, LLVM upgrades | Missing |
@@ -830,8 +856,8 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.sse.movmsk.ps` | `i32 (<4 x float>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.sse2.movmsk.pd` | `i32 (<2 x double>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.sse2.pmovmskb.128` | `i32 (<16 x i8>)` | `none` | — | D, IC | Incomplete |
-| `llvm.x86.sse41.blendvpd` | `<2 x double> (<2 x double>, <2 x double>, <2 x double>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse41.blendvps` | `<4 x float> (<4 x float>, <4 x float>, <4 x float>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.sse41.blendvpd` | `<2 x double> (<2 x double>, <2 x double>, <2 x double>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse41.blendvps` | `<4 x float> (<4 x float>, <4 x float>, <4 x float>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.sse41.insertps` | `<4 x float> (<4 x float>, <4 x float>, i8)` | `none` | 2 | D, IC | Missing |
 | `llvm.x86.sse41.pblendvb` | `<16 x i8> (<16 x i8>, <16 x i8>, <16 x i8>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.ssse3.pshuf.b.128` | `<16 x i8> (<16 x i8>, <16 x i8>)` | `none` | — | D, IC | Incomplete |
@@ -842,48 +868,48 @@ constant-folding switches. Their individual preconditions still apply.
 |---|---|---|---|---|---|
 | `llvm.x86.avx10.vmpsadbw.512` | `<32 x i16> (<64 x i8>, <64 x i8>, i8)` | `none` | 2 | D | Missing |
 | `llvm.x86.avx2.mpsadbw` | `<16 x i16> (<32 x i8>, <32 x i8>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.avx2.packssdw` | `<16 x i16> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.packsswb` | `<32 x i8> (<16 x i16>, <16 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.packusdw` | `<16 x i16> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.packuswb` | `<32 x i8> (<16 x i16>, <16 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.pavg.b` | `<32 x i8> (<32 x i8>, <32 x i8>)` | `none` | — | D, commutative | Missing |
-| `llvm.x86.avx2.pavg.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative | Missing |
-| `llvm.x86.avx2.phadd.d` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.phadd.sw` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.phadd.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.phsub.d` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.phsub.sw` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.phsub.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.psad.bw` | `<4 x i64> (<32 x i8>, <32 x i8>)` | `none` | — | D, commutative | Missing |
-| `llvm.x86.avx2.psign.b` | `<32 x i8> (<32 x i8>, <32 x i8>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.psign.d` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.psign.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.avx2.psll.d` | `<8 x i32> (<8 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psll.q` | `<4 x i64> (<4 x i64>, <2 x i64>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psll.w` | `<16 x i16> (<16 x i16>, <8 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.pslli.d` | `<8 x i32> (<8 x i32>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.pslli.q` | `<4 x i64> (<4 x i64>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.pslli.w` | `<16 x i16> (<16 x i16>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psllv.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psllv.d.256` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psllv.q` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psllv.q.256` | `<4 x i64> (<4 x i64>, <4 x i64>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psra.d` | `<8 x i32> (<8 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psra.w` | `<16 x i16> (<16 x i16>, <8 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrai.d` | `<8 x i32> (<8 x i32>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrai.w` | `<16 x i16> (<16 x i16>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrav.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrav.d.256` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrl.d` | `<8 x i32> (<8 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrl.q` | `<4 x i64> (<4 x i64>, <2 x i64>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrl.w` | `<16 x i16> (<16 x i16>, <8 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrli.d` | `<8 x i32> (<8 x i32>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrli.q` | `<4 x i64> (<4 x i64>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrli.w` | `<16 x i16> (<16 x i16>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrlv.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrlv.d.256` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrlv.q` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx2.psrlv.q.256` | `<4 x i64> (<4 x i64>, <4 x i64>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.avx2.packssdw` | `<16 x i16> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.packsswb` | `<32 x i8> (<16 x i16>, <16 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.packusdw` | `<16 x i16> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.packuswb` | `<32 x i8> (<16 x i16>, <16 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.pavg.b` | `<32 x i8> (<32 x i8>, <32 x i8>)` | `none` | — | D, commutative | Well |
+| `llvm.x86.avx2.pavg.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D, commutative | Well |
+| `llvm.x86.avx2.phadd.d` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D | Well |
+| `llvm.x86.avx2.phadd.sw` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Well |
+| `llvm.x86.avx2.phadd.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Well |
+| `llvm.x86.avx2.phsub.d` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D | Well |
+| `llvm.x86.avx2.phsub.sw` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Well |
+| `llvm.x86.avx2.phsub.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Well |
+| `llvm.x86.avx2.psad.bw` | `<4 x i64> (<32 x i8>, <32 x i8>)` | `none` | — | D, commutative | Well |
+| `llvm.x86.avx2.psign.b` | `<32 x i8> (<32 x i8>, <32 x i8>)` | `none` | — | D | Well |
+| `llvm.x86.avx2.psign.d` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D | Well |
+| `llvm.x86.avx2.psign.w` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D | Well |
+| `llvm.x86.avx2.psll.d` | `<8 x i32> (<8 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psll.q` | `<4 x i64> (<4 x i64>, <2 x i64>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psll.w` | `<16 x i16> (<16 x i16>, <8 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.pslli.d` | `<8 x i32> (<8 x i32>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.pslli.q` | `<4 x i64> (<4 x i64>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.pslli.w` | `<16 x i16> (<16 x i16>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psllv.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psllv.d.256` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psllv.q` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psllv.q.256` | `<4 x i64> (<4 x i64>, <4 x i64>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psra.d` | `<8 x i32> (<8 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psra.w` | `<16 x i16> (<16 x i16>, <8 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrai.d` | `<8 x i32> (<8 x i32>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrai.w` | `<16 x i16> (<16 x i16>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrav.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrav.d.256` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrl.d` | `<8 x i32> (<8 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrl.q` | `<4 x i64> (<4 x i64>, <2 x i64>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrl.w` | `<16 x i16> (<16 x i16>, <8 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrli.d` | `<8 x i32> (<8 x i32>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrli.q` | `<4 x i64> (<4 x i64>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrli.w` | `<16 x i16> (<16 x i16>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrlv.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrlv.d.256` | `<8 x i32> (<8 x i32>, <8 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrlv.q` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.avx2.psrlv.q.256` | `<4 x i64> (<4 x i64>, <4 x i64>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx512.dbpsadbw.128` | `<8 x i16> (<16 x i8>, <16 x i8>, i32)` | `none` | 2 | D | Missing |
 | `llvm.x86.avx512.dbpsadbw.256` | `<16 x i16> (<32 x i8>, <32 x i8>, i32)` | `none` | 2 | D | Missing |
 | `llvm.x86.avx512.dbpsadbw.512` | `<32 x i16> (<64 x i8>, <64 x i8>, i32)` | `none` | 2 | D | Missing |
@@ -933,40 +959,40 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.psrlv.w.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Missing |
 | `llvm.x86.avx512.psrlv.w.256` | `<16 x i16> (<16 x i16>, <16 x i16>)` | `none` | — | D, IC | Missing |
 | `llvm.x86.avx512.psrlv.w.512` | `<32 x i16> (<32 x i16>, <32 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.packssdw.128` | `<8 x i16> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.packsswb.128` | `<16 x i8> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.packuswb.128` | `<16 x i8> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.pavg.b` | `<16 x i8> (<16 x i8>, <16 x i8>)` | `none` | — | D, commutative | Missing |
-| `llvm.x86.sse2.pavg.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative | Missing |
-| `llvm.x86.sse2.psad.bw` | `<2 x i64> (<16 x i8>, <16 x i8>)` | `none` | — | D, commutative | Missing |
-| `llvm.x86.sse2.psll.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psll.q` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psll.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.pslli.d` | `<4 x i32> (<4 x i32>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.pslli.q` | `<2 x i64> (<2 x i64>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.pslli.w` | `<8 x i16> (<8 x i16>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psra.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psra.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psrai.d` | `<4 x i32> (<4 x i32>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psrai.w` | `<8 x i16> (<8 x i16>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psrl.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psrl.q` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psrl.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psrli.d` | `<4 x i32> (<4 x i32>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psrli.q` | `<2 x i64> (<2 x i64>, i32)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.psrli.w` | `<8 x i16> (<8 x i16>, i32)` | `none` | — | D, IC | Missing |
+| `llvm.x86.sse2.packssdw.128` | `<8 x i16> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.packsswb.128` | `<16 x i8> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.packuswb.128` | `<16 x i8> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.pavg.b` | `<16 x i8> (<16 x i8>, <16 x i8>)` | `none` | — | D, commutative | Well |
+| `llvm.x86.sse2.pavg.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, commutative | Well |
+| `llvm.x86.sse2.psad.bw` | `<2 x i64> (<16 x i8>, <16 x i8>)` | `none` | — | D, commutative | Well |
+| `llvm.x86.sse2.psll.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psll.q` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psll.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.pslli.d` | `<4 x i32> (<4 x i32>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.pslli.q` | `<2 x i64> (<2 x i64>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.pslli.w` | `<8 x i16> (<8 x i16>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psra.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psra.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psrai.d` | `<4 x i32> (<4 x i32>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psrai.w` | `<8 x i16> (<8 x i16>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psrl.d` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psrl.q` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psrl.w` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psrli.d` | `<4 x i32> (<4 x i32>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psrli.q` | `<2 x i64> (<2 x i64>, i32)` | `none` | — | D, IC | Incomplete |
+| `llvm.x86.sse2.psrli.w` | `<8 x i16> (<8 x i16>, i32)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.sse41.mpsadbw` | `<8 x i16> (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.sse41.packusdw` | `<8 x i16> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.sse41.packusdw` | `<8 x i16> (<4 x i32>, <4 x i32>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.sse41.phminposuw` | `<8 x i16> (<8 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.ssse3.phadd.d.128` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Missing |
-| `llvm.x86.ssse3.phadd.sw.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.ssse3.phadd.w.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.ssse3.phsub.d.128` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Missing |
-| `llvm.x86.ssse3.phsub.sw.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.ssse3.phsub.w.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Missing |
-| `llvm.x86.ssse3.psign.b.128` | `<16 x i8> (<16 x i8>, <16 x i8>)` | `none` | — | D | Missing |
-| `llvm.x86.ssse3.psign.d.128` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Missing |
-| `llvm.x86.ssse3.psign.w.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Missing |
+| `llvm.x86.ssse3.phadd.d.128` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Well |
+| `llvm.x86.ssse3.phadd.sw.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Well |
+| `llvm.x86.ssse3.phadd.w.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Well |
+| `llvm.x86.ssse3.phsub.d.128` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Well |
+| `llvm.x86.ssse3.phsub.sw.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Well |
+| `llvm.x86.ssse3.phsub.w.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Well |
+| `llvm.x86.ssse3.psign.b.128` | `<16 x i8> (<16 x i8>, <16 x i8>)` | `none` | — | D | Well |
+| `llvm.x86.ssse3.psign.d.128` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Well |
+| `llvm.x86.ssse3.psign.w.128` | `<8 x i16> (<8 x i16>, <8 x i16>)` | `none` | — | D | Well |
 
 ### AES, carryless multiply, SHA, GFNI and other cryptography
 
@@ -1512,10 +1538,10 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx.addsub.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D, IC | Missing |
 | `llvm.x86.avx.addsub.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D, IC | Missing |
 | `llvm.x86.avx.dp.ps.256` | `<8 x float> (<8 x float>, <8 x float>, i8)` | `none` | 2 | D, commutative | Missing |
-| `llvm.x86.avx.hadd.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D | Missing |
-| `llvm.x86.avx.hadd.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D | Missing |
-| `llvm.x86.avx.hsub.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D | Missing |
-| `llvm.x86.avx.hsub.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D | Missing |
+| `llvm.x86.avx.hadd.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D | Well |
+| `llvm.x86.avx.hadd.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D | Well |
+| `llvm.x86.avx.hsub.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D | Well |
+| `llvm.x86.avx.hsub.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D | Well |
 | `llvm.x86.avx.rcp.ps.256` | `<8 x float> (<8 x float>)` | `none` | — | D | Missing |
 | `llvm.x86.avx.rsqrt.ps.256` | `<8 x float> (<8 x float>)` | `none` | — | D | Missing |
 | `llvm.x86.avx10.mask.rcp.bf16.128` | `<8 x bfloat> (<8 x bfloat>, <8 x bfloat>, i8)` | `none` | — | D | Missing |
@@ -1691,10 +1717,10 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.sse.rsqrt.ss` | `<4 x float> (<4 x float>)` | `none` | — | D, IC | Missing |
 | `llvm.x86.sse3.addsub.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D, IC | Missing |
 | `llvm.x86.sse3.addsub.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse3.hadd.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D | Missing |
-| `llvm.x86.sse3.hadd.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D | Missing |
-| `llvm.x86.sse3.hsub.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D | Missing |
-| `llvm.x86.sse3.hsub.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D | Missing |
+| `llvm.x86.sse3.hadd.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D | Well |
+| `llvm.x86.sse3.hadd.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D | Well |
+| `llvm.x86.sse3.hsub.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D | Well |
+| `llvm.x86.sse3.hsub.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D | Well |
 | `llvm.x86.sse41.dppd` | `<2 x double> (<2 x double>, <2 x double>, i8)` | `none` | 2 | D, commutative | Missing |
 | `llvm.x86.sse41.dpps` | `<4 x float> (<4 x float>, <4 x float>, i8)` | `none` | 2 | D, commutative | Missing |
 

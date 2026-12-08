@@ -522,6 +522,7 @@ from . import (
     _isel_gather,
     _isel_inline_asm,
     _isel_intrinsics,
+    _isel_simd,
     _isel_switch,
     _isel_tls,
     _isel_vectors,
@@ -537,6 +538,7 @@ from ._isel_address import (
 from .divrem import division_pairs
 from .isel_context import VarArgs, X86ISel
 from .memops import memory_lowering_policy
+from .simd_intrinsics import SIMD_INTRINSICS
 from .vector import (
     require_vector_features,
     vector_bits,
@@ -2086,7 +2088,12 @@ def _isel_builtin(
         if extended is not None:
             isel_map_value(ctx, llvm_call, extended)
             return _isel_builtin_state(ctx, llvm_call), extended
-        vector_result = _isel_vectors.select_intrinsic(ctx, llvm_call, target_name)
+        if target_name in SIMD_INTRINSICS:
+            vector_result = _isel_simd.select_simd_intrinsic(
+                ctx, llvm_call, target_name
+            )
+        else:
+            vector_result = _isel_vectors.select_intrinsic(ctx, llvm_call, target_name)
         if vector_result is not None:
             isel_map_value(ctx, llvm_call, vector_result)
             return _isel_builtin_state(ctx, llvm_call), vector_result

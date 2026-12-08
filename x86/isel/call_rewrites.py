@@ -15,6 +15,7 @@ from isel.memcmp import memcmp_rules
 from isel.partial_libcalls import partial_libcall_rule
 from isel.rewrite import RewriteContext, Rewrites, rewrite_calls, rewrites_of
 from mir.mifunction import MIFunction
+from x86.isel.gather_intrinsics import gather_intrinsic_rule
 from x86.isel.lower_generic import x86_fast_sqrt
 from x86.isel.masked_byte_gather import masked_byte_gather_rule
 from x86.isel.memops import (
@@ -41,8 +42,10 @@ def x86_rewrite_memory_calls(
     function: MIFunction, policy: X86Policy, parallel_loads: bool = True
 ) -> bool:
     """Expand memory intrinsics, then masked accesses, after tail returns,
-    gathering the bytes of wide masked byte loads through ZMM pieces first
-    where the CPU can (x86/isel/masked_byte_gather.py); then rewrite `lddqu`,
+    taking the AVX2 gather intrinsics as `g.gather`
+    (x86/isel/gather_intrinsics.py) and gathering the bytes of wide masked
+    byte loads through ZMM pieces first where the CPU can
+    (x86/isel/masked_byte_gather.py); then rewrite `lddqu`,
     constant PMADDUBSW and lane-independent ZMM intrinsics."""
     return _rewrite_families(
         function,
@@ -52,6 +55,7 @@ def x86_rewrite_memory_calls(
             )
         ),
         rewrites_of(
+            gather_intrinsic_rule(policy),
             masked_byte_gather_rule(policy),
             *masked_memory_rules(masked_memory_legality(policy)),
         ),
