@@ -47,6 +47,48 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-08 21:53 UTC `816694233` — Widen signed JPEG table indices
+
+The retained imagecodecs experiment used base `3b0be579c` and candidate
+`46199eaff` (D, signed-sum widening, plus C, masked pointer moves).
+D's changes were isolated in the assembly of the two hot JPEG functions.
+Each gets 22 additional `movslq` memory operands and neither gains masked
+moves. They save 97.0M instructions across the four PGO+ThinLTO JPEG
+workloads, matching llc on the hot bodies. On JPEG decode:
+
+| Hot function | Base Ir | Candidate Ir | llc Ir |
+| --- | ---: | ---: | ---: |
+| `process_data_simple_main` | 274,895,200 | 261,421,408 | 261,625,680 |
+| `sep_upsample` | 112,648,856 | 107,053,720 | 107,061,920 |
+
+The combined timing window covered all 48 assembly-changed workload/mode
+pairs. Fresh perf 7.3.7 cycles on CPU 2, with four offsets (0/16/32/48)
+and three repetitions per offset. LLVM 23.1.0, Zen 5, `--march native`,
+compilerbench `4c8efc9`. JPEG candidate/base cycle geomeans were 0.99839
+PGO and 0.99940 plain. The two changed default PGO workloads had a
+geomean of 1.01033. The two changed SPEC PGO workloads had a geomean of
+1.00617, including one sibling-disturbed row.
+
+The default PGO (`Shootout-C++/hash` and `hash2`) and SPEC changes
+(`403.gcc/test.cccp` and `train.integrate`, in both modes) trace to C.
+In `hash`, the new masked sites never execute. The unchanged hot
+`find_or_insert` moves from offset 48 to 0 in its cache line and executes
+800,002 extra alignment NOPs. It is 1.79% slower on a clean repeat, with
+the placement envelope overlapping parity. `hash2` is +0.28%.
+PGO GCC executes around 190,000 and 109,000 additional masked moves.
+`test.cccp` is +0.76% in the screen and +0.21% on repeat, both with
+sibling load. `train.integrate` is +0.48% in the clean screen.
+The available measurements do not separate GCC's cycle delta into code
+and placement. Plain GCC is roughly flat.
+
+C saves 19.35M instructions in PGO JPEG's `compress_output`. Keep D
+and defer C given the placement-sensitive default loss and unresolved
+GCC timing attribution. The counts attributed to D above are
+per-function results from the combined experiment. The whole-program cycle
+ratios also measure the combined build. The raw results and attribution
+are in `~/bench_reports_keep/codex2_jpeg_isel/timing/`.
+
+
 ## 2026-12-08 21:21 UTC `1687e978` — Loop header keeps its register at a join every edge brings it in
 
 At a join inside a loop with a call, the allocator now keeps the value in

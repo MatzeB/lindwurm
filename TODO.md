@@ -1941,6 +1941,18 @@ and `test/x86/vector/masked_memory_legalize.mi` cover supported shapes;
 not all target-specific shape boundaries. See doc/isel.md, "Masked memory
 intrinsics". Variable-mask gathers are item 1; AVX-512 forms are item 25.
 
+- **Masked pointer vectors.** The deferred `codex_2_jpeg_isel` commit
+  `dce3693a4` admits address-space-zero pointer lanes to the existing
+  masked load and store forms. It saves 19.35M instructions in JPEG
+  `compress_output`, but also adds about 190,000 and 109,000 executed
+  masked moves in PGO GCC `test.cccp` and `train.integrate`, respectively.
+  Their cycle deltas are not isolated from placement. In PGO
+  `Shootout-C++/hash`, the new masked sites never execute. The changed
+  helpers shift the unchanged hot lookup's offset within a cache line,
+  causing 800,002 additional alignment NOPs to execute. See the signed
+  JPEG table index entry in doc/benchmark_log.md before reconsidering
+  the change.
+
 **3. Min/max reductions and narrowing clamps.**
 `x86/isel/vector_legalize.py:_shuffle_reduction()` and `_expanded_minmax()`
 restrict packed expansion to supported power-of-two shapes. Odd masks need
