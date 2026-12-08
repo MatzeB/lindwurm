@@ -650,6 +650,14 @@ def _ymm_conversion(operation: Operation, features: X86Feature) -> bool:
     return False
 
 
+def _register_lane_bits(typ: VectorType) -> int | None:
+    """`element_bits()` of `typ`, or None for a lane no X86 register holds."""
+    try:
+        return element_bits(typ)
+    except ValueError:
+        return None
+
+
 def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     """Whether `operation` has a selection for YMM pieces (`_YMM_LANEWISE`,
     mask compares and their extensions, bitcasts between vectors, native
@@ -672,9 +680,13 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
         # Pointers are qword lanes: the casts between them and integers of
         # that width are bitcasts.
+        # Lanes of other widths (`<2 x i128>`) are no YMM lanes.
+        result_type = g.value_type(operation.results[0])
         return all(
             isinstance(t := g.value_type(v), VectorType)
-            and element_bits(t) == element_bits(g.value_type(operation.results[0]))  # ty: ignore[invalid-argument-type]
+            and isinstance(result_type, VectorType)
+            and _register_lane_bits(t) is not None
+            and _register_lane_bits(t) == _register_lane_bits(result_type)
             for v in (operation.results[0], operation.operands[0].value)
         ) or (
             name is ops.I_BitCast
@@ -988,6 +1000,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             return CARRYLESS_MULTIPLY[target] == 512
         if target in TERNARY_LOGIC:
             return TERNARY_LOGIC[target] == 512
+        if target in AES_INSTRUCTIONS:
+            return AES_INSTRUCTIONS[target][1] == 512
         if target.startswith("llvm.vector.reduce."):
             # The upper half onto the lower one, then as for 256 bits.
             (source,) = g.call_arguments(operation)

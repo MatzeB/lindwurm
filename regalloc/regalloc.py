@@ -3017,6 +3017,8 @@ def _assign_results(
                 # is fine: the store goes in front of the operation.
                 _displace_register(state, register, operation)
             _assign_register(state, result, register)
+            # Not to be claimed by a class result of the operation after it.
+            pinned.add(result)
             continue
         if isinstance(result_type, RegisterClassResult):
             tied_to = result_type.tied_to
@@ -3158,19 +3160,28 @@ def _allocate_operation(
         last_uses,
         keep_dying=bool(early),
     )
-    if early:
-        # Written before the operands are read: placed while every operand
-        # still holds its register, and none reused.
-        _assign_results(state, operation, early, pinned, [])
-        for value, register in vacated:
-            _free_register(state, value, register, " (last use)")
     if fixed_early or early:
         results = [
             result
             for result in results
             if result not in fixed_early and result not in early
         ]
-    _assign_results(state, operation, results, pinned, vacated)
+    fixed = [r for r in results if isinstance(r.type, FixedRegisterResult)]
+    others = [r for r in results if not isinstance(r.type, FixedRegisterResult)]
+    if early:
+        # Written before the operands are read: placed while every operand
+        # still holds its register, and none reused. Not in a register a
+        # later fixed result or a clobber of this operation takes either
+        # (`={dx},=&r` of inline assembly around cpuid).
+        _reserved_assign(state, operation, early, pinned, [], fixed)
+        for value, register in vacated:
+            _free_register(state, value, register, " (last use)")
+    # A fixed result writes its register whatever holds it, so it goes
+    # first, and the others take neither its register nor a clobbered one:
+    # a class result there would be displaced by a copy in front of the
+    # operation, which reads it before it is defined, or overwritten.
+    _assign_results(state, operation, fixed, pinned, vacated)
+    _reserved_assign(state, operation, others, pinned, vacated, [])
 
     # free unused registers
     for result in operation.results:
@@ -3178,6 +3189,33 @@ def _allocate_operation(
 
     if operation.name.has_trait(MI_CLOBBERS):
         _spill_across_call(state, operation)
+
+
+def _reserved_assign(
+    state: RegAllocState,
+    operation: MIOperation,
+    results: list[Value],
+    pinned: ValueSet,
+    vacated: list[tuple[Value, Register]],
+    fixed: list[Value],
+) -> None:
+    """`_assign_results()` of `results` in none of the free registers that
+    the clobbers of `operation` or the `fixed` results still to be placed
+    write. A call's results come back after its clobbers, in any of their
+    registers; those of inline assembly are written beside them."""
+    if not results:
+        return
+    units = (
+        0 if operation.name.has_trait(IS_CALL) else clobbered_register_units(operation)
+    )
+    for result in fixed:
+        constraint = result.type
+        assert isinstance(constraint, FixedRegisterResult)
+        units |= constraint.register.register_units
+    reserved = units & ~state.assigned_units
+    state.assigned_units |= reserved
+    _assign_results(state, operation, results, pinned, vacated)
+    state.assigned_units &= ~reserved
 
 
 def _emit_store(

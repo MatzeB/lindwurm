@@ -12,6 +12,10 @@ declare i32 @memory(ptr)
 declare i64 @pressure(i64, i64, i64, i64)
 declare i8 @byte(i8)
 declare i32 @loop(ptr, i64)
+declare i32 @fixed_beside(i32, i32)
+declare i32 @weigh(i32, i32, i32, i32)
+declare i32 @class_beside_fixed(i32, i32)
+declare i32 @class_beside_clobber(i32, i32)
 }
 g = import generic
 func @sum3 {
@@ -241,5 +245,96 @@ func @loop {
 // 	cmpq	%rcx, %rsi
 // 	jne	.LBB6_1
 // 	retq
+// 	.cfi_endproc
+// ```
+func @fixed_beside {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %r:llvm<{ i32, i32, i32, i32 }>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424352c2024310a096d6f766c20242431312c20256564780a096164646c20256563782c20256561780a096d6f766c20242431332c2025656378"), constraints=bytes("3d7b61787d2c3d26722c3d7b63787d2c3d7b64787d2c302c322c7e7b63637d"), function_type=llvm<"{ i32, i32, i32, i32 } (i32, i32)">] %x, %y, %0
+    %a:llvm<i32> = g.extract_value [indices=(0)] %r
+    %b:llvm<i32> = g.extract_value [indices=(1)] %r
+    %2:llvm<i32> = g.iconst [7]
+    %b7:llvm<i32> = g.mul %b, %2
+    %s0:llvm<i32> = g.add %a, %b7
+    %c:llvm<i32> = g.extract_value [indices=(2)] %r
+    %3:llvm<i32> = g.iconst [31]
+    %c31:llvm<i32> = g.mul %c, %3
+    %s1:llvm<i32> = g.add %s0, %c31
+    %d:llvm<i32> = g.extract_value [indices=(3)] %r
+    %4:llvm<i32> = g.iconst [131]
+    %d131:llvm<i32> = g.mul %d, %4
+    %s2:llvm<i32> = g.add %s1, %d131
+    g.return
+    > ^exit %1, %s2
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// fixed_beside:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	movl	%esi, %ecx
+// 	#APP
+// 	movl $5, %esi
+// 	movl $11, %edx
+// 	addl %ecx, %eax
+// 	movl $13, %ecx
+// 	#NO_APP
+// 	leal	(%rsi,%rsi,2), %edi
+// 	leal	(%rsi,%rdi,2), %esi
+// 	addl	%esi, %eax
+// 	imull	$31, %ecx, %ecx
+// 	addl	%ecx, %eax
+// 	imull	$131, %edx, %edx
+// 	addl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @class_beside_fixed {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %r:llvm<{ i32, i32 }>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c20242431312c20256564780a096c65616c2031282432292c202430"), constraints=bytes("3d722c3d7b64787d2c72"), function_type=llvm<"{ i32, i32 } (i32)">] %x, %0
+    %weigh:llvm<ptr> = g.global [@weigh]
+    %d:llvm<i32> = g.extract_value [indices=(1)] %r
+    %a:llvm<i32> = g.extract_value [indices=(0)] %r
+    %w:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32, i32, i32)">] %weigh, %y, %d, %a, %x, %1
+    g.return
+    > ^exit %2, %w
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// class_beside_fixed:
+// 	.cfi_startproc
+// 	#APP
+// 	movl $11, %edx
+// 	leal 1(%edi), %eax
+// 	#NO_APP
+// 	movq	%rdi, %r8
+// 	movq	%rsi, %rdi
+// 	movl	%edx, %esi
+// 	movl	%eax, %edx
+// 	movq	%r8, %rcx
+// 	jmp	weigh@PLT
+// 	.cfi_endproc
+// ```
+func @class_beside_clobber {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %a:llvm<i32>, %1:state = g.inline_asm_call [asm_string=bytes("6c65616c2031282431292c2024300a096d6f766c20242431312c2025656478"), constraints=bytes("3d722c722c7e7b6564787d"), function_type=llvm<"i32 (i32)">] %x, %0
+    %weigh:llvm<ptr> = g.global [@weigh]
+    %w:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32, i32, i32)">] %weigh, %y, %x, %a, %x, %1
+    g.return
+    > ^exit %2, %w
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// class_beside_clobber:
+// 	.cfi_startproc
+// 	#APP
+// 	leal 1(%edi), %eax
+// 	movl $11, %edx
+// 	#NO_APP
+// 	movq	%rdi, %r8
+// 	movq	%rsi, %rdi
+// 	movq	%r8, %rsi
+// 	movl	%eax, %edx
+// 	movq	%r8, %rcx
+// 	jmp	weigh@PLT
 // 	.cfi_endproc
 // ```

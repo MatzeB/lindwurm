@@ -570,6 +570,10 @@ def _write_vector_selection(out: TextIO, supported: set[str]) -> None:
         ("llvm.x86.aesni.aesenclast.256", "AESENCLAST", 256),
         ("llvm.x86.aesni.aesdec.256", "AESDEC", 256),
         ("llvm.x86.aesni.aesdeclast.256", "AESDECLAST", 256),
+        ("llvm.x86.aesni.aesenc.512", "AESENC", 512),
+        ("llvm.x86.aesni.aesenclast.512", "AESENCLAST", 512),
+        ("llvm.x86.aesni.aesdec.512", "AESDEC", 512),
+        ("llvm.x86.aesni.aesdeclast.512", "AESDECLAST", 512),
         ("llvm.x86.aesni.aesimc", "AESIMC", 128),
         ("llvm.x86.aesni.aeskeygenassist", "AESKEYGENASSIST", 128),
     )

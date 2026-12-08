@@ -3696,7 +3696,8 @@ def _aes(ctx: X86ISel, call: Operation, name: str) -> Value:
     AESKEYGENASSIST of one with its round constant, with the `aes` feature
     as in LLVM; AVX functions get the VEX forms (x86/vex.py), VL ones with
     VAES the EVEX forms (x86/evex.py). The 256-bit rounds are VAES's YMM
-    forms, which need the `vaes` feature. A load of the round key, or of
+    forms, which need the `vaes` feature, the 512-bit ones its ZMM forms,
+    which also need `avx512f`. A load of the round key, or of
     the single operand, that only the call reads is the memory operand; the
     state is no operand of a memory form, as LLVM does not commute them.
     SSE folds only a load aligned to 16 bytes."""
@@ -3725,6 +3726,8 @@ def _aes(ctx: X86ISel, call: Operation, name: str) -> Value:
     )
     if feature not in ctx.policy.features:
         raise ValueError(f"{name} requires the {spelling} target feature")
+    if bits == 512 and X86Feature.FeatureAVX512 not in ctx.policy.features:
+        raise ValueError(f"{name} requires the avx512f target feature")
     block = isel_parent(ctx, call)
     unary = len(vectors) == 1
     match = _foldable_load(ctx, vectors[-1], hoist_consumer=call)

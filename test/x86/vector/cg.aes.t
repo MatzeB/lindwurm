@@ -14,8 +14,8 @@ that has it, with folded round keys.
   >   { ! { has avx2 && has vaes; } || ./check vaes || echo "vaes: $? failed"; }
   > fi
 
-Without the feature LLVM's patterns require there is no instruction, and
-512-bit vectors are YMM pieces at most, which a target intrinsic cannot be.
+Without the feature LLVM's patterns require there is no instruction. The
+512-bit rounds need AVX-512F as well (wide_no_vl.ll has them).
 
   $ round() {
   >   printf 'define void @f(ptr %%r, ptr %%p) #0 {\n' > "$1.ll"
@@ -30,8 +30,8 @@ Without the feature LLVM's patterns require there is no instruction, and
   ValueError: llvm.x86.aesni.aesenc requires the aes target feature
   $ round llvm.x86.aesni.aesdec.256 4 +aes,+avx2
   ValueError: llvm.x86.aesni.aesdec.256 requires the vaes target feature
-  $ round llvm.x86.aesni.aesenc.512 8 +avx512f,+vaes
-  ValueError: Target intrinsic llvm.x86.aesni.aesenc.512 takes illegal type <8 x i64>
+  $ round llvm.x86.aesni.aesenc.512 8 +avx512f
+  ValueError: llvm.x86.aesni.aesenc.512 requires the vaes target feature
 
 lddqu is an unaligned load (lddqu_asm.mi), for SSE3 and AVX as in LLVM.
 

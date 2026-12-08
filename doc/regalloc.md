@@ -777,7 +777,12 @@ A fixed early-clobber result reserves its register before the allocator
 places inputs. If the register already holds a value, the allocator moves
 or spills it and resolves the inputs from their new locations. A class
 early-clobber result instead takes its register after the inputs are placed,
-while even dying inputs still occupy theirs. The lookahead
+while even dying inputs still occupy theirs, and not in a register a
+fixed result or a clobber of the operation writes: inline assembly around
+`cpuid` writes `={dx}` beside an `=&r`, which, placed in RDX first, was
+moved out of it by a copy in front of the asm (test/x86/regalloc/
+early_clobber.ll). The other results come after the fixed ones, which
+they neither claim nor share a clobbered register with. The lookahead
 (`regalloc/flow.py`) records a fixed early-clobber result as a clobber
 before the operation's reads, as it does a fixed input, so a value the
 operation reads is not placed in that register in the first place: a

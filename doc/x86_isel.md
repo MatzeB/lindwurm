@@ -1809,7 +1809,9 @@ for one variable, which it does, where llc calls again.
   `aesimc` and `aeskeygenassist` (clang's `_mm_aes*_si128`) are their
   instructions with the `aes` feature, the VEX forms under AVX (x86/vex.py)
   and EVEX with VL and VAES (x86/evex.py); the `.256` rounds are VAES's YMM
-  forms with `vaes` (`_aes()` in x86/isel/_isel_vectors.py). A load of the
+  forms with `vaes`, the `.512` ones its ZMM forms with `vaes` and
+  `avx512f` (`_aes()` in x86/isel/_isel_vectors.py), or two YMM rounds in a
+  graph of YMM pieces (x86/isel/wide_intrinsics.py). A load of the
   round key, or of the one operand of AESIMC and AESKEYGENASSIST, that only
   the call reads is the memory operand, aligned for SSE as with PCLMULQDQ;
   the state of a round is never one, as LLVM does not commute them. The

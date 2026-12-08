@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 124 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 128 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 109 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,452 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 1,448 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -54,11 +54,11 @@ groups address reported inputs. Before selection, the reader upgrades older
   operand stays one, and a step of one is LOCK INC or DEC where the
   condition does not read CF. x86/isel/atomic_rewrites.py makes the RMWs
   whose result only these flags decide such calls.
-- AES rounds at 128 and 256 bits, plus AESIMC and AESKEYGENASSIST, have
-  appropriate register/memory forms, immediate handling, and feature
-  checks. Existing VEX/EVEX passes can change encodings where legal. VAES
-  round keys can still miss a separate load-and-broadcast fold. The four
-  distinct 512-bit round IDs are missing.
+- AES rounds at 128, 256 and 512 bits, plus AESIMC and AESKEYGENASSIST,
+  have appropriate register/memory forms, immediate handling, and feature
+  checks. Existing VEX/EVEX passes can change encodings where legal. A
+  512-bit round in a graph of YMM pieces becomes two YMM rounds. VAES
+  round keys can still miss a separate load-and-broadcast fold.
 - SSE3 and AVX LDDQU are lowered to alignment-one loads at the call's state
   by `x86/isel/memops.py`. Ordinary load legalization and address matching
   then handle them.
@@ -1008,16 +1008,16 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.aesencwide256kl` | `{ i8, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64> } (ptr, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>)` | `unknown` | — | defines EFLAGS, 9 results | Missing |
 | `llvm.x86.aesni.aesdec` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D | Well |
 | `llvm.x86.aesni.aesdec.256` | `<4 x i64> (<4 x i64>, <4 x i64>)` | `none` | — | D | Well |
-| `llvm.x86.aesni.aesdec.512` | `<8 x i64> (<8 x i64>, <8 x i64>)` | `none` | — | D | Missing |
+| `llvm.x86.aesni.aesdec.512` | `<8 x i64> (<8 x i64>, <8 x i64>)` | `none` | — | D | Well |
 | `llvm.x86.aesni.aesdeclast` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D | Well |
 | `llvm.x86.aesni.aesdeclast.256` | `<4 x i64> (<4 x i64>, <4 x i64>)` | `none` | — | D | Well |
-| `llvm.x86.aesni.aesdeclast.512` | `<8 x i64> (<8 x i64>, <8 x i64>)` | `none` | — | D | Missing |
+| `llvm.x86.aesni.aesdeclast.512` | `<8 x i64> (<8 x i64>, <8 x i64>)` | `none` | — | D | Well |
 | `llvm.x86.aesni.aesenc` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D | Well |
 | `llvm.x86.aesni.aesenc.256` | `<4 x i64> (<4 x i64>, <4 x i64>)` | `none` | — | D | Well |
-| `llvm.x86.aesni.aesenc.512` | `<8 x i64> (<8 x i64>, <8 x i64>)` | `none` | — | D | Missing |
+| `llvm.x86.aesni.aesenc.512` | `<8 x i64> (<8 x i64>, <8 x i64>)` | `none` | — | D | Well |
 | `llvm.x86.aesni.aesenclast` | `<2 x i64> (<2 x i64>, <2 x i64>)` | `none` | — | D | Well |
 | `llvm.x86.aesni.aesenclast.256` | `<4 x i64> (<4 x i64>, <4 x i64>)` | `none` | — | D | Well |
-| `llvm.x86.aesni.aesenclast.512` | `<8 x i64> (<8 x i64>, <8 x i64>)` | `none` | — | D | Missing |
+| `llvm.x86.aesni.aesenclast.512` | `<8 x i64> (<8 x i64>, <8 x i64>)` | `none` | — | D | Well |
 | `llvm.x86.aesni.aesimc` | `<2 x i64> (<2 x i64>)` | `none` | — | D | Well |
 | `llvm.x86.aesni.aeskeygenassist` | `<2 x i64> (<2 x i64>, i8)` | `none` | 1 | D | Well |
 | `llvm.x86.encodekey128` | `{ i32, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64> } (i32, <2 x i64>)` | `unknown` | — | defines EFLAGS, 7 results | Missing |

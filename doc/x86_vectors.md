@@ -1724,7 +1724,14 @@ immediate, with AVX-512F and with VL for the shorter forms
 operand; one of the second or first takes that place with the table
 permuted (`_permuted_table()`), keeping tied the operand llc ties. Vector
 legalization splits the 512-bit forms when the graph uses narrower pieces
-and VL supplies the shorter instructions. Transfer
+and VL supplies the shorter instructions. Without VL, which libaegis's
+AVX-512 code for `-march=haswell` lacks, it expands them instead into the
+AND, OR and XOR of their truth table (`expand_ternary_logic()` in
+x86/isel/wide_intrinsics.py): a Shannon expansion on the first operand,
+whose two halves of the table, when equal, complementary or constant,
+need one operation or none; otherwise `low ^ (a & (high ^ low))`. No
+table takes more than eight operations, `a ^ b ^ c` two, a bitwise select
+three. Transfer
 groups supported, register-only 512-bit PCLMUL and ternary-logic calls with
 neighboring reads in the same block, so their state edges do not prevent
 folding a later single-use load. Stores and other ordered effects still

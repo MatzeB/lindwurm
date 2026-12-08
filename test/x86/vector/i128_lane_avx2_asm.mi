@@ -1,0 +1,48 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The high 128-bit lane of a YMM vector through a bitcast to <2 x i128>
+// (i128_lane_avx2.ll), which vector legalization does not take for a YMM
+// operation.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @high_half(ptr, <4 x i64>, <4 x i64>) #0
+attributes #0 = { "target-cpu"="haswell" "target-features"="+avx,+avx2,+sse4.2" }
+}
+g = import generic
+func @high_half {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+sse4.2"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<<4 x i64>>, %b:llvm<<4 x i64>>):
+    %x:llvm<<4 x i64>> = g.xor %a, %b
+    %w:llvm<<2 x i128>> = g.bitcast %x
+    %1:llvm<i64> = g.iconst [1]
+    %h:llvm<i128> = g.extract_element %w, %1
+    %v:llvm<<2 x i64>> = g.bitcast %h
+    %2:llvm<<2 x i64>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 poison, i32 poison>"]
+    %y:llvm<<4 x i64>> = g.shuffle_vector %v, %2, %3
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 poison, i64 poison, i64 0, i64 0>"]
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 6, i32 7>"]
+    %z:llvm<<4 x i64>> = g.shuffle_vector %y, %4, %5
+    %6:state = g.store [align=16] %z, %out, %0
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// high_half:
+// 	.cfi_startproc
+// 	vxorps	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vmovq	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vpextrq	$1, %xmm0, %rax
+// 	vpinsrq	$1, %rax, %xmm1, %xmm1
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vinserti128	$1, %xmm0, %ymm1, %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vperm2i128	$48, %ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```

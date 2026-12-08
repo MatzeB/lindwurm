@@ -93,3 +93,42 @@ body:
 exit:
   ret i32 %next
 }
+
+; As cpuid around a saved rbx (libaegis): an early-clobber output beside
+; fixed outputs in eax, ecx and edx, two of them tied to inputs. The output
+; takes none of their registers. (x + y) + 7 * 5 + 31 * 13 + 131 * 11.
+define i32 @fixed_beside(i32 %x, i32 %y) {
+  %r = call { i32, i32, i32, i32 } asm "movl $$5, $1\0A\09movl $$11, %edx\0A\09addl %ecx, %eax\0A\09movl $$13, %ecx", "={ax},=&r,={cx},={dx},0,2,~{cc}"(i32 %x, i32 %y)
+  %a = extractvalue { i32, i32, i32, i32 } %r, 0
+  %b = extractvalue { i32, i32, i32, i32 } %r, 1
+  %c = extractvalue { i32, i32, i32, i32 } %r, 2
+  %d = extractvalue { i32, i32, i32, i32 } %r, 3
+  %b7 = mul i32 %b, 7
+  %c31 = mul i32 %c, 31
+  %d131 = mul i32 %d, 131
+  %s0 = add i32 %a, %b7
+  %s1 = add i32 %s0, %c31
+  %s2 = add i32 %s1, %d131
+  ret i32 %s2
+}
+
+; The second and third arguments of `@weigh` (early_clobber_check.ll)
+; ask for edx, which a fixed output or a clobber takes; the ordinary
+; output goes elsewhere. weigh(a, b, c, d) is a + 3 * b + 7 * c + 15 * d.
+declare i32 @weigh(i32, i32, i32, i32)
+
+; An ordinary output beside a fixed one in edx: weigh(y, 11, x + 1, x).
+define i32 @class_beside_fixed(i32 %x, i32 %y) {
+  %r = call { i32, i32 } asm "movl $$11, %edx\0A\09leal 1($2), $0", "=r,={dx},r"(i32 %x)
+  %a = extractvalue { i32, i32 } %r, 0
+  %d = extractvalue { i32, i32 } %r, 1
+  %w = call i32 @weigh(i32 %y, i32 %d, i32 %a, i32 %x)
+  ret i32 %w
+}
+
+; An ordinary output beside a clobber of edx: weigh(y, x, x + 1, x).
+define i32 @class_beside_clobber(i32 %x, i32 %y) {
+  %a = call i32 asm "leal 1($1), $0\0A\09movl $$11, %edx", "=r,r,~{edx}"(i32 %x)
+  %w = call i32 @weigh(i32 %y, i32 %x, i32 %a, i32 %x)
+  ret i32 %w
+}
