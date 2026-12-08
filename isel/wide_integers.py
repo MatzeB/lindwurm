@@ -74,6 +74,7 @@ from llvm_ir.constants import (
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, IntegerType, VectorType
+from mir.arbitrary import ARBITRARY
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
@@ -1002,7 +1003,9 @@ def _rewrite(
     if name in (ops.I_Load, ops.I_Store):
         _memory(operation, layout, parallel_loads)
         return
-    if name in (I_JoinIntegers, I_ExtractInteger):
+    if name in (I_JoinIntegers, I_ExtractInteger) or name is ARBITRARY:
+        # An ARBITRARY feeds an argument the target sets, as the result
+        # of a second return is (doc/returns_twice.md): it stays one value.
         return
     if name in (*ops.NONTERMINATING_CALLS, ops.I_Invoke, ops.I_Return):
         # The target passes the limbs as its ABI says; an intrinsic of more
@@ -1147,6 +1150,7 @@ _WIDE_BOUNDARIES = frozenset(
         ops.I_Return,
         I_JoinIntegers,
         I_ExtractInteger,
+        ARBITRARY,
     )
 )
 

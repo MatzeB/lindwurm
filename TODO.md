@@ -203,7 +203,7 @@ Nobody works on these unless the user lifts the exclusion.
 
 - Returns-twice calls (`setjmp`, `vfork`, `__builtin_setjmp`) have their
   abnormal edges (doc/returns_twice.md). Left: `__builtin_longjmp` in a function with
-  returns-twice calls, and an `invoke` there; keeping values across the
+  returns-twice calls; keeping values across the
   setjmp in callee-saved registers, which the jump restores, instead of
   clobbering every register on entry; and removing codex_2's slot-sharing
   guard (`call_returns_twice`, `EXPOSES_RETURNS_TWICE`) once it is on

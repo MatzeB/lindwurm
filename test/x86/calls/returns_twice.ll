@@ -412,6 +412,162 @@ done:
   ret void
 }
 
+; An invoke that may jump back: a normal edge into a join, a landing pad and
+; an abnormal edge.
+define i32 @invoked(i32 %n) #4 personality ptr @__gcc_personality_v0 {
+entry:
+  %v = alloca i32, align 4
+  store volatile i32 %n, ptr %v, align 4
+  %r = call i32 @_setjmp(ptr @env) #12
+  %z = icmp eq i32 %r, 0
+  br i1 %z, label %first, label %second
+first:
+  %x = invoke i32 @value_or_jump(i32 %n)
+          to label %join unwind label %pad
+second:
+  %l = load volatile i32, ptr %v, align 4
+  %s = add i32 %l, %r
+  br label %join
+join:
+  %p = phi i32 [ %x, %first ], [ %s, %second ]
+  ret i32 %p
+pad:
+  %lp = landingpad { ptr, i32 }
+          cleanup
+  resume { ptr, i32 } %lp
+}
+
+define i32 @value_or_jump(i32 %n) #2 {
+  %zero = icmp eq i32 %n, 0
+  br i1 %zero, label %value, label %jump
+value:
+  ret i32 77
+jump:
+  %j = mul i32 %n, 10
+  call void @jump_env(i32 %j)
+  unreachable
+}
+
+declare i32 @__gcc_personality_v0(...)
+
+; setjmp itself invoked.
+define i32 @invoked_setjmp(i32 %n) #4 personality ptr @__gcc_personality_v0 {
+entry:
+  %r = invoke i32 @_setjmp(ptr @env) #12
+          to label %cont unwind label %pad
+cont:
+  %z = icmp eq i32 %r, 0
+  br i1 %z, label %first, label %second
+first:
+  call void @deep1(i32 %n)
+  ret i32 -1
+second:
+  ret i32 %r
+pad:
+  %lp = landingpad { ptr, i32 }
+          cleanup
+  resume { ptr, i32 } %lp
+}
+
+; A call that may jump back and returns its result in memory.
+define i32 @big_jump(i32 %n) #4 {
+  %r = call i32 @_setjmp(ptr @env) #12
+  %z = icmp eq i32 %r, 0
+  br i1 %z, label %first, label %second
+first:
+  %b = call { i64, i64, i64, i64 } @big_or_jump(i32 %n)
+  %b0 = extractvalue { i64, i64, i64, i64 } %b, 0
+  %b1 = extractvalue { i64, i64, i64, i64 } %b, 1
+  %b2 = extractvalue { i64, i64, i64, i64 } %b, 2
+  %b3 = extractvalue { i64, i64, i64, i64 } %b, 3
+  %s01 = add i64 %b0, %b1
+  %s23 = add i64 %b2, %b3
+  %s = add i64 %s01, %s23
+  %t = trunc i64 %s to i32
+  ret i32 %t
+second:
+  %u = add i32 %r, 100
+  ret i32 %u
+}
+
+define { i64, i64, i64, i64 } @big_or_jump(i32 %n) #2 {
+  %zero = icmp eq i32 %n, 0
+  br i1 %zero, label %value, label %jump
+value:
+  ret { i64, i64, i64, i64 } { i64 1, i64 2, i64 3, i64 4 }
+jump:
+  call void @jump_env(i32 %n)
+  unreachable
+}
+
+; A setjmp of our own that returns in RAX, RDX and XMM0 at once, and its
+; longjmp, which sets all three: a buffer of the return address, the stack
+; pointer behind it and the callee-saved registers.
+define void @rt_setjmp(ptr %buf) naked noinline nounwind {
+  call void asm sideeffect "movq (%rsp), %rax\0A\09movq %rax, (%rdi)\0A\09leaq 8(%rsp), %rax\0A\09movq %rax, 8(%rdi)\0A\09movq %rbx, 16(%rdi)\0A\09movq %rbp, 24(%rdi)\0A\09movq %r12, 32(%rdi)\0A\09movq %r13, 40(%rdi)\0A\09movq %r14, 48(%rdi)\0A\09movq %r15, 56(%rdi)\0A\09xorl %eax, %eax\0A\09xorl %edx, %edx\0A\09xorps %xmm0, %xmm0\0A\09retq", ""()
+  unreachable
+}
+
+define void @rt_longjmp(ptr %buf, i64 %a, i64 %d, double %x) naked noinline noreturn nounwind {
+  call void asm sideeffect "movq 16(%rdi), %rbx\0A\09movq 24(%rdi), %rbp\0A\09movq 32(%rdi), %r12\0A\09movq 40(%rdi), %r13\0A\09movq 48(%rdi), %r14\0A\09movq 56(%rdi), %r15\0A\09movq 8(%rdi), %rsp\0A\09movq %rsi, %rax\0A\09jmpq *(%rdi)", ""()
+  unreachable
+}
+
+; Returns-twice calls returning a double, an i128 and a pair: the second
+; return brings 2.5 * n, n << 64 | n + 1, { n, n + 2 }.
+define i32 @twice_double(i32 %n) #4 {
+  %buf = alloca [8 x i64], align 16
+  %r = call double @rt_setjmp(ptr %buf) #12
+  %z = fcmp oeq double %r, 0.0
+  br i1 %z, label %first, label %second
+first:
+  %f = sitofp i32 %n to double
+  %x = fmul double %f, 2.5
+  call void @rt_longjmp(ptr %buf, i64 0, i64 0, double %x) #3
+  unreachable
+second:
+  %i = fptosi double %r to i32
+  ret i32 %i
+}
+
+define i32 @twice_i128(i32 %n) #4 {
+  %buf = alloca [8 x i64], align 16
+  %r = call i128 @rt_setjmp(ptr %buf) #12
+  %z = icmp eq i128 %r, 0
+  br i1 %z, label %first, label %second
+first:
+  %lo = zext i32 %n to i64
+  %hi = add i64 %lo, 1
+  call void @rt_longjmp(ptr %buf, i64 %lo, i64 %hi, double 0.0) #3
+  unreachable
+second:
+  %h128 = lshr i128 %r, 64
+  %h = trunc i128 %h128 to i32
+  %l = trunc i128 %r to i32
+  %m = mul i32 %h, 1000
+  %s = add i32 %m, %l
+  ret i32 %s
+}
+
+define i32 @twice_pair(i32 %n) #4 {
+  %buf = alloca [8 x i64], align 16
+  %r = call { i64, i64 } @rt_setjmp(ptr %buf) #12
+  %a = extractvalue { i64, i64 } %r, 0
+  %b = extractvalue { i64, i64 } %r, 1
+  %z = icmp eq i64 %a, 0
+  br i1 %z, label %first, label %second
+first:
+  %lo = zext i32 %n to i64
+  %hi = add i64 %lo, 2
+  call void @rt_longjmp(ptr %buf, i64 %lo, i64 %hi, double 0.0) #3
+  unreachable
+second:
+  %m = mul i64 %b, 1000
+  %s = add i64 %m, %a
+  %t = trunc i64 %s to i32
+  ret i32 %t
+}
+
 attributes #0 = { noinline noreturn nounwind }
 attributes #1 = { noreturn nounwind }
 attributes #2 = { noinline nounwind }

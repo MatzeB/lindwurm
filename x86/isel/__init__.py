@@ -1663,6 +1663,8 @@ class _MemoryAccess:
     state: Value | None = None
     optional_input_state: Value | None = field(default=None, repr=False)
     first_state: OpOperand | None = field(default=None, init=False, repr=False)
+    # Where the accesses go, by default the anchor's block.
+    block: Block | None = field(default=None, repr=False)
 
     def address(
         self,
@@ -1693,7 +1695,10 @@ class _MemoryAccess:
             )
 
     def begin(self, op: MIOperationName) -> MIOperation:
-        operation = new_mi_operation(op, isel_parent(self.ctx, self.anchor))
+        block = self.block
+        if block is None:
+            block = isel_parent(self.ctx, self.anchor)
+        operation = new_mi_operation(op, block)
         if self.state is None:
             _isel_state_op(
                 self.ctx,
@@ -2477,8 +2482,8 @@ def _isel_call(
     result_slot = None
     if calling_convention.return_pointer:
         # A frame slot for the result, its address the hidden first argument.
-        if tail or invoke:
-            raise ValueError("A tail call or invoke returning in memory")
+        if tail:
+            raise ValueError("A tail call returning in memory")
         return_type = g.call_properties(llvm_call).function_type.return_type
         result_slot = StackObject(
             ctx.data_layout.alloc_size(return_type),
@@ -2754,18 +2759,15 @@ def _isel_call(
         result_state = _isel_dynamic_stack.release_call_area(
             ctx, llvm_call, area_pointer, area_size, result_state
         )
+    if result_slot is not None and invoke:
+        # Its normal destination loads it (`_isel_eh.select_invoke()`).
+        ctx.invoke_result_slots[llvm_call] = result_slot
+        isel_map_state(ctx, llvm_call, result_state)
+        return result_state, None
     if result_slot is not None:
-        # The members come back from the frame slot.
-        access = _MemoryAccess(ctx, llvm_call)
-        access.state = result_state
-        parts = tuple(
-            access.load(_member_moves(member)[0], result_slot, offset)
-            for offset, member in _memory_result_members(
-                ctx, g.call_properties(llvm_call).function_type.return_type
-            )
+        parts, result_state = load_memory_result(
+            ctx, llvm_call, result_slot, result_state
         )
-        assert access.state is not None
-        result_state = access.state
     isel_map_state(ctx, llvm_call, result_state)
 
     result_constraints = [
@@ -2806,6 +2808,36 @@ def _isel_call(
             isel_map_value(ctx, llvm_call, result_value)
 
     return result_state, result_value
+
+
+def load_memory_result(
+    ctx: X86ISel,
+    llvm_call: Operation,
+    slot: StackObject,
+    state: Value,
+    block: Block | None = None,
+) -> tuple[tuple[Value, ...], Value]:
+    """The members of the result of `llvm_call` that came back in the frame
+    slot `slot`, loaded in `block`, by default the call's, from `state` on;
+    and the state behind the loads."""
+    access = _MemoryAccess(ctx, llvm_call, block=block)
+    access.state = state
+    parts = tuple(
+        access.load(_member_moves(member)[0], slot, offset)
+        for offset, member in _memory_result_members(
+            ctx, g.call_properties(llvm_call).function_type.return_type
+        )
+    )
+    assert access.state is not None
+    return parts, access.state
+
+
+def substitute_states(ctx: X86ISel) -> None:
+    """Have the readers of each state of `ctx.state_substitutes` read its
+    substitute, but for the operand defining the substitute."""
+    for state, keep, substitute in ctx.state_substitutes:
+        replace_uses_with(state, substitute)
+        keep.set(state)
 
 
 def _isel_call_state(ctx: X86ISel, llvm_call: Operation) -> Value | Forward:
@@ -4123,7 +4155,12 @@ def _isel_abnormal_dispatch(ctx: X86ISel, source: Operation) -> None:
     assert source_block is not INVALID_BLOCK
     block = isel_block(ctx, source_block)
     for edge in source_block.outs:
-        _isel_jumptarget(ctx, source_block, edge.dest)
+        # The jump sets the result, in the registers the arrival takes it in.
+        values = tuple(
+            _isel_eh._undef_value(ctx, part, block)
+            for part in _isel_eh.arrival_parts(edge.dest)
+        )
+        _isel_jumptarget(ctx, source_block, edge.dest, values=values)
     copy_successor_probabilities(source_block, block)
     new_mi_operation(ABNORMAL_DISPATCH, block, MIOperationProperties())
 
@@ -9442,6 +9479,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.standing = standing_states(graph)
     ctx.divrem_pairs = division_pairs(graph)
     function = _select_function(ctx)
+    substitute_states(ctx)
     function.exceptions = _isel_eh.function_exceptions(ir_function)
     remove_unused_block_arguments(function)
     function.constant_pool = list(graph.constant_pool)

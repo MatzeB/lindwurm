@@ -1,8 +1,9 @@
 """Abnormal edges of returns-twice calls (doc/returns_twice.md).
 
 In a function with a call that returns twice (`setjmp`, `vfork`), each call
-that may jump back ends its block as an invoke whose second edge leads to
-the function's one dispatch block, which ends in `ABNORMAL_DISPATCH` with
+that may jump back ends its block as an invoke whose last edge, the second
+or the third behind a landing pad, leads to the function's one dispatch
+block, which ends in `ABNORMAL_DISPATCH` with
 an edge to each *arrival*: the block where a second return lands. Both the
 dispatch block and the arrivals are `abnormal_entry`: entered with every
 register clobbered. For example

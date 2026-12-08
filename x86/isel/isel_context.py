@@ -65,6 +65,19 @@ class X86ISel(ISelContext):
     # The pointer to the memory a result too large for the registers goes to
     # (`CallingConvention.return_pointer`).
     return_pointer: Value | None = field(default=None, repr=False)
+    # The frame slot an invoke's result too large for the registers comes
+    # back in, loaded at the start of its normal destination
+    # (`_isel_eh.select_invoke()`).
+    invoke_result_slots: dict[Operation, StackObject] = field(
+        default_factory=dict, repr=False
+    )
+    # A state argument whose readers are to read another state instead, but
+    # for the one operand that defines that state from it: the loads at the
+    # start of an invoke's normal destination, which the destination's
+    # other operations follow.
+    state_substitutes: list[tuple[Value, OpOperand, Value]] = field(
+        default_factory=list, repr=False
+    )
     fp80_scratch: StackObject | None = None
     fp80_constants: dict[Value, int] = field(default_factory=dict, repr=False)
     # The incoming argument slot at each offset from the stack pointer of

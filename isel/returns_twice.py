@@ -5,7 +5,8 @@ MIR (doc/returns_twice.md).
 call with an abnormal edge a block that it ends, followed by a branch, and
 `llvm2mir()` has transferred that shape. `add_abnormal_edges()` turns the
 call and the branch into an invoke, the branch's edge its first, and adds
-its second into the dispatch block, which leads to each arrival. An
+its second into the dispatch block, which leads to each arrival; an
+`invoke` takes the abnormal edge as its third, behind its landing pad. An
 arrival takes its call's result as a block argument, which the dispatch
 block feeds an ARBITRARY value: the jump sets the result register.
 """
@@ -27,6 +28,7 @@ from mir.mifunction import (
     set_block_address,
     set_successor_probabilities,
     set_value_name,
+    successor_probabilities,
 )
 from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
@@ -56,15 +58,27 @@ def add_abnormal_edges(
     for call in plan.jumping:
         operation = operations[call]
         block = operation.block
-        branch = block.terminator()
-        assert branch.name is ops.I_Br and len(block.outs) == 1, branch.name
-        invalidate_operation(branch)
-        operation.name = ops.I_Invoke
-        block.operations.remove(operation)
-        block.operations.append(operation)
+        if operation.name is ops.I_Invoke:
+            # Its landing pad stays its second edge; the abnormal one takes
+            # its share from the likelier of the two.
+            assert len(block.outs) == 2
+            normal, unwind = successor_probabilities(block) or (_NORMAL, _ABNORMAL)
+            if normal >= unwind:
+                normal -= _ABNORMAL
+            else:
+                unwind -= _ABNORMAL
+            weights: tuple[int, ...] = (normal, unwind, _ABNORMAL)
+        else:
+            branch = block.terminator()
+            assert branch.name is ops.I_Br and len(block.outs) == 1, branch.name
+            invalidate_operation(branch)
+            operation.name = ops.I_Invoke
+            block.operations.remove(operation)
+            block.operations.append(operation)
+            weights = (_NORMAL, _ABNORMAL)
         (state_out,) = (r for r in operation.results if r.type is type_state)
         block.add_successor(dispatch, [state_out])
-        set_successor_probabilities(block, (_NORMAL, _ABNORMAL))
+        set_successor_probabilities(block, weights)
     arrivals = {arrival: call for call, arrival in plan.arrivals.items()}
     labels = None
     for receiver in plan.receivers:

@@ -37,7 +37,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
-from ir.ir import INVALID_BLOCK, Block, Operation, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ext_ops import I_JoinIntegers
@@ -52,8 +52,10 @@ from llvm_ir.globals import GlobalValue
 from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType
 from llvm_ir.types import Type as LLVMType
 from mir.exceptions import FunctionExceptions, exception_type_ids
-from mir.mifunction import MIFunction, landing_pads
+from mir.mifunction import MIFunction, is_abnormal_entry, landing_pads
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
+from mir.mistack import StackObject
+from mir.mistate import StateType
 from mir.returns_twice import is_dispatch
 
 from .. import isel
@@ -228,14 +230,49 @@ def landing_pad_arguments(ctx: X86ISel, source_block: Block, block: Block) -> No
 
 def arrival_arguments(ctx: X86ISel, source_block: Block, block: Block) -> None:
     """The result a second return of a returns-twice call arrives with: in
-    RAX, where the jump puts it (doc/returns_twice.md)."""
-    for value in source_block.arguments[1:]:
-        typ = g.value_type(value)
-        if not isinstance(typ, (IntegerType, PointerType)) or (
-            isinstance(typ, IntegerType) and typ.bits > 64
-        ):
-            raise ValueError(f"A returns-twice call returning {typ}")
-        isel_map_value(ctx, value, block.add_argument(FixedRegisterResult(R_RAX)))
+    the registers it returns in, where the jump puts it, one argument for
+    each (doc/returns_twice.md)."""
+    arguments = source_block.arguments[1:]
+    if not arguments:
+        return
+    call = arrival_call(source_block)
+    convention = isel._call_convention(ctx, call)
+    return_type = g.call_properties(call).function_type.return_type
+    if convention.return_pointer or any(
+        register in (isel._isel_fp80.R_ST0, isel._isel_fp80.R_ST1)
+        for register in convention.return_values
+    ):
+        raise ValueError(f"A returns-twice call returning {return_type}")
+    registers = [
+        block.add_argument(FixedRegisterResult(register))
+        for register in convention.return_values
+    ]
+    (value,) = arguments
+    if scalar_parts(return_type) is None:
+        (register,) = registers
+        isel_map_value(ctx, value, register)
+    else:
+        ctx.aggregate_parts[value] = from_abi_parts(ctx, return_type, registers, block)
+
+
+def arrival_call(source_block: Block) -> Operation:
+    """The returns-twice call whose arrival is `source_block`: the invoke
+    ending its predecessor other than the dispatch block."""
+    (source,) = (
+        edge.source for edge in source_block.ins if not is_dispatch(edge.source)
+    )
+    return source.terminator()
+
+
+def arrival_parts(source_block: Block) -> tuple[LLVMType, ...]:
+    """The types of the registers the result arrives in at the arrival
+    `source_block`, as `arrival_arguments()` makes them."""
+    if len(source_block.arguments) == 1:
+        return ()
+    return_type = g.call_properties(
+        arrival_call(source_block)
+    ).function_type.return_type
+    return abi_parts(return_type) or (return_type,)
 
 
 def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
@@ -252,8 +289,42 @@ def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
     return FunctionExceptions(personality.name, tuple(sorted(ids, key=ids.__getitem__)))
 
 
+def _load_invoke_result(
+    ctx: X86ISel, llvm_invoke: Operation, normal: Block, slot: StackObject
+) -> None:
+    """Load the result `llvm_invoke` returned in the frame slot `slot` at
+    the start of its normal destination, which only its normal edge enters
+    and which takes the result as nothing but that; the loads come first
+    in the destination's state (`isel.substitute_states()`)."""
+    if len(normal.ins) != 1 or any(
+        operand.value is g.result_value(llvm_invoke)
+        for operand in g.value_block(llvm_invoke).outs[0].operands
+    ):
+        raise ValueError(
+            "An invoke returning in memory whose normal destination has "
+            "other predecessors"
+        )
+    state = isel._add_block_arguments(ctx, normal)
+    block = isel_block(ctx, normal)
+    parts, after = isel.load_memory_result(ctx, llvm_invoke, slot, state, block)
+    loads = {part.owner for part in parts}
+    (first,) = (
+        use for use in state.uses if isinstance(use, OpOperand) and use.owner in loads
+    )
+    ctx.state_substitutes.append((state, first, after))
+    return_type = g.call_properties(llvm_invoke).function_type.return_type
+    if scalar_parts(return_type) is not None:
+        ctx.aggregate_parts[g.result_value(llvm_invoke)] = from_abi_parts(
+            ctx, return_type, parts, block
+        )
+    else:
+        (part,) = parts
+        isel_map_value(ctx, llvm_invoke, part)
+
+
 def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
-    """The call as terminator, its normal edge and its landing pad."""
+    """The call as terminator, its normal edge, its landing pad and its
+    abnormal edge, as it has them."""
     known = ctx.state_map.get(llvm_invoke)
     if known is not None:
         assert isinstance(known, Value)
@@ -262,11 +333,24 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     assert source_block is not INVALID_BLOCK
     block = isel_block(ctx, source_block)
     normal = g.value_block(llvm_invoke).outs[0].dest
-    unwind = g.value_block(llvm_invoke).outs[1].dest
-    assert isinstance(normal, Block) and isinstance(unwind, Block)
+    assert isinstance(normal, Block)
 
     state, result = isel._isel_call(ctx, llvm_invoke, invoke=True)
     assert isinstance(state, Value)
+    if is_abnormal_entry(normal):
+        # The arrival of a returns-twice call takes its result as it
+        # returns, in its registers (`arrival_arguments()`).
+        call = state.owner
+        assert isinstance(call, Operation)
+        registers = tuple(
+            value for value in call.results if not isinstance(value.type, StateType)
+        )
+        isel._isel_jumptarget(ctx, source_block, normal, state=state, values=registers)
+        _invoke_side_edges(ctx, llvm_invoke, source_block, block, state)
+        return state
+    slot = ctx.invoke_result_slots.get(llvm_invoke)
+    if slot is not None:
+        _load_invoke_result(ctx, llvm_invoke, normal, slot)
     # A struct result is one value per member, which `_isel_call` has put
     # into `aggregate_parts` already; they stand for it on the normal edge.
     struct = (
@@ -274,7 +358,9 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
         is not None
     )
     results = (
-        ctx.aggregate_parts[g.result_value(llvm_invoke)]
+        ()
+        if slot is not None
+        else ctx.aggregate_parts[g.result_value(llvm_invoke)]
         if struct
         else ()
         if result is None
@@ -307,28 +393,47 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
         elif result is not None:
             isel_map_value(ctx, llvm_invoke, result)
     isel._isel_jumptarget(ctx, source_block, normal, state=state, values=tuple(values))
-    if is_dispatch(unwind):
+    _invoke_side_edges(ctx, llvm_invoke, source_block, block, state)
+    return state
+
+
+def _invoke_side_edges(
+    ctx: X86ISel,
+    llvm_invoke: Operation,
+    source_block: Block,
+    block: Block,
+    state: Value,
+) -> None:
+    """The edges of an invoke behind its normal one: to its landing pad, to
+    the dispatch block of abnormal edges, or both, in this order."""
+    unwind = None
+    abnormal = None
+    for edge in g.value_block(llvm_invoke).outs[1:]:
+        if is_dispatch(edge.dest):
+            abnormal = edge.dest
+        else:
+            unwind = edge.dest
+    if unwind is not None:
+        # The landing pad: the unwinder sets its arguments, and the call
+        # passes them nothing.
+        isel._isel_jumptarget(
+            ctx,
+            source_block,
+            unwind,
+            state=state,
+            values=tuple(_undef_value(ctx, PointerType(0), block) for _ in range(2)),
+        )
+        # The pad follows its invoke: its jump on to the IR's landing block
+        # is selected here, in front of whatever else is waiting.
+        terminator = unwind.terminator()
+        if terminator not in ctx.state_map:
+            if terminator.name is generic_ops.I_Br and len(unwind.outs) == 1:
+                isel._isel_br(ctx, terminator)
+                isel_map_state(ctx, terminator, None)
+            else:
+                isel_enqueue_terminator(ctx, terminator)
+    if abnormal is not None:
         # The abnormal edge of a call that may jump back passes its state
         # alone (doc/returns_twice.md).
-        isel._isel_jumptarget(ctx, source_block, unwind, state=state, values=())
-        isel_enqueue_terminator(ctx, unwind.terminator())
-        return state
-    # The landing pad: the unwinder sets its arguments, and the call passes
-    # them nothing.
-    isel._isel_jumptarget(
-        ctx,
-        source_block,
-        unwind,
-        state=state,
-        values=tuple(_undef_value(ctx, PointerType(0), block) for _ in range(2)),
-    )
-    # The pad follows its invoke: its jump on to the IR's landing block is
-    # selected here, in front of whatever else is waiting.
-    terminator = unwind.terminator()
-    if terminator not in ctx.state_map:
-        if terminator.name is generic_ops.I_Br and len(unwind.outs) == 1:
-            isel._isel_br(ctx, terminator)
-            isel_map_state(ctx, terminator, None)
-        else:
-            isel_enqueue_terminator(ctx, terminator)
-    return state
+        isel._isel_jumptarget(ctx, source_block, abnormal, state=state, values=())
+        isel_enqueue_terminator(ctx, abnormal.terminator())

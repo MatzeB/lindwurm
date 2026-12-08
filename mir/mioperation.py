@@ -229,8 +229,11 @@ class ControlFlowShape(Enum):
     INVOKE = auto()
     """Two edges from a call that may throw: `outs[0]` continues when it
     returns, `outs[1]` is where the unwinder lands when it throws, a
-    landing-pad block (`MIBlockProperties.landing_pad`). Only `outs[0]` can
-    fall through; nothing ever jumps to `outs[1]`. The call's register results
+    landing-pad block (`MIBlockProperties.landing_pad`). A call that may
+    jump back to a returns-twice call has its abnormal edge into the
+    dispatch block (mir/returns_twice.py) as `outs[1]`, or as a third edge
+    behind its landing pad. Only `outs[0]` can fall through; nothing ever
+    jumps to the others. The call's register results
     exist on `outs[0]` only, and as all edge copies go in front of the
     terminator, they happen before the call, which is right for both."""
 

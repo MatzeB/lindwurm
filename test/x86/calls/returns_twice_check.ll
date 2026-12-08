@@ -17,6 +17,14 @@ target triple = "x86_64-unknown-linux-gnu"
 @name9 = private constant [15 x i8] c"disjoint slots\00"
 @name10 = private constant [14 x i8] c"demoted value\00"
 @name11 = private constant [24 x i8] c"__builtin_setjmp alloca\00"
+@name12 = private constant [21 x i8] c"invoke across a jump\00"
+@name13 = private constant [17 x i8] c"invoke returning\00"
+@name14 = private constant [15 x i8] c"invoked setjmp\00"
+@name15 = private constant [17 x i8] c"result in memory\00"
+@name16 = private constant [27 x i8] c"jump past result in memory\00"
+@name17 = private constant [22 x i8] c"second return in xmm0\00"
+@name18 = private constant [22 x i8] c"second return of i128\00"
+@name19 = private constant [24 x i8] c"second return of a pair\00"
 
 declare i32 @across(i32, i32, i32)
 declare i32 @pressure(i32)
@@ -30,6 +38,12 @@ declare i32 @local_store(i32)
 declare i32 @two_slots(i32)
 declare i32 @demoted(i1, i32)
 declare i32 @builtin_dynamic(i32)
+declare i32 @invoked(i32)
+declare i32 @invoked_setjmp(i32)
+declare i32 @big_jump(i32)
+declare i32 @twice_double(i32)
+declare i32 @twice_i128(i32)
+declare i32 @twice_pair(i32)
 declare i32 @puts(ptr)
 
 define i32 @check(i1 %ok, ptr %name) {
@@ -90,5 +104,37 @@ define i32 @main() {
   %c11 = icmp eq i32 %v11, 1311
   %e11 = call i32 @check(i1 %c11, ptr @name11)
   %s11 = add i32 %s10, %e11
-  ret i32 %s11
+  %v12 = call i32 @invoked(i32 5)
+  %c12 = icmp eq i32 %v12, 55
+  %e12 = call i32 @check(i1 %c12, ptr @name12)
+  %s12 = add i32 %s11, %e12
+  %v13 = call i32 @invoked(i32 0)
+  %c13 = icmp eq i32 %v13, 77
+  %e13 = call i32 @check(i1 %c13, ptr @name13)
+  %s13 = add i32 %s12, %e13
+  %v14 = call i32 @invoked_setjmp(i32 9)
+  %c14 = icmp eq i32 %v14, 9
+  %e14 = call i32 @check(i1 %c14, ptr @name14)
+  %s14 = add i32 %s13, %e14
+  %v15 = call i32 @big_jump(i32 0)
+  %c15 = icmp eq i32 %v15, 10
+  %e15 = call i32 @check(i1 %c15, ptr @name15)
+  %s15 = add i32 %s14, %e15
+  %v16 = call i32 @big_jump(i32 4)
+  %c16 = icmp eq i32 %v16, 104
+  %e16 = call i32 @check(i1 %c16, ptr @name16)
+  %s16 = add i32 %s15, %e16
+  %v17 = call i32 @twice_double(i32 3)
+  %c17 = icmp eq i32 %v17, 7
+  %e17 = call i32 @check(i1 %c17, ptr @name17)
+  %s17 = add i32 %s16, %e17
+  %v18 = call i32 @twice_i128(i32 6)
+  %c18 = icmp eq i32 %v18, 7006
+  %e18 = call i32 @check(i1 %c18, ptr @name18)
+  %s18 = add i32 %s17, %e18
+  %v19 = call i32 @twice_pair(i32 5)
+  %c19 = icmp eq i32 %v19, 7005
+  %e19 = call i32 @check(i1 %c19, ptr @name19)
+  %s19 = add i32 %s18, %e19
+  ret i32 %s19
 }

@@ -5,7 +5,10 @@
 the calls that may jump back to one (`may_jump_back()`), and gives each a
 block of its own that it ends, followed by nothing but a branch: the
 transfer to MIR makes those calls invokes with an abnormal edge into the
-dispatch block (isel/llvm2mir.py, mir/returns_twice.py). It then demotes
+dispatch block (isel/llvm2mir.py, mir/returns_twice.py). An `invoke` ends
+its block already; one that returns twice gets a new block on its normal
+edge for its arrival, and so does one with a result whose normal
+destination has other predecessors, where a demoted result is stored. It then demotes
 to the stack every value used where, with those edges, its definition no
 longer dominates the use: an entry-block alloca, a store behind the
 definition, a load in front of each such use. A returns-twice call's own
@@ -142,12 +145,16 @@ def prepare_returns_twice(function: Function) -> ReturnsTwicePlan | None:
     namer = Namer(function)
     plan = ReturnsTwicePlan()
     for call in calls:
-        if isinstance(call, Invoke):
-            raise ValueError("An invoke that returns twice is not supported")
         if _intrinsic(call) == SJLJ_SETJMP:
+            if isinstance(call, Invoke):
+                raise ValueError("An invoke of llvm.eh.sjlj.setjmp")
             plan.receivers.append(_lower_builtin_setjmp(function, call, namer))
             continue
-        arrival = _split_after(function, call, namer, "arrival")
+        arrival = (
+            _split_normal_edge(function, call, namer, "arrival")
+            if isinstance(call, Invoke)
+            else _split_after(function, call, namer, "arrival")
+        )
         plan.arrivals[call] = arrival
         plan.receivers.append(arrival)
         plan.jumping.append(call)
@@ -160,19 +167,27 @@ def prepare_returns_twice(function: Function) -> ReturnsTwicePlan | None:
                 continue
             if not may_jump_back(instruction):
                 continue
-            if isinstance(instruction, Invoke):
-                raise ValueError(
-                    "An invoke in a function with returns-twice calls is not supported"
-                )
             if _intrinsic(instruction) is not None:
                 raise ValueError(
                     "__builtin_longjmp in a function with returns-twice calls is "
                     "not supported"
                 )
-            # The rest of the block lands behind the call, and is visited
-            # next, as `reached` grows with it.
-            reached.add(_split_after(function, instruction, namer, "resume"))
+            if not isinstance(instruction, Invoke):
+                # The rest of the block lands behind the call, and is
+                # visited next, as `reached` grows with it.
+                reached.add(_split_after(function, instruction, namer, "resume"))
             plan.jumping.append(instruction)
+    # An invoke's result counts as defined at the start of its normal
+    # destination (`_home()`), where a demoted one is stored: a block only
+    # its normal edge enters.
+    for block in list(function.basic_blocks):
+        invoke = block.instructions[-1] if block.instructions else None
+        if not isinstance(invoke, Invoke) or invoke.type is typ_void:
+            continue
+        normal = invoke.normal_destination
+        assert isinstance(normal, BasicBlock)
+        if _predecessor_count(function, normal) > 1:
+            _split_normal_edge(function, invoke, namer, "normal")
     # In function order: the transfer adds the abnormal edges in this order.
     jumping = set(plan.jumping)
     plan.jumping = [
@@ -294,6 +309,40 @@ def _split_after(
     return rest
 
 
+def _split_normal_edge(
+    function: Function, invoke: Invoke, namer: Namer, suffix: str
+) -> BasicBlock:
+    """Put a new block on the normal edge of `invoke`, which only that edge
+    enters; the new block."""
+    block = invoke.parent
+    normal = invoke.normal_destination
+    assert isinstance(normal, BasicBlock)
+    edge = BasicBlock()
+    edge.name = namer(f"{block.name or 'bb'}.{suffix}")
+    edge._parent = function
+    function.basic_blocks.insert(function.basic_blocks.index(block) + 1, edge)
+    branch = Br(None, (normal,))
+    branch._parent = edge
+    edge.instructions.append(branch)
+    set_operand(invoke, len(invoke.operands) - 2, edge)
+    # The unwind destination is a landing pad, never the normal one.
+    for phi in normal.instructions:
+        if not isinstance(phi, Phi):
+            break
+        for operand_index in range(1, len(phi.operands), 2):
+            if phi.operands[operand_index] is block:
+                set_operand(phi, operand_index, edge)
+    return edge
+
+
+def _predecessor_count(function: Function, block: BasicBlock) -> int:
+    return sum(
+        successor is block
+        for source in function.basic_blocks
+        for successor in _successors(source)
+    )
+
+
 def _successors(block: BasicBlock) -> list[BasicBlock]:
     if not block.instructions:
         return []
@@ -361,9 +410,7 @@ def _demote(function: Function, plan: ReturnsTwicePlan, namer: Namer) -> None:
     ]
     for block in function.basic_blocks:
         values.extend(
-            (instruction, plan.arrivals.get(instruction, block))
-            if isinstance(instruction, CallBase)
-            else (instruction, block)
+            (instruction, _home(instruction, plan))
             for instruction in block.instructions
             if instruction.type is not typ_void
         )
@@ -378,6 +425,20 @@ def _demote(function: Function, plan: ReturnsTwicePlan, namer: Namer) -> None:
         ]
         if uses:
             _demote_value(function, value, home, uses, plan, namer)
+
+
+def _home(instruction: Instruction, plan: ReturnsTwicePlan) -> BasicBlock:
+    """Where `instruction` counts as defined: a returns-twice call's result
+    at the start of its arrival, an invoke's at the start of its normal
+    destination, which only its normal edge enters, the others in their
+    block."""
+    if isinstance(instruction, CallBase) and instruction in plan.arrivals:
+        return plan.arrivals[instruction]
+    if isinstance(instruction, Invoke):
+        normal = instruction.normal_destination
+        assert isinstance(normal, BasicBlock)
+        return normal
+    return instruction.parent
 
 
 def _use_block(user: Instruction, index: int) -> BasicBlock:
@@ -442,6 +503,8 @@ def _store_point(
     if isinstance(value, Argument):
         return slot.parent.instructions[slot.parent.instructions.index(slot) + 1]
     assert isinstance(value, Instruction)
+    if isinstance(value, Invoke):
+        return _first_non_phi(home)
     if value in plan.arrivals or (
         isinstance(value, CallBase) and value in plan.jumping
     ):
@@ -451,10 +514,6 @@ def _store_point(
         return _first_non_phi(block)
     if isinstance(value, Phi):
         return _first_non_phi(value.parent)
-    if isinstance(value, Invoke):
-        normal = value.normal_destination
-        assert isinstance(normal, BasicBlock)
-        return _first_non_phi(normal)
     block = value.parent
     return block.instructions[block.instructions.index(value) + 1]
 

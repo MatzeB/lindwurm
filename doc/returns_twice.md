@@ -50,12 +50,16 @@ transferred function. The MIR side is mir/returns_twice.py.
 - **Returns-twice calls end their block.** The rest of the block becomes
   the call's *arrival* block, its only normal successor. In MIR the call is
   an `I_Invoke`, the terminator of its block, with the arrival as `outs[0]`.
+  An `invoke` that returns twice gets its arrival on its normal edge.
 - **The arrival is landing-pad-like.** It is entered by the first return
   along the normal edge and by every later one through the dispatch block.
   Its block arguments are the state and the call's result, which the
   dispatch edge feeds an ARBITRARY value: the jump sets the result
-  register, as the unwinder sets a landing pad's, so selection fixes the
-  argument to RAX. On entry every register
+  registers, as the unwinder sets a landing pad's. Selection gives the
+  arrival one argument for each register the call returns in, fixed to
+  it (RAX; RAX and RDX for an `i128` or a pair; XMM0 for a `double`); the
+  call passes its results there as they are, and the dispatch edge one
+  ARBITRARY for each. On entry every register
   is clobbered (`MIBlockProperties.abnormal_entry`): what lives into the
   arrival, other than its arguments, lives in memory or is
   rematerializable.
@@ -65,8 +69,9 @@ transferred function. The MIR side is mir/returns_twice.py.
   the callee, `noreturn` ones included (a `vfork` child's `_exit`). It ends
   its block too, as an `I_Invoke` whose `outs[1]` leads to the dispatch
   block, and the returns-twice calls themselves get the same edge, so that
-  what lives into their arrival is in memory when they first return. A
-  call not reachable from any arrival cannot jump to one: the buffer is
+  what lives into their arrival is in memory when they first return. An
+  `invoke` keeps its landing pad as `outs[1]` and takes the abnormal edge
+  as a third, `outs[2]`. A call not reachable from any arrival cannot jump to one: the buffer is
   set only when the setjmp has returned once in this activation.
 - **One dispatch block per function** (`ABNORMAL_DISPATCH`, shape
   `DISPATCH`) takes the state of every abnormal edge and has an edge to
@@ -101,7 +106,9 @@ such use. That is what the model asks for anyway, as every register is
 clobbered on entry to an arrival, and it gives the C semantics for
 variables modified between the setjmp and the jump: the last store wins.
 The returned value is defined, for this purpose, at the start of its
-arrival. What later MIR passes make live into an arrival dominates it, by
+arrival, and an invoke's at the start of its normal destination, which
+the preparation gives a block of its own where it has other predecessors,
+so that the store has a place only the normal edge reaches. What later MIR passes make live into an arrival dominates it, by
 SSA, and the register allocator stores it there.
 
 ## How passes see the edges
@@ -137,16 +144,21 @@ SSA, and the register allocator stores it there.
 - **No code in the dispatch block.** It dominates a receiver, and its
   frequency is the lowest there is, so placement takes its frequency to
   be infinite. The verifier rejects any code in it.
+- **Results in memory.** A call with an abnormal edge is an invoke, whose
+  register results exist on its normal edge only. One whose result is too
+  large for the registers loads it from its frame slot at the start of its
+  normal destination, the block behind it, whose state then starts behind
+  the loads; that serves any invoke whose normal destination has no other
+  predecessor.
 - **Emission.** The dispatch block has no code and no label. A call with
   an abnormal edge is emitted as a plain call; in the LSDA its call site
-  has no landing pad.
+  has no landing pad, or that of its landing pad if it is an `invoke`.
 
 ## Limits
 
-- An `invoke` in a function with returns-twice calls, which would need
-  three edges, a jumping call returning in memory, and a returns-twice
-  call whose result is no integer or pointer of at most 64 bits are
-  refused.
+- A returns-twice call whose result comes back in memory or in x87
+  registers is refused: the jump would have to fill the slot or the x87
+  stack, which no known function does.
 - Inline assembly is assumed not to `longjmp`, and `__builtin_longjmp`
   in a function with returns-twice calls is refused.
 - Every register being clobbered on entry is more than the jump does: it

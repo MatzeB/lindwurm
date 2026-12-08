@@ -823,7 +823,16 @@ def _check_control_flow(
         elif shape is ControlFlowShape.DISPATCH:
             _check_dispatch(ctx, block)
             return
-        elif expected is not None and len(block.outs) != expected:
+        elif (
+            expected is not None
+            and len(block.outs) != expected
+            # An invoke that may jump back has its abnormal edge last.
+            and not (
+                shape is ControlFlowShape.INVOKE
+                and len(block.outs) == 3
+                and is_dispatch(block.outs[2].dest)
+            )
+        ):
             ctx.error(
                 f"{shape.name} requires {expected} outgoing edges, "
                 f"got {len(block.outs)}"
@@ -841,7 +850,17 @@ def _check_control_flow(
         landing_pads = [is_landing_pad(edge.dest) for edge in block.outs]
         dispatches = [is_dispatch(edge.dest) for edge in block.outs]
         if shape is ControlFlowShape.INVOKE:
-            if landing_pads != [False, True] and dispatches != [False, True]:
+            # A normal successor, then a landing pad, the dispatch block of
+            # abnormal edges or both, in this order (doc/returns_twice.md).
+            kinds = [
+                "pad" if pad else "dispatch" if dispatch else "normal"
+                for pad, dispatch in zip(landing_pads, dispatches, strict=True)
+            ]
+            if kinds not in (
+                ["normal", "pad"],
+                ["normal", "dispatch"],
+                ["normal", "pad", "dispatch"],
+            ):
                 ctx.error("INVOKE needs a normal successor, then a landing pad")
         elif any(dispatches):
             ctx.error(f"{shape.name} edge must not target the dispatch block")
@@ -861,8 +880,8 @@ def _check_dispatch(ctx: MIVerifyContext, block: Block) -> None:
         ctx.error("DISPATCH requires at least one outgoing edge")
     for edge in block.ins:
         outs = edge.source.outs
-        if len(outs) != 2 or outs[1] is not edge:
-            ctx.error("The dispatch block is entered by the second edge of invokes")
+        if len(outs) not in (2, 3) or outs[-1] is not edge:
+            ctx.error("The dispatch block is entered by the last edge of invokes")
     for edge in block.outs:
         if not is_abnormal_entry(edge.dest) or is_dispatch(edge.dest):
             ctx.error("A DISPATCH edge must lead to an abnormal_entry arrival")
@@ -934,7 +953,7 @@ def _check_landing_pad(ctx: MIVerifyContext, block: Block) -> None:
         return
     edge = block.ins[0]
     outs = edge.source.outs
-    if len(outs) != 2 or outs[1] is not edge:
+    if len(outs) not in (2, 3) or outs[1] is not edge:
         ctx.error("A landing pad is entered by the second edge of its invoke")
     for argument, operand in zip(block.arguments, edge.operands, strict=False):
         if isinstance(argument.type, RegisterValueType):
