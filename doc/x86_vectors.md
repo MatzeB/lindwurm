@@ -323,6 +323,17 @@ Implemented operations:
 - The high halves of products of sign- or zero-extended words in dword
   lanes become PMULHW or PMULHUW, their low halves PMULLW, for whole XMM
   vectors and YMM ones with AVX2 (`word_high_product_rule()`).
+- A dword product whose factors are signed words, the high word and the
+  bit below it of one of them zero, is one PMADDWD (`_word_factors()`), as
+  LLVM's `combineMulToPMADDWD()` takes it: its high words multiply to
+  zero. Not on CPUs tuned `slow-pmaddwd`, nor in ZMM registers without
+  BW. Added to another dword vector, where only the add reads it, it is
+  one VPDPWSSD with AVX-512 VNNI (and VL below 512 bits) or AVX-VNNI
+  (`_word_product_sum()`), on CPUs tuned `fast-dpwssd` only: elsewhere
+  LLVM's machine combiner takes it apart again where its tied
+  accumulator lengthens a chain. The known bits that prove the factors
+  words do not see through products yet (`known_bits()`), so a product of
+  a product stays PMULLD.
 - Adjacent signed word products added into dword lanes become PMADDWD
   (VPMADDWD for AVX2 YMM vectors). `integer_multiply.py` matches an add of
   two multiplies of sign-extended even/odd shuffles before legalization
@@ -446,6 +457,11 @@ Implemented operations:
   as the lanes and needs no alignment. Vector legalization gives such a
   load's chunks loads of their own (doc/vector_legalization.md, step 9,
   "Loads that extensions narrow").
+  With AVX-512VL (and BW for words) every truncation of an XMM or YMM
+  register is one `vpmov*` instead (`_truncates_natively()`), as LLVM's
+  `LowerTRUNCATE()` takes it, unless a saturating pack matches: dwords
+  shifted right by 4 and truncated to bytes are `vpsrld` and `vpmovdb`.
+  The qwords of an XMM register stay one `pshufd`.
 - A signed i32 clamp to `[-32768, 32767]` followed by i16 truncation
   becomes PACKSSDW, in either clamp order and with commuted splat bounds.
   A tighter clamp keeps its min/max but needs no truncation shifts before
@@ -728,9 +744,13 @@ place, or of the upper half after `vextracti128`, then one
 `vextracti128` and `vpshufd`. A source that is a load loads each of them on
 its own instead. So GSM's words multiplied as longs stay in YMM registers.
 Truncations of qword lanes to dwords are a shuffle of the low dwords before
-legalization (`R_TRUNCATIONS_AS_SHUFFLES`), as in LLVM's
+legalization (`truncation_shuffle_rule()`), as in LLVM's
 `combineVectorTruncation()`: the even lanes of `<16 x i32>` for
-`<8 x i64>`, `vshufps` and `vpermq` (below).
+`<8 x i64>`, `vshufps` and `vpermq` (below), which are cheaper than a
+`vpmovqd` per half and a join. Not those of one YMM register with
+AVX-512VL, one `vpmovqd`. A graph that takes ZMM pieces selects the
+shuffle of the even lanes as `vpmovqd` of the ZMM register
+(`zmm_truncation()`).
 Before that, arithmetic with a constant whose result is only truncated
 takes the truncated operands (`R_NARROW_TRUNCATED_ARITHMETIC`), as LLVM's
 DAG combiner narrows binary operations under a truncation: the sums of an
@@ -1033,7 +1053,9 @@ zeroes the ZMM register above it, `zmm_zero_upper()`), those that put the
 lanes of one or two vectors anywhere in the result (`vpermw`, `vpermd`,
 `vpermq` with a constant of lane indices, `vpermt2w`, `vpermt2d`,
 `vpermt2q` for two, of byte lanes `vpermb` and `vpermt2b` with VBMI,
-`zmm_permute()`), the
+`zmm_permute()`), those that keep every second, fourth or eighth lane
+of one vector from the first, a truncation of wider lanes (`vpmovqd`,
+`zmm_truncation()`), the
 divisions of word and dword lanes by one constant (the multiply-high
 sequences, with one `vpermt2d` for SSE4.1's `psrlq` and `pblendw` and
 `vpminud` and an add for the saturating increment's compare, which would

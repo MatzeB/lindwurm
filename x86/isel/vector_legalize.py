@@ -119,6 +119,7 @@ from x86.isel.vector import (
     zmm_permute,
     zmm_registers,
     zmm_subvector,
+    zmm_truncation,
     zmm_zero_upper,
 )
 from x86.isel.vector_shifts import (
@@ -898,8 +899,9 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     (`vpmullw`, `vpmulld`, `vpmullq`), shifts of such lanes, bitcasts
     between vectors, the lane-wise intrinsics of `_ZMM_INTRINSICS`, integer
     add/and/or/xor reductions, conversions (`_zmm_conversion()`), splats of
-    a scalar, a scalar put into lane 0 of zeros, and the shuffles that join
-    or take apart 256-bit halves. The AVX-512 form of a lane-wise one works
+    a scalar, a scalar put into lane 0 of zeros, the shuffles that join or
+    take apart 256-bit halves, and those that truncate wider lanes
+    (`zmm_truncation()`). The AVX-512 form of a lane-wise one works
     on the whole register, lane by lane, so the 128-bit selection of the
     operation means the same with it (`zmm_form()` in
     x86/isel/_isel_vectors.py)."""
@@ -973,6 +975,7 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             or zmm_subvector(operation) is not None
             or zmm_zero_upper(operation) is not None
             or zmm_permute(operation, features) is not None
+            or zmm_truncation(operation, features) is not None
         )
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
         # Between vectors of qword lanes or of any lanes: the same register.
@@ -2202,7 +2205,7 @@ def legalize_x86_vectors(
     _convert_through_dwords(function)
     _step_casts(function, vectors)
     _run_rules(ctx, narrow_truncated_arithmetic_rule(features))
-    _run_rules(ctx, R_TRUNCATIONS_AS_SHUFFLES)
+    _run_rules(ctx, truncation_shuffle_rule(features))
     changed = lower_vector_masks(
         function,
         X86MaskTarget(policy),
@@ -2683,13 +2686,17 @@ def narrow_truncated_arithmetic_rule(
     )
 
 
-def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
+def _truncation_as_shuffle(
+    _ctx: RewriteContext, operation: Operation, features: X86Feature
+) -> bool:
     """Truncate qword lanes to dwords by a shuffle of the low dwords, as
     LLVM's x86 lowering does (`combineVectorTruncation()`): `trunc <8 x
     i64>` to `<8 x i32>` is the even lanes of the vector as `<16 x i32>`,
     `vshufps` and `vpermq` in YMM registers (x86/isel/ymm_shuffle.py), a
     `shufps` per 128-bit result otherwise, where each piece of the source
-    on its own would take a `pshufd` and the pieces then a join."""
+    on its own would take a `pshufd` and the pieces then a join. Not the
+    qwords of one YMM register under AVX-512VL, which one `vpmovqd`
+    truncates (`_truncates_natively()` of x86/isel/_isel_vectors.py)."""
     source = operation.operands[0].value
     source_type = g.value_type(source)
     typ = g.value_type(operation.results[0])
@@ -2700,6 +2707,11 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
         and typ.element_type == IntegerType(32)
         and typ.num_elements >= 4
         and typ.num_elements % 4 == 0
+    ):
+        return False
+    if (
+        typ.num_elements == 4
+        and (X86Feature.FeatureAVX512 | X86Feature.FeatureVLX) in features
     ):
         return False
     lanes = typ.num_elements
@@ -2731,9 +2743,10 @@ def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-R_TRUNCATIONS_AS_SHUFFLES = RewriteRule(
-    _truncation_as_shuffle, operations=(ops.I_Trunc,)
-)
+def truncation_shuffle_rule(features: X86Feature) -> RewriteRule[RewriteContext]:
+    return RewriteRule(
+        partial(_truncation_as_shuffle, features=features), operations=(ops.I_Trunc,)
+    )
 
 
 def _is_mask_vector(value: Value) -> bool:

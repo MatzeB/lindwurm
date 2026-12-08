@@ -1,0 +1,246 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Truncations and word products with AVX-512VL and VNNI
+// (vlx_truncation.ll): one vpmov* per XMM or YMM truncation but the
+// qwords of an XMM register (a shuffle), the even dwords of a ZMM register
+// as vpmovqd, dword products of signed words as vpmaddwd, added into
+// vpdpwssd on fast-dpwssd CPUs only.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i8> @dwords_to_bytes(<8 x i32>) #0
+declare <4 x i8> @xmm_dwords_to_bytes(<4 x i32>) #0
+declare <8 x i16> @dwords_to_words(<8 x i32>) #0
+declare <4 x i32> @qwords_to_dwords(<4 x i64>) #0
+declare <2 x i32> @xmm_qwords_to_dwords(<2 x i64>) #0
+declare <4 x i16> @qwords_to_words(<4 x i64>) #0
+declare void @zmm_qwords_to_dwords(ptr, ptr) #0
+declare <8 x i32> @word_product(<8 x i8>) #0
+declare <8 x i32> @word_product_sum(<8 x i8>, <8 x i8>) #0
+declare <8 x i32> @dword_product(<8 x i32>) #0
+declare <8 x i32> @word_product_sum_slow(<8 x i8>, <8 x i8>) #1
+attributes #0 = { "target-cpu"="znver5" }
+attributes #1 = { "target-cpu"="icelake-server" }
+}
+g = import generic
+func @dwords_to_bytes {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<8 x i32>>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 4, i32 4, i32 4, i32 4, i32 4, i32 4, i32 4, i32 4>"]
+    %s:llvm<<8 x i32>> = g.lshr %x, %1
+    %t:llvm<<8 x i8>> = g.trunc [flags=("nuw")] %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// dwords_to_bytes:
+// 	.cfi_startproc
+// 	vpsrld	$4, %ymm0, %ymm0
+// 	vpmovdb	%ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xmm_dwords_to_bytes {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %t:llvm<<4 x i8>> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<<4 x i8>>):
+}
+// ```output
+// xmm_dwords_to_bytes:
+// 	.cfi_startproc
+// 	vpmovdb	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dwords_to_words {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<8 x i32>>):
+    %t:llvm<<8 x i16>> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<<8 x i16>>):
+}
+// ```output
+// dwords_to_words:
+// 	.cfi_startproc
+// 	vpmovdw	%ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @qwords_to_dwords {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i64>>):
+    %t:llvm<<4 x i32>> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// qwords_to_dwords:
+// 	.cfi_startproc
+// 	vpmovqd	%ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xmm_qwords_to_dwords {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %t:llvm<<2 x i32>> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<<2 x i32>>):
+}
+// ```output
+// xmm_qwords_to_dwords:
+// 	.cfi_startproc
+// 	vpshufd	$136, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @qwords_to_words {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i64>>):
+    %t:llvm<<4 x i16>> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<<4 x i16>>):
+}
+// ```output
+// qwords_to_words:
+// 	.cfi_startproc
+// 	vpmovqw	%ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zmm_qwords_to_dwords {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<8 x i64>>, %1:state = g.load [align=64] %p, %0
+    %y:llvm<<8 x i64>> = g.mul %x, %x
+    %t:llvm<<8 x i32>> = g.trunc %y
+    %2:state = g.store [align=32] %t, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// zmm_qwords_to_dwords:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %zmm0
+// 	vpmovqd	%zmm0, %ymm0
+// 	vpmulld	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @word_product {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %a:llvm<<8 x i32>> = g.zext %x
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>"]
+    %m:llvm<<8 x i32>> = g.mul [flags=("nuw", "nsw")] %a, %1
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// word_product:
+// 	.cfi_startproc
+// 	vpmovzxbd	%xmm0, %ymm0
+// 	vpmaddwd	.Lconst.word_product.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.word_product.v256.0000000300000003000000030000000300000003000000030000000300000003:
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// ```
+func @word_product_sum {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<8 x i8>>, %y:llvm<<8 x i8>>):
+    %a:llvm<<8 x i32>> = g.zext %x
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>"]
+    %m:llvm<<8 x i32>> = g.mul [flags=("nuw", "nsw")] %a, %1
+    %b:llvm<<8 x i32>> = g.zext %y
+    %r:llvm<<8 x i32>> = g.add [flags=("nuw", "nsw")] %m, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// word_product_sum:
+// 	.cfi_startproc
+// 	vpmovzxbd	%xmm1, %ymm1
+// 	vpmovzxbd	%xmm0, %ymm0
+// 	vmovups	.Lconst.word_product_sum.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm2
+// 	vpdpwssd	%ymm2, %ymm0, %ymm1
+// 	vmovaps	%ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.word_product_sum.v256.0000000300000003000000030000000300000003000000030000000300000003:
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// ```
+func @dword_product {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<8 x i32>>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>"]
+    %m:llvm<<8 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// dword_product:
+// 	.cfi_startproc
+// 	vpmulld	.Lconst.dword_product.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.dword_product.v256.0000000300000003000000030000000300000003000000030000000300000003:
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// ```
+func @word_product_sum_slow {
+  attributes "target-cpu"="icelake-server"
+  ^entry(%0:state, %x:llvm<<8 x i8>>, %y:llvm<<8 x i8>>):
+    %a:llvm<<8 x i32>> = g.zext %x
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>"]
+    %m:llvm<<8 x i32>> = g.mul [flags=("nuw", "nsw")] %a, %1
+    %b:llvm<<8 x i32>> = g.zext %y
+    %r:llvm<<8 x i32>> = g.add [flags=("nuw", "nsw")] %m, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// word_product_sum_slow:
+// 	.cfi_startproc
+// 	vpmovzxbd	%xmm0, %ymm0
+// 	vpmaddwd	.Lconst.word_product_sum_slow.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm0, %ymm0
+// 	vpmovzxbd	%xmm1, %ymm1
+// 	vpaddd	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.word_product_sum_slow.v256.0000000300000003000000030000000300000003000000030000000300000003:
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// ```

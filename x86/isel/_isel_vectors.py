@@ -80,6 +80,7 @@ from x86.isel.vector import (
     zero_lane_insert,
     zmm_permute,
     zmm_subvector,
+    zmm_truncation,
     zmm_zero_upper,
 )
 
@@ -1774,8 +1775,9 @@ def _zmm_shuffle(
     of a scalar, two 256-bit vectors joined (`vinserti64x4 $1`, the lower
     one read as the ZMM register around it), a 256-bit half taken out
     (`vextracti64x4`), the low 128 or 256 bits kept with zeros above
-    (`zmm_zero_upper()`) and the lanes of one or two vectors put anywhere
-    in the result (`zmm_permute()`)."""
+    (`zmm_zero_upper()`), every second, fourth or eighth lane kept by a
+    truncation of wider lanes (`zmm_truncation()`) and the lanes of one or
+    two vectors put anywhere in the result (`zmm_permute()`)."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     if (
@@ -1787,6 +1789,11 @@ def _zmm_shuffle(
     kept = zmm_zero_upper(instruction)
     if kept is not None:
         return _zero_upper_zmm(ctx, block, a, kept)
+    wide = zmm_truncation(instruction, ctx.policy.features)
+    if wide is not None:
+        letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
+        narrow = letter[element_bits(typ)]
+        return _unary(ctx, block, getattr(ins, f"I_VPMOV{letter[wide]}{narrow}Zrr"), a)
     first = zmm_subvector(instruction)
     if (
         first is None
@@ -2640,6 +2647,8 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         saturated = _saturating_truncate(ctx, instruction)
         if saturated is not None:
             return saturated
+    if width > target_width and _truncates_natively(ctx, source_type, target_width):
+        return _truncate_vlx(ctx, block, source, width, target_width)
     result: Value = source
     if width > target_width:
         top = _top_bits(instruction, width, target_width)
@@ -2772,6 +2781,35 @@ class _TopBits:
     def halved(self, width: int) -> _TopBits:
         """The same of the lanes of `width` bits that keep the low halves."""
         return _TopBits(max(self.sign - width, 1), max(self.zero - width, 0))
+
+
+def _truncates_natively(
+    ctx: X86ISel, source_type: VectorType, target_width: int
+) -> bool:
+    """Whether AVX-512VL truncates the lanes of an XMM or YMM `source_type`
+    to `target_width` bits in one `vpmov*`, as LLVM's `LowerTRUNCATE()`
+    does with VLX: words only with BWI, and not the qwords of an XMM
+    register to dwords, which one shuffle keeps."""
+    features = ctx.policy.features
+    width = element_bits(source_type)
+    if (
+        X86Feature.FeatureAVX512 not in features
+        or X86Feature.FeatureVLX not in features
+        or (width == 16 and X86Feature.FeatureBWI not in features)
+    ):
+        return False
+    return vector_bits(source_type) == 256 or (width, target_width) != (64, 32)
+
+
+def _truncate_vlx(
+    ctx: X86ISel, block: Block, source: Value, width: int, target_width: int
+) -> Value:
+    """A truncation by one AVX-512VL `vpmov*` (`_truncates_natively()`),
+    which keeps the low bits of each lane and zeroes the rest of the XMM
+    register, of a YMM source as its 256-bit form."""
+    letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
+    op = getattr(ins, f"I_VPMOV{letter[width]}{letter[target_width]}Z128rr")
+    return _unary(ctx, block, op, source)
 
 
 def _truncate_words_to_bytes(ctx: X86ISel, block: Block, source: Value) -> Value:
@@ -2912,6 +2950,69 @@ def _splat_lane(value: Value) -> int | None:
     return lanes.pop() if len(lanes) == 1 and None not in lanes else None
 
 
+def _word_factors(ctx: X86ISel, a: Value, b: Value) -> bool:
+    """Whether a dword product of `a` and `b` is one `pmaddwd`, as LLVM's
+    `combineMulToPMADDWD()` decides: both factors are signed words, and
+    the high word and its next bit of one of them are zero, so that its
+    high word's product adds nothing and its low word is the factor
+    itself. Not on CPUs where `pmaddwd` is slow, nor in ZMM registers
+    without BWI."""
+    features = ctx.policy.features
+    if X86Feature.TuningSlowPMADDWD in features or (
+        ctx.zmm and X86Feature.FeatureBWI not in features
+    ):
+        return False
+    if num_sign_bits(a) <= 16 or num_sign_bits(b) <= 16:
+        return False
+    for factor in (a, b):
+        known = known_bits(factor)
+        if known is not None and known.count_max_active_bits() <= 15:
+            return True
+    return False
+
+
+def _word_product_sum(ctx: X86ISel, value: Operation) -> Value | None:
+    """A dword `add` of a `pmaddwd` product (`_word_factors()`) that only
+    it reads, in its block, and another term: one `vpdpwssd` of AVX-512
+    VNNI (with VL for XMM and YMM) or AVX-VNNI, which adds the product to
+    the term in its tied destination, as LLVM's patterns of
+    `X86vpmaddwd_su` take it. Only on CPUs tuned `fast-dpwssd`: on others
+    LLVM's machine combiner splits it again where the latency of its tied
+    accumulator lengthens a chain, which selection cannot see."""
+    features = ctx.policy.features
+    if X86Feature.TuningFastDPWSSD not in features:
+        return None
+    if X86Feature.FeatureVNNI in features and (
+        ctx.zmm or X86Feature.FeatureVLX in features
+    ):
+        op = ins.I_VPDPWSSDZ128rr
+    elif X86Feature.FeatureAVXVNNI in features and not ctx.zmm:
+        op = ins.I_VPDPWSSDrr
+    else:
+        return None
+    terms = g.data_inputs(value)
+    for product, other in (terms, terms[::-1]):
+        multiply = product.owner
+        if (
+            not isinstance(multiply, Operation)
+            or multiply.name is not generic_ops.I_Mul
+            or len(product.uses) != 1
+            or multiply.block is not value.block
+        ):
+            continue
+        a, b = g.data_inputs(multiply)
+        if not _word_factors(ctx, a, b):
+            continue
+        op = vector_form(ctx, op)
+        operation = new_mi_operation(op, isel_parent(ctx, value))
+        for spec, operand in zip(
+            (op.OP_src1, op.OP_src2, op.OP_src3), (other, a, b), strict=True
+        ):
+            isel._isel_reg_op(ctx, operation, spec, operand)
+        return add_reg_res(operation, op.RES_dst)
+    return None
+
+
 def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     block = isel_parent(ctx, instruction)
     a, b = g.data_inputs(instruction)
@@ -2920,6 +3021,11 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     if element_bits(typ) == 8:
         return _byte_multiply(ctx, block, a, b)
     if element_bits(typ) == 32:
+        if _word_factors(ctx, a, b):
+            folded = _fold_load(ctx, instruction, ins.I_PMADDWDrr)
+            if folded is not None:
+                return folded
+            return _binary(ctx, block, ins.I_PMADDWDrr, a, b)
         if X86Feature.FeatureSSE41 in ctx.policy.features:
             folded = _fold_load(ctx, instruction, ins.I_PMULLDrr)
             if folded is not None:
@@ -5179,6 +5285,10 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
         ternary = _ternary_logic(ctx, value)
         if ternary is not None:
             return ternary
+        if value.name is generic_ops.I_Add and width == 32:
+            accumulated = _word_product_sum(ctx, value)
+            if accumulated is not None:
+                return accumulated
         folded = _fold_load(ctx, value, op)
         if folded is not None:
             return folded

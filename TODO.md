@@ -2219,6 +2219,19 @@ the AVX2 gather fallback; no minimized nbench compile-time fixture exists.
 Separate missing target forms from allocator quality when comparing against
 llc on AVX-512 hosts. See doc/x86_vectors.md and the benchmark log for the
 measured expansion and compile-time costs.
+Shuffles of vectors wider than 512 bits never take ZMM pieces: libjpeg's
+`h2v2_fancy_upsample` keeps YMM pieces for its `<32 x i32>` recurrence
+(lanes 31 to 62 of two vectors, a `valignd` per ZMM piece in llc), and
+`jpeg_fdct_islow` two of its four graphs for the 8x8 transpose of
+`<64 x i32>` strided loads and interleaved stores, where llc works in ZMM
+registers throughout (vector legalization would have to split such
+shuffles into ZMM pieces, as `narrow_lanes()` splits them into halves).
+`known_bits()` does not know products: with the high zeros of a product
+that cannot wrap, a product of a product of bytes becomes PMADDWD as
+well, but a scalar `select` lowered to a multiply then loses its `lea`
+(test/x86/conditions/shift_flags_asm.mi). A qword-to-byte truncation of
+a YMM register takes two `vpmov*` steps where llc has one `vpmovqb`
+(`_step_casts()`).
 
 **26. Portable comparison folds, cold tail calls and packed idioms.**
 Packed integer comparisons now use the load folder with the source-vector

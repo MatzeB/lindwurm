@@ -111,6 +111,45 @@ def zmm_subvector(operation: Operation) -> int | None:
     return None
 
 
+def zmm_truncation(operation: Operation, features: X86Feature) -> int | None:
+    """The width of the wider lanes a shuffle truncates, where it takes
+    every second, fourth or eighth lane of one 512-bit vector, from the
+    first: the low part of each lane of that width, which one AVX-512
+    `vpmov*` keeps (`vpmovwb` needs BW). The qword truncations that
+    `_truncation_as_shuffle()` in x86/isel/vector_legalize.py makes even
+    lanes of dwords are such a shuffle:
+
+        shufflevector <16 x i32> %v, <16 x i32> poison,
+                      <8 x i32> <0, 2, 4, 6, 8, 10, 12, 14>
+
+    is `vpmovqd` of `%v`. None for any other operation."""
+    if operation.name is not ops.I_ShuffleVector:
+        return None
+    a = g.data_inputs(operation)[0]
+    source = g.value_type(a)
+    mask = g.vector_mask(operation.results[0])
+    if (
+        mask is None
+        or not isinstance(source, VectorType)
+        or element_bits(source) * source.num_elements != 512
+        or element_bits(source) not in (8, 16, 32)
+        or not mask
+        or source.num_elements % len(mask)
+    ):
+        return None
+    step = source.num_elements // len(mask)
+    wide = element_bits(source) * step
+    if (
+        step not in (2, 4, 8)
+        or wide > 64
+        or (wide == 16 and X86Feature.FeatureBWI not in features)
+        or any(lane not in (None, step * i) for i, lane in enumerate(mask))
+        or all(lane is None for lane in mask)
+    ):
+        return None
+    return wide
+
+
 def zmm_permute(operation: Operation, features: X86Feature) -> int | None:
     """The lane width of a shuffle that puts lanes of one or two 512-bit
     vectors anywhere in a 512-bit result: `vpermw`, `vpermd` or `vpermq`
