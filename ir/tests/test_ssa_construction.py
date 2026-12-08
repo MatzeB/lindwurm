@@ -355,3 +355,13 @@ def test_negative_variable_indices_are_rejected_without_mutation() -> None:
     with pytest.raises(AssertionError):
         ssa_write(bv, -1, Block().add_argument(type))
     assert not bv.values and not bv.block.arguments
+
+
+def test_sparse_variable_indices_store_only_touched_values() -> None:
+    block = Block()
+    values = ssa_values(SSAConstruct(), block)
+    value = block.add_argument(Type())
+    ssa_write(values, 10_000, value)
+    incoming = ssa_read(values, 20_000, value.type)
+    ssa_seal_predecessors(values)
+    assert values.values == {10_000: value, 20_000: incoming}

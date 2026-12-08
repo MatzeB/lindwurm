@@ -52,7 +52,9 @@ class BlockArgumentIndex:
 class BlockValues:
     block: Block = field(repr=False)
     construct: SSAConstruct = field(repr=False)
-    values: list[Value | None] = field(default_factory=list, repr=False)
+    # Variable numbers are shared by the region. A block may only know
+    # about one spill slot with a high index.
+    values: dict[int, Value] = field(default_factory=dict, repr=False)
     block_arguments: list[BlockArgumentIndex] = field(default_factory=list, repr=False)
     predecessors_sealed: bool = False
 
@@ -87,9 +89,7 @@ def _pad_edges(block: Block) -> None:
 
 def _read(bv: BlockValues, index: int, type: Type) -> Value:
     assert index >= 0
-    while len(bv.values) <= index:
-        bv.values.append(None)
-    value = bv.values[index]
+    value = bv.values.get(index)
     if value is not None:
         value = _canonical(bv.construct, value)
         bv.values[index] = value
@@ -117,8 +117,6 @@ def ssa_read(bv: BlockValues, index: int, type: Type) -> Value:
 def ssa_write(bv: BlockValues, index: int, value: Value) -> None:
     """Record a local definition, without replacing earlier reads of the index."""
     assert index >= 0
-    while len(bv.values) <= index:
-        bv.values.append(None)
     bv.values[index] = _canonical(bv.construct, value)
 
 

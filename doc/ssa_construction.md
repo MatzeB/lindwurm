@@ -17,10 +17,10 @@ The interface keeps the original builder operations:
 | `ssa_read(values, index, type)` | Read it, creating an incoming argument if needed |
 | `ssa_seal_predecessors(values)` | Declare incoming edges and source definitions final |
 
-Use consistent types for each variable and preferably dense indices: maps are
-lists indexed by the variable number. Existing block arguments are not assigned
-variable indices automatically. Register them with `ssa_write` if they are the
-initial definitions of logical variables.
+Use consistent types for each variable. Each block's map holds only the
+indices read or written there, so a function-wide index can be sparse
+within an individual block. Existing block arguments have no variable
+index until registered with `ssa_write` as initial definitions.
 
 ## Building and sealing
 
