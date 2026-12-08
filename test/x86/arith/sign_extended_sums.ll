@@ -73,3 +73,29 @@ scaled:
 exit:
   ret i64 %v
 }
+
+; Each signed table offset can be loaded wide; the shared byte needs one
+; zero extension for both sums.
+define i64 @byte_plus_offsets(ptr %byte, ptr %offsets) {
+  %b = load i8, ptr %byte, align 1
+  %unsigned = zext i8 %b to i32
+  %left = load i32, ptr %offsets, align 4
+  %right.ptr = getelementptr i32, ptr %offsets, i64 1
+  %right = load i32, ptr %right.ptr, align 4
+  %a = add nsw i32 %unsigned, %left
+  %c = add nsw i32 %right, %unsigned
+  %a.wide = sext i32 %a to i64
+  %c.wide = sext i32 %c to i64
+  %result = add i64 %a.wide, %c.wide
+  ret i64 %result
+}
+
+; A wrapping sum must still wrap before sign extension.
+define i64 @byte_plus_wrapping_offset(ptr %byte, ptr %offset) {
+  %b = load i8, ptr %byte, align 1
+  %unsigned = zext i8 %b to i32
+  %delta = load i32, ptr %offset, align 4
+  %sum = add i32 %unsigned, %delta
+  %wide = sext i32 %sum to i64
+  ret i64 %wide
+}

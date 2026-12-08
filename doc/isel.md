@@ -388,7 +388,8 @@ where address matching would extend `x` again in each block (gobmk's
 
 Through an `add nsw` of two values, `sext(x + y)` is `sext(x) + sext(y)`
 where neither extension costs anything where the sum runs: it is already
-at hand, the target folds it into the load of the value, or the value is
+at hand, it widens an existing zero extension, the target folds it into
+the load of the value, or the value is
 defined outside the innermost loop around the `add`, so that the new
 extension, put right behind the value's definition, runs less often than
 the sum. gobmk's influence loop adds a loop-invariant direction offset to

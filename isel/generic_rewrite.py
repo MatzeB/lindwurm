@@ -2151,10 +2151,15 @@ def _extends_for_free(
 ) -> bool:
     """Whether `value` sign-extended to `wide` costs nothing where `user`
     runs: the extension is already computed (`_sign_extended()`), the
-    target folds it into the load of `value`, or `value` is defined outside
+    value is already zero-extended, the target folds it into the load of
+    `value`, or `value` is defined outside
     the innermost loop around `user`, so that the extension runs less often
     than `user`."""
-    if _sign_extended(value, wide) is not None or _can_extend_load(ctx, value):
+    if (
+        _sign_extended(value, wide) is not None
+        or g.matches(value, ops.I_ZExt)
+        or _can_extend_load(ctx, value)
+    ):
         return True
     loops = ctx.loops()
     loop = loops.node2loop.get(user.block)
@@ -2190,6 +2195,11 @@ def _extend_at_definition(value: Value, wide: IntegerType) -> Value:
     extended = _sign_extended(value, wide)
     if extended is not None:
         return extended
+    if g.matches(value, ops.I_ZExt):
+        source = g.operation(value).operands[0].value
+        return build_value(
+            value_block(value), ops.I_ZExt, wide, (source,), CastProperties()
+        )
     return build_value(value_block(value), ops.I_SExt, wide, (value,), CastProperties())
 
 

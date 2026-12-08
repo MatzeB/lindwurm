@@ -7,6 +7,8 @@ data {
 declare void @square_plus_offset(ptr, ptr, ptr, ptr, i64)
 declare i8 @two_arguments(ptr, i32, i32)
 declare i64 @count_signed_and_nonnegative(ptr, ptr)
+declare i64 @byte_plus_offsets(ptr, ptr)
+declare i64 @byte_plus_wrapping_offset(ptr, ptr)
 }
 g = import generic
 // gobmk's accumulate_influence: a square from the queue plus an offset loaded
@@ -142,6 +144,57 @@ func @count_signed_and_nonnegative {
 // 	imulq	%rdi, %rax
 // 	retq
 // .LBB2_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byte_plus_offsets {
+  ^entry(%0:state, %byte:llvm<ptr>, %offsets:llvm<ptr>):
+    %b:llvm<i8>, %1:state = g.load [align=1] %byte, %0
+    %left:llvm<i32>, %2:state = g.load [align=4] %offsets, %0
+    %3:llvm<i64> = g.iconst [1]
+    %right.ptr:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %offsets, %3
+    %right:llvm<i32>, %4:state = g.load [align=4] %right.ptr, %0
+    %5:state = g.state_join %1:state, %2:state, %4:state
+    %unsigned:llvm<i32> = g.zext %b
+    %a:llvm<i32> = g.add [flags=("nsw")] %unsigned, %left
+    %a.wide:llvm<i64> = g.sext %a
+    %c:llvm<i32> = g.add [flags=("nsw")] %right, %unsigned
+    %c.wide:llvm<i64> = g.sext %c
+    %result:llvm<i64> = g.add %a.wide, %c.wide
+    g.return
+    > ^exit %5, %result
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// byte_plus_offsets:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %edi
+// 	movslq	(%rsi), %rax
+// 	addq	%rdi, %rax
+// 	movslq	4(%rsi), %rsi
+// 	addq	%rdi, %rsi
+// 	addq	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byte_plus_wrapping_offset {
+  ^entry(%0:state, %byte:llvm<ptr>, %offset:llvm<ptr>):
+    %b:llvm<i8>, %1:state = g.load [align=1] %byte, %0
+    %delta:llvm<i32>, %2:state = g.load [align=4] %offset, %0
+    %3:state = g.state_join %1:state, %2:state
+    %unsigned:llvm<i32> = g.zext %b
+    %sum:llvm<i32> = g.add %unsigned, %delta
+    %wide:llvm<i64> = g.sext %sum
+    g.return
+    > ^exit %3, %wide
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// byte_plus_wrapping_offset:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %edi
+// 	addl	(%rsi), %edi
+// 	movslq	%edi, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
