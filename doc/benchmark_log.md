@@ -47,6 +47,35 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-08 09:38 UTC `19b72998` — Lifetime coloring for address-taken locals
+
+On the same pinned CPython PGO+ThinLTO IR, the emitted frame of
+`_PyEval_EvalFrameDefault` fell from 2,536 B at `6fb88d3f7` to 1,960 B
+at `19b72998`, below LLVM 23.1.0 llc's 2,024 B. Frame sizes include the
+callee pushes and exclude the return address. The fixed local objects
+went from 2,165 B in 62 positions to 1,592 B in 38 positions. The plain
+evaluator frame stayed at 1,768 B.
+
+Native znver5, compilerbench `8c323330`, DynamoRIO main-image instruction
+counts. Ir is candidate/base against the frozen `6fb88d3f7` base;
+assembly changes count workloads with any byte-different assembly unit.
+The normal reference checks passed in both builds for every pair.
+
+| Suite | Workloads/mode | Plain asm | Plain Ir GM | PGO asm | PGO Ir GM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default | 126 | 7 | 1.000001 | 4 | 1.000000 |
+| DCPerf Folly | 18 | 9 | 1.000000 | 6 | 1.000000 |
+| Zstd | 4 | 4 | 1.000000 | 4 | 1.000000 |
+| SPEC2006-redist | 21 | 21 | 0.999976 | 19 | 1.000030 |
+| OpenSSL | 22 | 22 | 1.000000 | 22 | 1.000000 |
+| CPython | 26 | 26 | 0.999997 | 26 | 0.999998 |
+
+Across 434 paired workloads, 170 had changed assembly. CPython
+PGO+ThinLTO `json_dumps` had the largest Ir increase (+0.249%, 17,805,008
+instructions), and `pickle` the largest decrease (-0.390%, 15,404,705).
+The sum of CPython PGO instructions increased 0.0051%. The per-workload
+ledger is in `~/bench_reports_keep/codex2_ceval_stack/ledger/report.md`.
+
 ## 2026-12-08 05:08 UTC `604252c1` and `19d03dd4` — Jump-table edge copies, join order through edge blocks; held: loop ring closing
 
 Branch `claude_2_ii3` on main `e4c56371`, from the Folly work report
