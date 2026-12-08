@@ -1,10 +1,9 @@
-"""Prove complete, nonescaping lifetime regions before machine selection.
+"""Prove complete lifetime regions before machine selection.
 
-Follow an alloca's pointer through casts and byte offsets. Only memory address
-uses and explicitly noncapturing call arguments are accepted. Every access
-must consume state inside balanced whole-object lifetime boundaries on every
-path. Solve over state SSA, not the order of unscheduled MIR operations.
-Selection may then preserve this proof while keeping the boundary state chain.
+Follow an alloca's pointer through casts and byte offsets. Check explicit
+accesses and escapes against whole-object lifetime boundaries over state SSA.
+Indirect accesses through escaped pointers are subject to the same LLVM object
+lifetime. Escape remains a separate fact for consumers that need it.
 """
 
 from __future__ import annotations
@@ -27,11 +26,6 @@ _ACCESS = "access"
 
 
 def _noncapturing(call: Operation, index: int) -> bool:
-    if (
-        not 0 <= index < g.call_properties(call).num_arguments
-        or g.call_properties(call).bundles
-    ):
-        return False
     groups = g.call_properties(call).argument_attributes
     attributes = list(groups[index]) if index < len(groups) else []
     target = g.payload(call.operands[0].value) if call.name is ops.I_Call else None
@@ -51,8 +45,9 @@ def _noncapturing(call: Operation, index: int) -> bool:
     )
 
 
-def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
+def _events(pointer: Value, size: int) -> tuple[dict[Operation, str], bool] | None:
     events: dict[Operation, str] = {}
+    does_not_escape = True
     pending = [pointer]
     visited: set[Value] = set()
     while pending:
@@ -96,13 +91,24 @@ def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
                 events[operation] = (
                     _START if target_name.startswith("llvm.lifetime.start") else _END
                 )
-            elif name in ops.NONTERMINATING_CALLS and _noncapturing(
-                operation, use.number - (1 if name is ops.I_Call else 0)
-            ):
+            elif name is ops.I_Store and use.number == 0:
                 events[operation] = _ACCESS
+                does_not_escape = False
+            elif name in ops.NONTERMINATING_CALLS or name is ops.I_Invoke:
+                index = use.number - (1 if name in (ops.I_Call, ops.I_Invoke) else 0)
+                call = g.call_properties(operation)
+                if call.bundles or not 0 <= index < call.num_arguments:
+                    return None
+                noncapturing = name is not ops.I_Invoke and _noncapturing(
+                    operation, index
+                )
+                if name is ops.I_InlineAsmCall and not noncapturing:
+                    return None
+                events[operation] = _ACCESS
+                does_not_escape &= noncapturing
             else:
                 return None
-    return events
+    return events, does_not_escape
 
 
 def _input_mask(operation: Operation, states: dict[Value, int]) -> int:
@@ -113,11 +119,16 @@ def _input_mask(operation: Operation, states: dict[Value, int]) -> int:
     return result
 
 
-def has_scoped_lifetime(function: MIFunction, pointer: Value, size: int) -> bool:
-    """All pointer uses are noncapturing accesses within whole-object regions."""
-    events = _events(pointer, size)
-    if events is None or not {_START, _END, _ACCESS} <= set(events.values()):
-        return False
+def scoped_lifetime(
+    function: MIFunction, pointer: Value, size: int
+) -> tuple[bool, bool]:
+    """Return the scoped-lifetime proof and, independently, nonescape within it."""
+    pointer_events = _events(pointer, size)
+    if pointer_events is None:
+        return False, False
+    events, does_not_escape = pointer_events
+    if not {_START, _END, _ACCESS} <= set(events.values()):
+        return False, False
     states: dict[Value, int] = {function.entry().arguments[0]: _DEAD}
     changed = True
     while changed:
@@ -145,7 +156,9 @@ def has_scoped_lifetime(function: MIFunction, pointer: Value, size: int) -> bool
     for operation, event in events.items():
         expected = _DEAD if event == _START else _LIVE
         if _input_mask(operation, states) != expected:
-            return False
+            return False, False
     # An unclosed region on a returning path remains conservative. Closed
     # loops are checked at their state merges and at every repeated boundary.
-    return states.get(function.exit().arguments[0], _DEAD) in (0, _DEAD)
+    if states.get(function.exit().arguments[0], _DEAD) not in (0, _DEAD):
+        return False, False
+    return True, does_not_escape

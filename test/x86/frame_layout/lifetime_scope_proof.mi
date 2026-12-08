@@ -95,8 +95,8 @@ func @captured_regions {
 //     > ^exit %20, %21, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
 //   frame {
-//     a: size=64, align=16
-//     b: size=64, align=16
+//     a: size=64, align=16, lifetime_scoped=true
+//     b: size=64, align=16, lifetime_scoped=true
 //   }
 // }
 // ```

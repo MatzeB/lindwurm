@@ -52,9 +52,9 @@ class StackObject:
     # This describes the object's address, not pointer values stored inside it.
     # Nonescaping objects still need access/liveness analysis before slot reuse.
     does_not_escape: bool = False
-    # Every indirect access is ordered inside balanced whole-object lifetime
-    # boundaries. The address must also be proven nonescaping. This does not
-    # promise direct-access coverage or contents SSA.
+    # Explicit uses are checked against balanced whole-object lifetime
+    # boundaries. Escaped pointers still obey the object's lifetime. This
+    # does not promise direct-access coverage or contents SSA.
     lifetime_scoped: bool = False
     # A guarantee about access coverage, independent of address escape.
     model: StackModel = StackModel.OPAQUE

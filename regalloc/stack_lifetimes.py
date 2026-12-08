@@ -1,8 +1,9 @@
 """Color proven lifetime regions after placement and register allocation.
 
-The caller guarantees nonescaping accesses and orders every memory access
-inside whole-object lifetime regions. Events additionally include final direct
-memory references, extending liveness when an access moved before START.
+The caller supplies whole-object lifetime regions, checked against explicit
+pointer uses. Memory accesses through escaped pointers obey those boundaries.
+Events additionally include final direct memory references, extending
+liveness when an access moved before START.
 Unbalanced or missing boundaries disable sharing. Contents SSA has a separate
 coverage contract and its colors are never mixed with these region colors.
 """

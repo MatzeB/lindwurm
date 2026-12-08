@@ -428,7 +428,6 @@ def _lifetime_events(
         slot: {}
         for slot in objects
         if slot.lifetime_scoped
-        and slot.does_not_escape
         and slot.model is StackModel.OPAQUE
         and slot not in pushed
         and slot.pushed is None
@@ -461,9 +460,8 @@ def _lifetime_events(
                 else LifetimeEvent.END
             )
         elif operation.name in (I_LEA64r, I_LEA32r, I_LEA64_32r):
-            # The source proof follows every derived pointer use and rejects
-            # address observations/captures. Computing that pointer early is
-            # harmless: all its memory uses remain ordered inside the region.
+            # Computing the address does not access the storage. Selection
+            # checked explicit accesses against the ordered source markers.
             continue
         events[slot][operation] = event
     return events

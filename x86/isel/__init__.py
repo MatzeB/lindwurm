@@ -31,7 +31,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from ir.print import format_operation_name
 from isel import generic_ops
 from isel import matchers as g
-from isel.alloca_lifetime import has_scoped_lifetime
+from isel.alloca_lifetime import scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.extensions import ExtensionKind
@@ -7562,9 +7562,9 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
         else None
     )
     slot = StackObject(max(1, size), alignment, name=name)
-    if has_scoped_lifetime(ctx.source, value, size):
-        slot.does_not_escape = True
-        slot.lifetime_scoped = True
+    slot.lifetime_scoped, slot.does_not_escape = scoped_lifetime(
+        ctx.source, value, size
+    )
     ctx.alloca_slots[llvm_alloca] = slot
     return slot
 

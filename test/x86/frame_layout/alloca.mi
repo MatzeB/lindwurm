@@ -112,7 +112,7 @@ func @stack_array {
 //     > ^exit %20, %17, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 //   frame {
-//     slots: size=32, align=16
+//     slots: size=32, align=16, lifetime_scoped=true
 //   }
 // }
 // ```

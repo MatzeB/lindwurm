@@ -22,7 +22,7 @@ define i64 @helper_regions(i64 %x, i64 %y) {
   ret i64 %sum
 }
 
-; Missing capture promises keep both arrays opaque and unshared.
+; The lifetime markers allow sharing even when the helper captures the address.
 define i64 @captured_regions(i64 %x, i64 %y) {
   %a = alloca [8 x i64], align 16
   %b = alloca [8 x i64], align 16
@@ -139,6 +139,34 @@ join:
   call void @llvm.lifetime.start.p0(i64 64, ptr %b)
   %bv = call i64 @touch(ptr %b, i64 13)
   call void @llvm.lifetime.end.p0(i64 64, ptr %b)
+  %sum = add i64 %av, %bv
+  ret i64 %sum
+}
+
+; The call before a's first start keeps a separate from the marked b.
+define i64 @before_start(i64 %x, i64 %y) {
+  %a = alloca [8 x i64], align 16
+  %b = alloca [8 x i64], align 16
+  %early = call i64 @observe(ptr %a, i64 %x)
+  call void @llvm.lifetime.start.p0(i64 64, ptr %a)
+  %av = call i64 @observe(ptr %a, i64 %x)
+  call void @llvm.lifetime.end.p0(i64 64, ptr %a)
+  call void @llvm.lifetime.start.p0(i64 64, ptr %b)
+  %bv = call i64 @observe(ptr %b, i64 %y)
+  call void @llvm.lifetime.end.p0(i64 64, ptr %b)
+  %sum = add i64 %av, %bv
+  %total = add i64 %sum, %early
+  ret i64 %total
+}
+
+; Without full markers, b retains its own storage.
+define i64 @unmarked_helper(i64 %x, i64 %y) {
+  %a = alloca [8 x i64], align 16
+  %b = alloca [8 x i64], align 16
+  call void @llvm.lifetime.start.p0(i64 64, ptr %a)
+  %av = call i64 @observe(ptr %a, i64 %x)
+  call void @llvm.lifetime.end.p0(i64 64, ptr %a)
+  %bv = call i64 @observe(ptr %b, i64 %y)
   %sum = add i64 %av, %bv
   ret i64 %sum
 }

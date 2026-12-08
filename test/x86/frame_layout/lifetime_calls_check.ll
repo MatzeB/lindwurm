@@ -2,6 +2,7 @@ target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
 
 @failures = internal global i32 0
+@escaped = internal global ptr null
 @derived_name = private constant [8 x i8] c"derived\00"
 @incomplete_name = private constant [11 x i8] c"incomplete\00"
 @helper_name = private constant [7 x i8] c"helper\00"
@@ -38,7 +39,9 @@ define i64 @touch_site(ptr %p, i64 %value) {
 }
 
 define i64 @observe(ptr %p, i64 %value) {
-  %result = call i64 @touch(ptr %p, i64 %value)
+  store volatile ptr %p, ptr @escaped
+  %escaped = load volatile ptr, ptr @escaped
+  %result = call i64 @touch(ptr %escaped, i64 %value)
   ret i64 %result
 }
 

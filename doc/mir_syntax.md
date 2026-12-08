@@ -395,8 +395,8 @@ and the literal-output update workflow.
 
 Frame slots can carry `does_not_escape=true`, `lifetime_scoped=true`, and
 `model=direct` or `model=ssa` guarantees after their size and alignment.
-`lifetime_scoped` promises that all indirect memory uses are ordered inside
-complete whole-object lifetime regions; it is independent of contents SSA.
+`lifetime_scoped` records whole-object lifetime regions checked against explicit
+pointer uses. It is independent of address escape and contents SSA.
 See [stack coloring](stack_coloring.md) for the required proof and preservation
 rules. These flags describe compiler guarantees, not optimization requests.
 `protector=true` marks the stack protector's copy of the guard, which frame

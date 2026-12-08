@@ -123,11 +123,11 @@ against memory accesses until coloring, and must not interpret a partial
 extent as a whole-object kill.
 
 An independent `lifetime_scoped=true` frame guarantee permits region coloring
-of opaque objects. Together with `does_not_escape=true`, it promises that all
-derived pointer uses were checked, that the address cannot be observed or
-captured, and that every memory access is ordered inside a complete
-whole-object lifetime region. It does not claim direct-access coverage and
-does not add contents SSA to indirect accesses.
+of opaque objects. The target has checked explicit pointer uses against
+complete whole-object boundaries. Escape neither invalidates those boundaries
+nor supplies the separate `does_not_escape` guarantee. Address calculations
+can occur before the start because computing a pointer does not access the
+object. The guarantee gives indirect accesses no contents-SSA model.
 
 `regalloc/stack_lifetimes.py` rechecks balanced boundaries over the final CFG,
 then computes may-live regions to a fixed point, including loop backedges.
@@ -135,11 +135,6 @@ Actual direct memory references extend the region if moved outside a marker.
 Colors must be disjoint at every scheduled operation, against every member
 already in the color. These colors stay separate from contents-SSA colors.
 Missing, inconsistent or unclosed final boundaries disable region sharing.
-
-An early or rematerialized address calculation does not access the bytes.
-Ignoring it is safe only under the complete scoped-use proof: all its indirect
-memory users remain ordered inside the region, and other address observations
-are forbidden. Without that proof, materialized addresses remain conservative.
 
 ## Next steps
 
