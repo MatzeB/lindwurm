@@ -3,7 +3,8 @@
 // (vlx_truncation.ll): one vpmov* per XMM or YMM truncation but the
 // qwords of an XMM register (a shuffle), the even dwords of a ZMM register
 // as vpmovqd, dword products of signed words as vpmaddwd, added into
-// vpdpwssd on fast-dpwssd CPUs only.
+// vpdpwssd on fast-dpwssd CPUs only. Every lane of a <8 x i64> taken out
+// keeps XMM pieces: ZMM ones would need a vextracti32x4 per quarter.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -140,6 +141,92 @@ func @zmm_qwords_to_dwords {
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
+// ```
+func @lane_stores {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %i:llvm<<8 x i64>>, %1:state = g.load [align=64] %q, %0
+    %2:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 1, i64 1, i64 1, i64 1, i64 1, i64 1, i64 1, i64 1>"]
+    %j:llvm<<8 x i64>> = g.or [flags=("disjoint")] %i, %2
+    %t:llvm<<8 x i32>> = g.trunc [flags=("nuw")] %j
+    %3:llvm<i64> = g.iconst [0]
+    %v0:llvm<i32> = g.extract_element %t, %3
+    %i0:llvm<i64> = g.extract_element %j, %3
+    %a0:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %i0
+    %4:state = g.store [align=4] %v0, %a0, %1
+    %5:llvm<i64> = g.iconst [1]
+    %v1:llvm<i32> = g.extract_element %t, %5
+    %i1:llvm<i64> = g.extract_element %j, %5
+    %a1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %i1
+    %6:state = g.store [align=4] %v1, %a1, %4
+    %7:llvm<i64> = g.iconst [2]
+    %v2:llvm<i32> = g.extract_element %t, %7
+    %i2:llvm<i64> = g.extract_element %j, %7
+    %a2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %i2
+    %8:state = g.store [align=4] %v2, %a2, %6
+    %9:llvm<i64> = g.iconst [3]
+    %v3:llvm<i32> = g.extract_element %t, %9
+    %i3:llvm<i64> = g.extract_element %j, %9
+    %a3:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %i3
+    %10:state = g.store [align=4] %v3, %a3, %8
+    %11:llvm<i64> = g.iconst [4]
+    %v4:llvm<i32> = g.extract_element %t, %11
+    %i4:llvm<i64> = g.extract_element %j, %11
+    %a4:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %i4
+    %12:state = g.store [align=4] %v4, %a4, %10
+    %13:llvm<i64> = g.iconst [5]
+    %v5:llvm<i32> = g.extract_element %t, %13
+    %i5:llvm<i64> = g.extract_element %j, %13
+    %a5:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %i5
+    %14:state = g.store [align=4] %v5, %a5, %12
+    %15:llvm<i64> = g.iconst [6]
+    %v6:llvm<i32> = g.extract_element %t, %15
+    %i6:llvm<i64> = g.extract_element %j, %15
+    %a6:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %i6
+    %16:state = g.store [align=4] %v6, %a6, %14
+    %17:llvm<i64> = g.iconst [7]
+    %v7:llvm<i32> = g.extract_element %t, %17
+    %i7:llvm<i64> = g.extract_element %j, %17
+    %a7:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %p, %i7
+    %18:state = g.store [align=4] %v7, %a7, %16
+    g.return
+    > ^exit %18
+  ^exit(%19:state):
+}
+// ```output
+// lane_stores:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.lane_stores.v128.00000000000000010000000000000001(%rip), %xmm0
+// 	vorps	(%rsi), %xmm0, %xmm1
+// 	vorps	16(%rsi), %xmm0, %xmm2
+// 	vorps	32(%rsi), %xmm0, %xmm3
+// 	vorps	48(%rsi), %xmm0, %xmm0
+// 	vmovd	%xmm1, %eax
+// 	vmovq	%xmm1, %rcx
+// 	movl	%eax, (%rdi,%rcx,4)
+// 	vpextrq	$1, %xmm1, %rax
+// 	vpextrd	$2, %xmm1, (%rdi,%rax,4)
+// 	vmovd	%xmm2, %eax
+// 	vmovq	%xmm2, %rcx
+// 	movl	%eax, (%rdi,%rcx,4)
+// 	vpextrq	$1, %xmm2, %rax
+// 	vpextrd	$2, %xmm2, (%rdi,%rax,4)
+// 	vmovd	%xmm3, %eax
+// 	vmovq	%xmm3, %rcx
+// 	movl	%eax, (%rdi,%rcx,4)
+// 	vpextrq	$1, %xmm3, %rax
+// 	vpextrd	$2, %xmm3, (%rdi,%rax,4)
+// 	vmovd	%xmm0, %eax
+// 	vmovq	%xmm0, %rcx
+// 	movl	%eax, (%rdi,%rcx,4)
+// 	vpextrq	$1, %xmm0, %rax
+// 	vpextrd	$2, %xmm0, (%rdi,%rax,4)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.lane_stores.v128.00000000000000010000000000000001:
+// 	.quad	1
+// 	.quad	1
 // ```
 func @word_product {
   attributes "target-cpu"="znver5"

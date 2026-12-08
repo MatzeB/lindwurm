@@ -2001,11 +2001,18 @@ def _cost(
     plans for YMM pieces costs their instructions, others by their result
     and the pieces their mask reads (`_shuffle_cost()`). With YMM pieces,
     the `movmsk` of both halves of a vector that `R_JOIN_MOVMSK_PAIRS`
-    makes one costs one instruction for both.
+    makes one costs one instruction for both. A lane taken out of a vector
+    costs what `_extract_cost()` says.
     Operations that unroll cost the same with either policy."""
     total = 0
     joined = _joined_movmsk_halves(component) if policy.ymm else set()
+    chunks_taken: set[tuple[Value, int]] = set()
     for operation in component:
+        if operation.name is ops.I_ExtractElement:
+            cost = _extract_cost(policy, operation, layout, chunks_taken)
+            if cost is not None:
+                total += cost
+                continue
         if operation.name in _CONSTANTS:
             continue
         if operation in joined:
@@ -2045,6 +2052,53 @@ def _cost(
         )
         total += chunks + wide
     return total
+
+
+def _extract_cost(
+    policy: X86VectorLegalization,
+    operation: Operation,
+    layout: DataLayout,
+    chunks_taken: set[tuple[Value, int]],
+) -> int | None:
+    """The instructions of the extraction `operation` with `policy`'s
+    pieces, as x86 selection emits them: one for the lane, and one for the
+    128-bit chunk that holds it, once per vector and chunk
+    (`chunks_taken`): `vextracti128` for the upper half of a YMM piece,
+    `vextracti32x4` for any quarter of a ZMM one. The low half of a YMM
+    piece is read in place. None for a lane not known or a vector whose
+    lanes no register holds whole."""
+    source = operation.operands[0].value
+    typ = g.value_type(source)
+    lane = g.int_constant(operation.operands[1].value)
+    if (
+        not isinstance(typ, VectorType)
+        or typ.element_type == typ_i1
+        or lane_only(typ)
+        or lane is None
+        or not 0 <= lane < typ.num_elements
+    ):
+        return None
+    bits = element_bits(typ)
+    start = 0
+    for piece in policy.pieces(typ, layout):
+        if not isinstance(piece, VectorType):
+            return None
+        if lane < start + piece.num_elements:
+            break
+        start += piece.num_elements
+    else:
+        return None
+    piece_bits = bits * piece.num_elements
+    if piece_bits <= 128:
+        return 1
+    chunk = (lane - start) * bits // 128
+    if piece_bits < 512 and chunk == 0:
+        return 1
+    key = (source, (start * bits + chunk * 128) // 128)
+    if key in chunks_taken:
+        return 1
+    chunks_taken.add(key)
+    return 2
 
 
 def _joined_movmsk_halves(component: list[Operation]) -> set[Operation]:

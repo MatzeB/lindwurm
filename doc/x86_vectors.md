@@ -888,6 +888,13 @@ registers where that is cheaper by an estimate of the instructions
 `_shuffle_cost()` counts, a narrowed operation one per half and one per
 256-bit vector it takes apart or puts together; the `movmsk` of both halves
 of a 256-bit mask, which `R_JOIN_MOVMSK_PAIRS` makes one, counts once.
+A lane extracted at a constant index counts one, and the 128-bit chunk
+holding it one more, once per vector, where selection takes that chunk out
+(`_extract_cost()`): the upper half of a YMM piece (`vextracti128 $1`) and
+every quarter of a ZMM one (`vextracti32x4`, also `$0`). Counting pieces
+alone made extracting every lane of a `<8 x i64>` from one ZMM register
+look cheaper than from two YMM ones, although it takes three chunk
+extracts to their two.
 Lane inserts and extracts at a variable index go through a stack slot,
 whatever the width of the pieces stored there. Other reductions and
 conversions over a factor of two from a 256-bit vector keep a graph on

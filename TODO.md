@@ -2232,6 +2232,13 @@ well, but a scalar `select` lowered to a multiply then loses its `lea`
 (test/x86/conditions/shift_flags_asm.mi). A qword-to-byte truncation of
 a YMM register takes two `vpmov*` steps where llc has one `vpmovqb`
 (`_step_casts()`).
+`vextracti32x4 $0` is not read in place as `vextracti128 $0` is
+(`_combine_low_half()` in x86/combine.py), so the width cost counts every
+ZMM quarter (`_extract_cost()`). The same fold with a
+`x.vr512_0_15<sub_xmm>` use works, but register allocation then copies the
+whole ZMM register (`vmovaps %zmm0, %zmm12`) before such a use instead of
+keeping the value in zmm0 to zmm15 (Shootout-C++ `ary2` in a ZMM loop);
+both together would let the cost drop the low quarter.
 
 **26. Portable comparison folds, cold tail calls and packed idioms.**
 Packed integer comparisons now use the load folder with the source-vector

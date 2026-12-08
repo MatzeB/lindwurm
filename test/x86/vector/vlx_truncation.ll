@@ -43,6 +43,48 @@ define void @zmm_qwords_to_dwords(ptr %p, ptr %q) #0 {
   ret void
 }
 
+; Each lane of a truncated <8 x i64> stored at the address its untruncated
+; lane gives: ZMM pieces would take every quarter out (vextracti32x4), so
+; the graph keeps smaller pieces.
+define void @lane_stores(ptr %p, ptr %q) #0 {
+  %i = load <8 x i64>, ptr %q, align 64
+  %j = or disjoint <8 x i64> %i, splat (i64 1)
+  %t = trunc nuw <8 x i64> %j to <8 x i32>
+  %i0 = extractelement <8 x i64> %j, i64 0
+  %i1 = extractelement <8 x i64> %j, i64 1
+  %i2 = extractelement <8 x i64> %j, i64 2
+  %i3 = extractelement <8 x i64> %j, i64 3
+  %i4 = extractelement <8 x i64> %j, i64 4
+  %i5 = extractelement <8 x i64> %j, i64 5
+  %i6 = extractelement <8 x i64> %j, i64 6
+  %i7 = extractelement <8 x i64> %j, i64 7
+  %v0 = extractelement <8 x i32> %t, i64 0
+  %v1 = extractelement <8 x i32> %t, i64 1
+  %v2 = extractelement <8 x i32> %t, i64 2
+  %v3 = extractelement <8 x i32> %t, i64 3
+  %v4 = extractelement <8 x i32> %t, i64 4
+  %v5 = extractelement <8 x i32> %t, i64 5
+  %v6 = extractelement <8 x i32> %t, i64 6
+  %v7 = extractelement <8 x i32> %t, i64 7
+  %a0 = getelementptr inbounds i32, ptr %p, i64 %i0
+  %a1 = getelementptr inbounds i32, ptr %p, i64 %i1
+  %a2 = getelementptr inbounds i32, ptr %p, i64 %i2
+  %a3 = getelementptr inbounds i32, ptr %p, i64 %i3
+  %a4 = getelementptr inbounds i32, ptr %p, i64 %i4
+  %a5 = getelementptr inbounds i32, ptr %p, i64 %i5
+  %a6 = getelementptr inbounds i32, ptr %p, i64 %i6
+  %a7 = getelementptr inbounds i32, ptr %p, i64 %i7
+  store i32 %v0, ptr %a0, align 4
+  store i32 %v1, ptr %a1, align 4
+  store i32 %v2, ptr %a2, align 4
+  store i32 %v3, ptr %a3, align 4
+  store i32 %v4, ptr %a4, align 4
+  store i32 %v5, ptr %a5, align 4
+  store i32 %v6, ptr %a6, align 4
+  store i32 %v7, ptr %a7, align 4
+  ret void
+}
+
 define <8 x i32> @word_product(<8 x i8> %x) #0 {
   %a = zext <8 x i8> %x to <8 x i32>
   %m = mul nuw nsw <8 x i32> %a, splat (i32 3)
