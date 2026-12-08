@@ -716,13 +716,14 @@ fn lower_libm_call(
     if parts.len() != 3 {
         return false;
     }
-    if ROUNDING.contains(&parts[1]) && policy.features.contains(FeatureSSE41) {
-        // `roundss`/`roundsd`.
+    let rounding = ROUNDING.contains(&parts[1]);
+    if rounding && parts[2] != "f80" && policy.features.contains(FeatureSSE41) {
+        // `roundss`/`roundsd`, which cannot round the extended format.
         return false;
     }
     let is_fma = parts[1] == "fma";
     if !(LIBM.contains(&parts[1])
-        || ROUNDING.contains(&parts[1])
+        || (rounding && parts[2] == "f80")
         || (is_fma && (parts[2] == "f80" || !policy.features.contains(FeatureFMA))))
         || !["f32", "f64", "f80"].contains(&parts[2])
     {
@@ -1307,6 +1308,117 @@ fn rule_lower_float_pair() -> RewriteRule<GenericExtra> {
         .map(|(callee, ..)| *callee)
         .collect();
     RewriteRule::new("R_LOWER_FLOAT_PAIR", lower_float_pair).on_callees(&callees)
+}
+
+/// `llvm.x86.addcarry.{32,64}` and `llvm.x86.subborrow.{32,64}`: the generic carry operation,
+/// whose carry in is the byte's being nonzero and whose carry out becomes a byte again, in the
+/// byte-first pair the intrinsic returns (Python's `_lower_x86_carry`).
+fn lower_x86_carry(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let view = matchers::call_view(cx.context, operation).expect("a call");
+    if !view.bundles.is_empty() {
+        return false;
+    }
+    let return_type = match view.function_type {
+        crate::mir::Type::Llvm(text) => match LlvmType::from_mir_text(text) {
+            LlvmType::Function { result, .. } => Some(*result),
+            _ => None,
+        },
+        _ => None,
+    };
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let (opcode, bits) = match name.as_str() {
+        "llvm.x86.addcarry.32" => (GenericOp::AddCarry, 32),
+        "llvm.x86.addcarry.64" => (GenericOp::AddCarry, 64),
+        "llvm.x86.subborrow.32" => (GenericOp::SubBorrow, 32),
+        "llvm.x86.subborrow.64" => (GenericOp::SubBorrow, 64),
+        _ => unreachable!("an x86 carry intrinsic"),
+    };
+    let word_type = LlvmType::Integer(bits);
+    let byte = LlvmType::Integer(8);
+    let bit = LlvmType::Integer(1);
+    let pair_type = LlvmType::Struct {
+        fields: vec![byte.clone(), word_type.clone()],
+        packed: false,
+    };
+    let arguments = cx.call_arguments(operation);
+    let types: Vec<LlvmType> = arguments.iter().map(|&a| cx.value_type(a)).collect();
+    if return_type.as_ref() != Some(&pair_type)
+        || types != [byte.clone(), word_type.clone(), word_type.clone()]
+    {
+        panic!("Invalid signature for {name}");
+    }
+    let (carry, lhs, rhs) = (arguments[0], arguments[1], arguments[2]);
+    let block = cx.block_of(operation);
+    let zero = build_iconst(cx.context, cx.function, byte.clone(), 0);
+    let carry_in = cx.build_value(
+        block,
+        GenericOp::Icmp,
+        &bit,
+        &[carry, zero],
+        crate::mir::generic::Compare::new(crate::mir::generic::Predicate::Ne),
+    );
+    let [word, carry_out] = build_values(
+        cx.context,
+        block,
+        opcode,
+        [&word_type, &bit],
+        &[lhs, rhs, carry_in],
+        Plain,
+    )[..] else {
+        unreachable!("a word and its carry")
+    };
+    let flag = cx.build_value(block, GenericOp::Zext, &byte, &[carry_out], Cast::new());
+    let result = cx.result(operation);
+    for using in cx.context.value(result).uses().to_vec() {
+        let crate::ir::OperandOwner::Operation(reader) = cx.context.operand(using).owner else {
+            continue;
+        };
+        if cx.context.opcode(reader) != GenericOp::ExtractValue.id() {
+            continue;
+        }
+        let GenericProps::Indices(indices) = matchers::generic(cx.context, reader) else {
+            panic!("an extractvalue's indices");
+        };
+        let [index] = indices.indices[..] else {
+            panic!("an extractvalue of one index");
+        };
+        // Name neither replacement after a projection: several projections can read the same
+        // field in any use-list order.
+        let replacement = if index == 0 { flag } else { word };
+        let read = cx.result(reader);
+        cx.context.replace_uses_with(read, Some(replacement));
+        cx.context.invalidate_operation(reader);
+    }
+    if cx.context.value(result).uses().is_empty() {
+        replace_pure(cx.context, operation, word);
+        return true;
+    }
+    let poison = build_poison(cx.context, cx.function, &pair_type);
+    let pair = cx.build_value(
+        block,
+        GenericOp::InsertValue,
+        &pair_type,
+        &[poison, flag],
+        Indices::new(vec![0]),
+    );
+    let pair = cx.build_value(
+        block,
+        GenericOp::InsertValue,
+        &pair_type,
+        &[pair, word],
+        Indices::new(vec![1]),
+    );
+    replace_pure(cx.context, operation, pair);
+    true
+}
+
+fn rule_lower_x86_carry() -> RewriteRule<GenericExtra> {
+    RewriteRule::new("R_LOWER_X86_CARRY", lower_x86_carry).on_callees(&[
+        "llvm.x86.addcarry.32",
+        "llvm.x86.addcarry.64",
+        "llvm.x86.subborrow.32",
+        "llvm.x86.subborrow.64",
+    ])
 }
 
 /// The widths `with_overflow()` of `select/intrinsics.rs` selects an instruction for, whose flags
@@ -2240,6 +2352,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             expansion_rule(crate::isel::expand::expand_odd_bit_count),
         )
         .on_callee_prefixes(&["llvm.ctlz.", "llvm.cttz."]),
+        rule_lower_x86_carry(),
         RewriteRule::new("lower_ctpop", move |cx, op| lower_ctpop(cx, op, popcnt))
             .on_callee_prefixes(&["llvm.ctpop."]),
         RewriteRule::new("lower_deposit_extract", move |cx, op| {

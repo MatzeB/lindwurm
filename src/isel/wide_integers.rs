@@ -1612,12 +1612,6 @@ fn remove_unread<X>(cx: &mut RewriteContext<'_, X>, existing: &HashSet<Operation
 /// vector-to-vector bitcast lets that legalizer regroup unusual lanes and masks. (Bitcasts of
 /// constant expressions are not handled.)
 pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool> {
-    let i128_type = LlvmType::Integer(128);
-    let words = LlvmType::Vector {
-        count: 2,
-        scalable: false,
-        element: Box::new(I64),
-    };
     let mut changed = false;
     let mut pending: Vec<OperationId> = cx
         .blocks()
@@ -1666,11 +1660,20 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
             continue;
         }
         let ty = cx.value_type(cx.result(operation));
-        let to_vector = source_type == i128_type && matches!(ty, LlvmType::Vector { .. });
-        let from_vector = ty == i128_type && matches!(source_type, LlvmType::Vector { .. });
-        if !(to_vector || from_vector) {
+        let (bits, to_vector) = match (&source_type, &ty) {
+            (LlvmType::Integer(bits), LlvmType::Vector { .. }) => (*bits, true),
+            (LlvmType::Vector { .. }, LlvmType::Integer(bits)) => (*bits, false),
+            _ => continue,
+        };
+        if !(128..=MAX_WIDE_BITS).contains(&bits) || !bits.is_power_of_two() {
             continue;
         }
+        let limbs = bits / 64;
+        let words = LlvmType::Vector {
+            count: u64::from(limbs),
+            scalable: false,
+            element: Box::new(I64),
+        };
         if !cx.layout.little_endian() {
             return Err("Wide integer/vector bitcasts require little endian".into());
         }
@@ -1688,13 +1691,12 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
         };
         let result;
         if to_vector {
-            let pair = parts(cx, operation, source)?;
             let mut value = crate::isel::generic_build::build_constant(
                 cx.context,
                 cx.function,
                 &Const::Poison(words.clone()),
             );
-            for (index, part) in pair.into_iter().enumerate() {
+            for (index, part) in parts(cx, operation, source)?.into_iter().enumerate() {
                 let position = crate::isel::generic_build::build_constant(
                     cx.context,
                     cx.function,
@@ -1731,7 +1733,7 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
                 );
             }
             let mut pair = Vec::new();
-            for index in 0..2 {
+            for index in 0..limbs {
                 let position = crate::isel::generic_build::build_constant(
                     cx.context,
                     cx.function,

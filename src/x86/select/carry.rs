@@ -1,5 +1,4 @@
-//! The carry chains of wide integer arithmetic, `g.add_carry` and `g.sub_borrow` on i64 limbs
-//! (Python's `_isel_carry.py`).
+//! `g.add_carry` and `g.sub_borrow` chains on i32 or i64 (Python's `_isel_carry.py`).
 //!
 //! A link is `adc` or `sbb`, or `add` or `sub` where no carry comes in (a constant zero). The
 //! carry passes in CF: a link whose carry comes from the link before, in the same block and read
@@ -7,10 +6,11 @@
 //! other carry is a value: read, `setb` gives it as 0 or 1, and `bt $0` puts it back into CF.
 use super::fold::Fold;
 use super::{Result, Selected, Selector};
-use crate::ir::{OperationId, ValueId, ValueProducer};
+use crate::hash::HashSet;
+use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
-use crate::mir::GenericOp;
 use crate::mir::generic::{GenericProps, Predicate};
+use crate::mir::{GenericOp, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
@@ -22,7 +22,93 @@ fn is_carry_operation(cx: &crate::mir::Context, operation: OperationId) -> bool 
     )
 }
 
+/// The values the operands of `operation` read.
+fn operand_values(cx: &crate::mir::Context, operation: OperationId) -> Vec<ValueId> {
+    cx.operation(operation)
+        .operands()
+        .iter()
+        .filter_map(|&operand| cx.operand(operand).value)
+        .collect()
+}
+
+fn owner_in(cx: &crate::mir::Context, value: ValueId, link: OperationId) -> Option<OperationId> {
+    match cx.value(value).owner {
+        ValueProducer::Operation(owner)
+            if cx.operation(owner).block == cx.operation(link).block =>
+        {
+            Some(owner)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the first link needs this call to have returned.
+fn needed_before(cx: &crate::mir::Context, producer: OperationId, call: OperationId) -> bool {
+    let mut pending = operand_values(cx, producer);
+    let mut seen = HashSet::default();
+    while seen.len() < 64 {
+        let Some(value) = pending.pop() else {
+            break;
+        };
+        let Some(owner) = owner_in(cx, value, call) else {
+            continue;
+        };
+        if owner == call {
+            return true;
+        }
+        if seen.insert(owner) {
+            pending.extend(operand_values(cx, owner));
+        }
+    }
+    false
+}
+
 impl Selector<'_> {
+    /// Check that computing operands or crossing an effect needn't clobber CF.
+    fn chain_can_schedule(&self, producer: OperationId, link: OperationId) -> bool {
+        let cx = &*self.cx;
+        let mut pending: Vec<ValueId> = matchers::data_inputs(cx, link)[..2]
+            .iter()
+            .copied()
+            .filter(|&value| cx.value(value).owner != ValueProducer::Operation(producer))
+            .collect();
+        let before = self.standing.get(&producer).copied().flatten();
+        let after = self.standing.get(&link).copied().flatten();
+        if let Some(after) = after {
+            pending.push(after);
+        }
+        let mut seen = HashSet::default();
+        while let Some(value) = pending.pop() {
+            if Some(value) == before || seen.contains(&value) {
+                continue;
+            }
+            let Some(owner) = owner_in(cx, value, link) else {
+                continue;
+            };
+            if owner == producer || seen.len() == 64 {
+                return false;
+            }
+            seen.insert(value);
+            if matches!(
+                GenericOp::from_id(cx.opcode(owner)),
+                Some(GenericOp::Call | GenericOp::InlineAsmCall)
+            ) {
+                if !needed_before(cx, producer, owner) {
+                    return false;
+                }
+                // A call both links need runs before either of them.
+                continue;
+            }
+            let state = cx.value(value).ty == Type::State;
+            pending.extend(
+                operand_values(cx, owner)
+                    .into_iter()
+                    .filter(|&input| !state || cx.value(input).ty == Type::State),
+            );
+        }
+        true
+    }
+
     /// The link whose carry out `link` takes in CF, if it can.
     fn chained_carry(&self, carry: ValueId, link: OperationId) -> Option<OperationId> {
         let ValueProducer::Operation(producer) = self.cx.value(carry).owner else {
@@ -34,11 +120,32 @@ impl Selector<'_> {
             .results()
             .iter()
             .position(|&r| r == carry);
-        (is_carry_operation(self.cx, producer)
+        if !(is_carry_operation(self.cx, producer)
             && number == Some(1)
-            && self.cx.operation(producer).block == self.cx.operation(link).block
-            && self.cx.value(carry).uses().len() == 1)
-            .then_some(producer)
+            && self.cx.operation(producer).block == self.cx.operation(link).block)
+        {
+            return None;
+        }
+        // Aggregate extraction and comparison simplification may leave the now-unused byte
+        // extension of an intrinsic's carry in the graph.
+        let mut live_uses = 0;
+        for &using in self.cx.value(carry).uses() {
+            if let OperandOwner::Operation(owner) = self.cx.operand(using).owner
+                && self.cx.opcode(owner) == GenericOp::Zext.id()
+                && self
+                    .cx
+                    .value(self.cx.operation(owner).results()[0])
+                    .uses()
+                    .is_empty()
+            {
+                continue;
+            }
+            live_uses += 1;
+            if live_uses > 1 {
+                return None;
+            }
+        }
+        self.chain_can_schedule(producer, link).then_some(producer)
     }
 
     /// The EFLAGS whose CF holds the carry into `link`, or none for none.
@@ -46,6 +153,32 @@ impl Selector<'_> {
         if matchers::int_constant(self.cx, carry).is_some_and(|c| *c == num_bigint::BigInt::from(0))
         {
             return Ok(None);
+        }
+        if let ValueProducer::Operation(condition) = self.cx.value(carry).owner
+            && self.cx.opcode(condition) == GenericOp::Icmp.id()
+            && matches!(
+                matchers::generic(self.cx, condition),
+                GenericProps::Compare(compare) if compare.pred == Predicate::Ne
+            )
+            && self.cx.operation(condition).block == self.cx.operation(link).block
+            && self.cx.value(carry).uses().len() == 1
+        {
+            let inputs = matchers::data_inputs(self.cx, condition);
+            let (lhs, rhs) = (inputs[0], inputs[1]);
+            if matchers::int_constant(self.cx, rhs)
+                .is_some_and(|c| *c == num_bigint::BigInt::from(0))
+                && matchers::integer_bits(self.cx, lhs) == 8
+            {
+                // Adding 255 overflows exactly when an incoming byte is nonzero.
+                let block = self.parent(link);
+                let input = self.input_of(lhs);
+                let test = self.build(
+                    MachineBuilder::new(ADD8ri, block)
+                        .reg("src1", input)
+                        .imm("src2", 255),
+                )?;
+                return Ok(Some(test.result("eflags")));
+            }
         }
         if let Some(producer) = self.chained_carry(carry, link) {
             return Ok(Some(self.select_link(producer)?.1));
@@ -90,11 +223,16 @@ impl Selector<'_> {
         let (mut lhs, mut rhs, carry) = (inputs[0], inputs[1], inputs[2]);
         let subtract = GenericOp::from_id(self.cx.opcode(link)) == Some(GenericOp::SubBorrow);
         let flags = self.carry_in(link, carry)?;
-        let (register, memory, immediate) = match (subtract, flags.is_some()) {
-            (false, false) => (ADD64rr, ADD64rm, ADD64ri32),
-            (false, true) => (ADC64rr, ADC64rm, ADC64ri32),
-            (true, false) => (SUB64rr, SUB64rm, SUB64ri32),
-            (true, true) => (SBB64rr, SBB64rm, SBB64ri32),
+        let (register, memory, immediate) = match (self.gpr_bits(lhs)?, subtract, flags.is_some()) {
+            (32, false, false) => (ADD32rr, ADD32rm, ADD32ri),
+            (32, false, true) => (ADC32rr, ADC32rm, ADC32ri),
+            (32, true, false) => (SUB32rr, SUB32rm, SUB32ri),
+            (32, true, true) => (SBB32rr, SBB32rm, SBB32ri),
+            (64, false, false) => (ADD64rr, ADD64rm, ADD64ri32),
+            (64, false, true) => (ADC64rr, ADC64rm, ADC64ri32),
+            (64, true, false) => (SUB64rr, SUB64rm, SUB64ri32),
+            (64, true, true) => (SBB64rr, SBB64rm, SBB64ri32),
+            (bits, ..) => return Err(format!("no carry chain link on i{bits}")),
         };
         if !subtract && self.arithmetic_immediate(lhs).is_some() {
             std::mem::swap(&mut lhs, &mut rhs);
