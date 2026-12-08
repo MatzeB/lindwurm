@@ -138,6 +138,8 @@ pub enum StrengthReduceError {
     ExitValues(ExitValueError),
     CongruentIvs(CongruentIvError),
     IncrementPlacement(IncrementPlacementError),
+    /// The function is no longer IR LLVM accepts (`llvm_ir::verify`).
+    InvalidIr(String),
 }
 impl From<IncrementPlacementError> for StrengthReduceError {
     fn from(error: IncrementPlacementError) -> Self {
@@ -189,6 +191,7 @@ impl std::fmt::Display for StrengthReduceError {
             Self::ExitValues(error) => error.fmt(f),
             Self::CongruentIvs(error) => error.fmt(f),
             Self::IncrementPlacement(error) => error.fmt(f),
+            Self::InvalidIr(message) => f.write_str(message),
         }
     }
 }
@@ -202,6 +205,7 @@ impl std::error::Error for StrengthReduceError {
             Self::ExitValues(error) => error,
             Self::CongruentIvs(error) => error,
             Self::IncrementPlacement(error) => error,
+            Self::InvalidIr(_) => return None,
         })
     }
 }
@@ -236,11 +240,18 @@ pub fn x86_strength_reduce_with_layout(
             return Ok(false);
         }
     }
-    strength_reduction::strength_reduce(
+    let changed = strength_reduction::strength_reduce(
         module,
         function,
         layout,
         &crate::llvm_analysis::lsr_policy::X86StrengthReductionPolicy::default(),
         crate::llvm_analysis::lsr_selection::SelectionOptions::default(),
-    )
+    )?;
+    if changed {
+        // The transfer reads blocks in order and would take an instruction among the phis
+        // without complaint.
+        crate::llvm_ir::verify::verify_function(module, function)
+            .map_err(StrengthReduceError::InvalidIr)?;
+    }
+    Ok(changed)
 }

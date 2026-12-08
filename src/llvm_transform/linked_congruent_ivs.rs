@@ -669,7 +669,22 @@ fn replace_congruent_increment(
         {
             return Ok(());
         }
-        module.move_instruction_before(original_id, increment_id)?;
+        // Above a phi that is the other's update, one iteration behind (`%b = phi [%a, latch]`
+        // of `%a = phi [%a.next, latch]`): after the phis, as LLVM's `hoistIVInc()` does.
+        let before = if module.instruction(increment_id)?.opcode == Opcode::Phi {
+            let block = module.instruction(increment_id)?.parent;
+            let mut first = None;
+            for &id in module.block(block)?.instructions() {
+                if module.instruction(id)?.opcode != Opcode::Phi {
+                    first = Some(id);
+                    break;
+                }
+            }
+            first.ok_or(IrError::BrokenLink)?
+        } else {
+            increment_id
+        };
+        module.move_instruction_before(original_id, before)?;
     }
     replace(module, increment, original_increment)?;
     dead.push(increment_id);

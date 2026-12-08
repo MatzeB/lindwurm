@@ -58,6 +58,7 @@ mod opcode;
 mod operand_bundle;
 mod summary;
 mod types;
+pub mod verify;
 
 pub use atomic::{AtomicOrdering, AtomicRmwOperation};
 pub use attribute_effects::{
