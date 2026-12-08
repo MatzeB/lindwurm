@@ -39,6 +39,16 @@ def _transfer(mask: int, event: LifetimeEvent | None, accesses: bool) -> int:
 def _entry_masks(
     function: MIFunction, events: Mapping[Operation, LifetimeEvent], *, accesses: bool
 ) -> dict[Block, int]:
+    # The last effective event fixes the outgoing state for any reachable
+    # entry. Compute it once so loops do not rescan the instruction stream.
+    block_exit: dict[Block, int] = {}
+    event_blocks = {operation.block for operation in events}
+    for block in event_blocks:
+        for operation in reversed(block.operations):
+            event = events.get(operation)
+            if event is not None and (event is not LifetimeEvent.ACCESS or accesses):
+                block_exit[block] = _transfer(1, event, accesses)
+                break
     incoming: dict[Block, int] = {}
     outgoing: dict[Block, int] = {}
     changed = True
@@ -49,8 +59,8 @@ def _entry_masks(
             for edge in block.ins:
                 mask |= outgoing.get(edge.source, 0)
             incoming[block] = mask
-            for operation in block.operations:
-                mask = _transfer(mask, events.get(operation), accesses)
+            if mask:
+                mask = block_exit.get(block, mask)
             if mask != outgoing.get(block, 0):
                 outgoing[block] = mask
                 changed = True

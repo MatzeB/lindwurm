@@ -170,3 +170,29 @@ define i64 @unmarked_helper(i64 %x, i64 %y) {
   %sum = add i64 %av, %bv
   ret i64 %sum
 }
+
+; The phi forwards the local on one path. The comparison and indirect
+; access execute while a is live on both paths.
+define i64 @forwarded_regions(i1 %choose, ptr %external, i64 %x, i64 %y) {
+entry:
+  %a = alloca [8 x i64], align 16
+  %b = alloca [8 x i64], align 16
+  call void @llvm.lifetime.start.p0(i64 64, ptr %a)
+  br i1 %choose, label %join, label %other
+other:
+  br label %join
+join:
+  %arg = phi ptr [ %a, %entry ], [ %external, %other ]
+  %same = icmp eq ptr %arg, %a
+  %av = call i64 @observe(ptr %arg, i64 %x)
+  br label %next
+next:
+  call void @llvm.lifetime.end.p0(i64 64, ptr %a)
+  call void @llvm.lifetime.start.p0(i64 64, ptr %b)
+  %bv = call i64 @observe(ptr %b, i64 %y)
+  call void @llvm.lifetime.end.p0(i64 64, ptr %b)
+  %sum = add i64 %av, %bv
+  %bit = zext i1 %same to i64
+  %total = add i64 %sum, %bit
+  ret i64 %total
+}

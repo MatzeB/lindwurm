@@ -8,7 +8,9 @@ lifetime. Escape remains a separate fact for consumers that need it.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, Value
+from collections import deque
+
+from ir.ir import BlockEdgeOperand, Operation, OpOperand, Value
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from llvm_ir.function import Function
@@ -23,6 +25,7 @@ _LIVE = 2
 _START = "start"
 _END = "end"
 _ACCESS = "access"
+_OBSERVE = "observe"
 
 
 def _noncapturing(call: Operation, index: int) -> bool:
@@ -56,15 +59,24 @@ def _events(pointer: Value, size: int) -> tuple[dict[Operation, str], bool] | No
             continue
         visited.add(value)
         for use in value.uses:
+            if isinstance(use, BlockEdgeOperand):
+                pending.append(use.owner.dest.arguments[use.number])
+                continue
             if not isinstance(use, OpOperand):
                 return None
             operation = use.owner
             name = operation.name
-            if name in (I_PtrAdd, ops.I_BitCast) and use.number == 0:
+            if (name in (I_PtrAdd, ops.I_BitCast) and use.number == 0) or (
+                name is ops.I_Select and use.number in (1, 2)
+            ):
                 result = g.result_value(operation)
                 if g.pointer_address_space(result) is None:
                     return None
                 pending.append(result)
+                continue
+            if name is ops.I_ICmp:
+                events[operation] = _OBSERVE
+                does_not_escape = False
                 continue
             if optional_input_state(operation) is None:
                 return None
@@ -123,37 +135,38 @@ def scoped_lifetime(
     function: MIFunction, pointer: Value, size: int
 ) -> tuple[bool, bool]:
     """Return the scoped-lifetime proof and, independently, nonescape within it."""
+    # Whole-object markers must name the alloca itself. Avoid traversing all
+    # aliases of locals that have no start marker.
+    if not any(
+        isinstance(use, OpOperand)
+        and use.owner.name is ops.I_BuiltinCall
+        and use.owner.props(BuiltinCallProperties).callee_name.startswith(
+            "llvm.lifetime.start"
+        )
+        for use in pointer.uses
+    ):
+        return False, False
     pointer_events = _events(pointer, size)
     if pointer_events is None:
         return False, False
     events, does_not_escape = pointer_events
     if not {_START, _END, _ACCESS} <= set(events.values()):
         return False, False
-    states: dict[Value, int] = {function.entry().arguments[0]: _DEAD}
-    changed = True
-    while changed:
-        changed = False
-        for block in function.blocks:
-            if block is not function.entry():
-                for argument in block.arguments:
-                    if argument.type is not type_state:
-                        continue
-                    mask = 0
-                    for edge in block.ins:
-                        mask |= states.get(edge.operands[argument.number].value, 0)
-                    if mask != states.get(argument, 0):
-                        states[argument] = mask
-                        changed = True
-            for operation in block.operations:
-                mask = _input_mask(operation, states)
-                event = events.get(operation)
-                if mask and event in (_START, _END):
-                    mask = _LIVE if event == _START else _DEAD
-                for result in operation.results:
-                    if result.type is type_state and mask != states.get(result, 0):
-                        states[result] = mask
-                        changed = True
+    states = _flow_lifetimes(function, events)
+    boundary_blocks = {
+        operation.block
+        for operation, event in events.items()
+        if event in (_START, _END)
+    }
     for operation, event in events.items():
+        if event == _OBSERVE:
+            # Pointer comparisons are unordered. Require the whole block to
+            # be in scope so an address observation cannot compare two dead
+            # stack objects that would otherwise get the same color.
+            block = operation.block
+            if block in boundary_blocks or states.get(block.arguments[0]) != _LIVE:
+                return False, False
+            continue
         expected = _DEAD if event == _START else _LIVE
         if _input_mask(operation, states) != expected:
             return False, False
@@ -162,3 +175,40 @@ def scoped_lifetime(
     if states.get(function.exit().arguments[0], _DEAD) not in (0, _DEAD):
         return False, False
     return True, does_not_escape
+
+
+def _flow_lifetimes(
+    function: MIFunction, events: dict[Operation, str]
+) -> dict[Value, int]:
+    entry_state = function.entry().arguments[0]
+    states = {entry_state: _DEAD}
+    pending = deque([entry_state])
+    # State masks grow by union. A boundary's transfer distributes over the
+    # union, so each use propagates its incoming mask without rescanning other
+    # operands. Only the fixed point matters, independent of use-list order.
+    while pending:
+        state = pending.popleft()
+        mask = states[state]
+        for use in state.uses:
+            if isinstance(use, BlockEdgeOperand):
+                argument = use.owner.dest.arguments[use.number]
+                if argument is entry_state:
+                    continue
+                merged = states.get(argument, 0) | mask
+                if merged != states.get(argument, 0):
+                    states[argument] = merged
+                    pending.append(argument)
+            elif isinstance(use, OpOperand):
+                operation = use.owner
+                event = events.get(operation)
+                outgoing = (
+                    _LIVE if event == _START else _DEAD if event == _END else mask
+                )
+                for result in operation.results:
+                    if result.type is not type_state:
+                        continue
+                    merged = states.get(result, 0) | outgoing
+                    if merged != states.get(result, 0):
+                        states[result] = merged
+                        pending.append(result)
+    return states

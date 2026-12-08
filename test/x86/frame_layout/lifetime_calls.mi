@@ -17,6 +17,7 @@ declare i64 @derived_regions(i64, i64)
 declare i64 @incomplete_path(i1)
 declare i64 @before_start(i64, i64)
 declare i64 @unmarked_helper(i64, i64)
+declare i64 @forwarded_regions(i1, ptr, i64, i64)
 }
 g = import generic
 x = import x86
@@ -703,6 +704,107 @@ func @unmarked_helper scheduled registers_assigned {
 //     b: size=64, align=16, offset=80
 //     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=0
 //     size=152
+//   }
+// }
+// ```
+func @forwarded_regions scheduled registers_assigned {
+  ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+    %12:state = g.frame_setup %0:state
+    %13:x.gr64[x.rax] = x.LEA64r [a] %12:state
+    %14:state = x.LIFETIME_START [a] %0:state, %12:state
+    %15:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %15:x.eflags
+    > ^entry_join
+    > ^other %14
+  ^entry_join:
+    %16:x.gr64[x.rsi] = x.MOV64rr %13:x.gr64
+    x.JMP_1
+    > ^join %14, %16
+  ^next(%17:state):
+    %18:x.gr64[x.rdi] = x.LEA64r [b] %12:state
+    %19:state = x.LIFETIME_END [a] %17:state, %12:state
+    %20:state = x.LIFETIME_START [b] %19:state, %12:state
+    %21:state, %22:x.gr64[x.rsi] = x.MOV64rm [stack] %12:state, %44:contents(stack)
+    %23:state, %24:contents(stack.0) = x.MOV64mr [stack.0] %12:state, %46:x.gr64
+    %25:state, %26:x.rax = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %20:state, %18:x.rdi, %22:x.rsi, %12:state
+    %27:state, %28:x.gr64[x.rax], %29:x.eflags = x.ADD64rm [stack.0] %12:state, %26:x.gr64, %24:contents(stack.0)
+    %30:x.gr64<sub_32bit>[x.rbx] = x.MOVZX32rr8 %40:x.gr64<sub_8bit>
+    %31:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %28:x.gr64, %30:x.gr64
+    %32:state = x.LIFETIME_END [b] %25:state, %12:state
+    %33:state, %34:x.gr64[x.rbx] = x.MOV64rm [stack.1] %12:state, %39:contents(stack.1)
+    x.RET64
+    > ^exit %32, %31, %5, %34, %7, %8, %9, %10, %11
+  ^join(%35:state, %36:x.gr64[x.rsi]):
+    %37:x.eflags = x.CMP64rr %36:x.gr64, %13:x.gr64
+    %38:state, %39:contents(stack.1) = x.MOV64mr [stack.1] %12:state, %6:x.gr64
+    %40:x.gr64<sub_8bit>[x.rbx] = x.SETCCr [$x.equal] %37:x.eflags
+    %41:x.gr64[x.rdi] = x.MOV64rr %36:x.gr64
+    %42:x.gr64[x.rsi] = x.MOV64rr %3:x.gr64
+    %43:state, %44:contents(stack) = x.MOV64mr [stack] %12:state, %4:x.gr64
+    %45:state, %46:x.rax = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %35:state, %41:x.rdi, %42:x.rsi, %12:state
+    x.JMP_1
+    > ^next %45
+  ^other(%47:state):
+    x.JMP_1
+    > ^join %47, %2
+  ^exit(%48:state, %49:x.rax, %50:x.rsp, %51:x.rbx, %52:x.rbp, %53:x.r12, %54:x.r13, %55:x.r14, %56:x.r15):
+  frame {
+    a: size=64, align=16, lifetime_scoped=true
+    b: size=64, align=16, lifetime_scoped=true
+    stack: size=8, align=8, does_not_escape=true, model=ssa
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa
+    stack.1: size=8, align=8, does_not_escape=true, model=ssa
+  }
+}
+// ```output
+// func @forwarded_regions scheduled registers_assigned frame_layouted {
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = g.frame_setup %0:state
+//     %13:x.gr64[x.rax] = x.LEA64r [a] %12:state
+//     %14:state = x.LIFETIME_START [a] %0:state, %12:state
+//     %15:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %15:x.eflags
+//     > ^entry_join
+//     > ^other %14
+//   ^entry_join:
+//     %16:x.gr64[x.rsi] = x.MOV64rr %13:x.gr64
+//     x.JMP_1
+//     > ^join %14, %16
+//   ^next(%17:state):
+//     %18:x.gr64[x.rdi] = x.LEA64r [b] %12:state
+//     %19:state = x.LIFETIME_END [a] %17:state, %12:state
+//     %20:state = x.LIFETIME_START [b] %19:state, %12:state
+//     %21:state, %22:x.gr64[x.rsi] = x.MOV64rm [stack] %12:state, %44:contents(stack)
+//     %23:state, %24:contents(stack.0) = x.MOV64mr [stack.0] %12:state, %46:x.gr64
+//     %25:state, %26:x.rax = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %20:state, %18:x.rdi, %22:x.rsi, %12:state
+//     %27:state, %28:x.gr64[x.rax], %29:x.eflags = x.ADD64rm [stack.0] %12:state, %26:x.gr64, %24:contents(stack.0)
+//     %30:x.gr64<sub_32bit>[x.rbx] = x.MOVZX32rr8 %40:x.gr64<sub_8bit>
+//     %31:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %28:x.gr64, %30:x.gr64
+//     %32:state = x.LIFETIME_END [b] %25:state, %12:state
+//     %33:state, %34:x.gr64[x.rbx] = x.MOV64rm [stack.1] %12:state, %39:contents(stack.1)
+//     x.RET64
+//     > ^exit %32, %31, %5, %34, %7, %8, %9, %10, %11
+//   ^join(%35:state, %36:x.gr64[x.rsi]):
+//     %37:x.eflags = x.CMP64rr %36:x.gr64, %13:x.gr64
+//     %38:state, %39:contents(stack.1) = x.MOV64mr [stack.1] %12:state, %6:x.gr64
+//     %40:x.gr64<sub_8bit>[x.rbx] = x.SETCCr [$x.equal] %37:x.eflags
+//     %41:x.gr64[x.rdi] = x.MOV64rr %36:x.gr64
+//     %42:x.gr64[x.rsi] = x.MOV64rr %3:x.gr64
+//     %43:state, %44:contents(stack) = x.MOV64mr [stack] %12:state, %4:x.gr64
+//     %45:state, %46:x.rax = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %35:state, %41:x.rdi, %42:x.rsi, %12:state
+//     x.JMP_1
+//     > ^next %45
+//   ^other(%47:state):
+//     x.JMP_1
+//     > ^join %47, %2
+//   ^exit(%48:state, %49:x.rax, %50:x.rsp, %51:x.rbx, %52:x.rbp, %53:x.r12, %54:x.r13, %55:x.r14, %56:x.r15):
+//   frame {
+//     a: size=64, align=16, lifetime_scoped=true, offset=16
+//     b: size=64, align=16, lifetime_scoped=true, offset=16
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=80, pushed=$x.rbx
+//     size=88
 //   }
 // }
 // ```

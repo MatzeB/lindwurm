@@ -3,6 +3,7 @@ target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
 
 @failures = internal global i32 0
 @escaped = internal global ptr null
+@external = internal global [8 x i64] zeroinitializer, align 16
 @derived_name = private constant [8 x i8] c"derived\00"
 @incomplete_name = private constant [11 x i8] c"incomplete\00"
 @helper_name = private constant [7 x i8] c"helper\00"
@@ -13,7 +14,10 @@ target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
 @left_name = private constant [5 x i8] c"left\00"
 @right_name = private constant [6 x i8] c"right\00"
 
+@forwarded_name = private constant [10 x i8] c"forwarded\00"
+
 declare i32 @puts(ptr)
+declare i64 @forwarded_regions(i1, ptr, i64, i64)
 declare i64 @derived_regions(i64, i64)
 declare i64 @incomplete_path(i1)
 declare i64 @helper_regions(i64, i64)
@@ -80,6 +84,10 @@ define i32 @main() {
   call void @check(i64 %i, i64 48, ptr @incomplete_name)
   %j = call i64 @incomplete_path(i1 false)
   call void @check(i64 %j, i64 48, ptr @incomplete_name)
+  %k = call i64 @forwarded_regions(i1 true, ptr @external, i64 37, i64 5)
+  call void @check(i64 %k, i64 85, ptr @forwarded_name)
+  %l = call i64 @forwarded_regions(i1 false, ptr @external, i64 37, i64 5)
+  call void @check(i64 %l, i64 84, ptr @forwarded_name)
   %result = load i32, ptr @failures
   ret i32 %result
 }

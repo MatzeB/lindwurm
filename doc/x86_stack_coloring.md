@@ -150,25 +150,27 @@ operands must not force a physical frame into an entry or common-exit block.
 contents, partial extents, unused allocations and branch/loop regions; the
 LLVM runtime checker runs with coloring enabled and disabled.
 
-For address-taken objects, `isel/alloca_lifetime.py` follows pointer casts and
-byte offsets. It checks explicit accesses, calls and pointer stores against
-whole-object lifetime markers. Escape through a call or store does not extend
-the object's lifetime. LLVM prohibits stores to a dead object and defines
-loads from a dead stack object to yield poison. See [LLVM object lifetime](https://llvm.org/docs/LangRef.html#object-lifetime).
+For address-taken objects, `isel/alloca_lifetime.py` follows pointer casts,
+byte offsets, selects and block arguments. It checks explicit accesses, calls
+and pointer stores against whole-object lifetime markers. Escape through a
+call or store does not extend the object's lifetime. LLVM prohibits stores
+to a dead object and defines loads from a dead stack object to yield poison.
+See [LLVM object lifetime](https://llvm.org/docs/LangRef.html#object-lifetime).
 A capture promise still matters to consumers of `does_not_escape`. Both
-call-site and declaration attributes count. Direct address observations, phi
-propagation and other unmodeled pointer uses reject the proof.
+call-site and declaration attributes count. An unordered pointer comparison
+requires its whole block to be in scope for each tracked object it observes.
+Other unmodeled pointer uses reject the proof.
 
-The analysis solves dead/live states over generic MIR's state SSA, independent
-of unscheduled operation order. Every explicit access must receive only live
-state, so a call or direct access before the first start prevents reuse. Each
+The analysis propagates dead/live states over generic MIR's state def-use
+edges, independent of unscheduled operation order. Every explicit access must
+receive only live state, so a call or access before the first start prevents reuse. Each
 start must receive dead state, each end must receive live state, and returning
 paths must close the region. Successful objects carry `lifetime_scoped=true`
 and remain opaque to contents reconstruction. Frame layout colors their final
 regions separately from contents-SSA objects. Early LEAs do not access storage.
 `lifetime_calls.ll` covers calls with and without capture promises, early
-accesses, unmarked objects, derived pointers, branch/loop regions, address
-observations and overlaps. `lifetime_region_fallback.mi` checks removed
+accesses, unmarked objects, derived and merged pointers, branch/loop regions,
+address observations and overlaps. `lifetime_region_fallback.mi` checks removed
 boundaries and moved direct accesses after the proof was recorded.
 `lifetime_scope_proof.mi` reverses the physical order of calls while
 preserving their state dependencies. Runtime checks use both frame policies.
