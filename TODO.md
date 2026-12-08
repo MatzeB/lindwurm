@@ -203,7 +203,10 @@ Nobody works on these unless the user lifts the exclusion.
 
 - Returns-twice calls (`setjmp`, `vfork`, `__builtin_setjmp`) have their
   abnormal edges (doc/returns_twice.md). Left: `__builtin_longjmp` in a function with
-  returns-twice calls; keeping values across the
+  returns-twice calls; giving a web of values joined
+  through the dispatch block one stack slot in the allocator, as GCC
+  coalesces abnormal phis, in place of the slot SSA repair makes for a
+  value its definition no longer dominates; keeping values across the
   setjmp in callee-saved registers, which the jump restores, instead of
   clobbering every register on entry; and removing codex_2's slot-sharing
   guard (`call_returns_twice`, `EXPOSES_RETURNS_TWICE`) once it is on

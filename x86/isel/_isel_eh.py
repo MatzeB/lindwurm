@@ -48,6 +48,7 @@ from isel.isel import (
     isel_map_value,
 )
 from isel.legalize import legalize_type
+from isel.returns_twice import arrival_call
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType
 from llvm_ir.types import Type as LLVMType
@@ -229,49 +230,73 @@ def landing_pad_arguments(ctx: X86ISel, source_block: Block, block: Block) -> No
 
 
 def arrival_arguments(ctx: X86ISel, source_block: Block, block: Block) -> None:
-    """The result a second return of a returns-twice call arrives with: in
-    the registers it returns in, where the jump puts it, one argument for
-    each (doc/returns_twice.md)."""
+    """The arguments of an arrival or receiver of abnormal edges: first the
+    result a second return of a returns-twice call arrives with, in the
+    registers it returns in, where the jump puts it, one argument for each;
+    then those of SSA repair, as a phi's (doc/returns_twice.md)."""
     arguments = source_block.arguments[1:]
-    if not arguments:
-        return
+    result = arrival_result(source_block)
+    if result is not None:
+        call = arrival_call(source_block)
+        assert call is not None
+        convention = isel._call_convention(ctx, call)
+        return_type = g.call_properties(call).function_type.return_type
+        if convention.return_pointer or any(
+            register in (isel._isel_fp80.R_ST0, isel._isel_fp80.R_ST1)
+            for register in convention.return_values
+        ):
+            raise ValueError(f"A returns-twice call returning {return_type}")
+        registers = [
+            block.add_argument(FixedRegisterResult(register))
+            for register in convention.return_values
+        ]
+        if scalar_parts(return_type) is None:
+            (register,) = registers
+            isel_map_value(ctx, result, register)
+        else:
+            ctx.aggregate_parts[result] = from_abi_parts(
+                ctx, return_type, registers, block
+            )
+        arguments = arguments[1:]
+    for argument in arguments:
+        parameter_block_arguments(ctx, block, argument)
+
+
+def arrival_result(source_block: Block) -> Value | None:
+    """The argument of an arrival that takes its call's result, if any."""
     call = arrival_call(source_block)
-    convention = isel._call_convention(ctx, call)
-    return_type = g.call_properties(call).function_type.return_type
-    if convention.return_pointer or any(
-        register in (isel._isel_fp80.R_ST0, isel._isel_fp80.R_ST1)
-        for register in convention.return_values
-    ):
-        raise ValueError(f"A returns-twice call returning {return_type}")
-    registers = [
-        block.add_argument(FixedRegisterResult(register))
-        for register in convention.return_values
-    ]
-    (value,) = arguments
-    if scalar_parts(return_type) is None:
-        (register,) = registers
-        isel_map_value(ctx, value, register)
-    else:
-        ctx.aggregate_parts[value] = from_abi_parts(ctx, return_type, registers, block)
+    if call is None or len(source_block.arguments) < 2:
+        return None
+    # It comes first, unless nothing reads it and it is gone.
+    argument = source_block.arguments[1]
+    incoming = g.incoming_value(argument, call.block)
+    return argument if incoming.owner is call else None
 
 
-def arrival_call(source_block: Block) -> Operation:
-    """The returns-twice call whose arrival is `source_block`: the invoke
-    ending its predecessor other than the dispatch block."""
-    (source,) = (
-        edge.source for edge in source_block.ins if not is_dispatch(edge.source)
-    )
-    return source.terminator()
+def arrival_edge_values(
+    ctx: X86ISel, source_block: Block, source_dest: Block, result: Sequence[Value]
+) -> tuple[Value, ...]:
+    """What an edge into the arrival or receiver `source_dest` passes:
+    `result` for the result of its call, then what it passes to its other
+    arguments, a struct member by member."""
+    values = list(result)
+    skip = 2 if arrival_result(source_dest) is not None else 1
+    for phi in source_dest.arguments[skip:]:
+        value = g.incoming_value(phi, source_block)
+        if scalar_parts(g.value_type(phi)) is None:
+            values.append(value)
+        else:
+            values.extend(aggregate_parts(ctx, value))
+    return tuple(values)
 
 
 def arrival_parts(source_block: Block) -> tuple[LLVMType, ...]:
     """The types of the registers the result arrives in at the arrival
     `source_block`, as `arrival_arguments()` makes them."""
-    if len(source_block.arguments) == 1:
+    call = arrival_call(source_block)
+    if call is None or arrival_result(source_block) is None:
         return ()
-    return_type = g.call_properties(
-        arrival_call(source_block)
-    ).function_type.return_type
+    return_type = g.call_properties(call).function_type.return_type
     return abi_parts(return_type) or (return_type,)
 
 
@@ -347,10 +372,11 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
             tuple(
                 value for value in call.results if not isinstance(value.type, StateType)
             )
-            if len(normal.arguments) > 1
+            if arrival_result(normal) is not None
             else ()
         )
-        isel._isel_jumptarget(ctx, source_block, normal, state=state, values=registers)
+        values = arrival_edge_values(ctx, source_block, normal, registers)
+        isel._isel_jumptarget(ctx, source_block, normal, state=state, values=values)
         _invoke_side_edges(ctx, llvm_invoke, source_block, block, state)
         return state
     slot = ctx.invoke_result_slots.get(llvm_invoke)

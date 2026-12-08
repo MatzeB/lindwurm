@@ -38,7 +38,7 @@ func @guarded_setjmp {
     > ^dispatch %5
   ^entry.arrival(%6:state, %7:i32) abnormal_entry:
     %resumed:i32<i1> = g.icmp [pred=$g.ne] %7, %2
-    g.br [probabilities=(0x80000000, 0x00000000)] %resumed
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
     > ^yes %6
     > ^no %6
   ^yes(%8:state):
@@ -73,7 +73,7 @@ func @guarded_setjmp {
 //     > ^dispatch %5
 //   ^entry.arrival(%6:state, %7:i32) abnormal_entry:
 //     %resumed:i32<i1> = g.icmp [pred=$g.ne] %7, %2
-//     g.br [probabilities=(0x80000000, 0x00000000)] %resumed
+//     g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
 //     > ^yes %6
 //     > ^no %6
 //   ^yes(%8:state):
@@ -107,7 +107,7 @@ func @guarded_setjmp_indirect {
     > ^dispatch %5
   ^entry.arrival(%6:state, %7:i32) abnormal_entry:
     %resumed:i32<i1> = g.icmp [pred=$g.ne] %7, %2
-    g.br [probabilities=(0x80000000, 0x00000000)] %resumed
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
     > ^yes %6
     > ^no %6
   ^yes(%8:state):
@@ -141,7 +141,7 @@ func @guarded_setjmp_indirect {
 //     > ^dispatch %5
 //   ^entry.arrival(%6:state, %7:i32) abnormal_entry:
 //     %resumed:i32<i1> = g.icmp [pred=$g.ne] %7, %2
-//     g.br [probabilities=(0x80000000, 0x00000000)] %resumed
+//     g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
 //     > ^yes %6
 //     > ^no %6
 //   ^yes(%8:state):

@@ -101,7 +101,7 @@ from llvm_ir.module import Module
 from llvm_ir.transform import block_labels, is_debug_instruction
 from llvm_ir.types import FunctionType, IntegerType, PointerType, VectorType, typ_void
 from llvm_ir.values import Value as LLVMValue
-from llvm_transform.returns_twice import prepare_returns_twice
+from llvm_transform.returns_twice import lower_builtin_sjlj
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
 from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
 from mir.mifunction import (
@@ -1204,7 +1204,7 @@ def llvm2mir(
     with the transfer need."""
     if not llvm_function.basic_blocks:
         raise ValueError("Cannot transfer a function declaration")
-    returns_twice = prepare_returns_twice(llvm_function)
+    receivers = lower_builtin_sjlj(llvm_function)
     strictfp = _strictfp(llvm_function)
     for block in llvm_function.basic_blocks:
         for instruction in block:
@@ -1472,8 +1472,12 @@ def llvm2mir(
             assert isinstance(properties, CallProperties)
             properties = callee_properties(target, properties)
         operation.properties = properties
-    if returns_twice is not None:
-        add_abnormal_edges(llvm_function, function, returns_twice, blocks, operations)
+    if receivers:
+        # A `__builtin_longjmp` jumps to the address of its receiver.
+        labels = block_labels(llvm_function)
+        for receiver in receivers:
+            set_block_address(blocks[receiver], labels[receiver])
+    add_abnormal_edges(function, [blocks[receiver] for receiver in receivers])
     # After the instructions' properties: the merged indirectbrs are gone.
     _merge_indirect_branches(
         function,

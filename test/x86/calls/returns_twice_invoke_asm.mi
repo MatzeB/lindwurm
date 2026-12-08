@@ -184,9 +184,9 @@ func @big_jump {
     %big_or_jump:llvm<ptr> = g.global [@big_or_jump]
     %2:llvm<i32> = g.iconst [100]
     %r:llvm<i32>, %3:state = g.invoke [attributes=(Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="returns_twice", argument=null, is_string=false)), function_type=llvm<"i32 (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %_setjmp, %env, %0
-    > ^bb.arrival %3, %r
+    > ^entry.arrival %3, %r
     > ^dispatch %3
-  ^bb.arrival(%4:state, %5:llvm<i32>) abnormal_entry:
+  ^entry.arrival(%4:state, %5:llvm<i32>) abnormal_entry:
     %z:llvm<i1> = g.icmp [pred=$g.eq] %5, %1
     g.br [probabilities=(0x30000000, 0x50000000)] %z
     > ^first %4
@@ -213,7 +213,7 @@ func @big_jump {
   ^dispatch(%10:state) abnormal_entry:
     %11:llvm<i32> = g.arbitrary [state]
     g.abnormal_dispatch
-    > ^bb.arrival %10, %11
+    > ^entry.arrival %10, %11
   ^exit(%12:state, %13:llvm<i32>):
 }
 // ```output
@@ -273,13 +273,13 @@ func @twice_pair {
     %4:llvm<double> = g.fconst [0x0p+0]
     %5:llvm<i64> = g.iconst [1000]
     %r:llvm<{ i64, i64 }>, %6:state = g.invoke [attributes=(Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="returns_twice", argument=null, is_string=false)), function_type=llvm<"{ i64, i64 } (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %rt_setjmp, %buf, %0
-    > ^bb.arrival %6, %r
+    > ^entry.arrival %6, %r
     > ^dispatch %6
-  ^bb.arrival(%7:state, %8:llvm<{ i64, i64 }>) abnormal_entry:
+  ^entry.arrival(%7:state, %8:llvm<{ i64, i64 }>) abnormal_entry:
     %a:llvm<i64> = g.extract_value [indices=(0)] %8
     %z:llvm<i1> = g.icmp [pred=$g.eq] %a, %2
     %b:llvm<i64> = g.extract_value [indices=(1)] %8
-    g.br [probabilities=(0x00000000, 0x80000000)] %z
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %z
     > ^first %7
     > ^second %7
   ^first(%9:state):
@@ -299,7 +299,7 @@ func @twice_pair {
   ^dispatch(%13:state) abnormal_entry:
     %14:llvm<{ i64, i64 }> = g.arbitrary [state]
     g.abnormal_dispatch
-    > ^bb.arrival %13, %14
+    > ^entry.arrival %13, %14
   ^exit(%15:state, %16:llvm<i32>):
 }
 // ```output

@@ -4156,10 +4156,11 @@ def _isel_abnormal_dispatch(ctx: X86ISel, source: Operation) -> None:
     block = isel_block(ctx, source_block)
     for edge in source_block.outs:
         # The jump sets the result, in the registers the arrival takes it in.
-        values = tuple(
+        result = tuple(
             _isel_eh._undef_value(ctx, part, block)
             for part in _isel_eh.arrival_parts(edge.dest)
         )
+        values = _isel_eh.arrival_edge_values(ctx, source_block, edge.dest, result)
         _isel_jumptarget(ctx, source_block, edge.dest, values=values)
     copy_successor_probabilities(source_block, block)
     new_mi_operation(ABNORMAL_DISPATCH, block, MIOperationProperties())

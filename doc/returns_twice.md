@@ -41,14 +41,19 @@ nothing in registers; its address goes into the buffer.
 
 ## The model
 
-One function at a time, where a returns-twice call or `llvm.eh.sjlj.setjmp`
-occurs: `prepare_returns_twice()` (llvm_transform/returns_twice.py) splits
-blocks and demotes values on LLVM IR, inside `llvm2mir()`, and
-`add_abnormal_edges()` (isel/returns_twice.py) adds the edges to the
-transferred function. The MIR side is mir/returns_twice.py.
+One function at a time, at the end of the transfer (`llvm2mir()`), where
+a returns-twice call or `llvm.eh.sjlj.setjmp` occurs:
+`lower_builtin_sjlj()` (llvm_transform/returns_twice.py) lowers the
+`__builtin_setjmp` and `__builtin_longjmp` intrinsics on LLVM IR before
+the transfer, and `add_abnormal_edges()` (isel/returns_twice.py) splits
+blocks, adds the edges and repairs SSA on the transferred, unscheduled
+generic MIR. The MIR side is mir/returns_twice.py.
 
-- **Returns-twice calls end their block.** The rest of the block becomes
-  the call's *arrival* block, its only normal successor. In MIR the call is
+- **Returns-twice calls end their block.** What depends on the call, on
+  its results or on the state behind it, moves into a new block behind it
+  (`split_after()` of isel/split_block.py), the call's *arrival* block,
+  its only normal successor; what does not, pure operations the call does
+  not read among them, stays in front of it. In MIR the call is
   an `I_Invoke`, the terminator of its block, with the arrival as `outs[0]`.
   An `invoke` that returns twice gets its arrival on its normal edge.
 - **The arrival is landing-pad-like.** It is entered by the first return
@@ -71,15 +76,18 @@ transferred function. The MIR side is mir/returns_twice.py.
   block, and the returns-twice calls themselves get the same edge, so that
   what lives into their arrival is in memory when they first return. An
   `invoke` keeps its landing pad as `outs[1]` and takes the abnormal edge
-  as a third, `outs[2]`. A call not reachable from any arrival cannot jump to one: the buffer is
-  set only when the setjmp has returned once in this activation.
+  as a third, `outs[2]`. A call not reachable from any arrival cannot
+  jump to one: the buffer is set only when the setjmp has returned once in
+  this activation. Calls without effects, which have no state, do not
+  jump either.
 - **One dispatch block per function** (`ABNORMAL_DISPATCH`, shape
   `DISPATCH`) takes the state of every abnormal edge and has an edge to
   each arrival. No instruction jumps to it or out of it: emission leaves
   it out, as it leaves out the never-taken trap of an infinite loop. It is
   `abnormal_entry` as well.
 - **`__builtin_setjmp`** is lowered on LLVM IR, as its second return is
-  not a return: `llvm.eh.sjlj.longjmp` restores the frame and stack
+  not a return, and as the receiver it needs is a block a `blockaddress`
+  names, which only LLVM IR can make: `llvm.eh.sjlj.longjmp` restores the frame and stack
   pointers from the buffer and jumps to the address in its second word.
   The block after the setjmp becomes a join of the setjmp block, which
   stores a `blockaddress` of a new *receiver* block into that word and
@@ -92,24 +100,47 @@ transferred function. The MIR side is mir/returns_twice.py.
 - **`__builtin_longjmp`** becomes inline assembly that loads the three
   words and jumps, as LLVM's x86 backend expands it; it is `noreturn`. In
   a function with returns-twice calls it would need an abnormal edge as
-  well, which inline assembly does not take, and it is refused there.
+  well, which inline assembly does not take, and it is refused there:
+  `may_jump_back()` knows the jump by its assembly text.
 
 ### SSA across the new edges
 
 The arrival is no longer dominated by its setjmp block, and the blocks the
 dispatch block reaches are no longer dominated by what defined their
-values before. Before the transfer, on LLVM IR and with the abnormal edges
-taken into account, every value used where its definition no longer
-dominates is demoted to an entry-block alloca, as LLVM's SjLj EH
-preparation does: a store after the definition, a load in front of each
-such use. That is what the model asks for anyway, as every register is
-clobbered on entry to an arrival, and it gives the C semantics for
-variables modified between the setjmp and the jump: the last store wins.
-The returned value is defined, for this purpose, at the start of its
-arrival, and an invoke's at the start of its normal destination, which
-the preparation gives a block of its own where it has other predecessors,
-so that the store has a place only the normal edge reaches. What later MIR passes make live into an arrival dominates it, by
-SSA, and the register allocator stores it there.
+values before. With the edges in place, every value used where its
+definition no longer dominates is repaired (`_Repair`):
+
+- It is stored into an entry-block alloca of its own at the end of the
+  block that defines it, in front of the call that may jump back if one
+  ends the block, and loaded at the start of each arrival it is live into
+  that its definition does not dominate.
+- Block arguments at the iterated dominance frontier of the definition
+  and the loads, where it is live, join them, and each use reads the
+  value that reaches it.
+- An invoke's result counts as defined at the start of its normal
+  destination, which the edges' construction gives a block of its own
+  where it has other predecessors; an arrival's result argument at the
+  start of the arrival. A state needs no memory: an arrival's own state
+  argument follows it.
+
+No block entered abnormally takes such an argument, the dispatch block
+included: no code can stand on the dispatch block's edges, so no value
+but an ARBITRARY can pass along them. That is why the memory is needed. A
+second return arrives from any of the calls that may jump back, through
+the one dispatch block, and a value defined on the way to some of them
+and not to others has to come from one place for all of them, which
+GCC's register allocator makes of such a web of abnormal phis, but ours
+does not. Feeding the arrival an ARBITRARY instead would be wrong for a
+value computed between two setjmps and read behind the second: nothing
+modifies it between that setjmp and the jump, so C keeps it. The memory
+gives the C semantics for variables modified between the setjmp and the
+jump as well: the last store wins.
+
+Compared with demoting each such value at every use, as LLVM's SjLj EH
+preparation does and this preparation did on LLVM IR, it loads once per
+arrival, and the value is a register again from there on. What later MIR
+passes make live into an arrival dominates it, by SSA, and the register
+allocator stores it there.
 
 ## How passes see the edges
 
