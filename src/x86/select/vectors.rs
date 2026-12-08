@@ -4756,6 +4756,14 @@ impl Selector<'_> {
         if !self.policy.features.contains(feature) {
             return Err(format!("{name} requires the {spelling} target feature"));
         }
+        if bits == 512
+            && !self
+                .policy
+                .features
+                .contains(crate::x86::features::FeatureAVX512)
+        {
+            return Err(format!("{name} requires the avx512f target feature"));
+        }
         let unary = vectors.len() == 1;
         let fold = Fold {
             hoist_consumer: Some(call),

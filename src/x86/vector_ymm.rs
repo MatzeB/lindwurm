@@ -203,6 +203,27 @@ fn broadcast(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
 }
 
 /// Whether `operation` has a selection for YMM pieces.
+/// `element_bits()` of `ty`, or None for a lane no X86 register holds (Python's
+/// `_register_lane_bits`).
+fn register_lane_bits(ty: &LlvmType) -> Option<u32> {
+    let LlvmType::Vector {
+        element, scalable, ..
+    } = ty
+    else {
+        return None;
+    };
+    if *scalable {
+        return None;
+    }
+    match **element {
+        LlvmType::Float => Some(32),
+        LlvmType::Double => Some(64),
+        LlvmType::Integer(bits) if [8, 16, 32, 64].contains(&bits) => Some(bits),
+        LlvmType::Pointer { address_space: 0 } => Some(64),
+        _ => None,
+    }
+}
+
 pub(super) fn ymm_operation(
     cx: &RewriteContext<'_, ()>,
     operation: OperationId,
@@ -244,8 +265,11 @@ pub(super) fn ymm_operation(
         let input = matchers::data_inputs(cx.context, operation)[0];
         let result = cx.result(operation);
         let (a, b) = (cx.value_type(result), cx.value_type(input));
-        let same =
-            vector(&a).is_some() && vector(&b).is_some() && element_bits(&a) == element_bits(&b);
+        // Lanes of other widths (`<2 x i128>`) are no YMM lanes.
+        let same = vector(&a).is_some()
+            && vector(&b).is_some()
+            && register_lane_bits(&b).is_some()
+            && register_lane_bits(&a) == register_lane_bits(&b);
         return same
             || (name == GenericOp::Bitcast && vector(&a).is_some() && vector(&b).is_some());
     }

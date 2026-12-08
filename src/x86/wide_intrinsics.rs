@@ -1,33 +1,44 @@
 //! Split lane-independent ZMM intrinsics into two YMM operations (Python
 //! `x86/isel/wide_intrinsics.py`).
 //!
-//! `llvm.x86.pclmulqdq.512` and `llvm.x86.avx512.pternlog.{d,q}.512` become two `.256` calls on
-//! the halves of their operands, whose results a shuffle joins: on a target without ZMM registers
-//! in vector legalization (`zmm_registers()`) before legalization (`split_wide_intrinsic_rule()`),
-//! and on one with them for a graph that takes narrower pieces (`narrow_target_intrinsics()` in
-//! `x86/vector_zmm.rs`), which calls `split_wide_intrinsic()`.
+//! `llvm.x86.pclmulqdq.512`, `llvm.x86.aesni.aes{enc,dec}{,last}.512` and
+//! `llvm.x86.avx512.pternlog.{d,q}.512` become two `.256` calls on the halves of their operands,
+//! whose results a shuffle joins: on a target without ZMM registers in vector legalization
+//! (`zmm_registers()`) before legalization (`split_wide_intrinsic_rule()`), and on one with them
+//! for a graph that takes narrower pieces (`narrow_target_intrinsics()` in `x86/vector_zmm.rs`),
+//! which calls `split_wide_intrinsic()`.
+//!
+//! VPTERNLOG has no YMM form without AVX-512VL: there the ternary logic becomes the generic
+//! bitwise operations of its truth table instead (`expand_ternary_logic()`), which legalization
+//! splits like any other. `llvm.x86.avx512.pternlog.q.512(a, b, c, 150)` becomes `a ^ (b ^ c)`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::features::{Feature, FeatureAVX512, FeatureVLX, FeatureVPCLMULQDQ, Features};
+use super::features::{
+    Feature, FeatureAVX512, FeatureVAES, FeatureVLX, FeatureVPCLMULQDQ, Features,
+};
 use crate::ir::{BlockId, OperationId, ValueId};
-use crate::isel::generic_build::{Const, ResultType, build, build_constant, build_poison};
+use crate::isel::generic_build::{
+    Const, ResultType, build, build_constant, build_poison, build_splat,
+};
 use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::matchers;
 use crate::isel::rewrite::{RewriteContext, RewriteRule};
-use crate::mir::generic::Plain;
+use crate::mir::generic::{BinOp, Plain};
 use crate::mir::state::{optional_input_state, state_result};
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 
-/// Intrinsics with N vector operands and an immediate unchanged by the split: lane bits, vector
-/// operands, immediate bits, and the feature of the YMM form and its spelling.
-pub const WIDE_INTRINSICS: [(&str, u32, usize, u32, Feature, &str); 3] = [
+/// Intrinsics with N vector operands and an immediate of the given bits, or none, unchanged by
+/// the split: lane bits, vector operands, immediate bits, the feature of the YMM form beside
+/// AVX-512F and its spelling.
+#[allow(clippy::type_complexity)] // Python's tuple
+pub const WIDE_INTRINSICS: [(&str, u32, usize, Option<u32>, Feature, &str); 7] = [
     (
         "llvm.x86.pclmulqdq.512",
         64,
         2,
-        8,
+        Some(8),
         FeatureVPCLMULQDQ,
         "vpclmulqdq",
     ),
@@ -35,7 +46,7 @@ pub const WIDE_INTRINSICS: [(&str, u32, usize, u32, Feature, &str); 3] = [
         "llvm.x86.avx512.pternlog.d.512",
         32,
         3,
-        32,
+        Some(32),
         FeatureVLX,
         "avx512vl",
     ),
@@ -43,21 +54,73 @@ pub const WIDE_INTRINSICS: [(&str, u32, usize, u32, Feature, &str); 3] = [
         "llvm.x86.avx512.pternlog.q.512",
         64,
         3,
-        32,
+        Some(32),
         FeatureVLX,
         "avx512vl",
     ),
+    (
+        "llvm.x86.aesni.aesenc.512",
+        64,
+        2,
+        None,
+        FeatureVAES,
+        "vaes",
+    ),
+    (
+        "llvm.x86.aesni.aesenclast.512",
+        64,
+        2,
+        None,
+        FeatureVAES,
+        "vaes",
+    ),
+    (
+        "llvm.x86.aesni.aesdec.512",
+        64,
+        2,
+        None,
+        FeatureVAES,
+        "vaes",
+    ),
+    (
+        "llvm.x86.aesni.aesdeclast.512",
+        64,
+        2,
+        None,
+        FeatureVAES,
+        "vaes",
+    ),
 ];
+
+/// Those that read no state: register-only, they can share a block's read state.
+const PARALLEL_INTRINSICS: [&str; 3] = [
+    "llvm.x86.pclmulqdq.512",
+    "llvm.x86.avx512.pternlog.d.512",
+    "llvm.x86.avx512.pternlog.q.512",
+];
+
+const TERNARY_LOGIC: [&str; 2] = [
+    "llvm.x86.avx512.pternlog.d.512",
+    "llvm.x86.avx512.pternlog.q.512",
+];
+
+#[allow(clippy::type_complexity)] // an entry of WIDE_INTRINSICS, Python's tuple
+fn wide_intrinsic(
+    name: &str,
+) -> Option<(&'static str, u32, usize, Option<u32>, Feature, &'static str)> {
+    WIDE_INTRINSICS.iter().find(|(n, ..)| *n == name).copied()
+}
 
 /// Register-only intrinsics that can share a block's read state (Python
 /// `parallel_wide_intrinsics`).
 pub fn parallel_wide_intrinsics(features: &Features) -> Vec<&'static str> {
-    WIDE_INTRINSICS
+    PARALLEL_INTRINSICS
         .iter()
-        .filter(|&&(_, _, _, _, feature, _)| {
+        .copied()
+        .filter(|name| {
+            let feature = wide_intrinsic(name).expect("a wide intrinsic").4;
             features.contains(FeatureAVX512) && features.contains(feature)
         })
-        .map(|&(name, ..)| name)
         .collect()
 }
 
@@ -123,18 +186,16 @@ pub fn split_wide_intrinsic(
     call: OperationId,
 ) -> Result<(), String> {
     let name = cx.callee_name(call).unwrap_or_default();
-    let &(_, bits, arity, imm_bits, feature, spelling) = WIDE_INTRINSICS
-        .iter()
-        .find(|(n, ..)| *n == name)
-        .expect("a wide intrinsic");
+    let (_, bits, arity, imm_bits, feature, spelling) =
+        wide_intrinsic(&name).expect("a wide intrinsic");
     let lanes = 512 / bits as u64;
     let wide = vector(bits, lanes);
     let half = vector(bits, lanes / 2);
-    let imm = LlvmType::Integer(imm_bits);
+    let immediates: Vec<LlvmType> = imm_bits.map(LlvmType::Integer).into_iter().collect();
     let signature = |ty: &LlvmType| LlvmType::Function {
         result: Box::new(ty.clone()),
         parameters: std::iter::repeat_n(ty.clone(), arity)
-            .chain([imm.clone()])
+            .chain(immediates.iter().cloned())
             .collect(),
         variadic: false,
     };
@@ -145,18 +206,26 @@ pub fn split_wide_intrinsic(
         _ => None,
     };
     if function_type != Some(signature(&wide))
-        || arguments.len() != arity + 1
-        || matchers::int_constant(cx.context, arguments[arity]).is_none()
+        || arguments.len() != arity + immediates.len()
+        || (!immediates.is_empty()
+            && matchers::int_constant(cx.context, arguments[arguments.len() - 1]).is_none())
         || !view.bundles.is_empty()
     {
         return Err(format!("Invalid vector intrinsic: {name}"));
+    }
+    if TERNARY_LOGIC.contains(&name.as_str())
+        && features.contains(FeatureAVX512)
+        && !features.contains(FeatureVLX)
+    {
+        expand_ternary_logic(cx, call);
+        return Ok(());
     }
     if !features.contains(FeatureAVX512) || !features.contains(feature) {
         return Err(format!(
             "{name} split lowering requires avx512f and {spelling}"
         ));
     }
-    let (vectors, selector) = (&arguments[..arity], arguments[arity]);
+    let (vectors, selector) = (&arguments[..arity], &arguments[arity..]);
     let block = cx.block_of(call);
     let poison = build_poison(cx.context, cx.function, &wide);
     let mut state = optional_input_state(cx.context, call);
@@ -172,7 +241,7 @@ pub fn split_wide_intrinsic(
             .iter()
             .map(|&v| shuffle(cx, block, (v, poison), &half, lanes / 2, start))
             .collect();
-        operands.push(selector);
+        operands.extend_from_slice(selector);
         if let Some(input) = state {
             operands.push(input);
         }
@@ -197,6 +266,177 @@ pub fn split_wide_intrinsic(
     Ok(())
 }
 
+/// A term of a truth table: a built value or a constant of all zero or all one bits (Python's
+/// `_ZERO` and `_ONES`), before it is built.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Term<T> {
+    Zero,
+    Ones,
+    Value(T),
+}
+
+/// Makes the and, or or xor (`GenericOp::{And, Or, Xor}`) of two terms (Python's
+/// `BitwiseBuilder`).
+pub trait BitwiseBuilder<T> {
+    fn binary(&mut self, op: GenericOp, a: Term<T>, b: Term<T>) -> T;
+}
+
+fn xor<T: Copy + PartialEq>(
+    builder: &mut impl BitwiseBuilder<T>,
+    a: Term<T>,
+    b: Term<T>,
+) -> Term<T> {
+    match (a, b) {
+        (Term::Zero, Term::Zero) | (Term::Ones, Term::Ones) => Term::Zero,
+        (Term::Zero, Term::Ones) | (Term::Ones, Term::Zero) => Term::Ones,
+        (a, Term::Zero) => a,
+        (Term::Zero, b) => b,
+        (a, b) => Term::Value(builder.binary(GenericOp::Xor, a, b)),
+    }
+}
+
+fn and<T: Copy + PartialEq>(
+    builder: &mut impl BitwiseBuilder<T>,
+    a: Term<T>,
+    b: Term<T>,
+) -> Term<T> {
+    match (a, b) {
+        (Term::Zero, _) | (_, Term::Zero) => Term::Zero,
+        (a, Term::Ones) => a,
+        (Term::Ones, b) => b,
+        (a, b) => Term::Value(builder.binary(GenericOp::And, a, b)),
+    }
+}
+
+fn or<T: Copy + PartialEq>(
+    builder: &mut impl BitwiseBuilder<T>,
+    a: Term<T>,
+    b: Term<T>,
+) -> Term<T> {
+    match (a, b) {
+        (Term::Ones, _) | (_, Term::Ones) => Term::Ones,
+        (a, Term::Zero) => a,
+        (Term::Zero, b) => b,
+        (a, b) => Term::Value(builder.binary(GenericOp::Or, a, b)),
+    }
+}
+
+/// The function of `variables` whose bit `i` of `table` is its value where the variables are
+/// the bits of `i`, the first the highest: a Shannon expansion on the first variable, with the
+/// cofactors that are equal, complementary or constant as their cheaper forms.
+pub fn truth_table<T: Copy + PartialEq>(
+    builder: &mut impl BitwiseBuilder<T>,
+    variables: &[T],
+    table: u64,
+) -> Term<T> {
+    let size = 1u32 << variables.len();
+    let full = if size == 64 {
+        u64::MAX
+    } else {
+        (1u64 << size) - 1
+    };
+    let table = table & full;
+    if table == 0 {
+        return Term::Zero;
+    }
+    if table == full {
+        return Term::Ones;
+    }
+    let half = size >> 1;
+    let mask = (1u64 << half) - 1;
+    let high = table >> half;
+    let low = table & mask;
+    let first = Term::Value(variables[0]);
+    let others = &variables[1..];
+    if high == low {
+        return truth_table(builder, others, low);
+    }
+    if high == low ^ mask {
+        let rest = truth_table(builder, others, low);
+        return xor(builder, first, rest);
+    }
+    if low == 0 {
+        let rest = truth_table(builder, others, high);
+        return and(builder, first, rest);
+    }
+    if high == 0 {
+        let inverse = xor(builder, first, Term::Ones);
+        let rest = truth_table(builder, others, low);
+        return and(builder, inverse, rest);
+    }
+    if high == mask {
+        let rest = truth_table(builder, others, low);
+        return or(builder, first, rest);
+    }
+    if low == mask {
+        let inverse = xor(builder, first, Term::Ones);
+        let rest = truth_table(builder, others, high);
+        return or(builder, inverse, rest);
+    }
+    // low ^ (first & (high ^ low)): where `first` is set, the low half turns into the high one.
+    let low_term = truth_table(builder, others, low);
+    let change = truth_table(builder, others, high ^ low);
+    let switched = and(builder, first, change);
+    xor(builder, low_term, switched)
+}
+
+/// Builds the operations of `truth_table()` in front of `call` (Python's `_VectorBuilder`).
+struct VectorBuilder<'a, 'b> {
+    cx: &'a mut RewriteContext<'b, ()>,
+    block: BlockId,
+    ty: LlvmType,
+    /// The constants built so far: all zero and all one bits.
+    built: [Option<ValueId>; 2],
+}
+
+impl VectorBuilder<'_, '_> {
+    fn value(&mut self, term: Term<ValueId>) -> ValueId {
+        let (slot, constant) = match term {
+            Term::Value(value) => return value,
+            Term::Zero => (0, 0),
+            Term::Ones => (1, -1),
+        };
+        if let Some(value) = self.built[slot] {
+            return value;
+        }
+        let value = build_splat(self.cx.context, self.cx.function, &self.ty, constant);
+        self.built[slot] = Some(value);
+        value
+    }
+}
+
+impl BitwiseBuilder<ValueId> for VectorBuilder<'_, '_> {
+    fn binary(&mut self, op: GenericOp, a: Term<ValueId>, b: Term<ValueId>) -> ValueId {
+        let operands = [self.value(a), self.value(b)];
+        let ty = self.ty.clone();
+        self.cx
+            .build_value(self.block, op, &ty, &operands, BinOp::new())
+    }
+}
+
+/// Replace `llvm.x86.avx512.pternlog.{d,q}.512(a, b, c, imm)` by the and, or and xor of `a`, `b`
+/// and `c` its table `imm` describes: bit `4a + 2b + c` of `imm` is the result bit (VPTERNLOG).
+pub fn expand_ternary_logic(cx: &mut RewriteContext<'_, ()>, call: OperationId) {
+    let arguments = matchers::call_arguments(cx.context, call);
+    let &[a, b, c, selector] = arguments.as_slice() else {
+        panic!("four arguments of ternary logic");
+    };
+    let table = matchers::int_constant(cx.context, selector).expect("a constant truth table");
+    let table = u64::try_from(table & num_bigint::BigInt::from(0xff)).expect("a byte");
+    let ty = cx.value_type(cx.result(call));
+    assert!(matches!(ty, LlvmType::Vector { .. }));
+    let block = cx.block_of(call);
+    let mut builder = VectorBuilder {
+        cx,
+        block,
+        ty,
+        built: [None; 2],
+    };
+    let term = truth_table(&mut builder, &[a, b, c], table);
+    let value = builder.value(term);
+    replace_pure(cx.context, call, value);
+}
+
 /// The rule splitting the ZMM forms (Python `split_wide_intrinsic_rule`); a refusal leaves its
 /// message in `refused`.
 pub fn split_wide_intrinsic_rule(
@@ -208,4 +448,66 @@ pub fn split_wide_intrinsic_rule(
         split_intrinsic(&policy, &refused, cx, call)
     })
     .on_callees(&names)
+}
+
+#[cfg(test)]
+mod tests {
+    //! The bitwise operations `truth_table()` makes of every VPTERNLOG table (Python's
+    //! `test/unit/test_ternary_logic.py`).
+    use super::*;
+
+    /// Eight result bits, one per row of a three-input truth table.
+    #[derive(Default)]
+    struct Evaluator {
+        operations: usize,
+    }
+
+    fn bits(term: Term<u8>) -> u8 {
+        match term {
+            Term::Zero => 0,
+            Term::Ones => 0xff,
+            Term::Value(value) => value,
+        }
+    }
+
+    impl BitwiseBuilder<u8> for Evaluator {
+        fn binary(&mut self, op: GenericOp, a: Term<u8>, b: Term<u8>) -> u8 {
+            self.operations += 1;
+            let (x, y) = (bits(a), bits(b));
+            match op {
+                GenericOp::And => x & y,
+                GenericOp::Or => x | y,
+                GenericOp::Xor => x ^ y,
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    // Row `i` of the table has a = bit 2 of `i`, b = bit 1 and c = bit 0.
+    const VARIABLES: [u8; 3] = [0xf0, 0xcc, 0xaa];
+
+    fn evaluate(table: u64) -> (u64, usize) {
+        let mut evaluator = Evaluator::default();
+        let result = truth_table(&mut evaluator, &VARIABLES, table);
+        (u64::from(bits(result)), evaluator.operations)
+    }
+
+    #[test]
+    fn every_table() {
+        for table in 0..256 {
+            let (bits, operations) = evaluate(table);
+            assert_eq!(bits, table, "table {table:#04x} gives {bits:#04x}");
+            assert!(operations <= 8, "table {table:#04x} takes {operations}");
+        }
+    }
+
+    #[test]
+    fn common_tables() {
+        // a ^ b ^ c, the bitwise select of b and c by a, and a lone input.
+        assert_eq!(evaluate(0x96), (0x96, 2));
+        assert_eq!(evaluate(0xca), (0xca, 3));
+        assert_eq!(evaluate(0xf0), (0xf0, 0));
+        assert_eq!(evaluate(0x00), (0x00, 0));
+        assert_eq!(evaluate(0xff), (0xff, 0));
+    }
 }

@@ -290,6 +290,9 @@ pub(super) fn zmm_operation(
         {
             return bits == 512;
         }
+        if let Some((_, bits, ..)) = crate::x86::gen_tables::folds::aes_instruction(&target) {
+            return bits == 512;
+        }
         if target.starts_with("llvm.vector.reduce.") {
             // The upper half onto the lower one, then as for 256 bits.
             let arguments = cx.call_arguments(operation);

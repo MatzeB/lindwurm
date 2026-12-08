@@ -1087,6 +1087,8 @@ pub fn assign_results(
                     displace_register(env, state, register, operation, &ValueSet::new());
                 }
                 assign_register(env, state, result, register);
+                // Not to be claimed by a class result of the operation after it.
+                pinned.insert(result);
             }
             Type::Class(result_type) => {
                 let result_index = env.cx.value(result).number;
@@ -1178,6 +1180,44 @@ pub fn assign_results(
     }
 }
 
+/// `assign_results()` of `results` in none of the free registers that the clobbers of
+/// `operation` or the `fixed` results still to be placed write. A call's results come back after
+/// its clobbers, in any of their registers; those of inline assembly are written beside them.
+fn reserved_assign(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    operation: OperationId,
+    results: &[ValueId],
+    pinned: &mut ValueSet,
+    vacated: &[(ValueId, Register)],
+    fixed: &[ValueId],
+) {
+    if results.is_empty() {
+        return;
+    }
+    let is_call =
+        crate::x86::extension_analysis::opcode_of(env.cx, operation).is_some_and(|opcode| {
+            opcode
+                .info()
+                .has_trait(crate::x86::instructions::traits::IS_CALL)
+        });
+    let mut units = if is_call {
+        RegisterUnits::EMPTY
+    } else {
+        crate::x86::schedule::normal::clobbered_register_units(env.cx, operation)
+    };
+    for &result in fixed {
+        let Type::Register(constraint) = &env.cx.value(result).ty else {
+            panic!("a fixed register result");
+        };
+        units.insert(&constraint.register.units());
+    }
+    let reserved = units.without(&state.assigned_units);
+    state.assigned_units.insert(&reserved);
+    assign_results(env, state, operation, results, pinned, vacated);
+    state.assigned_units = state.assigned_units.without(&reserved);
+}
+
 pub fn allocate_operation(
     env: &mut Env,
     state: &mut RegAllocState,
@@ -1257,18 +1297,26 @@ pub fn allocate_operation(
         last_uses,
         !early.is_empty(),
     );
+    if !fixed_early.is_empty() || !early.is_empty() {
+        results.retain(|r| !fixed_early.contains(r) && !early.contains(r));
+    }
+    let (fixed, others): (Vec<ValueId>, Vec<ValueId>) = results
+        .iter()
+        .partition(|&&r| matches!(env.cx.value(r).ty, Type::Register(_)));
     if !early.is_empty() {
         // Written before the operands are read: placed while every operand still holds its
-        // register, and none reused.
-        assign_results(env, state, operation, &early, &mut pinned, &[]);
+        // register, and none reused. Not in a register a later fixed result or a clobber of
+        // this operation takes either (`={dx},=&r` of inline assembly around cpuid).
+        reserved_assign(env, state, operation, &early, &mut pinned, &[], &fixed);
         for &(value, register) in &vacated {
             free_register(&env.ctx, state, value, register);
         }
     }
-    if !fixed_early.is_empty() || !early.is_empty() {
-        results.retain(|r| !fixed_early.contains(r) && !early.contains(r));
-    }
-    assign_results(env, state, operation, &results, &mut pinned, &vacated);
+    // A fixed result writes its register whatever holds it, so it goes first, and the others
+    // take neither its register nor a clobbered one: a class result there would be displaced by
+    // a copy in front of the operation, which reads it before it is defined, or overwritten.
+    assign_results(env, state, operation, &fixed, &mut pinned, &vacated);
+    reserved_assign(env, state, operation, &others, &mut pinned, &vacated, &[]);
 
     // Free unused registers.
     let all_results: Vec<ValueId> = env.cx.operation(operation).results().to_vec();
