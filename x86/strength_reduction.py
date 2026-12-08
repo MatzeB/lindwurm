@@ -20,6 +20,7 @@ from llvm_analysis.loops import function_loops
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import Type
+from llvm_ir.verify import verify_function
 from llvm_transform.lsr_formula import Cost
 from llvm_transform.strength_reduction import strength_reduce
 from x86.gen.features import X86Feature
@@ -131,4 +132,8 @@ def x86_strength_reduce(
         return False
     lowered = lower_geps(function, scalar_only=True, metadata_index=metadata_index)
     reduced = strength_reduce(function, X86StrengthReductionPolicy(policy))
+    if lowered or reduced:
+        # The transfer reads blocks in order and would take an instruction
+        # among the phis without complaint.
+        verify_function(function)
     return lowered or reduced

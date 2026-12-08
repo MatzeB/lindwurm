@@ -3700,9 +3700,21 @@ def _replace_congruent_increment(
             return
         original_increment.parent.instructions.remove(original_increment)
         original_increment._parent = None
-        insert_before(increment, original_increment)
+        # Above a phi that is the other's update, one iteration behind
+        # (`%b = phi [%a, latch]` of `%a = phi [%a.next, latch]`): after the
+        # phis, as LLVM's `hoistIVInc()` does.
+        insert_before(
+            _first_non_phi(increment.parent)
+            if isinstance(increment, Phi)
+            else increment,
+            original_increment,
+        )
     replace_all_uses_with(increment, original_increment)
     dead.append(increment)
+
+
+def _first_non_phi(block: BasicBlock) -> Instruction:
+    return next(inst for inst in block.instructions if not isinstance(inst, Phi))
 
 
 def _value_dominates(
