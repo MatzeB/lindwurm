@@ -47,6 +47,38 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-08 16:25 UTC `628ce602` and `claude_3_sjlj` `23f9814a` — imagecodecs: libpng and libjpeg-turbo with setjmp
+
+First counts of compilerbench's new `imagecodecs` suite (compilerbench
+`4c8efc9`, doc/bench.md): libpng 1.6.58 with zlib 1.3.2, libjpeg-turbo
+3.1.4 without SIMD, both reporting errors by `longjmp`. Main compiles every
+unit, including the functions that call `setjmp`, and every workload's
+output is right, plain and with PGO+ThinLTO. DynamoRIO instructions of the
+whole process, llc against llpc at `628ce602`, and the `claude_3_sjlj`
+branch at `23f9814a` against its base `d0af4d1f`; LLVM 23.1.0, Zen 5,
+`--march native`.
+
+| Workload | llpc, plain | llc / llpc, plain | sjlj / base, plain | llpc, PGO | llc / llpc, PGO | sjlj / base, PGO |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `jpeg-decode` | 4.38G | 1.023 | 0.99999 | 4.53G | 0.929 | 0.99999 |
+| `jpeg-encode` | 2.77G | 1.005 | 1.00000 | 2.75G | 0.944 | 1.00000 |
+| `jpeg-errors` | 5.59G | 1.043 | 0.99998 | 5.81G | 0.944 | 1.00000 |
+| `jpeg-transcode` | 4.99G | 1.026 | 1.00000 | 4.95G | 0.942 | 1.00000 |
+| `png-errors` | 5.44G | 1.082 | 0.99994 | 5.03G | 1.031 | 0.99996 |
+| `png-image` | 4.57G | 1.142 | 1.00000 | 4.53G | 1.015 | 1.00000 |
+| `png-read` | 4.00G | 1.136 | 0.99998 | 3.72G | 1.052 | 0.99997 |
+| `png-suite` | 1.37G | 1.169 | 1.00001 | 1.35G | 1.011 | 1.00001 |
+| `png-write` | 7.19G | 1.031 | 1.00000 | 6.87G | 1.053 | 1.00000 |
+| total | 40.30G | 1.064 | 0.99999 | 39.54G | 0.993 | 0.99999 |
+
+With PGO, llc executes about 6 % fewer instructions than llpc on every JPEG
+workload; that lead is open. The sjlj branch changes only the functions
+that call `setjmp`: the drivers' `decode_rows` (-316k plain, -210k PGO),
+`decode_read` (-96k, -154k), `decode` (PGO -138k) and `encode` (+16k),
+libpng's `png_create_png_struct` (+25k, +22k) and `png_safe_execute`
+(+17k, +15k); 0.52M fewer instructions in all plain, 0.40M with PGO.
+The runs are in `~/bench_reports_keep/claude_2_imagecodecs/out`.
+
 ## 2026-12-08 11:38 UTC `cbead981` — Loop ring closed only where nothing falls across
 
 The reworked c3 of the entry "Jump-table edge copies" below: a loop's
