@@ -67,7 +67,7 @@ func @multi_exit {
 // 	xorl	%eax, %eax
 // 	jmp	.LBB0_3
 // 	.p2align	4
-// 	.p2align	6,,28
+// 	.p2align	6,,19
 // .LBB0_1:
 // 	cmpq	%rax, %rsi
 // 	je	.LBB0_9
@@ -76,9 +76,9 @@ func @multi_exit {
 // .LBB0_3:
 // 	movzbl	(%rdi,%rax), %ecx
 // 	testb	%cl, %cl
-// 	je	.LBB0_6
-// 	cmpb	$1, %cl
 // 	je	.LBB0_1
+// 	cmpb	$1, %cl
+// 	je	.LBB0_6
 // 	cmpq	%rax, %rsi
 // 	jne	.LBB0_2
 // 	jmp	.LBB0_8
@@ -86,13 +86,13 @@ func @multi_exit {
 // .LBB0_6:
 // 	cmpq	%rax, %rsi
 // 	jne	.LBB0_2
-// 	movl	$1, %eax
+// 	movl	$2, %eax
 // 	retq
 // .LBB0_8:
 // 	movl	$3, %eax
 // 	retq
 // .LBB0_9:
-// 	movl	$2, %eax
+// 	movl	$1, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

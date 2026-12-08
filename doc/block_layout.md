@@ -310,6 +310,26 @@ A conditional branch that falls into neither target counts both edges as
 taken, the jump behind it included. Costs within a relative tolerance are
 equal.
 
+Rotation only cuts the ring; which member follows which is compaction's
+choice, and compaction appends the members left over once no member falls
+into another. That end is where the ring closes, so a leftover lands
+between the member that falls into the first one, a latch into its header,
+and the first one, and no cut lets the latch fall into the header.
+`_close_ring()` moves the members behind the closing member, as they are,
+to the boundary where the cyclic order keeps the most fall-through weight.
+A loop around a jump table had its cases there, behind the latch: each case
+jumped to the latch, which branched back to the dispatch, three taken
+branches per round. Behind the indirect jump, which cannot fall through
+anyway, they let the latch fall into the dispatch, and the round takes two.
+
+The members go only to a boundary nothing falls across, and not when an
+inner loop is among them. The fall-through weights promised more in two
+of folly's loops and the cycles said otherwise: a string construction loop
+whose one-character copy arm went next to the branch to it, at the cost of
+that branch's other fall-through, lost on every string length the arm does
+not copy; a gallop search whose nested search and scan loops went above the
+outer header with the latch ran slower although it took fewer branches.
+
 Putting branches within the loop first is a judgement about the estimates.
 LLVM's static estimate (doc/branch_probability.md) gives each exiting branch
 a probability of 1 in 32 to leave, so a loop with one exit is estimated to

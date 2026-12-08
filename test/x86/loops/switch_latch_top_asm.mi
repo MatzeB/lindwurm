@@ -1,0 +1,183 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// From switch_latch_top.ll: the cases of a jump table in a loop jump to
+// the latch, which falls into the table's dispatch: two taken branches per
+// round, not three. The cases go behind the indirect jump, which cannot fall
+// through, rather than between latch and dispatch.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @partial(ptr, i64)
+}
+g = import generic
+func @partial {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [4]
+    %7:llvm<i64> = g.iconst [5]
+    %8:llvm<i64> = g.iconst [6]
+    %9:llvm<i64> = g.iconst [16]
+    %10:llvm<i64> = g.iconst [32]
+    %11:llvm<i64> = g.iconst [8]
+    g.br [probabilities=(0x30000000, 0x50000000)] %none
+    > ^out %0, %1
+    > ^loop.preheader %0
+  ^loop.preheader(%12:state):
+    g.br
+    > ^loop %12, %1, %1
+  ^loop(%13:state, %i:llvm<i64>, %acc:llvm<i64>):
+    %k:llvm<i64> = g.and %i, %2
+    %q:llvm<ptr> = g.ptr_add %p, %k
+    g.switch [probabilities=(0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000, 0x10000000)] %k, %3, %4, %5, %6, %7, %8, %2
+    > ^w0 %13
+    > ^w1 %13
+    > ^w2 %13
+    > ^w3 %13
+    > ^w4 %13
+    > ^w5 %13
+    > ^w6 %13
+    > ^w7 %13
+  ^w0(%14:state):
+    g.br
+    > ^latch %14, %1
+  ^w1(%15:state):
+    %b1:llvm<i8>, %16:state = g.load [align=1] %q, %15
+    %v1:llvm<i64> = g.zext %b1
+    g.br
+    > ^latch %16, %v1
+  ^w2(%17:state):
+    %b2:llvm<i16>, %18:state = g.load [align=1] %q, %17
+    %v2:llvm<i64> = g.zext %b2
+    g.br
+    > ^latch %18, %v2
+  ^w3(%19:state):
+    %b3:llvm<i16>, %20:state = g.load [align=1] %q, %19
+    %q3:llvm<ptr> = g.ptr_add %q, %4
+    %c3:llvm<i8>, %21:state = g.load [align=1] %q3, %19
+    %22:state = g.state_join %20:state, %21:state
+    %x3:llvm<i64> = g.zext %b3
+    %y3:llvm<i64> = g.zext %c3
+    %z3:llvm<i64> = g.shl %y3, %9
+    %v3:llvm<i64> = g.or %x3, %z3
+    g.br
+    > ^latch %22, %v3
+  ^w4(%23:state):
+    %b4:llvm<i32>, %24:state = g.load [align=1] %q, %23
+    %v4:llvm<i64> = g.zext %b4
+    g.br
+    > ^latch %24, %v4
+  ^w5(%25:state):
+    %b5:llvm<i32>, %26:state = g.load [align=1] %q, %25
+    %q5:llvm<ptr> = g.ptr_add %q, %6
+    %c5:llvm<i8>, %27:state = g.load [align=1] %q5, %25
+    %28:state = g.state_join %26:state, %27:state
+    %x5:llvm<i64> = g.zext %b5
+    %y5:llvm<i64> = g.zext %c5
+    %z5:llvm<i64> = g.shl %y5, %10
+    %v5:llvm<i64> = g.or %x5, %z5
+    g.br
+    > ^latch %28, %v5
+  ^w6(%29:state):
+    %b6:llvm<i32>, %30:state = g.load [align=1] %q, %29
+    %q6:llvm<ptr> = g.ptr_add %q, %6
+    %c6:llvm<i16>, %31:state = g.load [align=1] %q6, %29
+    %32:state = g.state_join %30:state, %31:state
+    %x6:llvm<i64> = g.zext %b6
+    %y6:llvm<i64> = g.zext %c6
+    %z6:llvm<i64> = g.shl %y6, %10
+    %v6:llvm<i64> = g.or %x6, %z6
+    g.br
+    > ^latch %32, %v6
+  ^w7(%33:state):
+    %b7:llvm<i64>, %34:state = g.load [align=1] %q, %33
+    %v7:llvm<i64> = g.lshr %b7, %11
+    g.br
+    > ^latch %34, %v7
+  ^latch(%35:state, %v:llvm<i64>):
+    %i.next:llvm<i64> = g.add %i, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    %acc.next:llvm<i64> = g.add %acc, %v
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %35, %i.next, %acc.next
+    > ^loop.loopexit %35
+  ^loop.loopexit(%36:state):
+    g.br
+    > ^out %36, %acc.next
+  ^out(%37:state, %r:llvm<i64>):
+    g.return
+    > ^exit %37, %r
+  ^exit(%38:state, %39:llvm<i64>):
+}
+// ```output
+// partial:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	leaq	.LJTI0_0_partial(%rip), %rcx
+// 	xorl	%edx, %edx
+// 	testq	%rsi, %rsi
+// 	jne	.LBB0_11
+// 	retq
+// .LBB0_2:
+// 	movzbl	(%rdi,%r8), %r8d
+// 	jmp	.LBB0_10
+// .LBB0_3:
+// 	movzwl	(%rdi,%r8), %r8d
+// 	jmp	.LBB0_10
+// .LBB0_4:
+// 	movzwl	(%rdi,%r8), %r9d
+// 	movzbl	2(%rdi,%r8), %r8d
+// 	shll	$16, %r8d
+// 	orl	%r9d, %r8d
+// 	jmp	.LBB0_10
+// .LBB0_5:
+// 	movl	(%rdi,%r8), %r8d
+// 	jmp	.LBB0_10
+// .LBB0_6:
+// 	movl	(%rdi,%r8), %r9d
+// 	movzbl	4(%rdi,%r8), %r8d
+// 	shlq	$32, %r8
+// 	addq	%r9, %r8
+// 	jmp	.LBB0_10
+// .LBB0_7:
+// 	movl	(%rdi,%r8), %r9d
+// 	movzwl	4(%rdi,%r8), %r8d
+// 	shlq	$32, %r8
+// 	addq	%r9, %r8
+// 	jmp	.LBB0_10
+// .LBB0_8:
+// 	movq	(%rdi,%r8), %r8
+// 	shrq	$8, %r8
+// 	jmp	.LBB0_10
+// .LBB0_9:
+// 	xorl	%r8d, %r8d
+// .LBB0_10:
+// 	addq	%r8, %rax
+// 	incq	%rdx
+// 	cmpq	%rsi, %rdx
+// 	jae	.LBB0_13
+// .LBB0_11:
+// 	movq	%rdx, %r8
+// 	andl	$7, %r8d
+// 	leaq	-1(%r8), %r9
+// 	cmpq	$6, %r9
+// 	ja	.LBB0_9
+// 	movslq	(%rcx,%r9,4), %r9
+// 	addq	%rcx, %r9
+// 	jmpq	*%r9
+// .LBB0_13:
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .LJTI0_0_partial:
+// 	.long	.LBB0_2-.LJTI0_0_partial
+// 	.long	.LBB0_3-.LJTI0_0_partial
+// 	.long	.LBB0_4-.LJTI0_0_partial
+// 	.long	.LBB0_5-.LJTI0_0_partial
+// 	.long	.LBB0_6-.LJTI0_0_partial
+// 	.long	.LBB0_7-.LJTI0_0_partial
+// 	.long	.LBB0_8-.LJTI0_0_partial
+// ```

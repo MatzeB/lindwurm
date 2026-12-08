@@ -1155,6 +1155,7 @@ def _compact_loops(
             and placed[0] not in result
             and recursive.isdisjoint(result)
         ):
+            _close_ring(result, boundaries, fallthrough_in, loops, scope)
             # Compaction can put an outlined arm after the selected exit.
             # Prefer the cut that restores the greedy fall-through exit
             # at the end where the costs are equal.
@@ -1197,6 +1198,98 @@ def _compact_loops(
         for block in orders[loops.root]
         for member in (block, *after.get(block, ()))
     ]
+
+
+def _fall(
+    falls: dict[tuple[Block, Block], float], source: Block, target: Block
+) -> float:
+    """The weight with which `source` can fall into `target`."""
+    return falls.get((source, target), 0.0)
+
+
+def _close_ring(
+    result: list[Block],
+    boundaries: list[int],
+    fallthrough_in: dict[Block, list[tuple[Block, float]]],
+    loops: LoopInfo[Block],
+    scope: Loop[Block],
+) -> None:
+    """Move the members behind a loop's closing member to a better place.
+
+    Compaction appends the members left over once no member falls into
+    another, and the end of a loop's order is where its ring closes: the
+    member that falls into the first one, a latch into its header, should
+    be last. Members behind it sit between the two, and no rotation lets
+    the one fall into the other. Moved as they are to the boundary where
+    the cyclic order keeps the most fall-through weight, typically behind
+    a member that cannot fall through at all, they let rotation put the
+    latch on top. folly's string construction loop had a one-character
+    copy arm there, and a loop around a jump table had its cases there,
+    each jumping to the latch, which then branched back to the table: a
+    taken branch more on every round.
+
+    The members go only where nothing falls through now, and an inner loop
+    among them keeps its place: breaking a fall-through to make room, or
+    moving a nested loop, trades a layout chosen for its own reasons for
+    the latch's one branch, and in folly's gallop search and string
+    construction loops that trade cost cycles.
+    """
+    if len(boundaries) < 3:
+        return
+    first = result[0]
+    falls: dict[tuple[Block, Block], float] = {}
+    members = set(result)
+    for block in result:
+        for source, weight in fallthrough_in.get(block, []):
+            if source in members:
+                key = (source, block)
+                falls[key] = falls.get(key, 0.0) + weight
+
+    # The last member end that falls into the first member.
+    closing = None
+    for index in range(len(boundaries) - 2, -1, -1):
+        if _fall(falls, result[boundaries[index] - 1], first):
+            closing = index
+            break
+    if closing is None:
+        return
+    end = boundaries[closing]
+    latch = result[end - 1]
+    segment = result[end:]
+    if _fall(falls, latch, segment[0]):
+        return
+    # An inner loop behind the latch keeps its place, laid out for itself.
+    if any(loops.node2loop.get(block) is not scope for block in segment):
+        return
+    # Taking the segment out lets the latch fall into the first member.
+    removed = _fall(falls, latch, first) - _fall(falls, segment[-1], first)
+    best: int | None = None
+    best_gain = 0.0
+    for boundary in boundaries[:closing]:
+        before, after = result[boundary - 1], result[boundary]
+        if _fall(falls, before, after):
+            continue
+        gain = (
+            removed
+            + _fall(falls, before, segment[0])
+            + _fall(falls, segment[-1], after)
+        )
+        if gain > best_gain:
+            best, best_gain = boundary, gain
+    if best is None:
+        return
+    lengths = [
+        boundary - start
+        for start, boundary in zip([0, *boundaries[:-1]], boundaries, strict=True)
+    ]
+    moved = lengths[closing + 1 :]
+    index = boundaries.index(best)
+    order = [*lengths[: index + 1], *moved, *lengths[index + 1 : closing + 1]]
+    result[:] = [*result[:best], *segment, *result[best:end]]
+    total = 0
+    for position, length in enumerate(order):
+        total += length
+        boundaries[position] = total
 
 
 def layout_blocks(

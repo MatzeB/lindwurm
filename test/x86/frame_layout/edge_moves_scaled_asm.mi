@@ -87,16 +87,19 @@ func @roots profiled {
 // 	movsd	.Lconst.roots.f64.3fe0000000000000(%rip), %xmm1
 // 	movsd	.Lconst.roots.f64.7fffffffffffffff(%rip), %xmm2
 // 	movsd	.Lconst.roots.f64.3d719799812dea11(%rip), %xmm3
-// 	jmp	.LBB0_2
+// 	jmp	.LBB0_3
 // .LBB0_1:
 // 	movaps	%xmm5, %xmm6
-// 	jmp	.LBB0_8
-// 	.p2align	4
 // .LBB0_2:
+// 	addsd	%xmm6, %xmm0
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	je	.LBB0_9
+// .LBB0_3:
 // 	movsd	(%rdi,%rax,8), %xmm4
 // 	movaps	%xmm4, %xmm5
 // 	xorl	%ecx, %ecx
-// .LBB0_3:
+// .LBB0_4:
 // 	movaps	%xmm4, %xmm6
 // 	divsd	%xmm5, %xmm6
 // 	addsd	%xmm5, %xmm6
@@ -105,7 +108,7 @@ func @roots profiled {
 // 	subsd	%xmm5, %xmm7
 // 	andps	%xmm2, %xmm7
 // 	ucomisd	%xmm3, %xmm7
-// 	jbe	.LBB0_8
+// 	jbe	.LBB0_2
 // 	movaps	%xmm4, %xmm5
 // 	divsd	%xmm6, %xmm5
 // 	addsd	%xmm6, %xmm5
@@ -123,18 +126,13 @@ func @roots profiled {
 // 	subsd	%xmm5, %xmm7
 // 	andps	%xmm2, %xmm7
 // 	ucomisd	%xmm3, %xmm7
-// 	jbe	.LBB0_8
+// 	jbe	.LBB0_2
 // 	incl	%ecx
 // 	cmpl	$100, %ecx
-// 	jge	.LBB0_8
+// 	jge	.LBB0_2
 // 	movaps	%xmm6, %xmm5
-// 	jmp	.LBB0_3
-// 	.p2align	4
-// .LBB0_8:
-// 	addsd	%xmm6, %xmm0
-// 	incq	%rax
-// 	cmpq	%rsi, %rax
-// 	jne	.LBB0_2
+// 	jmp	.LBB0_4
+// .LBB0_9:
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

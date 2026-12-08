@@ -130,57 +130,20 @@ func @scan {
 // 	subq	$32, %rsp
 // 	.cfi_def_cfa_offset 48
 // 	movl	%edx, %r15d
-// 	jmp	.LBB0_3
-// 	.p2align	4
-// .LBB0_1:
-// 	movq	%r10, %rdx
-// 	movq	%r8, (%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rdi, 16(%rsp)
-// 	movq	%rsi, 24(%rsp)
-// 	callq	match@PLT
-// 	testl	%eax, %eax
-// 	jne	.LBB0_15
-// 	movq	16(%rsp), %rdi
-// 	movq	8(%rsp), %rcx
-// 	movq	(%rsp), %r8
-// 	movq	24(%rsp), %rsi
-// .LBB0_3:
-// 	movl	$65533, %eax
-// 	movq	trans@GOTPCREL(%rip), %rdx
-// 	movq	lower@GOTPCREL(%rip), %r9
-// 	jmp	.LBB0_7
-// 	.p2align	4
-// .LBB0_4:
-// 	movzbl	-192(%rdx,%r10), %r10d
-// 	jmp	.LBB0_11
-// 	.p2align	4
-// .LBB0_5:
-// 	cmpl	%r15d, %r10d
-// 	je	.LBB0_1
-// 	movq	lower@GOTPCREL(%rip), %r9
-// .LBB0_7:
-// 	movzbl	(%rsi), %r10d
-// 	incq	%rsi
-// 	cmpb	$191, %r10b
-// 	ja	.LBB0_4
-// 	testb	%r10b, %r10b
-// 	js	.LBB0_13
-// 	movzbl	(%r9,%r10), %r10d
 // 	jmp	.LBB0_13
 // 	.p2align	4
 // 	.p2align	6,,36
-// .LBB0_10:
+// .LBB0_1:
 // 	shll	$6, %r10d
 // 	andl	$63, %r11d
 // 	addl	%r11d, %r10d
 // 	incq	%rsi
-// .LBB0_11:
+// .LBB0_2:
 // 	movzbl	(%rsi), %r11d
 // 	movl	%r11d, %r9d
 // 	andl	$192, %r9d
 // 	cmpl	$128, %r9d
-// 	je	.LBB0_10
+// 	je	.LBB0_1
 // 	movl	%r10d, %r9d
 // 	andl	$4294967294, %r9d
 // 	cmpl	$65534, %r9d
@@ -193,9 +156,45 @@ func @scan {
 // 	cmpl	$128, %r10d
 // 	movl	%r9d, %r10d
 // 	cmovbl	%eax, %r10d
-// .LBB0_13:
+// .LBB0_4:
 // 	testl	%r10d, %r10d
-// 	jne	.LBB0_5
+// 	je	.LBB0_14
+// 	cmpl	%r15d, %r10d
+// 	je	.LBB0_11
+// 	movq	lower@GOTPCREL(%rip), %r9
+// .LBB0_7:
+// 	movzbl	(%rsi), %r10d
+// 	incq	%rsi
+// 	cmpb	$191, %r10b
+// 	ja	.LBB0_10
+// 	testb	%r10b, %r10b
+// 	js	.LBB0_4
+// 	movzbl	(%r9,%r10), %r10d
+// 	jmp	.LBB0_4
+// 	.p2align	4
+// .LBB0_10:
+// 	movzbl	-192(%rdx,%r10), %r10d
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// .LBB0_11:
+// 	movq	%r10, %rdx
+// 	movq	%r8, (%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	movq	%rdi, 16(%rsp)
+// 	movq	%rsi, 24(%rsp)
+// 	callq	match@PLT
+// 	testl	%eax, %eax
+// 	jne	.LBB0_15
+// 	movq	16(%rsp), %rdi
+// 	movq	8(%rsp), %rcx
+// 	movq	(%rsp), %r8
+// 	movq	24(%rsp), %rsi
+// .LBB0_13:
+// 	movl	$65533, %eax
+// 	movq	trans@GOTPCREL(%rip), %rdx
+// 	movq	lower@GOTPCREL(%rip), %r9
+// 	jmp	.LBB0_7
+// .LBB0_14:
 // 	xorl	%eax, %eax
 // 	addq	$32, %rsp
 // 	.cfi_def_cfa_offset 16
