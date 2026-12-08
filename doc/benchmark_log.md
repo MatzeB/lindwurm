@@ -47,6 +47,45 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-08 21:21 UTC `1687e978` — Loop header keeps its register at a join every edge brings it in
+
+At a join inside a loop with a call, the allocator now keeps the value in
+the header's register when some edge into the join has its stack copy,
+not only when one brings it in memory alone; before, turning it out
+added a restore on the back edge where every edge brought it in a
+register (libjpeg-turbo's `consume_data`). Against its base `3b0be579`,
+LLVM 23.1.0, Zen 5, `--march native`: assembly compared on default,
+folly, zstd, spec2006-redist, openssl, cpython and imagecodecs, plain
+and PGO+ThinLTO; DynamoRIO instructions of the whole process and perf
+cycles (one run each) for the workloads whose assembly changed.
+
+Assembly did not change for default and openssl in either mode, nor for
+plain folly, zstd and cpython.
+
+| Workloads | Instructions, PGO | Cycles, PGO | Instructions, plain | Cycles, plain |
+| --- | ---: | ---: | ---: | ---: |
+| imagecodecs `jpeg-decode` | -2.07% | -1.1% | -0.24% | +0.6% |
+| imagecodecs `jpeg-errors` | -1.04% | -0.9% | -0.10% | +0.2% |
+| imagecodecs `jpeg-transcode` | -1.08% | -0.5% | -0.15% | +0.9% |
+| imagecodecs `jpeg-encode` | -0.18% | +0.1% | -0.03% | +0.1% |
+| spec `403.gcc` (2) | -0.12% | +0.2% train | -0.02% | +0.2% train |
+| spec `445.gobmk` (15) | ±0.013% | -0.2 to +0.5% train | 0 | +0.1 to +0.4% train |
+| spec `462.libquantum` (2) | unchanged | | -0.004% | +0.02% train |
+| folly `f14` (3) | +0.003% | -0.8% ref, +0.1% train | unchanged | |
+| cpython (26), geomean | -0.00% | -0.08% | unchanged | |
+| zstd (4) | 0 | not timed | unchanged | |
+
+With PGO, `consume_data` executes 211M fewer instructions in
+`jpeg-decode`; no function grows. Plain changes only
+`decode_mcu_AC_refine` (-24M). gobmk plain, with changed assembly and
+identical counts, moving by up to 0.4% sets the noise of these single
+runs; the plain JPEG cycle rises run against their counts and stay
+within it. CPython's largest count moves, coroutines +0.46% and pickle
++0.41%, lie in unchanged functions (`gen_dealloc`, the pickle memo
+table, which hashes addresses). Spec and folly time only their train and
+ref workloads. The runs are in
+`~/bench_reports_keep/claude_2_exit_reloads/gate/out`.
+
 ## 2026-12-08 16:25 UTC `628ce602` and `claude_3_sjlj` `23f9814a` — imagecodecs: libpng and libjpeg-turbo with setjmp
 
 First counts of compilerbench's new `imagecodecs` suite (compilerbench
