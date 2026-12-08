@@ -4817,15 +4817,17 @@ def _header_keeps(
     already holds live-through `value` in `register` and nothing between the
     join and the back edges to the header takes that register: for a value
     with a home in memory, in a loop that calls, where some edge into the
-    join brings it in memory only; for a rematerializable value, in any
+    join has its stack copy; for a rematerializable value, in any
     loop, where every edge into the join brings it in `register`.
 
     The header then wants the value in `register` on every round. Turning it
     out at the join for a rare read does not spare a restore: it moves the
     restore from the edges that bring the value here in memory to the back
-    edges, which run whenever the join does. Stanford Queens' `Try` reloaded
-    two invariants on every round for a recursive call that few rounds
-    make, which had stored them.
+    edges, which run whenever the join does, or adds one there where every
+    edge brings it in `register`. Stanford Queens' `Try` reloaded two
+    invariants on every round for a recursive call that few rounds make,
+    which had stored them; libjpeg-turbo's `consume_data` reloaded two on
+    every round of a scan whose every edge into the latch held them.
 
     A rematerializable value turned out there is recreated in the header's
     register by the back edges on every round (no-header-keeps-recipes
@@ -4853,11 +4855,11 @@ def _header_keeps(
         # way back to the header on every round that takes it.
         return False
     if not recipe and not any(
-        value in incoming.in_memory and value not in incoming.register
+        value in incoming.in_memory
         for incoming in (ctx.exit_states.get(edge.source) for edge in block.ins)
         if incoming is not None
     ):
-        # Nothing to restore: keeping the register spares no edge anything.
+        # No stack copy to fall back on: the join rule decides.
         return False
     members = ctx.loop_members[loop]
     seen = {block}

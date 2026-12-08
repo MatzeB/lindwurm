@@ -530,22 +530,26 @@ no clobber. The frequency threshold still protects values with a hot read
 before a merely possible clobber.
 
 In a loop with a call, a live-through value that the header of the join's
-loop already keeps in the chosen register, that some edge brings to the
-join in memory only, and that nothing between the join and the back edges
+loop already keeps in the chosen register, that has a stack copy on some
+edge into the join, and that nothing between the join and the back edges
 takes the register from, is never rejected (`_header_keeps()`). The header
 wants it there on every round, so turning it out at the join spares no
 restore: it moves the restore from the edges that bring the value in
 memory to the back edges, which run whenever the join does. Stanford
 Queens' `Try` keeps two invariants in registers its recursive call
 clobbers, for that call alone, and restored both on every round rather
-than after the call, which few rounds make. Paths that leave the loop
-take the value along as it is; a walk beyond 32 blocks gives up. A
-rematerializable value stays rejected, since it is recreated where needed
-at no restore's cost; so does one that arrives in registers on every edge,
-which no edge has to restore. Without these two limits the rule kept
-constants and values without a stack copy in registers through joins of
-loops without calls, and Stanford's `Bubble` spilled its running minimum
-for them. In a loop without a call, a value arrives in memory because the
+than after the call, which few rounds make. Where every edge brings the
+value in the header's register, beside its filled slot, turning it out
+adds the back edges' restore and saves nothing: libjpeg-turbo's
+`consume_data` under PGO restored two invariants of the AC refinement
+decoder on each round of its zero-history scan, for the rare round that
+finds a coefficient. Paths that leave the loop take the value along as it
+is; a walk beyond 32 blocks gives up. A rematerializable value stays
+rejected, since it is recreated where needed at no restore's cost; so
+does one no edge has a stack copy of, which turning out would store.
+Without these two limits the rule kept constants and values without a
+stack copy in registers through joins of loops without calls, and
+Stanford's `Bubble` spilled its running minimum for them. In a loop without a call, a value arrives in memory because the
 loop had no room for it, not because a rare path clobbered its register;
 keeping the register at the join took it from another value, and the
 kernel of Polybench's `trmm` stored and reloaded an index on its hot path.

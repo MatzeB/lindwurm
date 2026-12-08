@@ -1,0 +1,136 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Reduced from libjpeg-turbo's consume_data under PGO, which inlines the AC
+// refinement decoder: the scan loop's header holds the refinement bit in
+// ecx, read only on the rare round that finds a coefficient (`join`). The
+// latch is a join every edge reaches with the bit in ecx and its slot
+// filled, the call path having restored it. _lost_before_use() turned it
+// out there, a rare read past a possible clobber, and _header_keeps()
+// exempted only values some edge brought in memory alone, so the back edge
+// restored it on every round (movl (%rsp), %ecx in a block of its own in
+// front of the header). Now it stays in ecx through the latch.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @scan(ptr, ptr, ptr, i1, i1, i1)
+}
+g = import generic
+func @scan {
+  ^entry(%0:state, %bitp:llvm<ptr>, %coefp:llvm<ptr>, %refill:llvm<ptr>, %zero:llvm<i1>, %empty:llvm<i1>, %last:llvm<i1>):
+    %bit:llvm<i32>, %1:state = g.load [align=4] %bitp, %0
+    %coef:llvm<ptr>, %2:state = g.load [align=8] %coefp, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<ptr> = g.constant [constant="ptr null"]
+    %5:llvm<i32> = g.iconst [0]
+    %6:llvm<i16> = g.iconst [0]
+    %7:llvm<i32> = g.iconst [1]
+    g.br
+    > ^loop %3
+  ^loop(%8:state):
+    g.br [probabilities=(0x7fa22b37, 0x005dd4c9), profiled=true] %zero
+    > ^loop_latch %8
+    > ^hit %8
+  ^loop_latch(%9:state):
+    g.br
+    > ^latch %9
+  ^hit(%10:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %empty
+    > ^call %10
+    > ^read %10
+  ^read(%11:state):
+    %old:llvm<i16>, %12:state = g.load [align=2] %coef, %11
+    g.br
+    > ^join %12, %old
+  ^call(%13:state):
+    %14:state = g.call [function_type=llvm<"void (ptr, i32)">] %refill, %4, %5, %13
+    g.br
+    > ^join %14, %6
+  ^join(%15:state, %c:llvm<i16>):
+    %c32:llvm<i32> = g.sext %c
+    %set:llvm<i32> = g.and %bit, %c32
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %set, %5
+    g.br [probabilities=(0x04000000, 0x7c000000)] %clear
+    > ^found %15
+    > ^latch %15
+  ^found(%16:state):
+    g.return
+    > ^abi_exit %16, %7
+  ^latch(%17:state):
+    g.br [probabilities=(0x04000000, 0x7c000000)] %last
+    > ^exit %17
+    > ^loop %17
+  ^exit(%18:state):
+    g.return
+    > ^abi_exit %18, %5
+  ^abi_exit(%19:state, %20:llvm<i32>):
+}
+// ```output
+// scan:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %rbx, -32
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movl	(%rdi), %ebx
+// 	movl	%ebx, (%rsp)
+// 	movq	(%rsi), %rbx
+// 	movl	%ecx, %r15d
+// 	movl	%r9d, %r14d
+// 	movl	(%rsp), %ecx
+// 	jmp	.LBB0_4
+// .LBB0_1:
+// 	movzwl	(%rbx), %eax
+// .LBB0_2:
+// 	movswl	%ax, %eax
+// 	testl	%eax, %ecx
+// 	je	.LBB0_8
+// 	.p2align	4
+// .LBB0_3:
+// 	testb	$1, %r14b
+// 	jne	.LBB0_7
+// .LBB0_4:
+// 	testb	$1, %r15b
+// 	jne	.LBB0_3
+// 	testb	$1, %r8b
+// 	je	.LBB0_1
+// 	xorl	%edi, %edi
+// 	xorl	%esi, %esi
+// 	movq	%rdx, 8(%rsp)
+// 	movl	%r8d, 4(%rsp)
+// 	callq	*%rdx
+// 	movl	4(%rsp), %r8d
+// 	movq	8(%rsp), %rdx
+// 	movl	(%rsp), %ecx
+// 	xorl	%eax, %eax
+// 	jmp	.LBB0_2
+// .LBB0_7:
+// 	xorl	%eax, %eax
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_8:
+// 	.cfi_def_cfa_offset 48
+// 	movl	$1, %eax
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
