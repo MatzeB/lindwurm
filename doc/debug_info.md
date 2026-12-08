@@ -176,8 +176,9 @@ the driver writes no debug information for Mach-O yet. Nothing in
   (otherwise empty) `.debug_line` section, as llc does. Milestone 1 writes
   the file table and one row per function, which `DW_AT_decl_file` needs:
   it indexes this table. Version 5 writes `.file 0` for the unit's file,
-  then `.file N "directory" "name"` for the others, with `md5` when the
-  unit's file has a checksum. Version 4 writes `.file N "directory/name"`:
+  then `.file N "directory" "name"` for the others. The module uses `md5`
+  only when all source files carry an MD5 checksum. Version 4 writes
+  `.file N "directory/name"`:
   GNU as takes a directory and a checksum only in DWARF 5 mode, which
   `.file 0` turns on (llc's version 4 output is for LLVM's assembler).
 - **CFI.** Frame descriptions stay in `.eh_frame` from the `.cfi_*`

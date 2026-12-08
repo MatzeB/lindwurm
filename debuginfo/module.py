@@ -20,9 +20,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TextIO
 
-from llvm_ir.globals import GlobalVariable
-from llvm_ir.metadata import MDNode
+from llvm_ir.globals import GlobalObject, GlobalVariable
+from llvm_ir.metadata import MDNode, MDSpecializedNode, MDTuple, Metadata
 from llvm_ir.module import Module
+from llvm_ir.transform import is_debug_instruction
 from passes.version import IDENT
 
 from .builder import DebugFunction, UnitBuilder, expression_operations, is_constant
@@ -66,9 +67,14 @@ class ModuleDebug:
         self.functions: list[DebugFunction] = []
         self.rows = 0
         self.has_line_table = False
-        # The line table has checksums for all files or none; the unit's file
-        # decides, as llc's does.
-        self.md5 = bool(units) and _md5(DI(units[0]).node("file")) is not None
+        # Directives are streamed before their first .loc. Decide the
+        # whole table's checksum format before writing any of them.
+        self.md5 = (
+            bool(units)
+            and self.version >= 5
+            and all(_md5(DI(unit).node("file")) is not None for unit in units)
+            and all(_md5(file) is not None for file in _debug_files(module))
+        )
 
     @classmethod
     def create(
@@ -113,8 +119,7 @@ class ModuleDebug:
         self.entries.append((index, directory, filename, checksum))
         if self.version >= 5:
             directive = f".file\t{index} {asm_string(directory)} {asm_string(filename)}"
-            checksum = _md5(file)
-            if checksum is not None and self.md5:
+            if checksum is not None:
                 directive += f" md5 0x{checksum}"
         else:
             # GNU as takes a directory and checksums only in DWARF 5 mode,
@@ -350,6 +355,51 @@ def _path(directory: bytes, filename: bytes) -> bytes:
     if not directory or filename.startswith(b"/"):
         return filename
     return directory.rstrip(b"/") + b"/" + filename
+
+
+def _debug_roots(module: Module) -> Iterable[Metadata]:
+    yield from module.metadata_nodes.values()
+    for named in module.named_metadata:
+        yield from named.operands
+    for global_ in module.globals:
+        if isinstance(global_, GlobalObject):
+            for name, node in global_.metadata:
+                if name == "dbg":
+                    yield node
+    # The writer also uses parameters named by debug records, which may
+    # spell a variable's metadata inline rather than by number.
+    for function in module.functions:
+        if not any(name == "dbg" for name, _ in function.metadata):
+            continue
+        for block in function:
+            for instruction in block:
+                if is_debug_instruction(instruction):
+                    for operand in instruction.operands:
+                        node = getattr(operand, "metadata", None)
+                        if isinstance(node, MDNode) and node.number is None:
+                            yield node
+
+
+def _debug_files(module: Module) -> Iterable[MDSpecializedNode]:
+    for root in _debug_roots(module):
+        pending = [root]
+        while pending:
+            node = pending.pop()
+            if isinstance(node, MDSpecializedNode):
+                if node.kind == "DIFile":
+                    yield node
+                    continue
+                children = (value for _, value in node.fields)
+            elif isinstance(node, MDTuple):
+                children = iter(node.operands)
+            else:
+                continue
+            # Every numbered child is visited as a root, including cycles.
+            pending.extend(
+                child
+                for child in children
+                if isinstance(child, MDNode) and child.number is None
+            )
 
 
 def _md5(file: MDNode | None) -> str | None:
