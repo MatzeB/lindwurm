@@ -201,6 +201,32 @@ def test_cursor_passes_old_uses_and_ignores_inserted_operations() -> None:
     assert cursor.lookahead(value).desired_register is R2
 
 
+def test_repeated_clobbers_share_a_suffix_until_the_next_read() -> None:
+    function, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    value = _argument(block)
+    _call(block, R0)
+    last = _call(block, R0, R1)
+    first_read = _use(block, value, fixed=R2)
+    _call(block, R0)
+    _call(block, R0)
+    _use(block, value, fixed=R1)
+    flow = _flow(function)
+    positions, _ = flow.blocks[block].suffixes[value]
+    assert len(positions) == 4  # Two reads and one clobber before each.
+    cursor = flow.cursor(block)
+    assert cursor.lookahead(value).distance == 2
+    assert (
+        cursor.lookahead(value).local_before_use
+        == R0.register_units | R1.register_units
+    )
+    cursor.move(last)
+    assert cursor.lookahead(value).distance == 1
+    cursor.move(first_read)
+    assert cursor.lookahead(value).local_before_use == 0
+    assert cursor.lookahead(value).desired_register is R2
+
+
 def test_phi_transfer_is_separate_from_instruction_use_and_is_snapshotted() -> None:
     fn, blocks = _function({"entry": ("exit",), "exit": ()})
     source = _argument(blocks["entry"])

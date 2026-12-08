@@ -182,32 +182,69 @@ class _BlockFlow:
     at_exit: dict[Value, Summary] = field(default_factory=dict, repr=False)
 
 
+@dataclass(slots=True)
+class _LiveClobbers:
+    """During the reverse walk, keep the last clobber of each unit before a use."""
+
+    domains: dict[Value, RegisterUnits] = field(repr=False)
+    events: list[_Event] = field(repr=False)
+    covered: dict[Value, RegisterUnits] = field(default_factory=dict, repr=False)
+    groups: dict[tuple[RegisterUnits, RegisterUnits], set[Value]] = field(
+        default_factory=dict, repr=False
+    )
+
+    def add_read(self, value: Value) -> None:
+        domain = self.domains.get(value, 0)
+        if domain and self.covered.get(value) != 0:
+            self.discard(value)
+            self.covered[value] = 0
+            self.groups.setdefault((domain, 0), set()).add(value)
+
+    def discard(self, value: Value) -> None:
+        covered = self.covered.pop(value, None)
+        if covered is not None:
+            key = self.domains[value], covered
+            group = self.groups[key]
+            group.remove(value)
+            if not group:
+                del self.groups[key]
+
+    def clobber(
+        self, position: int, units: RegisterUnits, reader: Value | None = None
+    ) -> None:
+        if not units:
+            return
+        for key, group in tuple(self.groups.items()):
+            domain, covered = key
+            if not units & domain or not units & ~covered:
+                continue
+            # A clobber clears register hints and contributes its union to
+            # the summary. Across a read, hints and local hazards reset.
+            updated = units | covered
+            targets = group if reader not in group else group - {reader}
+            if not targets:
+                continue
+            if targets is group:
+                del self.groups[key]
+            else:
+                assert reader is not None
+                group.intersection_update((reader,))
+            self.groups.setdefault((domain, updated), set()).update(targets)
+            for value in targets:
+                self.covered[value] = updated
+                # Keep the entire write mask: a fixed value may be copied
+                # elsewhere to survive this instruction.
+                self.events.append(_Event(value, position, _Kind.CLOBBER, units))
+
+
 def _events(
     block: Block, liveness: LivenessInfo, possible_units: dict[Value, RegisterUnits]
 ) -> _BlockFlow:
     events: list[_Event] = []
-    # Group live values by possible units to avoid walking GPRs for EFLAGS writes.
-    live: dict[RegisterUnits, set[Value]] = {}
-
-    def add(value: Value) -> None:
-        units = possible_units.get(value, 0)
-        if units:
-            live.setdefault(units, set()).add(value)
-
-    def clobber(
-        position: int, units: RegisterUnits, reader: Value | None = None
-    ) -> None:
-        for mask, values in live.items():
-            affected = units & mask
-            if affected:
-                for value in values:
-                    if value is not reader:
-                        # Keep the entire write mask: a fixed value may be
-                        # copied into another register to survive this clobber.
-                        events.append(_Event(value, position, _Kind.CLOBBER, units))
+    live = _LiveClobbers(possible_units, events)
 
     for value in liveness[block].live_out:
-        add(value)
+        live.add_read(value)
     positions: dict[Operation, int] = {}
     end = 0
     for operation in block.operations:
@@ -219,9 +256,9 @@ def _events(
         for result in operation.results:
             units = possible_units.get(result, 0)
             if units:
-                live.get(units, set()).discard(result)
+                live.discard(result)
                 events.append(_Event(result, position + 3, _Kind.DEFINE))
-        clobber(position + 2, clobbered_register_units(operation))
+        live.clobber(position + 2, clobbered_register_units(operation))
         fixed_reads: list[tuple[Value, Register]] = []
         for operand, constraint in zip(
             operation.operands, operand_constraints(operation), strict=True
@@ -231,7 +268,7 @@ def _events(
                 # A read of an ARBITRARY value is not a use: it is never live
                 # (mir/arbitrary.py).
                 continue
-            add(value)
+            live.add_read(value)
             fixed = None
             tied = None
             if isinstance(constraint, FixedRegisterOperand):
@@ -246,13 +283,13 @@ def _events(
                 _Event(value, position + 1, _Kind.USE, fixed=fixed, tied=tied)
             )
         for reader, register in fixed_reads:
-            clobber(position, register.register_units, reader)
+            live.clobber(position, register.register_units, reader)
         for result in operation.results:
             # Written before the reads: no input of the operation can stay
             # in it, so they learn to avoid it before their use.
             constraint = result.type
             if isinstance(constraint, FixedRegisterResult) and constraint.early_clobber:
-                clobber(position, constraint.register.register_units)
+                live.clobber(position, constraint.register.register_units)
     # Stable order at equal positions; folds are commutative for repeated reads
     # and clobbers. No operand/constraint is read again after this snapshot.
     events.sort(key=lambda event: event.position, reverse=True)

@@ -58,6 +58,11 @@ that can move to RCX must see calls that clobber RCX, even though they preserve
 RBX. The original identity keeps this wider summary after relocation. The
 domains are computed once before the reverse walks; without the hook, a fixed
 value retains its single-register domain.
+The reverse walk also groups live values by the units already clobbered
+before their next read. Another write wholly covered by that mask cannot
+remove a hint or add a hazard, so it needs no separate suffix entry.
+Reading a value resets coverage because the read can add hints and starts
+a new local hazard interval.
 
 ## Sparse SSA liveness
 
