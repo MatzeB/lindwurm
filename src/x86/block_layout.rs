@@ -1388,6 +1388,113 @@ fn called_loop_iterations(
 /// member, put that member next; a block only when it could not fall into the member that follows
 /// otherwise. Building scopes inside out prevents early exits from splitting a loop into several
 /// distant chains.
+/// The weight with which `source` can fall into `target`.
+fn fall(falls: &HashMap<(BlockId, BlockId), f64>, source: BlockId, target: BlockId) -> f64 {
+    falls.get(&(source, target)).copied().unwrap_or(0.0)
+}
+
+/// Move the members behind a loop's closing member to a better place.
+///
+/// Compaction appends the members left over once no member falls into another, and the end of a
+/// loop's order is where its ring closes: the member that falls into the first one, a latch into
+/// its header, should be last. Members behind it sit between the two, and no rotation lets the
+/// one fall into the other. Moved as they are to the boundary where the cyclic order keeps the
+/// most fall-through weight, typically behind a member that cannot fall through at all, they let
+/// rotation put the latch on top.
+///
+/// The members go only where nothing falls through now, and an inner loop among them keeps its
+/// place: breaking a fall-through to make room, or moving a nested loop, trades a layout chosen
+/// for its own reasons for the latch's one branch.
+fn close_ring(
+    a: &Analysis,
+    result: &mut Vec<BlockId>,
+    boundaries: &mut [usize],
+    fallthrough_in: &HashMap<BlockId, Vec<(BlockId, f64)>>,
+    scope: LoopId,
+) {
+    if boundaries.len() < 3 {
+        return;
+    }
+    let first = result[0];
+    let mut falls: HashMap<(BlockId, BlockId), f64> = HashMap::default();
+    let members: HashSet<BlockId> = result.iter().copied().collect();
+    for &block in result.iter() {
+        for &(source, weight) in fallthrough_in.get(&block).map(Vec::as_slice).unwrap_or(&[]) {
+            if members.contains(&source) {
+                *falls.entry((source, block)).or_insert(0.0) += weight;
+            }
+        }
+    }
+
+    // The last member end that falls into the first member.
+    let Some(closing) = (0..boundaries.len() - 1)
+        .rev()
+        .find(|&index| fall(&falls, result[boundaries[index] - 1], first) != 0.0)
+    else {
+        return;
+    };
+    let end = boundaries[closing];
+    let latch = result[end - 1];
+    let segment: Vec<BlockId> = result[end..].to_vec();
+    if fall(&falls, latch, segment[0]) != 0.0 {
+        return;
+    }
+    // An inner loop behind the latch keeps its place, laid out for itself.
+    if segment
+        .iter()
+        .any(|block| a.loops.node_to_loop.get(block) != Some(&scope))
+    {
+        return;
+    }
+    // Taking the segment out lets the latch fall into the first member.
+    let last = *segment.last().expect("a member behind the latch");
+    let removed = fall(&falls, latch, first) - fall(&falls, last, first);
+    let mut best: Option<usize> = None;
+    let mut best_gain = 0.0;
+    for &boundary in &boundaries[..closing] {
+        let (before, after) = (result[boundary - 1], result[boundary]);
+        if fall(&falls, before, after) != 0.0 {
+            continue;
+        }
+        let gain = removed + fall(&falls, before, segment[0]) + fall(&falls, last, after);
+        if gain > best_gain {
+            best = Some(boundary);
+            best_gain = gain;
+        }
+    }
+    let Some(best) = best else {
+        return;
+    };
+    let lengths: Vec<usize> = boundaries
+        .iter()
+        .scan(0, |start, &boundary| {
+            let length = boundary - *start;
+            *start = boundary;
+            Some(length)
+        })
+        .collect();
+    let moved = &lengths[closing + 1..];
+    let index = boundaries
+        .iter()
+        .position(|&boundary| boundary == best)
+        .expect("a boundary");
+    let order: Vec<usize> = lengths[..=index]
+        .iter()
+        .chain(moved)
+        .chain(&lengths[index + 1..=closing])
+        .copied()
+        .collect();
+    let mut reordered = result[..best].to_vec();
+    reordered.extend_from_slice(&segment);
+    reordered.extend_from_slice(&result[best..end]);
+    *result = reordered;
+    let mut total = 0;
+    for (position, length) in order.into_iter().enumerate() {
+        total += length;
+        boundaries[position] = total;
+    }
+}
+
 fn compact_loops(
     cx: &Context,
     a: &Analysis,
@@ -1520,6 +1627,7 @@ fn compact_loops(
             && !result.contains(&placed[0])
             && result.iter().all(|b| !recursive.contains(b))
         {
+            close_ring(a, &mut result, &mut boundaries, &fallthrough_in, scope);
             // Compaction can put an outlined arm after the selected exit. Prefer the cut that
             // restores the greedy fall-through exit at the end where the costs are equal.
             let inside: HashSet<BlockId> = result.iter().copied().collect();
