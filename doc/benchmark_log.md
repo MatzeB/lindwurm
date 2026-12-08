@@ -47,6 +47,54 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-08 11:38 UTC `cbead981` — Loop ring closed only where nothing falls across
+
+The reworked c3 of the entry "Jump-table edge copies" below: a loop's
+members behind a latch that jumps move to the front only at a boundary
+nothing falls across, and not when an inner loop is among them. Zen 5,
+CPU 2.
+
+**Targets.** Folly units relinked into the folly_full build as in that
+entry, against c2 (`d1f6fedb`), `perf stat` user cycles per iteration,
+15 rounds interleaved, median / minimum ratio. The gallop and fbstring
+loops execute the same instructions as with c2; bits' switch loop takes no
+conditional branch per iteration, one before.
+
+| Benchmark | ring / c2 |
+| --- | ---: |
+| `%lower_bound_default(n100k_stride1)` | 0.980 / 0.986 |
+| `%lower_bound_default(n100k_stride8)` | 0.993 / 0.999 |
+| `%tail32_init32(n100k_stride1)` | 1.000 / 1.007 |
+| `std_lower_bound(n100k_stride1)` | 1.000 / 0.998 |
+| `BM_ctorFromTwoPointers_string(0)` | 1.036 / 1.046 |
+| `BM_ctorFromTwoPointers_string(7)` | 1.000 / 0.999 |
+| `BM_ctorFromTwoPointers_string(15)` | 1.000 / 1.002 |
+| `BM_ctorFromTwoPointers_string(23)` | 1.000 / 1.000 |
+| `PartialLoadUnalignedSwitch` | 0.705 / 0.777 |
+| `PartialLoadUnaligned` | 1.073 / 1.074 |
+
+`PartialLoadUnaligned`'s code is byte-identical; only its neighbour, the
+switch function, changed. `string(0)` runs about 2.6 cycles per iteration
+with an unchanged loop.
+
+**Suites.** DynamoRIO main-image instruction counts, `16f6bd2b` against
+the ring commit, no failures:
+
+| Suite | PGO+ThinLTO Ir GM | Plain Ir GM |
+| --- | ---: | ---: |
+| Default | 0.9998 | 1.0000 |
+| DCPerf Folly | 1.0000 | 0.9997 |
+| Zstd | 1.0000 | 1.0001 |
+| SPEC2006-redist | 1.0001 | 1.0000 |
+| OpenSSL | 1.0000 | 1.0000 |
+| CPython | 1.0000 | 0.9993 |
+
+The largest rise is SPEC `403.gcc/test.cccp` PGO, +0.13% Ir (untimed).
+`bench.py --offsets 2 --cpu 2` cycles: `BenchmarkGame/fannkuch` PGO 1.004
+(-0.22% Ir), `folly/f14-ref` plain 1.012 at `-r 3` and 1.009 at `-r 7`
+(-0.14% Ir). The f14 loss is left for later. The ledger is in
+`~/bench_reports_keep/claude_2_ii3/ledger/out`.
+
 ## 2026-12-08 09:38 UTC `19b72998` — Lifetime coloring for address-taken locals
 
 On the same pinned CPython PGO+ThinLTO IR, the emitted frame of
