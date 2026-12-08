@@ -47,6 +47,60 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-08 05:08 UTC `32812fc1` and `4bfd2cba` — Jump-table edge copies, join order through edge blocks; held: loop ring closing
+
+Branch `claude_2_ii3` on main `e4c56371`, from the Folly work report
+(sections 4.6, 4.7, 3.3): c1 `ca1fee3c` hoists the copy a jump table's edge
+blocks repeat (`crc32c_hw`), c2 `d1f6fedb` judges join order through blocks
+that hold only an edge's copies and through nested loop headers (gallop's
+tail scan), c3 `b669ae36` closes a loop's ring so the latch can go on top
+(fbstring, bits). c1 and c2 land, rebased onto `456729c9`; c3 is held for
+rework. Zen 5, CPU 2.
+
+**Targets.** Folly units relinked into the folly_full build, `perf stat`
+user cycles per iteration ((cycles at 1M iterations - at 2) / 999998),
+seven rounds interleaved, median / minimum ratio to base. c1 does not
+change these units, so its column is the noise.
+
+| Benchmark | c1 | c2 | c3 (all three) |
+| --- | ---: | ---: | ---: |
+| `%lower_bound_default(n100k_stride1)` | 0.957 / 0.991 | 1.037 / 0.975 | 1.080 / 1.128 |
+| `%lower_bound_default(n100k_stride8)` | 0.991 / 1.004 | 0.971 / 0.992 | 0.984 / 1.000 |
+| `%tail32_init32(n100k_stride1)` | 0.966 / 0.956 | 1.005 / 1.014 | 1.045 / 0.958 |
+| `BM_ctorFromTwoPointers_string(0)` | 0.865 / 0.976 | 0.897 / 1.032 | 0.889 / 1.003 |
+| `BM_ctorFromTwoPointers_string(7)` | 1.014 / 1.112 | 1.009 / 1.080 | 1.081 / 1.184 |
+| `BM_ctorFromTwoPointers_string(15)` | 1.013 / 1.022 | 0.997 / 1.005 | 1.073 / 1.058 |
+| `BM_ctorFromTwoPointers_string(23)` | 1.027 / 1.006 | 1.000 / 1.007 | 1.068 / 1.041 |
+| `PartialLoadUnalignedSwitch` | 1.014 / 0.944 | 1.009 / 1.005 | 0.728 / 0.701 |
+
+In DynamoRIO counts per iteration, c2 takes gallop's stride-1 search from
+34.5 to 32.0 instructions and `tail32_init32` from 35.0 to 33.0, cycle
+neutral; c3 takes one taken conditional branch from the bits loop and half
+of one from gallop. fbstring sizes 7 to 23 execute the same instructions
+and branches in all four builds: c3's loss there is placement. `crc32c`
+16/64/256 with all three: 1.03 / 0.95 / 0.995 (the 26 `mov; jmp`
+trampolines are gone; one instruction per call).
+
+**Suites**, all three changes against `e4c56371`: DynamoRIO main-image
+instructions over the workloads whose code changed, and cycles of the
+timed ones (`-r 3 --offsets 2`), geomeans.
+
+| Suite | Instructions PGO | plain | Cycles PGO | plain |
+| --- | ---: | ---: | ---: | ---: |
+| default | 1.0000 | 1.0030 | 0.9953 | 1.0012 |
+| folly | 0.9998 | 1.0009 | 0.9981 | 1.0023 |
+| zstd | 0.9984 | 1.0003 | 1.0027 | 0.9651 |
+| openssl | 1.0000 | 1.0000 | 1.0005 | |
+| spec2006-redist | 0.9998 | 0.9994 | 0.9966 | 0.9946 |
+| cpython | 1.0000 | 1.0001 | 0.9939 | |
+
+PGO cycles: methcall 0.888, huffbench 0.964, json_loads 0.969, lists 1.029,
+unpack-list 1.030, zstd decompress 1.017. Plain: `Shootout-C++/ackermann`
+1.058 cycles and +6.25% instructions, from c2: Ackermann's rare-edge
+constant goes out of line between the latch and the exit, and every call's
+exit takes one more jump; with static estimates only, PGO builds keep the
+old shape. `BenchmarkGame/recursive` +2.4% instructions, 0.974 cycles.
+
 ## 2026-12-07 03:50 UTC `99e0a61a` to `aaf35403`, parked: store windows above escaping objects; `68f6542a`, dropped: expected-padding entry jumps
 
 Branch `claude_3_ii3` on main `e4c56371`, all variants parked or dropped
