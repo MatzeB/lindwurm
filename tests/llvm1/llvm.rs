@@ -497,3 +497,37 @@ fn multiline_metadata_string_preserves_indentation() {
     );
     stable(&module);
 }
+
+#[test]
+fn template_value_aggregate_and_bare_generic_operands() {
+    let text = "!example = !{!0, !1}\n\n!0 = !DITemplateValueParameter(name: \"member\", value: { i64, i64 } poison)\n!1 = !GenericDINode(tag: 3, operands: {!0, null})\n";
+    let printed = stable(&llvm_parse::parse(text).unwrap());
+    assert!(
+        printed.contains(
+            "!0 = !DITemplateValueParameter(name: \"member\", value: { i64, i64 } poison)"
+        )
+    );
+    assert!(
+        printed.contains("!1 = !GenericDINode(tag: 3, operands: {!0, null})"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn legacy_bmi_deposit_extract_names() {
+    let text = include_str!("../../python/test/x86/arith/x86_bmi_legacy.ll");
+    let printed = stable(&llvm_parse::parse(text).unwrap());
+    let declarations: Vec<_> = printed
+        .lines()
+        .filter(|line| line.starts_with("declare") && line.contains("@llvm."))
+        .collect();
+    assert_eq!(
+        declarations,
+        [
+            "declare i32 @llvm.pdep.i32(i32, i32)",
+            "declare i32 @llvm.pext.i32(i32, i32)",
+            "declare i64 @llvm.pext.i64(i64, i64)",
+            "declare i64 @llvm.pdep.i64(i64, i64)",
+        ]
+    );
+}

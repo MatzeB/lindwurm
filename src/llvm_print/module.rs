@@ -394,7 +394,14 @@ fn print_metadata_node(
                 if let Some(name) = name {
                     write!(out, "{name}: ").unwrap();
                 }
-                out.push_str(&print_metadata_value(context, value)?);
+                let text = print_metadata_value(context, value)?;
+                // `operands: {!0, !1}` of a GenericDINode is a bare list.
+                let bare = *kind == crate::llvm_ir::DebugNodeKind::Generic
+                    && *name == Some(crate::llvm_ir::DebugField::Operands);
+                match text.strip_prefix("!{") {
+                    Some(rest) if bare => write!(out, "{{{rest}").unwrap(),
+                    _ => out.push_str(&text),
+                }
             }
             out.push(')');
         }

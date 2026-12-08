@@ -997,6 +997,7 @@ fn parse_metadata_data(
                     field.trim(),
                     line,
                     pending,
+                    true,
                 )?);
             }
         }
@@ -1035,9 +1036,13 @@ fn parse_metadata_data(
                 (None, field)
             };
             let index = parsed.len();
+            // Only `operands: {!0, !1}` of a GenericDINode is a bare operand
+            // list; elsewhere `{` starts a struct-typed value.
+            let bare_tuple = kind == crate::llvm_ir::DebugNodeKind::Generic
+                && name == Some(crate::llvm_ir::DebugField::Operands);
             parsed.push((
                 name,
-                parse_metadata_value(graph, owner, index, value, line, pending)?,
+                parse_metadata_value(graph, owner, index, value, line, pending, bare_tuple)?,
             ));
         }
     }
@@ -1054,6 +1059,7 @@ fn parse_metadata_value(
     text: &str,
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
+    bare_tuple: bool,
 ) -> Result<MetadataValue, ParseError> {
     let spaces = module_address_spaces(graph);
     let parse_type = |text: &str| parse_graph_type(text, spaces);
@@ -1081,7 +1087,7 @@ fn parse_metadata_value(
             decode_llvm_bytes(text).ok_or_else(|| error(line, "invalid metadata string"))?,
         ));
     }
-    if text.starts_with('{') || text.starts_with("distinct ") {
+    if (bare_tuple && text.starts_with('{')) || text.starts_with("distinct ") {
         return Ok(MetadataValue::Node(parse_metadata_node(
             graph, text, line, pending,
         )?));
@@ -2210,6 +2216,9 @@ fn finish_module(
         .map_err(|err| error(1, format!("{err:?}")))?;
     graph
         .upgrade_legacy_trailing_intrinsics()
+        .map_err(|err| error(1, format!("{err:?}")))?;
+    graph
+        .upgrade_deposit_extract_intrinsics()
         .map_err(|err| error(1, format!("{err:?}")))?;
     if options.llvm_intrinsic_attributes {
         graph

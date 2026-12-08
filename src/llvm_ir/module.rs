@@ -30,6 +30,7 @@ mod cycle_queries;
 mod debug_argument_lists;
 mod debug_expressions;
 mod declaration_erasure;
+mod deposit_extract_upgrade;
 mod dominance_queries;
 mod effect_queries;
 mod floating_constants;
