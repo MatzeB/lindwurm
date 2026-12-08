@@ -658,41 +658,123 @@ fn diamond_constraints(
     (preferred, rejected)
 }
 
+/// The edge out of `block` if it is the block of one edge (Python's `_edge_block_target`): one
+/// way in, one jump out, and nothing but what the edge alone needs, copies and constants
+/// allocation put there. A branch into it is a branch into where it jumps; an arm that computes
+/// something is an arm of its own.
+fn edge_block_target(
+    cx: &Context,
+    block: BlockId,
+    incoming: &HashMap<BlockId, Vec<usize>>,
+    outgoing: &HashMap<BlockId, Vec<usize>>,
+) -> Option<usize> {
+    let ins = incoming.get(&block).map_or(&[][..], Vec::as_slice);
+    let outs = outgoing.get(&block).map_or(&[][..], Vec::as_slice);
+    if ins.len() != 1 || outs.len() != 1 || cx.block(block).outgoing().len() != 1 {
+        return None;
+    }
+    let operations = cx.block(block).operations();
+    let body = &operations[..operations.len().saturating_sub(1)];
+    if !body.iter().all(|&operation| edge_move(cx, operation)) {
+        return None;
+    }
+    Some(outs[0])
+}
+
+/// Whether `operation` is a copy or constant: one result from at most one operand, no state, no
+/// clobbers (Python's `_edge_move`).
+///
+/// Python's MIR operation names include the MIR-level `arbitrary` and `arbitrary_state`, which
+/// have no state operand specs; the other MIR-level ones (`frame_setup`, `state_join`,
+/// `loop_infinite`) fail the test by their specs or results.
+fn edge_move(cx: &Context, operation: OperationId) -> bool {
+    let shape = cx.operation(operation).results().len() == 1
+        && cx.operation(operation).operands().len() <= 1;
+    let Some(opcode) = opcode_of(cx, operation) else {
+        let opcode = cx.opcode(operation);
+        return shape
+            && (opcode == crate::mir::GenericOp::Arbitrary.id()
+                || opcode == crate::mir::GenericOp::ArbitraryState.id());
+    };
+    let info = opcode.info();
+    shape
+        && !info.has_trait(traits::CLOBBERS)
+        && !info.operands().iter().any(|spec| {
+            matches!(
+                spec,
+                OperandSpec::ReadState { .. } | OperandSpec::WriteState { .. }
+            )
+        })
+}
+
 /// Keep forward join predecessors inline absent a strong frequency bias. Outlining an ordinary
 /// triangle arm introduces a jump back to the join. Like LLVM's placement rule, require a
 /// candidate to carry more than its `odds` times a competing edge before breaking the CFG order.
 /// Loop backedges and exits keep the separate rotation/exit policy.
+///
+/// A conditional edge into the block of an edge counts as an edge into the block it jumps to,
+/// and so does that block's jump, which then stands or falls with it. The join may be the header
+/// of a loop nested in the source's: a search that ends in a linear scan loop enters the loop
+/// from its arm or straight from the test in front of the arm.
+#[allow(clippy::too_many_arguments)] // As Python's `_preserves_join_order`.
 fn preserves_join_order(
     cx: &Context,
-    edge: &Edge,
+    index: usize,
     edges: &[Edge],
     incoming: &HashMap<BlockId, Vec<usize>>,
+    outgoing: &HashMap<BlockId, Vec<usize>>,
     position: &HashMap<BlockId, usize>,
     a: &Analysis,
     odds: &JoinOdds,
 ) -> bool {
-    // An unconditional predecessor cannot bypass a conditional arm itself. Preserve its greedy
-    // fall-through choice for complex diamonds.
-    if cx.block(edge.source).outgoing().len() == 1 {
+    let edge = &edges[index];
+    let mut source = edge.source;
+    let mut frequency = edge.frequency;
+    let bypass;
+    let join;
+    if cx.block(source).outgoing().len() == 1 {
+        // The block of an edge from a conditional branch: judge the branch's edge, through this
+        // block, to where it jumps.
+        let ins = incoming.get(&source).map_or(&[][..], Vec::as_slice);
+        if ins.len() != 1
+            || edge_block_target(cx, source, incoming, outgoing) != Some(index)
+            || cx.block(edges[ins[0]].source).outgoing().len() == 1
+        {
+            // An unconditional predecessor cannot bypass a conditional arm itself. Preserve its
+            // greedy fall-through choice for complex diamonds.
+            return true;
+        }
+        bypass = index;
+        (source, frequency) = (edges[ins[0]].source, edges[ins[0]].frequency);
+        join = edge.target;
+    } else {
+        bypass = edge_block_target(cx, edge.target, incoming, outgoing).unwrap_or(index);
+        join = edges[bypass].target;
+    }
+    let loop_id = a.loop_of(source);
+    let join_loop = a.loop_of(join);
+    if join_loop != loop_id
+        && !(a.parent(join_loop) == Some(loop_id)
+            && matches!(
+                a.loops.loops[join_loop.0].members.first(),
+                Some(crate::graph::loops::Member::Node(header)) if *header == join
+            ))
+    {
         return true;
     }
-    let loop_id = a.loop_of(edge.source);
-    if a.loop_of(edge.target) != loop_id {
-        return true;
-    }
-    let (start, end) = (position[&edge.source], position[&edge.target]);
-    let joins = &incoming[&edge.target];
+    let (start, end) = (position[&source], position[&join]);
+    let joins = &incoming[&join];
     if joins.len() > 1000 {
         return true; // Bound predecessor scans for unusually large joins.
     }
-    for &other in joins {
-        let other = &edges[other];
+    for &other_index in joins {
+        let other = &edges[other_index];
         let at = position[&other.source];
-        if start < at
+        if other_index != bypass
+            && start < at
             && at < end
             && a.loop_of(other.source) == loop_id
-            && edge.frequency
-                <= odds.of(cx, edge.source, edge.target, other.frequency) * other.frequency
+            && frequency <= odds.of(cx, source, join, other.frequency) * other.frequency
         {
             return false;
         }
@@ -1780,8 +1862,10 @@ pub fn layout_blocks(
     }
 
     let mut incoming: HashMap<BlockId, Vec<usize>> = HashMap::default();
+    let mut outgoing: HashMap<BlockId, Vec<usize>> = HashMap::default();
     for (i, edge) in edges.iter().enumerate() {
         incoming.entry(edge.target).or_default().push(i);
+        outgoing.entry(edge.source).or_default().push(i);
     }
     let odds = join_odds(cx, function, &blocks, &a, &|block| successors(block, false));
     let (preferred, rejected) =
@@ -1791,7 +1875,7 @@ pub fn layout_blocks(
         let pair = (edge.source, edge.target);
         if !rejected.contains(&pair)
             && (preferred.contains(&pair)
-                || preserves_join_order(cx, edge, &edges, &incoming, &position, &a, &odds))
+                || preserves_join_order(cx, i, &edges, &incoming, &outgoing, &position, &a, &odds))
         {
             active.push(i);
         }
