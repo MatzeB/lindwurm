@@ -420,6 +420,8 @@ pub enum FunctionProperty {
     BlocksLayouted,
     DynamicStack,
     FrameAddressTaken,
+    /// A call can reenter this frame through a nonlocal edge, as with setjmp.
+    ExposesReturnsTwice,
     /// The function has profile data: its LLVM function carries a `function_entry_count` above
     /// 0, so its branch weights come from a profile rather than from heuristics.
     Profiled,
@@ -439,6 +441,7 @@ impl FunctionProperty {
             Self::BlocksLayouted => "blocks_layouted",
             Self::DynamicStack => "dynamic_stack",
             Self::FrameAddressTaken => "frame_address_taken",
+            Self::ExposesReturnsTwice => "exposes_returns_twice",
             Self::Profiled => "profiled",
             Self::HotEntry => "hot_entry",
         }
@@ -452,6 +455,7 @@ impl FunctionProperty {
             Self::BlocksLayouted,
             Self::DynamicStack,
             Self::FrameAddressTaken,
+            Self::ExposesReturnsTwice,
             Self::Profiled,
             Self::HotEntry,
         ]

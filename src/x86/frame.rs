@@ -779,7 +779,11 @@ fn colors(
     stack_coloring: bool,
 ) -> Result<Coloring, String> {
     let mut colors = Coloring::default();
-    if stack_coloring {
+    if stack_coloring
+        && !function
+            .properties
+            .contains(&crate::mir::FunctionProperty::ExposesReturnsTwice)
+    {
         colors = color_stack_objects(cx, function, stack_objects, excluded)?;
         let events = lifetime_events(cx, function, references, stack_objects, excluded);
         let regions = color_lifetime_regions(cx, function, stack_objects, &events)?;
