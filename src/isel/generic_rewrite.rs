@@ -2981,10 +2981,14 @@ fn sign_extended(
 }
 
 /// Whether `value` sign-extended to `wide` costs nothing where `user` runs: the extension is
-/// already computed, the target folds it into the load of `value`, or `value` is defined outside
-/// the innermost loop around `user`, so that the extension runs less often than `user`.
+/// already computed, the value is already zero-extended, the target folds it into the load of
+/// `value`, or `value` is defined outside the innermost loop around `user`, so that the extension
+/// runs less often than `user`.
 fn extends_for_free(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &LlvmType) -> bool {
-    if sign_extended(cx, value, wide).is_some() || can_extend_load(cx, value) {
+    if sign_extended(cx, value, wide).is_some()
+        || matchers::matches(cx.context, value, &[GenericOp::Zext])
+        || can_extend_load(cx, value)
+    {
         return true;
     }
     ensure_loops(cx);
@@ -3023,6 +3027,12 @@ fn extend_at_definition(cx: Cx<'_, '_>, value: ValueId, wide: &LlvmType) -> Valu
         return extended;
     }
     let block = value_block(cx, value);
+    if matchers::matches(cx.context, value, &[GenericOp::Zext]) {
+        let operation = matchers::defining_op(cx.context, value).unwrap();
+        let source =
+            matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+        return cx.build_value(block, GenericOp::Zext, wide, &[source], Cast::new());
+    }
     cx.build_value(block, GenericOp::Sext, wide, &[value], Cast::new())
 }
 
