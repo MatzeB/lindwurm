@@ -336,15 +336,3 @@ fork/exec/thread profiles. A process run has a `.callgrind` JSON manifest;
 use its raw profile files with `callgrind_annotate`. The `.callgrind.asm`
 file and instruction database aggregate the benchmark executable across
 its processes, excluding inherited pre-fork counters.
-
-# Call preservation decisions
-
-`analysis/call_preservation.py` explains why the allocator keeps or does not
-keep a value in a callee-saved register across a call. It wraps
-`_try_preserve()` of `regalloc/regalloc.py`, reports the free-register and
-cost tests it sees, and delegates unchanged, so the code is the same as
-without it. It takes the `cg_test.py` arguments:
-
-```sh
-.venv/bin/python -m analysis.call_preservation --function NAME FILE.ll -o OUT.s
-```

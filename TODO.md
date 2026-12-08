@@ -2873,8 +2873,8 @@ Register allocation:
      (`sqlite3ExprDelete`; next steps, 1a);
    - regions whose callee-saved registers hold useful values rather than
      entry values (sqlite3's `RecordCompare`, zstd's decoder and matcher):
-     trace with
-     `python -m analysis.call_preservation --check-regalloc ...`.
+     trace with the call preservation tracer in git history
+     (`analysis/call_preservation.py` at 5f7ea696).
 
    Items 4 to 6 are done: carried invariants spill at their entering
    definition, adjacent single-reader restores fold after allocation, and

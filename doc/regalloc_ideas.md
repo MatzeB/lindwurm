@@ -554,19 +554,11 @@ with the ledger below, not tie-breaks.
 The sqlite3-on-Genoa investigation in `doc/benchmark_log.md` distinguishes
 opening an unused callee-saved register from replacing a useful resident.
 No allocator behavior or experiment default changed in this investigation.
-`analysis/call_preservation.py` observes `_try_preserve()` and
-then delegates to it unchanged. Run it with the driver's arguments:
-
-```sh
-.venv/bin/python -m analysis.call_preservation \
-  --check-regalloc -d regalloc.regalloc --function sqlite3BtreeDataSize \
-  sqlite3.ll -o data-size.s
-```
-
-It prints the call, original value, free surviving candidates, heuristic
-copy/spill costs and occupants of each callee-saved register. Add
-`--capture --stop-before=x86_allocate_registers` to the ordinary driver for
-an independent input MIR snapshot. The value-flow checker proves that the
+The tracer of `_try_preserve()` decisions used here (call, value, free
+candidates, costs, occupants of each callee-saved register) is
+`analysis/call_preservation.py` in git history (5f7ea696); it was removed
+afterwards. `--capture --stop-before=x86_allocate_registers` gives an
+independent input MIR snapshot. The value-flow checker proves that the
 actual allocation preserves values; it does not judge the spill policy or
 prove an alternative allocation profitable.
 
