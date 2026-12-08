@@ -2874,7 +2874,7 @@ Register allocation:
    - regions whose callee-saved registers hold useful values rather than
      entry values (sqlite3's `RecordCompare`, zstd's decoder and matcher):
      trace with
-     `python -m analysis.codex11_x87.call_preservation --check-regalloc ...`.
+     `python -m analysis.call_preservation --check-regalloc ...`.
 
    Items 4 to 6 are done: carried invariants spill at their entering
    definition, adjacent single-reader restores fold after allocation, and

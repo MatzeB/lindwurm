@@ -1,7 +1,7 @@
 """Explain call-preservation decisions without changing allocation policy.
 
 Run with the cg_test driver arguments, for example:
-    python -m analysis.codex11_x87.call_preservation --function NAME FILE.ll -o OUT.s
+    python -m analysis.call_preservation --function NAME FILE.ll -o OUT.s
 
 The wrapper observes the same free-register and cost tests as _try_preserve,
 then delegates unchanged. Add -d regalloc.regalloc for the surrounding spill

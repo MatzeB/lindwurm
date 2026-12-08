@@ -2173,7 +2173,7 @@ hidden result pointer and exact-width member loads/stores.
 The scalar libm intrinsic lowering also accepts f80, calling the `l` variants;
 `frem` uses `fmodl` and `fma.f80` uses the single-rounding `fmal` helper.
 Ordinary default FP environment semantics apply. The sweep input is
-`analysis/codex11_x87/sweep.ll`; mixed LLVM/llpc ABI runtime tests cover both
+`test/x86/arith/fp80_sweep.ll`; mixed LLVM/llpc ABI runtime tests cover both
 calling directions, precision, NaN/zero encodings and unwinding.
 
 ## Scalar floating-point selects

@@ -554,11 +554,11 @@ with the ledger below, not tie-breaks.
 The sqlite3-on-Genoa investigation in `doc/benchmark_log.md` distinguishes
 opening an unused callee-saved register from replacing a useful resident.
 No allocator behavior or experiment default changed in this investigation.
-`analysis/codex11_x87/call_preservation.py` observes `_try_preserve()` and
+`analysis/call_preservation.py` observes `_try_preserve()` and
 then delegates to it unchanged. Run it with the driver's arguments:
 
 ```sh
-.venv/bin/python -m analysis.codex11_x87.call_preservation \
+.venv/bin/python -m analysis.call_preservation \
   --check-regalloc -d regalloc.regalloc --function sqlite3BtreeDataSize \
   sqlite3.ll -o data-size.s
 ```
