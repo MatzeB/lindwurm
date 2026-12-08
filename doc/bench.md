@@ -391,8 +391,8 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 ## External suites
 
 The external suites `zstd`, `zlib`, `bzip2`, `xz`, `openssl`, `cpython`,
-`dcperf/folly`, `dcperf/lz4_snappy`, `jemalloc`, `noncommercial/doom` and
-`noncommercial/quake2`, directories
+`dcperf/folly`, `dcperf/lz4_snappy`, `jemalloc`, `imagecodecs`,
+`noncommercial/doom` and `noncommercial/quake2`, directories
 of the one
 repository `~/dev/compilerbench`, are
 **not part of default or full benchmark rounds**. Run them only when the user
@@ -848,6 +848,41 @@ records the pins, the traces' origins and licenses, and the workloads.
 ```sh
 python scripts/bench.py --external-flake jemalloc=~/dev/compilerbench/jemalloc \
   -c llpc -c llc -c gcc -e '' --profile --profiler dynamorio
+```
+
+### libpng and libjpeg-turbo with setjmp error handling
+
+`~/dev/compilerbench/imagecodecs` compiles libpng 1.6.58 with zlib 1.3.2
+into `png_bench`, and libjpeg-turbo 3.1.4 with `WITH_SIMD=0` and the
+arithmetic coder, all 101 units of its 8-, 12- and 16-bit build, into
+`jpeg_bench`. Its README records the pins, licenses and workloads.
+
+- **setjmp.** Both libraries leave errors by `longjmp`: libpng to the
+  caller's `png_jmpbuf` or to `png_safe_execute` of its simplified API,
+  libjpeg to an application's error manager. The drivers' decode and encode
+  functions and libpng's `png_create_png_struct`, `png_safe_execute` and
+  `png_free_jmpbuf` call `setjmp`; error paths read `volatile` locals the
+  library calls updated. `png-errors` and `jpeg-errors` decode damaged
+  copies of the corpus, so that most decodes end in a `longjmp`, some from
+  inside the entropy decoders (`-x 1`, djpeg's `-strict`).
+- **Corpus.** A committed 2.6 MB set of synthetic images, drawn by the
+  suite's `scripts/gen-corpus.py`: PNG in every colour type, bit depths 1
+  to 16, interlaced; JPEG baseline, progressive, arithmetic with restarts,
+  grayscale, 12-bit and lossless 16-bit; libpng's PngSuite and test images
+  come from its fetched source.
+- **Checks.** Pixels and encoded streams are hashed per row with XXH64;
+  every encode is decoded again, transcodes must keep the pixels. The
+  references require clang, GCC and clang with `-ffp-contract=fast
+  -march=native` to agree; decodes are compared with the pinned `djpeg` and
+  with Pillow.
+- **Outside the compared code.** zlib's inflate and deflate are part of
+  every PNG workload. libpng's row copies go to the C library's `memmove`
+  (1 to 8 %), and `png-suite` spends 16 % there and in libm's `pow` for the
+  gamma tables of its tiny images; the JPEG workloads stay within 2 %.
+
+```sh
+python scripts/bench.py --external-flake imagecodecs=~/dev/compilerbench/imagecodecs \
+  -c llpc -c llc -e '' --profiler dynamorio --code-bytes --profile-summary
 ```
 
 ### OpenSSL portable libcrypto on the shared corpora
