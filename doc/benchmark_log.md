@@ -47,14 +47,14 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
-## 2026-12-08 05:08 UTC `32812fc1` and `4bfd2cba` — Jump-table edge copies, join order through edge blocks; held: loop ring closing
+## 2026-12-08 05:08 UTC `604252c1` and `19d03dd4` — Jump-table edge copies, join order through edge blocks; held: loop ring closing
 
 Branch `claude_2_ii3` on main `e4c56371`, from the Folly work report
 (sections 4.6, 4.7, 3.3): c1 `ca1fee3c` hoists the copy a jump table's edge
 blocks repeat (`crc32c_hw`), c2 `d1f6fedb` judges join order through blocks
 that hold only an edge's copies and through nested loop headers (gallop's
 tail scan), c3 `b669ae36` closes a loop's ring so the latch can go on top
-(fbstring, bits). c1 and c2 land, rebased onto `456729c9`; c3 is held for
+(fbstring, bits). c1 and c2 land, rebased onto `edd0ba32`; c3 is held for
 rework. Zen 5, CPU 2.
 
 **Targets.** Folly units relinked into the folly_full build, `perf stat`
