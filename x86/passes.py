@@ -111,7 +111,7 @@ from x86.loop_alignment import small_loop_size
 from x86.macro_fusion import X86MacroFusion
 from x86.mutate import can_commute, fold_constant_loads, make_jump
 from x86.operands import DirectCallProperties
-from x86.placement import clone_properties
+from x86.placement import clone_properties, localize_fixed_addresses
 from x86.policy import X86Policy, function_policy, policy_attribute
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.reassociation import X86_REASSOCIATION
@@ -289,6 +289,7 @@ def x86_place_operations(
     )
     if "compare" not in disabled_folds:
         fold_compared_loads(function)
+    localize_fixed_addresses(function)
 
 
 def x86_schedule(

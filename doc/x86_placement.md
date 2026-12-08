@@ -19,6 +19,25 @@ flags, and operations that thread state. Dead flags outputs may be copied
 along with an ordinary register result; the scheduler continues to order flags
 definitions and uses. Existing flag-rematerialization recovery is unchanged.
 
+## Fixed addresses in cleanup graphs
+
+Large exception-handling functions can share many local stack and
+RIP-relative symbol addresses between distant blocks. Carrying these LEAs
+through a cleanup chain costs a scheduler liveness fact for every value at
+every live block boundary. Allocation also builds next-use summaries for
+those facts.
+
+After placement and CSE, x86 estimates this potential cost from the number
+of shared fixed addresses and the size of the CFG. Above the budget it
+builds each eligible address once per reading block, including blocks
+that pass it to an outgoing edge. The replacement uses the same stack
+object or symbol, displacement and any frame-ready dependency. It has no
+memory read. Frequently read addresses, definitions whose readers would
+introduce a materialization into another loop, and incoming and outgoing ABI
+slots retain their existing placement.
+The scheduler and allocator then see block-local lifetimes for the
+localized addresses.
+
 ## Merges offered again
 
 Placement's CSE offers a merged operation again to the copies it declined
