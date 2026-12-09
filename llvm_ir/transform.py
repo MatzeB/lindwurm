@@ -6,7 +6,7 @@ from llvm_ir.names import format_name
 from .basic_block import BasicBlock, Instruction
 from .constants import BlockAddress, BlockLabel
 from .function import Function
-from .instructions import Call, CallBase, DbgRecord
+from .instructions import Call, CallBase, DbgRecord, MetadataAsValue
 from .module import Module
 from .types import typ_label, typ_void
 from .values import Use, User, Value
@@ -187,3 +187,17 @@ def drop_debug_instructions(function: Function) -> None:
     # the position of every surviving use.
     for operand in operands:
         operand.uses[:] = [use for use in operand.uses if use.user not in removed]
+    # A value a record describes, `metadata i32 %x`, is the operand of the
+    # record's wrapper: once nothing reads the wrapper, its use goes as well,
+    # or passes that count uses would see the record still (`_only_counts()`
+    # of strength reduction kept a counter alive with `-g`).
+    described: dict[Value, None] = {}
+    wrappers: set[User] = set()
+    for operand in operands:
+        if isinstance(operand, MetadataAsValue) and not operand.uses:
+            wrappers.add(operand)
+            for value in operand.operands:
+                described[value] = None
+            operand.operands.clear()
+    for value in described:
+        value.uses[:] = [use for use in value.uses if use.user not in wrappers]

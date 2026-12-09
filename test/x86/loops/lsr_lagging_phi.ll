@@ -1,9 +1,10 @@
 ; A phi one iteration behind another, `%prev = phi [%i, %loop]`, is
-; congruent to the counter strength reduction makes; the increment it
-; hoists goes after the phis, not in front of `%i`, which is a phi too
-; (_replace_congruent_increment() in llvm_transform/strength_reduction.py).
-; The debug records of the two phis are what keeps `%prev` apart from the
-; counter until the congruence step.
+; congruent to the counter strength reduction makes. Its debug records once
+; counted as uses and kept `%prev` apart until the congruence step, which
+; then hoisted an increment in front of `%i`, among the phis
+; (_replace_congruent_increment() in llvm_transform/strength_reduction.py
+; puts it after them). Records count for nothing now, and the address uses
+; rewritten, `%prev` dies first.
 
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"

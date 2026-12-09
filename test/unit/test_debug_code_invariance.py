@@ -10,6 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from llvm_ir.instructions import MetadataAsValue
+from llvm_ir.transform import drop_debug_instructions
+from llvm_parse.parser import parse
 from x86.debug_info import code_lines
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,3 +51,27 @@ def test_debug_records_do_not_count_as_uses() -> None:
     original = ROOT / "test" / "x86" / "conditions" / "indirectbr_multi.ll"
     with_debug = _assembly(DEBUG_INPUTS / "debugify_dispatch.ll")
     assert code_lines(with_debug) == code_lines(_assembly(original))
+
+
+def test_debug_records_keep_no_counter_alive() -> None:
+    """Strength reduction rewrites a counter's exit value when nothing else
+    reads it; records describing the counter must not keep it."""
+    with_debug = _assembly(DEBUG_INPUTS / "lsr_exit_value_debug.ll")
+    without = _assembly(DEBUG_INPUTS / "lsr_exit_value_plain.ll")
+    assert code_lines(with_debug) == code_lines(without)
+
+
+def test_dropped_records_leave_no_uses() -> None:
+    """The value a record describes is the operand of the record's metadata
+    wrapper, whose use goes with the record."""
+    with (DEBUG_INPUTS / "lsr_exit_value_debug.ll").open() as file:
+        module = parse(file)
+    assert module is not None
+    for function in module.functions:
+        drop_debug_instructions(function)
+        for block in function:
+            for instruction in block:
+                assert all(
+                    not isinstance(use.user, MetadataAsValue)
+                    for use in instruction.uses
+                )

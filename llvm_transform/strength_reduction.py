@@ -3078,9 +3078,16 @@ class _Instance:
         # Replacing either exit value only pays if both halves of the
         # recurrence disappear. Address uses of the phi keep the update
         # alive too, even when the exit reads only the update (and vice versa).
+        # Debug records keep nothing alive (LLVM's `isInstructionTriviallyDead`).
         return all(
-            use.user is update or use.user is exit_phi for use in phi.uses
-        ) and all(use.user is phi or use.user is exit_phi for use in update.uses)
+            use.user is update
+            or use.user is exit_phi
+            or isinstance(use.user, DbgRecord)
+            for use in phi.uses
+        ) and all(
+            use.user is phi or use.user is exit_phi or isinstance(use.user, DbgRecord)
+            for use in update.uses
+        )
 
     def _formula_type(self, formula: Formula, operand_type: Type) -> Type:
         """LLVM's `Ty` in `Expand()`: the formula's type, or the operand's

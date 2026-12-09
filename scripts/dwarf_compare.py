@@ -13,7 +13,8 @@ DIR holds the pinned LLVM's `llc`, `opt`, `clang` and `llvm-dwarfdump`
    info (`cg_test.py --strip-debug-info`, of opt's output for
    `--debugify`, since opt's printing alone may change what we compile)
    must be the same once `.file`, `.loc`, the function begin labels and
-   the debug sections are left out.
+   the debug sections are left out; so must our assembly of `opt
+   --strip-debug`'s output, which shares no code with our stripping.
 2. **Acceptance**: GNU as and LLVM's assembler take our output, and
    `llvm-dwarfdump --verify` and our verifier (debuginfo/verify.py) find no
    error in the object.
@@ -404,6 +405,48 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
             )
         )
         return "code changed", diff[:40]
+    # Our stripping shares its code with the pipeline's, so a debug use it
+    # leaves behind changes both alike: opt's stripping is the second witness.
+    opt_stripped = work / "opt_stripped.ll"
+    result = _run(
+        [
+            str(llvm / "opt"),
+            "-S",
+            "--strip-debug",
+            str(source),
+            "-o",
+            str(opt_stripped),
+        ]
+    )
+    if result.returncode != 0:
+        return "opt --strip-debug failed", result.stderr.strip().splitlines()[-1:]
+    reference = work / "opt_stripped.s"
+    result = _run(
+        [
+            sys.executable,
+            str(ROOT / "cg_test.py"),
+            str(opt_stripped),
+            "-o",
+            str(reference),
+        ]
+    )
+    if result.returncode != 0:
+        return (
+            "llpc failed on opt's stripped input",
+            result.stderr.strip().splitlines()[-1:],
+        )
+    if code_lines(ours.read_text()) != code_lines(reference.read_text()):
+        diff = list(
+            difflib.unified_diff(
+                code_lines(reference.read_text()),
+                code_lines(ours.read_text()),
+                "opt --strip-debug",
+                "with debug info",
+                lineterm="",
+                n=1,
+            )
+        )
+        return "code changed against opt's stripping", diff[:40]
     if ".subsections_via_symbols" in ours.read_text():
         # Mach-O output has no debug info yet; its code was checked.
         return "same code (Mach-O, no DWARF yet)", []
