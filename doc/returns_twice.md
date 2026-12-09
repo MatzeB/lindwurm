@@ -71,7 +71,12 @@ generic MIR. The MIR side is mir/returns_twice.py.
 - **Calls that may jump back get an abnormal edge.** Every call that can
   reach `longjmp` and is reachable from an arrival: not an intrinsic
   (except `llvm.eh.sjlj.longjmp`), not `nocallback` at the call site or on
-  the callee, `noreturn` ones included (a `vfork` child's `_exit`). It ends
+  the callee, `noreturn` ones included (a `vfork` child's `_exit`).
+  `nocallback` counts only for a callee declared here and defined in
+  another module: LLVM gives it no meaning for a function the module
+  defines, nor for an indirect call, which may reach one. A definition
+  whose body was dropped after its transfer is still one
+  (`Function.definition_stripped`). It ends
   its block too, as an `I_Invoke` whose `outs[1]` leads to the dispatch
   block, and the returns-twice calls themselves get the same edge, so that
   what lives into their arrival is in memory when they first return. An
@@ -94,7 +99,11 @@ generic MIR. The MIR side is mir/returns_twice.py.
   passes 0, and the receiver, which passes 1. The receiver is the
   dispatch block's successor, `abnormal_entry` and address-taken
   (mir/block_address.py); a call that may jump back has its abnormal edge
-  as for a library setjmp. Clang has stored `llvm.frameaddress(0)` and
+  as for a library setjmp. Where no call after it may jump back, no
+  receiver is ever entered: there is no dispatch block, the receiver goes,
+  and its address label moves to the block it led to, the setjmp's
+  continuation, so that the stored `blockaddress` still names a block.
+  Clang has stored `llvm.frameaddress(0)` and
   `llvm.stacksave()` into the first and third words, and the former keeps
   the frame pointer.
 - **`__builtin_longjmp`** becomes inline assembly that loads the three
@@ -174,7 +183,11 @@ allocator stores it there.
   copied, merged or made a tail call.
 - **No code in the dispatch block.** It dominates a receiver, and its
   frequency is the lowest there is, so placement takes its frequency to
-  be infinite. The verifier rejects any code in it.
+  be infinite. The verifier rejects any code in it. In a function with a
+  dynamic stack, the `llvm.stackrestore` that releases the argument area
+  of an invoke with stack arguments goes on its normal edge and into its
+  landing pad, not on its abnormal edge: the `longjmp` taking that edge
+  sets the stack pointer itself.
 - **Results in memory.** A call with an abnormal edge is an invoke, whose
   register results exist on its normal edge only. One whose result is too
   large for the registers loads it from its frame slot at the start of its
@@ -187,6 +200,9 @@ allocator stores it there.
 
 ## Limits
 
+- A returns-twice call with stack arguments in a function with a dynamic
+  stack is refused: its stack restore would have to come between it and
+  its arrival, which both of its edges enter.
 - A returns-twice call whose result comes back in memory or in x87
   registers is refused: the jump would have to fill the slot or the x87
   stack, which no known function does.

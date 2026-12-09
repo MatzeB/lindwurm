@@ -122,6 +122,7 @@ def strip_definition(function: Function) -> None:
             use for use in value.uses if identity_key(use.user) not in dead
         ]
     function.basic_blocks.clear()
+    function.definition_stripped = True
     function.metadata.clear()
     function._personality_index = None
     function._prefix_index = None

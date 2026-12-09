@@ -72,6 +72,7 @@ from isel.generic_ops import (
     CastProperties,
 )
 from isel.isel import Forward, isel_map_value, isel_parent
+from isel.returns_twice import returns_twice
 from isel.rewrite_utils import set_operand
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
@@ -83,6 +84,7 @@ from mir.mioperation import (
     new_mi_operation,
 )
 from mir.mistate import state_operand, state_result, type_state
+from mir.returns_twice import is_dispatch
 
 from .. import isel
 from ..calling_convention import decide_calling_conv, memory_arguments
@@ -284,8 +286,10 @@ def save_stack_around_invokes(function: MIFunction, vector_bits: int) -> bool:
     invoke that passes arguments on the stack and `llvm.stackrestore` of
     what it saved at the start of its landing pad and of a new block on its
     normal edge, which release the invoke's argument area on either path;
-    whether there was one. `vector_bits` is the widest vector register the
-    calling convention passes in."""
+    whether there was one. An edge into the dispatch block of abnormal
+    edges gets none: the `longjmp` taking it restores the stack pointer.
+    `vector_bits` is the widest vector register the calling convention
+    passes in."""
     if not any(
         (
             instruction.name is generic_ops.I_Alloca
@@ -304,6 +308,13 @@ def save_stack_around_invokes(function: MIFunction, vector_bits: int) -> bool:
         and _stack_argument_bytes(block.terminator(), function, vector_bits)
     ]
     for invoke in invokes:
+        if returns_twice(invoke):
+            # Its normal edge enters its arrival, which the dispatch block
+            # enters too; no block may come between (`arrival_call()`).
+            raise ValueError(
+                "A returns-twice call with stack arguments in a function "
+                "with a dynamic stack"
+            )
         block = invoke.block
         incoming = state_operand(invoke)
         saved, saved_state = build_values(
@@ -325,13 +336,19 @@ def save_stack_around_invokes(function: MIFunction, vector_bits: int) -> bool:
             if operand.value is after:
                 operand.set(restored)
         build(normal, generic_ops.I_Br, (), BranchProperties())
-        pad = block.outs[1].dest
-        entry_state = pad.arguments[0]
-        restored = _restore_stack(pad, saved, entry_state)
-        replace_uses_with(entry_state, restored)
-        restore = restored.owner
-        assert isinstance(restore, Operation)
-        state_operand(restore).set(entry_state)
+        # The landing pad, where there is one; the edge into the dispatch
+        # block takes the jump of a `longjmp`, which sets the stack pointer
+        # of its destination itself (doc/returns_twice.md).
+        for edge in block.outs[1:]:
+            pad = edge.dest
+            if is_dispatch(pad):
+                continue
+            entry_state = pad.arguments[0]
+            restored = _restore_stack(pad, saved, entry_state)
+            replace_uses_with(entry_state, restored)
+            restore = restored.owner
+            assert isinstance(restore, Operation)
+            state_operand(restore).set(entry_state)
     return bool(invokes)
 
 

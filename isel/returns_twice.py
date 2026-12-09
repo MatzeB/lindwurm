@@ -64,7 +64,7 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
-from ir.mutate import replace_uses_with
+from ir.mutate import invalidate_operation, remove_edge, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build, build_iconst, build_values
@@ -87,9 +87,11 @@ from llvm_transform.returns_twice import LONGJMP_ASM
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import (
     MIFunction,
+    block_address,
     get_value_name,
     is_abnormal_entry,
     set_abnormal_entry,
+    set_block_address,
     set_successor_probabilities,
     set_value_name,
     successor_probabilities,
@@ -109,12 +111,8 @@ def _call_attributes(call: Operation) -> list[Attribute]:
     names."""
     properties = call.props(CallProperties)
     attributes = list(properties.attributes)
-    if call.operands:
-        owner = call.operands[0].value.owner
-        target = owner.properties if isinstance(owner, Operation) else None
-        function = target.value if isinstance(target, LLVMSourceProperties) else None
-        if isinstance(function, Function):
-            attributes += function_attributes(function)
+    if (function := _callee(call)) is not None:
+        attributes += function_attributes(function)
     return attributes
 
 
@@ -149,8 +147,9 @@ def may_jump_back(operation: Operation) -> bool:
     """Whether `operation` is a call that may jump to a returns-twice call
     of its caller: any call of a function with effects but one that is
     `nocallback`, which LLVM defines to come back only by returning or
-    unwinding. Intrinsics and inline assembly do not jump, but for the
-    jump of a `__builtin_longjmp`, which is refused here."""
+    unwinding: a function declared here, defined in another module.
+    Intrinsics and inline assembly do not jump, but for the jump of a
+    `__builtin_longjmp`, which is refused here."""
     if (
         operation.name is ops.I_InlineAsmCall
         and operation.props(InlineAsmCallProperties).asm_string == LONGJMP_ASM
@@ -163,7 +162,22 @@ def may_jump_back(operation: Operation) -> bool:
     if state_result(operation) is None:
         # Without effects it cannot reach a `longjmp`.
         return False
+    # `nocallback` is a promise about other modules: it has no effect on
+    # a function this module defines, nor on a call that may reach one.
+    callee = _callee(operation)
+    if callee is None or callee.defined_in_module():
+        return True
     return not _has(_call_attributes(operation), "nocallback")
+
+
+def _callee(call: Operation) -> Function | None:
+    """The function the `g.global` callee of `call` names, if it does."""
+    if not call.operands:
+        return None
+    owner = call.operands[0].value.owner
+    target = owner.properties if isinstance(owner, Operation) else None
+    function = target.value if isinstance(target, LLVMSourceProperties) else None
+    return function if isinstance(function, Function) else None
 
 
 @dataclass(slots=True)
@@ -189,6 +203,11 @@ def add_abnormal_edges(function: MIFunction, receivers: list[Block]) -> bool:
         if returns_twice(operation)
     ]
     if not calls and not receivers:
+        return False
+    if not calls and not _jumpers_reached(receivers):
+        # Nothing here can jump, so no receiver is ever entered.
+        for receiver in receivers:
+            _retire_receiver(function, receiver)
         return False
     dispatch = Block(parent=function)
     set_value_name(dispatch, "dispatch")
@@ -221,6 +240,43 @@ def add_abnormal_edges(function: MIFunction, receivers: list[Block]) -> bool:
     build(dispatch, ABNORMAL_DISPATCH, (), MIOperationProperties())
     _repair_ssa(function, dispatch)
     return True
+
+
+def _jumpers_reached(receivers: list[Block]) -> bool:
+    """Whether a call that may jump back follows one of `receivers`, where
+    the `__builtin_setjmp` they belong to has run: only such a call can
+    enter a receiver."""
+    reached: dict[Block, None] = {}
+    pending = list(receivers)
+    while pending:
+        block = pending.pop()
+        if block in reached:
+            continue
+        reached[block] = None
+        pending.extend(successor_blocks(block))
+    return any(
+        may_jump_back(operation) for block in reached for operation in block.operations
+    )
+
+
+def _retire_receiver(function: MIFunction, receiver: Block) -> None:
+    """Remove the never-entered `receiver`. Its address stays stored in the
+    jump buffer, so the label moves to the block the receiver leads to, the
+    `__builtin_setjmp`'s continuation, which nothing else names."""
+    (edge,) = receiver.outs
+    join = edge.dest
+    label = block_address(receiver)
+    assert block_address(join) is None
+    set_block_address(receiver, None)
+    set_block_address(join, label)
+    remove_edge(edge)
+    for operation in tuple(receiver.operations):
+        for operand in operation.operands:
+            operand.clear()
+        invalidate_operation(operation)
+    assert not receiver.ins
+    function.blocks.remove(receiver)
+    receiver.parent = None
 
 
 def _arrival(edges: _Edges, call: Operation) -> Block:

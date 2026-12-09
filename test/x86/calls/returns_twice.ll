@@ -586,6 +586,64 @@ second:
 
 @counter = global i32 7, align 4
 
+; An ordinary call with stack arguments after a setjmp, in a function with
+; a dynamic stack: the stack restore goes on its normal edge, not into the
+; dispatch block its abnormal edge enters.
+define internal i32 @seventh(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i32 %g, ptr %p) noinline {
+  store volatile i32 %g, ptr %p, align 4
+  ret i32 %g
+}
+
+define i32 @stack_arguments(i32 %n) {
+  %p = alloca i32, i32 %n, align 16
+  %sj = call i32 @_setjmp(ptr @env)
+  %r = call i32 @seventh(i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, ptr %p)
+  ret i32 %r
+}
+
+; A __builtin_setjmp with no call after it that could jump: its receiver
+; is never entered, and its address names the setjmp's continuation.
+@nbuf = internal global [5 x ptr] zeroinitializer, align 16
+
+define i32 @no_jumper() {
+  %fp = call ptr @llvm.frameaddress.p0(i32 0)
+  store ptr %fp, ptr @nbuf, align 8
+  %sp = call ptr @llvm.stacksave.p0()
+  store ptr %sp, ptr getelementptr ([5 x ptr], ptr @nbuf, i64 0, i64 2), align 8
+  %r = call i32 @llvm.eh.sjlj.setjmp(ptr @nbuf)
+  ret i32 %r
+}
+
+; nocallback does not hold for a function this module defines: the call of
+; @local_jump may jump back, although compiled after it, @local_jump has no
+; body left.
+@lbuf = internal global [5 x ptr] zeroinitializer, align 16
+@lvalue = internal global i32 0, align 4
+
+define internal void @local_jump() nocallback noinline noreturn nounwind {
+  store i32 2, ptr @lvalue, align 4
+  call void @llvm.eh.sjlj.longjmp(ptr @lbuf)
+  unreachable
+}
+
+define i32 @local_nocallback() {
+entry:
+  store i32 1, ptr @lvalue, align 4
+  %fp = call ptr @llvm.frameaddress.p0(i32 0)
+  store ptr %fp, ptr @lbuf, align 8
+  %sp = call ptr @llvm.stacksave.p0()
+  store ptr %sp, ptr getelementptr ([5 x ptr], ptr @lbuf, i64 0, i64 2), align 8
+  %sj = call i32 @llvm.eh.sjlj.setjmp(ptr @lbuf)
+  %first = icmp eq i32 %sj, 0
+  br i1 %first, label %jump, label %back
+jump:
+  call void @local_jump()
+  unreachable
+back:
+  %r = load i32, ptr @lvalue, align 4
+  ret i32 %r
+}
+
 attributes #0 = { noinline noreturn nounwind }
 attributes #1 = { noreturn nounwind }
 attributes #2 = { noinline nounwind }

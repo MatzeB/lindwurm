@@ -26,6 +26,9 @@ target triple = "x86_64-unknown-linux-gnu"
 @name18 = private constant [22 x i8] c"second return of i128\00"
 @name20 = private constant [26 x i8] c"value between two setjmps\00"
 @name19 = private constant [24 x i8] c"second return of a pair\00"
+@name21 = private constant [16 x i8] c"stack arguments\00"
+@name22 = private constant [10 x i8] c"no jumper\00"
+@name23 = private constant [17 x i8] c"local nocallback\00"
 
 declare i32 @across(i32, i32, i32)
 declare i32 @pressure(i32)
@@ -46,6 +49,9 @@ declare i32 @twice_double(i32)
 declare i32 @twice_i128(i32)
 declare i32 @twice_pair(i32)
 declare i32 @between(i32)
+declare i32 @stack_arguments(i32)
+declare i32 @no_jumper()
+declare i32 @local_nocallback()
 declare i32 @puts(ptr)
 
 define i32 @check(i1 %ok, ptr %name) {
@@ -142,5 +148,17 @@ define i32 @main() {
   %c20 = icmp eq i32 %v20, 42
   %e20 = call i32 @check(i1 %c20, ptr @name20)
   %s20 = add i32 %s19, %e20
-  ret i32 %s20
+  %v21 = call i32 @stack_arguments(i32 2)
+  %c21 = icmp eq i32 %v21, 7
+  %e21 = call i32 @check(i1 %c21, ptr @name21)
+  %s21 = add i32 %s20, %e21
+  %v22 = call i32 @no_jumper()
+  %c22 = icmp eq i32 %v22, 0
+  %e22 = call i32 @check(i1 %c22, ptr @name22)
+  %s22 = add i32 %s21, %e22
+  %v23 = call i32 @local_nocallback()
+  %c23 = icmp eq i32 %v23, 2
+  %e23 = call i32 @check(i1 %c23, ptr @name23)
+  %s23 = add i32 %s22, %e23
+  ret i32 %s23
 }

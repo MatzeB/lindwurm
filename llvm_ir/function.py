@@ -39,6 +39,9 @@ class Function(GlobalObject):
     # An intrinsic the input called without declaring it, as the assembler
     # allows. The printer writes the declaration out: its output is complete.
     declared_implicitly: bool = field(init=False, default=False)
+    # A definition whose body `strip_definition()` dropped after its
+    # transfer: no longer one, but still defined in this module.
+    definition_stripped: bool = field(init=False, default=False)
     # `prefalign(N)`: the alignment the code generator gives the function
     # when it optimizes for speed, in place of the target's default; 0 if
     # the input does not say. The minimum, `align N`, is `alignment`.
@@ -50,6 +53,11 @@ class Function(GlobalObject):
     _personality_index: int | None = field(init=False, default=None)
     _prefix_index: int | None = field(init=False, default=None)
     _prologue_index: int | None = field(init=False, default=None)
+
+    def defined_in_module(self) -> bool:
+        """Whether the module defines the function, now or before
+        `strip_definition()` dropped its body."""
+        return bool(self.basic_blocks) or self.definition_stripped
 
     def isIntrinsic(self) -> bool:  # noqa: N802 -- Match LLVM's API.
         """Whether the function's name is in LLVM's reserved intrinsic namespace."""
