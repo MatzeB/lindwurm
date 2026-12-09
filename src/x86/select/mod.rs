@@ -1037,17 +1037,6 @@ impl<'a> Selector<'a> {
         // Discarded intrinsics are selected first, in program order.
         for &block in &source_blocks {
             for operation in self.cx.block(block).operations().to_vec() {
-                if crate::isel::rewrite::matchers::call_view(self.cx, operation).is_some()
-                    && !self
-                        .function
-                        .properties
-                        .contains(&crate::mir::FunctionProperty::ExposesReturnsTwice)
-                    && crate::isel::calls::call_returns_twice(self.cx, self.data, operation)
-                {
-                    self.function
-                        .properties
-                        .insert(crate::mir::FunctionProperty::ExposesReturnsTwice);
-                }
                 if self.cx.opcode(operation) != GenericOp::BuiltinCall.id() {
                     continue;
                 }
