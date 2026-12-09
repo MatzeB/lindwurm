@@ -2377,6 +2377,9 @@ pub struct Module {
     comdats: Vec<NamedComdat>,
     comdat_indices: HashMap<ComdatName, ComdatId>,
     named_types: Vec<NamedTypeDefinition>,
+    /// Bumped by every change to `named_types` (a definition added, renamed, given or bound
+    /// a body), so that tables derived from them can be cached (`named_types_stamp`).
+    named_types_version: u64,
     type_indices: HashMap<TypeName, usize>,
     defer_type_binding: bool,
     defer_instruction_metadata_contracts: bool,
@@ -2434,6 +2437,7 @@ impl Module {
             comdats: Vec::new(),
             comdat_indices: HashMap::default(),
             named_types: Vec::new(),
+            named_types_version: 0,
             type_indices: HashMap::default(),
             defer_type_binding: false,
             defer_instruction_metadata_contracts: false,
@@ -3097,6 +3101,12 @@ impl Module {
         &self.named_types
     }
 
+    /// Identifies the module's named types as they are now: no other module made by this
+    /// process, nor this one after a change to its named types, has the same stamp.
+    pub(crate) fn named_types_stamp(&self) -> (u64, u64) {
+        (self.id, self.named_types_version)
+    }
+
     pub fn type_definition(&self, name: impl Into<TypeName>) -> Option<&NamedTypeDefinition> {
         self.type_indices
             .get(&name.into())
@@ -3147,6 +3157,7 @@ impl Module {
         self.validate_type(&body)
             .map_err(|_| IrError::InvalidType)?;
         self.named_types[id.slot].body = Some(body);
+        self.named_types_version += 1;
         Ok(())
     }
 
@@ -3167,6 +3178,7 @@ impl Module {
             return Err(IrError::DuplicateName);
         }
         let index = self.named_types.len();
+        self.named_types_version += 1;
         self.named_types.push(NamedTypeDefinition {
             name: name.clone(),
             body,

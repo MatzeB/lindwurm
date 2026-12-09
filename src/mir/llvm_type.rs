@@ -46,17 +46,49 @@ pub enum LlvmType {
 std::thread_local! {
     /// The bodies of the module's identified struct types by name, set while a pass that has to
     /// look through them runs (`with_identified_types`).
-    static IDENTIFIED: std::cell::RefCell<crate::hash::HashMap<String, LlvmType>> = Default::default();
+    static IDENTIFIED: std::cell::RefCell<std::rc::Rc<crate::hash::HashMap<String, LlvmType>>> = Default::default();
+    /// The last table built, with the stamp of the named types it was built from
+    /// (`Module::named_types_stamp`): a rule can ask for it once per operation.
+    static IDENTIFIED_CACHE: std::cell::RefCell<Option<IdentifiedCache>> = const { std::cell::RefCell::new(None) };
 }
+
+type IdentifiedCache = (
+    (u64, u64),
+    std::rc::Rc<crate::hash::HashMap<String, LlvmType>>,
+);
 
 /// Run `body` with the identified types of `data` resolvable through [`LlvmType::resolved`].
 pub fn with_identified_types<R>(
     data: Option<&crate::llvm_ir::Module>,
     body: impl FnOnce() -> R,
 ) -> R {
+    let table = identified_table(data);
+    let previous = IDENTIFIED.with(|t| std::mem::replace(&mut *t.borrow_mut(), table));
+    let result = body();
+    IDENTIFIED.with(|t| *t.borrow_mut() = previous);
+    result
+}
+
+fn identified_table(
+    data: Option<&crate::llvm_ir::Module>,
+) -> std::rc::Rc<crate::hash::HashMap<String, LlvmType>> {
     use crate::llvm_ir::TypeName;
+    let Some(module) = data else {
+        return std::rc::Rc::default();
+    };
+    let types = module.named_types();
+    let key = module.named_types_stamp();
+    if let Some(table) = IDENTIFIED_CACHE.with(|cache| {
+        cache
+            .borrow()
+            .as_ref()
+            .filter(|(cached, _)| *cached == key)
+            .map(|(_, table)| table.clone())
+    }) {
+        return table;
+    }
     let mut table = crate::hash::HashMap::default();
-    for definition in data.map(|d| d.named_types()).unwrap_or_default() {
+    for definition in types {
         let Some(crate::llvm_ir::Type::Struct { fields, packed }) = &definition.body else {
             continue;
         };
@@ -67,7 +99,7 @@ pub fn with_identified_types<R>(
         else {
             continue;
         };
-        let key = match &definition.name {
+        let name = match &definition.name {
             TypeName::Number(number) => format!("%{number}"),
             TypeName::Named(bytes) => {
                 let name = String::from_utf8_lossy(bytes);
@@ -82,17 +114,16 @@ pub fn with_identified_types<R>(
             }
         };
         table.insert(
-            key,
+            name,
             LlvmType::Struct {
                 fields,
                 packed: *packed,
             },
         );
     }
-    let previous = IDENTIFIED.with(|t| std::mem::replace(&mut *t.borrow_mut(), table));
-    let result = body();
-    IDENTIFIED.with(|t| *t.borrow_mut() = previous);
-    result
+    let table = std::rc::Rc::new(table);
+    IDENTIFIED_CACHE.with(|cache| *cache.borrow_mut() = Some((key, table.clone())));
+    table
 }
 
 impl LlvmType {

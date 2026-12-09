@@ -3,6 +3,7 @@ use super::{Module, NamedTypeId, Type, TypeName};
 use crate::hash::HashMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutError(pub String);
@@ -178,8 +179,46 @@ pub struct DataLayout {
     function_pointer_alignment: FunctionPointerAlignment,
     mangling_mode: Option<ManglingMode>,
     vectors_element_aligned: bool,
-    named_structs: BTreeMap<TypeName, Option<Type>>,
-    identified_names: HashMap<NamedTypeId, TypeName>,
+    named_structs: Arc<BTreeMap<TypeName, Option<Type>>>,
+    identified_names: Arc<HashMap<NamedTypeId, TypeName>>,
+}
+
+/// The type maps of a module, built once per state of its named types
+/// (`Module::named_types_stamp`): layouts are made per function and stage, and each copied them.
+type ModuleTypeMaps = (
+    Arc<BTreeMap<TypeName, Option<Type>>>,
+    Arc<HashMap<NamedTypeId, TypeName>>,
+);
+
+std::thread_local! {
+    static MODULE_TYPE_MAPS: std::cell::RefCell<Option<((u64, u64), ModuleTypeMaps)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn module_type_maps(module: &Module) -> ModuleTypeMaps {
+    let types = module.named_types();
+    let key = module.named_types_stamp();
+    if let Some(maps) = MODULE_TYPE_MAPS.with(|cache| {
+        cache
+            .borrow()
+            .as_ref()
+            .filter(|(cached, _)| *cached == key)
+            .map(|(_, maps)| maps.clone())
+    }) {
+        return maps;
+    }
+    let mut named_structs = BTreeMap::new();
+    let mut identified_names = HashMap::default();
+    for definition in types {
+        identified_names.insert(
+            module.named_type_id(&definition.name).unwrap(),
+            definition.name.clone(),
+        );
+        named_structs.insert(definition.name.clone(), definition.body.clone());
+    }
+    let maps = (Arc::new(named_structs), Arc::new(identified_names));
+    MODULE_TYPE_MAPS.with(|cache| *cache.borrow_mut() = Some((key, maps.clone())));
+    maps
 }
 
 impl Default for DataLayout {
@@ -214,8 +253,8 @@ impl Default for DataLayout {
             function_pointer_alignment: FunctionPointerAlignment::default(),
             mangling_mode: None,
             vectors_element_aligned: false,
-            named_structs: BTreeMap::new(),
-            identified_names: HashMap::default(),
+            named_structs: Arc::default(),
+            identified_names: Arc::default(),
         }
     }
 }
@@ -237,21 +276,13 @@ impl DataLayout {
             .unwrap_or(fallback)
             .clone()
             .into_target_layout();
-        for definition in module.named_types() {
-            layout.identified_names.insert(
-                module.named_type_id(&definition.name).unwrap(),
-                definition.name.clone(),
-            );
-            layout
-                .named_structs
-                .insert(definition.name.clone(), definition.body.clone());
-        }
+        (layout.named_structs, layout.identified_names) = module_type_maps(module);
         layout
     }
 
     pub(crate) fn into_target_layout(mut self) -> Self {
-        self.named_structs.clear();
-        self.identified_names.clear();
+        self.named_structs = Arc::default();
+        self.identified_names = Arc::default();
         self
     }
 

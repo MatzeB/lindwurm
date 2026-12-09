@@ -194,6 +194,7 @@ impl Module {
         self.type_indices.remove(&old);
         self.type_indices.insert(name.clone(), id.slot);
         self.named_types[id.slot].name = name;
+        self.named_types_version += 1;
         Ok(())
     }
 
@@ -291,6 +292,7 @@ impl Module {
                 out.push(&mut properties.source_element_type);
             }
         }
+        self.named_types_version += 1;
         for definition in &mut self.named_types {
             out.extend(definition.body.iter_mut());
         }
