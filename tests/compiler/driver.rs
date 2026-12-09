@@ -707,3 +707,60 @@ fn a_phi_of_struct_zeros_is_the_zero() {
     let asm = assembly_of(llvm, "f");
     assert!(asm.contains("xorl\t%edx, %edx"), "{asm}");
 }
+
+#[test]
+fn strength_reduction_takes_an_outer_recurrence_start_with_its_base() {
+    // The register of the innermost loop's address starts with recurrences of the outer loops
+    // over %p. Python's `_register_operands` gives the start of such a recurrence an integer
+    // type and keeps the pointer base; the register check rejected that with TypeMismatch.
+    let llvm = concat!(
+        "define void @f(ptr %p) {\n",
+        "entry:\n",
+        "  br label %l1\n",
+        "\n",
+        "l1:\n",
+        "  %a = phi i64 [ 0, %entry ], [ %a.next, %l1.end ]\n",
+        "  br label %l2\n",
+        "\n",
+        "l2:\n",
+        "  %b = phi i64 [ 0, %l1 ], [ %b.next, %l2.end ]\n",
+        "  br label %l3\n",
+        "\n",
+        "l3:\n",
+        "  %c = phi i64 [ %c.next, %l3.end ], [ %a, %l2 ]\n",
+        "  br label %l4\n",
+        "\n",
+        "l4:\n",
+        "  %d = phi i64 [ %d.next, %l4.end ], [ 0, %l3 ]\n",
+        "  br label %l5\n",
+        "\n",
+        "l5:\n",
+        "  %e = phi i64 [ 0, %l4 ], [ %e.next, %l5 ]\n",
+        "  %p1 = getelementptr [32 x i8], ptr %p, i64 %b\n",
+        "  %p2 = getelementptr [8 x i8], ptr %p1, i64 %c\n",
+        "  %p3 = getelementptr [32 x i8], ptr %p2, i64 %d\n",
+        "  %p4 = getelementptr [8 x i8], ptr %p3, i64 %e\n",
+        "  store i32 0, ptr %p4, align 4\n",
+        "  %e.next = add i64 %e, 1\n",
+        "  br i1 false, label %l4.end, label %l5\n",
+        "\n",
+        "l4.end:\n",
+        "  %d.next = add i64 %d, 1\n",
+        "  br i1 false, label %l3.end, label %l4\n",
+        "\n",
+        "l3.end:\n",
+        "  %c.next = add i64 %c, 1\n",
+        "  br i1 false, label %l3, label %l2.end\n",
+        "\n",
+        "l2.end:\n",
+        "  %b.next = add i64 %b, 1\n",
+        "  br i1 false, label %l2, label %l1.end\n",
+        "\n",
+        "l1.end:\n",
+        "  %a.next = add i64 %a, 1\n",
+        "  br label %l1\n",
+        "}\n",
+    );
+    let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
+    assert!(asm.contains("movl\t$0, ("), "{asm}");
+}

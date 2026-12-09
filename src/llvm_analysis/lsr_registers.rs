@@ -38,15 +38,16 @@ impl<'a, 'm> Registers<'a, 'm> {
         {
             return Err(IrError::TypeMismatch.into());
         }
+        // A base need not come with a pointer type: Python's `_register_operands` gives the
+        // start of an outer loop's recurrence in a pointer register an integer type and keeps
+        // the base (`Expression(IntegerType(bits), term.start, zero, register.base)`).
         if let Some(base) = value.base
-            && (!self.is_pointer(value)?
-                || !matches!(
-                    self.analysis
-                        .module()
-                        .resolve_type(&self.analysis.module().value(base)?.ty)?,
-                    Type::Pointer { .. } | Type::TypedPointer { .. }
-                )
-                || self.analysis.expressions().value_bits(base)? != Some(value.start.bits()))
+            && (!matches!(
+                self.analysis
+                    .module()
+                    .resolve_type(&self.analysis.module().value(base)?.ty)?,
+                Type::Pointer { .. } | Type::TypedPointer { .. }
+            ) || self.analysis.expressions().value_bits(base)? != Some(value.start.bits()))
         {
             return Err(IrError::TypeMismatch.into());
         }
