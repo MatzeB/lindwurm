@@ -86,6 +86,10 @@ impl<T, E: std::fmt::Debug> Context<T> for std::result::Result<T, E> {
         self.map_err(|error| DriverError(format!("{error:?}")))
     }
 }
+/// A parse error of LLVM IR as Python's `cg_test.py` reports its first: `line L: MSG`.
+fn parse_error(error: llvm_parse::ParseError) -> DriverError {
+    DriverError(error.to_string())
+}
 
 /// Which stages run, as the options of `cg_test.py` choose them.
 #[derive(Clone, Debug, Default)]
@@ -438,7 +442,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
             },
         )
     })
-    .ctx()?;
+    .map_err(parse_error)?;
     if selection.strip_debug_info {
         crate::isel::debug_records::strip_debug_info(&mut llvm).ctx()?;
     }
@@ -1826,7 +1830,7 @@ pub fn simplify_test(text: &str) -> Result<String> {
             ..Default::default()
         },
     )
-    .ctx()?;
+    .map_err(parse_error)?;
     let layout = DataLayout::for_module(&llvm);
     let target = mir::MIRTarget {
         triple: llvm.target_triple().map_or_else(

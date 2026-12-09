@@ -201,6 +201,13 @@ handle!(DebugRecordId);
 handle!(UseListOrderId);
 handle!(SummaryId);
 handle!(NamedTypeId);
+
+impl NamedTypeId {
+    /// Named types are numbered in the order they were defined.
+    pub(crate) fn definition_index(self) -> usize {
+        self.slot
+    }
+}
 handle!(ComdatId);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

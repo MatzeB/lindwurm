@@ -5,6 +5,7 @@ mod module;
 mod parser;
 pub mod scanner;
 mod summary;
+mod text_order;
 pub use module::{
     ParseOptions, parse_module, parse_module as parse, parse_module_unverified,
     parse_module_unverified_with_options, parse_module_with_options,

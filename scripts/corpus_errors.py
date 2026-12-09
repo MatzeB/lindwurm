@@ -31,6 +31,8 @@ PYTHON = ROOT / "python"
 
 def normalize(message: str) -> str:
     message = re.sub(r"line: \d+", "line: N", message)
+    # A parse error, as Python prints it.
+    message = re.sub(r"\bline \d+:", "line N:", message)
     message = re.sub(r"0x[0-9A-Fa-f]+", "0xN", message)
     message = re.sub(r"[@%][A-Za-z_0-9.$\-]+", "@v", message)
     return message

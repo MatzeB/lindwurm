@@ -347,6 +347,7 @@ impl<'a> Parser<'a> {
                 if !name.is_valid() {
                     return Err(self.error("Invalid type name"));
                 }
+                super::text_order::record(&name, Some(self.line));
                 self.next()?;
                 Type::Named(name)
             }
@@ -354,8 +355,10 @@ impl<'a> Parser<'a> {
                 let number = digits
                     .parse::<u32>()
                     .map_err(|_| self.error("Type number out of range"))?;
+                let name = TypeName::Number(number);
+                super::text_order::record(&name, Some(self.line));
                 self.next()?;
-                Type::Named(TypeName::Number(number))
+                Type::Named(name)
             }
             _ => return Err(self.error(format!("Expected type, got '{}'", self.t))),
         };

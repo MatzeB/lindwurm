@@ -214,3 +214,116 @@ fn native_name_validation_and_duplicate_checks_preserve_module_state() {
     assert_eq!(module.named_type_id(TypeName::Number(0)), Some(numbered));
     assert_eq!(stable(&module), before);
 }
+
+/// Python's parser sees a struct named before its definition as an opaque struct until the
+/// definition comes, checks constants and globals against the types as far as the text has
+/// defined them, and reports a type never defined, where it was first named, after all else
+/// (`parser.py`'s `_undefined_types`). The reader's first error is Python's first.
+#[test]
+fn type_errors_are_the_first_python_reports() {
+    let wrong_count = "Initializer with struct type has wrong # elements";
+    let null = "Invalid type for null constant";
+    let sized = "Global variable definition must have a sized type";
+    let undefined = "Use of undefined type named '%U'";
+    for (source, line, message) in [
+        (
+            "%T = type { i32 }\n@g = global %T { i32 1, i32 2 }\n",
+            2,
+            wrong_count,
+        ),
+        ("@g = external global %U\n", 1, undefined),
+        (
+            "define void @f() {\n  %x = alloca %U\n  ret void\n}\n",
+            2,
+            undefined,
+        ),
+        (
+            "@g = global ptr null, !md !0\n!0 = !{%U { i32 1 }}\n",
+            2,
+            wrong_count,
+        ),
+        (
+            "%T = type opaque\n@g = global %T { i32 1 }\n",
+            2,
+            wrong_count,
+        ),
+        ("@g = global %U zeroinitializer\n", 1, null),
+        (
+            "@g = global %T { i32 1 }\n%T = type { i32 }\n",
+            1,
+            wrong_count,
+        ),
+        (
+            "@g = global %T zeroinitializer\n%T = type { i32 }\n",
+            1,
+            null,
+        ),
+        (
+            "@g = global ptr null, !md !0\n!0 = !{%T { i32 1 }}\n%T = type { i32 }\n",
+            2,
+            wrong_count,
+        ),
+        (
+            "%T = type opaque\n@g = external global %T\n@h = global %T zeroinitializer\n",
+            3,
+            null,
+        ),
+        (
+            "define void @f() {\n  ret void\n}\n%A = type { %U }\n",
+            4,
+            undefined,
+        ),
+        (
+            "define void @f(ptr byval(%U) %p) {\n  ret void\n}\n",
+            1,
+            undefined,
+        ),
+        (
+            "@g = global %T undef\n%T = type { i32 }\n",
+            1,
+            "Invalid type for undef constant",
+        ),
+        (
+            "@g = global [2 x %T] zeroinitializer\n%T = type { i32 }\n",
+            1,
+            sized,
+        ),
+        ("@g = global %T {}\n%T = type {}\n", 1, sized),
+        (
+            "@g = global %T { %U { i32 1 } }\n%T = type { i32 }\n",
+            1,
+            wrong_count,
+        ),
+        (
+            "define void @f(ptr %p) {\n  store %T { i32 1 }, ptr %p\n  ret void\n}\n%T = type { i32 }\n",
+            2,
+            wrong_count,
+        ),
+        (
+            "%A = type { i32 }\n%A = type { i32 }\n",
+            2,
+            "Redefinition of type '%A'",
+        ),
+    ] {
+        let error = llvm_parse::parse(source).unwrap_err();
+        assert_eq!(
+            (error.line, error.message.as_str()),
+            (line, message),
+            "{source}"
+        );
+        assert_eq!(error.to_string(), format!("line {line}: {message}"));
+    }
+}
+
+/// What Python accepts: a struct named before its definition, where nothing needs its body
+/// before the definition.
+#[test]
+fn types_defined_after_their_mention_are_accepted() {
+    for source in [
+        "@g = external global %T\n%T = type { i32 }\n@h = global ptr @g\n",
+        "%A = type { %B }\n%B = type { i32 }\n@g = global %A zeroinitializer\n",
+        "define void @f(ptr %p) {\n  %x = load %T, ptr %p\n  ret void\n}\n%T = type { i32 }\n",
+    ] {
+        llvm_parse::parse(source).unwrap();
+    }
+}

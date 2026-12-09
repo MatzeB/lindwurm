@@ -36,10 +36,14 @@ pub fn parse_type_with_address_spaces(
         input,
         pos: 0,
         address_spaces,
+        names: Vec::new(),
     };
     parser.ws();
     let ty = parser.ty()?;
     ty.validate().map_err(|err| parser.error(err.to_string()))?;
+    for name in &parser.names {
+        super::text_order::record(name, None);
+    }
     Ok((ty, parser.pos))
 }
 
@@ -47,6 +51,8 @@ struct Parser<'a> {
     input: &'a str,
     pos: usize,
     address_spaces: AddressSpaces,
+    /// The named types mentioned, for the module's reader once the whole type has been read.
+    names: Vec<TypeName>,
 }
 
 impl Parser<'_> {
@@ -208,7 +214,9 @@ impl Parser<'_> {
                 element,
             }
         } else if self.rest().starts_with('%') {
-            Type::Named(self.named()?)
+            let name = self.named()?;
+            self.names.push(name.clone());
+            Type::Named(name)
         } else {
             let word = self.word();
             match word.as_str() {

@@ -37,6 +37,7 @@ pub(super) fn parse_module_tokens(
     options: ParseOptions,
 ) -> Result<Module, ParseError> {
     crate::llvm_ir::PYTHON_DECLARATIONS.with(|flag| flag.set(options.python_declarations));
+    let _recording = text_order::Recording::start();
     DETACHED_BLOCK_LABELS.with(|flag| flag.set(options.detached_block_labels));
     let mut graph = Module::new();
     graph.set_python_constant_pooling(options.python_constant_pooling);
@@ -57,6 +58,7 @@ pub(super) fn parse_module_tokens(
     let mut next_unnamed_global = 0_u64;
     loop {
         let line = p.line;
+        text_order::set_line(line);
         // A function body reports against its own tokens; everything else is about one
         // definition, and said where that starts (Python's `_error_line`).
         p.error_line = (!matches!(p.t, Token::Keyword("define"))).then_some(line);
@@ -180,6 +182,12 @@ pub(super) fn parse_module_tokens(
                 };
                 p.expect("=")?;
                 p.expect("type")?;
+                if graph.type_definition(&name).is_some() {
+                    return Err(p.error(format!(
+                        "Redefinition of type '%{}'",
+                        text_order::display_name(&name)
+                    )));
+                }
                 let body = if p.eat_keyword("opaque")? {
                     None
                 } else {
@@ -326,6 +334,7 @@ pub(super) fn parse_module_tokens(
                             ty: target_type,
                             spelling: target,
                             line,
+                            types: graph.named_types().len(),
                         });
                         global_names.insert(name, symbol.value);
                     }
@@ -393,6 +402,8 @@ pub(super) fn parse_module_tokens(
                                 ty,
                                 spelling,
                                 line,
+                                types: graph.named_types().len(),
+                                definition: true,
                             });
                         }
                     }
@@ -455,6 +466,8 @@ pub(super) fn parse_module_tokens(
                         ty,
                         spelling,
                         line,
+                        types: graph.named_types().len(),
+                        definition: false,
                     });
                 }
                 for (kind, spelling) in metadata {
@@ -503,6 +516,7 @@ pub(super) fn parse_module_tokens(
                 p.error_line = None;
                 loop {
                     let line = p.line;
+                    text_order::set_line(line);
                     if p.eat_punct("}")? {
                         break;
                     }
@@ -725,6 +739,7 @@ pub(super) fn parse_module_tokens(
                     named,
                     instructions: pending,
                     debug_records: pending_debug_records,
+                    types: graph.named_types().len(),
                 });
             }
             _ => return Err(p.error(format!("Expected global, got '{}'", p.t))),

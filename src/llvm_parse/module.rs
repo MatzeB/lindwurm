@@ -24,6 +24,7 @@ use crate::llvm_ir::{
     MemoryEffects, MemoryLocation,
 };
 use crate::llvm_ir::{ComdatName, TypeName, ValueName};
+use crate::llvm_parse::text_order;
 use crate::llvm_parse::{
     AddressSpaces, decode_llvm_bytes, decode_llvm_string,
     parse_type_with_address_spaces as parse_source_type_with_address_spaces, quoted_name_end,
@@ -190,6 +191,8 @@ struct PendingFunction {
     named: Locals,
     instructions: Vec<PendingInstruction>,
     debug_records: Vec<PendingDebugRecord>,
+    /// The named types defined when it was read (`text_order`).
+    types: usize,
 }
 
 struct PendingDebugRecord {
@@ -464,6 +467,10 @@ struct PendingGlobal {
     ty: Type,
     spelling: String,
     line: usize,
+    /// The named types defined when it was read (`text_order`).
+    types: usize,
+    /// A global variable's initializer, rather than a function's prefix or prologue data.
+    definition: bool,
 }
 
 struct PendingIndirectSymbol {
@@ -471,6 +478,8 @@ struct PendingIndirectSymbol {
     ty: Type,
     spelling: String,
     line: usize,
+    /// The named types defined when it was read (`text_order`).
+    types: usize,
 }
 
 struct ParsedIndirectSymbol {
@@ -946,6 +955,8 @@ struct PendingMetadataValue {
     spelling: String,
     line: usize,
     locals: Option<Locals>,
+    /// The named types defined when it was read (`text_order`).
+    types: usize,
 }
 
 fn parse_metadata_node(
@@ -1107,6 +1118,7 @@ fn parse_metadata_value(
                 spelling: spelling.to_string(),
                 line,
                 locals: None,
+                types: graph.named_types().len(),
             });
             return Ok(MetadataValue::TypedValue { ty, operand: slot });
         }
@@ -1317,6 +1329,9 @@ fn resolve_constant_inner(
         .map_err(|err| error(line, format!("{err:?}")))?;
     let spaces = module_address_spaces(graph);
     let spelling = spelling.trim();
+    if text_order::is_opaque_struct(graph, &ty) {
+        check_opaque_struct_constant(graph, symbols, spelling, line)?;
+    }
     let opcode_end = spelling
         .find(|ch: char| ch.is_whitespace() || ch == '(')
         .unwrap_or(spelling.len());
@@ -1577,24 +1592,34 @@ fn resolve_constant_inner(
                 usize::try_from(*count).map_err(|_| error(line, "vector constant too large"))?;
             (contents, vec![*element.clone(); count])
         }
-        Type::Struct {
-            fields,
-            packed: false,
-        } => {
-            let contents = spelling
-                .strip_prefix('{')
-                .and_then(|text| text.strip_suffix('}'))
-                .ok_or_else(|| error(line, "expected struct constant"))?;
-            (contents, fields.clone())
-        }
-        Type::Struct {
-            fields,
-            packed: true,
-        } => {
-            let contents = spelling
-                .strip_prefix("<{")
-                .and_then(|text| text.strip_suffix("}>"))
-                .ok_or_else(|| error(line, "expected packed struct constant"))?;
+        Type::Struct { fields, packed } => {
+            let Some((elements, spelled_packed)) = struct_constant_elements(spelling) else {
+                let what = if *packed { "packed struct" } else { "struct" };
+                return Err(error(line, format!("expected {what} constant")));
+            };
+            if spelled_packed != *packed {
+                return Err(struct_constant_mismatch(
+                    graph,
+                    symbols,
+                    &elements,
+                    text_order::PACKEDNESS,
+                    line,
+                ));
+            }
+            if elements.len() != fields.len() {
+                return Err(struct_constant_mismatch(
+                    graph,
+                    symbols,
+                    &elements,
+                    text_order::WRONG_ELEMENT_COUNT,
+                    line,
+                ));
+            }
+            let contents = if spelled_packed {
+                &spelling[2..spelling.len() - 2]
+            } else {
+                &spelling[1..spelling.len() - 1]
+            };
             (contents, fields.clone())
         }
         _ => return Err(error(line, "unsupported constant")),
@@ -1624,6 +1649,93 @@ fn resolve_constant_inner(
     graph
         .add_aggregate_constant(ty, elements)
         .map_err(|err| error(line, format!("{err:?}")))
+}
+
+/// The elements of a struct constant, `{ ... }` or `<{ ... }>`, and whether it is the packed
+/// spelling.
+fn struct_constant_elements(spelling: &str) -> Option<(Vec<&str>, bool)> {
+    let (contents, packed) = if let Some(contents) = spelling
+        .strip_prefix("<{")
+        .and_then(|text| text.strip_suffix("}>"))
+    {
+        (contents, true)
+    } else {
+        let contents = spelling
+            .strip_prefix('{')
+            .and_then(|text| text.strip_suffix('}'))?;
+        (contents, false)
+    };
+    let elements = if contents.trim().is_empty() {
+        Vec::new()
+    } else {
+        split_top_level(contents, ',')
+            .into_iter()
+            .map(str::trim)
+            .collect()
+    };
+    Some((elements, packed))
+}
+
+/// Python's `_parse_struct_constant` with elements that do not fit the struct: it reads the
+/// elements first, each with the type it spells, and then reports `message`.
+fn struct_constant_mismatch(
+    graph: &mut Module,
+    symbols: &HashMap<ValueName, ValueId>,
+    elements: &[&str],
+    message: &str,
+    line: usize,
+) -> ParseError {
+    let spaces = module_address_spaces(graph);
+    for element in elements {
+        let (ty, consumed) = match parse_context_type(element, spaces, graph) {
+            Ok(parsed) => parsed,
+            Err(err) => return error(line, err.to_string()),
+        };
+        if let Err(err) = resolve_constant(graph, symbols, ty, element[consumed..].trim(), line) {
+            return err;
+        }
+    }
+    error(line, message)
+}
+
+/// Python's checks of a constant whose type was an opaque struct where the text used it
+/// ([`text_order::is_opaque_struct`]): it has no null or undefined value, and a struct
+/// constant of it must have no elements (and not be packed).
+fn check_opaque_struct_constant(
+    graph: &mut Module,
+    symbols: &HashMap<ValueName, ValueId>,
+    spelling: &str,
+    line: usize,
+) -> Result<(), ParseError> {
+    match spelling {
+        "zeroinitializer" => return Err(error(line, text_order::INVALID_NULL)),
+        "undef" | "poison" => {
+            return Err(error(line, format!("Invalid type for {spelling} constant")));
+        }
+        _ => {}
+    }
+    let Some((elements, packed)) = struct_constant_elements(spelling) else {
+        return Ok(());
+    };
+    if packed {
+        return Err(struct_constant_mismatch(
+            graph,
+            symbols,
+            &elements,
+            text_order::PACKEDNESS,
+            line,
+        ));
+    }
+    if !elements.is_empty() {
+        return Err(struct_constant_mismatch(
+            graph,
+            symbols,
+            &elements,
+            text_order::WRONG_ELEMENT_COUNT,
+            line,
+        ));
+    }
+    Ok(())
 }
 
 fn parse_constant_cast_parts(
@@ -1946,40 +2058,38 @@ fn parse_module_impl(
     top::parse_module_tokens(input, verify, options)
 }
 
-/// The second half of reading a module, once every global exists: the pending operands,
-/// initializers, metadata values and use-list orders are resolved, in the order Python makes
-/// the uses, the legacy forms upgraded and the module verified.
-#[allow(clippy::too_many_arguments)] // the reader's state, handed over as one
-fn finish_module(
-    mut graph: Module,
-    mut global_names: HashMap<ValueName, ValueId>,
+/// The operands, initializers and metadata values of the module, resolved in the order Python
+/// makes the uses, each constant against the named types as far as the text had defined them.
+fn resolve_operands(
+    graph: &mut Module,
+    global_names: &mut HashMap<ValueName, ValueId>,
     pending_functions: Vec<PendingFunction>,
     pending_globals: Vec<PendingGlobal>,
     pending_indirect_symbols: Vec<PendingIndirectSymbol>,
     mut pending_metadata_values: Vec<PendingMetadataValue>,
-    pending_use_list_orders: Vec<PendingUseListOrder>,
-    verify: bool,
-    options: &ParseOptions,
-) -> Result<Module, ParseError> {
-    graph.resolve_missing_attribute_groups();
-    // All declarations are available before constants and operand types are
-    // linked. Normalize stored types and pending expected types in this phase.
-    if verify {
-        graph.bind_type_names()
-    } else {
-        graph.bind_known_type_names()
-    }
-    .map_err(|err| error(1, format!("{err:?}")))?;
-    let inferred_targets =
-        infer_intrinsic_declarations(&mut graph, &pending_functions, &mut global_names)?;
+) -> Result<(), ParseError> {
+    let inferred_targets = infer_intrinsic_declarations(graph, &pending_functions, global_names)?;
     for PendingGlobal {
         slot,
         ty,
         spelling,
         line,
+        types,
+        definition,
     } in pending_globals
     {
-        let value = resolve_constant(&mut graph, &global_names, ty, &spelling, line)?;
+        text_order::set_visible_types(types);
+        text_order::set_line(line);
+        let value = resolve_constant(graph, global_names, ty.clone(), &spelling, line)?;
+        // Python's `_parse_global` asks for a sized type once it has read the initializer.
+        if definition {
+            let ty = graph
+                .prepare_type(ty)
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            if text_order::is_sized_global_type(graph, &ty) == Some(false) {
+                return Err(error(line, text_order::UNSIZED_GLOBAL));
+            }
+        }
         graph
             .set_operand(slot, value)
             .map_err(|err| error(line, format!("{err:?}")))?;
@@ -1989,9 +2099,12 @@ fn finish_module(
         ty,
         spelling,
         line,
+        types,
     } in pending_indirect_symbols
     {
-        let value = resolve_constant(&mut graph, &global_names, ty, &spelling, line)?;
+        text_order::set_visible_types(types);
+        text_order::set_line(line);
+        let value = resolve_constant(graph, global_names, ty, &spelling, line)?;
         graph
             .set_operand(slot, value)
             .map_err(|err| error(line, format!("{err:?}")))?;
@@ -2000,8 +2113,10 @@ fn finish_module(
         named,
         instructions,
         debug_records,
+        types,
     } in pending_functions
     {
+        text_order::set_visible_types(types);
         // Python's parser makes the use of a value when it reads the operand, and the use of
         // a value not defined by then (a forward reference: an instruction further down or
         // the reading one itself, a block whose label comes later) when the function ends.
@@ -2010,6 +2125,7 @@ fn finish_module(
         let mut begun = HashSet::default();
         let mut forward = Vec::new();
         for PendingInstruction { id, operands, line } in instructions {
+            text_order::set_line(line);
             begun.insert(graph.instruction(id).unwrap().parent);
             let slots = graph.instruction(id).unwrap().operands().to_vec();
             for (slot, (expected, spelling)) in slots.into_iter().zip(operands) {
@@ -2050,8 +2166,8 @@ fn finish_module(
                         .unwrap()
                         .parent;
                     resolve_metadata_operand(
-                        &mut graph,
-                        &global_names,
+                        graph,
+                        global_names,
                         &named,
                         scope,
                         &spelling,
@@ -2066,7 +2182,7 @@ fn finish_module(
                 } else if expected == Type::Label {
                     return Err(error(line, "block operand must name a block"));
                 } else {
-                    resolve_constant(&mut graph, &global_names, expected.clone(), &spelling, line)?
+                    resolve_constant(graph, global_names, expected.clone(), &spelling, line)?
                 };
                 if graph.value(value).unwrap().ty != expected {
                     return Err(error(
@@ -2100,13 +2216,14 @@ fn finish_module(
             line,
         } in debug_records
         {
+            text_order::set_line(line);
             let record = graph.debug_record(id).unwrap();
             let slots = record.operands().to_vec();
             let scope = graph.block(record.parent).unwrap().parent;
             for (slot, spelling) in slots.into_iter().zip(arguments) {
                 let value = resolve_metadata_operand(
-                    &mut graph,
-                    &global_names,
+                    graph,
+                    global_names,
                     &named,
                     scope,
                     &spelling,
@@ -2125,8 +2242,11 @@ fn finish_module(
         spelling,
         line,
         locals,
+        types,
     } in pending_metadata_values
     {
+        text_order::set_visible_types(types);
+        text_order::set_line(line);
         let value = if let Some(local) = spelling.strip_prefix('%') {
             let name = parsed_value_name(local, line, "local", false)?;
             *locals
@@ -2134,7 +2254,7 @@ fn finish_module(
                 .and_then(|names| names.get(&name))
                 .ok_or_else(|| error(line, format!("unknown metadata value %{name}")))?
         } else {
-            resolve_constant(&mut graph, &global_names, ty.clone(), &spelling, line)?
+            resolve_constant(graph, global_names, ty.clone(), &spelling, line)?
         };
         let ty = graph
             .prepare_type(ty)
@@ -2145,6 +2265,60 @@ fn finish_module(
         graph
             .set_operand(slot, value)
             .map_err(|err| error(line, format!("{err:?}")))?;
+    }
+    text_order::set_visible_types(usize::MAX);
+    Ok(())
+}
+
+/// The second half of reading a module, once every global exists: the pending operands,
+/// initializers, metadata values and use-list orders are resolved, in the order Python makes
+/// the uses, the legacy forms upgraded and the module verified.
+#[allow(clippy::too_many_arguments)] // the reader's state, handed over as one
+fn finish_module(
+    mut graph: Module,
+    mut global_names: HashMap<ValueName, ValueId>,
+    pending_functions: Vec<PendingFunction>,
+    pending_globals: Vec<PendingGlobal>,
+    pending_indirect_symbols: Vec<PendingIndirectSymbol>,
+    pending_metadata_values: Vec<PendingMetadataValue>,
+    pending_use_list_orders: Vec<PendingUseListOrder>,
+    verify: bool,
+    options: &ParseOptions,
+) -> Result<Module, ParseError> {
+    graph.resolve_missing_attribute_groups();
+    // All declarations are available before constants and operand types are
+    // linked. Normalize stored types and pending expected types in this phase.
+    // A name the text never defines stays unbound until the constants have been checked as
+    // Python checks them while reading, which it reports first.
+    let unbound = if verify {
+        graph.bind_type_names().err()
+    } else {
+        None
+    }
+    .map(|err| error(1, format!("{err:?}")));
+    if unbound.is_some() || !verify {
+        graph
+            .bind_known_type_names()
+            .map_err(|err| error(1, format!("{err:?}")))?;
+    }
+    let resolved = resolve_operands(
+        &mut graph,
+        &mut global_names,
+        pending_functions,
+        pending_globals,
+        pending_indirect_symbols,
+        pending_metadata_values,
+    );
+    // Python reports the types the text never defined after all it found while reading it.
+    let undefined = text_order::first_undefined_type(&graph);
+    match resolved {
+        Err(err) if text_order::is_text_order_error(&err) => return Err(err),
+        Err(err) => return Err(undefined.unwrap_or(err)),
+        Ok(()) => {
+            if let Some(err) = undefined.or(unbound) {
+                return Err(err);
+            }
+        }
     }
     // Resolve every constructor target before applying permutations. Building
     // a later target must not invalidate an earlier source directive's hint.

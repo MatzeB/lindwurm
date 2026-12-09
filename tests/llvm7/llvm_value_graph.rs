@@ -3417,18 +3417,16 @@ fn named_types_resolve_gep_paths_and_keep_module_order() {
             .contains("InvalidGep")
     );
     let missing = source.replace("%pair = type { i32, [4 x i64] }\n", "");
-    assert!(
-        llvm_parse::parse_module(&missing)
-            .unwrap_err()
-            .message
-            .contains("InvalidType")
+    assert_eq!(
+        llvm_parse::parse_module(&missing).unwrap_err().to_string(),
+        "line 3: Use of undefined type named '%pair'"
     );
     let duplicate = format!("%pair = type opaque\n{source}");
-    assert!(
+    assert_eq!(
         llvm_parse::parse_module(&duplicate)
             .unwrap_err()
-            .message
-            .contains("DuplicateName")
+            .to_string(),
+        "line 2: Redefinition of type '%pair'"
     );
 }
 
