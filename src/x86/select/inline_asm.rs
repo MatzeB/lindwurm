@@ -16,7 +16,7 @@ use crate::mir::{ClassConstraint, DataValue, FixedRegister, LlvmType, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::inline_asm::{Constraint, parse_constraints};
 use crate::x86::instructions::{
-    INLINEASM, MOV64toPQIrr, MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode,
+    INLINEASM, INLINEASM_BR, MOV64toPQIrr, MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode,
 };
 use crate::x86::operands::{AsmOperand, AsmOperandKind, AsmOperands, PropValue};
 use crate::x86::registers::{
@@ -200,11 +200,11 @@ impl Selector<'_> {
     }
 
     pub(super) fn select_inline_asm_state(&mut self, call: OperationId) -> Result<Selected> {
-        Ok(self.select_inline_asm(call)?.0)
+        Ok(self.select_inline_asm(call, false)?.0)
     }
 
     pub(super) fn select_inline_asm_value(&mut self, call: OperationId) -> Result<Selected> {
-        match self.select_inline_asm(call)?.1 {
+        match self.select_inline_asm(call, false)?.1 {
             Some(value) => Ok(Selected::Value(value)),
             None => Err("an inline asm without a value was asked for one".into()),
         }
@@ -236,8 +236,13 @@ impl Selector<'_> {
     }
 
     /// The state after the assembly, and its result where it has one output; several are the
-    /// parts of the call's struct.
-    fn select_inline_asm(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
+    /// parts of the call's struct. With `branch`, `INLINEASM_BR` for a `callbr`, whose edges its
+    /// caller adds.
+    fn select_inline_asm(
+        &mut self,
+        call: OperationId,
+        branch: bool,
+    ) -> Result<(Selected, Option<ValueId>)> {
         if let Some(&state) = self.state_map.get(&call) {
             let result = matchers::call_view(self.cx, call).and(
                 self.cx
@@ -289,7 +294,8 @@ impl Selector<'_> {
         let state_input = self.state_input(call);
 
         // The operands and results after the state, as constraints, to build the operation.
-        let mut builder = MachineBuilder::new(INLINEASM, block)
+        let opcode = if branch { INLINEASM_BR } else { INLINEASM };
+        let mut builder = MachineBuilder::new(opcode, block)
             .state(Input::Later(state_input))
             .value(
                 "template",
@@ -304,7 +310,21 @@ impl Selector<'_> {
         let mut inputs = arguments.iter().copied().enumerate();
         let mut deferred: Vec<Deferred> = Vec::new();
         let mut output_moves: Vec<(usize, Opcode)> = Vec::new();
+        // The indirect destinations' edges follow the default one.
+        let call_block = self.cx.operation(call).block.expect("a placed call");
+        let mut labels = 1..if branch {
+            self.cx.block(call_block).outgoing().len()
+        } else {
+            1
+        };
         for constraint in &constraints.operands {
+            if constraint.label {
+                let edge_index = labels
+                    .next()
+                    .ok_or("inline asm label without a destination")?;
+                entries.push(AsmOperand::new(AsmOperandKind::Label, edge_index as i64, 0));
+                continue;
+            }
             if constraint.output && !constraint.indirect {
                 let ty = outputs.next().ok_or("fewer output types than outputs")?;
                 let (constraint_type, kind) = if constraint.condition.is_none() {
@@ -317,6 +337,12 @@ impl Selector<'_> {
                     result.subregister = width_sub_register(bits_of(ty)?);
                     (Type::Class(result), AsmOperandKind::FlagOutput)
                 };
+                if branch
+                    && (kind == AsmOperandKind::FlagOutput
+                        || (is_vector(ty) && uses_gpr(&constraint_type)))
+                {
+                    return Err("asm goto output that needs code behind it".into());
+                }
                 if is_vector(ty) && uses_gpr(&constraint_type) {
                     let opcode = if *ty == LlvmType::Float {
                         MOVDI2PDIrr
@@ -432,6 +458,9 @@ impl Selector<'_> {
                 bits_of(&ty)?,
             ));
         }
+        if labels.next().is_some() {
+            return Err("asm goto destination without a label constraint".into());
+        }
         builder = builder.value("asm", PropValue::Asm(AsmOperands { entries, ties }));
         let built = self.build(builder)?;
         let mut results: Vec<ValueId> = self.cx.operation(built.op).results()[1..].to_vec();
@@ -462,5 +491,132 @@ impl Selector<'_> {
             return Ok((state, Some(result)));
         }
         Ok((state, None))
+    }
+
+    /// A `callbr`: `INLINEASM_BR` with an edge to each destination, in the call's order, all of
+    /// them passed the state behind the template.
+    pub(super) fn select_asm_goto(&mut self, call: OperationId) -> Result<Selected> {
+        if let Some(&known) = self.state_map.get(&call) {
+            return Ok(known);
+        }
+        let (state, _result) = self.select_inline_asm(call, true)?;
+        let Selected::Value(state_value) = state else {
+            return Err("an asm goto makes a state".into());
+        };
+        let source_block = self.cx.operation(call).block.expect("a placed call");
+        let block = self.parent(call);
+        for edge in self.cx.block(source_block).outgoing().to_vec() {
+            let dest = self.cx.edge(edge).dest;
+            let values = self.edge_values(source_block, dest)?;
+            self.jump_target_with(source_block, dest, None, state_value, &values)?;
+        }
+        crate::mir::copy_successor_probabilities(self.cx, source_block, block);
+        let terminator = self
+            .cx
+            .block(block)
+            .terminator()
+            .ok_or("an asm goto without its terminator")?;
+        self.asm_gotos.push(terminator);
+        Ok(state)
+    }
+
+    pub(super) fn asm_goto_value(&mut self, call: OperationId) -> Result<Selected> {
+        self.select_asm_goto(call)?;
+        let result = matchers::result_value(self.cx, call);
+        let value = *self
+            .value_map
+            .get(&result)
+            .ok_or("an asm goto made no value")?;
+        Ok(Selected::Value(value))
+    }
+
+    /// Hand the results of each `INLINEASM_BR` to its successors.
+    ///
+    /// A successor the terminator alone enters takes each result as an argument, and the reads
+    /// past the terminator's own edges read those, through arguments where paths from several
+    /// successors meet. The results then live on the edges only: nothing has to store or copy
+    /// them in a block of one destination for the others.
+    pub(super) fn pass_asm_goto_results(&mut self) {
+        for operation in std::mem::take(&mut self.asm_gotos) {
+            let results: Vec<ValueId> = self
+                .cx
+                .operation(operation)
+                .results()
+                .iter()
+                .copied()
+                .filter(|&r| matches!(self.cx.value(r).ty, Type::Register(_) | Type::Class(_)))
+                .collect();
+            if !results.is_empty() {
+                let block = self
+                    .cx
+                    .operation(operation)
+                    .block
+                    .expect("a placed asm goto");
+                self.pass_results(block, &results);
+            }
+        }
+    }
+
+    fn pass_results(&mut self, block: crate::ir::BlockId, results: &[ValueId]) {
+        let mut construct = crate::ir::ssa_construction::SSAConstruct::new();
+        let types: Vec<Type> = results
+            .iter()
+            .map(|&r| argument_type(&self.cx.value(r).ty))
+            .collect();
+        for (index, &result) in results.iter().enumerate() {
+            construct.write(block, index, result);
+        }
+        for edge in self.cx.block(block).outgoing().to_vec() {
+            let dest = self.cx.edge(edge).dest;
+            if self.cx.block(dest).incoming().len() != 1 {
+                continue;
+            }
+            for (index, &result) in results.iter().enumerate() {
+                let argument = self.cx.add_argument(dest, types[index].clone());
+                self.cx
+                    .add_operand(crate::ir::OperandOwner::Edge(edge), Some(result));
+                construct.write(dest, index, argument);
+            }
+        }
+        for other in self.function.blocks(self.cx).to_vec() {
+            construct.seal_predecessors(self.cx, other);
+        }
+        for (index, &result) in results.iter().enumerate() {
+            for use_ in self.cx.value(result).uses().to_vec() {
+                let user_block = match self.cx.operand(use_).owner {
+                    crate::ir::OperandOwner::Edge(edge) => {
+                        let source = self.cx.edge(edge).source;
+                        if source == block {
+                            continue;
+                        }
+                        source
+                    }
+                    crate::ir::OperandOwner::Operation(owner) => {
+                        let user = self.cx.operation(owner).block.expect("a placed user");
+                        assert_ne!(user, block);
+                        user
+                    }
+                };
+                let value = construct.read(self.cx, user_block, index, types[index].clone());
+                self.cx.set_operand(use_, Some(value));
+            }
+        }
+    }
+}
+
+/// The type of an argument that takes a result of type `ty`, without its tie or early clobber.
+fn argument_type(ty: &Type) -> Type {
+    match ty {
+        Type::Register(fixed) => Type::Register(FixedRegister {
+            register: fixed.register,
+            subregister: fixed.subregister,
+            early_clobber: false,
+        }),
+        Type::Class(class) => {
+            let mut argument = ClassConstraint::new(class.class);
+            argument.subregister = class.subregister;
+            Type::Class(argument)
+        }
+        other => other.clone(),
     }
 }

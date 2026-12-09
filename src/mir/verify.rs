@@ -669,7 +669,7 @@ fn edge_count(shape: generic::ControlFlow) -> Option<usize> {
         Jump | Exit => Some(1),
         Conditional | ConditionalFixed | Invoke | Always => Some(2),
         Noreturn => Some(0),
-        None | Indirect | Dispatch => Option::None,
+        None | Indirect | Dispatch | AsmGoto => Option::None,
     }
 }
 
@@ -686,6 +686,7 @@ fn shape_name(shape: generic::ControlFlow) -> &'static str {
         Always => "ALWAYS",
         Dispatch => "DISPATCH",
         Invoke => "INVOKE",
+        AsmGoto => "ASM_GOTO",
     }
 }
 
@@ -707,8 +708,12 @@ impl MIFunction {
         let outs = c.block(block).outgoing();
         let expected = edge_count(shape);
         let name = shape_name(shape);
-        if shape == generic::ControlFlow::Indirect && outs.is_empty() {
-            errors.push("INDIRECT requires at least one outgoing edge".to_string());
+        if matches!(
+            shape,
+            generic::ControlFlow::Indirect | generic::ControlFlow::AsmGoto
+        ) && outs.is_empty()
+        {
+            errors.push(format!("{name} requires at least one outgoing edge"));
         } else if shape == generic::ControlFlow::Dispatch {
             dispatch_errors(c, block, &mut errors);
             return errors;

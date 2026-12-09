@@ -214,6 +214,7 @@ fn shape_of(cx: &Context, operation: OperationId) -> Option<Shape> {
         GenericFlow::Always => ControlFlow::Always,
         GenericFlow::Dispatch => ControlFlow::Dispatch,
         GenericFlow::Invoke => ControlFlow::Invoke,
+        GenericFlow::AsmGoto => ControlFlow::AsmGoto,
     };
     let mut shape = Shape {
         flow,
@@ -244,7 +245,7 @@ pub(crate) fn can_fall_through(cx: &Context, block: BlockId, index: usize) -> bo
     match flow_of(cx, block) {
         ControlFlow::Jump | ControlFlow::Conditional => true,
         ControlFlow::ConditionalFixed => index == 1,
-        ControlFlow::Invoke | ControlFlow::Always => index == 0,
+        ControlFlow::Invoke | ControlFlow::Always | ControlFlow::AsmGoto => index == 0,
         _ => false,
     }
 }
@@ -1110,6 +1111,11 @@ fn branch_cost(
         if !is_following(0) {
             taken = vec![0];
         }
+    } else if shape == ControlFlow::AsmGoto {
+        // The template's jumps are taken wherever their targets are.
+        taken = (0..count)
+            .filter(|&index| index != 0 || !is_following(0))
+            .collect();
     } else if shape == ControlFlow::Conditional && is_following(0) {
         taken = vec![1];
         not_taken = weights[0];

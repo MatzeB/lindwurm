@@ -308,6 +308,8 @@ pub enum AsmOperandKind {
     Address,
     /// A symbol with an addend (the index), for an `i` operand that is an address.
     Symbol,
+    /// An indirect destination of `callbr` (`!i`): the index is its edge's position in `outs`.
+    Label,
 }
 
 impl AsmOperandKind {
@@ -320,6 +322,7 @@ impl AsmOperandKind {
             Self::FlagOutput => 'f',
             Self::Address => 'a',
             Self::Symbol => 's',
+            Self::Label => 'l',
         }
     }
     pub fn from_letter(letter: char) -> Option<Self> {
@@ -331,6 +334,7 @@ impl AsmOperandKind {
             'f' => Self::FlagOutput,
             'a' => Self::Address,
             's' => Self::Symbol,
+            'l' => Self::Label,
             _ => return None,
         })
     }

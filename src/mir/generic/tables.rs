@@ -162,6 +162,7 @@ pub enum ControlFlow {
     Always,
     Dispatch,
     Invoke,
+    AsmGoto,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

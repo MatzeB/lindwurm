@@ -561,7 +561,7 @@ TRAITS = [
 EXTRA_TRAITS = ("NO_CODE",)
 FLOW = {"NONE": "None", "JUMP": "Jump", "INDIRECT": "Indirect", "CONDITIONAL": "Conditional",
         "CONDITIONAL_FIXED": "ConditionalFixed", "EXIT": "Exit", "NORETURN": "NoReturn",
-        "ALWAYS": "Always", "INVOKE": "Invoke"}
+        "ALWAYS": "Always", "INVOKE": "Invoke", "ASM_GOTO": "AsmGoto"}
 
 
 def load_python_adjustments(repo: Path, dump: Path, data: dict[str, Record]):
@@ -642,6 +642,9 @@ def extra_instructions():
     return [
         ("SETCC32r", {"AsmString": "set${cond}\t$dst", "_layout": (("cc", "cond"),)}, widen, "NONE", []),
         ("INLINEASM", {"AsmString": "", "_layout": asm_layout}, asm, "NONE", ["CLOBBERS"]),
+        # x86/inline_asm.py: the terminator form for `callbr`, its edges the destinations.
+        ("INLINEASM_BR", {"AsmString": "", "_layout": asm_layout}, asm, "ASM_GOTO",
+         ["CLOBBERS", "TERMINATOR"]),
         ("DIV64r_FAST32", {"AsmString": fast_asm, "_layout": ()}, fast, "NONE", []),
         ("DIV64r_GUARDED", {"AsmString": guarded_asm, "_layout": ()}, fast, "NONE", []),
         ("DIV64r_SHORT_DIVIDEND", {"AsmString": short_asm, "_layout": ()}, short, "NONE", []),
@@ -724,7 +727,7 @@ def x87_instructions(repo: Path, supported):
 
 FLOW_OF = {"NONE": "NONE", "JUMP": "JUMP", "INDIRECT": "INDIRECT", "CONDITIONAL": "CONDITIONAL",
            "CONDITIONAL_FIXED": "CONDITIONAL_FIXED", "EXIT": "EXIT", "NORETURN": "NORETURN",
-           "ALWAYS": "ALWAYS", "INVOKE": "INVOKE"}
+           "ALWAYS": "ALWAYS", "INVOKE": "INVOKE", "ASM_GOTO": "ASM_GOTO"}
 
 
 def check_instructions_against_python(data, py, supported, unsupported) -> None:

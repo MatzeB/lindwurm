@@ -48,6 +48,9 @@ pub enum ControlFlow {
     Dispatch,
     /// Two edges from a call that may throw: normal continuation, landing pad.
     Invoke,
+    /// Inline assembly that may jump (`callbr`): `outs[0]` where it runs to its end, the others
+    /// the labels its text may jump to. Only `outs[0]` can fall through.
+    AsmGoto,
 }
 
 /// Trait bits of `InstructionInfo::traits`.

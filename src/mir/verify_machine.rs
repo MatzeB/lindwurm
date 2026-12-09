@@ -488,7 +488,7 @@ impl MachineCheck<'_> {
             | ControlFlow::Invoke
             | ControlFlow::Always => Some(2),
             ControlFlow::NoReturn => Some(0),
-            ControlFlow::Indirect | ControlFlow::Dispatch => None,
+            ControlFlow::Indirect | ControlFlow::Dispatch | ControlFlow::AsmGoto => None,
         };
         // An invoke that may jump back has its abnormal edge last (doc/returns_twice.md).
         let abnormal_invoke = info.control_flow == ControlFlow::Invoke

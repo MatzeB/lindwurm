@@ -83,7 +83,8 @@ fn split_edge_unplaced(
     block
 }
 
-/// Give every critical edge its own block, and every normal invoke edge that carries values:
+/// Give every critical edge its own block, and every normal invoke edge and every edge of an asm
+/// goto that carries values:
 /// edge copies run before their source terminator, so a copy into a caller-saved register has to
 /// run after the call's clobbers. The new blocks jump on.
 pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
@@ -121,10 +122,19 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
         ) else {
             continue;
         };
-        if opcode.info().control_flow == ControlFlow::Invoke {
-            let first = context.block(block).outgoing()[0];
-            if !context.edge(first).operands().is_empty() {
-                let split = split_edge_unplaced(context, first, &mut taken);
+        let flow = opcode.info().control_flow;
+        let edges: Vec<EdgeId> = if flow == ControlFlow::Invoke {
+            context.block(block).outgoing()[..1].to_vec()
+        } else if flow == ControlFlow::AsmGoto {
+            // The same for every edge of inline assembly that may jump: its results and
+            // clobbers are behind the template.
+            context.block(block).outgoing().to_vec()
+        } else {
+            Vec::new()
+        };
+        for edge in edges {
+            if !context.edge(edge).operands().is_empty() {
+                let split = split_edge_unplaced(context, edge, &mut taken);
                 splits.push((block, split));
                 blocks.push(split);
             }

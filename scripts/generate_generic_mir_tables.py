@@ -272,7 +272,7 @@ def rust_tables(document: dict) -> str:
         "pub enum ControlFlow {",
     ]
     shapes = ["NONE", "JUMP", "INDIRECT", "CONDITIONAL", "CONDITIONAL_FIXED", "EXIT",
-              "NORETURN", "ALWAYS", "DISPATCH", "INVOKE"]
+              "NORETURN", "ALWAYS", "DISPATCH", "INVOKE", "ASM_GOTO"]
     out += [f"    {camel(shape.lower())}," for shape in shapes]
     out += [
         "}",

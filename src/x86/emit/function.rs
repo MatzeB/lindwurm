@@ -308,7 +308,7 @@ fn tied_result(
     opcode: Opcode,
     index: usize,
 ) -> Res<Option<usize>> {
-    if opcode == INLINEASM {
+    if opcode == INLINEASM || opcode == INLINEASM_BR {
         for value in &properties_of(cx, operation)?.machine {
             if let PropValue::Asm(asm) = value {
                 return Ok(asm
@@ -555,7 +555,8 @@ fn block_targets(cx: &Context, block: BlockId) -> Vec<BlockId> {
             | ControlFlow::ConditionalFixed
             | ControlFlow::Invoke
             | ControlFlow::Always
-            | ControlFlow::Indirect,
+            | ControlFlow::Indirect
+            | ControlFlow::AsmGoto,
         ) => cx
             .block(block)
             .outgoing()
@@ -608,6 +609,10 @@ fn referenced_blocks(cx: &Context, layout: &[BlockId]) -> HashSet<BlockId> {
             }
             ControlFlow::Invoke => {
                 referenced.insert(targets[1]);
+            }
+            ControlFlow::AsmGoto => {
+                // The template names its indirect targets wherever they are.
+                referenced.extend(targets[1..].iter().copied());
             }
             _ => {}
         }
@@ -1048,7 +1053,21 @@ impl<'a> Emitter<'a> {
         }
         let opcode = machine.ok_or("an operation without instruction")?;
         if opcode == INLINEASM {
-            return self.emit_inline_asm(operation);
+            return self.emit_inline_asm(operation, &[]);
+        }
+        if opcode == INLINEASM_BR {
+            // A fall-through target may have no label.
+            let labels: Vec<Option<String>> = targets
+                .iter()
+                .map(|&target| self.target_label(target).ok().map(str::to_string))
+                .collect();
+            self.emit_inline_asm(operation, &labels)?;
+            // Running to its end, the template continues at its default target.
+            if !targets[0].is(next_block) {
+                let label = self.target_label(targets[0])?;
+                self.out.push_str(&format!("\tjmp\t{label}\n"));
+            }
+            return Ok(());
         }
 
         check_high_byte_encoding(cx, operation, opcode)?;
@@ -1230,7 +1249,8 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn emit_inline_asm(&mut self, operation: OperationId) -> Res<()> {
+    /// `labels`: those of the destinations of an `INLINEASM_BR`'s edges, as emission has them.
+    fn emit_inline_asm(&mut self, operation: OperationId, labels: &[Option<String>]) -> Res<()> {
         let cx = self.cx;
         let mut template = None;
         let mut asm = None;
@@ -1250,6 +1270,21 @@ impl<'a> Emitter<'a> {
             let Some(entry) = asm.entries.get(number) else {
                 return Err(format!("inline asm template refers to operand {number}"));
             };
+            if entry.kind == AsmOperandKind::Label {
+                // The block the edge leads to, as far as emission has it.
+                let label = labels
+                    .get(entry.index as usize)
+                    .cloned()
+                    .flatten()
+                    .ok_or("an inline asm label without its block's label")?;
+                if !matches!(modifier, None | Some("l")) {
+                    return Err(format!(
+                        "inline asm modifier {} of a label",
+                        modifier.unwrap_or_default()
+                    ));
+                }
+                return Ok(label);
+            }
             inline_asm_operand(cx, operation, entry, modifier, &|name| {
                 symbols.symbol_name(format, name)
             })
@@ -1597,7 +1632,8 @@ fn inline_asm_register(cx: &Context, operation: OperationId, entry: &AsmOperand)
     let value = operand_value(cx, operation, index)?;
     let constraint = operand_constraint(cx, operation, index)?;
     if is_arbitrary(cx, value) {
-        arbitrary_register(cx, operation, INLINEASM, index, &constraint)
+        let opcode = crate::x86::extension_analysis::opcode_of(cx, operation).unwrap_or(INLINEASM);
+        arbitrary_register(cx, operation, opcode, index, &constraint)
     } else {
         Ok(assigned(cx, value)
             .ok_or("an inline asm operand without register")?

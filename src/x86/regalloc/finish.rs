@@ -461,6 +461,15 @@ fn after_definition(cx: &Context, value: ValueId) -> OperationId {
             if index < operations.len() {
                 return operations[index];
             }
+            // Inline assembly that may jump has its results on every edge, which selection
+            // passes straight on into its successors' arguments.
+            assert!(
+                !(crate::x86::extension_analysis::opcode_of(cx, operation).is_some_and(|opcode| {
+                    opcode.info().control_flow == crate::x86::instructions::ControlFlow::AsmGoto
+                }) && cx.block(block).outgoing().len() > 1),
+                "a value would be stored behind the asm goto of {}",
+                cx.block(block).label
+            );
             let successor = cx.edge(cx.block(block).outgoing()[0]).dest;
             assert_eq!(
                 cx.block(successor).incoming().len(),

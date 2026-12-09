@@ -157,6 +157,9 @@ pub struct Selector<'a> {
     /// operand that defines that state from it: the loads at the start of an invoke's normal
     /// destination, which the destination's other operations follow.
     state_substitutes: Vec<(ValueId, OperandId, ValueId)>,
+    /// The `INLINEASM_BR` terminators of `callbr`, whose results go to their successors'
+    /// arguments once all is selected (`inline_asm.rs`).
+    asm_gotos: Vec<OperationId>,
     /// The sum and the flags of each carry chain link selected.
     carry_links: HashMap<OperationId, (ValueId, ValueId)>,
     loops: Option<loops::SourceLoops>,
@@ -472,6 +475,7 @@ impl<'a> Selector<'a> {
             aggregate_parts: HashMap::default(),
             invoke_result_slots: HashMap::default(),
             state_substitutes: Vec::new(),
+            asm_gotos: Vec::new(),
             carry_links: HashMap::default(),
             loops: None,
             sret_index: None,
@@ -507,6 +511,7 @@ impl<'a> Selector<'a> {
     }
 
     fn finish(mut self) -> Result<MIFunction> {
+        self.pass_asm_goto_results();
         self.thread_stack_pointer();
         self.order_outgoing_stack_arguments();
         self.fold_direct_inputs()?;

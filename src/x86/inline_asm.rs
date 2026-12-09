@@ -2,7 +2,7 @@
 //!
 //! Only the forms this backend handles are read: registers, fixed registers, memory, immediates
 //! (`i`, a constant or a symbol with an addend), effective addresses (`p`, `ip`), SSE registers,
-//! flag outputs (`{@ccz}`), ties of inputs to outputs and clobbers.
+//! flag outputs (`{@ccz}`), ties of inputs to outputs, clobbers and the labels of `callbr` (`!i`).
 
 use super::operands::CondCode;
 use super::registers::{R_DF, R_EFLAGS, R_FPSW, Register, RegisterUnits};
@@ -20,6 +20,8 @@ pub struct Constraint {
     pub codes: String,
     /// The condition of a flag output, `{@ccz}`.
     pub condition: Option<CondCode>,
+    /// `!i`: an indirect destination of `callbr`, which takes no argument.
+    pub label: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -136,6 +138,11 @@ pub fn parse_constraints(text: &str) -> Result<Constraints, String> {
         if let Some(r) = rest.strip_prefix('*') {
             constraint.indirect = true;
             rest = r;
+        }
+        if rest == "!i" && !(constraint.output || constraint.indirect || constraint.early_clobber) {
+            constraint.label = true;
+            result.operands.push(constraint);
+            continue;
         }
         if rest.contains('|') || rest.starts_with(['^', '!']) {
             return Err(format!("inline asm constraint {entry}"));
