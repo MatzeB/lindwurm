@@ -103,7 +103,7 @@ from x86.isel.integer_multiply import (
     word_product_rule,
 )
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
-from x86.isel.lower_generic import expand_round
+from x86.isel.lower_generic import R_SPLIT_VOLATILE_AGGREGATE_STORE, expand_round
 from x86.isel.memops import has_narrow_masked_moves
 from x86.isel.pmaddubsw import PMADDUBSW_INTRINSICS
 from x86.isel.simd_intrinsics import SIMD_INTRINSICS
@@ -2234,10 +2234,11 @@ def legalize_x86_vectors(
     that the policy expands (`expand_vector_operations()`), then masks
     become integer lanes; the masked loads and stores the target keeps read
     them so (`lower_masked_memory_masks()`)."""
-    require_vector_features(function, policy)
     ctx = RewriteContext(function)
+    expanded = _run_rules(ctx, R_SPLIT_VOLATILE_AGGREGATE_STORE)
+    require_vector_features(function, policy)
     features = policy.features
-    expanded = combine_loaded_bytes(function, 32, policy.disambiguation)
+    expanded = combine_loaded_bytes(function, 32, policy.disambiguation) or expanded
     expanded = (
         _run_rules(ctx, R_LOAD_WORD_FOR_LANES, R_EXTRACT_TRUNCATED_LANE) or expanded
     )

@@ -3002,6 +3002,9 @@ this hook.
   parallel stores. See [memory expansion](isel.md#small-memory-intrinsics).
   Volatile copies in address space zero use an ordered `rep movsb`. A
   register count handles variable lengths and zero performs no accesses.
+- **Volatile aggregate stores** become member stores in layout order
+  before vector legalization. The members thread one state chain and
+  leave aggregate padding untouched.
 - **`memcmp` and `bcmp`** of small constant sizes expand into loads and
   comparisons before that (`rewrite_memcmp()`, doc/isel.md "Comparing
   memory") with LLVM's x86 choices (`memcmp_policy()` in

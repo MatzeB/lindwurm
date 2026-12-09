@@ -1404,6 +1404,78 @@ R_SPLIT_ODD_MEMORY = RewriteRule(
 )
 
 
+def _aggregate_leaf(
+    block: Block, value: Value, typ: Type, indices: tuple[int, ...]
+) -> Value:
+    """Follow insertions that cover a leaf before extracting it."""
+    while g.matches(value, ops.I_InsertValue):
+        insertion = g.operation(value)
+        prior, member = g.data_inputs(insertion)
+        path = insertion.props(IndicesProperties).indices
+        if path == indices:
+            return member
+        if indices[: len(path)] == path:
+            value, indices = member, indices[len(path) :]
+        else:
+            value = prior
+    return build_value(
+        block, ops.I_ExtractValue, typ, (value,), IndicesProperties(indices=indices)
+    )
+
+
+def _split_volatile_aggregate_store(_ctx: RewriteContext, operation: Operation) -> bool:
+    """Store aggregate members in layout order, with a single serial state chain."""
+    properties = operation.props(StoreProperties)
+    if not properties.volatile or properties.ordering is not None:
+        return False
+    value, address = g.data_inputs(operation)
+    value_type = g.value_type(value)
+    if not isinstance(value_type, (StructType, ArrayType)):
+        return False
+    block = operation.block
+    layout = function_of(block).data_layout
+    members: list[tuple[Type, int, tuple[int, ...]]] = [(value_type, 0, ())]
+    state = input_state(operation)
+    align = properties.align or 1
+    while members:
+        typ, offset, indices = members.pop()
+        if isinstance(typ, StructType):
+            fields = tuple(
+                zip(
+                    typ.contained_types,
+                    layout.struct_layout(typ).field_offsets,
+                    strict=True,
+                )
+            )
+        elif isinstance(typ, ArrayType):
+            element = typ.element_type
+            stride = layout.alloc_size(element)
+            fields = tuple(
+                (element, index * stride) for index in range(typ.num_elements)
+            )
+        else:
+            member = _aggregate_leaf(block, value, typ, indices)
+            (state,) = build_values(
+                block,
+                ops.I_Store,
+                (type_state,),
+                (member, _piece_address(block, address, offset), state),
+                piece_properties(ops.I_Store, operation, align=gcd(align, offset)),
+            )
+            continue
+        for index in reversed(range(len(fields))):
+            member_type, displacement = fields[index]
+            members.append((member_type, offset + displacement, (*indices, index)))
+    replace_uses_with(operation.results[0], state)
+    invalidate_operation(operation)
+    return True
+
+
+R_SPLIT_VOLATILE_AGGREGATE_STORE = RewriteRule(
+    _split_volatile_aggregate_store, operations=(ops.I_Store,)
+)
+
+
 def _integer_atomic_float(_ctx: RewriteContext, operation: Operation) -> bool:
     """Order atomic float accesses as bitwise integer accesses of the same width."""
     properties = operation.props(MemoryAccessProperties)
