@@ -698,3 +698,12 @@ fn repeated_phi_entries_may_hold_copies_of_one_constant_expression() {
     let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
     assert!(asm.contains("addq\t$8, %rax"), "{asm}");
 }
+
+#[test]
+fn a_phi_of_struct_zeros_is_the_zero() {
+    // Each `zeroinitializer` is a `g.constant` of its own, but Python's constant pool makes
+    // them one object, so the phi folds (`simplify_phi`) and no `insert_value` rebuilds it.
+    let llvm = "define { i64, i64 } @f(i8 %0) {\n  switch i8 %0, label %3 [\n    i8 1, label %3\n    i8 0, label %3\n    i8 88, label %2\n    i8 70, label %2\n    i8 74, label %2\n    i8 43, label %2\n    i8 45, label %2\n    i8 51, label %2\n    i8 76, label %2\n  ]\n2:\n  br label %3\n3:\n  %4 = phi { i64, i64 } [ zeroinitializer, %2 ], [ zeroinitializer, %1 ], [ zeroinitializer, %1 ], [ zeroinitializer, %1 ]\n  ret { i64, i64 } %4\n}\n";
+    let asm = assembly_of(llvm, "f");
+    assert!(asm.contains("xorl\t%edx, %edx"), "{asm}");
+}

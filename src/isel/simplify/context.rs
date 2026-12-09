@@ -143,6 +143,10 @@ pub struct SimplifyState {
     /// compared and dropped, so sharing one cannot be seen.
     compared: RefCell<HashMap<OperationId, Option<C>>>,
     types: RefCell<HashMap<ValueId, Option<LlvmType>>>,
+    /// The constants Python's constant pool owns (`pooled`), by their text: there, every
+    /// `g.constant` of one such literal holds the same LLVM object, and [`same`] compares
+    /// identities.
+    pooled: RefCell<HashMap<String, C>>,
     /// The initializers of globals read for load folding, read once (`load.rs`): for the module,
     /// where the state shares them ([`Self::sharing`]).
     pub initializers: Initializers,
@@ -300,7 +304,7 @@ pub fn constant_value(sx: &Sx<'_>, value: ValueId) -> Option<C> {
         if let Some(known) = sx.state.constants.borrow().get(&op) {
             return known.clone();
         }
-        let constant = read_constant(sx.mir, value);
+        let constant = read_constant(sx.mir, value).map(|constant| pool(sx, op, constant));
         sx.state.constants.borrow_mut().insert(op, constant.clone());
         return constant;
     }
@@ -337,6 +341,47 @@ pub fn read_constant(mir: &Context, value: ValueId) -> Option<C> {
         GenericOp::Poison => Some(Const::poison(value_type()?)),
         GenericOp::Undef | GenericOp::Arbitrary => Some(Const::undef(value_type()?)),
         _ => None,
+    }
+}
+
+/// The shared object for a `g.constant` that Python's constant pool owns, else `constant`.
+fn pool(sx: &Sx<'_>, op: OperationId, constant: C) -> C {
+    if !pooled(&constant) {
+        return constant;
+    }
+    let GenericProps::LlvmSource(source) = matchers::generic(sx.mir, op) else {
+        return constant;
+    };
+    let Some(DataValue::String(text)) = source.attributes.get("constant") else {
+        return constant;
+    };
+    sx.state
+        .pooled
+        .borrow_mut()
+        .entry(text.clone())
+        .or_insert(constant)
+        .clone()
+}
+
+/// Whether Python's constant pool owns a constant like this one (`llvm_ir/constant_pool.py`):
+/// literals, and aggregates and expressions whose operands it owns. An expression over a global
+/// is a value of its own wherever the IR text writes it.
+fn pooled(constant: &Const) -> bool {
+    match constant {
+        Const::Int { .. }
+        | Const::Fp { .. }
+        | Const::Null { .. }
+        | Const::Zero { .. }
+        | Const::Undef { .. }
+        | Const::Poison { .. }
+        | Const::DataArray { .. } => true,
+        Const::Vector { lanes: items, .. }
+        | Const::Array {
+            elements: items, ..
+        }
+        | Const::Struct { fields: items, .. } => items.iter().all(|item| pooled(item)),
+        Const::Expr(expr) => expr.operands.iter().all(|operand| pooled(operand)),
+        Const::Splat { .. } | Const::Global { .. } | Const::Other { .. } => false,
     }
 }
 
