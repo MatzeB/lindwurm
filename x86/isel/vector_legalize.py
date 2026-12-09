@@ -1652,10 +1652,18 @@ def _wide_abi_vector(value: Value) -> bool:
     )
 
 
+_ABI_CALLS = (ops.I_Call, ops.I_InlineAsmCall, ops.I_Invoke)
+
+
 def _abi_boundary(operation: Operation) -> bool:
     """A call of a function that is no intrinsic, which passes its vectors
-    as the calling convention says."""
-    return operation.name in (ops.I_Call, ops.I_InlineAsmCall, ops.I_Invoke)
+    as the calling convention says, or inline assembly, which takes each
+    in one register; or a part of such a call's struct result, which
+    arrives in the register of its own."""
+    if operation.name is ops.I_ExtractValue:
+        source = g.data_inputs(operation)[0].owner
+        return isinstance(source, Operation) and source.name in _ABI_CALLS
+    return operation.name in _ABI_CALLS
 
 
 def _touches_wide_abi_vector(

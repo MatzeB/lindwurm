@@ -99,6 +99,9 @@ from .gen.registers import (
     CLS_GR32_NOREX,
     CLS_GR64,
     CLS_GR64_NOREX,
+    CLS_VR128X,
+    CLS_VR256X,
+    CLS_VR512,
     X86SubReg,
 )
 from .inline_asm import (
@@ -1087,9 +1090,22 @@ def _inline_asm_operand(
             sub_register = get_recursive_sub_register(register, index)
             assert sub_register is not None
             register = sub_register
-    elif modifier not in (None, "x"):
-        raise InlineAsmError(f"inline asm modifier {modifier} of {register.asmname}")
+    elif modifier is not None:
+        register = _vector_register_width(register, modifier)
     return _att_register(register)
+
+
+_VECTOR_WIDTHS = {"x": CLS_VR128X, "t": CLS_VR256X, "g": CLS_VR512}
+
+
+def _vector_register_width(register: Register, modifier: str) -> Register:
+    """The XMM (`x`), YMM (`t`) or ZMM (`g`) register of the same number as
+    the vector register `register`, as LLVM's x86 printer has them."""
+    width = _VECTOR_WIDTHS.get(modifier)
+    for cls in _VECTOR_WIDTHS.values():
+        if width is not None and register in cls:
+            return width.members[cls.members.index(register)]
+    raise InlineAsmError(f"inline asm modifier {modifier} of {register.asmname}")
 
 
 def _emit_inline_asm(ctx: _EmitContext, operation: MIOperation) -> None:

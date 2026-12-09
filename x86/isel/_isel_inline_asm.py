@@ -46,6 +46,7 @@ from llvm_ir.types import (
     PointerType,
     StructType,
     Type,
+    VectorType,
     typ_double,
     typ_float,
     typ_i1,
@@ -74,7 +75,7 @@ from ..gen.instructions import (
     I_MOVPDI2DIrr,
     I_MOVPQIto64rr,
 )
-from ..gen.registers import CLS_GR64, CLS_VR128, X86SubReg
+from ..gen.registers import CLS_GR64, CLS_VR128, CLS_VR256, X86SubReg
 from ..inline_asm import (
     I_INLINEASM,
     I_INLINEASM_BR,
@@ -92,6 +93,7 @@ from ..inline_asm import (
 )
 from ..operands import add_state_res, adjust_register_operand
 from .isel_context import X86ISel
+from .vector import element_bits
 
 _SUB_REGISTERS = {
     8: X86SubReg.sub_8bit,
@@ -111,10 +113,35 @@ def _bits(typ: Type) -> int:
         return 32
     if typ is typ_double:
         return 64
+    bits = _vector_bits(typ)
+    if bits:
+        return bits
     raise InlineAsmError(f"inline asm operand of type {typ}")
 
 
+def _vector_bits(typ: Type) -> int:
+    """The width of a vector one XMM or YMM register holds whole, 0 for
+    other types."""
+    if not isinstance(typ, VectorType) or typ.scalable:
+        return 0
+    try:
+        bits = element_bits(typ) * typ.num_elements
+    except ValueError:
+        return 0
+    return bits if bits in (128, 256) else 0
+
+
 def _vector(typ: Type) -> bool:
+    """A value of a vector register: a float, a double or a vector of 128
+    or 256 bits."""
+    return typ is typ_float or typ is typ_double or _vector_bits(typ) != 0
+
+
+def _gpr_float(typ: Type) -> bool:
+    """A float or double in a general-purpose register, moved there and
+    back around the template."""
+    if isinstance(typ, VectorType):
+        raise InlineAsmError(f"inline asm vector of type {typ} in a general register")
     return typ is typ_float or typ is typ_double
 
 
@@ -137,7 +164,7 @@ def _full_register(register: Register) -> tuple[Register, X86SubReg | None]:
 
 def _register_class(constraint: Constraint, typ: Type) -> RegisterClass:
     if _vector(typ) and allows_vector(constraint):
-        return CLS_VR128
+        return CLS_VR256 if _vector_bits(typ) == 256 else CLS_VR128
     if allows_register(constraint):
         return CLS_GR64
     raise InlineAsmError(
@@ -149,6 +176,14 @@ def _fixed(register: Register, bits: int) -> tuple[Register, X86SubReg | None]:
     full, index = _full_register(register)
     if full in CLS_GR64 and index is None:
         index = _SUB_REGISTERS.get(bits)
+    elif (bits == 256) != (full in CLS_VR256) and (
+        full in CLS_VR128 or full in CLS_VR256
+    ):
+        # llc refuses `{xmm1}` for a 256-bit value: it does not match the
+        # type.
+        raise InlineAsmError(
+            f"inline asm register {full.asmname} for a {bits}-bit value"
+        )
     return full, index
 
 
@@ -202,7 +237,7 @@ def _register_input(
         value = isel._isel_zero_extended_to(ctx, operation.block, argument, 1, 64)
         adjust_register_operand(constraint)
         return add_mi_operand(operation, constraint, value)
-    if _vector(typ) and _uses_gpr(constraint):
+    if _uses_gpr(constraint) and _gpr_float(typ):
         op = I_MOVPDI2DIrr if typ is typ_float else I_MOVPQIto64rr
         bits = isel._register_move(ctx, operation.block, op, argument)
         return add_mi_operand(operation, constraint, bits)
@@ -298,10 +333,10 @@ def select_inline_asm(
                 kind = AsmOperandKind.FLAG_OUTPUT
             if branch and (
                 kind is AsmOperandKind.FLAG_OUTPUT
-                or (_vector(typ) and _uses_gpr(result.type))
+                or (_uses_gpr(result.type) and _gpr_float(typ))
             ):
                 raise InlineAsmError("asm goto output that needs code behind it")
-            if _vector(typ) and _uses_gpr(result.type):
+            if _uses_gpr(result.type) and _gpr_float(typ):
                 op = I_MOVDI2PDIrr if typ is typ_float else I_MOV64toPQIrr
                 results.append(isel._register_move(ctx, block, op, result))
             else:

@@ -610,8 +610,9 @@ the call's arguments in order:
 | Constraint | Operand |
 |---|---|
 | `r`, `q`, `R`, `l`, `g` | a general-purpose register of the value's width, with bitwise transfers for float and double |
-| `x`, `v`, `Y` (`float`, `double`) | an XMM register |
-| `{eax}`, `a`, `b`, `c`, `d`, `S`, `D` | that register, as a fixed-register operand or result |
+| `x`, `v`, `Y` (`float`, `double`, a vector of 128 bits) | an XMM register |
+| `x`, `v`, `Y` (a vector of 256 bits) | a YMM register |
+| `{eax}`, `a`, `b`, `c`, `d`, `S`, `D`, `{xmm1}`, `{ymm1}` | that register, as a fixed-register operand or result; an XMM one for a 256-bit vector or a YMM one for a narrower value rejected, as llc does |
 | `0`-`9` | the output's register, tied; an output in memory shares its memory |
 | `=&r` and the like, `+&r` | an early-clobber result, in a register of its own apart from every input but its tied one (doc/mir_verify.md); in a named register (`=&{eax}`) rejected |
 | `i`, `n`, `e` and the like, with a constant | an immediate, `$42` |
@@ -621,8 +622,13 @@ the call's arguments in order:
 | `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
 
 Scalar float and double operands constrained to general-purpose registers
-cross between XMM and the integer register with MOVD or MOVQ. A tied input
-uses the output's assigned register class.
+cross between XMM and the integer register with MOVD or MOVQ; a vector in a
+general-purpose register is rejected. A tied input uses the output's
+assigned register class. Vector legalization keeps a vector the assembly
+reads or makes whole, in one register, as it does at a call
+(`_abi_boundary()` in `x86/isel/vector_legalize.py`): a 256-bit one takes
+YMM pieces with its graph, and a part of a struct of such results, which
+`extract_value` takes, counts as the call's.
 
 An `i1` register input uses a byte register. LLVM can leave bits above
 the low bit unspecified. We choose zero for those bits, so wider
@@ -638,7 +644,8 @@ the value's width; MIR prints them `x.INLINEASM ["fnstcw $0", ("m1:16"),
 ties=(2: 1), 0x...]`. Emission writes the template between `#APP` and
 `#NO_APP`, line by line: `$$` is `$`, `$(att$|intel$)` takes the first
 variant, `${N:b}`, `${N:h}`, `${N:w}`, `${N:k}` and `${N:q}` name a part of
-the register, `${N:c}` an immediate without `$`, `${:uid}` a number unique
+the register, `${N:x}`, `${N:t}` and `${N:g}` the XMM, YMM or ZMM register
+of a vector operand's number, `${N:c}` an immediate without `$`, `${:uid}` a number unique
 to the instance. Clobbers name registers in any width, `cc`/`flags`
 (EFLAGS), `dirflag`, `fpsr` and `memory`, which the state already covers.
 

@@ -473,12 +473,13 @@ backend fixtures. Alias-aware load folding is tracked under performance item
 **8. Inline assembly.**
 `x86/isel/_isel_inline_asm.py:select_inline_asm()` and `x86/inline_asm.py`
 lack early-clobber outputs in a named register (`=&{eax}`; class registers
-are supported), direct value-memory operands, x87 outputs,
-`alignstack`, Intel syntax, unwinding asm, and flag outputs or outputs
+are supported), direct value-memory operands, x87 outputs, vector
+operands of 512 bits or other than 128 and 256 bits, `alignstack`, Intel syntax, unwinding asm, and flag outputs or outputs
 needing a register move in `callbr`/asm goto. Indirect
 memory operands also materialize an address register instead of using a
 folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
-`inline_asm_asm.mi` and `cg.inline_asm.t` cover the supported subset, and
+`inline_asm_asm.mi` and `cg.inline_asm.t` cover the supported subset,
+`inline_asm_vector_asm.mi` and `cg.inline_asm_vector.t` vector operands, and
 `test/x86/regalloc/cg.early_clobber.t`, `early_clobber_alloc.mi` and
 `early_clobber_asm.mi` the early-clobber outputs; dedicated
 rejection fixtures for the remaining constraints are absent. See doc/x86_isel.md,
