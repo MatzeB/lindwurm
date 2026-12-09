@@ -13,7 +13,8 @@ declare i32 @__gxx_personality_v0(...)
 declare ptr @__cxa_begin_catch(ptr)
 declare void @__cxa_end_catch()
 
-; The callee's declaration is enough to forbid frame colors.
+; The callee's declaration makes the call return twice: its abnormal edges
+; tell frame coloring what the second return reaches.
 define i32 @resume_direct() {
 entry:
   %a = alloca [8 x i64], align 16

@@ -51,8 +51,6 @@ DYNAMIC_STACK = Property("DYNAMIC_STACK")
 # The body reads its frame's address (`llvm.frameaddress`): the function
 # keeps a frame pointer.
 FRAME_ADDRESS_TAKEN = Property("FRAME_ADDRESS_TAKEN")
-# A call can reenter this frame through a nonlocal edge, as with setjmp.
-EXPOSES_RETURNS_TWICE = Property("EXPOSES_RETURNS_TWICE")
 # The function has profile data: its LLVM function carries a
 # `function_entry_count` above 0, so its branch weights come from a profile
 # rather than from heuristics. LLVM's `Function::hasProfileData()` also
@@ -76,7 +74,6 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
     (BLOCKS_LAYOUTED, "blocks_layouted"),
     (DYNAMIC_STACK, "dynamic_stack"),
     (FRAME_ADDRESS_TAKEN, "frame_address_taken"),
-    (EXPOSES_RETURNS_TWICE, "exposes_returns_twice"),
     (PROFILED, "profiled"),
     (HOT_ENTRY, "hot_entry"),
 )

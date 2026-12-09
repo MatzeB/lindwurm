@@ -175,10 +175,10 @@ boundaries and moved direct accesses after the proof was recorded.
 `lifetime_scope_proof.mi` reverses the physical order of calls while
 preserving their state dependencies. Runtime checks use both frame policies.
 
-Frame layout disables both lifetime and contents coloring in functions that
-expose a returning-twice call. Selection records `exposes_returns_twice`
-from the call site or its direct callee's declaration. A nonlocal return can
-reenter the frame on an edge absent from the liveness analysis.
+A second return of a returning-twice call reenters the frame on an abnormal
+edge through the function's dispatch block (doc/returns_twice.md), which
+the liveness of both colorings sees like any other edge: slots live into an
+arrival stay apart from what overlaps them on either path, and others share.
 `lifetime_nonlocal.ll` checks direct and indirect setjmp/longjmp and an invoke
 whose normal edge alone ends a local's lifetime.
 

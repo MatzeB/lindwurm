@@ -26,27 +26,11 @@ from isel.generic_ops import (
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.instructions import InlineAsm, TailCallKind
-from llvm_ir.intrinsics import function_attributes, intrinsic_attributes
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, Type, typ_void
 from mir.mifunction import operation_function
 from mir.mioperation import MIOperationName, remap_mi_operands
 from mir.mistate import StateType
-
-
-def call_returns_twice(call: Operation, properties: CallProperties) -> bool:
-    """Whether the call site or its direct callee promises a nonlocal return."""
-    attributes = properties.attributes
-    if isinstance(properties, BuiltinCallProperties):
-        attributes += intrinsic_attributes(properties.callee_name) or ()
-    elif not isinstance(properties, InlineAsmCallProperties):
-        target = g.payload(call.operands[0].value)
-        if isinstance(target, Function):
-            attributes += function_attributes(target)
-    return any(
-        attribute.name == "returns_twice" and not attribute.is_string
-        for attribute in attributes
-    )
 
 
 def call_kind(target: object, *, branching: bool = False) -> OperationName | None:

@@ -34,7 +34,6 @@ from isel import matchers as g
 from isel.alloca_lifetime import scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import CallingConvention, StackBlock
-from isel.calls import call_returns_twice
 from isel.extensions import ExtensionKind
 from isel.generic_analysis.bounds import dominated_upper_bound, unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
@@ -54,11 +53,13 @@ from isel.generic_ext_ops import (
 from isel.generic_ops import (
     AllocaProperties,
     BuiltinCallProperties,
-    CallProperties,
     CompareProperties,
     LegalizedScalarType,
     LLVMValueType,
     MemoryAccessProperties,
+)
+from isel.generic_ops import (
+    CallProperties as CallProperties,
 )
 from isel.isel import (
     Forward,
@@ -134,7 +135,6 @@ from mir.definition_order import definition_order
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
     DYNAMIC_STACK,
-    EXPOSES_RETURNS_TWICE,
     HOT_ENTRY,
     PROFILED,
     MIFunction,
@@ -9535,13 +9535,6 @@ def _select_function(ctx: X86ISel) -> MIFunction:
 
     for block in ctx.source.blocks[:-1]:
         for instruction in block:
-            properties = instruction.properties
-            if (
-                isinstance(properties, CallProperties)
-                and not ctx.function.has_property(EXPOSES_RETURNS_TWICE)
-                and call_returns_twice(instruction, properties)
-            ):
-                ctx.function.add_property(EXPOSES_RETURNS_TWICE)
             if (
                 instruction.name is generic_ops.I_BuiltinCall
                 and _is_discarded_intrinsic(

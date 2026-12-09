@@ -19,155 +19,355 @@ attributes #0 = { returns_twice }
 }
 g = import generic
 x = import x86
-func @resume_direct scheduled registers_assigned exposes_returns_twice {
+func @resume_direct scheduled registers_assigned {
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
     %8:state = g.frame_setup %0:state
-    %9:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
-    %10:state, %11:x.rax = x.CALL64pcrel32 [@_setjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %9:x.rdi, %8:state
-    %12:x.eflags = x.TEST32rr %11:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
-    x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %12:x.eflags
-    > ^initial %10
-    > ^resumed %10
-  ^initial(%13:state):
-    %14:x.gr64[x.rdi] = x.LEA64r [a] %8:state
-    %15:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [23]
-    %16:state = x.LIFETIME_START [a] %13:state, %8:state
-    %17:state, %18:x.rax = x.CALL64pcrel32 [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %16:state, %14:x.rdi, %15:x.rsi, %8:state
-    %19:x.gr64[x.rdi] = x.LEA64r [b] %8:state
-    %20:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [42]
-    %21:state = x.LIFETIME_END [a] %17:state, %8:state
-    %22:state = x.LIFETIME_START [b] %21:state, %8:state
-    %23:state, %24:contents(stack) = x.MOV64mr [stack] %8:state, %18:x.gr64
-    %25:state, %26:x.rax = x.CALL64pcrel32 [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %22:state, %19:x.rdi, %20:x.rsi, %8:state
-    %27:x.gr64[x.rsi] = x.MOV64rr %26:x.gr64
-    %28:state, %29:x.gr64[x.rsi], %30:x.eflags = x.ADD64rm [stack] %8:state, %27:x.gr64, %24:contents(stack)
-    %31:state = x.LIFETIME_END [b] %25:state, %8:state
-    %32:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
-    %33:state = x.CALL64pcrel32 [@longjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %31:state, %32:x.rdi, %29:x.rsi, %8:state
-    %34:state = x.TRAP_KEEP %33:state, %3:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %4:x.gr64, %2:x.gr64
-  ^resumed(%35:state):
+    %9:state, %10:contents(stack) = x.MOV64mr [stack] %8:state, %7:x.gr64
+    %11:state, %12:contents(stack.0) = x.MOV64mr [stack.0] %8:state, %6:x.gr64
+    %13:state, %14:contents(stack.1) = x.MOV64mr [stack.1] %8:state, %5:x.gr64
+    %15:state, %16:contents(stack.2) = x.MOV64mr [stack.2] %8:state, %4:x.gr64
+    %17:state, %18:contents(stack.3) = x.MOV64mr [stack.3] %8:state, %3:x.gr64
+    %19:state, %20:contents(stack.4) = x.MOV64mr [stack.4] %8:state, %2:x.gr64
+    %21:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
+    %22:state, %23:x.rax = x.CALL64pcrel32_INVOKE [@_setjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %0:state, %21:x.rdi, %8:state
+    > ^entry_entry.arrival
+    > ^dispatch %22, %20, %18, %16, %14, %12, %10
+  ^entry_entry.arrival:
+    x.JMP_1
+    > ^entry.arrival %22, %23, %20, %18, %16, %14, %12, %10
+  ^initial.resume.resume.resume(%24:state):
+    %25:x.gr64 = g.arbitrary [x.gr64]
+    %26:x.gr64 = g.arbitrary [x.gr64]
+    %27:x.gr64 = g.arbitrary [x.gr64]
+    %28:x.gr64 = g.arbitrary [x.gr64]
+    %29:x.gr64 = g.arbitrary [x.gr64]
+    %30:x.gr64 = g.arbitrary [x.gr64]
+    %31:state = x.TRAP_KEEP [1: stack.3, 2: stack, 3: stack.0, 4: stack.1, 5: stack.2, 6: stack.4] %24:state, %25:x.gr64, %26:x.gr64, %27:x.gr64, %28:x.gr64, %29:x.gr64, %30:x.gr64, %62:contents(stack.3), %66:contents(stack), %65:contents(stack.0), %64:contents(stack.1), %63:contents(stack.2), %61:contents(stack.4)
+  ^resumed(%32:state):
+    %33:state, %34:x.gr64[x.rbx] = x.MOV64rm [stack.4] %8:state, %61:contents(stack.4)
+    %35:state, %36:x.gr64[x.rbp] = x.MOV64rm [stack.3] %8:state, %62:contents(stack.3)
+    %37:state, %38:x.gr64[x.r12] = x.MOV64rm [stack.2] %8:state, %63:contents(stack.2)
+    %39:state, %40:x.gr64[x.r13] = x.MOV64rm [stack.1] %8:state, %64:contents(stack.1)
+    %41:state, %42:x.gr64[x.r14] = x.MOV64rm [stack.0] %8:state, %65:contents(stack.0)
+    %43:state, %44:x.gr64[x.r15] = x.MOV64rm [stack] %8:state, %66:contents(stack)
     x.RET64
-    > ^exit %35, %11, %1, %2, %3, %4, %5, %6, %7
-  ^exit(%36:state, %37:x.rax, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
+    > ^exit %32, %60, %1, %34, %36, %38, %40, %42, %44
+  ^initial.resume.resume(%45:state, %46:x.rax):
+    %47:x.gr64[x.rsi] = x.LEA64r [(#0,#1)] %80:x.gr64, %46:x.gr64
+    %48:state = x.LIFETIME_END [b] %45:state, %8:state
+    %49:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
+    %50:state = x.CALL64pcrel32_INVOKE [@longjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %48:state, %49:x.rdi, %47:x.rsi, %8:state
+    > ^initial.resume.resume_initial.resume.resume.resume
+    > ^dispatch %50, %61, %62, %63, %64, %65, %66
+  ^initial.resume.resume_initial.resume.resume.resume:
+    x.JMP_1
+    > ^initial.resume.resume.resume %50
+  ^dispatch(%51:state, %52:contents(stack.4), %53:contents(stack.3), %54:contents(stack.2), %55:contents(stack.1), %56:contents(stack.0), %57:contents(stack)) abnormal_entry:
+    %58:x.gr64 = g.arbitrary [x.gr64]
+    g.abnormal_dispatch
+    > ^entry.arrival %51, %58, %52, %53, %54, %55, %56, %57
+  ^entry.arrival(%59:state, %60:x.rax, %61:contents(stack.4), %62:contents(stack.3), %63:contents(stack.2), %64:contents(stack.1), %65:contents(stack.0), %66:contents(stack)) abnormal_entry:
+    %67:x.eflags = x.TEST32rr %60:x.gr64<sub_32bit>, %60:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %67:x.eflags
+    > ^initial %59
+    > ^resumed %59
+  ^initial(%68:state):
+    %69:x.gr64[x.rdi] = x.LEA64r [a] %8:state
+    %70:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [23]
+    %71:state = x.LIFETIME_START [a] %68:state, %8:state
+    %72:state, %73:x.rax = x.CALL64pcrel32_INVOKE [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %71:state, %69:x.rdi, %70:x.rsi, %8:state
+    > ^initial_initial.resume
+    > ^dispatch %72, %61, %62, %63, %64, %65, %66
+  ^initial_initial.resume:
+    x.JMP_1
+    > ^initial.resume %72, %73
+  ^initial.resume(%74:state, %75:x.rax):
+    %76:x.gr64[x.rdi] = x.LEA64r [b] %8:state
+    %77:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [42]
+    %78:state = x.LIFETIME_END [a] %74:state, %8:state
+    %79:state = x.LIFETIME_START [b] %78:state, %8:state
+    %80:x.gr64[x.rbx] = x.MOV64rr %75:x.gr64
+    %81:state, %82:x.rax = x.CALL64pcrel32_INVOKE [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %79:state, %76:x.rdi, %77:x.rsi, %8:state
+    > ^initial.resume_initial.resume.resume
+    > ^dispatch %81, %61, %62, %63, %64, %65, %66
+  ^initial.resume_initial.resume.resume:
+    x.JMP_1
+    > ^initial.resume.resume %81, %82
+  ^exit(%83:state, %84:x.rax, %85:x.rsp, %86:x.rbx, %87:x.rbp, %88:x.r12, %89:x.r13, %90:x.r14, %91:x.r15):
   frame {
-    a: size=64, align=16, lifetime_scoped=true
-    b: size=64, align=16, lifetime_scoped=true
     stack: size=8, align=8, does_not_escape=true, model=ssa
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa
+    stack.1: size=8, align=8, does_not_escape=true, model=ssa
+    stack.2: size=8, align=8, does_not_escape=true, model=ssa
+    stack.3: size=8, align=8, does_not_escape=true, model=ssa
+    stack.4: size=8, align=8, does_not_escape=true, model=ssa
+    b: size=64, align=16
+    a: size=64, align=16
   }
 }
 // ```output
-// func @resume_direct scheduled registers_assigned frame_layouted exposes_returns_twice {
+// func @resume_direct scheduled registers_assigned frame_layouted {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
-//     %10:state, %11:x.rax = x.CALL64pcrel32 [@_setjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %9:x.rdi, %8:state
-//     %12:x.eflags = x.TEST32rr %11:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %12:x.eflags
-//     > ^initial %10
-//     > ^resumed %10
-//   ^initial(%13:state):
-//     %14:x.gr64[x.rdi] = x.LEA64r [a] %8:state
-//     %15:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [23]
-//     %16:state = x.LIFETIME_START [a] %13:state, %8:state
-//     %17:state, %18:x.rax = x.CALL64pcrel32 [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %16:state, %14:x.rdi, %15:x.rsi, %8:state
-//     %19:x.gr64[x.rdi] = x.LEA64r [b] %8:state
-//     %20:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [42]
-//     %21:state = x.LIFETIME_END [a] %17:state, %8:state
-//     %22:state = x.LIFETIME_START [b] %21:state, %8:state
-//     %23:state, %24:contents(stack) = x.MOV64mr [stack] %8:state, %18:x.gr64
-//     %25:state, %26:x.rax = x.CALL64pcrel32 [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %22:state, %19:x.rdi, %20:x.rsi, %8:state
-//     %27:x.gr64[x.rsi] = x.MOV64rr %26:x.gr64
-//     %28:state, %29:x.gr64[x.rsi], %30:x.eflags = x.ADD64rm [stack] %8:state, %27:x.gr64, %24:contents(stack)
-//     %31:state = x.LIFETIME_END [b] %25:state, %8:state
-//     %32:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
-//     %33:state = x.CALL64pcrel32 [@longjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %31:state, %32:x.rdi, %29:x.rsi, %8:state
-//     %34:state = x.TRAP_KEEP %33:state, %3:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %4:x.gr64, %2:x.gr64
-//   ^resumed(%35:state):
+//     %9:state, %10:contents(stack) = x.MOV64mr [stack] %8:state, %7:x.gr64
+//     %11:state, %12:contents(stack.0) = x.MOV64mr [stack.0] %8:state, %6:x.gr64
+//     %13:state, %14:contents(stack.1) = x.MOV64mr [stack.1] %8:state, %5:x.gr64
+//     %15:state, %16:contents(stack.2) = x.MOV64mr [stack.2] %8:state, %4:x.gr64
+//     %17:state, %18:contents(stack.3) = x.MOV64mr [stack.3] %8:state, %3:x.gr64
+//     %19:state, %20:contents(stack.4) = x.MOV64mr [stack.4] %8:state, %2:x.gr64
+//     %21:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
+//     %22:state, %23:x.rax = x.CALL64pcrel32_INVOKE [@_setjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %0:state, %21:x.rdi, %8:state
+//     > ^entry_entry.arrival
+//     > ^dispatch %22, %20, %18, %16, %14, %12, %10
+//   ^entry_entry.arrival:
+//     x.JMP_1
+//     > ^entry.arrival %22, %23, %20, %18, %16, %14, %12, %10
+//   ^initial.resume.resume.resume(%24:state):
+//     %25:x.gr64 = g.arbitrary [x.gr64]
+//     %26:x.gr64 = g.arbitrary [x.gr64]
+//     %27:x.gr64 = g.arbitrary [x.gr64]
+//     %28:x.gr64 = g.arbitrary [x.gr64]
+//     %29:x.gr64 = g.arbitrary [x.gr64]
+//     %30:x.gr64 = g.arbitrary [x.gr64]
+//     %31:state = x.TRAP_KEEP [1: stack.3, 2: stack, 3: stack.0, 4: stack.1, 5: stack.2, 6: stack.4] %24:state, %25:x.gr64, %26:x.gr64, %27:x.gr64, %28:x.gr64, %29:x.gr64, %30:x.gr64, %62:contents(stack.3), %66:contents(stack), %65:contents(stack.0), %64:contents(stack.1), %63:contents(stack.2), %61:contents(stack.4)
+//   ^resumed(%32:state):
+//     %33:state, %34:x.gr64[x.rbx] = x.MOV64rm [stack.4] %8:state, %61:contents(stack.4)
+//     %35:state, %36:x.gr64[x.rbp] = x.MOV64rm [stack.3] %8:state, %62:contents(stack.3)
+//     %37:state, %38:x.gr64[x.r12] = x.MOV64rm [stack.2] %8:state, %63:contents(stack.2)
+//     %39:state, %40:x.gr64[x.r13] = x.MOV64rm [stack.1] %8:state, %64:contents(stack.1)
+//     %41:state, %42:x.gr64[x.r14] = x.MOV64rm [stack.0] %8:state, %65:contents(stack.0)
+//     %43:state, %44:x.gr64[x.r15] = x.MOV64rm [stack] %8:state, %66:contents(stack)
 //     x.RET64
-//     > ^exit %35, %11, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%36:state, %37:x.rax, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
+//     > ^exit %32, %60, %1, %34, %36, %38, %40, %42, %44
+//   ^initial.resume.resume(%45:state, %46:x.rax):
+//     %47:x.gr64[x.rsi] = x.LEA64r [(#0,#1)] %80:x.gr64, %46:x.gr64
+//     %48:state = x.LIFETIME_END [b] %45:state, %8:state
+//     %49:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
+//     %50:state = x.CALL64pcrel32_INVOKE [@longjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %48:state, %49:x.rdi, %47:x.rsi, %8:state
+//     > ^initial.resume.resume_initial.resume.resume.resume
+//     > ^dispatch %50, %61, %62, %63, %64, %65, %66
+//   ^initial.resume.resume_initial.resume.resume.resume:
+//     x.JMP_1
+//     > ^initial.resume.resume.resume %50
+//   ^dispatch(%51:state, %52:contents(stack.4), %53:contents(stack.3), %54:contents(stack.2), %55:contents(stack.1), %56:contents(stack.0), %57:contents(stack)) abnormal_entry:
+//     %58:x.gr64 = g.arbitrary [x.gr64]
+//     g.abnormal_dispatch
+//     > ^entry.arrival %51, %58, %52, %53, %54, %55, %56, %57
+//   ^entry.arrival(%59:state, %60:x.rax, %61:contents(stack.4), %62:contents(stack.3), %63:contents(stack.2), %64:contents(stack.1), %65:contents(stack.0), %66:contents(stack)) abnormal_entry:
+//     %67:x.eflags = x.TEST32rr %60:x.gr64<sub_32bit>, %60:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %67:x.eflags
+//     > ^initial %59
+//     > ^resumed %59
+//   ^initial(%68:state):
+//     %69:x.gr64[x.rdi] = x.LEA64r [a] %8:state
+//     %70:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [23]
+//     %71:state = x.LIFETIME_START [a] %68:state, %8:state
+//     %72:state, %73:x.rax = x.CALL64pcrel32_INVOKE [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %71:state, %69:x.rdi, %70:x.rsi, %8:state
+//     > ^initial_initial.resume
+//     > ^dispatch %72, %61, %62, %63, %64, %65, %66
+//   ^initial_initial.resume:
+//     x.JMP_1
+//     > ^initial.resume %72, %73
+//   ^initial.resume(%74:state, %75:x.rax):
+//     %76:x.gr64[x.rdi] = x.LEA64r [b] %8:state
+//     %77:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [42]
+//     %78:state = x.LIFETIME_END [a] %74:state, %8:state
+//     %79:state = x.LIFETIME_START [b] %78:state, %8:state
+//     %80:x.gr64[x.rbx] = x.MOV64rr %75:x.gr64
+//     %81:state, %82:x.rax = x.CALL64pcrel32_INVOKE [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %79:state, %76:x.rdi, %77:x.rsi, %8:state
+//     > ^initial.resume_initial.resume.resume
+//     > ^dispatch %81, %61, %62, %63, %64, %65, %66
+//   ^initial.resume_initial.resume.resume:
+//     x.JMP_1
+//     > ^initial.resume.resume %81, %82
+//   ^exit(%83:state, %84:x.rax, %85:x.rsp, %86:x.rbx, %87:x.rbp, %88:x.r12, %89:x.r13, %90:x.r14, %91:x.r15):
 //   frame {
-//     a: size=64, align=16, lifetime_scoped=true, offset=16
-//     b: size=64, align=16, lifetime_scoped=true, offset=80
-//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
-//     size=152
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=168, pushed=$x.r15
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=160, pushed=$x.r14
+//     stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=152, pushed=$x.r13
+//     stack.2: size=8, align=8, does_not_escape=true, model=ssa, offset=144, pushed=$x.r12
+//     stack.3: size=8, align=8, does_not_escape=true, model=ssa, offset=176, pushed=$x.rbp
+//     stack.4: size=8, align=8, does_not_escape=true, model=ssa, offset=136, pushed=$x.rbx
+//     b: size=64, align=16, offset=64
+//     a: size=64, align=16, offset=0
+//     size=184
 //   }
 // }
 // ```
-func @resume_indirect scheduled registers_assigned exposes_returns_twice {
+func @resume_indirect scheduled registers_assigned {
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
-    %10:x.gr64[x.rax] = x.MOV64rr %1:x.gr64
-    %11:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
-    %12:state, %13:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %10:x.gr64, %11:x.rdi, %9:state
-    %14:x.eflags = x.TEST32rr %13:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
-    x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %14:x.eflags
-    > ^initial %12
-    > ^resumed %12
-  ^initial(%15:state):
-    %16:x.gr64[x.rdi] = x.LEA64r [a] %9:state
-    %17:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [51]
-    %18:state = x.LIFETIME_START [a] %15:state, %9:state
-    %19:state, %20:x.rax = x.CALL64pcrel32 [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %18:state, %16:x.rdi, %17:x.rsi, %9:state
-    %21:x.gr64[x.rdi] = x.LEA64r [b] %9:state
-    %22:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [13]
-    %23:state = x.LIFETIME_END [a] %19:state, %9:state
-    %24:state = x.LIFETIME_START [b] %23:state, %9:state
-    %25:state, %26:contents(stack) = x.MOV64mr [stack] %9:state, %20:x.gr64
-    %27:state, %28:x.rax = x.CALL64pcrel32 [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %24:state, %21:x.rdi, %22:x.rsi, %9:state
-    %29:x.gr64[x.rsi] = x.MOV64rr %28:x.gr64
-    %30:state, %31:x.gr64[x.rsi], %32:x.eflags = x.ADD64rm [stack] %9:state, %29:x.gr64, %26:contents(stack)
-    %33:state = x.LIFETIME_END [b] %27:state, %9:state
-    %34:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
-    %35:state = x.CALL64pcrel32 [@longjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %33:state, %34:x.rdi, %31:x.rsi, %9:state
-    %36:state = x.TRAP_KEEP %35:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
-  ^resumed(%37:state):
+    %10:state, %11:contents(stack) = x.MOV64mr [stack] %9:state, %8:x.gr64
+    %12:state, %13:contents(stack.0) = x.MOV64mr [stack.0] %9:state, %7:x.gr64
+    %14:state, %15:contents(stack.1) = x.MOV64mr [stack.1] %9:state, %6:x.gr64
+    %16:state, %17:contents(stack.2) = x.MOV64mr [stack.2] %9:state, %5:x.gr64
+    %18:state, %19:contents(stack.3) = x.MOV64mr [stack.3] %9:state, %4:x.gr64
+    %20:state, %21:contents(stack.4) = x.MOV64mr [stack.4] %9:state, %3:x.gr64
+    %22:x.gr64[x.rax] = x.MOV64rr %1:x.gr64
+    %23:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
+    %24:state, %25:x.rax = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %0:state, %22:x.gr64, %23:x.rdi, %9:state
+    > ^entry_entry.arrival
+    > ^dispatch %24, %21, %19, %17, %15, %13, %11
+  ^entry_entry.arrival:
+    x.JMP_1
+    > ^entry.arrival %24, %25, %21, %19, %17, %15, %13, %11
+  ^initial.resume.resume.resume(%26:state):
+    %27:x.gr64 = g.arbitrary [x.gr64]
+    %28:x.gr64 = g.arbitrary [x.gr64]
+    %29:x.gr64 = g.arbitrary [x.gr64]
+    %30:x.gr64 = g.arbitrary [x.gr64]
+    %31:x.gr64 = g.arbitrary [x.gr64]
+    %32:x.gr64 = g.arbitrary [x.gr64]
+    %33:state = x.TRAP_KEEP [1: stack.3, 2: stack, 3: stack.0, 4: stack.1, 5: stack.2, 6: stack.4] %26:state, %27:x.gr64, %28:x.gr64, %29:x.gr64, %30:x.gr64, %31:x.gr64, %32:x.gr64, %64:contents(stack.3), %68:contents(stack), %67:contents(stack.0), %66:contents(stack.1), %65:contents(stack.2), %63:contents(stack.4)
+  ^resumed(%34:state):
+    %35:state, %36:x.gr64[x.rbx] = x.MOV64rm [stack.4] %9:state, %63:contents(stack.4)
+    %37:state, %38:x.gr64[x.rbp] = x.MOV64rm [stack.3] %9:state, %64:contents(stack.3)
+    %39:state, %40:x.gr64[x.r12] = x.MOV64rm [stack.2] %9:state, %65:contents(stack.2)
+    %41:state, %42:x.gr64[x.r13] = x.MOV64rm [stack.1] %9:state, %66:contents(stack.1)
+    %43:state, %44:x.gr64[x.r14] = x.MOV64rm [stack.0] %9:state, %67:contents(stack.0)
+    %45:state, %46:x.gr64[x.r15] = x.MOV64rm [stack] %9:state, %68:contents(stack)
     x.RET64
-    > ^exit %37, %13, %2, %3, %4, %5, %6, %7, %8
-  ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+    > ^exit %34, %62, %2, %36, %38, %40, %42, %44, %46
+  ^initial.resume.resume(%47:state, %48:x.rax):
+    %49:x.gr64[x.rsi] = x.LEA64r [(#0,#1)] %82:x.gr64, %48:x.gr64
+    %50:state = x.LIFETIME_END [b] %47:state, %9:state
+    %51:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
+    %52:state = x.CALL64pcrel32_INVOKE [@longjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %50:state, %51:x.rdi, %49:x.rsi, %9:state
+    > ^initial.resume.resume_initial.resume.resume.resume
+    > ^dispatch %52, %63, %64, %65, %66, %67, %68
+  ^initial.resume.resume_initial.resume.resume.resume:
+    x.JMP_1
+    > ^initial.resume.resume.resume %52
+  ^dispatch(%53:state, %54:contents(stack.4), %55:contents(stack.3), %56:contents(stack.2), %57:contents(stack.1), %58:contents(stack.0), %59:contents(stack)) abnormal_entry:
+    %60:x.gr64 = g.arbitrary [x.gr64]
+    g.abnormal_dispatch
+    > ^entry.arrival %53, %60, %54, %55, %56, %57, %58, %59
+  ^entry.arrival(%61:state, %62:x.rax, %63:contents(stack.4), %64:contents(stack.3), %65:contents(stack.2), %66:contents(stack.1), %67:contents(stack.0), %68:contents(stack)) abnormal_entry:
+    %69:x.eflags = x.TEST32rr %62:x.gr64<sub_32bit>, %62:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %69:x.eflags
+    > ^initial %61
+    > ^resumed %61
+  ^initial(%70:state):
+    %71:x.gr64[x.rdi] = x.LEA64r [a] %9:state
+    %72:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [51]
+    %73:state = x.LIFETIME_START [a] %70:state, %9:state
+    %74:state, %75:x.rax = x.CALL64pcrel32_INVOKE [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %73:state, %71:x.rdi, %72:x.rsi, %9:state
+    > ^initial_initial.resume
+    > ^dispatch %74, %63, %64, %65, %66, %67, %68
+  ^initial_initial.resume:
+    x.JMP_1
+    > ^initial.resume %74, %75
+  ^initial.resume(%76:state, %77:x.rax):
+    %78:x.gr64[x.rdi] = x.LEA64r [b] %9:state
+    %79:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [13]
+    %80:state = x.LIFETIME_END [a] %76:state, %9:state
+    %81:state = x.LIFETIME_START [b] %80:state, %9:state
+    %82:x.gr64[x.rbx] = x.MOV64rr %77:x.gr64
+    %83:state, %84:x.rax = x.CALL64pcrel32_INVOKE [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %81:state, %78:x.rdi, %79:x.rsi, %9:state
+    > ^initial.resume_initial.resume.resume
+    > ^dispatch %83, %63, %64, %65, %66, %67, %68
+  ^initial.resume_initial.resume.resume:
+    x.JMP_1
+    > ^initial.resume.resume %83, %84
+  ^exit(%85:state, %86:x.rax, %87:x.rsp, %88:x.rbx, %89:x.rbp, %90:x.r12, %91:x.r13, %92:x.r14, %93:x.r15):
   frame {
-    a: size=64, align=16, lifetime_scoped=true
-    b: size=64, align=16, lifetime_scoped=true
     stack: size=8, align=8, does_not_escape=true, model=ssa
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa
+    stack.1: size=8, align=8, does_not_escape=true, model=ssa
+    stack.2: size=8, align=8, does_not_escape=true, model=ssa
+    stack.3: size=8, align=8, does_not_escape=true, model=ssa
+    stack.4: size=8, align=8, does_not_escape=true, model=ssa
+    b: size=64, align=16
+    a: size=64, align=16
   }
 }
 // ```output
-// func @resume_indirect scheduled registers_assigned frame_layouted exposes_returns_twice {
+// func @resume_indirect scheduled registers_assigned frame_layouted {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.gr64[x.rax] = x.MOV64rr %1:x.gr64
-//     %11:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
-//     %12:state, %13:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %10:x.gr64, %11:x.rdi, %9:state
-//     %14:x.eflags = x.TEST32rr %13:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %14:x.eflags
-//     > ^initial %12
-//     > ^resumed %12
-//   ^initial(%15:state):
-//     %16:x.gr64[x.rdi] = x.LEA64r [a] %9:state
-//     %17:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [51]
-//     %18:state = x.LIFETIME_START [a] %15:state, %9:state
-//     %19:state, %20:x.rax = x.CALL64pcrel32 [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %18:state, %16:x.rdi, %17:x.rsi, %9:state
-//     %21:x.gr64[x.rdi] = x.LEA64r [b] %9:state
-//     %22:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [13]
-//     %23:state = x.LIFETIME_END [a] %19:state, %9:state
-//     %24:state = x.LIFETIME_START [b] %23:state, %9:state
-//     %25:state, %26:contents(stack) = x.MOV64mr [stack] %9:state, %20:x.gr64
-//     %27:state, %28:x.rax = x.CALL64pcrel32 [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %24:state, %21:x.rdi, %22:x.rsi, %9:state
-//     %29:x.gr64[x.rsi] = x.MOV64rr %28:x.gr64
-//     %30:state, %31:x.gr64[x.rsi], %32:x.eflags = x.ADD64rm [stack] %9:state, %29:x.gr64, %26:contents(stack)
-//     %33:state = x.LIFETIME_END [b] %27:state, %9:state
-//     %34:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
-//     %35:state = x.CALL64pcrel32 [@longjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %33:state, %34:x.rdi, %31:x.rsi, %9:state
-//     %36:state = x.TRAP_KEEP %35:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
-//   ^resumed(%37:state):
+//     %10:state, %11:contents(stack) = x.MOV64mr [stack] %9:state, %8:x.gr64
+//     %12:state, %13:contents(stack.0) = x.MOV64mr [stack.0] %9:state, %7:x.gr64
+//     %14:state, %15:contents(stack.1) = x.MOV64mr [stack.1] %9:state, %6:x.gr64
+//     %16:state, %17:contents(stack.2) = x.MOV64mr [stack.2] %9:state, %5:x.gr64
+//     %18:state, %19:contents(stack.3) = x.MOV64mr [stack.3] %9:state, %4:x.gr64
+//     %20:state, %21:contents(stack.4) = x.MOV64mr [stack.4] %9:state, %3:x.gr64
+//     %22:x.gr64[x.rax] = x.MOV64rr %1:x.gr64
+//     %23:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
+//     %24:state, %25:x.rax = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %0:state, %22:x.gr64, %23:x.rdi, %9:state
+//     > ^entry_entry.arrival
+//     > ^dispatch %24, %21, %19, %17, %15, %13, %11
+//   ^entry_entry.arrival:
+//     x.JMP_1
+//     > ^entry.arrival %24, %25, %21, %19, %17, %15, %13, %11
+//   ^initial.resume.resume.resume(%26:state):
+//     %27:x.gr64 = g.arbitrary [x.gr64]
+//     %28:x.gr64 = g.arbitrary [x.gr64]
+//     %29:x.gr64 = g.arbitrary [x.gr64]
+//     %30:x.gr64 = g.arbitrary [x.gr64]
+//     %31:x.gr64 = g.arbitrary [x.gr64]
+//     %32:x.gr64 = g.arbitrary [x.gr64]
+//     %33:state = x.TRAP_KEEP [1: stack.3, 2: stack, 3: stack.0, 4: stack.1, 5: stack.2, 6: stack.4] %26:state, %27:x.gr64, %28:x.gr64, %29:x.gr64, %30:x.gr64, %31:x.gr64, %32:x.gr64, %64:contents(stack.3), %68:contents(stack), %67:contents(stack.0), %66:contents(stack.1), %65:contents(stack.2), %63:contents(stack.4)
+//   ^resumed(%34:state):
+//     %35:state, %36:x.gr64[x.rbx] = x.MOV64rm [stack.4] %9:state, %63:contents(stack.4)
+//     %37:state, %38:x.gr64[x.rbp] = x.MOV64rm [stack.3] %9:state, %64:contents(stack.3)
+//     %39:state, %40:x.gr64[x.r12] = x.MOV64rm [stack.2] %9:state, %65:contents(stack.2)
+//     %41:state, %42:x.gr64[x.r13] = x.MOV64rm [stack.1] %9:state, %66:contents(stack.1)
+//     %43:state, %44:x.gr64[x.r14] = x.MOV64rm [stack.0] %9:state, %67:contents(stack.0)
+//     %45:state, %46:x.gr64[x.r15] = x.MOV64rm [stack] %9:state, %68:contents(stack)
 //     x.RET64
-//     > ^exit %37, %13, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+//     > ^exit %34, %62, %2, %36, %38, %40, %42, %44, %46
+//   ^initial.resume.resume(%47:state, %48:x.rax):
+//     %49:x.gr64[x.rsi] = x.LEA64r [(#0,#1)] %82:x.gr64, %48:x.gr64
+//     %50:state = x.LIFETIME_END [b] %47:state, %9:state
+//     %51:x.gr64[x.rdi] = x.LEA64r [@context@RIPREL]
+//     %52:state = x.CALL64pcrel32_INVOKE [@longjmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %50:state, %51:x.rdi, %49:x.rsi, %9:state
+//     > ^initial.resume.resume_initial.resume.resume.resume
+//     > ^dispatch %52, %63, %64, %65, %66, %67, %68
+//   ^initial.resume.resume_initial.resume.resume.resume:
+//     x.JMP_1
+//     > ^initial.resume.resume.resume %52
+//   ^dispatch(%53:state, %54:contents(stack.4), %55:contents(stack.3), %56:contents(stack.2), %57:contents(stack.1), %58:contents(stack.0), %59:contents(stack)) abnormal_entry:
+//     %60:x.gr64 = g.arbitrary [x.gr64]
+//     g.abnormal_dispatch
+//     > ^entry.arrival %53, %60, %54, %55, %56, %57, %58, %59
+//   ^entry.arrival(%61:state, %62:x.rax, %63:contents(stack.4), %64:contents(stack.3), %65:contents(stack.2), %66:contents(stack.1), %67:contents(stack.0), %68:contents(stack)) abnormal_entry:
+//     %69:x.eflags = x.TEST32rr %62:x.gr64<sub_32bit>, %62:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %69:x.eflags
+//     > ^initial %61
+//     > ^resumed %61
+//   ^initial(%70:state):
+//     %71:x.gr64[x.rdi] = x.LEA64r [a] %9:state
+//     %72:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [51]
+//     %73:state = x.LIFETIME_START [a] %70:state, %9:state
+//     %74:state, %75:x.rax = x.CALL64pcrel32_INVOKE [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %73:state, %71:x.rdi, %72:x.rsi, %9:state
+//     > ^initial_initial.resume
+//     > ^dispatch %74, %63, %64, %65, %66, %67, %68
+//   ^initial_initial.resume:
+//     x.JMP_1
+//     > ^initial.resume %74, %75
+//   ^initial.resume(%76:state, %77:x.rax):
+//     %78:x.gr64[x.rdi] = x.LEA64r [b] %9:state
+//     %79:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [13]
+//     %80:state = x.LIFETIME_END [a] %76:state, %9:state
+//     %81:state = x.LIFETIME_START [b] %80:state, %9:state
+//     %82:x.gr64[x.rbx] = x.MOV64rr %77:x.gr64
+//     %83:state, %84:x.rax = x.CALL64pcrel32_INVOKE [@fill_and_read@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, probabilities=(0x7fffffff, 0x00000001)] %81:state, %78:x.rdi, %79:x.rsi, %9:state
+//     > ^initial.resume_initial.resume.resume
+//     > ^dispatch %83, %63, %64, %65, %66, %67, %68
+//   ^initial.resume_initial.resume.resume:
+//     x.JMP_1
+//     > ^initial.resume.resume %83, %84
+//   ^exit(%85:state, %86:x.rax, %87:x.rsp, %88:x.rbx, %89:x.rbp, %90:x.r12, %91:x.r13, %92:x.r14, %93:x.r15):
 //   frame {
-//     a: size=64, align=16, lifetime_scoped=true, offset=16
-//     b: size=64, align=16, lifetime_scoped=true, offset=80
-//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
-//     size=152
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=168, pushed=$x.r15
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=160, pushed=$x.r14
+//     stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=152, pushed=$x.r13
+//     stack.2: size=8, align=8, does_not_escape=true, model=ssa, offset=144, pushed=$x.r12
+//     stack.3: size=8, align=8, does_not_escape=true, model=ssa, offset=176, pushed=$x.rbp
+//     stack.4: size=8, align=8, does_not_escape=true, model=ssa, offset=136, pushed=$x.rbx
+//     b: size=64, align=16, offset=64
+//     a: size=64, align=16, offset=0
+//     size=184
 //   }
 // }
 // ```

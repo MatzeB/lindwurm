@@ -29,7 +29,6 @@ from ir.ir import (
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     DYNAMIC_STACK,
-    EXPOSES_RETURNS_TWICE,
     FRAME_LAYOUTED,
     MIFunction,
 )
@@ -722,7 +721,7 @@ def _colors(
     stack_coloring: bool,
 ) -> dict[StackObject, StackColor]:
     """The colors whose members share an offset; pushed slots take none."""
-    if not stack_coloring or function.has_property(EXPOSES_RETURNS_TWICE):
+    if not stack_coloring:
         return {}
     colors = color_stack_objects(function, stack_objects, excluded=excluded)
     colors.update(

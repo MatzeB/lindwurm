@@ -1,10 +1,11 @@
-Check nonlocal returns and both invoke edges with either frame policy.
+Check nonlocal returns and both invoke edges with either frame policy. Both
+setjmp functions reach frame layout with their abnormal edges, which
+frame coloring sees (doc/returns_twice.md).
 
   $ export PATH="${TESTDIR}/../../..:$PATH"
   $ cg_test.py --stop-before=x86.frame.x86_layout_frame "${TESTDIR}/lifetime_nonlocal.ll" > frame.mi
-  $ grep '^func @.*exposes_returns_twice' frame.mi
-  func @resume_direct scheduled registers_assigned exposes_returns_twice {
-  func @resume_indirect scheduled registers_assigned exposes_returns_twice {
+  $ grep -c 'g.abnormal_dispatch' frame.mi
+  2
 
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v clang++ > /dev/null; then
   >   cg_test.py "${TESTDIR}/lifetime_nonlocal_check.ll" > check.s &&
