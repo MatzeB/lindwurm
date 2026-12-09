@@ -522,15 +522,17 @@ fn entry_masks(
             }
         }
     }
-    let blocks = function.blocks(cx);
-    let mut incoming: HashMap<BlockId, u8> = blocks.iter().map(|&block| (block, 0)).collect();
+    // Revisit a block only when a predecessor's outgoing mask changes: a round-robin sweep
+    // advances the state about one block per pass against the block order, quadratic in large
+    // cleanup graphs. The masks only grow (OR of two bits), so the least fixed point is the same.
+    let mut incoming: HashMap<BlockId, u8> = function
+        .blocks(cx)
+        .iter()
+        .map(|&block| (block, 0))
+        .collect();
     let mut outgoing: HashMap<BlockId, u8> = HashMap::default();
-    // Python sweeps all blocks until nothing changes. The state moves about one block per sweep
-    // against the block order, quadratic in large cleanup graphs. Revisit a block only when a
-    // predecessor's outgoing mask changes instead: the masks only grow (an OR of the
-    // predecessors', then a fixed exit), so this reaches the same least fixed point.
-    let mut work: Vec<BlockId> = blocks.iter().rev().copied().collect();
-    let mut queued: HashSet<BlockId> = blocks.iter().copied().collect();
+    let mut work: Vec<BlockId> = entry.into_iter().collect();
+    let mut queued: HashSet<BlockId> = entry.into_iter().collect();
     while let Some(block) = work.pop() {
         queued.remove(&block);
         let mut mask = u8::from(Some(block) == entry);
