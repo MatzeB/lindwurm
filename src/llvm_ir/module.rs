@@ -3856,10 +3856,29 @@ impl Module {
                 values.push(value);
             }
         }
-        for value in values {
+        for &value in &values {
             self.values[value.slot]
                 .uses
                 .retain(|use_id| !removed_operands.contains(use_id));
+        }
+        // A value a record describes, `metadata i32 %x`, is the operand of the record's wrapper:
+        // once nothing reads the wrapper, its use goes as well, or passes that count uses would
+        // see the record still (`_only_counts()` of strength reduction kept a counter alive with
+        // `-g`).
+        let mut wrappers: Vec<MetadataAsValueId> = Vec::new();
+        for &value in &values {
+            if let ValueKind::MetadataAsValue(id) = self.values[value.slot].kind
+                && self.values[value.slot].uses.is_empty()
+                && matches!(
+                    self.metadata_values[id.slot].as_ref().map(|w| &w.data),
+                    Some(MetadataAsValueData::Value { .. })
+                )
+            {
+                wrappers.push(id);
+            }
+        }
+        for id in wrappers {
+            self.erase_metadata_as_value(id)?;
         }
         for &item in &removed {
             match item {
