@@ -93,6 +93,78 @@ profiled loop no longer gets the chain. The runs are in
 `~/bench_reports_keep/claude_2_setcc_xblock/gate/out`.
 
 
+## 2026-12-09 03:50 UTC `6520da73` and `d0b64cc9` — vpmov* truncations, vpdpwssd, ZMM qword truncation, per-chunk extract cost
+
+Base main `b377a3826`, candidate `f88ef6ee2` (landed as `6520da73` and
+`d0b64cc9`). LLVM 23.1.0, Zen 5 (Ryzen 9 9950X), `--march native`.
+`6520da73` selects VLX `vpmov*` truncations, `pmaddwd` for dword products
+of word-range factors and `vpdpwssd` for their sums on fast-dpwssd CPUs,
+and lets a qword truncation (`vpmovqd`) keep a graph in ZMM pieces.
+`d0b64cc9` charges a lane extract per 128-bit chunk selection takes out in
+the width cost. Without it, Shootout-C++ `ary2` took ZMM pieces for an
+`<8 x i64>` scatter loop and executed 8.4% more instructions.
+
+Executed instructions (DynamoRIO) of the workloads whose assembly changed,
+candidate against base, geomean PGO+ThinLTO / plain:
+
+| Suite | Geomean | Largest changes |
+| --- | ---: | --- |
+| default | −2.11% / −1.92% | Polybench trisolv −13.0%, atax −11.1%, bicg −8.0%, deriche −7.9%, gesummv −7.3%, gemver −7.2%, mvt −4.9%; gramschmidt +0.2% |
+| imagecodecs | −0.28% / −0.32% | jpeg-encode −1.0% / −1.1% |
+| folly | −0.30% / −0.19% | checksum-test −1.5% / −1.3% |
+| spec2006-redist | −0.04% / −0.05% | libquantum train −0.8% (plain) |
+| zstd | −0.01% / +0.05% | |
+| openssl | −0.01% / +0.03% | aes-128-cbc +0.4%, aes-256-cbc +0.3% (plain) |
+| cpython | −0.01% / 0.00% | |
+
+`ary2` is back to base (61,312,782 against 61,312,779). In plain
+openssl, a `<4 x i32>` graph of `AES_decrypt` that splits into byte lanes
+now takes XMM pieces instead of YMM ones: the width cost does not count
+the three constant loads that adds to the loop.
+
+Cycles, PGO+ThinLTO / plain. The catalog marks Polybench and `ary2` as
+untimed, so the precheck's executables ran under `perf stat` on CPU 6:
+three rounds of 20 runs each, base and candidate alternating. The rounds
+agree:
+
+| Workload | Cycles |
+| --- | ---: |
+| Polybench trisolv | −8.3% / −8.0% |
+| Polybench atax | −7.0% / −7.2% |
+| Polybench gemver | −3.9% / −7.3% |
+| Polybench deriche | −4.1% / −4.0% |
+| Polybench bicg | −2.6% / −2.3% |
+| Polybench mvt | −2.4% / −2.4% |
+| Polybench gesummv | −1.9% / −2.5% |
+| Polybench symm | −0.5% / −0.6% |
+| Polybench gramschmidt | +0.5% / +0.7% |
+| Shootout-C++ ary2 | +0.4% / +0.1% |
+
+gesummv runs for 0.4M cycles, so its figure is noisy. In gramschmidt only
+the array initialization in `main` changed (to ZMM pieces); the kernel's
+code is identical.
+
+The timed workloads ran through `bench.py -r 10 --remeasure-perf`. The
+figures are close to those of a first run with `-r 3`:
+
+| Workload | Cycles |
+| --- | ---: |
+| imagecodecs jpeg-encode | −1.3% / −1.1% |
+| imagecodecs jpeg-decode | +1.4% / −0.3% |
+| imagecodecs jpeg-transcode | −0.3% / +0.1% |
+| folly checksum-ref | −0.2% / +0.1% |
+| folly checksum-train | −0.9% / −0.1% |
+| openssl aes-128-cbc | — / +0.2% |
+| openssl aes-256-cbc | — / +0.15% |
+
+jpeg-decode's PGO loss appeared in both runs. `perf record` puts the
+difference in `arith_decode`, `decode_mcu` and `process_data_simple_main`.
+Their code is identical in base and candidate, so the loss is code
+placement. The raw results are in
+`~/bench_reports_keep/claude_3_jpeg_vec/` (`out/` for the counts,
+`timing/out/` for the cycles).
+
+
 ## 2026-12-08 21:53 UTC `816694233` — Widen signed JPEG table indices
 
 The retained imagecodecs experiment used base `3b0be579c` and candidate
