@@ -49,21 +49,30 @@ def _entry_masks(
             if event is not None and (event is not LifetimeEvent.ACCESS or accesses):
                 block_exit[block] = _transfer(1, event, accesses)
                 break
-    incoming: dict[Block, int] = {}
+    # Revisit a block only when a predecessor's outgoing mask changes: a
+    # round-robin sweep advances the state about one block per pass against
+    # the block order, quadratic in large cleanup graphs. The masks only
+    # grow (OR of two bits), so the least fixed point is the same.
+    entry = function.entry()
+    incoming: dict[Block, int] = dict.fromkeys(function.blocks, 0)
     outgoing: dict[Block, int] = {}
-    changed = True
-    while changed:
-        changed = False
-        for block in function.blocks:
-            mask = 1 if block is function.entry() else 0
-            for edge in block.ins:
-                mask |= outgoing.get(edge.source, 0)
-            incoming[block] = mask
-            if mask:
-                mask = block_exit.get(block, mask)
-            if mask != outgoing.get(block, 0):
-                outgoing[block] = mask
-                changed = True
+    work = [entry]
+    queued = {entry}
+    while work:
+        block = work.pop()
+        queued.discard(block)
+        mask = 1 if block is entry else 0
+        for edge in block.ins:
+            mask |= outgoing.get(edge.source, 0)
+        incoming[block] = mask
+        if mask:
+            mask = block_exit.get(block, mask)
+        if mask != outgoing.get(block, 0):
+            outgoing[block] = mask
+            for edge in block.outs:
+                if edge.dest not in queued:
+                    queued.add(edge.dest)
+                    work.append(edge.dest)
     return incoming
 
 
