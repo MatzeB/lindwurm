@@ -37,7 +37,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
-from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Block, BlockEdge, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ext_ops import I_JoinIntegers
@@ -203,6 +203,20 @@ def parameter_block_arguments(
     )
     ctx.aggregate_parts[g.result_value(llvm_phi)] = parts
     return list(parts)
+
+
+def edge_operand_values(ctx: X86ISel, edge: BlockEdge) -> tuple[Value, ...]:
+    """What `edge` itself passes to the phis of its destination, a struct
+    member by member: edges of one source into one block, as a jump
+    table's, may pass different values."""
+    values: list[Value] = []
+    for phi, operand in zip(edge.dest.arguments[1:], edge.operands[1:], strict=True):
+        value = operand.value
+        if scalar_parts(g.value_type(phi)) is None:
+            values.append(value)
+        else:
+            values.extend(aggregate_parts(ctx, value))
+    return tuple(values)
 
 
 def edge_values(ctx: X86ISel, source_block: Block, source_dest: Block) -> list[Value]:

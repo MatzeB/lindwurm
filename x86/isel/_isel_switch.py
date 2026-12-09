@@ -26,6 +26,7 @@ from ..operands import (
     add_reg_res,
     add_state_res,
 )
+from . import _isel_eh
 from .isel_context import X86ISel
 
 
@@ -79,7 +80,7 @@ def select_jump_table(ctx: X86ISel, operation: Operation) -> None:
             source,
             edge.dest,
             state=state,
-            values=tuple(operand.value for operand in edge.operands[1:]),
+            values=_isel_eh.edge_operand_values(ctx, edge),
         )
 
 
