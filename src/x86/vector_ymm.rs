@@ -427,6 +427,65 @@ pub fn narrow_lanes(
     Some(lanes)
 }
 
+/// The instructions of the extraction `operation` with `policy`'s pieces, as x86 selection emits
+/// them: one for the lane, and one for the 128-bit chunk that holds it, once per vector and chunk
+/// (`chunks_taken`): `vextracti128` for the upper half of a YMM piece, `vextracti32x4` for any
+/// quarter of a ZMM one. The low half of a YMM piece is read in place. None for a lane not known
+/// or a vector whose lanes no register holds whole.
+fn extract_cost(
+    policy: &X86VectorLegalization,
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    chunks_taken: &mut crate::hash::HashSet<(ValueId, u64)>,
+) -> Option<u64> {
+    let operands = matchers::data_inputs(cx.context, operation);
+    let source = operands[0];
+    let ty = cx.value_type(source);
+    let LlvmType::Vector {
+        count: lanes,
+        element,
+        ..
+    } = &ty
+    else {
+        return None;
+    };
+    if **element == LlvmType::Integer(1) || lane_only(&ty) {
+        return None;
+    }
+    let lane = u64::try_from(matchers::int_constant(cx.context, operands[1])?).ok()?;
+    if lane >= *lanes {
+        return None;
+    }
+    let bits = u64::from(element_bits(&ty));
+    let mut start = 0;
+    let mut found = None;
+    for piece in policy.pieces(&ty) {
+        let LlvmType::Vector { count, .. } = piece else {
+            return None;
+        };
+        if lane < start + count {
+            found = Some(count);
+            break;
+        }
+        start += count;
+    }
+    let piece_bits = bits * found?;
+    if piece_bits <= 128 {
+        return Some(1);
+    }
+    let chunk = (lane - start) * bits / 128;
+    if piece_bits < 512 && chunk == 0 {
+        return Some(1);
+    }
+    let key = (source, (start * bits + chunk * 128) / 128);
+    if !chunks_taken.insert(key) {
+        return Some(1);
+    }
+    Some(2)
+}
+
+/// The instructions of `component` with `policy`'s pieces (Python's `_cost()`). A lane taken out
+/// of a vector costs what `extract_cost()` says.
 pub(super) fn cost(
     policy: &X86VectorLegalization,
     cx: &RewriteContext<'_, ()>,
@@ -438,7 +497,14 @@ pub(super) fn cost(
     } else {
         crate::hash::HashSet::default()
     };
+    let mut chunks_taken = crate::hash::HashSet::default();
     for &operation in component {
+        if cx.context.opcode(operation) == GenericOp::ExtractElement.id()
+            && let Some(cost) = extract_cost(policy, cx, operation, &mut chunks_taken)
+        {
+            total += cost;
+            continue;
+        }
         if is_constant_operation(cx.context.opcode(operation)) || joined.contains(&operation) {
             continue;
         }
