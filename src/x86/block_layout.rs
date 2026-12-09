@@ -309,6 +309,59 @@ fn latch_wants_top(
             .any(|&target| target != block && a.ancestors(Some(a.loop_of(target))).contains(&id))
 }
 
+/// Whether `block`, outside the loop `header` heads, may take the slot in front of the header from
+/// the latch linked there (Python `_latch_yields`).
+///
+/// Linking put a latch above its header, so the header can fall out of the loop. Rotation cuts the
+/// loop's ring again once compaction has ordered its members, and may put the header first; but by
+/// then the block in front of the loop has fallen into its other successor, and that stays between
+/// them. The latch gives way while it is not placed yet, and only to a branch; loops around a call
+/// of the function itself keep the greedy cut.
+#[allow(clippy::too_many_arguments)] // Python's parameter list
+fn latch_yields(
+    cx: &Context,
+    a: &Analysis,
+    block: BlockId,
+    header: BlockId,
+    prev_block: &HashMap<BlockId, BlockId>,
+    next_block: &HashMap<BlockId, BlockId>,
+    visited: &HashSet<BlockId>,
+    called: &HashSet<LoopId>,
+) -> bool {
+    // Only a branch: a block with the header as its one successor gains nothing over the jump into
+    // the rotated loop.
+    let targets: HashSet<BlockId> = cx
+        .block(block)
+        .outgoing()
+        .iter()
+        .map(|&edge| {
+            let dest = cx.edge(edge).dest;
+            a.forward.get(&dest).copied().unwrap_or(dest)
+        })
+        .collect();
+    if targets.len() < 2 {
+        return false;
+    }
+    let id = a.loop_of(header);
+    let first = loop_header(a, id);
+    if a.forward.get(&first).copied().unwrap_or(first) != header || called.contains(&id) {
+        return false;
+    }
+    let latch = prev_block[&header];
+    if visited.contains(&latch) || !a.ancestors(Some(a.loop_of(latch))).contains(&id) {
+        return false;
+    }
+    // Only a header linked out of its loop: one linked to another member chose that member over
+    // its latch (`latch_wants_top()`).
+    let Some(&after) = next_block.get(&header) else {
+        return false;
+    };
+    if a.ancestors(Some(a.loop_of(after))).contains(&id) {
+        return false;
+    }
+    !a.ancestors(Some(a.loop_of(block))).contains(&id)
+}
+
 fn cmp_f64(a: f64, b: f64) -> Ordering {
     a.partial_cmp(&b).unwrap_or(Ordering::Equal)
 }
@@ -2197,11 +2250,26 @@ pub fn layout_blocks(
             continue;
         }
 
-        // End of a chain: the most frequent successor that starts one.
+        // End of a chain: the most frequent successor that starts one, or a loop header behind
+        // its own latch (`latch_yields()`).
         let mut best: Option<BlockId> = None;
         let mut best_frequency = -1.0;
         for successor in successors(block, true) {
-            if visited.contains(&successor) || prev_block.contains_key(&successor) {
+            if visited.contains(&successor) {
+                continue;
+            }
+            if prev_block.contains_key(&successor)
+                && !latch_yields(
+                    cx,
+                    &a,
+                    block,
+                    successor,
+                    &prev_block,
+                    &next_block,
+                    &visited,
+                    &called,
+                )
+            {
                 continue;
             }
             let frequency = a.scaled_weight(successor);
@@ -2211,6 +2279,9 @@ pub fn layout_blocks(
             }
         }
         if let Some(best) = best {
+            if let Some(latch) = prev_block.get(&best).copied() {
+                next_block.remove(&latch);
+            }
             next_block.insert(block, best);
             prev_block.insert(best, block);
             current = Some(best);
