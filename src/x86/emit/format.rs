@@ -104,6 +104,13 @@ pub fn fill_function_size(template: &str, name: &str, end_label: &str) -> String
         .replace("{end_label}", end_label)
 }
 
+impl AssemblyFormat {
+    /// Whether this is the ELF format.
+    pub fn is_elf(&self) -> bool {
+        std::ptr::eq(self, &ELF)
+    }
+}
+
 static ELF: AssemblyFormat = AssemblyFormat {
     global_prefix: "",
     private_label_prefix: ".L",

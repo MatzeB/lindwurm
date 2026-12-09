@@ -765,9 +765,96 @@ struct Emitter<'a, 'o> {
     layout: &'a DataLayout,
     names: &'a GlobalNames,
     format: &'a AssemblyFormat,
+    /// The assembler identities of conflicting explicit ELF section declarations.
+    unique_sections: HashMap<String, usize>,
 }
 
 impl<'a, 'o> Emitter<'a, 'o> {
+    /// The ELF section directive of a thread-local variable.
+    fn elf_thread_local_section(&self, id: GlobalId, initializer: ValueId) -> Result<String> {
+        let global = self.ir.global(id).map_err(ir_err)?;
+        let bss = self.thread_local_bss(id, initializer)?;
+        let ty = if bss { "nobits" } else { "progbits" };
+        let name = match &global.properties().section {
+            Some(explicit) => String::from_utf8_lossy(explicit).into_owned(),
+            None if bss => ".tbss".into(),
+            None => ".tdata".into(),
+        };
+        Ok(match self.comdat_group(global.properties().comdat) {
+            None => format!(".section\t{name},\"awT\",@{ty}"),
+            Some(group) => format!(".section\t{name},\"awTG\",@{ty},{},comdat", quoted(&group)),
+        })
+    }
+
+    /// Give conflicting ELF section declarations separate assembler identities.
+    fn unique_explicit_sections(&self, items: &[ModuleItem]) -> Result<HashMap<String, usize>> {
+        // By section name in first appearance, each declaration with its flags and type.
+        let mut sections: Vec<(String, Vec<(String, String)>)> = Vec::new();
+        for item in items {
+            let ModuleItem::Global(id) = *item else {
+                continue;
+            };
+            let global = self.ir.global(id).map_err(ir_err)?;
+            let properties = global.properties();
+            let Some(operand) = global.initializer else {
+                continue;
+            };
+            let name = self.names.name(self.ir, global.value);
+            if properties.section.is_none()
+                || properties.section.as_deref() == Some(b"llvm.metadata")
+                || name == "llvm.used"
+                || name == "llvm.compiler.used"
+                || matches!(
+                    properties.linkage,
+                    Linkage::Appending | Linkage::Common | Linkage::AvailableExternally
+                )
+            {
+                continue;
+            }
+            let initializer = self.evaluator().operand(operand)?;
+            let section = if properties.thread_local.is_some() {
+                self.elf_thread_local_section(id, initializer)?
+            } else {
+                self.section(id, initializer)?
+            };
+            let (section_name, attributes) =
+                section.split_once(",\"").unwrap_or((section.as_str(), ""));
+            let (flags, remainder) = attributes.split_once("\",").unwrap_or((attributes, ""));
+            let kind = remainder.split(',').next().unwrap_or("");
+            let key = format!("{flags},{kind}");
+            let index = match sections.iter().position(|(n, _)| n == section_name) {
+                Some(index) => index,
+                None => {
+                    sections.push((section_name.to_string(), Vec::new()));
+                    sections.len() - 1
+                }
+            };
+            let declarations = &mut sections[index].1;
+            match declarations.iter_mut().find(|(s, _)| *s == section) {
+                Some(entry) => entry.1 = key,
+                None => declarations.push((section.clone(), key)),
+            }
+        }
+        let mut unique = HashMap::default();
+        for (_, declarations) in &sections {
+            let kinds: HashSet<&String> = declarations.iter().map(|(_, k)| k).collect();
+            if kinds.len() > 1 {
+                for (section, _) in declarations {
+                    let number = unique.len() + 1;
+                    unique.insert(section.clone(), number);
+                }
+            }
+        }
+        Ok(unique)
+    }
+
+    fn write_section(&mut self, section: &str) {
+        match self.unique_sections.get(section) {
+            Some(number) => writeln!(self.out, "{section},unique,{number}").unwrap(),
+            None => writeln!(self.out, "{section}").unwrap(),
+        }
+    }
+
     fn evaluator(&self) -> Evaluator<'a> {
         Evaluator {
             ir: self.ir,
@@ -1016,23 +1103,9 @@ impl<'a, 'o> Emitter<'a, 'o> {
         );
         let bss = self.thread_local_bss(id, initializer)?;
         let section_bytes = global.properties().section.clone();
-        let comdat = self.comdat_group(global.properties().comdat);
         if !format.thread_local_descriptors {
-            let ty = if bss { "nobits" } else { "progbits" };
-            let name = match &section_bytes {
-                Some(explicit) => String::from_utf8_lossy(explicit).into_owned(),
-                None if bss => ".tbss".into(),
-                None => ".tdata".into(),
-            };
-            match comdat {
-                None => writeln!(self.out, ".section\t{name},\"awT\",@{ty}").unwrap(),
-                Some(group) => writeln!(
-                    self.out,
-                    ".section\t{name},\"awTG\",@{ty},{},comdat",
-                    quoted(&group)
-                )
-                .unwrap(),
-            }
+            let section = self.elf_thread_local_section(id, initializer)?;
+            self.write_section(&section);
             if alignment > 1 {
                 writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
             }
@@ -1141,7 +1214,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
             return Ok(());
         }
         let section = self.section(id, initializer)?;
-        writeln!(self.out, "{section}").unwrap();
+        self.write_section(&section);
         if alignment > 1 {
             writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
         }
@@ -1262,9 +1335,13 @@ pub fn emit_globals(
         layout,
         names,
         format,
+        unique_sections: HashMap::default(),
     };
     let declared: HashSet<FunctionId> = declarations.iter().copied().collect();
     let items: Vec<ModuleItem> = ir.items().to_vec();
+    if format.is_elf() {
+        emitter.unique_sections = emitter.unique_explicit_sections(&items)?;
+    }
     for item in &items {
         if let ModuleItem::Global(id) = item {
             emitter.emit_global(*id, &declared)?;
