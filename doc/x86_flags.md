@@ -194,10 +194,22 @@ original SETCC/MOVZX pair remains, without introducing spills or edge copies.
 Renaming also declines a coalesced whole-register copy that late combining
 would remove, since changing its source register would retain an extra move.
 
+The extension may also lie in the block after the SETCC's, when that block
+has no other predecessor and the extension reads the low byte of the
+register the SETCC wrote. Placement sinks the extension of a condition only
+a back edge reads into that edge's block: a loop that steps a pointer back
+by a comparison, as libpng's expansion of 1-bit rows does. The SETCC alone
+then writes the low byte of a register whose previous value, often the
+loop's last load, it has to wait for, and that chains every iteration to the
+one before. The zero goes in front of the flags definition into the
+extension's register, which nothing from the flags definition to the end of
+the block, the successor's arguments, or its operations before the
+extension may touch. No renaming is tried there.
+
 LLVM's `X86FixupSetCC.cpp` performs a related rewrite before allocation using
 `INSERT_SUBREG` into a zeroed x.gr32 value. It also requires a local flags
-definition that does not read EFLAGS, and avoids an extra register-class copy.
-Our late version uses actual register availability and has a narrower local
+definition that does not read EFLAGS, and avoids an extra register-class copy;
+it finds the extension through the use list, in any block. Our late version uses actual register availability and has a narrower local
 renaming scope. LLVM's APX zero-upper form is not enabled here.
 `SETCC_CARRY` is a separate LLVM operation producing zero or all ones from CF,
 usually for signed-extension or mask idioms; it is not a zero-extension of a

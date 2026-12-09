@@ -203,6 +203,7 @@ func @carry_across {
 // ```output
 // carry_across:
 // 	.cfi_startproc
+// 	xorl	%eax, %eax
 // 	addq	%rsi, %rdi
 // 	setb	%al
 // 	testb	$1, %r8b
@@ -210,7 +211,6 @@ func @carry_across {
 // 	movq	%rdi, %rax
 // 	retq
 // .LBB6_2:
-// 	movzbl	%al, %eax
 // 	btl	$0, %eax
 // 	movq	%rdx, %rax
 // 	adcq	%rcx, %rax

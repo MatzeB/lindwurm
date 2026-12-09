@@ -1,7 +1,8 @@
 """Widen allocated SETCC results using a free, pre-zeroed register.
 
 Run before late arithmetic combining. Keep SETCC+MOVZX when no register can
-hold the zero across the local flags definition. A tied full-width pseudo
+hold the zero across the local flags definition. The extension is in the
+SETCC's block or in a block whose only predecessor that is. A tied full-width pseudo
 models the preserved zero bits; emission writes only its low byte. No new
 flag lifetime crosses an existing flags consumer. See doc/x86_flags.md.
 """
@@ -32,7 +33,7 @@ from .gen.instructions import (
     I_SETCCr,
     SETCCrProperties,
 )
-from .gen.registers import CLS_GR32, CLS_GR64, R_EFLAGS, R_RBP
+from .gen.registers import CLS_GR32, CLS_GR64, R_EFLAGS, R_RBP, X86SubReg
 from .mutate import insert_before
 from .operands import CCodeOperand, add_reg_op, add_reg_res
 from .regalloc import RESERVED
@@ -90,8 +91,8 @@ def _fixup(extension: Operation, liveness: RegisterLivenessQuery) -> bool:
     if not isinstance(byte.owner, Operation) or byte.owner.name is not I_SETCCr:
         return False
     setcc = byte.owner
-    block = extension.block
-    if setcc.block is not block or len(byte.uses) != 1:
+    block = setcc.block
+    if len(byte.uses) != 1:
         return False
     flags = setcc.operands[0].value
     if not isinstance(flags.owner, Operation) or flags.owner.block is not block:
@@ -102,6 +103,8 @@ def _fixup(extension: Operation, liveness: RegisterLivenessQuery) -> bool:
     result = extension.results[0]
     destination = assigned_register(result)
     assert destination is not None
+    if extension.block is not block:
+        return _fixup_across(extension, setcc, producer, destination)
     operations = block.operations
     start, end = operations.index(producer), operations.index(extension)
     touched = 0
@@ -130,6 +133,62 @@ def _fixup(extension: Operation, liveness: RegisterLivenessQuery) -> bool:
         register = next((r for r in candidates if not r.register_units & touched), None)
     if register is None:
         return False
+    _widen(extension, setcc, producer, register)
+    return True
+
+
+def _fixup_across(
+    extension: Operation, setcc: Operation, producer: Operation, register: Register
+) -> bool:
+    """Widen a SETCC whose one zero extension lies in the block after it.
+
+    Placement sinks the extension of a condition that only the back edge
+    needs into that edge's block, as in a loop stepping a pointer by a
+    comparison. The SETCC alone would then write the low byte of a register
+    whose previous value, often the loop's last result, it waits for. Like
+    LLVM's X86FixupSetCC, which finds the extension through the use list,
+    the zero goes in front of the flags definition, into the register the
+    extension already has. The extension's block must have the SETCC's as
+    its only predecessor, so that the register's other parts stay untouched
+    on the way exactly when nothing in the two block ends touches them.
+    """
+    block = setcc.block
+    successor = extension.block
+    if len(successor.ins) != 1 or successor.ins[0].source is not block:
+        return False
+    constraint = operand_constraints(extension)[0]
+    if (
+        assigned_register(setcc.results[0]) is not register
+        or not isinstance(constraint, RegisterClassOperand)
+        or constraint.subregister_index != X86SubReg.sub_8bit
+    ):
+        # The extension reads the low byte of its own register.
+        return False
+    result = extension.results[0]
+    operations = block.operations
+    touched = 0
+    for operation in operations[operations.index(producer) :]:
+        if operation is not setcc:
+            touched |= _touches(operation, result)
+    for argument in successor.arguments:
+        argument_register = assigned_register(argument)
+        if argument_register is not None:
+            touched |= argument_register.register_units
+    for operation in successor.operations[: successor.operations.index(extension)]:
+        touched |= _touches(operation, result)
+    if touched & register.register_units:
+        return False
+    _widen(extension, setcc, producer, register)
+    return True
+
+
+def _widen(
+    extension: Operation, setcc: Operation, producer: Operation, register: Register
+) -> None:
+    """Replace SETCC and its extension by a zero in front of `producer` and a
+    tied SETCC32r writing `register`."""
+    flags = setcc.operands[0].value
+    result = extension.results[0]
     zero = Operation(I_MOV32r0, INVALID_BLOCK, I_MOV32r0.properties_type())
     zero_result = add_reg_res(zero, I_MOV32r0.RES_dst)
     assert isinstance(zero_result.type, RegisterClassResult)
@@ -150,7 +209,6 @@ def _fixup(extension: Operation, liveness: RegisterLivenessQuery) -> bool:
     replace_uses_with(result, wide_result)
     invalidate_operation(extension)
     invalidate_operation(setcc)
-    return True
 
 
 def fixup_setcc(function: MIFunction) -> None:

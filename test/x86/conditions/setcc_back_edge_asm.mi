@@ -1,0 +1,76 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Reduced from libpng's png_do_expand for 1-bit gray rows under PGO: the
+// source pointer steps back a byte when the bit index wraps from 7. Only
+// the back edge reads that step, so placement sinks its zero extension
+// there, away from the SETcc in the loop. SETcc writes only the low byte
+// of r8, which last held the loaded bit, so each iteration's pointer
+// waited for the previous load. fixup_setcc() now finds the extension in
+// the block after the SETcc, as LLVM's X86FixupSetCC does through use
+// lists, and zeroes r8 in front of the comparison.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @expand_bits(ptr, ptr, i64)
+}
+g = import generic
+func @expand_bits {
+  ^entry(%0:state, %sp0:llvm<ptr>, %dp:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [-1]
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [7]
+    g.br
+    > ^loop %0, %n, %sp0, %1
+  ^loop(%6:state, %i:llvm<i64>, %sp:llvm<ptr>, %shift:llvm<i32>):
+    %b:llvm<i8>, %7:state = g.load [align=1] %sp, %6
+    %b32:llvm<i32> = g.zext %b
+    %bit:llvm<i32> = g.lshr %b32, %shift
+    %bit1:llvm<i32> = g.and %bit, %2
+    %neg:llvm<i32> = g.sub [flags=("nsw")] %1, %bit1
+    %v:llvm<i8> = g.trunc %neg
+    %d:llvm<ptr> = g.ptr_add %dp, %i
+    %8:state = g.store [align=1] %v, %d, %7
+    %i.next:llvm<i64> = g.add %i, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %4
+    %is7:llvm<i1> = g.icmp [pred=$g.eq] %shift, %5
+    %dec:llvm<i64> = g.sext %is7
+    %sp.next:llvm<ptr> = g.ptr_add %sp, %dec
+    %s1:llvm<i32> = g.add [flags=("nuw", "nsw")] %shift, %2
+    %shift.next:llvm<i32> = g.select %is7, %1, %s1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %i.next, %sp.next, %shift.next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+// ```output
+// expand_bits:
+// 	.cfi_startproc
+// 	xorl	%ecx, %ecx
+// 	xorl	%eax, %eax
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// 	.p2align	6,,49
+// .LBB0_1:
+// 	shlq	$63, %r8
+// 	sarq	$63, %r8
+// 	addq	%r8, %rdi
+// .LBB0_2:
+// 	movzbl	(%rdi), %r8d
+// 	shrl	%cl, %r8d
+// 	andl	$1, %r8d
+// 	negl	%r8d
+// 	movb	%r8b, (%rsi,%rdx)
+// 	xorl	%r8d, %r8d
+// 	cmpl	$7, %ecx
+// 	leal	1(%rcx), %ecx
+// 	cmovel	%eax, %ecx
+// 	sete	%r8b
+// 	decq	%rdx
+// 	jne	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// ```
