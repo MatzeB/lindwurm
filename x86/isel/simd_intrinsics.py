@@ -42,6 +42,7 @@ from ..operands import CCODE
 
 
 class SimdKind(Enum):
+    CONVERT = auto()
     BINARY = auto()
     PERMUTE = auto()
     SHIFT = auto()
@@ -131,6 +132,27 @@ def _binary(
                 arg,
                 arg,
             )
+
+
+# AVX truncating conversions return the x86 indefinite integer on overflow.
+_add(
+    "avx.cvtt.pd2dq.256",
+    SimdKind.CONVERT,
+    ins.I_VCVTTPD2DQYrr,
+    256,
+    _AVX,
+    VectorType(_I32, 4),
+    VectorType(typ_double, 4),
+)
+_add(
+    "avx.cvtt.ps2dq.256",
+    SimdKind.CONVERT,
+    ins.I_VCVTTPS2DQYrr,
+    256,
+    _AVX,
+    VectorType(_I32, 8),
+    VectorType(typ_float, 8),
+)
 
 
 # Packs: signed words to signed or unsigned bytes, dwords to words.

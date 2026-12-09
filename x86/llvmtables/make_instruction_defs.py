@@ -415,6 +415,8 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
             "CVTPD2PSrr",
             "CVTTPS2DQrr",
             "CVTTPD2DQrr",
+            "CVTTPS2DQrm",
+            "CVTTPD2DQrm",
         ]
         # llvm.fmuladd of vectors, with signed factors and addends.
         + [

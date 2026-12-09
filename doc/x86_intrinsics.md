@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 140 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 142 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 109 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,436 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 1,434 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -1155,8 +1155,8 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx.cvt.pd2.ps.256` | `<4 x float> (<4 x double>)` | `none` | — | D | Missing |
 | `llvm.x86.avx.cvt.pd2dq.256` | `<4 x i32> (<4 x double>)` | `none` | — | D | Missing |
 | `llvm.x86.avx.cvt.ps2dq.256` | `<8 x i32> (<8 x float>)` | `none` | — | D | Missing |
-| `llvm.x86.avx.cvtt.pd2dq.256` | `<4 x i32> (<4 x double>)` | `none` | — | D | Missing |
-| `llvm.x86.avx.cvtt.ps2dq.256` | `<8 x i32> (<8 x float>)` | `none` | — | D | Missing |
+| `llvm.x86.avx.cvtt.pd2dq.256` | `<4 x i32> (<4 x double>)` | `none` | — | D | Well |
+| `llvm.x86.avx.cvtt.ps2dq.256` | `<8 x i32> (<8 x float>)` | `none` | — | D | Well |
 | `llvm.x86.avx.round.pd.256` | `<4 x double> (<4 x double>, i32)` | `none` | 1 | D | Missing |
 | `llvm.x86.avx.round.ps.256` | `<8 x float> (<8 x float>, i32)` | `none` | 1 | D | Missing |
 | `llvm.x86.avx10.mask.getexp.bf16.128` | `<8 x bfloat> (<8 x bfloat>, <8 x bfloat>, i8)` | `none` | — | D | Missing |

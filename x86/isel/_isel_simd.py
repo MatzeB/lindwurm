@@ -14,14 +14,20 @@ from __future__ import annotations
 
 from ir.ir import Operation, Value
 from isel import matchers as g
-from isel.isel import isel_parent
+from isel.isel import isel_map_state, isel_parent
 from mir.mioperation import MIOperationName, new_mi_operation
 
 from .. import isel
 from ..gen import instructions as ins
 from ..gen.features import X86Feature
-from ..operands import add_reg_res
-from ._isel_vectors import _binary, _fold_binary_load, _unary, vector_form
+from ..operands import add_reg_res, add_state_res
+from ._isel_vectors import (
+    _binary,
+    _fold_binary_load,
+    _foldable_load,
+    _unary,
+    vector_form,
+)
 from .isel_context import X86ISel
 from .simd_intrinsics import SIMD_INTRINSICS, SimdIntrinsic, SimdKind
 
@@ -49,6 +55,18 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
     block = isel_parent(ctx, call)
     op = intrinsic.op
     kind = intrinsic.kind
+    if kind is SimdKind.CONVERT:
+        (source,) = arguments
+        match = _foldable_load(ctx, source, hoist_consumer=call)
+        if match is None:
+            return isel._register_move(ctx, block, op, source)
+        load, address = match
+        op = _CONVERT_MEMORY[op]
+        operation = new_mi_operation(op, block)
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+        isel._isel_address_op(ctx, operation, op.OP_src, address)
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+        return add_reg_res(operation, op.RES_dst)
     if kind is SimdKind.BINARY:
         a, b = arguments
         folded = _fold_binary_load(ctx, call, op, a, b, commutative=False, hoist=True)
@@ -83,6 +101,12 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
     isel._isel_reg_op(ctx, operation, op.OP_src2, b)
     flags = add_reg_res(operation, op.RES_EFLAGS)
     return isel._setcc(ctx, block, flags, intrinsic.condition)
+
+
+_CONVERT_MEMORY = {
+    ins.I_VCVTTPD2DQYrr: ins.I_VCVTTPD2DQYrm,
+    ins.I_VCVTTPS2DQYrr: ins.I_VCVTTPS2DQYrm,
+}
 
 
 def blend(
