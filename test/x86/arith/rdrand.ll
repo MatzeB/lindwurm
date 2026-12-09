@@ -1,5 +1,7 @@
 target triple = "x86_64-unknown-linux-gnu"
 
+@failure0 = private unnamed_addr constant [14 x i8] c"RDRAND status\00"
+
 declare {i16, i32} @llvm.x86.rdrand.16()
 declare {i32, i32} @llvm.x86.rdrand.32()
 declare {i64, i32} @llvm.x86.rdrand.64()
@@ -43,6 +45,17 @@ define i1 @random64() "target-features"="+rdrnd" {
 }
 
 
+declare i32 @puts(ptr)
+
+define internal i32 @check(i1 %bad, ptr %message) {
+  br i1 %bad, label %fail, label %pass
+fail:
+  call i32 @puts(ptr %message)
+  ret i32 1
+pass:
+  ret i32 0
+}
+
 define i32 @main() {
   %a = call i1 @random16()
   %b = call i1 @random32()
@@ -50,6 +63,6 @@ define i32 @main() {
   %ab = and i1 %a, %b
   %all = and i1 %ab, %c
   %bad = xor i1 %all, true
-  %result = zext i1 %bad to i32
+  %result = call i32 @check(i1 %bad, ptr @failure0)
   ret i32 %result
 }
