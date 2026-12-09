@@ -530,6 +530,91 @@ fn carry_chain<X>(
     Ok(words)
 }
 
+/// A two-limb product overflows if any partial product or carry reaches limb two.
+pub fn expand_i128_umul_overflow<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+) -> R<(ValueId, ValueId)> {
+    let arguments = cx.call_arguments(operation);
+    let [first, second] = arguments[..] else {
+        return Err("Invalid multiply-with-overflow intrinsic".into());
+    };
+    let a = parts(cx, operation, first)?;
+    let b = parts(cx, operation, second)?;
+    let (alo, ahi, blo, bhi) = (a[0], a[1], b[0], b[1]);
+    let low = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Mul,
+        &I64,
+        &[alo, blo],
+        crate::mir::generic::BinOp::new(),
+    );
+    let mut high = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::UmulHigh,
+        &I64,
+        &[alo, blo],
+        crate::mir::generic::Plain,
+    );
+    let zero = small(cx, operation, 0);
+    let zero_bit = crate::isel::generic_build::build_iconst(cx.context, cx.function, &I1, 0);
+    let high_a = cmp(cx, operation, Predicate::Ne, ahi, zero)?;
+    let high_b = cmp(cx, operation, Predicate::Ne, bhi, zero)?;
+    let mut overflow = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::And,
+        &I1,
+        &[high_a, high_b],
+        crate::mir::generic::BinOp::new(),
+    );
+    for (left, right) in [(ahi, blo), (alo, bhi)] {
+        let cross_low = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::Mul,
+            &I64,
+            &[left, right],
+            crate::mir::generic::BinOp::new(),
+        );
+        let cross_high = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::UmulHigh,
+            &I64,
+            &[left, right],
+            crate::mir::generic::Plain,
+        );
+        let block = cx.block_of(operation);
+        let [sum, carry] = build_values(
+            cx.context,
+            block,
+            GenericOp::AddCarry,
+            [&I64, &I1],
+            &[high, cross_low, zero_bit],
+            Plain,
+        )[..] else {
+            unreachable!("a word and its carry")
+        };
+        high = sum;
+        let nonzero = cmp(cx, operation, Predicate::Ne, cross_high, zero)?;
+        for flag in [carry, nonzero] {
+            overflow = cx.build_value(
+                cx.block_of(operation),
+                GenericOp::Or,
+                &I1,
+                &[overflow, flag],
+                crate::mir::generic::BinOp::new(),
+            );
+        }
+    }
+    let product = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::JoinIntegers,
+        LlvmType::Integer(128),
+        &[low, high],
+        Plain,
+    );
+    Ok((product, overflow))
+}
+
 fn multiply<X>(
     cx: &mut RewriteContext<'_, X>,
     operation: OperationId,

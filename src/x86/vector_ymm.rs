@@ -626,7 +626,22 @@ impl X86VectorLegalization {
             allow_zmm: self.allow_zmm,
             split_gather_lane_stores: false,
         };
-        if self.policy.ymm || !self.features.contains(FeatureAVX2) {
+        if self.policy.ymm {
+            return same();
+        }
+        // Without AVX2, an AVX intrinsic of 256 bits still asks for YMM pieces.
+        let avx_ymm_intrinsic = self.features.contains(super::features::FeatureAVX)
+            && component.iter().any(|&op| {
+                cx.context.opcode(op) == GenericOp::BuiltinCall.id()
+                    && cx
+                        .callee_name(op)
+                        .and_then(|name| super::simd_intrinsics::simd_intrinsic(&name))
+                        .is_some_and(|intrinsic| {
+                            intrinsic.bits == 256
+                                && intrinsic.feature == super::features::FeatureAVX
+                        })
+            });
+        if !self.features.contains(FeatureAVX2) && !avx_ymm_intrinsic {
             return same();
         }
         let ymm = X86VectorLegalization {

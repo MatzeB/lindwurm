@@ -50,6 +50,11 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
     {
         return false;
     }
+    if crate::isel::lower_memops::is_volatile_memcpy(cx.context, operation, 64)
+        .expect("a memory intrinsic")
+    {
+        return false;
+    }
     // Nonvolatile address-space-zero routines with lengths of at most 64 bits.
     let Some(routine) = memory_intrinsic(cx, operation, 64, false).expect("a memory intrinsic")
     else {
@@ -547,6 +552,61 @@ fn expansion_rule(
     expand: Expansion,
 ) -> impl Fn(&mut RewriteContext<'_, GenericExtra>, OperationId) -> bool {
     move |cx, op| expand_intrinsic(cx, op, expand)
+}
+
+fn expand_funnel_shift(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> Result<Option<crate::ir::ValueId>, String> {
+    if let Some(value) = expand_byte_funnel_shift(cx, operation)? {
+        return Ok(Some(value));
+    }
+    crate::isel::expand::expand_non_native_funnel_shift(cx, operation)
+}
+
+fn expand_umul_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    if cx.callee_name(operation).as_deref() != Some("llvm.umul.with.overflow.i128") {
+        return expand_intrinsic(
+            cx,
+            operation,
+            crate::isel::expand::expand_narrow_umul_overflow,
+        );
+    }
+    if !matchers::call_view(cx.context, operation)
+        .expect("a call")
+        .bundles
+        .is_empty()
+    {
+        return false;
+    }
+    let result = cx.result(operation);
+    let mut extracts = Vec::new();
+    for &using in cx.context.value(result).uses() {
+        let crate::ir::OperandOwner::Operation(reader) = cx.context.operand(using).owner else {
+            return false;
+        };
+        if cx.context.opcode(reader) != GenericOp::ExtractValue.id() {
+            return false;
+        }
+        extracts.push(reader);
+    }
+    let (product, overflow) = crate::isel::wide_integers::expand_i128_umul_overflow(cx, operation)
+        .expect("a valid intrinsic");
+    for extract in extracts {
+        let GenericProps::Indices(indices) = matchers::generic(cx.context, extract) else {
+            panic!("an extractvalue's indices");
+        };
+        let [index] = indices.indices[..] else {
+            panic!("an extractvalue of one index");
+        };
+        replace_pure(
+            cx.context,
+            extract,
+            if index == 0 { product } else { overflow },
+        );
+    }
+    replace_pure(cx.context, operation, product);
+    true
 }
 
 fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
@@ -2378,11 +2438,10 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             expansion_rule(expand_three_way_compare),
         )
         .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
-        RewriteRule::new(
-            "R_EXPAND_BYTE_FUNNEL_SHIFT",
-            expansion_rule(expand_byte_funnel_shift),
-        )
-        .on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
+        RewriteRule::new("R_EXPAND_FUNNEL_SHIFT", expansion_rule(expand_funnel_shift))
+            .on_callee_prefixes(&["llvm.fshl.", "llvm.fshr."]),
+        RewriteRule::new("R_EXPAND_UMUL_OVERFLOW", expand_umul_overflow)
+            .on_callee_prefixes(&["llvm.umul.with.overflow."]),
         RewriteRule::new("R_EXPAND_IS_FPCLASS", expansion_rule(expand_is_fpclass))
             .on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
         RewriteRule::new(

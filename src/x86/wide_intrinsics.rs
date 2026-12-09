@@ -16,7 +16,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::features::{
-    Feature, FeatureAVX512, FeatureVAES, FeatureVLX, FeatureVPCLMULQDQ, Features,
+    Feature, FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureVAES, FeatureVLX, FeatureVPCLMULQDQ,
+    Features,
 };
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::generic_build::{
@@ -225,21 +226,129 @@ pub fn split_wide_intrinsic(
             "{name} split lowering requires avx512f and {spelling}"
         ));
     }
+    split_into_halves(
+        cx,
+        call,
+        &format!("{}.256", name.strip_suffix(".512").unwrap_or(&name)),
+        (&wide, &half, lanes / 2),
+        arity,
+        &signature(&half),
+    );
+    Ok(())
+}
+
+/// Each half has independent lane semantics, including PSHUFB's byte indices.
+const LANE_LOCAL_YMM: [(&str, Feature, &str); 6] = [
+    ("llvm.x86.avx.min.ps.256", FeatureAVX, "llvm.x86.sse.min.ps"),
+    ("llvm.x86.avx.max.ps.256", FeatureAVX, "llvm.x86.sse.max.ps"),
+    (
+        "llvm.x86.avx.min.pd.256",
+        FeatureAVX,
+        "llvm.x86.sse2.min.pd",
+    ),
+    (
+        "llvm.x86.avx.max.pd.256",
+        FeatureAVX,
+        "llvm.x86.sse2.max.pd",
+    ),
+    (
+        "llvm.x86.avx2.pshuf.b",
+        FeatureAVX2,
+        "llvm.x86.ssse3.pshuf.b.128",
+    ),
+    (
+        "llvm.x86.avx2.pmul.hr.sw",
+        FeatureAVX2,
+        "llvm.x86.ssse3.pmul.hr.sw.128",
+    ),
+];
+
+/// Use 128-bit forms when a connected vector graph cannot keep YMM pieces.
+pub fn split_lane_local_ymm(
+    cx: &mut RewriteContext<'_, ()>,
+    features: &Features,
+    call: OperationId,
+) -> Result<bool, String> {
+    let name = cx.callee_name(call).unwrap_or_default();
+    let Some(&(_, feature, narrow)) = LANE_LOCAL_YMM.iter().find(|(n, ..)| *n == name) else {
+        return Ok(false);
+    };
+    if !features.contains(feature) {
+        return Ok(false);
+    }
+    let view = matchers::call_view(cx.context, call).expect("a call");
+    let function_type = match view.function_type {
+        Type::Llvm(text) => Some(LlvmType::from_mir_text(text)),
+        _ => None,
+    };
+    let bundles = !view.bundles.is_empty();
+    let invalid = || format!("Invalid vector intrinsic: {name}");
+    let Some(LlvmType::Function { result, .. }) = &function_type else {
+        return Err(invalid());
+    };
+    let wide = (**result).clone();
+    let LlvmType::Vector {
+        element,
+        count: lanes,
+        scalable: false,
+    } = &wide
+    else {
+        return Err(invalid());
+    };
+    let signature = |ty: &LlvmType| LlvmType::Function {
+        result: Box::new(ty.clone()),
+        parameters: vec![ty.clone(), ty.clone()],
+        variadic: false,
+    };
+    if lanes % 2 != 0
+        || function_type.as_ref() != Some(&signature(&wide))
+        || matchers::call_arguments(cx.context, call).len() != 2
+        || bundles
+    {
+        return Err(invalid());
+    }
+    let half_lanes = *lanes / 2;
+    let half = LlvmType::Vector {
+        element: element.clone(),
+        count: half_lanes,
+        scalable: false,
+    };
+    split_into_halves(
+        cx,
+        call,
+        narrow,
+        (&wide, &half, half_lanes),
+        2,
+        &signature(&half),
+    );
+    Ok(true)
+}
+
+fn split_into_halves(
+    cx: &mut RewriteContext<'_, ()>,
+    call: OperationId,
+    name: &str,
+    (wide, half, half_lanes): (&LlvmType, &LlvmType, u64),
+    arity: usize,
+    signature: &LlvmType,
+) {
+    let arguments = matchers::call_arguments(cx.context, call);
     let (vectors, selector) = (&arguments[..arity], &arguments[arity..]);
     let block = cx.block_of(call);
-    let poison = build_poison(cx.context, cx.function, &wide);
+    let poison = build_poison(cx.context, cx.function, wide);
     let mut state = optional_input_state(cx.context, call);
     let mut properties = matchers::generic(cx.context, call).clone();
     if let GenericProps::BuiltinCall(record) = &mut properties {
-        record.callee_name = format!("{}.256", name.strip_suffix(".512").unwrap_or(&name));
-        record.function_type = Type::Llvm(signature(&half).mir_text());
+        record.callee_name = name.to_string();
+        record.function_type = Type::Llvm(signature.mir_text());
     }
+    let lanes = half_lanes * 2;
 
     let mut halves = Vec::new();
-    for start in [0, lanes / 2] {
+    for start in [0, half_lanes] {
         let mut operands: Vec<ValueId> = vectors
             .iter()
-            .map(|&v| shuffle(cx, block, (v, poison), &half, lanes / 2, start))
+            .map(|&v| shuffle(cx, block, (v, poison), half, half_lanes, start))
             .collect();
         operands.extend_from_slice(selector);
         if let Some(input) = state {
@@ -252,18 +361,17 @@ pub fn split_wide_intrinsic(
             &operands,
             properties.clone(),
         );
-        halves.push(cx.context.add_result(piece, (&half).result_type()));
+        halves.push(cx.context.add_result(piece, half.result_type()));
         if state.is_some() {
             state = Some(cx.context.add_result(piece, Type::State));
         }
     }
-    let combined = shuffle(cx, block, (halves[0], halves[1]), &wide, lanes, 0);
+    let combined = shuffle(cx, block, (halves[0], halves[1]), wide, lanes, 0);
     if let Some(state) = state {
         let old = state_result(cx.context, call);
         cx.context.replace_uses_with(old, Some(state));
     }
     replace_pure(cx.context, call, combined);
-    Ok(())
 }
 
 /// A term of a truth table: a built value or a constant of all zero or all one bits (Python's

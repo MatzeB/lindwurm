@@ -179,6 +179,23 @@ fn build() -> HashMap<String, SimdIntrinsic> {
         &int(64),
         &int(8),
     );
+    for (direction, suffix, op, element, feature) in [
+        ("min", "ps", MINPSrr, LlvmType::Float, (FeatureSSE1, "sse")),
+        ("max", "ps", MAXPSrr, LlvmType::Float, (FeatureSSE1, "sse")),
+        ("min", "pd", MINPDrr, LlvmType::Double, SSE2),
+        ("max", "pd", MAXPDrr, LlvmType::Double, SSE2),
+    ] {
+        let family = if suffix == "ps" { "sse" } else { "sse2" };
+        t.binary(
+            &format!("{family}.{direction}.{suffix}"),
+            &format!("avx.{direction}.{suffix}.256"),
+            op,
+            feature,
+            AVX,
+            &element,
+            &element,
+        );
+    }
     t.binary(
         "ssse3.pmul.hr.sw.128",
         "avx2.pmul.hr.sw",
@@ -420,8 +437,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_112_calls() {
-        assert_eq!(build().len(), 112);
+    fn the_table_has_its_120_calls() {
+        assert_eq!(build().len(), 120);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(
             (pack.kind, pack.op, pack.bits),

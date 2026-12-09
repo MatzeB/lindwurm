@@ -152,20 +152,47 @@ pub fn memory_intrinsic(
     size_bits: u64,
     inline: bool,
 ) -> Result<Option<&'static str>, String> {
-    if cx.context.opcode(call) != GenericOp::BuiltinCall.id() {
+    memory_intrinsic_of(cx.context, call, size_bits, inline, false)
+}
+
+/// An ordinary or inline volatile copy the target can lower directly.
+pub fn is_volatile_memcpy(
+    context: &crate::mir::Context,
+    call: OperationId,
+    size_bits: u64,
+) -> Result<bool, String> {
+    let name = matchers::callee_name(context, call).unwrap_or_default();
+    if !name.starts_with("llvm.memcpy.") {
+        return Ok(false);
+    }
+    let inline = name.starts_with("llvm.memcpy.inline.");
+    Ok(memory_intrinsic_of(context, call, size_bits, inline, true)? == Some("memcpy"))
+}
+
+fn memory_intrinsic_of(
+    context: &crate::mir::Context,
+    call: OperationId,
+    size_bits: u64,
+    inline: bool,
+    is_volatile: bool,
+) -> Result<Option<&'static str>, String> {
+    if context.opcode(call) != GenericOp::BuiltinCall.id() {
         return Ok(None);
     }
-    let arguments = cx.call_arguments(call);
-    let types: Vec<LlvmType> = arguments.iter().map(|&a| cx.value_type(a)).collect();
+    let arguments = matchers::call_arguments(context, call);
+    let types: Vec<LlvmType> = arguments
+        .iter()
+        .map(|&a| matchers::value_type(context, a))
+        .collect();
     let volatile = arguments
         .last()
-        .and_then(|&a| matchers::int_constant(cx.context, a));
-    let view = matchers::call_view(cx.context, call).ok_or("a call")?;
+        .and_then(|&a| matchers::int_constant(context, a));
+    let view = matchers::call_view(context, call).ok_or("a call")?;
     let crate::mir::Type::Llvm(text) = view.function_type else {
         return Err("a function type".into());
     };
     let function_type = LlvmType::from_mir_text(text);
-    let name = cx.callee_name(call).ok_or("an intrinsic name")?;
+    let name = matchers::callee_name(context, call).ok_or("an intrinsic name")?;
     let parts: Vec<&str> = name.split('.').collect();
     if parts.len() < 3 || parts[0] != "llvm" {
         return Ok(None);
@@ -211,7 +238,7 @@ pub fn memory_intrinsic(
     if **result != LlvmType::Void || types != expected || *variadic || volatile.is_none() {
         return Err(format!("Invalid memory intrinsic {name}"));
     }
-    if *volatile.unwrap() != BigInt::from(0)
+    if (*volatile.unwrap() != BigInt::from(0)) != is_volatile
         || u64::from(length_bits) > size_bits
         || !view.bundles.is_empty()
         || view.calling_convention != 0

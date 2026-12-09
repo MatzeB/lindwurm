@@ -8,7 +8,7 @@
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{BlockId, OperationId, ValueId};
-use crate::isel::generic_build::{build_constant, build_iconst};
+use crate::isel::generic_build::{ResultType, build_constant, build_iconst};
 use crate::mir::generic::{Fields, Flags, GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -726,6 +726,175 @@ pub fn expand_three_way_compare<X>(
         &info.result,
         &[flags[0], flags[1]],
         crate::mir::generic::BinOp::new(),
+    )))
+}
+
+/// Put a product and its overflow bit into the intrinsic's struct result.
+pub fn build_overflow_result<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+    product: ValueId,
+    overflow: ValueId,
+) -> R<ValueId> {
+    let info = call_info(cx, value).ok_or("an overflow intrinsic without its record")?;
+    let ty = info.result;
+    let empty = crate::isel::generic_build::build_poison(cx.context, cx.function, &ty);
+    let low = cx.build_value(
+        cx.block_of(value),
+        GenericOp::InsertValue,
+        &ty,
+        &[empty, product],
+        crate::mir::generic::Indices::new(vec![0]),
+    );
+    Ok(cx.build_value(
+        cx.block_of(value),
+        GenericOp::InsertValue,
+        &ty,
+        &[low, overflow],
+        crate::mir::generic::Indices::new(vec![1]),
+    ))
+}
+
+/// Compute the full unsigned product in a register wider than the operands.
+pub fn expand_narrow_umul_overflow<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
+    let arguments = cx.call_arguments(value);
+    let [first, second] = arguments[..] else {
+        return Err("Invalid multiply-with-overflow intrinsic".into());
+    };
+    let ty = cx.value_type(first);
+    let Some(bits) = int_bits(&ty).filter(|&bits| bits < 32) else {
+        return Ok(None);
+    };
+    let wide = LlvmType::Integer(if bits <= 16 { 32 } else { 64 });
+    let mut inputs = Vec::new();
+    for argument in [first, second] {
+        inputs.push(cx.build_value(
+            cx.block_of(value),
+            GenericOp::Zext,
+            &wide,
+            &[argument],
+            crate::mir::generic::Cast::new(),
+        ));
+    }
+    let product = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Mul,
+        &wide,
+        &inputs,
+        crate::mir::generic::BinOp::new(),
+    );
+    let low = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Trunc,
+        &ty,
+        &[product],
+        crate::mir::generic::Cast::new(),
+    );
+    let max_value = build_iconst(
+        cx.context,
+        cx.function,
+        &wide,
+        (BigInt::from(1) << bits) - 1,
+    );
+    let overflow = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Icmp,
+        i1(),
+        &[product, max_value],
+        crate::mir::generic::Compare::new(Predicate::Ugt),
+    );
+    build_overflow_result(cx, value, low, overflow).map(Some)
+}
+
+/// Use two ordinary shifts to funnel an integer without an x86 form.
+pub fn expand_non_native_funnel_shift<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
+    let Some(info) = call_info(cx, value) else {
+        return Ok(None);
+    };
+    let ty = info.result.clone();
+    let Some(bits) = int_bits(&ty).filter(|bits| ![8, 16, 32, 64].contains(bits)) else {
+        return Ok(None);
+    };
+    let power_of_two = bits & (bits.wrapping_sub(1)) == 0;
+    if !power_of_two && bits > 64 {
+        return Ok(None);
+    }
+    let [first, second, count] = info.arguments[..] else {
+        return Err(format!("Invalid funnel shift intrinsic {}", info.name));
+    };
+    let amount = if power_of_two {
+        let mask = build_iconst(cx.context, cx.function, &ty, bits - 1);
+        cx.build_value(
+            cx.block_of(value),
+            GenericOp::And,
+            &ty,
+            &[count, mask],
+            crate::mir::generic::BinOp::new(),
+        )
+    } else {
+        let width = build_iconst(cx.context, cx.function, &ty, bits);
+        let entry = cx.function.entry(cx.context).expect("an entry block");
+        let state = crate::mir::state::arbitrary_state(cx.context, entry);
+        let block = cx.block_of(value);
+        crate::isel::generic_build::build_values(
+            cx.context,
+            block,
+            GenericOp::Urem,
+            [(&ty).result_type(), Type::State],
+            &[count, width, state],
+            crate::mir::generic::BinOp::new(),
+        )[0]
+    };
+    let width = build_iconst(cx.context, cx.function, &ty, bits);
+    let opposite = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Sub,
+        &ty,
+        &[width, amount],
+        crate::mir::generic::BinOp::new(),
+    );
+    let left = info.name.starts_with("llvm.fshl.");
+    let shifted_left = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Shl,
+        &ty,
+        &[first, if left { amount } else { opposite }],
+        crate::mir::generic::BinOp::new(),
+    );
+    let shifted_right = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Lshr,
+        &ty,
+        &[second, if left { opposite } else { amount }],
+        crate::mir::generic::BinOp::new(),
+    );
+    let joined = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Or,
+        &ty,
+        &[shifted_left, shifted_right],
+        crate::mir::generic::BinOp::new(),
+    );
+    let zero = build_iconst(cx.context, cx.function, &ty, 0);
+    let nonzero = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Icmp,
+        i1(),
+        &[amount, zero],
+        crate::mir::generic::Compare::new(Predicate::Ne),
+    );
+    Ok(Some(cx.build_value(
+        cx.block_of(value),
+        GenericOp::Select,
+        &ty,
+        &[nonzero, joined, if left { first } else { second }],
+        crate::mir::generic::Select::new(),
     )))
 }
 

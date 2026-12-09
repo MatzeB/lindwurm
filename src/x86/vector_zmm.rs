@@ -532,6 +532,10 @@ pub fn narrow_target_intrinsics(
             } else if is_wide_intrinsic(&name) && widest < 16 {
                 split_wide_intrinsic(cx, &policy.features, operation)?;
                 changed = true;
+            } else if widest < 8
+                && super::wide_intrinsics::split_lane_local_ymm(cx, &policy.features, operation)?
+            {
+                changed = true;
             } else if widest < 16
                 && narrow_masked(cx, operation)
                 && !super::call_rewrites::has_narrow_masked_moves(&policy.features)

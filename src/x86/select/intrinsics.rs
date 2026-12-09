@@ -405,6 +405,14 @@ impl Selector<'_> {
                 self.map_state(call, state);
                 return Ok((state, None));
             }
+            if name == "llvm.x86.sse2.maskmov.dqu" {
+                return self.select_sse2_maskmov_dqu(call);
+            }
+            if name.starts_with("llvm.memcpy.")
+                && crate::isel::lower_memops::is_volatile_memcpy(self.cx, call, 64)?
+            {
+                return self.select_volatile_memcpy(call);
+            }
             if name.starts_with("llvm.masked.store.") {
                 return self.select_masked_memory(call, &name);
             }
@@ -467,6 +475,9 @@ impl Selector<'_> {
         }
         if super::atomics::parse_flag_test(&name).is_some() {
             return self.select_atomic_flag_test(call, &name);
+        }
+        if let Some(opcode) = rdrand_form(&name) {
+            return self.select_rdrand(call, &name, opcode);
         }
         if name.starts_with("llvm.masked.load.") || name.starts_with("llvm.masked.store.") {
             let (state, value) = self.select_masked_memory(call, &name)?;
@@ -698,6 +709,82 @@ impl Selector<'_> {
             value = self.combine(block, if wide { OR64rr } else { OR32rr }, low, high)?;
         }
         Ok(value)
+    }
+
+    /// Read one hardware random value and return success as a zero-extended CF.
+    fn select_rdrand(
+        &mut self,
+        call: OperationId,
+        name: &str,
+        opcode: Opcode,
+    ) -> Result<(Selected, Option<ValueId>)> {
+        if !self.policy.features.contains(FeatureRDRAND) {
+            return Err(format!("{name} requires rdrnd"));
+        }
+        let block = self.parent(call);
+        let input = self.state_input(call);
+        let built = self.build(MachineBuilder::new(opcode, block).state(Input::Later(input)))?;
+        let state = built.state().expect("an rdrand's state");
+        let value = built.result("dst");
+        let flags = built.result("eflags");
+        let success = self.setcc(block, flags, crate::x86::operands::CondCode::BELOW)?;
+        let result = matchers::result_value(self.cx, call);
+        self.aggregate_parts.insert(result, vec![value, success]);
+        self.map_state(call, Selected::Value(state));
+        Ok((Selected::Value(state), None))
+    }
+
+    /// Store the enabled bytes, with the destination in RDI.
+    fn select_sse2_maskmov_dqu(
+        &mut self,
+        call: OperationId,
+    ) -> Result<(Selected, Option<ValueId>)> {
+        if !self.policy.features.contains(FeatureSSE2) {
+            return Err("llvm.x86.sse2.maskmov.dqu requires sse2".into());
+        }
+        let opcode = if self.policy.features.contains(FeatureAVX) {
+            VMASKMOVDQU64
+        } else {
+            MASKMOVDQU64
+        };
+        let arguments = matchers::call_arguments(self.cx, call);
+        let (source, mask, address) = (arguments[0], arguments[1], arguments[2]);
+        let block = self.parent(call);
+        let input = self.state_input(call);
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .state(Input::Later(input))
+                .reg("rdi", Input::Later(address))
+                .reg("src", Input::Later(source))
+                .reg("mask", Input::Later(mask)),
+        )?;
+        let state = built.state().expect("a masked store's state");
+        self.map_state(call, Selected::Value(state));
+        Ok((Selected::Value(state), None))
+    }
+
+    /// Keep the byte reads and writes in the state chain, even for a variable size.
+    fn select_volatile_memcpy(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
+        let arguments = matchers::call_arguments(self.cx, call);
+        let (destination, source, length) = (arguments[0], arguments[1], arguments[2]);
+        let block = self.parent(call);
+        let bits = self.gpr_bits(length)?;
+        let count = if bits < 64 {
+            self.extended(block, length, bits, 64, false)?
+        } else {
+            self.selected(length)?
+        };
+        let input = self.state_input(call);
+        let built = self.build(
+            MachineBuilder::new(REP_MOVSB_64, block)
+                .state(Input::Later(input))
+                .reg("rcx", Input::Now(count))
+                .reg("rdi", Input::Later(destination))
+                .reg("rsi", Input::Later(source)),
+        )?;
+        let state = built.state().expect("a copy's state");
+        self.map_state(call, Selected::Value(state));
+        Ok((Selected::Value(state), None))
     }
 
     /// `llvm.x86.sse42.crc32.N.M(crc, data)`: CRC32, the CRC-32C of `data` continuing `crc`,
@@ -1000,6 +1087,15 @@ impl Selector<'_> {
 
 /// CRC32 by `llvm.x86.sse42.crc32.<crc bits>.<data bits>`: the register and the memory form of
 /// the data operand, and the data's bits.
+fn rdrand_form(name: &str) -> Option<Opcode> {
+    Some(match name {
+        "llvm.x86.rdrand.16" => RDRAND16r,
+        "llvm.x86.rdrand.32" => RDRAND32r,
+        "llvm.x86.rdrand.64" => RDRAND64r,
+        _ => return None,
+    })
+}
+
 fn crc32_forms(name: &str) -> Option<(Opcode, Opcode, u32)> {
     Some(match name {
         "llvm.x86.sse42.crc32.32.8" => (CRC32r32r8, CRC32r32m8, 8),
