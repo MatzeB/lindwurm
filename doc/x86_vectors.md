@@ -47,6 +47,10 @@ requires the numeric aggregate global emission described in `x86_emit.md`.
 `x86/isel/vector_legalize.py:X86VectorLegalization` supplies the policy for
 `isel/vector_legalize.py`. The separate MIR pass runs after LLVM-to-MIR transfer
 and before generic rewrites, scalar legalization and ABI materialization.
+Vectors of `x86_fp80` take scalar lanes. Memory accesses use the packed
+10-byte element stride even though a standalone x86-64 `x86_fp80` alloca
+reserves 16 bytes.
+
 It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 `x86/isel/vector.py`.
 

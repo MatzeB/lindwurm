@@ -23,6 +23,7 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
+    typ_x86_fp80,
 )
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
@@ -277,12 +278,12 @@ def element_bits(typ: VectorType) -> int:
 
 
 def lane_only(typ: VectorType) -> bool:
-    """Integer lanes of a width no x86 vector register holds, `<2 x i2>` or
-    `<4 x i24>`, or wider than 64 bits: vector legalization scalarizes them
+    """Lanes no x86 vector register holds, including x86_fp80 and integers
+    of odd widths or wider than 64 bits: vector legalization scalarizes them
     (doc/vector_legalization.md, "Type actions"), and `element_bits()` has
     no answer for them."""
     element = typ.element_type
-    return (
+    return element is typ_x86_fp80 or (
         isinstance(element, IntegerType)
         and element.bits != 1
         and element.bits not in (8, 16, 32, 64)
