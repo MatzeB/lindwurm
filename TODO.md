@@ -257,8 +257,9 @@ each diagnosed by name and width now:
 3. division/remainder beyond i128 (LLVM's `ExpandLargeDivRem` loop) and
    i65..i127 runtime helpers; sharing i128 quotient/remainder helper calls;
 4. ctpop/ctlz/cttz/bswap/bitreverse at wide widths other than i128, and
-   funnel shifts, rotates, overflow and saturating intrinsics above 64 bits
-   (`isel/expand.py`, `_isel_intrinsics.py`);
+   funnel shifts at non-power-of-two widths above 64 bits, wide overflow
+   intrinsics beyond directly extracted i128 unsigned multiplication,
+   and wide saturating intrinsics (`isel/expand.py`, `_isel_intrinsics.py`);
 5. the packed-vector form of wide equality (`vpxor`/`vptest`, as llc does
    for ClamAV's `cli_scanpe`), ordered comparisons as an `sbb` chain, carry
    chains without masking their operands' top limbs;
@@ -398,8 +399,8 @@ family tables to track later work.
 4. **Carry and borrow.** Done for `addcarry.{32,64}` and
    `subborrow.{32,64}`. Adjacent links keep CF where it can survive, and
    the public result keeps the intrinsic's byte-first field order.
-5. **Random and seed values.** Add `rdrand.*` and `rdseed.*` together,
-   with a real state chain, width-specific results and CF materialization.
+5. **Random and seed values.** `rdrand.*` uses the state chain,
+   width-specific results and CF materialization. Reuse these for `rdseed.*`.
 6. **Scalar bit manipulation and CRC.** Add BMI memory forms and constant
    folds for BEXTR/BZHI. Audit their feature checks. TBM BEXTRI uses a
    different immediate encoding. Keep the current CRC forms and LLVM's

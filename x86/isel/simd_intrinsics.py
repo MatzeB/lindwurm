@@ -150,6 +150,22 @@ for _stem, _op, _from, _to, _feature in (
         _from,
     )
 _binary("sse2.psad.bw", "avx2.psad.bw", ins.I_PSADBWrr, _SSE2, _AVX2, _I64, _I8)
+for _direction, _suffix, _op, _element, _feature in (
+    ("min", "ps", ins.I_MINPSrr, typ_float, (X86Feature.FeatureSSE1, "sse")),
+    ("max", "ps", ins.I_MAXPSrr, typ_float, (X86Feature.FeatureSSE1, "sse")),
+    ("min", "pd", ins.I_MINPDrr, typ_double, _SSE2),
+    ("max", "pd", ins.I_MAXPDrr, typ_double, _SSE2),
+):
+    _family = "sse" if _suffix == "ps" else "sse2"
+    _binary(
+        f"{_family}.{_direction}.{_suffix}",
+        f"avx.{_direction}.{_suffix}.256",
+        _op,
+        _feature,
+        _AVX,
+        _element,
+        _element,
+    )
 _binary(
     "ssse3.pmul.hr.sw.128",
     "avx2.pmul.hr.sw",

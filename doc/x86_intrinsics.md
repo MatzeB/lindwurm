@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 128 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 140 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 109 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,448 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 1,436 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -367,9 +367,9 @@ constant-folding switches. Their individual preconditions still apply.
 |---|---|---|---|---|---|
 | `llvm.x86.addcarry.32` | `{ i8, i32 } (i8, i32, i32)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results, IC | Well |
 | `llvm.x86.addcarry.64` | `{ i8, i64 } (i8, i64, i64)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results, IC | Well |
-| `llvm.x86.rdrand.16` | `{ i16, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
-| `llvm.x86.rdrand.32` | `{ i32, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
-| `llvm.x86.rdrand.64` | `{ i64, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
+| `llvm.x86.rdrand.16` | `{ i16, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Well |
+| `llvm.x86.rdrand.32` | `{ i32, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Well |
+| `llvm.x86.rdrand.64` | `{ i64, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Well |
 | `llvm.x86.rdseed.16` | `{ i16, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
 | `llvm.x86.rdseed.32` | `{ i32, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
 | `llvm.x86.rdseed.64` | `{ i64, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
@@ -501,7 +501,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.movrshi` | `i16 (ptr)` | `read` | — | — | Missing |
 | `llvm.x86.movrsqi` | `i8 (ptr)` | `read` | — | — | Missing |
 | `llvm.x86.movrssi` | `i32 (ptr)` | `read` | — | — | Missing |
-| `llvm.x86.sse2.maskmov.dqu` | `void (<16 x i8>, <16 x i8>, ptr)` | `unknown` | — | IC | Missing |
+| `llvm.x86.sse2.maskmov.dqu` | `void (<16 x i8>, <16 x i8>, ptr)` | `unknown` | — | IC | Well |
 | `llvm.x86.sse3.ldu.dq` | `<16 x i8> (ptr)` | `read` | — | D | Well |
 | `llvm.x86.vbcstnebf162ps128` | `<4 x float> (ptr)` | `argmem: read` | — | D | Missing |
 | `llvm.x86.vbcstnebf162ps256` | `<8 x float> (ptr)` | `argmem: read` | — | D | Missing |
@@ -1061,10 +1061,10 @@ constant-folding switches. Their individual preconditions still apply.
 |---|---|---|---|---|---|
 | `llvm.x86.avx.cmp.pd.256` | `<4 x double> (<4 x double>, <4 x double>, i8)` | `none` | 2 | D | Missing |
 | `llvm.x86.avx.cmp.ps.256` | `<8 x float> (<8 x float>, <8 x float>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.avx.max.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx.max.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx.min.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.avx.min.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.avx.max.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D, IC | Well |
+| `llvm.x86.avx.max.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D, IC | Well |
+| `llvm.x86.avx.min.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D, IC | Well |
+| `llvm.x86.avx.min.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D, IC | Well |
 | `llvm.x86.avx10.fpclass.bf16.128` | `<8 x i1> (<8 x bfloat>, i32)` | `none` | 1 | D | Missing |
 | `llvm.x86.avx10.fpclass.bf16.256` | `<16 x i1> (<16 x bfloat>, i32)` | `none` | 1 | D | Missing |
 | `llvm.x86.avx10.fpclass.bf16.512` | `<32 x i1> (<32 x bfloat>, i32)` | `none` | 1 | D | Missing |
@@ -1137,15 +1137,15 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512fp16.min.ph.512` | `<32 x half> (<32 x half>, <32 x half>, i32)` | `none` | 2 | D, IC | Missing |
 | `llvm.x86.sse.cmp.ps` | `<4 x float> (<4 x float>, <4 x float>, i8)` | `none` | 2 | D | Missing |
 | `llvm.x86.sse.cmp.ss` | `<4 x float> (<4 x float>, <4 x float>, i8)` | `none` | 2 | D, IC | Missing |
-| `llvm.x86.sse.max.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.sse.max.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Well |
 | `llvm.x86.sse.max.ss` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse.min.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.sse.min.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Well |
 | `llvm.x86.sse.min.ss` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Missing |
 | `llvm.x86.sse2.cmp.pd` | `<2 x double> (<2 x double>, <2 x double>, i8)` | `none` | 2 | D | Missing |
 | `llvm.x86.sse2.cmp.sd` | `<2 x double> (<2 x double>, <2 x double>, i8)` | `none` | 2 | D, IC | Missing |
-| `llvm.x86.sse2.max.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.sse2.max.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D, IC | Well |
 | `llvm.x86.sse2.max.sd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D, IC | Missing |
-| `llvm.x86.sse2.min.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D, IC | Missing |
+| `llvm.x86.sse2.min.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D, IC | Well |
 | `llvm.x86.sse2.min.sd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D, IC | Missing |
 
 ### Floating-point conversions and narrowing

@@ -79,6 +79,19 @@ _PARALLEL_INTRINSICS = (
 
 _TERNARY_LOGIC = ("llvm.x86.avx512.pternlog.d.512", "llvm.x86.avx512.pternlog.q.512")
 
+# Each half has independent lane semantics, including PSHUFB's byte indices.
+_LANE_LOCAL_YMM = {
+    "llvm.x86.avx.min.ps.256": (X86Feature.FeatureAVX, "llvm.x86.sse.min.ps"),
+    "llvm.x86.avx.max.ps.256": (X86Feature.FeatureAVX, "llvm.x86.sse.max.ps"),
+    "llvm.x86.avx.min.pd.256": (X86Feature.FeatureAVX, "llvm.x86.sse2.min.pd"),
+    "llvm.x86.avx.max.pd.256": (X86Feature.FeatureAVX, "llvm.x86.sse2.max.pd"),
+    "llvm.x86.avx2.pshuf.b": (X86Feature.FeatureAVX2, "llvm.x86.ssse3.pshuf.b.128"),
+    "llvm.x86.avx2.pmul.hr.sw": (
+        X86Feature.FeatureAVX2,
+        "llvm.x86.ssse3.pmul.hr.sw.128",
+    ),
+}
+
 
 def parallel_wide_intrinsics(features: X86Feature) -> frozenset[str]:
     """Register-only intrinsics that can share a block's read state."""
@@ -138,14 +151,57 @@ def split_wide_intrinsic(
         return
     if X86Feature.FeatureAVX512 | feature not in features:
         raise ValueError(f"{name} split lowering requires avx512f and {spelling}")
+    _split_into_halves(
+        function,
+        call,
+        name.removesuffix(".512") + ".256",
+        wide,
+        half,
+        arity,
+        immediates,
+    )
+
+
+def split_lane_local_ymm(
+    function: MIFunction, features: X86Feature, call: Operation
+) -> bool:
+    """Use 128-bit forms when a connected vector graph cannot keep YMM pieces."""
+    props = call.props(BuiltinCallProperties)
+    form = _LANE_LOCAL_YMM.get(props.callee_name)
+    if form is None or form[0] not in features:
+        return False
+    wide = props.function_type.return_type
+    if (
+        not isinstance(wide, VectorType)
+        or wide.num_elements % 2
+        or props.function_type != FunctionType(wide, (wide, wide), False)
+        or len(g.call_arguments(call)) != 2
+        or props.bundles
+    ):
+        raise ValueError(f"Invalid vector intrinsic: {props.callee_name}")
+    half = VectorType(wide.element_type, wide.num_elements // 2)
+    _split_into_halves(function, call, form[1], wide, half, 2, ())
+    return True
+
+
+def _split_into_halves(
+    function: MIFunction,
+    call: Operation,
+    name: str,
+    wide: VectorType,
+    half: VectorType,
+    arity: int,
+    immediates: tuple[IntegerType, ...],
+) -> None:
+    arguments = g.call_arguments(call)
     vectors = arguments[:arity]
     selector = tuple(arguments[arity:])
     block = call.block
     poison = build_poison(function, wide)
     state = optional_input_state(call)
     properties = replace(
-        props,
-        callee_name=name.removesuffix(".512") + ".256",
+        call.props(BuiltinCallProperties),
+        callee_name=name,
         function_type=FunctionType(half, (half,) * arity + immediates, False),
     )
 

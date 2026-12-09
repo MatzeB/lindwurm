@@ -129,7 +129,11 @@ from x86.isel.vector_shifts import (
     variable_shift_opcode,
     word_shift_multiply,
 )
-from x86.isel.wide_intrinsics import WIDE_INTRINSICS, split_wide_intrinsic
+from x86.isel.wide_intrinsics import (
+    WIDE_INTRINSICS,
+    split_lane_local_ymm,
+    split_wide_intrinsic,
+)
 from x86.isel.ymm_shuffle import Plan, lane_splat, plan_shuffle
 from x86.isel.ymm_shuffle import cost as shuffle_cost
 from x86.isel.zero_tests import zero_test_rules
@@ -1790,6 +1794,10 @@ def narrow_target_intrinsics(
             elif name in WIDE_INTRINSICS and widest < 16:
                 split_wide_intrinsic(function, policy.features, operation)
                 changed = True
+            elif widest < 8 and split_lane_local_ymm(
+                function, policy.features, operation
+            ):
+                changed = True
             elif (
                 widest < 16
                 and _narrow_masked(operation)
@@ -1929,7 +1937,23 @@ def _ymm_policy(
     A graph with a vector of 256 bits at an ABI boundary, which the calling
     convention passes in a YMM register, takes YMM pieces whatever they
     cost (`_touches_wide_abi_vector()`)."""
-    if policy.ymm or X86Feature.FeatureAVX2 not in policy.features:
+    if policy.ymm:
+        return policy
+    if X86Feature.FeatureAVX2 not in policy.features and not (
+        X86Feature.FeatureAVX in policy.features
+        and any(
+            op.name is ops.I_BuiltinCall
+            and (
+                intrinsic := SIMD_INTRINSICS.get(
+                    op.props(BuiltinCallProperties).callee_name
+                )
+            )
+            is not None
+            and intrinsic.bits == 256
+            and intrinsic.feature is X86Feature.FeatureAVX
+            for op in component
+        )
+    ):
         return policy
     ymm = X86VectorLegalization(policy.features, ymm=True)
     abi = _touches_wide_abi_vector(component, arguments)

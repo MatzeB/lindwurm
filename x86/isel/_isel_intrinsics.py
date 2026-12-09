@@ -72,6 +72,7 @@ from isel.isel import (
     isel_map_value,
     isel_parent,
 )
+from isel.lower_memops import is_volatile_memcpy
 from llvm_ir.types import IntegerType, StructType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import is_arbitrary
@@ -588,6 +589,75 @@ def _crc32(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     return add_reg_res(operation, register.RES_dst)
 
 
+_RDRAND = {
+    "llvm.x86.rdrand.16": insn.I_RDRAND16r,
+    "llvm.x86.rdrand.32": insn.I_RDRAND32r,
+    "llvm.x86.rdrand.64": insn.I_RDRAND64r,
+}
+
+
+def isel_rdrand(ctx: X86ISel, call: Operation, name: str) -> Value:
+    """Read one hardware random value and return success as a zero-extended CF."""
+    if X86Feature.FeatureRDRAND not in ctx.policy.features:
+        raise ValueError(f"{name} requires rdrnd")
+    block = isel_parent(ctx, call)
+    op = _RDRAND[name]
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+    state = add_state_res(operation, op.RES_state)
+    value = add_reg_res(operation, op.RES_dst)
+    flags = add_reg_res(operation, op.RES_EFLAGS)
+    ctx.aggregate_parts[g.result_value(call)] = (
+        value,
+        isel._setcc(ctx, block, flags, CCODE.CARRY),
+    )
+    isel_map_state(ctx, call, state)
+    return state
+
+
+def isel_sse2_maskmov_dqu(ctx: X86ISel, call: Operation) -> Value:
+    """Store the enabled bytes, with the destination in RDI."""
+    if X86Feature.FeatureSSE2 not in ctx.policy.features:
+        raise ValueError("llvm.x86.sse2.maskmov.dqu requires sse2")
+    op = (
+        insn.I_VMASKMOVDQU64
+        if X86Feature.FeatureAVX in ctx.policy.features
+        else insn.I_MASKMOVDQU64
+    )
+    source, mask, address = g.call_arguments(call)
+    operation = new_mi_operation(op, isel_parent(ctx, call))
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+    isel._isel_reg_op(ctx, operation, op.OP_RDI, address)
+    isel._isel_reg_op(ctx, operation, op.OP_src, source)
+    isel._isel_reg_op(ctx, operation, op.OP_mask, mask)
+    state = add_state_res(operation, op.RES_state)
+    isel_map_state(ctx, call, state)
+    return state
+
+
+def _volatile_memcpy(ctx: X86ISel, call: Operation) -> Value:
+    """Keep the byte reads and writes in the state chain, even for a variable size."""
+    destination, source, length, _volatile = g.call_arguments(call)
+    block = isel_parent(ctx, call)
+    bits = isel._gpr_bits(length)
+    count = (
+        isel._isel_extended(ctx, block, length, bits, 64, signed=False)
+        if bits < 64
+        else _selected(ctx, length)
+    )
+    op = insn.I_REP_MOVSB_64
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+    add_reg_op(operation, op.OP_RCX, count)
+    isel._isel_reg_op(ctx, operation, op.OP_RDI, destination)
+    isel._isel_reg_op(ctx, operation, op.OP_RSI, source)
+    state = add_state_res(operation, op.RES_state)
+    for result in (op.RES_RCX, op.RES_RDI, op.RES_RSI):
+        add_reg_res(operation, result)
+    isel_map_state(ctx, call, state)
+    return state
+
+
 def select_intrinsic(
     ctx: X86ISel, llvm_call: Operation, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
@@ -601,6 +671,15 @@ def select_intrinsic(
         return select_atomic_bit_test(ctx, llvm_call)
     if is_atomic_flag_test(name):
         return select_atomic_flag_test(ctx, llvm_call)
+    if name in _RDRAND:
+        if (state := ctx.state_map.get(llvm_call)) is not None:
+            assert isinstance(state, Value)
+            return state, None
+        return isel_rdrand(ctx, llvm_call, name), None
+    if name == "llvm.x86.sse2.maskmov.dqu":
+        return isel_sse2_maskmov_dqu(ctx, llvm_call), None
+    if name.startswith("llvm.memcpy.") and is_volatile_memcpy(llvm_call, 64):
+        return _volatile_memcpy(ctx, llvm_call), None
     parts = name.split(".")
     base = parts[1] if len(parts) > 1 else ""
     if base in ("ctlz", "cttz", "ctpop", "bswap", "bitreverse"):

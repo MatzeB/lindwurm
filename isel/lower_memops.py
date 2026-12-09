@@ -250,7 +250,20 @@ def inline_memory_intrinsic_routine(value: Operation, size_bits: int) -> str | N
     return _memory_intrinsic(value, size_bits, inline=True)
 
 
-def _memory_intrinsic(value: Operation, size_bits: int, *, inline: bool) -> str | None:
+def is_volatile_memcpy(value: Operation, size_bits: int) -> bool:
+    """An ordinary or inline volatile copy the target can lower directly."""
+    name = builtin_name(value)
+    if not name.startswith("llvm.memcpy."):
+        return False
+    inline = name.startswith("llvm.memcpy.inline.")
+    return (
+        _memory_intrinsic(value, size_bits, inline=inline, is_volatile=True) == "memcpy"
+    )
+
+
+def _memory_intrinsic(
+    value: Operation, size_bits: int, *, inline: bool, is_volatile: bool = False
+) -> str | None:
     if value.name is not ops.I_BuiltinCall:
         return None
     arguments = g.call_arguments(value)
@@ -290,7 +303,7 @@ def _memory_intrinsic(value: Operation, size_bits: int, *, inline: bool) -> str 
     ):
         raise ValueError(f"Invalid memory intrinsic {name}")
     if (
-        volatile != 0
+        (volatile != 0) != is_volatile
         or length_type.bits > size_bits
         or bundles
         or convention != 0

@@ -489,6 +489,52 @@ def _carry_chain(
     return words
 
 
+def expand_i128_umul_overflow(operation: Operation) -> tuple[Value, Value]:
+    """A two-limb product overflows if any partial product or carry reaches limb two."""
+    block = operation.block
+    first, second = g.call_arguments(operation)
+    alo, ahi = _parts(block, first)
+    blo, bhi = _parts(block, second)
+    low = build_value(block, ops.I_Mul, _LIMB, (alo, blo), BinOpProperties())
+    high = build_value(block, I_UMulHigh, _LIMB, (alo, blo), MIOperationProperties())
+    zero = _constant(block, 0)
+    zero_bit = build_iconst(function_of(block), _BIT, 0)
+    both_high = build_value(
+        block,
+        ops.I_And,
+        _BIT,
+        (_cmp(block, Predicate.NE, ahi, zero), _cmp(block, Predicate.NE, bhi, zero)),
+        BinOpProperties(),
+    )
+    overflow = both_high
+    for left, right in ((ahi, blo), (alo, bhi)):
+        cross_low = build_value(
+            block, ops.I_Mul, _LIMB, (left, right), BinOpProperties()
+        )
+        cross_high = build_value(
+            block, I_UMulHigh, _LIMB, (left, right), MIOperationProperties()
+        )
+        high, carry = build_values(
+            block,
+            I_AddCarry,
+            (_LIMB, _BIT),
+            (high, cross_low, zero_bit),
+            MIOperationProperties(),
+        )
+        for flag in (carry, _cmp(block, Predicate.NE, cross_high, zero)):
+            overflow = build_value(
+                block, ops.I_Or, _BIT, (overflow, flag), BinOpProperties()
+            )
+    product = build_value(
+        block,
+        I_JoinIntegers,
+        IntegerType(128),
+        (low, high),
+        MIOperationProperties(),
+    )
+    return product, overflow
+
+
 def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:
     block = operation.block
     typ = g.value_type(operation.results[0])

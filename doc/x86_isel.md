@@ -3000,6 +3000,8 @@ this hook.
   below. Memcpy uses parallel load/store pairs, joined at the end. Memmove
   joins all parallel reads before a serial store sequence; memset joins
   parallel stores. See [memory expansion](isel.md#small-memory-intrinsics).
+  Volatile copies in address space zero use an ordered `rep movsb`. A
+  register count handles variable lengths and zero performs no accesses.
 - **`memcmp` and `bcmp`** of small constant sizes expand into loads and
   comparisons before that (`rewrite_memcmp()`, doc/isel.md "Comparing
   memory") with LLVM's x86 choices (`memcmp_policy()` in

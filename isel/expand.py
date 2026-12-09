@@ -16,6 +16,7 @@ from isel.generic_build import (
     build_constant,
     build_iconst,
     build_value,
+    build_values,
     function_of,
 )
 from isel.generic_ops import (
@@ -27,7 +28,7 @@ from isel.generic_ops import (
     SelectProperties,
 )
 from isel.rewrite_utils import declare_function
-from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode
+from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode, PoisonValue
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import (
     FunctionType,
@@ -40,7 +41,9 @@ from llvm_ir.types import (
     typ_i1,
     typ_x86_fp80,
 )
+from mir.arbitrary import arbitrary_state
 from mir.mioperation import MIOperationName, MIOperationProperties
+from mir.mistate import type_state
 
 _SATURATING = ("llvm.uadd.sat", "llvm.usub.sat", "llvm.sadd.sat", "llvm.ssub.sat")
 
@@ -736,6 +739,118 @@ def expand_three_way_compare(value: Operation) -> Value | None:
         typ,
         (flags[0], flags[1]),
         BinOpProperties(),
+    )
+
+
+def build_overflow_result(value: Operation, product: Value, overflow: Value) -> Value:
+    """Put a product and its overflow bit into the intrinsic's struct result."""
+    typ = g.call_properties(value).function_type.return_type
+    block = value.block
+    empty = build_constant(function_of(block), PoisonValue(typ))
+    low = build_value(
+        block, generic_ops.I_InsertValue, typ, (empty, product), IndicesProperties((0,))
+    )
+    return build_value(
+        block, generic_ops.I_InsertValue, typ, (low, overflow), IndicesProperties((1,))
+    )
+
+
+def expand_narrow_umul_overflow(value: Operation) -> Value | None:
+    """Compute the full unsigned product in a register wider than the operands."""
+    first, second = g.call_arguments(value)
+    typ = g.value_type(first)
+    if not isinstance(typ, IntegerType) or typ.bits >= 32:
+        return None
+    block = value.block
+    function = function_of(block)
+    wide = IntegerType(32 if typ.bits <= 16 else 64)
+    inputs = tuple(
+        build_value(block, generic_ops.I_ZExt, wide, (arg,), CastProperties())
+        for arg in (first, second)
+    )
+    product = build_value(block, generic_ops.I_Mul, wide, inputs, BinOpProperties())
+    low = build_value(block, generic_ops.I_Trunc, typ, (product,), CastProperties())
+    max_value = build_iconst(function, wide, (1 << typ.bits) - 1)
+    overflow = build_value(
+        block,
+        generic_ops.I_ICmp,
+        typ_i1,
+        (product, max_value),
+        CompareProperties(pred=Predicate.UGT),
+    )
+    return build_overflow_result(value, low, overflow)
+
+
+def expand_non_native_funnel_shift(value: Operation) -> Value | None:
+    """Use two ordinary shifts to funnel an integer without an x86 form."""
+    typ = g.call_properties(value).function_type.return_type
+    if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
+        return None
+    bits = typ.bits
+    power_of_two = bits & (bits - 1) == 0
+    if not power_of_two and bits > 64:
+        return None
+    first, second, count = g.call_arguments(value)
+    block = value.block
+    function = function_of(block)
+    if power_of_two:
+        amount = build_value(
+            block,
+            generic_ops.I_And,
+            typ,
+            (count, build_iconst(function, typ, bits - 1)),
+            BinOpProperties(),
+        )
+    else:
+        amount, _state = build_values(
+            block,
+            generic_ops.I_URem,
+            (typ, type_state),
+            (count, build_iconst(function, typ, bits), arbitrary_state(function)),
+            BinOpProperties(),
+        )
+    opposite = build_value(
+        block,
+        generic_ops.I_Sub,
+        typ,
+        (build_iconst(function, typ, bits), amount),
+        BinOpProperties(),
+    )
+    left = value.props(BuiltinCallProperties).callee_name.startswith("llvm.fshl.")
+    shifted_left = build_value(
+        block,
+        generic_ops.I_Shl,
+        typ,
+        (first, amount if left else opposite),
+        BinOpProperties(),
+    )
+    shifted_right = build_value(
+        block,
+        generic_ops.I_LShr,
+        typ,
+        (second, opposite if left else amount),
+        BinOpProperties(),
+    )
+    joined = build_value(
+        block,
+        generic_ops.I_Or,
+        typ,
+        (shifted_left, shifted_right),
+        BinOpProperties(),
+    )
+    nonzero = build_value(
+        block,
+        generic_ops.I_ICmp,
+        typ_i1,
+        (amount, build_iconst(function, typ, 0)),
+        CompareProperties(pred=Predicate.NE),
+    )
+    return build_value(
+        block,
+        generic_ops.I_Select,
+        typ,
+        (nonzero, joined, first if left else second),
+        SelectProperties(),
     )
 
 

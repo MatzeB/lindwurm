@@ -40,6 +40,8 @@ from isel.expand import (
     expand_integer_intrinsic,
     expand_is_fpclass,
     expand_minmax,
+    expand_narrow_umul_overflow,
+    expand_non_native_funnel_shift,
     expand_odd_bit_count,
     expand_odd_bitreverse,
     expand_three_way_compare,
@@ -93,6 +95,7 @@ from isel.generic_rewrite import (
     rewrite_generic_mir,
 )
 from isel.libcalls import expand_memory_intrinsic
+from isel.lower_memops import is_volatile_memcpy
 from isel.rewrite import (
     RewriteContext,
     RewriteRule,
@@ -107,7 +110,7 @@ from isel.rewrite_utils import (
     replace_pure,
 )
 from isel.vector_legalize import constant_lane
-from isel.wide_integers import expand_i128_bit_intrinsic
+from isel.wide_integers import expand_i128_bit_intrinsic, expand_i128_umul_overflow
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -251,6 +254,8 @@ def _lower_memory_call(_ctx: RewriteContext, operation: Operation) -> bool:
     """`llvm.memcpy`, `llvm.memmove` and `llvm.memset` as calls of the C
     library's functions."""
     if g.call_properties(operation).bundles:
+        return False
+    if is_volatile_memcpy(operation, 64):
         return False
     call = expand_memory_intrinsic(
         operation, size_type=IntegerType(64), int_type=IntegerType(32)
@@ -483,9 +488,39 @@ R_EXPAND_THREE_WAY_COMPARE = RewriteRule(
     partial(_expand_intrinsic, expand=expand_three_way_compare),
     callee_prefixes=("llvm.scmp.", "llvm.ucmp."),
 )
-R_EXPAND_BYTE_FUNNEL_SHIFT = RewriteRule(
-    partial(_expand_intrinsic, expand=expand_byte_funnel_shift),
-    callees=("llvm.fshl.i8", "llvm.fshr.i8"),
+
+
+def _expand_funnel_shift(operation: Operation) -> Value | None:
+    return expand_byte_funnel_shift(operation) or expand_non_native_funnel_shift(
+        operation
+    )
+
+
+def _expand_umul_overflow(ctx: RewriteContext, operation: Operation) -> bool:
+    if callee_name(operation) != "llvm.umul.with.overflow.i128":
+        return _expand_intrinsic(ctx, operation, expand_narrow_umul_overflow)
+    if g.call_properties(operation).bundles:
+        return False
+    extracts: list[Operation] = []
+    for use in g.result_value(operation).uses:
+        if not isinstance(use, OpOperand) or use.owner.name is not ops.I_ExtractValue:
+            return False
+        extracts.append(use.owner)
+    parts = expand_i128_umul_overflow(operation)
+    for extract in extracts:
+        (index,) = extract.props(IndicesProperties).indices
+        replace_pure(extract, parts[index])
+    replace_pure(operation, parts[0])
+    return True
+
+
+R_EXPAND_FUNNEL_SHIFT = RewriteRule(
+    partial(_expand_intrinsic, expand=_expand_funnel_shift),
+    callee_prefixes=("llvm.fshl.", "llvm.fshr."),
+)
+R_EXPAND_UMUL_OVERFLOW = RewriteRule(
+    _expand_umul_overflow,
+    callee_prefixes=("llvm.umul.with.overflow.",),
 )
 R_EXPAND_IS_FPCLASS = RewriteRule(
     partial(_expand_intrinsic, expand=expand_is_fpclass),
@@ -1633,7 +1668,8 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_EXPAND_SATURATING,
         R_EXPAND_ABS,
         R_EXPAND_THREE_WAY_COMPARE,
-        R_EXPAND_BYTE_FUNNEL_SHIFT,
+        R_EXPAND_FUNNEL_SHIFT,
+        R_EXPAND_UMUL_OVERFLOW,
         R_EXPAND_IS_FPCLASS,
         R_EXPAND_FLOAT_MINMAX,
         # Before the expansion, which would make their RMWs loops.
