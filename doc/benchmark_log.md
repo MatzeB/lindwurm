@@ -47,6 +47,52 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-09 03:50 UTC `1ca6e8732` — SETCC widened when its zero extension is in the next block
+
+The late SETCC fixup now also widens a SETCC whose `movzbl` sits in a
+block whose only predecessor is the SETCC's block, as LLVM's
+`X86FixupSetCC` does. Under PGO, libpng's `png_do_expand` 1-bit gray
+loop (not unrolled, with the old training) kept `sete` merging into the
+eax that held the loaded byte, a loop-carried chain of about 13 cycles.
+Against its base `b377a3826`, LLVM 23.1.0, Zen 5, `--march native`,
+compilerbench `f2abb98`: assembly compared on default, folly, zstd,
+spec2006-redist, openssl, cpython and imagecodecs, plain and PGO+ThinLTO;
+DynamoRIO instructions of the whole process and perf cycles (one run
+each) for the workloads whose assembly changed.
+
+| Workloads | Instructions, PGO | Cycles, PGO | Instructions, plain | Cycles, plain |
+| --- | ---: | ---: | ---: | ---: |
+| imagecodecs (9), geomean | +0.00% | -0.00% | +0.00% | -0.14% |
+| imagecodecs `png-errors` | 0 | +0.05% | 0 | +0.04% |
+| imagecodecs `png-image` | 0 | -0.13% | 0 | -0.45% |
+| imagecodecs `png-read` | +3.3k | -0.09% | +3.3k | -0.12% |
+| imagecodecs `jpeg-errors` | 0 | +0.07% | 0 | -0.46% |
+| spec (17), geomean | +0.00% | -0.14% train | -0.00% | not timed |
+| openssl (22), geomean | +0.00% | -0.07% | +0.00% | not timed |
+| openssl `ecdh`, `rsa` | 0 | -0.7% | 0 | |
+| openssl `hmac-blake2b-512` | 0 | +0.4% | 0 | |
+| cpython (26), geomean | +0.01% | not timed | +0.00% | not timed |
+| zstd (4), geomean | +0.05% | not timed | +0.00% | not timed |
+| folly (3 plain), default (1) | unchanged / 0 | not timed | +0.00% | not timed |
+
+The fix swaps a back-edge `movzbl` for an `xor` before the flags
+producer, so counts stay flat; executed `setcc` changes by +14 and
+extensions by -3k in cpython PGO. CPython's PGO rises, `fannkuch` and
+`nqueens` +0.2%, lie in unchanged allocator paths (`list_dealloc`,
+`PyMem_Malloc`/`Free`/`Realloc`, `*_dealloc`). No cycle change leaves
+the noise of these single runs.
+
+The PNG PGO gap the fix was made for had already closed in the base:
+compilerbench `532b07e` and `f2abb98` added gray images and the image,
+write and interlace paths to `png-train`, which had trained the gray
+loops with zero counts. Base PGO cycles against the same `b377a3826`
+build with the old training (2026-12-08, `claude_2_ic_llc`):
+`png-errors` 2253M to 1865M (-17%), `png-image` 1858M to 1480M (-20%),
+`png-read` 1667M to 1412M (-15%). The fix is kept for its shape: a badly
+profiled loop no longer gets the chain. The runs are in
+`~/bench_reports_keep/claude_2_setcc_xblock/gate/out`.
+
+
 ## 2026-12-08 21:53 UTC `816694233` — Widen signed JPEG table indices
 
 The retained imagecodecs experiment used base `3b0be579c` and candidate
