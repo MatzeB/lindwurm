@@ -12,7 +12,7 @@ use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::LlvmType;
-use crate::x86::builder::MachineBuilder;
+use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::FeatureAVX;
 use crate::x86::instructions::*;
 use crate::x86::simd_intrinsics::{SimdIntrinsic, SimdKind, simd_intrinsic};
@@ -73,6 +73,30 @@ impl Selector<'_> {
         let block = self.parent(call);
         let op = intrinsic.op;
         match intrinsic.kind {
+            SimdKind::Convert => {
+                let source = arguments[0];
+                let fold = super::fold::Fold {
+                    hoist_consumer: Some(call),
+                    ..super::fold::Fold::default()
+                };
+                let Some((load, address)) = self.foldable_vector_load_with(source, &fold)? else {
+                    return self.register_move(block, op, source);
+                };
+                let opcode = match op {
+                    VCVTTPD2DQYrr => VCVTTPD2DQYrm,
+                    VCVTTPS2DQYrr => VCVTTPS2DQYrm,
+                    _ => unreachable!("a truncating conversion"),
+                };
+                let state = self.state_input(load);
+                let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
+                let builder = self.with_address(builder, "src", &address, false)?;
+                let built = self.build(builder)?;
+                self.map_state(
+                    load,
+                    Selected::Value(built.state().expect("the memory form's state")),
+                );
+                Ok(built.result("dst"))
+            }
             SimdKind::Binary => {
                 let (a, b) = (arguments[0], arguments[1]);
                 let bits = vector_bits(&intrinsic.result)?;

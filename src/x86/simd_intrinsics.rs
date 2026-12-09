@@ -6,6 +6,8 @@
 //! `PACKUSWBrr` (whose YMM form selection takes for 256 bits), the feature AVX2, the result
 //! `<32 x i8>` and two arguments `<16 x i16>`. The kinds:
 //!
+//! - `Convert`: `op a` of the one argument, the AVX truncating conversions of 256 bits (`op` is
+//!   their YMM instruction), which return the x86 indefinite integer on overflow.
 //! - `Binary`: `op a, b` of the two arguments: the packs, PSADBW, the horizontal additions and
 //!   subtractions, PMULHRSW, PSIGN, PAVG, the per-lane shifts of AVX2 and VPERMILPS/PD by a
 //!   variable control.
@@ -28,6 +30,7 @@ use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimdKind {
+    Convert,
     Binary,
     Permute,
     Shift,
@@ -148,6 +151,27 @@ impl Table {
 
 fn build() -> HashMap<String, SimdIntrinsic> {
     let mut t = Table(HashMap::default());
+    // AVX truncating conversions return the x86 indefinite integer on overflow.
+    t.add(
+        "avx.cvtt.pd2dq.256",
+        SimdKind::Convert,
+        VCVTTPD2DQYrr,
+        256,
+        AVX,
+        vector(int(32), 128),
+        vec![vector(LlvmType::Double, 256)],
+        None,
+    );
+    t.add(
+        "avx.cvtt.ps2dq.256",
+        SimdKind::Convert,
+        VCVTTPS2DQYrr,
+        256,
+        AVX,
+        vector(int(32), 256),
+        vec![vector(LlvmType::Float, 256)],
+        None,
+    );
     // Packs: signed words to signed or unsigned bytes, dwords to words.
     for (stem, op, from, to, feature) in [
         ("packsswb", PACKSSWBrr, 16, 8, SSE2),
@@ -437,8 +461,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_120_calls() {
-        assert_eq!(build().len(), 120);
+    fn the_table_has_its_122_calls() {
+        assert_eq!(build().len(), 122);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(
             (pack.kind, pack.op, pack.bits),
