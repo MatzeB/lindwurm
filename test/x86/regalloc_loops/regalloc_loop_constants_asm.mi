@@ -105,30 +105,31 @@ func @walk {
 // 	movl	$244, %ebx
 // 	movl	$3, %r14d
 // 	movq	%rdi, %rax
+// 	jmp	.LBB0_8
 // 	.p2align	4
 // .LBB0_2:
-// 	movl	8(%rax), %ecx
-// 	cmpl	$7, %ecx
-// 	ja	.LBB0_9
-// 	btl	%ecx, %ebx
-// 	jae	.LBB0_6
-// 	movq	(%rax), %rax
-// .LBB0_5:
-// 	testq	%rax, %rax
-// 	jne	.LBB0_2
-// 	jmp	.LBB0_9
-// 	.p2align	4
-// .LBB0_6:
 // 	xorl	%edi, %edi
 // 	btl	%ecx, %r14d
-// 	jb	.LBB0_8
+// 	jb	.LBB0_4
 // 	movq	16(%rax), %rdi
-// .LBB0_8:
+// .LBB0_4:
 // 	movq	32(%rax), %r15
 // 	movq	%rax, %rsi
 // 	callq	*24(%rax)
 // 	movq	%r15, last_tag(%rip)
-// 	jmp	.LBB0_5
+// 	jmp	.LBB0_7
+// 	.p2align	4
+// .LBB0_5:
+// 	btl	%ecx, %ebx
+// 	jae	.LBB0_2
+// 	movq	(%rax), %rax
+// .LBB0_7:
+// 	testq	%rax, %rax
+// 	je	.LBB0_9
+// .LBB0_8:
+// 	movl	8(%rax), %ecx
+// 	cmpl	$7, %ecx
+// 	jbe	.LBB0_5
 // .LBB0_9:
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 24

@@ -220,7 +220,11 @@ and loop compaction keep ordinary conditional regions and loops together.
    the scan on every search and fell into the copy of its empty case; it
    now branches to the empty case and falls into the scan, as llc lays it
    out. A header linked to another member of its loop keeps its latch
-   (`_latch_wants_top()`). Loop
+   (`_latch_wants_top()`), and so does a header whose block in front has
+   no other successor: that block has no other way to fall, and taking
+   the header from the latch only reorders the loop around the jump that
+   enters it, which in large functions moved loop nests the guard case
+   never touches. Loop
    compaction (step 5) then keeps each loop's members together, so a cold
    member goes to the end of its loop rather than of the function. A ring
    is cut where the walk first reaches it: entering the

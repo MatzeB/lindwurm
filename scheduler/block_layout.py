@@ -1642,9 +1642,14 @@ def _latch_yields(
     loop. Rotation cuts the loop's ring again once compaction has ordered
     its members, and may put the header first; but by then the block in
     front of the loop has fallen into its other successor, and that stays
-    between them. The latch gives way while it is not placed yet; loops
-    around a call of the function itself keep the greedy cut.
+    between them. The latch gives way while it is not placed yet, and only
+    to a branch; loops around a call of the function itself keep the
+    greedy cut.
     """
+    # Only a branch: a block with the header as its one successor gains
+    # nothing over the jump into the rotated loop.
+    if len({forward.get(edge.dest, edge.dest) for edge in block.outs}) < 2:
+        return False
     loop = loops.node2loop[header]
     first = loop.members[0]
     assert isinstance(first, Block)
