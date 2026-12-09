@@ -297,11 +297,12 @@ pub enum TypeAction {
     Scalarize,
 }
 
-/// Integer lanes of a width no x86 vector register holds, or wider than 64 bits: they go lane by
-/// lane.
+/// Lanes no x86 vector register holds, including x86_fp80 and integers of odd widths or wider
+/// than 64 bits: they go lane by lane.
 pub fn lane_only(ty: &LlvmType) -> bool {
     matches!(ty, LlvmType::Vector { element, .. }
-        if matches!(**element, LlvmType::Integer(bits) if bits != 1 && ![8, 16, 32, 64].contains(&bits)))
+        if matches!(**element, LlvmType::X86Fp80)
+            || matches!(**element, LlvmType::Integer(bits) if bits != 1 && ![8, 16, 32, 64].contains(&bits)))
 }
 
 /// The bits of a lane of an x86 vector.
