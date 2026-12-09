@@ -447,9 +447,15 @@ labels and the `.debug_*` sections at the end are left out
 (`code_lines()` in `x86/debug_info.py`); any other difference is a bug.
 The differential script checks this on every input (for `--debugify`
 against opt's output stripped, as opt's printing alone may change what we
-compile), and `test/unit/test_debug_code_invariance.py` on the committed
-inputs, one of them `test/debuginfo/debugify_dispatch.ll`, whose records
-once kept target reads from folding into the jumps.
+compile), and also against our code for `opt --strip-debug`'s output: our
+stripping shares `drop_debug_instructions()` with the pipeline, so a debug
+use that survives it changes both alike (the wrappers of the values records
+describe once did, and kept counters from strength reduction).
+`test/unit/test_debug_code_invariance.py` checks the committed inputs, and
+compares two of them with their copies without debug information:
+`test/debuginfo/debugify_dispatch.ll`, whose records once kept target
+reads from folding into the jumps, and `lsr_exit_value_debug.ll`, whose
+counter they kept alive.
 
 ## Toolchain notes
 
