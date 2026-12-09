@@ -787,7 +787,7 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
     let kept = crate::x86::callee_saves::saved_registers(cx, function);
     for &block in blocks[..blocks.len() - 1]
         .iter()
-        .filter(|&&b| !never_reached(cx, b))
+        .filter(|&&b| !never_reached(cx, b) && !crate::mir::returns_twice::is_dispatch(cx, b))
     {
         let Some(state) = at_entry.get(&block) else {
             continue;

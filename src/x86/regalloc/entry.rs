@@ -35,6 +35,29 @@ use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> AllocState {
     let mut state = AllocState::default();
     let predecessors = env.cx.predecessors(block);
+    if env.cx.block(block).properties.abnormal_entry {
+        // Entered with every register clobbered: what lives in is in memory, fixed arguments in
+        // their registers (doc/returns_twice.md).
+        let live_ins: Vec<ValueId> = env.ctx.liveness[&block]
+            .live_in
+            .iter()
+            .filter(|&v| {
+                env.cx.value(v).owner != crate::ir::ValueProducer::Block(block)
+                    && tracked(env.cx, &env.ctx, v)
+            })
+            .collect();
+        for value in live_ins {
+            // Stored at the definition, which dominates the block.
+            yield_register(env, &mut state, value);
+        }
+        for argument in block_arguments(env.cx, &env.ctx, block) {
+            let Type::Register(fixed) = &env.cx.value(argument).ty else {
+                panic!("a fixed-register argument of an abnormal entry")
+            };
+            state.register.insert(argument, fixed.register);
+        }
+        return state;
+    }
     if predecessors.is_empty() {
         for argument in block_arguments(env.cx, &env.ctx, block) {
             let Type::Register(fixed) = &env.cx.value(argument).ty else {

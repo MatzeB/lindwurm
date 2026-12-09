@@ -100,9 +100,10 @@ pub enum GenericOp {
     ArbitraryState,
     StateJoin,
     LoopInfinite,
+    AbnormalDispatch,
     FrameSetup,
 }
-pub const GENERIC_OP_COUNT: usize = 95;
+pub const GENERIC_OP_COUNT: usize = 96;
 
 /// Which record of `GenericProps` an opcode carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +160,7 @@ pub enum ControlFlow {
     Exit,
     Noreturn,
     Always,
+    Dispatch,
     Invoke,
 }
 
@@ -1322,6 +1324,17 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         traits: &[GenericTrait::MiOperation, GenericTrait::Terminator],
         props: PropsKind::Plain,
         control_flow: ControlFlow::Always,
+        allowed_flags: 0,
+        predicates: PredicateSet::None,
+        state_slots: &[],
+        trailing_state: None,
+    },
+    GenericInfo {
+        op: GenericOp::AbnormalDispatch,
+        spelling: "abnormal_dispatch",
+        traits: &[GenericTrait::MiOperation, GenericTrait::Terminator],
+        props: PropsKind::Plain,
+        control_flow: ControlFlow::Dispatch,
         allowed_flags: 0,
         predicates: PredicateSet::None,
         state_slots: &[],

@@ -693,6 +693,7 @@ pub fn check_wide_integers_lowered(
                 Return,
                 JoinIntegers,
                 ExtractInteger,
+                Arbitrary,
             ]
             .iter()
             .any(|o| o.id() == opcode)

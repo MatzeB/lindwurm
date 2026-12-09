@@ -18,6 +18,28 @@ use crate::x86::policy::ObjectFormat;
 use crate::x86::registers::*;
 
 impl Selector<'_> {
+    /// The members of a result of type `result` that came back in the frame slot `slot`, loaded
+    /// in `block` from `state` on; and the state behind the loads.
+    pub(super) fn load_memory_result(
+        &mut self,
+        result: &LlvmType,
+        slot: usize,
+        state: ValueId,
+        block: crate::ir::BlockId,
+    ) -> Result<(Vec<ValueId>, ValueId)> {
+        let mut chain = state;
+        let mut parts = Vec::new();
+        for (offset, member) in self.memory_result_members(result)? {
+            let frame = self.frame_setup();
+            let address = Address::constant(self.stack_address(slot, offset));
+            let (after, loaded) =
+                self.member_load(block, Input::Now(chain), &member, address, Some(frame))?;
+            chain = after;
+            parts.push(loaded);
+        }
+        Ok((parts, chain))
+    }
+
     /// What a call of the C convention may change: the caller-saved general registers, the flags,
     /// every vector register and the mask registers of AVX-512, which no convention preserves.
     pub(super) fn call_clobbers(&self) -> RegisterUnits {
@@ -291,8 +313,8 @@ impl Selector<'_> {
         let mut result_slot = None;
         if convention.return_pointer {
             // A frame slot for the result, its address the hidden first argument.
-            if tail || invoke {
-                return Err("A tail call or invoke returning in memory".into());
+            if tail {
+                return Err("A tail call returning in memory".into());
             }
             let llvm = result.to_llvm().ok_or("a result the layout cannot size")?;
             let size = self.layout.alloc_size(&llvm).map_err(|e| e.to_string())?;
@@ -760,22 +782,21 @@ impl Selector<'_> {
             };
             state = Selected::Value(self.release_call_area(call, pointer, size, after)?);
         }
+        if let Some(slot) = result_slot
+            && invoke
+        {
+            // Its normal destination loads it (`select_invoke`).
+            self.invoke_result_slots.insert(call, slot);
+            self.map_state(call, state);
+            return Ok((state, None));
+        }
         let mut loaded_parts = None;
         if let Some(slot) = result_slot {
-            // The members come back from the frame slot.
-            let Selected::Value(mut chain) = state else {
+            let Selected::Value(chain) = state else {
                 unreachable!()
             };
-            let mut parts = Vec::new();
-            for (offset, member) in self.memory_result_members(&result)? {
-                let frame = self.frame_setup();
-                let address = Address::constant(self.stack_address(slot, offset));
-                let (after, loaded) =
-                    self.member_load(block, Input::Now(chain), &member, address, Some(frame))?;
-                chain = after;
-                parts.push(loaded);
-            }
-            state = Selected::Value(chain);
+            let (parts, after) = self.load_memory_result(&result, slot, chain, block)?;
+            state = Selected::Value(after);
             loaded_parts = Some(parts);
         }
         self.map_state(call, state);

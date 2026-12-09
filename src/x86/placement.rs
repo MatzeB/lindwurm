@@ -1688,7 +1688,12 @@ pub fn place_operations(
         |b| cx.successors_iter(b),
     );
     let probabilities = mir_branch_probabilities(cx, function, &loops);
-    let frequencies = compute_block_frequencies(&loops, &probabilities);
+    let mut frequencies = compute_block_frequencies(&loops, &probabilities);
+    if let Some(dispatch) = crate::mir::returns_twice::dispatch_block(cx, function) {
+        // Nothing is emitted for it, so it is never the place for code, as rare as it is
+        // (doc/returns_twice.md).
+        frequencies.frequencies.insert(dispatch, f64::INFINITY);
+    }
     let path_minimum = DominatorPathMinimum::new(&tree, &frequencies);
     let mut rounds = 0;
     loop {
@@ -1719,7 +1724,9 @@ pub fn place_operations(
             let ValueProducer::Block(block) = cx.value(argument).owner else {
                 panic!("a block argument")
             };
-            block != exit && !cx.block(block).properties.landing_pad
+            block != exit
+                && !cx.block(block).properties.landing_pad
+                && !cx.block(block).properties.abnormal_entry
         });
         if merged == 0 {
             break;

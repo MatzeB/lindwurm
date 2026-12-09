@@ -76,7 +76,7 @@ def generate(python_root: Path) -> dict:
     from llvm_ir import instructions as llvm_instructions
     from mir.mioperation import MIOperationProperties
 
-    from mir import arbitrary, infinite_loops, mistack, mistate
+    from mir import arbitrary, infinite_loops, mistack, mistate, returns_twice
 
     names = [
         (key, value)
@@ -90,6 +90,7 @@ def generate(python_root: Path) -> dict:
         ("ARBITRARY_STATE", arbitrary.ARBITRARY_STATE),
         ("STATE_JOIN", mistate.STATE_JOIN),
         ("LOOP_INFINITE", infinite_loops.LOOP_INFINITE),
+        ("ABNORMAL_DISPATCH", returns_twice.ABNORMAL_DISPATCH),
         ("FRAME_SETUP", mistack.FRAME_SETUP),
     ]
 
@@ -189,6 +190,7 @@ def generate(python_root: Path) -> dict:
         python_root / "mir/arbitrary.py",
         python_root / "mir/mistate.py",
         python_root / "mir/infinite_loops.py",
+        python_root / "mir/returns_twice.py",
         python_root / "mir/mistack.py",
     ]
     document["sources"] = {
@@ -270,7 +272,7 @@ def rust_tables(document: dict) -> str:
         "pub enum ControlFlow {",
     ]
     shapes = ["NONE", "JUMP", "INDIRECT", "CONDITIONAL", "CONDITIONAL_FIXED", "EXIT",
-              "NORETURN", "ALWAYS", "INVOKE"]
+              "NORETURN", "ALWAYS", "DISPATCH", "INVOKE"]
     out += [f"    {camel(shape.lower())}," for shape in shapes]
     out += [
         "}",

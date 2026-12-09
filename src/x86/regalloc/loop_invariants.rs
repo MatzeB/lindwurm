@@ -125,6 +125,11 @@ pub fn carry_loop_invariants(
     is_constant_pool_load: &dyn Fn(&Context, OperationId) -> bool,
     fold_constant: Option<&dyn Fn(&mut Context, OperationId, usize, ValueId) -> bool>,
 ) -> (OrderedMap<ValueId, CarriedValue>, bool) {
+    if crate::mir::returns_twice::dispatch_block(cx, function).is_some() {
+        // A stand-in could flow along an abnormal edge into a block entered with every register
+        // clobbered (doc/returns_twice.md).
+        return (OrderedMap::default(), false);
+    }
     let banks = &pressure.banks;
     let liveness = super::super::schedule::pressure::compute_liveness(cx, function);
     let mut cache: HashMap<LoopId, HashSet<BlockId>> = HashMap::default();

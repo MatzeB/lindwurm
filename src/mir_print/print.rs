@@ -540,6 +540,9 @@ pub fn print_function_with_notes(
         if p.no_edge_hoist {
             out.push_str(" no_edge_hoist");
         }
+        if p.abnormal_entry {
+            out.push_str(" abnormal_entry");
+        }
         if let Some(label) = &p.block_address {
             write!(out, " block_address={}", quote_string(label)).unwrap();
         }

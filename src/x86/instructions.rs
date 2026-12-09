@@ -42,6 +42,10 @@ pub enum ControlFlow {
     NoReturn,
     /// Two edges, the first always taken (an infinite loop's end).
     Always,
+    /// Edges no instruction takes: the dispatch block of the abnormal edges of a function with
+    /// returns-twice calls leads to each place a second return arrives (doc/returns_twice.md).
+    /// Emission leaves the block out.
+    Dispatch,
     /// Two edges from a call that may throw: normal continuation, landing pad.
     Invoke,
 }

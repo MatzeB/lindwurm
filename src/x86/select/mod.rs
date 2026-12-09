@@ -150,6 +150,13 @@ pub struct Selector<'a> {
     divrem_pairs: HashMap<OperationId, divrem::DivisionPair>,
     /// The selected members of each wide integer or struct value.
     pub aggregate_parts: HashMap<ValueId, Vec<ValueId>>,
+    /// The frame slot an invoke's result too large for the registers comes back in, loaded at
+    /// the start of its normal destination (`select_invoke`).
+    invoke_result_slots: HashMap<OperationId, usize>,
+    /// A state argument whose readers are to read another state instead, but for the one
+    /// operand that defines that state from it: the loads at the start of an invoke's normal
+    /// destination, which the destination's other operations follow.
+    state_substitutes: Vec<(ValueId, OperandId, ValueId)>,
     /// The sum and the flags of each carry chain link selected.
     carry_links: HashMap<OperationId, (ValueId, ValueId)>,
     loops: Option<loops::SourceLoops>,
@@ -463,6 +470,8 @@ impl<'a> Selector<'a> {
             pool_entries: Vec::new(),
             divrem_pairs,
             aggregate_parts: HashMap::default(),
+            invoke_result_slots: HashMap::default(),
+            state_substitutes: Vec::new(),
             carry_links: HashMap::default(),
             loops: None,
             sret_index: None,
@@ -502,6 +511,7 @@ impl<'a> Selector<'a> {
         self.order_outgoing_stack_arguments();
         self.fold_direct_inputs()?;
         self.discard_unused_lifetimes();
+        self.substitute_states();
         crate::mir::dead_code::remove_unused_block_arguments(self.cx, &self.function);
         if !self.pool_entries.is_empty() {
             let mut pool = self.function.constant_pool.take().unwrap_or_default();
@@ -618,6 +628,7 @@ impl<'a> Selector<'a> {
             block_address: source.properties.block_address.clone(),
             landing_pad: source.properties.landing_pad,
             landing_pad_actions: source.properties.landing_pad_actions.clone(),
+            abnormal_entry: source.properties.abnormal_entry,
             ..BlockProperties::default()
         };
         let block = self.cx.add_block(self.function.body, label, properties);
@@ -831,6 +842,12 @@ impl<'a> Selector<'a> {
             self.landing_pad_arguments(source_block, block)?;
             return Ok(state);
         }
+        if self.cx.block(source_block).properties.abnormal_entry
+            && !crate::mir::returns_twice::is_dispatch(self.cx, source_block)
+        {
+            self.arrival_arguments(source_block, block)?;
+            return Ok(state);
+        }
         let arguments: Vec<ValueId> = self
             .cx
             .block(source_block)
@@ -839,37 +856,67 @@ impl<'a> Selector<'a> {
             .unwrap_or(&[])
             .to_vec();
         for argument in arguments {
-            let source_type = crate::isel::rewrite::matchers::value_type(self.cx, argument);
-            if let Some(members) = crate::x86::abi::scalar_parts(&source_type) {
-                // One argument per member of a wide integer or struct.
-                let mut parts = Vec::new();
-                for member in members {
-                    let class = if matches!(
-                        member,
-                        crate::mir::LlvmType::Float
-                            | crate::mir::LlvmType::Double
-                            | crate::mir::LlvmType::X86Fp80
-                            | crate::mir::LlvmType::Vector { .. }
-                    ) {
-                        CLS_VR128
-                    } else {
-                        CLS_GR64
-                    };
-                    parts.push(
-                        self.cx
-                            .add_argument(block, Type::Class(ClassConstraint::new(class))),
-                    );
-                }
-                self.aggregate_parts.insert(argument, parts);
-                continue;
-            }
-            let class = self.register_class_for(&self.cx.value(argument).ty.clone())?;
-            let new = self
-                .cx
-                .add_argument(block, Type::Class(ClassConstraint::new(class)));
-            self.map_value(argument, new);
+            self.parameter_block_arguments(block, argument)?;
         }
         Ok(state)
+    }
+
+    /// The block arguments a phi selects to: one per scalar part.
+    pub fn parameter_block_arguments(&mut self, block: BlockId, argument: ValueId) -> Result<()> {
+        let source_type = crate::isel::rewrite::matchers::value_type(self.cx, argument);
+        if let Some(members) = crate::x86::abi::scalar_parts(&source_type) {
+            // One argument per member of a wide integer or struct.
+            let mut parts = Vec::new();
+            for member in members {
+                let class = if matches!(
+                    member,
+                    crate::mir::LlvmType::Float
+                        | crate::mir::LlvmType::Double
+                        | crate::mir::LlvmType::X86Fp80
+                        | crate::mir::LlvmType::Vector { .. }
+                ) {
+                    CLS_VR128
+                } else {
+                    CLS_GR64
+                };
+                parts.push(
+                    self.cx
+                        .add_argument(block, Type::Class(ClassConstraint::new(class))),
+                );
+            }
+            self.aggregate_parts.insert(argument, parts);
+            return Ok(());
+        }
+        let class = self.register_class_for(&self.cx.value(argument).ty.clone())?;
+        let new = self
+            .cx
+            .add_argument(block, Type::Class(ClassConstraint::new(class)));
+        self.map_value(argument, new);
+        Ok(())
+    }
+
+    /// [`Self::jump_target`] passing `values` to the destination's arguments.
+    pub fn jump_target_values(
+        &mut self,
+        source_block: BlockId,
+        source_dest: BlockId,
+        values: &[ValueId],
+    ) -> Result<()> {
+        self.add_block_arguments(source_dest)?;
+        let source = self.block(source_block);
+        let dest = self.block(source_dest);
+        let edge = self.cx.add_successor(source, dest, &[]);
+        let state_operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
+        self.set_or_enqueue_block_end(state_operand, source_block)?;
+        for &value in values {
+            let operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
+            if self.is_selected(value) {
+                self.cx.set_operand(operand, Some(value));
+            } else {
+                self.set_or_enqueue(operand, value);
+            }
+        }
+        Ok(())
     }
 
     /// The edge from the new block of `source_block` to that of `source_dest`, carrying the block

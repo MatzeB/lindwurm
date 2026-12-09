@@ -43,6 +43,7 @@ pub mod memory_effects;
 pub mod mir_state;
 pub mod partial_libcalls;
 pub mod permuted_reductions;
+pub mod returns_twice;
 pub mod rewrite;
 pub mod shuffle_chains;
 pub mod simplify;

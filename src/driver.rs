@@ -573,6 +573,15 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     let data_layout = llvm
         .target_data_layout_text()
         .map_or_else(|| DEFAULT_DATA_LAYOUT.to_string(), str::to_string);
+    // Python lowers `__builtin_setjmp`/`__builtin_longjmp` at the start of each transfer.
+    let mut receivers = crate::hash::HashMap::default();
+    for &function in &targets {
+        receivers.insert(
+            function,
+            llvm_transform::returns_twice::lower_builtin_sjlj(&mut llvm, function)
+                .map_err(DriverError)?,
+        );
+    }
     let mut module = mir::Module::new(mir::MIRTarget {
         triple,
         data_layout,
@@ -609,6 +618,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
                 parallel_memory_free_intrinsics: features
                     .map(|f| crate::x86::wide_intrinsics::parallel_wide_intrinsics(&f))
                     .unwrap_or_default(),
+                receivers: receivers.remove(&function).unwrap_or_default(),
                 ..TransferOptions::default()
             };
             timing::time(STAGES[3], || {
@@ -1807,7 +1817,7 @@ pub fn check_output_blocks(
 /// its own, simplified (`isel/generic_simplify`), freed of dead code and printed.
 pub fn simplify_test(text: &str) -> Result<String> {
     use crate::isel::generic_simplify::{Filters, SimplifyEnv, simplify_generic_mir};
-    let llvm = llvm_parse::parse_module_with_options(
+    let mut llvm = llvm_parse::parse_module_with_options(
         text,
         llvm_parse::ParseOptions {
             llvm_intrinsic_attributes: false,
@@ -1829,13 +1839,21 @@ pub fn simplify_test(text: &str) -> Result<String> {
     };
     // Each function is transferred into a module of its own, whose data is the LLVM module.
     let mut modules = Vec::new();
+    let functions: Vec<_> = llvm
+        .functions()
+        .filter(|(_, f)| !f.declaration)
+        .map(|(id, _)| id)
+        .collect();
+    let mut receivers = crate::hash::HashMap::default();
+    for &function in &functions {
+        receivers.insert(
+            function,
+            llvm_transform::returns_twice::lower_builtin_sjlj(&mut llvm, function)
+                .map_err(DriverError)?,
+        );
+    }
     {
         let printer = ValuePrinter::new(&llvm).ctx()?;
-        let functions: Vec<_> = llvm
-            .functions()
-            .filter(|(_, f)| !f.declaration)
-            .map(|(id, _)| id)
-            .collect();
         for function in functions {
             let mut module = mir::Module::new(target.clone());
             llvm2mir::llvm2mir(
@@ -1845,6 +1863,7 @@ pub fn simplify_test(text: &str) -> Result<String> {
                 &mut module,
                 &TransferOptions {
                     all_attributes: true,
+                    receivers: receivers.remove(&function).unwrap_or_default(),
                     ..TransferOptions::default()
                 },
             )

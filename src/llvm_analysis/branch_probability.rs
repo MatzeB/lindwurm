@@ -63,7 +63,7 @@ pub enum FunctionAttribute {
 }
 impl FunctionAttribute {
     /// Whether this is the flag attribute `name`.
-    fn is_flag(&self, name: &str) -> bool {
+    pub fn is_flag(&self, name: &str) -> bool {
         match self {
             Self::Declared(Attribute::Flag(kind)) => kind.to_string() == name,
             Self::Named(n, None) => *n == name,

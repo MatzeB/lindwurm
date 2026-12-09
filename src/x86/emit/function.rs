@@ -1879,7 +1879,7 @@ pub fn emit_function_text(
     let layout: Vec<BlockId> = blocks[..blocks.len().saturating_sub(1)]
         .iter()
         .copied()
-        .filter(|&b| !never_reached(cx, b))
+        .filter(|&b| !never_reached(cx, b) && !crate::mir::returns_twice::is_dispatch(cx, b))
         .collect();
     let mut region_plan = if writer.fp80_stack_regions {
         fp80_plan(cx, function)?

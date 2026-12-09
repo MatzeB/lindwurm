@@ -117,7 +117,7 @@ fn ends_alike(cx: &Context, block: BlockId, entry: BlockId) -> bool {
     if data.properties.landing_pad || data.properties.block_address.is_some() {
         return false;
     }
-    if never_reached(cx, block) {
+    if data.properties.abnormal_entry || never_reached(cx, block) {
         return false;
     }
     if !matches!(

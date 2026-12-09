@@ -458,10 +458,11 @@ fn simplify_phis<X>(
     block: BlockId,
 ) -> Result<bool, String> {
     // The arguments of the exit block are the function's results, those of a landing pad come
-    // from the unwinder.
+    // from the unwinder, those of an arrival from a jump.
     if cx.context.block(block).incoming().is_empty()
         || cx.function.exit(cx.context) == Some(block)
         || cx.context.block(block).properties.landing_pad
+        || cx.context.block(block).properties.abnormal_entry
     {
         return Ok(false);
     }

@@ -181,6 +181,7 @@ impl Selector<'_> {
             GenericOp::VaArg => self.select_va_arg_state(instruction),
             GenericOp::InlineAsmCall => self.select_inline_asm_state(instruction),
             GenericOp::LoopInfinite => self.select_loop_infinite(instruction),
+            GenericOp::AbnormalDispatch => self.select_abnormal_dispatch(instruction),
             GenericOp::Fence => self.select_fence(instruction),
             GenericOp::Return => self.select_return(instruction),
             GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem => {

@@ -1001,6 +1001,7 @@ impl<'a> Parser<'a> {
             ));
         }
         props.no_edge_hoist = self.eat_word("no_edge_hoist");
+        props.abnormal_entry = self.eat_word("abnormal_entry");
         if self.eat_word("block_address") {
             self.expect('=')?;
             props.block_address = Some(self.quoted()?);

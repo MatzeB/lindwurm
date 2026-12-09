@@ -80,7 +80,7 @@ pub fn duplicate_jump_targets(
     let layout: Vec<BlockId> = blocks[..blocks.len().saturating_sub(1)]
         .iter()
         .copied()
-        .filter(|&b| !never_reached(cx, b))
+        .filter(|&b| !never_reached(cx, b) && !crate::mir::returns_twice::is_dispatch(cx, b))
         .collect();
     let following: HashMap<BlockId, BlockId> = layout.windows(2).map(|w| (w[0], w[1])).collect();
     let mut targets: Vec<BlockId> = Vec::new();
@@ -96,6 +96,7 @@ pub fn duplicate_jump_targets(
         // Whether a jump to `target` may take a copy of it after layout.
         let allowed = jumps(cx, target)
             && !cx.block(target).properties.landing_pad
+            && !cx.block(target).properties.abnormal_entry
             && cx.block(target).properties.block_address.is_none()
             && cx.edge(cx.block(target).outgoing()[0]).dest != target
             // A block that falls through saves nothing by being copied.
@@ -219,6 +220,7 @@ pub fn duplicate_indirect_branches(
         if !function.blocks(cx).contains(&block)
             || block == entry
             || cx.block(block).properties.landing_pad
+            || cx.block(block).properties.abnormal_entry
             || cx.block(block).properties.block_address.is_some()
             || cx.block(block).properties.jump_table.is_some()
             || instruction_count(cx, block) > limit

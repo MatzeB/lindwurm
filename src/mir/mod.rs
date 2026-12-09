@@ -7,6 +7,7 @@ pub mod generic;
 pub mod llvm_type;
 pub mod notes;
 pub mod output_blocks;
+pub mod returns_twice;
 pub mod state;
 mod verify;
 mod verify_machine;
@@ -307,6 +308,10 @@ pub struct BlockProperties {
     /// The actions of a landing pad, as written in `landing_pad(...)`.
     pub landing_pad_actions: Option<String>,
     pub no_edge_hoist: bool,
+    /// Entered by a second return of a returns-twice call or through the dispatch block of the
+    /// abnormal edges that lead there, with every register clobbered: what lives into the block
+    /// other than its fixed arguments is in memory (doc/returns_twice.md).
+    pub abnormal_entry: bool,
     /// The label an indirect branch lands on this block for.
     pub block_address: Option<String>,
     /// The jump table the block's dispatch (`g.jump_table`) indexes.
@@ -382,6 +387,7 @@ impl Default for BlockProperties {
             landing_pad: false,
             landing_pad_actions: None,
             no_edge_hoist: false,
+            abnormal_entry: false,
             block_address: None,
             jump_table: None,
             successor_probabilities: None,
@@ -788,7 +794,9 @@ pub mod branch_probability {
             .iter()
             .map(|&e| {
                 let target = context.edge(e).dest;
-                let mut weight = if context.block(target).properties.landing_pad {
+                let mut weight = if context.block(target).properties.landing_pad
+                    || crate::mir::returns_twice::is_dispatch(context, target)
+                {
                     WEIGHT_UNWIND
                 } else if context.block(target).outgoing().is_empty() && target != exit {
                     WEIGHT_NORETURN

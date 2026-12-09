@@ -10,7 +10,7 @@ use crate::x86::registers::{CLS_GR64, CLS_VR128};
 
 impl Selector<'_> {
     /// An undefined value for a part of type `member`.
-    fn undef_part(&mut self, member: &LlvmType, block: crate::ir::BlockId) -> ValueId {
+    pub(super) fn undef_part(&mut self, member: &LlvmType, block: crate::ir::BlockId) -> ValueId {
         let class = if matches!(
             member,
             LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 | LlvmType::Vector { .. }

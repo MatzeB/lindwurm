@@ -76,8 +76,9 @@ fn is_dynamic_alloca(cx: &crate::mir::Context, function: &MIFunction, alloca: Op
 /// In a function with a dynamic stack, call `llvm.stacksave` before each invoke that passes
 /// arguments on the stack and `llvm.stackrestore` of what it saved at the start of its landing
 /// pad and of a new block on its normal edge, which release the invoke's argument area on either
-/// path; whether there was one. `vector_bits` is the widest vector register the calling
-/// convention passes in.
+/// path; whether there was one. An edge into the dispatch block of abnormal edges gets none: the
+/// `longjmp` taking it restores the stack pointer. `vector_bits` is the widest vector register
+/// the calling convention passes in.
 pub fn save_stack_around_invokes(
     cx: &mut RewriteContext<'_, GenericExtra>,
     vector_bits: u32,
@@ -109,6 +110,14 @@ pub fn save_stack_around_invokes(
         }
     }
     for &invoke in &invokes {
+        if crate::isel::returns_twice::returns_twice(cx.context, cx.data.as_ref(), invoke) {
+            // Its normal edge enters its arrival, which the dispatch block enters too; no block
+            // may come between (`arrival_call`).
+            return Err(
+                "A returns-twice call with stack arguments in a function with a dynamic stack"
+                    .into(),
+            );
+        }
         let block = cx
             .context
             .operation(invoke)
@@ -152,16 +161,24 @@ pub fn save_stack_around_invokes(
             &[],
             crate::mir::generic::Branch::new(),
         );
-        let pad_edge = cx.context.block(block).outgoing()[1];
-        let pad = cx.context.edge(pad_edge).dest;
-        let entry_state = cx.context.block(pad).arguments()[0];
-        let restored = restore_stack(cx.context, pad, saved, entry_state)?;
-        cx.context.replace_uses_with(entry_state, Some(restored));
-        let ValueProducer::Operation(restore) = cx.context.value(restored).owner else {
-            unreachable!("a restore's state result")
-        };
-        let operand = state_operand(cx.context, restore);
-        cx.context.set_operand(operand, Some(entry_state));
+        // The landing pad, where there is one; the edge into the dispatch block takes the jump
+        // of a `longjmp`, which sets the stack pointer of its destination itself
+        // (doc/returns_twice.md).
+        let side_edges: Vec<_> = cx.context.block(block).outgoing()[1..].to_vec();
+        for edge in side_edges {
+            let pad = cx.context.edge(edge).dest;
+            if crate::mir::returns_twice::is_dispatch(cx.context, pad) {
+                continue;
+            }
+            let entry_state = cx.context.block(pad).arguments()[0];
+            let restored = restore_stack(cx.context, pad, saved, entry_state)?;
+            cx.context.replace_uses_with(entry_state, Some(restored));
+            let ValueProducer::Operation(restore) = cx.context.value(restored).owner else {
+                unreachable!("a restore's state result")
+            };
+            let operand = state_operand(cx.context, restore);
+            cx.context.set_operand(operand, Some(entry_state));
+        }
     }
     Ok(!invokes.is_empty())
 }

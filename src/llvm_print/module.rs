@@ -2404,7 +2404,7 @@ impl DataPrinter {
             }
         }
         ordered.extend(chosen);
-        // Groups come in the order the module first refers to them, as Python's parser makes them.
+        // By number: read back, the groups come in the order the data block refers to them.
         let mut first_use: Vec<crate::llvm_ir::AttributeGroupId> = Vec::new();
         for item in all {
             let used: &[crate::llvm_ir::AttributeGroupId] = match *item {
@@ -2418,7 +2418,14 @@ impl DataPrinter {
                 }
             }
         }
-        for group in first_use {
+        let mut numbers = Vec::with_capacity(first_use.len());
+        for &group in &first_use {
+            numbers.push(module.attribute_group(group)?.number);
+        }
+        let mut by_number: Vec<(u64, crate::llvm_ir::AttributeGroupId)> =
+            numbers.into_iter().zip(first_use).collect();
+        by_number.sort_by_key(|&(number, _)| number);
+        for (_, group) in by_number {
             if groups.contains(&group)
                 && !self.groups.contains(&group)
                 && module

@@ -1,6 +1,6 @@
 //! Small structural passes on x86 machine MIR (Python `x86/passes.py`).
 
-use crate::ir::BlockId;
+use crate::ir::{BlockId, EdgeId};
 use crate::mir::{BlockProperties, Context, MIFunction};
 use crate::x86::instructions::{ControlFlow, JMP_1};
 
@@ -92,7 +92,17 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
     // quadratic in a function with many.
     let mut splits: Vec<(BlockId, BlockId)> = Vec::new();
     let mut taken = block_labels(context, function);
-    for edge in context.critical_edges(function.body) {
+    // Abnormal edges stay whole: no instruction takes them, and they carry nothing but state
+    // (doc/returns_twice.md).
+    let critical: Vec<EdgeId> = context
+        .critical_edges(function.body)
+        .into_iter()
+        .filter(|&edge| {
+            let (source, dest) = (context.edge(edge).source, context.edge(edge).dest);
+            !crate::mir::returns_twice::is_abnormal_edge(context, source, dest)
+        })
+        .collect();
+    for edge in critical {
         let source = context.edge(edge).source;
         let block = split_edge_unplaced(context, edge, &mut taken);
         splits.push((source, block));
@@ -456,6 +466,7 @@ pub fn duplicate_return_blocks_with(
         if block == entry
             || removed.contains(&block)
             || context.block(block).properties.landing_pad
+            || context.block(block).properties.abnormal_entry
             || shape(context, block) != Some(ControlFlow::Exit)
             || instruction_count(context, block) > limit
         {

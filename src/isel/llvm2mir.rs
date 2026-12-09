@@ -42,6 +42,9 @@ pub struct Options {
     /// Keep every function attribute, as Python's transfer does without `kept_attribute`
     /// (`simplify_test`), not only those the pipeline depends on.
     pub all_attributes: bool,
+    /// The blocks where a `__builtin_longjmp` lands, which `lower_builtin_sjlj` made
+    /// (`llvm_transform::returns_twice`) before the transfer: Python lowers at its start.
+    pub receivers: Vec<BlockId>,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -55,6 +58,7 @@ impl Default for Options {
             parallel_read_calls: true,
             parallel_memory_free_intrinsics: Vec::new(),
             all_attributes: false,
+            receivers: Vec::new(),
         }
     }
 }
@@ -1371,6 +1375,32 @@ pub fn llvm2mir(
         transfer.context.block_properties_mut(block).irr_loop_weight =
             crate::llvm_analysis::branch_probability::irr_loop_header_weight(llvm, terminator);
     }
+    if !options.receivers.is_empty() {
+        // A `__builtin_longjmp` jumps to the address of its receiver.
+        for &receiver in &options.receivers {
+            let label = printer
+                .spelling(llvm.block(receiver)?.value)?
+                .trim_start_matches('%')
+                .to_string();
+            transfer
+                .context
+                .block_properties_mut(transfer.blocks[&receiver])
+                .block_address = Some(label);
+        }
+    }
+    let receivers: Vec<MirBlock> = options
+        .receivers
+        .iter()
+        .map(|receiver| transfer.blocks[receiver])
+        .collect();
+    super::returns_twice::add_abnormal_edges(
+        transfer.context,
+        &mir_function,
+        Some(llvm),
+        &layout,
+        &receivers,
+    )
+    .map_err(Error::Unsupported)?;
     // After the instructions' properties: the merged indirectbrs are gone.
     let mut sources = Vec::new();
     for &source in llvm.function(function_id)?.blocks() {

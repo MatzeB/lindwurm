@@ -37,6 +37,18 @@ impl BlockNames {
         Self { taken }
     }
 
+    /// `stem`, or `stem.1`, `stem.2`, ... if that is taken, now taken.
+    pub fn claim(&mut self, stem: &str) -> String {
+        let mut name = stem.to_string();
+        let mut index = 0;
+        while self.taken.contains(&name) {
+            index += 1;
+            name = format!("{stem}.{index}");
+        }
+        self.taken.insert(name.clone());
+        name
+    }
+
     /// A block named `stem`, or `stem.1`, `stem.2`, ... if that is taken, at the end of the
     /// function.
     pub fn new_block(
@@ -45,13 +57,7 @@ impl BlockNames {
         function: &MIFunction,
         stem: &str,
     ) -> BlockId {
-        let mut name = stem.to_string();
-        let mut index = 0;
-        while self.taken.contains(&name) {
-            index += 1;
-            name = format!("{stem}.{index}");
-        }
-        self.taken.insert(name.clone());
+        let name = self.claim(stem);
         let block = context.add_block(function.body, name, BlockProperties::default());
         context.add_argument(block, Type::State);
         block

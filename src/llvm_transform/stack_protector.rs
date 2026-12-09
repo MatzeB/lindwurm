@@ -346,13 +346,13 @@ fn constant_offset(module: &Module, gep: InstructionId) -> Option<i128> {
 }
 
 /// Names unused in a function: `base`, then `base1`, `base2`, ..., as Python's `Namer`.
-struct Namer {
+pub(crate) struct Namer {
     names: HashSet<Vec<u8>>,
     serials: crate::hash::HashMap<String, u64>,
 }
 
 impl Namer {
-    fn new(module: &Module, function: FunctionId) -> Result<Self> {
+    pub(crate) fn new(module: &Module, function: FunctionId) -> Result<Self> {
         let data = ir(module.function(function))?;
         let mut values = data.arguments().to_vec();
         for &block in data.blocks() {
@@ -374,7 +374,7 @@ impl Namer {
         })
     }
 
-    fn name(&mut self, base: &str) -> ValueName {
+    pub(crate) fn name(&mut self, base: &str) -> ValueName {
         let mut name = base.to_string();
         let mut serial = self.serials.get(base).copied().unwrap_or(0);
         while self.names.contains(name.as_bytes()) {

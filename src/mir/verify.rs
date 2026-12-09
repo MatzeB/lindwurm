@@ -25,7 +25,7 @@ fn check_landing_pad(c: &Context, pad: BlockId, ctx: &str, errors: &mut Vec<Veri
         return;
     };
     let outs = c.block(c.edge(edge).source).outgoing();
-    if outs.len() != 2 || outs[1] != edge {
+    if !matches!(outs.len(), 2 | 3) || outs[1] != edge {
         report(
             errors,
             ctx,
@@ -669,7 +669,7 @@ fn edge_count(shape: generic::ControlFlow) -> Option<usize> {
         Jump | Exit => Some(1),
         Conditional | ConditionalFixed | Invoke | Always => Some(2),
         Noreturn => Some(0),
-        None | Indirect => Option::None,
+        None | Indirect | Dispatch => Option::None,
     }
 }
 
@@ -684,6 +684,7 @@ fn shape_name(shape: generic::ControlFlow) -> &'static str {
         Exit => "EXIT",
         Noreturn => "NORETURN",
         Always => "ALWAYS",
+        Dispatch => "DISPATCH",
         Invoke => "INVOKE",
     }
 }
@@ -708,8 +709,15 @@ impl MIFunction {
         let name = shape_name(shape);
         if shape == generic::ControlFlow::Indirect && outs.is_empty() {
             errors.push("INDIRECT requires at least one outgoing edge".to_string());
+        } else if shape == generic::ControlFlow::Dispatch {
+            dispatch_errors(c, block, &mut errors);
+            return errors;
         } else if let Some(expected) = expected
             && outs.len() != expected
+            // An invoke that may jump back has its abnormal edge last.
+            && !(shape == generic::ControlFlow::Invoke
+                && outs.len() == 3
+                && returns_twice::is_dispatch(c, c.edge(outs[2]).dest))
         {
             errors.push(format!(
                 "{name} requires {expected} outgoing edges, got {}",
@@ -735,10 +743,31 @@ impl MIFunction {
             .iter()
             .map(|&e| c.block(c.edge(e).dest).properties.landing_pad)
             .collect();
+        let dispatches: Vec<bool> = outs
+            .iter()
+            .map(|&e| returns_twice::is_dispatch(c, c.edge(e).dest))
+            .collect();
         if shape == generic::ControlFlow::Invoke {
-            if landing_pads != [false, true] {
+            // A normal successor, then a landing pad, the dispatch block of abnormal edges or
+            // both, in this order (doc/returns_twice.md).
+            let kinds: Vec<u8> = landing_pads
+                .iter()
+                .zip(&dispatches)
+                .map(|(&pad, &dispatch)| {
+                    if pad {
+                        1
+                    } else if dispatch {
+                        2
+                    } else {
+                        0
+                    }
+                })
+                .collect();
+            if !matches!(kinds.as_slice(), [0, 1] | [0, 2] | [0, 1, 2]) {
                 errors.push("INVOKE needs a normal successor, then a landing pad".to_string());
             }
+        } else if dispatches.iter().any(|&dispatch| dispatch) {
+            errors.push(format!("{name} edge must not target the dispatch block"));
         } else if landing_pads.iter().any(|&pad| pad) {
             errors.push(format!("{name} edge must not target a landing pad"));
         }
@@ -746,6 +775,38 @@ impl MIFunction {
             never_taken_errors(c, c.edge(outs[1]).dest, &mut errors);
         }
         errors
+    }
+}
+
+/// The dispatch block of abnormal edges: entered only by the abnormal edges of invokes, leaving
+/// only to arrivals, both sides abnormal_entry (Python's `_check_dispatch`, doc/returns_twice.md).
+fn dispatch_errors(c: &Context, block: BlockId, errors: &mut Vec<String>) {
+    let target = c.block(block);
+    if !target.properties.abnormal_entry {
+        errors.push("The dispatch block must be abnormal_entry".to_string());
+    }
+    if target.outgoing().is_empty() {
+        errors.push("DISPATCH requires at least one outgoing edge".to_string());
+    }
+    for &edge in target.incoming() {
+        let outs = c.block(c.edge(edge).source).outgoing();
+        if !matches!(outs.len(), 2 | 3) || outs.last() != Some(&edge) {
+            errors.push("The dispatch block is entered by the last edge of invokes".to_string());
+        }
+    }
+    for &edge in target.outgoing() {
+        let dest = c.edge(edge).dest;
+        if !c.block(dest).properties.abnormal_entry || returns_twice::is_dispatch(c, dest) {
+            errors.push("A DISPATCH edge must lead to an abnormal_entry arrival".to_string());
+        }
+    }
+    // Emission leaves the block out: an ARBITRARY there is an edge's, which transfers nothing.
+    if target.operations().iter().any(|&o| {
+        !c.has_trait(o, &Trait::Terminator)
+            && !c.has_trait(o, &Trait::Unscheduled)
+            && c.opcode(o) != GenericOp::Arbitrary.id()
+    }) {
+        errors.push("The dispatch block holds code, which is never emitted".to_string());
     }
 }
 

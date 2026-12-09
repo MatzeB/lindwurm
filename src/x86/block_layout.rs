@@ -212,6 +212,7 @@ fn shape_of(cx: &Context, operation: OperationId) -> Option<Shape> {
         GenericFlow::Exit => ControlFlow::Exit,
         GenericFlow::Noreturn => ControlFlow::NoReturn,
         GenericFlow::Always => ControlFlow::Always,
+        GenericFlow::Dispatch => ControlFlow::Dispatch,
         GenericFlow::Invoke => ControlFlow::Invoke,
     };
     let mut shape = Shape {
@@ -388,8 +389,11 @@ pub(crate) fn forwarding_blocks(cx: &Context, function: &MIFunction) -> HashMap<
         if block == entry || data.outgoing().len() != 1 || data.operations().is_empty() {
             continue;
         }
-        // The unwinder lands there, whatever it holds, or an indirect branch.
-        if data.properties.landing_pad || data.properties.block_address.is_some() {
+        // The unwinder lands there, whatever it holds, an indirect branch, or a second return.
+        if data.properties.landing_pad
+            || data.properties.abnormal_entry
+            || data.properties.block_address.is_some()
+        {
             continue;
         }
         let terminator = data.terminator().expect("a terminator");

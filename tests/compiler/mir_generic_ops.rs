@@ -69,8 +69,9 @@ fn opcode_facts_match_the_python_definition() {
         .filter(|i| i.op.is_terminator())
         .map(|i| i.op)
         .collect();
-    assert_eq!(terminators.len(), 14);
+    assert_eq!(terminators.len(), 15);
     assert!(terminators.contains(&Return) && terminators.contains(&LoopInfinite));
+    assert!(terminators.contains(&AbnormalDispatch));
     assert_eq!(Add.info().props, PropsKind::BinOp);
     assert_eq!(Add.info().allowed_flags, 3);
     assert_eq!(Fadd.info().allowed_flags, 8128);

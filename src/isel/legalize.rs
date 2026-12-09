@@ -725,7 +725,8 @@ fn extends(context: &Context, argument: ValueId) -> Option<u32> {
     };
     (bits < *carrier
         && !context.block(block).incoming().is_empty()
-        && !context.block(block).properties.landing_pad)
+        && !context.block(block).properties.landing_pad
+        && !context.block(block).properties.abnormal_entry)
         .then_some(bits)
 }
 

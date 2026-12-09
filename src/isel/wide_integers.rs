@@ -1313,7 +1313,9 @@ fn rewrite<X>(
     if matches!(name, Load | Store) {
         return memory(cx, operation, parallel_loads);
     }
-    if matches!(name, JoinIntegers | ExtractInteger) {
+    if matches!(name, JoinIntegers | ExtractInteger | Arbitrary) {
+        // An ARBITRARY feeds an argument the target sets, as the result of a second return is
+        // (doc/returns_twice.md): it stays one value.
         return Ok(());
     }
     if matches!(name, Call | BuiltinCall | InlineAsmCall | Invoke | Return) {

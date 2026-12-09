@@ -488,10 +488,26 @@ impl MachineCheck<'_> {
             | ControlFlow::Invoke
             | ControlFlow::Always => Some(2),
             ControlFlow::NoReturn => Some(0),
-            ControlFlow::Indirect => None,
+            ControlFlow::Indirect | ControlFlow::Dispatch => None,
         };
+        // An invoke that may jump back has its abnormal edge last (doc/returns_twice.md).
+        let abnormal_invoke = info.control_flow == ControlFlow::Invoke
+            && edges == 3
+            && op.block.is_some_and(|block| {
+                self.context
+                    .block(block)
+                    .outgoing()
+                    .get(2)
+                    .is_some_and(|&edge| {
+                        crate::mir::returns_twice::is_dispatch(
+                            self.context,
+                            self.context.edge(edge).dest,
+                        )
+                    })
+            });
         if let Some(expected) = expected
             && edges != expected
+            && !abnormal_invoke
         {
             self.error(format!(
                 "{:?} terminator needs {expected} outgoing edges, has {edges}",

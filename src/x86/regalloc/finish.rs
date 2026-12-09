@@ -1799,7 +1799,10 @@ fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId]) {
     let mut changed = false;
     for &edge in edges {
         let (source, dest) = (env.cx.edge(edge).source, env.cx.edge(edge).dest);
-        if env.cx.block(source).outgoing().len() <= 1 || env.cx.block(dest).properties.landing_pad {
+        if env.cx.block(source).outgoing().len() <= 1
+            || env.cx.block(dest).properties.landing_pad
+            || crate::mir::returns_twice::is_abnormal_edge(env.cx, source, dest)
+        {
             continue;
         }
         let terminator = env.cx.block(source).terminator().expect("a terminator");

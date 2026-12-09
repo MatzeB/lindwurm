@@ -721,11 +721,6 @@ fn callee_effects(cx: &impl MemoryCx, call: OperationId) -> Option<MemoryEffects
     Some(memory_effects::ir_function_effects(attributes))
 }
 
-/// Whether the call site or its callee says `returns_twice`.
-fn returns_twice(cx: &impl MemoryCx, call: OperationId) -> bool {
-    crate::isel::calls::call_returns_twice(cx.context(), cx.data(), call)
-}
-
 /// What the call may do to memory: its call site's attributes with its callee's. Operand bundles
 /// may add effects, so a call with any is unknown (Python `call_effects`).
 pub fn call_effects(cx: &impl MemoryCx, call: OperationId) -> MemoryEffects {
@@ -845,15 +840,12 @@ pub fn call_may_modify(cx: &impl MemoryCx, call: OperationId, pointer: ValueId, 
     if !cx.policy().calls {
         return true;
     }
-    // Stack restoration and returning-twice calls are barriers regardless of mod/ref: a read can
-    // lose its storage or resume after intervening caller writes.
+    // Stack restoration is a barrier regardless of mod/ref: a read can lose its storage. A
+    // second return of a returns-twice call needs no rule: the state its arrival takes joins those
+    // of the calls that may jump there (doc/returns_twice.md).
     if let GenericProps::BuiltinCall(record) = matchers::generic(cx.context(), call)
-        && (record.callee_name.starts_with("llvm.stackrestore")
-            || record.callee_name.starts_with("llvm.eh.sjlj.setjmp"))
+        && record.callee_name.starts_with("llvm.stackrestore")
     {
-        return true;
-    }
-    if returns_twice(cx, call) {
         return true;
     }
     let effects = call_effects(cx, call);
