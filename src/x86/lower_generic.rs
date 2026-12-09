@@ -564,13 +564,70 @@ fn expand_funnel_shift(
     crate::isel::expand::expand_non_native_funnel_shift(cx, operation)
 }
 
-fn expand_umul_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    if cx.callee_name(operation).as_deref() != Some("llvm.umul.with.overflow.i128") {
-        return expand_intrinsic(
-            cx,
-            operation,
-            crate::isel::expand::expand_narrow_umul_overflow,
-        );
+/// Mask a 64-bit integral pointer with ordinary integer code (Python's `_expand_ptrmask`).
+fn expand_ptrmask(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> Result<Option<crate::ir::ValueId>, String> {
+    let pointer = LlvmType::Pointer { address_space: 0 };
+    let integer = LlvmType::Integer(64);
+    let view = matchers::call_view(cx.context, operation).expect("a call");
+    let signature = match view.function_type {
+        crate::mir::Type::Llvm(text) => Some(LlvmType::from_mir_text(text)),
+        _ => None,
+    };
+    if cx.layout.pointer_size_bits(0).ok() != Some(64)
+        || cx.layout.non_integral_address_spaces().contains(&0)
+        || signature
+            != Some(LlvmType::Function {
+                result: Box::new(pointer.clone()),
+                parameters: vec![pointer.clone(), integer.clone()],
+                variadic: false,
+            })
+    {
+        return Ok(None);
+    }
+    let arguments = cx.call_arguments(operation);
+    let [address, mask] = arguments[..] else {
+        return Err("Invalid ptrmask intrinsic".into());
+    };
+    let block = cx.block_of(operation);
+    let bits = cx.build_value(
+        block,
+        GenericOp::Ptrtoint,
+        &integer,
+        &[address],
+        crate::mir::generic::Cast::new(),
+    );
+    let masked = cx.build_value(
+        block,
+        GenericOp::And,
+        &integer,
+        &[bits, mask],
+        crate::mir::generic::BinOp::new(),
+    );
+    Ok(Some(cx.build_value(
+        block,
+        GenericOp::Inttoptr,
+        &pointer,
+        &[masked],
+        crate::mir::generic::Cast::new(),
+    )))
+}
+
+/// `llvm.{kind}.with.overflow.{width}`: the i128 forms with carry operations, a narrow `umul`
+/// with a wider product (Python's `_expand_overflow`).
+fn expand_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let fields: Vec<&str> = name.splitn(5, '.').collect();
+    let (kind, width) = (fields[1].to_string(), fields[4]);
+    if width != "i128" {
+        return kind == "umul"
+            && expand_intrinsic(
+                cx,
+                operation,
+                crate::isel::expand::expand_narrow_umul_overflow,
+            );
     }
     if !matchers::call_view(cx.context, operation)
         .expect("a call")
@@ -590,8 +647,9 @@ fn expand_umul_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: Op
         }
         extracts.push(reader);
     }
-    let (product, overflow) = crate::isel::wide_integers::expand_i128_umul_overflow(cx, operation)
-        .expect("a valid intrinsic");
+    let (product, overflow) =
+        crate::isel::wide_integers::expand_i128_overflow(cx, operation, &kind)
+            .expect("a valid intrinsic");
     for extract in extracts {
         let GenericProps::Indices(indices) = matchers::generic(cx.context, extract) else {
             panic!("an extractvalue's indices");
@@ -2440,8 +2498,16 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
         RewriteRule::new("R_EXPAND_FUNNEL_SHIFT", expansion_rule(expand_funnel_shift))
             .on_callee_prefixes(&["llvm.fshl.", "llvm.fshr."]),
-        RewriteRule::new("R_EXPAND_UMUL_OVERFLOW", expand_umul_overflow)
-            .on_callee_prefixes(&["llvm.umul.with.overflow."]),
+        RewriteRule::new("R_EXPAND_PTRMASK", expansion_rule(expand_ptrmask))
+            .on_callees(&["llvm.ptrmask.p0.i64"]),
+        RewriteRule::new("R_EXPAND_OVERFLOW", expand_overflow).on_callee_prefixes(&[
+            "llvm.sadd.with.overflow.",
+            "llvm.uadd.with.overflow.",
+            "llvm.ssub.with.overflow.",
+            "llvm.usub.with.overflow.",
+            "llvm.smul.with.overflow.",
+            "llvm.umul.with.overflow.",
+        ]),
         RewriteRule::new("R_EXPAND_IS_FPCLASS", expansion_rule(expand_is_fpclass))
             .on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
         RewriteRule::new(

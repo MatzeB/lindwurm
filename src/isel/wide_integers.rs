@@ -405,7 +405,7 @@ fn add_sub<X>(
     let count = ((bits - 1) / 64 + 1) as usize;
     let (left, right) = (parts(cx, operation, lhs)?, parts(cx, operation, rhs)?);
     if carry_operations {
-        let mut words = carry_chain(cx, operation, &left[..count], &right[..count], add)?;
+        let (mut words, _) = carry_chain(cx, operation, &left[..count], &right[..count], add)?;
         words.extend_from_slice(&left[count..]);
         return join(cx, operation, words);
     }
@@ -485,7 +485,7 @@ fn carry_chain<X>(
     left: &[ValueId],
     right: &[ValueId],
     add: bool,
-) -> R<Vec<ValueId>> {
+) -> R<(Vec<ValueId>, Option<ValueId>)> {
     let name = if add {
         GenericOp::AddCarry
     } else {
@@ -527,18 +527,170 @@ fn carry_chain<X>(
         carry = Some(out);
         words.push(word);
     }
-    Ok(words)
+    Ok((words, carry))
 }
 
-/// A two-limb product overflows if any partial product or carry reaches limb two.
-pub fn expand_i128_umul_overflow<X>(
+/// An i128 result and overflow bit of `llvm.{kind}.with.overflow.i128` with carry operations
+/// (Python's `expand_i128_overflow`).
+pub fn expand_i128_overflow<X>(
     cx: &mut RewriteContext<'_, X>,
     operation: OperationId,
+    kind: &str,
 ) -> R<(ValueId, ValueId)> {
     let arguments = cx.call_arguments(operation);
     let [first, second] = arguments[..] else {
-        return Err("Invalid multiply-with-overflow intrinsic".into());
+        return Err("Invalid arithmetic-with-overflow intrinsic".into());
     };
+    if kind == "umul" {
+        return i128_unsigned_product(cx, operation, first, second);
+    }
+    if kind == "smul" {
+        return i128_signed_product(cx, operation, first, second);
+    }
+    let (left, right) = (parts(cx, operation, first)?, parts(cx, operation, second)?);
+    let add = kind.ends_with("add");
+    let (words, carry) = carry_chain(cx, operation, &left, &right, add)?;
+    let result = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::JoinIntegers,
+        LlvmType::Integer(128),
+        &words,
+        Plain,
+    );
+    if kind.starts_with('u') {
+        let carry = match carry {
+            Some(carry) => carry,
+            None => crate::isel::generic_build::build_iconst(cx.context, cx.function, &I1, 0),
+        };
+        return Ok((result, carry));
+    }
+    // Signed addition overflows if the inputs agree in sign and the result disagrees. Signed
+    // subtraction requires the inputs to differ in sign.
+    let (a, b, top) = (left[1], right[1], words[1]);
+    let different_inputs = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Xor,
+        &I64,
+        &[a, b],
+        crate::mir::generic::BinOp::new(),
+    );
+    let different_result = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Xor,
+        &I64,
+        &[a, top],
+        crate::mir::generic::BinOp::new(),
+    );
+    let zero = small(cx, operation, 0);
+    let input_condition = cmp(
+        cx,
+        operation,
+        if add { Predicate::Sge } else { Predicate::Slt },
+        different_inputs,
+        zero,
+    )?;
+    let result_condition = cmp(cx, operation, Predicate::Slt, different_result, zero)?;
+    let overflow = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::And,
+        &I1,
+        &[input_condition, result_condition],
+        crate::mir::generic::BinOp::new(),
+    );
+    Ok((result, overflow))
+}
+
+/// Multiply the unsigned magnitudes and check the result's signed limit (Python's
+/// `_i128_signed_product`).
+fn i128_signed_product<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    first: ValueId,
+    second: ValueId,
+) -> R<(ValueId, ValueId)> {
+    let typ = LlvmType::Integer(128);
+    let zero = crate::isel::generic_build::build_iconst(cx.context, cx.function, &typ, 0);
+    let mut signs = Vec::new();
+    for value in [first, second] {
+        signs.push(cmp(cx, anchor, Predicate::Slt, value, zero)?);
+    }
+    let mut magnitudes = Vec::new();
+    for (value, sign) in [first, second].into_iter().zip(signs.iter().copied()) {
+        let negated = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Sub,
+            &typ,
+            &[zero, value],
+            crate::mir::generic::BinOp::new(),
+        );
+        magnitudes.push(cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Select,
+            &typ,
+            &[sign, negated, value],
+            crate::mir::generic::Select::new(),
+        ));
+    }
+    let negative = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Xor,
+        &I1,
+        &signs,
+        crate::mir::generic::BinOp::new(),
+    );
+    let (magnitude, excess) = i128_unsigned_product(cx, anchor, magnitudes[0], magnitudes[1])?;
+    let minimum = crate::isel::generic_build::build_iconst(
+        cx.context,
+        cx.function,
+        &typ,
+        -(BigInt::one() << 127u32),
+    );
+    let maximum = crate::isel::generic_build::build_iconst(
+        cx.context,
+        cx.function,
+        &typ,
+        (BigInt::one() << 127u32) - 1,
+    );
+    let limit = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Select,
+        &typ,
+        &[negative, minimum, maximum],
+        crate::mir::generic::Select::new(),
+    );
+    let beyond = cmp(cx, anchor, Predicate::Ugt, magnitude, limit)?;
+    let overflow = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Or,
+        &I1,
+        &[excess, beyond],
+        crate::mir::generic::BinOp::new(),
+    );
+    let negated = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Sub,
+        &typ,
+        &[zero, magnitude],
+        crate::mir::generic::BinOp::new(),
+    );
+    let result = cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::Select,
+        &typ,
+        &[negative, negated, magnitude],
+        crate::mir::generic::Select::new(),
+    );
+    Ok((result, overflow))
+}
+
+/// A two-limb product overflows if any partial product or carry reaches limb two (Python's
+/// `_i128_unsigned_product`).
+fn i128_unsigned_product<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    first: ValueId,
+    second: ValueId,
+) -> R<(ValueId, ValueId)> {
     let a = parts(cx, operation, first)?;
     let b = parts(cx, operation, second)?;
     let (alo, ahi, blo, bhi) = (a[0], a[1], b[0], b[1]);
