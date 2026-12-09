@@ -159,8 +159,10 @@ Where data goes depends on what it holds, as in LLVM:
   cannot sit in a read-only segment;
 - an explicit `section` wins; a comdat member goes into its section group
   (ELF), so that the linker keeps one copy of a vtable or typeinfo that
-  several objects define. Mach-O has no groups and relies on
-  `.weak_definition`.
+  several objects define. On ELF, globals with conflicting flags or types
+  for the same explicit section use separate assembler section identities
+  (`unique,N`). Matching declarations reuse an identity. Mach-O has no
+  groups and relies on `.weak_definition`.
 
 Symbols take the same directives as functions (`symbol_directives()`):
 `.weak` for linkonce and weak linkage, `.hidden` and `.protected`, `.comm`

@@ -607,6 +607,45 @@ def _elf_thread_local_section(global_variable: GlobalVariable) -> str:
     return f'.section\t{name},"awTG",@{type},{_quoted(comdat.name)},comdat'
 
 
+def _unique_explicit_sections(
+    globals_: Iterable[GlobalValue], format: _AssemblyFormat
+) -> dict[str, int]:
+    """Give conflicting ELF section declarations separate assembler identities."""
+    sections: dict[str, dict[str, str]] = {}
+    for value in globals_:
+        if (
+            not isinstance(value, GlobalVariable)
+            or not value.operands
+            or value.section is None
+            or value.section == b"llvm.metadata"
+            or value.name in _LLVM_ONLY
+            or value.linkage
+            in (Linkage.APPENDING, Linkage.COMMON, Linkage.AVAILABLE_EXTERNALLY)
+        ):
+            continue
+        section = (
+            _elf_thread_local_section(value)
+            if value.thread_local_mode is not None
+            else _section(value, format)
+        )
+        name, _, attributes = section.partition(',"')
+        flags, _, remainder = attributes.partition('",')
+        kind = remainder.partition(",")[0]
+        sections.setdefault(name, {})[section] = f"{flags},{kind}"
+    unique: dict[str, int] = {}
+    for declarations in sections.values():
+        if len(set(declarations.values())) > 1:
+            for section in declarations:
+                unique[section] = len(unique) + 1
+    return unique
+
+
+def _write_section(out: TextIO, section: str, unique: Mapping[str, int]) -> None:
+    number = unique.get(section)
+    suffix = f",unique,{number}" if number is not None else ""
+    out.write(f"{section}{suffix}\n")
+
+
 def _emit_thread_local(
     out: TextIO,
     global_variable: GlobalVariable,
@@ -614,6 +653,7 @@ def _emit_thread_local(
     writer: _DataWriter,
     format: _AssemblyFormat,
     layout: DataLayout,
+    unique_sections: Mapping[str, int],
 ) -> None:
     """A thread-local variable's initial image, and on Mach-O its descriptor.
 
@@ -631,7 +671,7 @@ def _emit_thread_local(
         linkage = Linkage.WEAK_ANY
     directives = symbol_directives(format, symbol, linkage, global_variable.visibility)
     if not format.thread_local_descriptors:
-        out.write(f"{_elf_thread_local_section(global_variable)}\n")
+        _write_section(out, _elf_thread_local_section(global_variable), unique_sections)
         if alignment > 1:
             out.write(f".p2align\t{alignment.bit_length() - 1}\n")
         out.write(directives)
@@ -672,6 +712,7 @@ def _emit_global(
     layout: DataLayout,
     block_labels: BlockLabelCache,
     declared: Collection[Function],
+    unique_sections: Mapping[str, int],
 ) -> None:
     name = global_variable.name
     linkage = global_variable.linkage
@@ -692,7 +733,9 @@ def _emit_global(
         # Another object defines it; this copy only served optimization.
         return
     if global_variable.thread_local_mode is not None:
-        _emit_thread_local(out, global_variable, symbol, writer, format, layout)
+        _emit_thread_local(
+            out, global_variable, symbol, writer, format, layout, unique_sections
+        )
         return
 
     initializer = operands[0]
@@ -706,7 +749,7 @@ def _emit_global(
             out.write(f".comm\t{symbol},{size},{alignment}\n")
         return
 
-    out.write(f"{_section(global_variable, format)}\n")
+    _write_section(out, _section(global_variable, format), unique_sections)
     if alignment > 1:
         out.write(f".p2align\t{alignment.bit_length() - 1}\n")
     out.write(symbol_directives(format, symbol, linkage, global_variable.visibility))
@@ -825,6 +868,11 @@ def x86_emit_globals(
     block_labels = BlockLabelCache()
     declared = list(declarations)
     declared_set = set(declared)
+    unique = (
+        _unique_explicit_sections(global_values, format)
+        if object_format is ObjectFormat.ELF
+        else {}
+    )
     for global_value in global_values:
         if isinstance(global_value, GlobalVariable):
             _emit_global(
@@ -835,6 +883,7 @@ def x86_emit_globals(
                 layout,
                 block_labels,
                 declared_set,
+                unique,
             )
     # After every definition, as llc does: an alias names one.
     for global_value in global_values:
