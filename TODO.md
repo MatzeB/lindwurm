@@ -258,7 +258,8 @@ each diagnosed by name and width now:
    i65..i127 runtime helpers; sharing i128 quotient/remainder helper calls;
 4. ctpop/ctlz/cttz/bswap/bitreverse at wide widths other than i128, and
    funnel shifts at non-power-of-two widths above 64 bits, wide overflow
-   intrinsics beyond directly extracted i128 unsigned multiplication,
+   intrinsics beyond directly extracted i128 addition, subtraction and
+   multiplication,
    and wide saturating intrinsics (`isel/expand.py`, `_isel_intrinsics.py`);
 5. the packed-vector form of wide equality (`vpxor`/`vptest`, as llc does
    for ClamAV's `cli_scanpe`), ordered comparisons as an `sbb` chain, carry

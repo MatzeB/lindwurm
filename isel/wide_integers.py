@@ -433,7 +433,7 @@ def _add_sub(
     count = (typ.bits - 1) // 64 + 1
     left, right = _parts(block, lhs), _parts(block, rhs)
     if policy.carry_operations:
-        words = _carry_chain(operation, left[:count], right[:count], add)
+        words, _ = _carry_chain(operation, left[:count], right[:count], add)
         return _join(operation, words + left[count:])
     sums = [
         build_value(block, name, _LIMB, (a, b), BinOpProperties())
@@ -462,7 +462,7 @@ def _add_sub(
 
 def _carry_chain(
     operation: Operation, left: list[Value], right: list[Value], add: bool
-) -> list[Value]:
+) -> tuple[list[Value], Value | None]:
     """The limbs of `left` plus or minus `right` as a chain of g.add_carry
     or g.sub_borrow. While no carry can come in, a zero limb leaves the
     other operand as it is: adding it, or taking it away, carries nothing."""
@@ -486,13 +486,13 @@ def _carry_chain(
             MIOperationProperties(),
         )
         words.append(word)
-    return words
+    return words, carry
 
 
-def expand_i128_umul_overflow(operation: Operation) -> tuple[Value, Value]:
+def _i128_unsigned_product(
+    block: Block, first: Value, second: Value
+) -> tuple[Value, Value]:
     """A two-limb product overflows if any partial product or carry reaches limb two."""
-    block = operation.block
-    first, second = g.call_arguments(operation)
     alo, ahi = _parts(block, first)
     blo, bhi = _parts(block, second)
     low = build_value(block, ops.I_Mul, _LIMB, (alo, blo), BinOpProperties())
@@ -533,6 +533,83 @@ def expand_i128_umul_overflow(operation: Operation) -> tuple[Value, Value]:
         MIOperationProperties(),
     )
     return product, overflow
+
+
+def expand_i128_overflow(operation: Operation, kind: str) -> tuple[Value, Value]:
+    """Compute an i128 result and overflow bit using carry operations."""
+    block = operation.block
+    first, second = g.call_arguments(operation)
+    if kind == "umul":
+        return _i128_unsigned_product(block, first, second)
+    if kind == "smul":
+        return _i128_signed_product(block, first, second)
+
+    left, right = _parts(block, first), _parts(block, second)
+    add = kind.endswith("add")
+    words, carry = _carry_chain(operation, left, right, add)
+    result = build_value(
+        block, I_JoinIntegers, IntegerType(128), words, MIOperationProperties()
+    )
+    if kind.startswith("u"):
+        return result, carry or build_iconst(function_of(block), _BIT, 0)
+
+    # Signed addition overflows if the inputs agree in sign and the result
+    # disagrees. Signed subtraction requires the inputs to differ in sign.
+    a, b, top = left[1], right[1], words[1]
+    different_inputs = build_value(block, ops.I_Xor, _LIMB, (a, b), BinOpProperties())
+    different_result = build_value(block, ops.I_Xor, _LIMB, (a, top), BinOpProperties())
+    zero = _constant(block, 0)
+    input_condition = _cmp(
+        block, Predicate.SGE if add else Predicate.SLT, different_inputs, zero
+    )
+    result_condition = _cmp(block, Predicate.SLT, different_result, zero)
+    overflow = build_value(
+        block, ops.I_And, _BIT, (input_condition, result_condition), BinOpProperties()
+    )
+    return result, overflow
+
+
+def _i128_signed_product(
+    block: Block, first: Value, second: Value
+) -> tuple[Value, Value]:
+    """Multiply the unsigned magnitudes and check the result's signed limit."""
+    typ = IntegerType(128)
+    function = function_of(block)
+    zero = build_iconst(function, typ, 0)
+    signs = [_cmp(block, Predicate.SLT, value, zero) for value in (first, second)]
+    magnitudes = []
+    for value, sign in zip((first, second), signs, strict=True):
+        negated = build_value(block, ops.I_Sub, typ, (zero, value), BinOpProperties())
+        magnitudes.append(
+            build_value(
+                block, ops.I_Select, typ, (sign, negated, value), SelectProperties()
+            )
+        )
+    negative = build_value(block, ops.I_Xor, _BIT, signs, BinOpProperties())
+    magnitude, excess = _i128_unsigned_product(block, *magnitudes)
+    limit = build_value(
+        block,
+        ops.I_Select,
+        typ,
+        (
+            negative,
+            build_iconst(function, typ, -(1 << 127)),
+            build_iconst(function, typ, (1 << 127) - 1),
+        ),
+        SelectProperties(),
+    )
+    overflow = build_value(
+        block,
+        ops.I_Or,
+        _BIT,
+        (excess, _cmp(block, Predicate.UGT, magnitude, limit)),
+        BinOpProperties(),
+    )
+    negated = build_value(block, ops.I_Sub, typ, (zero, magnitude), BinOpProperties())
+    result = build_value(
+        block, ops.I_Select, typ, (negative, negated, magnitude), SelectProperties()
+    )
+    return result, overflow
 
 
 def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:

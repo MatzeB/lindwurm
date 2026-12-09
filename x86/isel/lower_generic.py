@@ -110,7 +110,7 @@ from isel.rewrite_utils import (
     replace_pure,
 )
 from isel.vector_legalize import constant_lane
-from isel.wide_integers import expand_i128_bit_intrinsic, expand_i128_umul_overflow
+from isel.wide_integers import expand_i128_bit_intrinsic, expand_i128_overflow
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -496,9 +496,37 @@ def _expand_funnel_shift(operation: Operation) -> Value | None:
     )
 
 
-def _expand_umul_overflow(ctx: RewriteContext, operation: Operation) -> bool:
-    if callee_name(operation) != "llvm.umul.with.overflow.i128":
-        return _expand_intrinsic(ctx, operation, expand_narrow_umul_overflow)
+def _expand_ptrmask(operation: Operation) -> Value | None:
+    """Mask a 64-bit integral pointer with ordinary integer code."""
+    pointer = PointerType(0)
+    integer = IntegerType(64)
+    layout = function_of(operation).data_layout
+    if (
+        layout.pointer_size_bits() != 64
+        or 0 in layout.non_integral_address_spaces
+        or g.call_properties(operation).function_type
+        != FunctionType(pointer, (pointer, integer), False)
+    ):
+        return None
+    address, mask = g.call_arguments(operation)
+    block = operation.block
+    bits = build_value(block, ops.I_PtrToInt, integer, (address,), CastProperties())
+    masked = build_value(block, ops.I_And, integer, (bits, mask), BinOpProperties())
+    return build_value(block, ops.I_IntToPtr, pointer, (masked,), CastProperties())
+
+
+R_EXPAND_PTRMASK = RewriteRule(
+    partial(_expand_intrinsic, expand=_expand_ptrmask),
+    callees=("llvm.ptrmask.p0.i64",),
+)
+
+
+def _expand_overflow(ctx: RewriteContext, operation: Operation) -> bool:
+    _, kind, _, _, width = callee_name(operation).split(".", 4)
+    if width != "i128":
+        return kind == "umul" and _expand_intrinsic(
+            ctx, operation, expand_narrow_umul_overflow
+        )
     if g.call_properties(operation).bundles:
         return False
     extracts: list[Operation] = []
@@ -506,7 +534,7 @@ def _expand_umul_overflow(ctx: RewriteContext, operation: Operation) -> bool:
         if not isinstance(use, OpOperand) or use.owner.name is not ops.I_ExtractValue:
             return False
         extracts.append(use.owner)
-    parts = expand_i128_umul_overflow(operation)
+    parts = expand_i128_overflow(operation, kind)
     for extract in extracts:
         (index,) = extract.props(IndicesProperties).indices
         replace_pure(extract, parts[index])
@@ -518,9 +546,12 @@ R_EXPAND_FUNNEL_SHIFT = RewriteRule(
     partial(_expand_intrinsic, expand=_expand_funnel_shift),
     callee_prefixes=("llvm.fshl.", "llvm.fshr."),
 )
-R_EXPAND_UMUL_OVERFLOW = RewriteRule(
-    _expand_umul_overflow,
-    callee_prefixes=("llvm.umul.with.overflow.",),
+R_EXPAND_OVERFLOW = RewriteRule(
+    _expand_overflow,
+    callee_prefixes=tuple(
+        f"llvm.{kind}.with.overflow."
+        for kind in ("sadd", "uadd", "ssub", "usub", "smul", "umul")
+    ),
 )
 R_EXPAND_IS_FPCLASS = RewriteRule(
     partial(_expand_intrinsic, expand=expand_is_fpclass),
@@ -1669,7 +1700,8 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_EXPAND_ABS,
         R_EXPAND_THREE_WAY_COMPARE,
         R_EXPAND_FUNNEL_SHIFT,
-        R_EXPAND_UMUL_OVERFLOW,
+        R_EXPAND_PTRMASK,
+        R_EXPAND_OVERFLOW,
         R_EXPAND_IS_FPCLASS,
         R_EXPAND_FLOAT_MINMAX,
         # Before the expansion, which would make their RMWs loops.
