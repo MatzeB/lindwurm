@@ -4526,6 +4526,71 @@ impl Module {
         Ok(true)
     }
 
+    /// Whether `a` and `b` are the same value, counting structurally identical constants as
+    /// one: an expression over a global is a value of its own each time the text writes it,
+    /// so a phi's repeated entries for one predecessor can hold distinct but equal copies.
+    pub(crate) fn same_value(&self, a: ValueId, b: ValueId) -> Result<bool, IrError> {
+        if a == b {
+            return Ok(true);
+        }
+        let (left, right) = (self.value(a)?, self.value(b)?);
+        if left.kind != ValueKind::Constant
+            || right.kind != ValueKind::Constant
+            || left.ty != right.ty
+        {
+            return Ok(false);
+        }
+        let (Some(x), Some(y)) = (&left.constant, &right.constant) else {
+            return Ok(false);
+        };
+        let same_properties = match (x, y) {
+            (
+                Constant::GetElementPtr { properties: p, .. },
+                Constant::GetElementPtr { properties: q, .. },
+            ) => p == q,
+            (Constant::Cast { opcode: p, .. }, Constant::Cast { opcode: q, .. })
+            | (
+                Constant::VectorOperation { opcode: p, .. },
+                Constant::VectorOperation { opcode: q, .. },
+            ) => p == q,
+            (
+                Constant::Binary {
+                    opcode: p,
+                    flags: f,
+                    ..
+                },
+                Constant::Binary {
+                    opcode: q,
+                    flags: g,
+                    ..
+                },
+            ) => p == q && f == g,
+            (Constant::Compare { predicate: p, .. }, Constant::Compare { predicate: q, .. }) => {
+                p == q
+            }
+            (
+                Constant::SymbolModifier { kind: p, .. },
+                Constant::SymbolModifier { kind: q, .. },
+            ) => p == q,
+            (Constant::Aggregate(_), Constant::Aggregate(_))
+            | (Constant::Splat(_), Constant::Splat(_))
+            | (Constant::PtrAuth(_), Constant::PtrAuth(_))
+            | (Constant::BlockAddress(_), Constant::BlockAddress(_)) => true,
+            _ => return Ok(x.operands().is_empty() && x == y),
+        };
+        if !same_properties || x.operands().len() != y.operands().len() {
+            return Ok(false);
+        }
+        for (&p, &q) in x.operands().iter().zip(y.operands()) {
+            let p = self.operand(p)?.value.ok_or(IrError::BrokenLink)?;
+            let q = self.operand(q)?.value.ok_or(IrError::BrokenLink)?;
+            if !self.same_value(p, q)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Find a structurally identical operand-bearing constant. Reverse uses
     /// provide an index that stays current across edits, including RAUW and
     /// temporary operand disconnection. Choose the least used input to bound
@@ -5815,7 +5880,9 @@ impl Module {
             for pair in phi.operands.chunks_exact(2) {
                 if self.operand(pair[1])?.value == Some(source_value) {
                     let value = self.operand(pair[0])?.value.ok_or(IrError::BrokenLink)?;
-                    if common.is_some_and(|previous| previous != value) {
+                    if let Some(previous) = common
+                        && !self.same_value(previous, value)?
+                    {
                         return Err(IrError::InvalidPhi);
                     }
                     common = Some(value);
@@ -9917,9 +9984,8 @@ impl Module {
                         return Err(IrError::InvalidPhi);
                     };
                     let incoming_value = self.operand(pair[0])?.value.ok_or(IrError::BrokenLink)?;
-                    if incoming_values
-                        .insert(predecessor, incoming_value)
-                        .is_some_and(|previous| previous != incoming_value)
+                    if let Some(previous) = incoming_values.insert(predecessor, incoming_value)
+                        && !self.same_value(previous, incoming_value)?
                     {
                         return Err(IrError::InvalidPhi);
                     }

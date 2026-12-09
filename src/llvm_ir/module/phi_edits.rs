@@ -38,9 +38,8 @@ impl Module {
             {
                 return Err(IrError::CrossFunction);
             }
-            if predecessors
-                .insert(predecessor, value)
-                .is_some_and(|previous| previous != value)
+            if let Some(previous) = predecessors.insert(predecessor, value)
+                && !self.same_value(previous, value)?
             {
                 return Err(IrError::InvalidPhi);
             }

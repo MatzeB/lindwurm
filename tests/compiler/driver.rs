@@ -688,3 +688,13 @@ fn split_after_moves_the_jump_table_to_the_final_block() {
         "declare void @h(i32)\n\ndefine void @g(i8 %0, ptr %p) {\n  %old = atomicrmw nand ptr %p, i32 5 seq_cst\n  switch i8 %0, label %d [\n    i8 2, label %a\n    i8 0, label %b\n    i8 3, label %c\n    i8 1, label %e\n  ]\nd:\n  unreachable\na:\n  call void @h(i32 %old)\n  ret void\nb:\n  call void @h(i32 7)\n  ret void\nc:\n  ret void\ne:\n  store ptr null, ptr null, align 8\n  unreachable\n}\n",
     );
 }
+
+#[test]
+fn repeated_phi_entries_may_hold_copies_of_one_constant_expression() {
+    // Two switch cases to one block need two phi entries for the same predecessor. Read as
+    // Python does, each written `getelementptr` over a global is a value of its own, equal to
+    // the other.
+    let llvm = "@g = global [2 x i64] zeroinitializer\n\ndefine ptr @f(i8 %k) {\nentry:\n  switch i8 %k, label %other [\n    i8 1, label %join\n    i8 2, label %join\n  ]\nother:\n  br label %join\njoin:\n  %p = phi ptr [ getelementptr inbounds (i8, ptr @g, i64 8), %entry ], [ getelementptr inbounds (i8, ptr @g, i64 8), %entry ], [ null, %other ]\n  ret ptr %p\n}\n";
+    let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
+    assert!(asm.contains("addq\t$8, %rax"), "{asm}");
+}
