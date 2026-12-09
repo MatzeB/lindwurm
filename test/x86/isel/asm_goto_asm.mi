@@ -1,0 +1,280 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// callbr to assembly: ${N:l} prints the indirect target's label.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @validate_bool(i8)
+declare i32 @output_both(i32)
+declare i32 @join(i32, i32)
+declare i32 @three_way(i32)
+declare i32 @shared_target(i32, i1)
+declare i32 @countdown(i32)
+declare i64 @two_outputs(i64)
+}
+g = import generic
+func @validate_bool {
+  ^entry(%0:state, %v:llvm<i8>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:state = g.inline_asm_call_br [asm_string=bytes("636d7062202424312c20247b303a627d0a6a6120247b313a6c7d"), constraints=bytes("722c21692c7e7b63637d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (i8)">, side_effects=true, probabilities=(0x40000000, 0x40000000)] %v, %0
+    > ^ok %3
+    > ^invalid %3
+  ^ok(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^invalid(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// validate_bool:
+// 	.cfi_startproc
+// 	#APP
+// 	cmpb $1, %dil
+// 	ja .LBB0_2
+// 	#NO_APP
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB0_2:
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @output_both {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [100]
+    %r:llvm<i32>, %3:state = g.inline_asm_call_br [asm_string=bytes("6d6f766c2024312c2024300a746573746c2024302c2024300a6a7a20247b323a6c7d"), constraints=bytes("3d722c722c21692c7e7b63637d"), function_type=llvm<"i32 (i32)">, probabilities=(0x40000000, 0x40000000)] %x, %0
+    > ^ok %3
+    > ^zero %3
+  ^ok(%4:state):
+    %a:llvm<i32> = g.add %r, %1
+    g.return
+    > ^exit %4, %a
+  ^zero(%5:state):
+    %b:llvm<i32> = g.add %r, %2
+    g.return
+    > ^exit %5, %b
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// output_both:
+// 	.cfi_startproc
+// 	#APP
+// 	movl %edi, %edi
+// 	testl %edi, %edi
+// 	jz .LBB1_2
+// 	#NO_APP
+// 	leal	1(%rdi), %eax
+// 	retq
+// .LBB1_2:
+// 	leal	100(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @join {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [3]
+    %k:llvm<i32> = g.mul %y, %2
+    %r:llvm<i32>, %3:state = g.inline_asm_call_br [asm_string=bytes("6c65616c2031282431292c2024300a636d706c202424352c2024300a6a6220247b323a6c7d"), constraints=bytes("3d722c722c21692c7e7b63637d2c7e7b7261787d2c7e7b7263787d2c7e7b7264787d2c7e7b7273697d2c7e7b7264697d2c7e7b72387d2c7e7b72397d2c7e7b7231307d2c7e7b7231317d"), function_type=llvm<"i32 (i32)">, probabilities=(0x40000000, 0x40000000)] %x, %0
+    > ^big %3
+    > ^small %3
+  ^big(%4:state):
+    %b:llvm<i32> = g.shl %r, %1
+    g.br
+    > ^done %4, %b
+  ^small(%5:state):
+    %s:llvm<i32> = g.sub %r, %1
+    g.br
+    > ^done %5, %s
+  ^done(%6:state, %p:llvm<i32>):
+    %q:llvm<i32> = g.add %p, %r
+    %t:llvm<i32> = g.add %q, %k
+    g.return
+    > ^exit %6, %t
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// join:
+// 	.cfi_startproc
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r14, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	leal	(%rsi,%rsi,2), %ebx
+// 	#APP
+// 	leal 1(%edi), %r14d
+// 	cmpl $5, %r14d
+// 	jb .LBB2_2
+// 	#NO_APP
+// 	leal	(%r14,%r14), %eax
+// 	addl	%r14d, %eax
+// 	addl	%ebx, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_2:
+// 	.cfi_def_cfa_offset 32
+// 	leal	-1(%r14), %eax
+// 	addl	%r14d, %eax
+// 	addl	%ebx, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @three_way {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
+    %4:state = g.inline_asm_call_br [asm_string=bytes("636d706c20242431302c2024300a6a6220247b313a6c7d0a636d706c20242432302c2024300a6a6220247b323a6c7d"), constraints=bytes("722c21692c21692c7e7b63637d"), function_type=llvm<"void (i32)">, probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %x, %0
+    > ^large %4
+    > ^small %4
+    > ^medium %4
+  ^large(%5:state):
+    g.return
+    > ^exit %5, %1
+  ^small(%6:state):
+    g.return
+    > ^exit %6, %2
+  ^medium(%7:state):
+    g.return
+    > ^exit %7, %3
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// three_way:
+// 	.cfi_startproc
+// 	#APP
+// 	cmpl $10, %edi
+// 	jb .LBB3_2
+// 	cmpl $20, %edi
+// 	jb .LBB3_3
+// 	#NO_APP
+// 	movl	$2, %eax
+// 	retq
+// .LBB3_2:
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB3_3:
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shared_target {
+  ^entry(%0:state, %x:llvm<i32>, %skip:llvm<i1>):
+    %1:llvm<i32> = g.iconst [1000]
+    %2:llvm<i32> = g.iconst [-1]
+    g.br [probabilities=(0x40000000, 0x40000000)] %skip
+    > ^target %0, %1
+    > ^asm %0
+  ^asm(%3:state):
+    %r:llvm<i32>, %4:state = g.inline_asm_call_br [asm_string=bytes("6d6f766c2024312c2024300a6164646c202424372c2024300a6a6d7020247b323a6c7d"), constraints=bytes("3d722c722c2169"), function_type=llvm<"i32 (i32)">, probabilities=(0x40000000, 0x40000000)] %x, %3
+    > ^fall %4
+    > ^target %4, %r
+  ^fall(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^target(%6:state, %p:llvm<i32>):
+    g.return
+    > ^exit %6, %p
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// shared_target:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	jne	.LBB4_3
+// 	#APP
+// 	movl %edi, %eax
+// 	addl $7, %eax
+// 	jmp .LBB4_4
+// 	#NO_APP
+// 	movl	$4294967295, %eax
+// 	retq
+// .LBB4_3:
+// 	movl	$1000, %eax
+// 	retq
+// .LBB4_4:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @countdown {
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    g.br
+    > ^loop %0, %n, %1
+  ^loop(%2:state, %i:llvm<i32>, %s:llvm<i32>):
+    %t:llvm<i32> = g.add %s, %i
+    %j:llvm<i32>, %3:state = g.inline_asm_call_br [asm_string=bytes("6465636c2024300a6a6e7a20247b323a6c7d"), constraints=bytes("3d722c302c21692c7e7b63637d"), function_type=llvm<"i32 (i32)">, probabilities=(0x04000000, 0x7c000000)] %i, %2
+    > ^exit %3
+    > ^loop %3, %j, %t
+  ^exit(%4:state):
+    %u:llvm<i32> = g.add %t, %j
+    g.return
+    > ^abi_exit %4, %u
+  ^abi_exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// countdown:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	.p2align	5
+// .LBB5_1:
+// 	addl	%edi, %eax
+// 	#APP
+// 	decl %edi
+// 	jnz .LBB5_1
+// 	#NO_APP
+// 	addl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_outputs {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %pair:llvm<{ i64, i64 }>, %2:state = g.inline_asm_call_br [asm_string=bytes("6d6f76712024322c2024300a6d6f76712024322c2024310a6e6567712024310a6a7320247b333a6c7d"), constraints=bytes("3d722c3d7b7264787d2c722c21692c7e7b63637d"), function_type=llvm<"{ i64, i64 } (i64)">, probabilities=(0x40000000, 0x40000000)] %x, %0
+    > ^positive %2
+    > ^negative %2
+  ^positive(%3:state):
+    %a:llvm<i64> = g.extract_value [indices=(0)] %pair
+    g.return
+    > ^exit %3, %a
+  ^negative(%4:state):
+    %b:llvm<i64> = g.extract_value [indices=(1)] %pair
+    %c:llvm<i64> = g.sub %1, %b
+    g.return
+    > ^exit %4, %c
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// two_outputs:
+// 	.cfi_startproc
+// 	#APP
+// 	movq %rdi, %rax
+// 	movq %rdi, %rdx
+// 	negq %rdx
+// 	js .LBB6_2
+// 	#NO_APP
+// 	retq
+// .LBB6_2:
+// 	movq	%rdx, %rax
+// 	negq	%rax
+// 	retq
+// 	.cfi_endproc
+// ```

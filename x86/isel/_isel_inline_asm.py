@@ -13,11 +13,28 @@ but its tied one's. One in a named register, as `=&{eax}`, is rejected.
 The operation takes the call's state and makes one, whether or not the
 assembly has side effects or touches memory: it stays where the program
 has it.
+
+A `callbr` is `INLINEASM_BR`, the terminator of its block: its edges are
+the call's destinations in order, the default one first, and each `!i`
+constraint is a label operand naming the edge of its indirect destination
+(`${N:l}` prints that block's label). Its results exist on every edge,
+as LLVM has it; once the function is selected, `pass_asm_goto_results()`
+hands them to block arguments of the successors it alone enters, so that
+nothing behind the terminator but its edges reads them. What would have to
+run behind the template, a flag output's `setcc` or the move of a float
+output out of a general-purpose register, is refused there.
 """
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
+from ir.ssa_construction import (
+    SSAConstruct,
+    ssa_read,
+    ssa_seal_predecessors,
+    ssa_values,
+    ssa_write,
+)
 from isel import matchers as g
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import I_PtrToInt, InlineAsmCallProperties
@@ -34,9 +51,11 @@ from llvm_ir.types import (
     typ_i1,
 )
 from mir.block_address import constant_block_address_symbol
+from mir.mifunction import copy_successor_probabilities
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
+    MIOperationName,
     OperandConstraintType,
     RegisterClassOperand,
     RegisterClassResult,
@@ -58,6 +77,7 @@ from ..gen.instructions import (
 from ..gen.registers import CLS_GR64, CLS_VR128, X86SubReg
 from ..inline_asm import (
     I_INLINEASM,
+    I_INLINEASM_BR,
     AsmOperand,
     AsmOperandKind,
     AsmOperands,
@@ -222,9 +242,12 @@ def _symbolic_immediate(value: Value, bits: int) -> AsmOperand | None:
     return AsmOperand(AsmOperandKind.SYMBOL, offset, bits, symbol=symbol)
 
 
-def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | None]:
+def select_inline_asm(
+    ctx: X86ISel, call: Operation, name: MIOperationName = I_INLINEASM
+) -> tuple[Value, Value | None]:
     """The state after the assembly, and its result where it has one
-    output; several are the parts of the call's struct."""
+    output; several are the parts of the call's struct. `name` is
+    `INLINEASM_BR` for a `callbr`, whose edges its caller adds."""
     asm = call.props(InlineAsmCallProperties)
     if asm.intel_dialect:
         raise InlineAsmError("inline asm in Intel syntax")
@@ -244,16 +267,23 @@ def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | Non
         template=asm.asm_string.decode("utf-8", errors="surrogateescape"),
         clobbers=constraints.clobbers,
     )
-    operation = new_mi_operation(I_INLINEASM, block, properties)
-    isel._isel_state_op(
-        ctx, operation, I_INLINEASM.OP_state, isel._state_input(ctx, call)
-    )
-    state = add_state_res(operation, I_INLINEASM.RES_state)
+    operation = new_mi_operation(name, block, properties)
+    isel._isel_state_op(ctx, operation, name.OP_state, isel._state_input(ctx, call))
+    state = add_state_res(operation, name.RES_state)
+    branch = name is I_INLINEASM_BR
+    # The indirect destinations' edges follow the default one.
+    labels = iter(range(1, len(g.value_block(call).outs) if branch else 1))
 
     entries: list[AsmOperand] = []
     ties: list[tuple[int, int]] = []
     results: list[Value] = []
     for constraint in constraints.operands:
+        if constraint.label:
+            edge_index = next(labels, None)
+            if edge_index is None:
+                raise InlineAsmError("inline asm label without a destination")
+            entries.append(AsmOperand(AsmOperandKind.LABEL, edge_index, 0))
+            continue
         if constraint.output and not constraint.indirect:
             typ = next(output_types)
             if constraint.condition is None:
@@ -266,6 +296,11 @@ def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | Non
                 result_type.subregister_index = _SUB_REGISTERS.get(_bits(typ))
                 result = operation.add_result(result_type)
                 kind = AsmOperandKind.FLAG_OUTPUT
+            if branch and (
+                kind is AsmOperandKind.FLAG_OUTPUT
+                or (_vector(typ) and _uses_gpr(result.type))
+            ):
+                raise InlineAsmError("asm goto output that needs code behind it")
             if _vector(typ) and _uses_gpr(result.type):
                 op = I_MOVDI2PDIrr if typ is typ_float else I_MOV64toPQIrr
                 results.append(isel._register_move(ctx, block, op, result))
@@ -337,6 +372,8 @@ def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | Non
                 else None,
             )
         )
+    if next(labels, None) is not None:
+        raise InlineAsmError("asm goto destination without a label constraint")
     properties.asm = AsmOperands(tuple(entries), tuple(ties))
 
     isel_map_state(ctx, call, state)
@@ -405,3 +442,93 @@ def _tied_input(
         _bits(typ),
         result_type.register_class,
     )
+
+
+def select_asm_goto(ctx: X86ISel, call: Operation) -> Value:
+    """A `callbr`: `INLINEASM_BR` with an edge to each destination, in the
+    call's order, all of them passed the state behind the template."""
+    state, _result = select_inline_asm(ctx, call, I_INLINEASM_BR)
+    source_block = g.value_block(call)
+    block = isel_parent(ctx, call)
+    for edge in source_block.outs:
+        isel._isel_jumptarget(ctx, source_block, edge.dest, state=state)
+    copy_successor_probabilities(source_block, block)
+    ctx.asm_gotos.append(block.terminator())
+    return state
+
+
+def asm_goto_value(ctx: X86ISel, call: Operation) -> Value:
+    select_asm_goto(ctx, call)
+    result = ctx.value_map[g.result_value(call)]
+    assert isinstance(result, Value)
+    return result
+
+
+def pass_asm_goto_results(ctx: X86ISel) -> None:
+    """Hand the results of each `INLINEASM_BR` to its successors.
+
+    A successor the terminator alone enters takes each result as an
+    argument, and the reads past the terminator's own edges read those,
+    through arguments where paths from several successors meet. The
+    results then live on the edges only: nothing has to store or copy
+    them in a block of one destination for the others.
+    """
+    for operation in ctx.asm_gotos:
+        results = [
+            result
+            for result in operation.results
+            if isinstance(result.type, (FixedRegisterResult, RegisterClassResult))
+        ]
+        if results:
+            _pass_results(ctx, operation.block, results)
+
+
+def _argument_type(
+    typ: FixedRegisterResult | RegisterClassResult,
+) -> FixedRegisterResult | RegisterClassResult:
+    """The type of an argument that takes a result of type `typ`, without
+    its tie or early clobber."""
+    if isinstance(typ, FixedRegisterResult):
+        return FixedRegisterResult(typ.register, typ.subregister_index)
+    argument = RegisterClassResult(typ.register_class)
+    argument.subregister_index = typ.subregister_index
+    return argument
+
+
+def _pass_results(ctx: X86ISel, block: Block, results: list[Value]) -> None:
+    construct = SSAConstruct()
+    source = ssa_values(construct, block)
+    types: list[FixedRegisterResult | RegisterClassResult] = []
+    for index, result in enumerate(results):
+        typ = result.type
+        assert isinstance(typ, (FixedRegisterResult, RegisterClassResult))
+        types.append(typ)
+        ssa_write(source, index, result)
+    for edge in block.outs:
+        dest = edge.dest
+        if len(dest.ins) != 1:
+            continue
+        values = ssa_values(construct, dest)
+        for index, result in enumerate(results):
+            argument = dest.add_argument(_argument_type(types[index]))
+            edge.add_operand().set(result)
+            ssa_write(values, index, argument)
+    for other in ctx.function.blocks:
+        ssa_seal_predecessors(ssa_values(construct, other))
+    for index, result in enumerate(results):
+        for use in list(result.uses):
+            if isinstance(use, BlockEdgeOperand):
+                user_block = use.owner.source
+                if user_block is block:
+                    continue
+            else:
+                assert isinstance(use, OpOperand)
+                user_block = use.owner.block
+                assert user_block is not block
+            use.set(
+                ssa_read(
+                    ssa_values(construct, user_block),
+                    index,
+                    _argument_type(types[index]),
+                )
+            )

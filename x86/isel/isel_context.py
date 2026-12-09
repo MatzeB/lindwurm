@@ -109,6 +109,9 @@ class X86ISel(ISelContext):
     stack_accesses: dict[Operation, list[tuple[Operation, bool]]] = field(
         default_factory=dict, repr=False
     )
+    # The `INLINEASM_BR` terminators of `callbr`, whose results go to their
+    # successors' arguments once all is selected (`_isel_inline_asm.py`).
+    asm_gotos: list[Operation] = field(default_factory=list, repr=False)
     # State into the first setup access of calls using the fixed outgoing area.
     stack_argument_starts: dict[Operation, OpOperand] = field(
         default_factory=dict, repr=False

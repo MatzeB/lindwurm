@@ -1659,8 +1659,8 @@ operands/results and CFG edges retain their existing roles.
 
 Branching special calls are `I_BuiltinCallBr` and `I_InlineAsmCallBr`.
 The generic MIR retains their fallthrough and additional edges. The x86
-backend diagnoses unsupported intrinsic branch calls and asm-goto explicitly;
-representing them does not add code generation support. `I_Invoke` retains its
+backend diagnoses unsupported intrinsic branch calls explicitly and selects
+asm goto as `INLINEASM_BR` (doc/x86_isel.md, "Inline assembly"). `I_Invoke` retains its
 existing ordinary callee and normal/unwind edge representation. Inline assembly
 invokes remain unsupported. There is no generic `I_CallBr` or standalone
 inline-assembly callee-value operation.

@@ -60,6 +60,8 @@ from .gen import instructions, registers
 from .gen.registers import X86SubReg
 from .inline_asm import (
     I_INLINEASM,
+    I_INLINEASM_BR,
+    INLINE_ASM,
     AsmOperand,
     AsmOperandKind,
     AsmOperands,
@@ -120,6 +122,7 @@ def _operation_names() -> dict[str, OperationName]:
         ARBITRARY_STATE.name: ARBITRARY_STATE,
         I_TRAP_KEEP.name: I_TRAP_KEEP,
         I_INLINEASM.name: I_INLINEASM,
+        I_INLINEASM_BR.name: I_INLINEASM_BR,
         LOOP_INFINITE.name: LOOP_INFINITE,
         ABNORMAL_DISPATCH.name: ABNORMAL_DISPATCH,
         I_SETCC32r.name: I_SETCC32r,
@@ -553,8 +556,11 @@ def _resolve_trap_slots(
     properties.slots = tuple(slots)
 
 
-def _parse_inline_asm(parse: Parser) -> InlineAsmProperties:
-    """`["fnstcw $0", ("m1:16"), ties=(2: 1), 0x...]` (x86/inline_asm.py)."""
+def _parse_inline_asm(
+    parse: Parser, name: OperationName, block: Block
+) -> InlineAsmProperties:
+    """`["fnstcw $0", ("m1:16"), ties=(2: 1), 0x...]` (x86/inline_asm.py),
+    with `, probabilities=(...)` behind for `INLINEASM_BR`."""
     parse.expect(LBRACKET)
     if not isinstance(parse.token, QuotedName):
         raise parse.fail("expected the inline asm template in quotes")
@@ -586,6 +592,8 @@ def _parse_inline_asm(parse: Parser) -> InlineAsmProperties:
                 break
         parse.expect(COMMA)
     clobbers = parse.expect_number("the clobbered register units")
+    if parse.maybe(COMMA):
+        _parse_successor_probabilities(parse, name, block)
     parse.expect(RBRACKET)
     return InlineAsmProperties(
         template=template,
@@ -602,8 +610,8 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> Any:
     assert isinstance(name, MIOperationName)
     if name is I_TRAP_KEEP:
         return _parse_trap(parse)
-    if name is I_INLINEASM:
-        return _parse_inline_asm(parse)
+    if name in INLINE_ASM:
+        return _parse_inline_asm(parse, name, block)
 
     # `MIOperationName.properties_type` is declared as a bare `type`; every
     # opcode's is in fact a properties dataclass, which is what makes the
@@ -670,7 +678,7 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
     assert isinstance(name, MIOperationName)
     constraints = operand_constraints(operation)
     results = operation.results
-    if name is I_INLINEASM:
+    if name in INLINE_ASM:
         _finish_inline_asm(parse, operation)
         return
     for spec in name.operands_results:

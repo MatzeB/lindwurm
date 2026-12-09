@@ -90,6 +90,9 @@ A branch to the block that comes next costs nothing:
   terminators cannot be inverted: only their not-taken target can fall
   through, and the instruction keeps its explicit taken target even when
   both targets coincide.
+- Inline assembly that may jump (`ASM_GOTO`) falls through only into its
+  default target; its other edges are jumps in its text, taken wherever
+  their targets are.
 - A conditional branch whose targets are both elsewhere needs a `jmp` behind
   it. When explicit successor probabilities favor the original not-taken
   edge, an invertible conditional branches directly to that target instead.

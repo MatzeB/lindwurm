@@ -237,13 +237,27 @@ class ControlFlowShape(Enum):
     exist on `outs[0]` only, and as all edge copies go in front of the
     terminator, they happen before the call, which is right for both."""
 
+    ASM_GOTO = auto()
+    """Inline assembly that may jump (`callbr`, `asm goto`): `outs[0]` is
+    where it continues when it runs to its end, the others are the labels
+    its text may jump to, by the destination of their edge where the text
+    is written out. Its register results exist on every edge. Only
+    `outs[0]` can fall through; every other destination needs its label.
+    Edge copies go behind it, in blocks of their own where they are not
+    the same for all edges, as for a conditional branch."""
+
     def can_fall_through(self, index: int) -> bool:
         """Whether an adjacent successor can be entered without a transfer."""
         return (
             self in (ControlFlowShape.JUMP, ControlFlowShape.CONDITIONAL)
             or (self is ControlFlowShape.CONDITIONAL_FIXED and index == 1)
             or (
-                self in (ControlFlowShape.INVOKE, ControlFlowShape.ALWAYS)
+                self
+                in (
+                    ControlFlowShape.INVOKE,
+                    ControlFlowShape.ALWAYS,
+                    ControlFlowShape.ASM_GOTO,
+                )
                 and index == 0
             )
         )

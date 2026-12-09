@@ -139,6 +139,9 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     elif g.matches(source_value, generic_ops.I_Invoke):
         select_invoke(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]
+    elif g.matches(source_value, generic_ops.I_InlineAsmCallBr):
+        isel._isel_inline_asm.select_asm_goto(ctx, g.operation(source_value))
+        parts = ctx.aggregate_parts[source_value]
     elif g.matches(source_value, generic_ops.I_Freeze):
         # As with a scalar freeze, each selected register already has
         # concrete bits. Cache the parts so every extraction sees the same

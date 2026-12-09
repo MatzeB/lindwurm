@@ -649,6 +649,39 @@ minisat's `_FPU_GETCW`/`_FPU_SETCW` change the x87 control word. Like llc,
 we do not order x87 arithmetic against them; only fp80 values use x87 here.
 Everything else raises `InlineAsmError` (TODO.md, item 8).
 
+### Asm goto
+
+A `callbr` of inline assembly, GCC's `asm goto`, may leave its text by a
+jump to one of the labels it lists. It becomes `INLINEASM_BR`, the same
+operation as the terminator of its block, with the control-flow shape
+`ASM_GOTO`: its edges are the call's destinations in order, `outs[0]` the
+default one, where the text runs to its end, then one per indirect
+destination. LLVM 23 lists those in brackets and gives each an `!i`
+constraint, which takes no argument; the template names it `${N:l}`. Its
+entry in the properties is a label (`"l2:0"`), whose index is the edge's
+position in `outs`, so it prints as the label of the block the edge leads
+to at emission, whatever critical-edge splitting, forwarding and layout
+made of it. The indirect destinations get labels like any target of a
+taken branch; the default one gets a `jmp` behind the template unless it
+comes next.
+
+The outputs exist on every edge, as LLVM defines them since version 16,
+not only on the default one, as an invoke's result does. Once a function
+is selected, `pass_asm_goto_results()` gives each successor the terminator
+alone enters an argument per output, and rewrites the reads past the
+terminator's own edges to those, through new arguments where paths from
+several destinations meet (`ir/ssa_construction.py`). The results then
+live on the terminator's edges only, and critical-edge splitting gives
+every edge with operands a block of its own, as for an invoke's normal
+edge: the copies into the destinations' registers run behind the
+template, which writes its outputs and clobbers there. An edge that needs
+no copy is forwarded again, so the template's jump lands straight in the
+destination, as with HHVM's range checks of thrift's `Protocol.h`.
+
+What would have to run behind the template before the jump is refused: a
+flag output, whose `setcc` follows the text, and a float output in a
+general-purpose register, which needs a move into an XMM register.
+
 ## Computed gotos
 
 An `indirectbr` jumps to a `blockaddress(@function, %label)`, the address

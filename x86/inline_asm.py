@@ -13,7 +13,14 @@ say what each `$N` of the text stands for (`AsmOperands`):
   or a symbol expression;
 - an effective address, for `p` with the `:a` modifier;
 - a flag output, which occupies an operand number and is captured after
-  the template into a register result.
+  the template into a register result;
+- a label, for an indirect destination of `callbr` (`!i`), which names
+  an outgoing edge of `INLINEASM_BR` and prints as the label of its
+  destination, `${N:l}`.
+
+`INLINEASM_BR` is the same with its block's edges, as its terminator
+(`ControlFlowShape.ASM_GOTO`): `outs[0]` where the text runs to its end,
+then one edge per label, in the order of the `!i` constraints.
 
 The clobbered registers are a clobber mask, as for a call. The text is the
 LLVM template, AT&T syntax only; `format_inline_asm()` expands it.
@@ -26,9 +33,10 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from ir.ir import OperationName
+from ir.ir import TERMINATOR, OperationName
 from mir.mioperation import (
     MI_CLOBBERS,
+    ControlFlowShape,
     MIOperandSpec,
     MIOperationProperties,
     ReadState,
@@ -53,6 +61,8 @@ class AsmOperandKind(Enum):
     FLAG_OUTPUT = "f"
     ADDRESS = "a"
     SYMBOL = "s"
+    # An indirect destination: `index` is its edge's position in `outs`.
+    LABEL = "l"
 
 
 @dataclass(slots=True, frozen=True)
@@ -147,6 +157,21 @@ I_INLINEASM = mioperation_name(
     RES_state=WriteState(None, 0),
 )
 
+I_INLINEASM_BR = mioperation_name(
+    "INLINEASM_BR",
+    None,
+    InlineAsmProperties,
+    (MI_CLOBBERS, TERMINATOR),
+    namespace="x86",
+    text_name="INLINEASM_BR",
+    control_flow=ControlFlowShape.ASM_GOTO,
+    OP_state=ReadState(None, 0),
+    OP_asm=AsmOperandsSpec("asm"),
+    RES_state=WriteState(None, 0),
+)
+
+INLINE_ASM = frozenset((I_INLINEASM, I_INLINEASM_BR))
+
 
 class InlineAsmError(NotImplementedError):
     """Inline assembly this backend cannot handle."""
@@ -165,6 +190,8 @@ class Constraint:
     register: Register | None = None
     codes: str = ""
     condition: CCODE | None = None
+    # `!i`: an indirect destination of `callbr`, which takes no argument.
+    label: bool = False
 
 
 @dataclass(slots=True)
@@ -278,6 +305,12 @@ def parse_constraints(text: str) -> Constraints:
         if rest.startswith("*"):
             constraint.indirect = True
             rest = rest[1:]
+        if rest == "!i" and not (
+            constraint.output or constraint.indirect or constraint.early_clobber
+        ):
+            constraint.label = True
+            result.operands.append(constraint)
+            continue
         if "|" in rest or rest.startswith(("^", "!")):
             raise InlineAsmError(f"inline asm constraint {entry}")
         if rest.startswith("{@cc") and rest.endswith("}"):
@@ -432,7 +465,7 @@ def asm_operands_text(properties: InlineAsmProperties) -> str:
 def parse_asm_operand(text: str) -> AsmOperand:
     """An entry of `asm_operands_text()` back; the class of a register
     operand is left for the caller to take from its constraint."""
-    match = re.fullmatch(r"([romifas])(-?\d+):(\d+)(?::(.*))?", text, re.DOTALL)
+    match = re.fullmatch(r"([romifasl])(-?\d+):(\d+)(?::(.*))?", text, re.DOTALL)
     if match is None:
         raise ValueError(f"malformed inline asm operand '{text}'")
     kind = AsmOperandKind(match[1])

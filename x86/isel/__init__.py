@@ -2284,10 +2284,8 @@ def _call_uses_got(ctx: X86ISel, call: Operation, target: LLVMGlobalValue) -> bo
 
 
 def _unsupported_branch_call(_ctx: X86ISel, call: Operation) -> Never:
-    if call.name is generic_ops.I_BuiltinCallBr:
-        name = call.props(BuiltinCallProperties).callee_name
-        raise NotImplementedError(f"Unsupported intrinsic branch call {name}")
-    raise _isel_inline_asm.InlineAsmError("asm-goto is not supported")
+    name = call.props(BuiltinCallProperties).callee_name
+    raise NotImplementedError(f"Unsupported intrinsic branch call {name}")
 
 
 def _call_convention(
@@ -9330,7 +9328,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_Load: _isel_load_value,
     I_Gather: _isel_gather_value,
     generic_ops.I_BuiltinCallBr: _unsupported_branch_call,
-    generic_ops.I_InlineAsmCallBr: _unsupported_branch_call,
+    generic_ops.I_InlineAsmCallBr: _isel_inline_asm.asm_goto_value,
     generic_ops.I_Call: _isel_call_value,
     generic_ops.I_BuiltinCall: _isel_call_value,
     generic_ops.I_InlineAsmCall: _isel_call_value,
@@ -9365,7 +9363,7 @@ STATE_RULES: dict[OperationName, StateRule] = {
     generic_ops.I_Alloca: _state_alloca,
     generic_ops.I_VAArg: _state_vaarg,
     generic_ops.I_BuiltinCallBr: _unsupported_branch_call,
-    generic_ops.I_InlineAsmCallBr: _unsupported_branch_call,
+    generic_ops.I_InlineAsmCallBr: _isel_inline_asm.select_asm_goto,
     generic_ops.I_Call: _isel_call_state,
     generic_ops.I_BuiltinCall: _isel_call_state,
     generic_ops.I_InlineAsmCall: _isel_call_state,
@@ -9627,6 +9625,7 @@ def _select_function(ctx: X86ISel) -> MIFunction:
                 state_operand.set(state_value)
             break
 
+    _isel_inline_asm.pass_asm_goto_results(ctx)
     _isel_dynamic_stack.thread_stack_pointer(ctx)
     _order_outgoing_stack_arguments(ctx.stack_argument_starts)
     _isel_fp80.fold_direct_inputs(ctx)

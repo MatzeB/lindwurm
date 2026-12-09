@@ -103,6 +103,7 @@ from .gen.registers import (
 )
 from .inline_asm import (
     I_INLINEASM,
+    I_INLINEASM_BR,
     AsmOperand,
     AsmOperandKind,
     InlineAsmError,
@@ -812,6 +813,7 @@ def _block_targets(operation: Operation) -> list[Block]:
         ControlFlowShape.INVOKE,
         ControlFlowShape.ALWAYS,
         ControlFlowShape.INDIRECT,
+        ControlFlowShape.ASM_GOTO,
     ):
         return []
     return [edge.dest for edge in operation.block.outs]
@@ -923,6 +925,12 @@ def _emit_operation(
 
     if operation_name is I_INLINEASM:
         _emit_inline_asm(ctx, operation)
+        return
+    if operation_name is I_INLINEASM_BR:
+        _emit_inline_asm(ctx, operation)
+        # Running to its end, the template continues at its default target.
+        if targets[0] is not next_block:
+            out.write(f"\tjmp\t{_block_label(ctx, targets[0])}\n")
         return
 
     _check_high_byte_encoding(operation)
@@ -1043,6 +1051,13 @@ def _inline_asm_operand(
     entry = entries[number]
     if entry.kind is AsmOperandKind.FLAG_OUTPUT:
         raise InlineAsmError(f"inline asm template refers to flag output {number}")
+    if entry.kind is AsmOperandKind.LABEL:
+        # The block the edge leads to, as far as emission has it.
+        edge = operation.block.outs[entry.index]
+        label = _block_label(ctx, ctx.fp80_bridges.get(edge, edge.dest))
+        if modifier not in (None, "l"):
+            raise InlineAsmError(f"inline asm modifier {modifier} of a label")
+        return label
     if entry.kind is AsmOperandKind.SYMBOL:
         assert entry.symbol is not None
         text = _symbol_name(ctx, entry.symbol)
@@ -1398,6 +1413,9 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
         if name.control_flow is ControlFlowShape.INVOKE:
             # The call-site table names the landing pad wherever it is.
             referenced.add(targets[1])
+        if name.control_flow is ControlFlowShape.ASM_GOTO:
+            # The template names its indirect targets wherever they are.
+            referenced.update(targets[1:])
         # Every target that does not fall through also needs a label. Ordinary
         # conditionals become a plain jump when both targets coincide, see
         # _emit_conditional(); fixed conditionals retain the instruction above.

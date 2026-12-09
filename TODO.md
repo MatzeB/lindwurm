@@ -472,7 +472,8 @@ backend fixtures. Alias-aware load folding is tracked under performance item
 `x86/isel/_isel_inline_asm.py:select_inline_asm()` and `x86/inline_asm.py`
 lack early-clobber outputs in a named register (`=&{eax}`; class registers
 are supported), direct value-memory operands, x87 outputs,
-`alignstack`, Intel syntax, unwinding asm and `callbr`/asm goto. Indirect
+`alignstack`, Intel syntax, unwinding asm, and flag outputs or outputs
+needing a register move in `callbr`/asm goto. Indirect
 memory operands also materialize an address register instead of using a
 folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
 `inline_asm_asm.mi` and `cg.inline_asm.t` cover the supported subset, and

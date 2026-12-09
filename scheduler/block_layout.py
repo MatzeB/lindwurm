@@ -19,6 +19,9 @@ costs nothing, going by the `ControlFlowShape` of the block's terminator:
 - `CONDITIONAL_FIXED`: only `outs[1]` can fall through. The instruction and
   its explicit target `outs[0]` stay even when the two targets coincide.
   When `outs[1]` does not come next, emission adds a jump to it.
+- `INVOKE`, `ALWAYS` and `ASM_GOTO`: only `outs[0]` can fall through, and
+  a jump to it follows when it does not come next. The other edges of an
+  `ASM_GOTO` are jumps of its template, taken wherever their targets are.
 - `EXIT` and `NORETURN` leave the function or do not continue, so nothing
   falls through from them, and the order does not matter to them.
 
@@ -811,6 +814,13 @@ def _branch_cost(
     elif shape in (ControlFlowShape.INVOKE, ControlFlowShape.ALWAYS):
         if targets[0] is not following:
             taken = [0]
+    elif shape is ControlFlowShape.ASM_GOTO:
+        # The template's jumps are taken wherever their targets are.
+        taken = [
+            index
+            for index in range(len(targets))
+            if index or targets[0] is not following
+        ]
     elif shape is ControlFlowShape.CONDITIONAL and targets[0] is following:
         taken, not_taken = [1], weights[0]
     elif shape in (ControlFlowShape.CONDITIONAL, ControlFlowShape.CONDITIONAL_FIXED):

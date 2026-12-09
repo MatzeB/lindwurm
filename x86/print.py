@@ -161,9 +161,12 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
     if not is_dataclass(properties) or isinstance(properties, type):
         return
     if isinstance(properties, InlineAsmProperties):
+        # `INLINEASM_BR` is a terminator: its successors' probabilities follow.
+        probabilities = format_successor_probabilities(operation)
+        tail = "" if probabilities is None else f", {probabilities}"
         out.write(
             f" [{quote_string(properties.template)}, "
-            f"{asm_operands_text(properties)}, {hex(properties.clobbers)}]"
+            f"{asm_operands_text(properties)}, {hex(properties.clobbers)}{tail}]"
         )
         return
     if isinstance(properties, TrapProperties):

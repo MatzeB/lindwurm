@@ -818,8 +818,11 @@ def _check_control_flow(
         return
     expected = EDGE_COUNTS.get(shape)
     with context_operation(ctx, terminator):
-        if shape is ControlFlowShape.INDIRECT and not block.outs:
-            ctx.error("INDIRECT requires at least one outgoing edge")
+        if (
+            shape in (ControlFlowShape.INDIRECT, ControlFlowShape.ASM_GOTO)
+            and not block.outs
+        ):
+            ctx.error(f"{shape.name} requires at least one outgoing edge")
         elif shape is ControlFlowShape.DISPATCH:
             _check_dispatch(ctx, block)
             return

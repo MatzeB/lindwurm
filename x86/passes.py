@@ -135,16 +135,18 @@ def x86_split_critical_edges(function: MIFunction) -> None:
         if not block.operations:
             continue
         name = block.terminator().name
-        if (
-            isinstance(name, MIOperationName)
-            and name.control_flow is ControlFlowShape.INVOKE
-            and block.outs[0].operands
-        ):
+        if not isinstance(name, MIOperationName):
+            continue
+        if name.control_flow is ControlFlowShape.INVOKE and block.outs[0].operands:
             # Edge copies run before their source terminator. A normal invoke
             # edge needs its own block even with a single predecessor, so a
             # copy into a caller-saved register runs after the call clobbers it.
             # An already split edge has no operands left on the invoke itself.
             invoke_edges.append(block.outs[0])
+        elif name.control_flow is ControlFlowShape.ASM_GOTO:
+            # The same for every edge of inline assembly that may jump: its
+            # results and clobbers are behind the template.
+            invoke_edges.extend(edge for edge in block.outs if edge.operands)
     blocks.extend(split_edges(function, invoke_edges))
     for block in blocks:
         make_jump(block)

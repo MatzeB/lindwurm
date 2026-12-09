@@ -6563,6 +6563,14 @@ def _after_definition(value: Value) -> Operation:
     index = operations.index(operation) + 1
     if index < len(operations):
         return operations[index]
+    # Inline assembly that may jump has its results on every edge, which
+    # selection passes straight on into its successors' arguments.
+    name = operation.name
+    assert not (
+        isinstance(name, MIOperationName)
+        and name.control_flow is ControlFlowShape.ASM_GOTO
+        and len(block.outs) > 1
+    ), f"{value} would be stored behind the asm goto of {get_value_name(block)}"
     successor = block.outs[0].dest
     assert len(successor.ins) == 1, (
         f"{value} is defined by the terminator of "
