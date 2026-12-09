@@ -1857,6 +1857,43 @@ impl Selector<'_> {
 
     /// `opcode` of the two 128-bit halves of the 256-bit `value`: the upper one by
     /// `vextracti128`, the lower one read in place.
+    /// Whether AVX-512VL truncates the lanes of an XMM or YMM `source_type` to `target_width`
+    /// bits in one `vpmov*`, as LLVM's `LowerTRUNCATE()` does with VLX: words only with BWI, and
+    /// not the qwords of an XMM register to dwords, which one shuffle keeps.
+    fn truncates_natively(&self, source_type: &LlvmType, target_width: u32) -> Result<bool> {
+        let features = &self.policy.features;
+        let (_, element) = vector_shape(source_type).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        if !features.contains(FeatureAVX512)
+            || !features.contains(FeatureVLX)
+            || (width == 16 && !features.contains(FeatureBWI))
+        {
+            return Ok(false);
+        }
+        Ok(vector_bits(source_type)? == 256 || (width, target_width) != (64, 32))
+    }
+
+    /// A truncation by one AVX-512VL `vpmov*` (`truncates_natively()`), which keeps the low bits
+    /// of each lane and zeroes the rest of the XMM register, of a YMM source as its 256-bit form.
+    fn truncate_vlx(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+        width: u32,
+        target_width: u32,
+    ) -> Result<ValueId> {
+        let opcode = match (width, target_width) {
+            (16, 8) => VPMOVWBZ128rr,
+            (32, 8) => VPMOVDBZ128rr,
+            (32, 16) => VPMOVDWZ128rr,
+            (64, 8) => VPMOVQBZ128rr,
+            (64, 16) => VPMOVQWZ128rr,
+            (64, 32) => VPMOVQDZ128rr,
+            _ => return Err("Unsupported truncation".into()),
+        };
+        self.vector_unary(block, opcode, "src", source, None)
+    }
+
     /// Keep each word's low byte without rounding or saturation (Python's
     /// `_truncate_words_to_bytes`).
     fn truncate_words_to_bytes(
@@ -3458,6 +3495,14 @@ impl Selector<'_> {
         {
             return Ok(saturated);
         }
+        if width > target_width && self.truncates_natively(&source_type, target_width)? {
+            return Ok(Selected::Value(self.truncate_vlx(
+                block,
+                source,
+                width,
+                target_width,
+            )?));
+        }
         let mut result = source;
         if width > target_width {
             let mut top = self.top_bits(operation, source, width, target_width);
@@ -4129,6 +4174,12 @@ impl Selector<'_> {
         }
         if let Some(ternary) = self.ternary_logic(operation)? {
             return Ok(Selected::Value(ternary));
+        }
+        if op == GenericOp::Add
+            && width == 32
+            && let Some(accumulated) = self.word_product_sum(operation)?
+        {
+            return Ok(Selected::Value(accumulated));
         }
         if let Some(folded) = self.fold_vector_load(operation, op, opcode, block, ty)? {
             return Ok(folded);

@@ -14,15 +14,18 @@ use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::registers::{CLS_VR256X, CLS_VR512, CLS_VR512_0_15, sub_xmm, sub_ymm};
 use crate::x86::vector_masks::mask_bits;
-use crate::x86::vector_policy::{ZmmSubvector, zmm_permute, zmm_subvector, zmm_zero_upper};
+use crate::x86::vector_policy::{
+    ZmmSubvector, zmm_permute, zmm_subvector, zmm_truncation, zmm_zero_upper,
+};
 
 impl Selector<'_> {
     /// The shuffles of 512-bit vectors that vector legalization lets through (`zmm_operation()`
     /// in `x86/vector_zmm.rs`): broadcasts of a scalar, two 256-bit vectors joined
     /// (`vinserti64x4 $1`, the lower one read as the ZMM register around it), a 256-bit half
     /// taken out (`vextracti64x4`), lanes within one 128-bit part (`vextracti32x4` and a byte
-    /// shift within the part), the low 128 or 256 bits kept with zeros above (`zmm_zero_upper()`)
-    /// and the lanes of one vector moved anywhere in it (`zmm_permute()`).
+    /// shift within the part), the low 128 or 256 bits kept with zeros above (`zmm_zero_upper()`),
+    /// every second, fourth or eighth lane kept by a truncation of wider lanes
+    /// (`zmm_truncation()`) and the lanes of one vector moved anywhere in it (`zmm_permute()`).
     pub(super) fn zmm_shuffle(
         &mut self,
         block: BlockId,
@@ -41,6 +44,21 @@ impl Selector<'_> {
         }
         if let Some(kept) = zmm_zero_upper(self.cx, instruction) {
             return Ok(Selected::Value(self.zero_upper_zmm(block, a, kept)?));
+        }
+        if let Some(wide) = zmm_truncation(self.cx, instruction, &self.policy.features) {
+            let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+            let opcode = match (wide, element_bits(element)?) {
+                (16, 8) => VPMOVWBZrr,
+                (32, 8) => VPMOVDBZrr,
+                (32, 16) => VPMOVDWZrr,
+                (64, 8) => VPMOVQBZrr,
+                (64, 16) => VPMOVQWZrr,
+                (64, 32) => VPMOVQDZrr,
+                _ => return Err("Unsupported truncation of a 512-bit vector".into()),
+            };
+            return Ok(Selected::Value(
+                self.vector_unary(block, opcode, "src", a, None)?,
+            ));
         }
         let subvector = zmm_subvector(self.cx, instruction);
         if subvector.is_none()

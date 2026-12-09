@@ -9,7 +9,7 @@ use super::vector_actions::{
 use super::vector_masks::{X86MaskTarget, compare_width, mask_bits};
 use super::vector_policy::{
     X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_permute, zmm_subvector,
-    zmm_zero_upper,
+    zmm_truncation, zmm_zero_upper,
 };
 use super::vector_ymm::{cost, vector_types, ymm_operation};
 use super::wide_intrinsics::{is_wide_intrinsic, split_wide_intrinsic};
@@ -251,7 +251,8 @@ pub(super) fn zmm_operation(
         return (zmm_broadcast(cx, operation) && (!matches!(width, Some(8 | 16)) || has_bw))
             || zmm_subvector(cx.context, operation).is_some()
             || zmm_zero_upper(cx.context, operation).is_some()
-            || zmm_permute(cx.context, operation, features).is_some();
+            || zmm_permute(cx.context, operation, features).is_some()
+            || zmm_truncation(cx.context, operation, features).is_some();
     }
     if matches!(
         name,

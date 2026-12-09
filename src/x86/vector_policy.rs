@@ -127,6 +127,58 @@ pub fn zmm_subvector(context: &Context, operation: OperationId) -> Option<ZmmSub
     None
 }
 
+/// The width of the wider lanes a shuffle truncates, where it takes every second, fourth or eighth
+/// lane of one 512-bit vector, from the first: the low part of each lane of that width, which one
+/// AVX-512 `vpmov*` keeps (`vpmovwb` needs BW). The qword truncations that
+/// `truncation_as_shuffle()` in `x86/vector_legalize.rs` makes even lanes of dwords are such a
+/// shuffle:
+///
+/// ```text
+/// shufflevector <16 x i32> %v, <16 x i32> poison,
+///               <8 x i32> <0, 2, 4, 6, 8, 10, 12, 14>
+/// ```
+///
+/// is `vpmovqd` of `%v`. None for any other operation.
+pub fn zmm_truncation(
+    context: &Context,
+    operation: OperationId,
+    features: &Features,
+) -> Option<u32> {
+    if context.opcode(operation) != GenericOp::ShuffleVector.id() {
+        return None;
+    }
+    let a = matchers::data_inputs(context, operation)[0];
+    let source = matchers::value_type(context, a);
+    let result = context.operation(operation).results()[0];
+    let mask = matchers::vector_mask(context, result)?;
+    let LlvmType::Vector { count: lanes, .. } = &source else {
+        return None;
+    };
+    let lanes = *lanes as usize;
+    let width = element_bits(&source);
+    if width as usize * lanes != 512
+        || ![8, 16, 32].contains(&width)
+        || mask.is_empty()
+        || !lanes.is_multiple_of(mask.len())
+    {
+        return None;
+    }
+    let step = lanes / mask.len();
+    let wide = width * step as u32;
+    if ![2, 4, 8].contains(&step)
+        || wide > 64
+        || (wide == 16 && !features.contains(FeatureBWI))
+        || mask
+            .iter()
+            .enumerate()
+            .any(|(i, lane)| lane.is_some_and(|l| l != step * i))
+        || mask.iter().all(Option::is_none)
+    {
+        return None;
+    }
+    Some(wide)
+}
+
 /// The lane width of a shuffle that puts lanes of one or two 512-bit vectors anywhere in a 512-bit
 /// result: `vpermw`, `vpermd` or `vpermq` with a vector of lane indices for one source,
 /// `vpermt2w`, `vpermt2d` or `vpermt2q` for two; of byte lanes `vpermb` and `vpermt2b`, which need

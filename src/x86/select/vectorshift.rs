@@ -7,7 +7,8 @@ use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::MachineBuilder;
 use crate::x86::features::{
-    FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureDQI, FeatureSSE41, FeatureSSSE3, FeatureVLX,
+    FeatureAVX2, FeatureAVX512, FeatureAVXVNNI, FeatureBWI, FeatureDQI, FeatureSSE41, FeatureSSSE3,
+    FeatureVLX, FeatureVNNI, TuningFastDPWSSD, TuningSlowPMADDWD,
 };
 use crate::x86::instructions::*;
 
@@ -948,6 +949,90 @@ impl Selector<'_> {
         self.sum_bytes(block, counts, width)
     }
 
+    /// Whether a dword product of `a` and `b` is one `pmaddwd`, as LLVM's `combineMulToPMADDWD()`
+    /// decides: both factors are signed words, and the high word and its next bit of one of them
+    /// are zero, so that its high word's product adds nothing and its low word is the factor
+    /// itself. Not on CPUs where `pmaddwd` is slow, nor in ZMM registers without BWI.
+    pub(super) fn word_factors(&self, a: ValueId, b: ValueId) -> bool {
+        let features = &self.policy.features;
+        if features.contains(TuningSlowPMADDWD) || (self.zmm && !features.contains(FeatureBWI)) {
+            return false;
+        }
+        let sign_bits = |value| {
+            crate::isel::generic_analysis::known_bits::value_num_sign_bits(
+                self.cx,
+                Some(self.source),
+                value,
+                0,
+            )
+        };
+        if sign_bits(a) <= 16 || sign_bits(b) <= 16 {
+            return false;
+        }
+        [a, b].into_iter().any(|factor| {
+            crate::isel::generic_analysis::known_bits::value_known_bits(
+                self.cx,
+                Some(self.source),
+                factor,
+                0,
+            )
+            .is_some_and(|known| known.count_max_active_bits() <= 15)
+        })
+    }
+
+    /// A dword `add` of a `pmaddwd` product (`word_factors()`) that only it reads, in its block,
+    /// and another term: one `vpdpwssd` of AVX-512 VNNI (with VL for XMM and YMM) or AVX-VNNI,
+    /// which adds the product to the term in its tied destination, as LLVM's patterns of
+    /// `X86vpmaddwd_su` take it. Only on CPUs tuned `fast-dpwssd`: on others LLVM's machine
+    /// combiner splits it again where the latency of its tied accumulator lengthens a chain, which
+    /// selection cannot see.
+    pub(super) fn word_product_sum(&mut self, value: OperationId) -> Result<Option<ValueId>> {
+        let features = &self.policy.features;
+        if !features.contains(TuningFastDPWSSD) {
+            return Ok(None);
+        }
+        let opcode =
+            if features.contains(FeatureVNNI) && (self.zmm || features.contains(FeatureVLX)) {
+                VPDPWSSDZ128rr
+            } else if features.contains(FeatureAVXVNNI) && !self.zmm {
+                VPDPWSSDrr
+            } else {
+                return Ok(None);
+            };
+        let terms = matchers::data_inputs(self.cx, value);
+        for (product, other) in [(terms[0], terms[1]), (terms[1], terms[0])] {
+            let Some(multiply) = matchers::defining_op(self.cx, product) else {
+                continue;
+            };
+            if self.cx.opcode(multiply) != GenericOp::Mul.id()
+                || self.cx.value(product).uses().len() != 1
+                || self.cx.operation(multiply).block != self.cx.operation(value).block
+            {
+                continue;
+            }
+            let factors = matchers::data_inputs(self.cx, multiply);
+            let (a, b) = (factors[0], factors[1]);
+            if !self.word_factors(a, b) {
+                continue;
+            }
+            let opcode = self.form(opcode)?;
+            let block = self.parent(value);
+            let (other, a, b) = (
+                self.vector_input(other),
+                self.vector_input(a),
+                self.vector_input(b),
+            );
+            let built = self.build(
+                MachineBuilder::new(opcode, block)
+                    .reg("src1", other)
+                    .reg("src2", a)
+                    .reg("src3", b),
+            )?;
+            return Ok(Some(built.result("dst")));
+        }
+        Ok(None)
+    }
+
     /// `mul` of byte, dword and qword lanes (words are plain `pmullw`).
     pub(super) fn vector_multiply(&mut self, instruction: OperationId) -> Result<Selected> {
         let block = self.parent(instruction);
@@ -962,6 +1047,14 @@ impl Selector<'_> {
             return Ok(Selected::Value(self.byte_multiply(block, a, b)?));
         }
         if width == 32 {
+            if self.word_factors(a, b) {
+                if let Some(folded) =
+                    self.fold_binary_load(block, PMADDWDrr, a, b, true, vector_bits(&ty)?)?
+                {
+                    return Ok(folded);
+                }
+                return Ok(Selected::Value(self.vector_binary(block, PMADDWDrr, a, b)?));
+            }
             if features.contains(FeatureSSE41)
                 && let Some(folded) =
                     self.fold_binary_load(block, PMULLDrr, a, b, true, vector_bits(&ty)?)?

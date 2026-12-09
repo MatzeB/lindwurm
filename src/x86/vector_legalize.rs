@@ -1,6 +1,6 @@
 //! `legalize_x86_vectors` (Python's `x86/isel/vector_legalize.py`), as far as it is ported:
 //! vector masks as integer lanes.
-use super::features::{FeatureDQI, FeatureSSE41, Features};
+use super::features::{FeatureAVX512, FeatureDQI, FeatureSSE41, FeatureVLX, Features};
 use super::integer_minmax::{expands_abs, expands_minmax, packed_minmax};
 use super::policy::X86Policy;
 use super::vector_actions::X86VectorLegalization;
@@ -380,7 +380,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         false,
     )?;
     changed |= apply_rewrites(
-        &rewrites_of(vec![rule_truncations_as_shuffles()]),
+        &rewrites_of(vec![truncation_shuffle_rule(&policy.features)]),
         &mut cx,
         false,
     )?;
@@ -643,8 +643,13 @@ fn narrow_truncated_arithmetic_rule(features: &Features) -> RewriteRule<()> {
 
 /// Truncate qword lanes to dwords by a shuffle of the low dwords, as LLVM's x86 lowering does
 /// (`combineVectorTruncation()`): `trunc <8 x i64>` to `<8 x i32>` is the even lanes of the vector
-/// as `<16 x i32>`.
-fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+/// as `<16 x i32>`. Not the qwords of one YMM register under AVX-512VL, which one `vpmovqd`
+/// truncates (`truncates_natively()` of `x86/select/vectors.rs`).
+fn truncation_as_shuffle(
+    cx: &mut RewriteContext<'_, ()>,
+    operation: OperationId,
+    features: &Features,
+) -> bool {
     let source = matchers::data_inputs(cx.context, operation)[0];
     let (source_type, ty) = (cx.value_type(source), cx.value_type(cx.result(operation)));
     let (
@@ -663,6 +668,9 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
         || *lanes < 4
         || lanes % 4 != 0
     {
+        return false;
+    }
+    if *lanes == 4 && features.contains(FeatureAVX512) && features.contains(FeatureVLX) {
         return false;
     }
     let dwords = LlvmType::Vector {
@@ -697,9 +705,12 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
     true
 }
 
-fn rule_truncations_as_shuffles() -> RewriteRule<()> {
-    RewriteRule::new("R_TRUNCATIONS_AS_SHUFFLES", truncation_as_shuffle)
-        .on_operations(&[GenericOp::Trunc])
+fn truncation_shuffle_rule(features: &Features) -> RewriteRule<()> {
+    let features = features.clone();
+    RewriteRule::new("truncation_as_shuffle", move |cx, op| {
+        truncation_as_shuffle(cx, op, &features)
+    })
+    .on_operations(&[GenericOp::Trunc])
 }
 
 /// Load or store a vector of lanes that are no whole bytes, `<4 x i2>`, as the integer of its
