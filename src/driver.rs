@@ -1900,12 +1900,14 @@ fn simplify_transferred(module: &mut mir::Module) -> Result<()> {
         functions,
         data,
         target,
+        initializers,
         ..
     } = module;
     for (context, function) in contexts.iter_mut().zip(functions.iter()) {
         let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
         let mut cx = crate::isel::rewrite::RewriteContext::new(context, function, data, ())
             .with_layout(layout);
+        cx.initializers = Some(initializers.clone());
         crate::isel::generic_simplify::simplify_transferred(&mut cx).map_err(DriverError)?;
     }
     Ok(())
