@@ -338,7 +338,7 @@ fn ignored_call(module: &Module, call: InstructionId) -> Result<bool> {
 }
 
 fn constant_offset(module: &Module, gep: InstructionId) -> Option<i128> {
-    let offset = decompose_gep(module, gep, module.data_layout()).ok()?;
+    let offset = decompose_gep(module, gep, &DataLayout::for_module(module)).ok()?;
     if !offset.terms.is_empty() {
         return None;
     }
@@ -397,7 +397,9 @@ pub fn protect_stack(
     if blocks.is_empty() {
         return Ok(false);
     }
-    let layout = module.data_layout().clone();
+    // The module's own layout, which knows its named types: the target layout alone cannot size
+    // a struct.
+    let layout = DataLayout::for_module(module);
     if !requires_stack_protector(module, function, &layout)? {
         return Ok(false);
     }
