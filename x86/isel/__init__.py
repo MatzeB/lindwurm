@@ -540,6 +540,7 @@ from ._isel_address import (
     selected_displacement_base,
     selected_stack_address,
 )
+from .compress_expand import compress_expand
 from .divrem import division_pairs
 from .isel_context import VarArgs, X86ISel
 from .memops import memory_lowering_policy
@@ -2091,6 +2092,13 @@ def _isel_builtin(
 ) -> tuple[Value | Forward, Value | None]:
     source_operands = g.data_inputs(llvm_call)
     target_name = llvm_call.props(BuiltinCallProperties).callee_name
+    if (parts := compress_expand(llvm_call)) is not None:
+        state, result = _isel_vectors.select_compress_expand(ctx, llvm_call, parts)
+        if result is not None:
+            isel_map_value(ctx, llvm_call, result)
+        if state is None:
+            state = _isel_builtin_state(ctx, llvm_call)
+        return state, result
     if masked_kind(llvm_call) in (MaskedKind.LOAD, MaskedKind.STORE):
         state, loaded = _isel_vectors.select_masked_memory(ctx, llvm_call)
         if loaded is not None:

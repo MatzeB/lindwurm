@@ -545,8 +545,6 @@ def _write_vector_selection(out: TextIO, supported: set[str]) -> None:
         ),
     )
     target = (
-        ("llvm.x86.ssse3.pshuf.b.128", "PSHUFBrr", 128),
-        ("llvm.x86.avx2.pshuf.b", "PSHUFBrr", 256),
         ("llvm.x86.sse2.pmulhu.w", "PMULHUWrr", 128),
         ("llvm.x86.avx2.pmulhu.w", "PMULHUWrr", 256),
         ("llvm.x86.sse2.pmulh.w", "PMULHWrr", 128),

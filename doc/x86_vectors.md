@@ -1174,6 +1174,26 @@ the mask register where its readers take it:
   two-source shuffles of those, pair by pair (`vpermt2b`), as LLVM's
   lowering makes it; a graph that does not take ZMM pieces expands those
   loads again (`narrow_target_intrinsics()`);
+- a mask that is the bits of an integer, `bitcast i64 to <64 x i1>` as
+  intrinsics code makes an `__mmask64` one, is one intrinsic of the integer
+  where ZMM registers may be used (`X86MaskTarget.from_bits()`,
+  `MASK_LANES`): `kmov` of the integer into a mask register, which a
+  reader that takes the mask register reads directly, `vpmovm2*` of it for
+  one that takes lanes. A masked load under such a mask is `kmovq` and one
+  masked move, where it went lane by lane before. A graph that does not
+  take ZMM pieces expands it as LLVM does without mask registers
+  (`_narrow_mask_lanes()`): the integer's bytes spread over the lanes, each
+  lane's bit tested by `and` and `pcmpeqb`. A mask of an integer's bits
+  whose lanes are only extracted stays `<N x i1>`: bit tests of the
+  integer;
+- compress and expand (x86/isel/compress_expand.py), the register forms
+  `llvm.x86.avx512.mask.{compress,expand}` and `llvm.masked.expandload`
+  and `llvm.masked.compressstore`, read their mask in a mask register, as
+  `vpcompress*`/`vpexpand*` or `vcompressp*`/`vexpandp*` with it as write
+  mask: mask lowering gives them the mask at the data's lane width
+  (`X86MaskTarget.mask_argument()`, also for a constant mask), and vector
+  legalization keeps them on pieces of their own width, which they cannot
+  be split into: bytes and words need VBMI2, and 128 and 256 bits VL;
 - other readers of the mask's lanes take them from the mask register with
   `vpmovm2*`.
 

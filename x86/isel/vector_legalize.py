@@ -88,6 +88,7 @@ from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_gather import gather_zmm_legal
 from x86.isel.byte_shuffles import byte_shuffle_rule
+from x86.isel.compress_expand import compress_expand, compress_expand_legal
 from x86.isel.integer_minmax import (
     abs_opcode,
     expands_abs,
@@ -111,11 +112,13 @@ from x86.isel.vector import (
     AES_INSTRUCTIONS,
     CARRYLESS_MULTIPLY,
     MASK_BITS,
+    MASK_LANES,
     TARGET_INSTRUCTIONS,
     TERNARY_LOGIC,
     element_bits,
     lane_only,
     require_vector_features,
+    vector_bits,
     zmm_permute,
     zmm_registers,
     zmm_subvector,
@@ -132,6 +135,7 @@ from x86.isel.vector_shifts import (
 from x86.isel.wide_intrinsics import (
     WIDE_INTRINSICS,
     split_lane_local_ymm,
+    split_simd_intrinsic,
     split_wide_intrinsic,
 )
 from x86.isel.ymm_shuffle import Plan, lane_splat, plan_shuffle
@@ -382,6 +386,28 @@ class X86MaskTarget(MaskTarget):
 
     def movmsk(self, width: int) -> tuple[str, VectorType] | None:
         return _MOVMSKS.get(width)
+
+    def from_bits(self, typ: VectorType) -> tuple[str, int] | None:
+        """`kmov` and `vpmovm2*` (`MASK_LANES`) for a mask of 512 bits'
+        lanes where ZMM registers may be used: its graph decides that only
+        later, and `narrow_target_intrinsics()` expands it where it does not
+        take them (`_narrow_mask_lanes()`)."""
+        if not zmm_registers(self.policy):
+            return None
+        for name, (width, bits) in MASK_LANES.items():
+            if bits == typ.num_elements and _zmm_mask_lanes(
+                width, self.policy.features
+            ):
+                return name, width
+        return None
+
+    def mask_argument(self, call: Operation) -> tuple[int, int] | None:
+        """Compress and expand (x86/isel/compress_expand.py) read their
+        mask in a mask register, from integer lanes of the data's width."""
+        parts = compress_expand(call)
+        if parts is None or not compress_expand_legal(parts, self.policy.features):
+            return None
+        return parts.mask_index, element_bits(parts.typ)
 
     def whole_movmsk(self, typ: VectorType) -> tuple[str, IntegerType] | None:
         """`vpmovq2m`, `vpmovd2m` or `vpmovb2m` and a `kmov` for a mask of 512
@@ -707,12 +733,21 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         # `vmaskmovps` and the rest, kept by `masked_memory_legality()`.
         return True
     if name is ops.I_BuiltinCall:
+        if (parts := compress_expand(operation)) is not None:
+            return vector_bits(parts.typ) == 256 and compress_expand_legal(
+                parts, features
+            )
         target = operation.props(BuiltinCallProperties).callee_name
         if target in TARGET_INSTRUCTIONS:
             # An AVX2 intrinsic of 256 bits is its YMM instruction.
             return TARGET_INSTRUCTIONS[target][1] == 256
-        if target in SIMD_INTRINSICS:
-            return SIMD_INTRINSICS[target].bits == 256
+        if (intrinsic := SIMD_INTRINSICS.get(target)) is not None:
+            # One of 512 bits becomes two of 256 (`split_simd_intrinsic()`).
+            return intrinsic.bits == 256 or (
+                intrinsic.bits == 512
+                and intrinsic.narrower is not None
+                and SIMD_INTRINSICS[intrinsic.narrower].feature in features
+            )
         if target in CARRYLESS_MULTIPLY:
             return CARRYLESS_MULTIPLY[target] == 256
         if target in AES_INSTRUCTIONS:
@@ -727,6 +762,8 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
             return PMADD_INTRINSICS[target] in (8, 16)
         if target in MASK_BITS:
             return True  # The `movmsk` of its pieces.
+        if target in MASK_LANES:
+            return True  # Compares of its pieces (`_narrow_mask_lanes()`).
         if target.startswith("llvm.vector.reduce."):
             # The halves added first (`_fold_halves()`), then as for 128.
             return target.split(".")[3] in ("add", "and", "or", "xor") and all(
@@ -901,7 +938,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     """Whether `operation` has a selection for ZMM pieces: what
     `_ZMM_LANEWISE` lists, products of word, dword and qword lanes
     (`vpmullw`, `vpmulld`, `vpmullq`), shifts of such lanes, bitcasts
-    between vectors, the lane-wise intrinsics of `_ZMM_INTRINSICS`, integer
+    between vectors, the lane-wise intrinsics of `_ZMM_INTRINSICS` and the
+    512-bit ones of `SIMD_INTRINSICS`, integer
     add/and/or/xor reductions, conversions (`_zmm_conversion()`), splats of
     a scalar, a scalar put into lane 0 of zeros, the shuffles that join or
     take apart 256-bit halves, and those that truncate wider lanes
@@ -999,10 +1037,18 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             *_, typ = masked_parts(operation)
             return _zmm_mask_lanes(element_bits(typ), features)
         target = operation.props(BuiltinCallProperties).callee_name
+        if (parts := compress_expand(operation)) is not None:
+            return vector_bits(parts.typ) == 512 and compress_expand_legal(
+                parts, features
+            )
+        if (intrinsic := SIMD_INTRINSICS.get(target)) is not None:
+            return intrinsic.bits == 512 and intrinsic.feature in features
         if target in PMADD_INTRINSICS:
             return PMADD_INTRINSICS[target] == 16 and has_bw
         if target in MASK_BITS:
             return _zmm_mask_lanes(MASK_BITS[target][0], features)
+        if target in MASK_LANES:
+            return _zmm_mask_lanes(MASK_LANES[target][0], features)
         if target in CARRYLESS_MULTIPLY:
             return CARRYLESS_MULTIPLY[target] == 512
         if target in TERNARY_LOGIC:
@@ -1770,7 +1816,8 @@ def narrow_target_intrinsics(
     form the target has, and a graph with an operation that has no form of
     that width takes narrower pieces. The same for the sign bits of a
     512-bit mask (`_narrow_mask_bits()`) and the 512-bit PCLMUL and ternary
-    logic of a graph without ZMM pieces (`split_wide_intrinsic()`). A
+    logic of a graph without ZMM pieces (`split_wide_intrinsic()`), and
+    the 512-bit ones of `SIMD_INTRINSICS` (`split_simd_intrinsic()`). A
     target intrinsic is otherwise legal or an error."""
     layout = function.data_layout
     changed = False
@@ -1791,11 +1838,17 @@ def narrow_target_intrinsics(
             elif name in MASK_BITS and widest < 16:
                 _narrow_mask_bits(operation)
                 changed = True
+            elif name in MASK_LANES and widest < 16:
+                _narrow_mask_lanes(operation)
+                changed = True
             elif name in WIDE_INTRINSICS and widest < 16:
                 split_wide_intrinsic(function, policy.features, operation)
                 changed = True
-            elif widest < 8 and split_lane_local_ymm(
-                function, policy.features, operation
+            elif (
+                widest < 16 and split_simd_intrinsic(function, operation, widest)
+            ) or (
+                widest < 8
+                and split_lane_local_ymm(function, policy.features, operation)
             ):
                 changed = True
             elif (
@@ -1859,6 +1912,68 @@ def _chunk_bits(block: Block, mask: Value, width: int, first: int) -> Value:
             },
         ),
     ).results[0]
+
+
+def _narrow_mask_lanes(operation: Operation) -> None:
+    """The lanes of a mask from the bits of an integer (`MASK_LANES`) for a
+    graph without ZMM pieces, as LLVM expands a `bitcast` to `<N x i1>`
+    without mask registers: the integer's bytes spread over the lanes, byte
+    `i / 8` in lane `i`, each lane's bit `i % 8` tested by an `and` and a
+    compare, which is extended to the lane width."""
+    block = operation.block
+    function = function_of(operation)
+    width, lanes = MASK_LANES[operation.props(BuiltinCallProperties).callee_name]
+    (source,) = g.call_arguments(operation)
+    i8, i32 = IntegerType(8), IntegerType(32)
+    byte_vector = VectorType(i8, lanes // 8)
+    lane_bytes = VectorType(i8, lanes)
+    bytes_of = build_value(
+        block, ops.I_BitCast, byte_vector, (source,), CastProperties()
+    )
+    spread = build_value(
+        block,
+        ops.I_ShuffleVector,
+        lane_bytes,
+        (
+            bytes_of,
+            build_poison(function, byte_vector),
+            build_constant(
+                function,
+                ConstantVector(
+                    VectorType(i32, lanes),
+                    [ConstantInt(i32, i // 8) for i in range(lanes)],
+                ),
+            ),
+        ),
+        MIOperationProperties(),
+    )
+    bits = build_constant(
+        function,
+        ConstantVector(
+            lane_bytes,
+            [ConstantInt(i8, ((1 << (i % 8)) ^ 0x80) - 0x80) for i in range(lanes)],
+        ),
+    )
+    tested = build_value(
+        block, ops.I_And, lane_bytes, (spread, bits), BinOpProperties()
+    )
+    compare = build_value(
+        block,
+        ops.I_ICmp,
+        VectorType(typ_i1, lanes),
+        (tested, bits),
+        CompareProperties(Predicate.EQ),
+    )
+    result = build_value(block, ops.I_SExt, lane_bytes, (compare,), CastProperties())
+    if width > 8:
+        result = build_value(
+            block,
+            ops.I_SExt,
+            VectorType(IntegerType(width), lanes),
+            (result,),
+            CastProperties(),
+        )
+    replace_pure(operation, result)
 
 
 def _narrow_mask_bits(operation: Operation) -> None:

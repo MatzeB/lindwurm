@@ -48,11 +48,12 @@ from isel.generic_ops import (
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import replace_pure
 from llvm_ir.constants import ConstantInt, ConstantVector
-from llvm_ir.types import FunctionType, IntegerType, VectorType
+from llvm_ir.types import FunctionType, IntegerType, Type, VectorType
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import optional_input_state, state_result, type_state
 from x86.gen.features import X86Feature
+from x86.isel.simd_intrinsics import SIMD_INTRINSICS
 from x86.isel.vector import zmm_registers
 from x86.policy import X86Policy
 
@@ -132,7 +133,6 @@ def split_wide_intrinsic(
     bits, arity, imm_bits, feature, spelling = WIDE_INTRINSICS[name]
     lanes = 512 // bits
     wide = VectorType(IntegerType(bits), lanes)
-    half = VectorType(wide.element_type, lanes // 2)
     immediates = () if imm_bits is None else (IntegerType(imm_bits),)
     arguments = g.call_arguments(call)
     if (
@@ -152,13 +152,7 @@ def split_wide_intrinsic(
     if X86Feature.FeatureAVX512 | feature not in features:
         raise ValueError(f"{name} split lowering requires avx512f and {spelling}")
     _split_into_halves(
-        function,
-        call,
-        name.removesuffix(".512") + ".256",
-        wide,
-        half,
-        arity,
-        immediates,
+        function, call, name.removesuffix(".512") + ".256", arity, immediates
     )
 
 
@@ -179,8 +173,7 @@ def split_lane_local_ymm(
         or props.bundles
     ):
         raise ValueError(f"Invalid vector intrinsic: {props.callee_name}")
-    half = VectorType(wide.element_type, wide.num_elements // 2)
-    _split_into_halves(function, call, form[1], wide, half, 2, ())
+    _split_into_halves(function, call, form[1], 2, ())
     return True
 
 
@@ -188,47 +181,91 @@ def _split_into_halves(
     function: MIFunction,
     call: Operation,
     name: str,
-    wide: VectorType,
-    half: VectorType,
     arity: int,
     immediates: tuple[IntegerType, ...],
-) -> None:
+) -> tuple[Operation, Operation]:
+    """Replace `call` by two of `name` on the halves of its `arity` vector
+    operands, its `immediates` unchanged, and join their results."""
     arguments = g.call_arguments(call)
     vectors = arguments[:arity]
     selector = tuple(arguments[arity:])
     block = call.block
-    poison = build_poison(function, wide)
     state = optional_input_state(call)
+    wide = call.props(BuiltinCallProperties).function_type.return_type
+    assert isinstance(wide, VectorType)
+    half = _half(wide)
+    halves_of = tuple(_half(g.value_type(vector)) for vector in vectors)
     properties = replace(
         call.props(BuiltinCallProperties),
         callee_name=name,
-        function_type=FunctionType(half, (half,) * arity + immediates, False),
+        function_type=FunctionType(half, halves_of + immediates, False),
     )
 
-    halves = []
-    for start in (0, half.num_elements):
+    calls = []
+    for upper in (False, True):
         pieces = tuple(
-            _shuffle(function, block, (vector, poison), half, start)
-            for vector in vectors
+            _shuffle(
+                function,
+                block,
+                (vector, build_poison(function, g.value_type(vector))),
+                piece,
+                piece.num_elements if upper else 0,
+            )
+            for vector, piece in zip(vectors, halves_of, strict=True)
         )
         if state is None:
-            piece = build_value(
+            value = build_value(
                 block, I_BuiltinCall, half, (*pieces, *selector), properties
             )
         else:
-            piece, state = build_values(
+            value, state = build_values(
                 block,
                 I_BuiltinCall,
                 (half, type_state),
                 (*pieces, *selector, state),
                 properties,
             )
-        halves.append(piece)
-    low, high = halves
+        calls.append(value)
+    low, high = calls
     combined = _shuffle(function, block, (low, high), wide, 0)
     if state is not None:
         replace_uses_with(state_result(call), state)
     replace_pure(call, combined)
+    first_call, second_call = (value.owner for value in calls)
+    assert isinstance(first_call, Operation) and isinstance(second_call, Operation)
+    return first_call, second_call
+
+
+def _half(typ: Type) -> VectorType:
+    if not isinstance(typ, VectorType) or typ.num_elements % 2:
+        raise ValueError(f"Cannot split a vector of {typ}")
+    return VectorType(typ.element_type, typ.num_elements // 2)
+
+
+def split_simd_intrinsic(function: MIFunction, call: Operation, widest: int) -> bool:
+    """Split a 512-bit intrinsic of `SIMD_INTRINSICS` that works within
+    128-bit lanes into its `narrower` form on the halves of its operands,
+    and those again while they are wider than `widest` i32 lanes, the
+    widest pieces of the call's graph. False for any other call."""
+    intrinsic = SIMD_INTRINSICS.get(call.props(BuiltinCallProperties).callee_name)
+    if intrinsic is None or intrinsic.bits != 512:
+        return False
+    _split_simd(function, call, widest)
+    return True
+
+
+def _split_simd(function: MIFunction, call: Operation, widest: int) -> None:
+    props = call.props(BuiltinCallProperties)
+    intrinsic = SIMD_INTRINSICS[props.callee_name]
+    if intrinsic.bits <= widest * 32:
+        return
+    if intrinsic.narrower is None or props.function_type != FunctionType(
+        intrinsic.result, intrinsic.arguments, False
+    ):
+        raise ValueError(f"Cannot split {props.callee_name}")
+    arity = len(intrinsic.arguments)
+    for half in _split_into_halves(function, call, intrinsic.narrower, arity, ()):
+        _split_simd(function, half, widest)
 
 
 # The constants of a truth table's terms, before they are built.

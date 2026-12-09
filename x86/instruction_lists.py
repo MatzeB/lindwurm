@@ -578,6 +578,7 @@ VEX_SAME_INPUTS: frozendict[MIOperationName, MIOperationName] = frozendict(
         ins.I_PUNPCKHDQrr: ins.I_VPUNPCKHDQrr,
         ins.I_PUNPCKHQDQrr: ins.I_VPUNPCKHQDQrr,
         ins.I_PSHUFBrr: ins.I_VPSHUFBrr,
+        ins.I_PSHUFBrm: ins.I_VPSHUFBrm,
         ins.I_PCLMULQDQrri: ins.I_VPCLMULQDQrri,
         ins.I_PCLMULQDQrmi: ins.I_VPCLMULQDQrmi,
         ins.I_AESENCrr: ins.I_VAESENCrr,

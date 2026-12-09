@@ -11,7 +11,9 @@ a group, and a group is rewritten only where every operation that makes or
 reads one of its masks has an integer form:
 
 - made by `icmp`/`fcmp` (kept, read by a `sext` to their width), by `trunc`
-  of an integer vector (`0 - (x & 1)`), by `and`/`or`/`xor`, `select`,
+  of an integer vector (`0 - (x & 1)`), by a `bitcast` of an `iN` where
+  the target has an intrinsic for it (`MaskTarget.from_bits()`), by
+  `and`/`or`/`xor`, `select`,
   `freeze`, `shufflevector` and `insertelement` of masks, or as block
   arguments; mask constants become integer constants;
 - read by a `select` of data, a blend `(m & a) | (~m & b)` at the data's lane
@@ -24,7 +26,10 @@ reads one of its masks has an integer form:
   with one intrinsic of the whole mask where the target has it
   (`MaskTarget.whole_movmsk()`); by a
   masked load or store the target keeps (isel/masked_memory.py), which
-  then reads the mask at the data's lane width (`set_masked_mask()`).
+  then reads the mask at the data's lane width (`set_masked_mask()`); by
+  a target call that names its mask argument and the width it reads it at
+  (`MaskTarget.mask_argument()`, `set_mask_argument()`), such as x86's
+  compress and expand.
 
 Masks of different widths meet through integer `sext`/`trunc` of the masks.
 A mask made from masks of different widths takes the width that needs the
@@ -65,7 +70,7 @@ from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
-from isel.calls import build_call, build_call_properties
+from isel.calls import build_call, build_call_properties, callee_properties
 from isel.generic_build import build_constant, build_value, function_of
 from isel.generic_ops import (
     BinOpProperties,
@@ -126,6 +131,19 @@ class MaskTarget:
         """An intrinsic that takes the sign bits of all lanes of a mask of
         type `typ` at once, lane 0 lowest, and the integer it returns;
         None where the chunks of `movmsk()` take them."""
+        return None
+
+    def from_bits(self, typ: VectorType) -> tuple[str, int] | None:
+        """An intrinsic that makes the lanes of a mask of type `typ`
+        (`<N x i1>`) from the bits of an `iN`, lane 0 from bit 0, and the
+        lane width it makes them at; None where a mask made so stays
+        `<N x i1>`."""
+        return None
+
+    def mask_argument(self, call: Operation) -> tuple[int, int] | None:
+        """For a target call that reads a mask under its own rules, which
+        the target selects only with an integer mask, the index of its mask
+        argument and the lane width it reads the mask at; None for others."""
         return None
 
 
@@ -222,7 +240,19 @@ def _makes_mask(ctx: _Context, operation: Operation) -> bool:
         return True
     if name is ops.I_InsertElement:
         return g.int_constant(g.data_inputs(operation)[2]) is not None
+    if name is ops.I_BitCast:
+        return _bits_width(ctx, operation) is not None
     return False
+
+
+def _bits_width(ctx: _Context, operation: Operation) -> int | None:
+    """The lane width at which the target makes the mask a `bitcast` of an
+    `iN` defines (`MaskTarget.from_bits()`), None if it does not."""
+    source = g.value_type(operation.operands[0].value)
+    if not isinstance(source, IntegerType):
+        return None
+    made = ctx.target.from_bits(g.value_type(operation.results[0]))  # ty: ignore[invalid-argument-type]
+    return made[1] if made is not None else None
 
 
 def _reads_mask(ctx: _Context, operation: Operation, value: Value) -> bool:
@@ -258,6 +288,10 @@ def _reads_mask(ctx: _Context, operation: Operation, value: Value) -> bool:
             and value not in (stored, pointer, passthru)
             and _data_bits(ctx, typ) is not None
         )
+    if name is ops.I_BuiltinCall and (reader := ctx.target.mask_argument(operation)):
+        index, _ = reader
+        arguments = g.call_arguments(operation)
+        return arguments[index] is value and arguments.count(value) == 1
     if name is ops.I_BuiltinCall:
         target = operation.props(BuiltinCallProperties).callee_name
         args = g.call_arguments(operation)
@@ -330,7 +364,9 @@ def _is_constant_op(operation: Operation) -> bool:
 def _supported(ctx: _Context, group: list[Value]) -> bool | None:
     """Whether every operation that makes or reads a mask of `group` has an
     integer form; `None` where it has, but the group is only compares whose
-    lanes are read one by one."""
+    lanes are read one by one. False for a group with a mask made from the
+    bits of an integer whose lanes are read one by one: those are bit
+    tests of the integer."""
     members = set(group)
     lanes_only = True
     for value in group:
@@ -366,7 +402,10 @@ def _supported(ctx: _Context, group: list[Value]) -> bool | None:
         for v in group
     ):
         return None
-    return True
+    # A lane of an integer's bits is a bit test of the integer.
+    return not lanes_only or not any(
+        isinstance(v.owner, Operation) and v.owner.name is ops.I_BitCast for v in group
+    )
 
 
 def _lowered_groups(ctx: _Context, excluded: set[Value]) -> list[list[Value]]:
@@ -420,6 +459,10 @@ def _widths(ctx: _Context, group: list[Value]) -> None:
                 bits = _element_bits(source.element_type)
                 assert bits is not None
                 ctx.width[value] = bits
+            elif owner.name is ops.I_BitCast:
+                width = _bits_width(ctx, owner)
+                assert width is not None
+                ctx.width[value] = width
     changed = True
     while changed:
         changed = False
@@ -448,6 +491,8 @@ def _read_width(ctx: _Context, user: Operation) -> int | None:
     (`_read()`); `None` where it takes the mask's sign bits at any width."""
     name = user.name
     if name is ops.I_BuiltinCall:
+        if (reader := ctx.target.mask_argument(user)) is not None:
+            return reader[1]
         if masked_kind(user) is None:
             return None
         *_, typ = masked_parts(user)
@@ -484,7 +529,8 @@ def _settle_widths(ctx: _Context, group: list[Value]) -> None:
         if isinstance(value.owner, Block)
         or (
             isinstance(value.owner, Operation)
-            and value.owner.name not in (ops.I_ICmp, ops.I_FCmp, ops.I_Trunc)
+            and value.owner.name
+            not in (ops.I_ICmp, ops.I_FCmp, ops.I_Trunc, ops.I_BitCast)
         )
     ]
     if not made:
@@ -738,6 +784,10 @@ def _make(ctx: _Context, value: Value) -> None:
             operands,
             MIOperationProperties() if name is ops.I_Freeze else BinOpProperties(),
         )
+    elif name is ops.I_BitCast:
+        made = ctx.target.from_bits(typ)
+        assert made is not None
+        ctx.new[value] = _call(owner.block, made[0], mask_type.llvm_type, [inputs[0]])
     elif name is ops.I_Select:
         c, a, b = (_mask(ctx, owner.block, v, width) for v in inputs)
         ctx.new[value] = _blend(owner.block, c, a, b)
@@ -930,6 +980,10 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         bits = _data_bits(ctx, typ)
         assert bits is not None
         set_masked_mask(user, _mask(ctx, block, value, bits))
+        return
+    if name is ops.I_BuiltinCall and (reader := ctx.target.mask_argument(user)):
+        index, bits = reader
+        set_mask_argument(user, index, _mask(ctx, block, value, bits))
         return
     inputs = g.data_inputs(user)
     result = user.results[0]
@@ -1154,6 +1208,7 @@ def lower_vector_masks(
     layout = function.data_layout
     ctx = _Context(function, layout, target)
     changed = _constant_selects(ctx)
+    changed |= _constant_mask_arguments(ctx)
     groups = _lowered_groups(ctx, exclude or set())
     if not groups:
         return changed
@@ -1207,3 +1262,40 @@ def lower_vector_masks(
                 assert not result.uses, operation
             invalidate_operation(operation)
     return True
+
+
+def _constant_mask_arguments(ctx: _Context) -> bool:
+    """Give the target calls of `MaskTarget.mask_argument()` that read a
+    constant mask, which is in no group, its integer constant."""
+    changed = False
+    for block in ctx.function:
+        for call in list(block.operations):
+            if call.name is not ops.I_BuiltinCall:
+                continue
+            reader = ctx.target.mask_argument(call)
+            if reader is None:
+                continue
+            index, bits = reader
+            mask = g.call_arguments(call)[index]
+            lanes = _constant_mask(mask) if _is_constant(mask) else None
+            if lanes is not None:
+                set_mask_argument(call, index, _integer_constant(block, lanes, bits))
+                changed = True
+    return changed
+
+
+def set_mask_argument(call: Operation, index: int, mask: Value) -> None:
+    """Make `call` read `mask`, an integer mask, as its argument `index`,
+    with the function type that says so (`MaskTarget.mask_argument()`)."""
+    call.operands[index].set(mask)
+    properties = call.props(BuiltinCallProperties)
+    old = properties.function_type
+    parameters = list(old.parameter_types)
+    parameters[index] = g.value_type(mask)
+    properties.function_type = FunctionType(
+        old.return_type, tuple(parameters), old.variable_arguments
+    )
+    target = declare_function(
+        function_of(call), properties.callee_name, properties.function_type
+    )
+    call.properties = callee_properties(target, properties)

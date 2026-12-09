@@ -68,8 +68,7 @@ func @pshufb_256 {
 // pshufb_256:
 // 	.cfi_startproc
 // 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdx), %ymm1
-// 	vpshufb	%ymm1, %ymm0, %ymm0
+// 	vpshufb	(%rdx), %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdi)
 // 	vzeroupper
 // 	retq

@@ -66,11 +66,13 @@ from x86.gen.registers import (
     CLS_VR512_0_15,
     X86SubReg,
 )
+from x86.isel.compress_expand import CompressExpand, compress_expand_legal
 from x86.isel.isel_context import X86ISel
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
     CARRYLESS_MULTIPLY,
     MASK_BITS,
+    MASK_LANES,
     TARGET_INSTRUCTIONS,
     TERNARY_LOGIC,
     ZMM_JOIN,
@@ -2432,6 +2434,12 @@ def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
     typ, source_type = g.value_type(value), g.value_type(source)
     assert isinstance(typ, VectorType) and isinstance(source_type, VectorType)
     size = vector_bits(typ)
+    if (
+        g.matches(source, generic_ops.I_BuiltinCall)
+        and g.operation(source).props(BuiltinCallProperties).callee_name in MASK_LANES
+    ):
+        # The integer's bits are the mask register's.
+        return _bits_into_mask(ctx, block, g.operation(source))
     if (bits := _constant_mask_bits(value)) is not None:
         lanes = typ.num_elements
         move = {8: ins.I_KMOVBkr, 16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr}.get(
@@ -2491,6 +2499,37 @@ def _mask_bits(ctx: X86ISel, block: Block, call: Operation) -> Value:
     mask = _mask_register(ctx, block, value)
     move = {8: ins.I_KMOVBrk, 16: ins.I_KMOVWrk, 64: ins.I_KMOVQrk}[bits]
     return isel._register_move(ctx, block, move, mask)
+
+
+def _mask_lanes(ctx: X86ISel, block: Block, call: Operation) -> Value:
+    """`MASK_LANES`: `kmov` of the integer into a mask register,
+    `vpmovm2*` of that."""
+    name = call.props(BuiltinCallProperties).callee_name
+    width, _bits = MASK_LANES[name]
+    mask = _bits_into_mask(ctx, block, call)
+    op = {
+        8: ins.I_VPMOVM2BZrk,
+        16: ins.I_VPMOVM2WZrk,
+        32: ins.I_VPMOVM2DZrk,
+        64: ins.I_VPMOVM2QZrk,
+    }[width]
+    return isel._register_move(ctx, block, op, mask)
+
+
+def _bits_into_mask(ctx: X86ISel, block: Block, call: Operation) -> Value:
+    """The mask register with the bits of the integer of `MASK_LANES` call
+    `call`: `kmov` from a general register."""
+    _width, bits = MASK_LANES[call.props(BuiltinCallProperties).callee_name]
+    (source,) = g.call_arguments(call)
+    move = {8: ins.I_KMOVBkr, 16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr, 64: ins.I_KMOVQkr}[
+        bits
+    ]
+    if bits < 32:
+        # `kmovb`/`kmovw` read a 32-bit register.
+        source = isel._register_move(
+            ctx, block, ins.I_MOVZX32rr8 if bits == 8 else ins.I_MOVZX32rr16, source
+        )
+    return isel._register_move(ctx, block, move, source)
 
 
 def _pack_lane_order(block: Block, packed: Value) -> Value:
@@ -4265,6 +4304,8 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         )
     if name in MASK_BITS:
         return _mask_bits(ctx, isel_parent(ctx, call), call)
+    if name in MASK_LANES:
+        return _mask_lanes(ctx, isel_parent(ctx, call), call)
     if name in TARGET_INSTRUCTIONS:
         return _target_instruction(ctx, call, name)
     if name in CARRYLESS_MULTIPLY:
@@ -4526,6 +4567,82 @@ def _masked_memory_evex(
     state = add_state_res(operation, op.RES_state)
     isel_map_state(ctx, call, state)
     return state, add_reg_res(operation, op.RES_dst)
+
+
+def select_compress_expand(
+    ctx: X86ISel, call: Operation, parts: CompressExpand
+) -> tuple[Value | None, Value | None]:
+    """`vpcompress*`/`vpexpand*` or their `ps`/`pd` forms under the mask
+    register of the mask (x86/isel/compress_expand.py): merging into the
+    pass-through, zeroing where it is zero or undefined; a compressing
+    store, an expanding load. The state after a memory form, and the
+    result of one that has one."""
+    typ = parts.typ
+    if not compress_expand_legal(parts, ctx.policy.features):
+        raise ValueError(
+            f"Unsupported compress or expand of {typ}: "
+            "needs AVX-512 (VBMI2 for bytes and words, VL below 512 bits)"
+        )
+    block = isel_parent(ctx, call)
+    register = _mask_register(ctx, block, parts.mask)
+    stem = _COMPRESS_EXPAND_STEMS[
+        element_bits(typ), isinstance(typ.element_type, IntegerType)
+    ]
+    width = {128: "Z128", 256: "Z256", 512: "Z"}[vector_bits(typ)]
+    kind = "EXPAND" if parts.expand else "COMPRESS"
+    memory = parts.pointer is not None
+    zeroed = parts.passthru is not None and (
+        g.is_undef_or_poison(parts.passthru)
+        or isinstance(
+            g.payload(parts.passthru)
+            if g.matches(parts.passthru, generic_ops.I_Constant)
+            else None,
+            ConstantAggregateZero,
+        )
+    )
+    if memory and not parts.expand:
+        suffix = "mrk"
+    else:
+        suffix = ("rm" if memory else "rr") + ("kz" if zeroed else "k")
+    op = getattr(ins, f"I_{stem.format(kind)}{width}{suffix}")
+    operation = new_mi_operation(op, block)
+    state = None
+    if memory:
+        assert parts.pointer is not None
+        address = match_address(
+            parts.pointer, ctx.data_layout, protected=ctx.protected_addresses
+        )
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+    if parts.passthru is not None and not zeroed:
+        isel._isel_reg_op(ctx, operation, op.OP_src0, parts.passthru)
+    add_reg_op(operation, op.OP_mask, register)
+    if memory and not parts.expand:
+        assert parts.data is not None
+        isel._isel_reg_op(ctx, operation, op.OP_src, parts.data)
+        isel._isel_address_op(ctx, operation, op.OP_dst, address)
+    elif memory:
+        isel._isel_address_op(ctx, operation, op.OP_src1, address)
+    else:
+        assert parts.data is not None
+        isel._isel_reg_op(ctx, operation, op.OP_src1, parts.data)
+    if memory:
+        state = add_state_res(operation, op.RES_state)
+        isel_map_state(ctx, call, state)
+    if not parts.expand and memory:
+        return state, None
+    return state, add_reg_res(operation, op.RES_dst)
+
+
+# The instruction name of compress or expand ({}) by lane width and whether
+# the lanes are integers.
+_COMPRESS_EXPAND_STEMS = {
+    (8, True): "VP{}B",
+    (16, True): "VP{}W",
+    (32, True): "VP{}D",
+    (64, True): "VP{}Q",
+    (32, False): "V{}PS",
+    (64, False): "V{}PD",
+}
 
 
 def _bitcast(ctx: X86ISel, instruction: Operation) -> Value | Forward:

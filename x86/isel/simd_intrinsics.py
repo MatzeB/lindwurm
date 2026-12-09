@@ -1,14 +1,16 @@
-"""The SSE and AVX target intrinsics that are one instruction: their
-instructions, features and signatures, for selection
+"""The SSE, AVX and AVX-512 target intrinsics that are one instruction:
+their instructions, features and signatures, for selection
 (x86/isel/_isel_simd.py) and vector legalization, which keeps those of 256
-bits on YMM pieces.
+bits on YMM pieces and those of 512 on ZMM pieces, or splits a 512-bit one
+into its `narrower` form on the halves where its graph takes narrower
+pieces (`narrow_target_intrinsics()` in x86/isel/vector_legalize.py).
 
 `SIMD_INTRINSICS["llvm.x86.avx2.packuswb"]` is a `SimdIntrinsic` of kind
 `BINARY`, the 128-bit instruction `PACKUSWBrr` (whose YMM form selection
 takes for 256 bits), the feature AVX2, the result `<32 x i8>` and two
 arguments `<16 x i16>`. The kinds:
 
-- `BINARY`: `op a, b` of the two arguments: the packs, PSADBW, the
+- `BINARY`: `op a, b` of the two arguments: the packs, PSADBW, PSHUFB, the
   horizontal additions and subtractions, PMULHRSW, PSIGN, PAVG, the
   per-lane shifts of AVX2 and VPERMILPS/PD by a variable control.
 - `PERMUTE`: VPERMD and VPERMPS, which take the indices (the intrinsic's
@@ -55,7 +57,10 @@ class SimdKind(Enum):
 class SimdIntrinsic:
     """An intrinsic of `kind`: `op` is the 128-bit instruction, the YMM
     form of which selection takes for `bits` 256 (VPERMD and VPERMPS are
-    their 256-bit instructions); `condition` is a `TEST`'s."""
+    their 256-bit instructions) and its ZMM form for `bits` 512;
+    `condition` is a `TEST`'s. `narrower` names the intrinsic of half the
+    width that does on each half what this one does on the whole, for one
+    that works within 128-bit lanes."""
 
     kind: SimdKind
     op: MIOperationName
@@ -65,6 +70,7 @@ class SimdIntrinsic:
     result: Type
     arguments: tuple[Type, ...]
     condition: CCODE | None = None
+    narrower: str | None = None
 
 
 _I8 = IntegerType(8)
@@ -79,6 +85,8 @@ _SSSE3 = (X86Feature.FeatureSSSE3, "ssse3")
 _SSE41 = (X86Feature.FeatureSSE41, "sse4.1")
 _AVX = (X86Feature.FeatureAVX, "avx")
 _AVX2 = (X86Feature.FeatureAVX2, "avx2")
+_AVX512F = (X86Feature.FeatureAVX512, "avx512f")
+_AVX512BW = (X86Feature.FeatureBWI, "avx512bw")
 
 
 def _vector(element: Type, bits: int) -> VectorType:
@@ -102,9 +110,18 @@ def _add(
     result: Type,
     *arguments: Type,
     condition: CCODE | None = None,
+    narrower: str | None = None,
 ) -> None:
     SIMD_INTRINSICS[f"llvm.x86.{name}"] = SimdIntrinsic(
-        kind, op, bits, feature[0], feature[1], result, arguments, condition
+        kind,
+        op,
+        bits,
+        feature[0],
+        feature[1],
+        result,
+        arguments,
+        condition,
+        None if narrower is None else f"llvm.x86.{narrower}",
     )
 
 
@@ -118,7 +135,9 @@ def _binary(
     argument: Type,
 ) -> None:
     """The 128-bit intrinsic `name128` and the 256-bit `name256` of `op`,
-    with results of `result` lanes and arguments of `argument` lanes."""
+    with results of `result` lanes and arguments of `argument` lanes. All
+    of them work within 128-bit lanes: `name128` is the `narrower` form of
+    `name256`."""
     for name, bits, feature in ((name128, 128, feature128), (name256, 256, feature256)):
         if name is not None:
             arg = _vector(argument, bits)
@@ -131,6 +150,7 @@ def _binary(
                 _vector(result, bits),
                 arg,
                 arg,
+                narrower=name128 if bits == 256 else None,
             )
 
 
@@ -188,6 +208,7 @@ for _direction, _suffix, _op, _element, _feature in (
         _element,
         _element,
     )
+_binary("ssse3.pshuf.b.128", "avx2.pshuf.b", ins.I_PSHUFBrr, _SSSE3, _AVX2, _I8, _I8)
 _binary(
     "ssse3.pmul.hr.sw.128",
     "avx2.pmul.hr.sw",
@@ -294,6 +315,7 @@ for _precision, _index, _op in (
             _data,
             _data,
             _vector(_index, _bits),
+            narrower=f"avx.vpermilvar.{_precision}" if _bits == 256 else None,
         )
 _add(
     "avx2.permd",
@@ -390,3 +412,46 @@ for _test, _condition in (
                 _data,
                 condition=_condition,
             )
+
+
+def _zmm(name: str, narrower: str, feature: tuple[X86Feature, str]) -> None:
+    """The 512-bit intrinsic `name` of the instruction of the 256-bit
+    `narrower`, with twice its lanes: one that works within 128-bit lanes."""
+    half = SIMD_INTRINSICS[f"llvm.x86.{narrower}"]
+    assert half.kind is SimdKind.BINARY and half.bits == 256
+    SIMD_INTRINSICS[f"llvm.x86.{name}"] = SimdIntrinsic(
+        half.kind,
+        half.op,
+        512,
+        feature[0],
+        feature[1],
+        _double(half.result),
+        tuple(_double(argument) for argument in half.arguments),
+        narrower=f"llvm.x86.{narrower}",
+    )
+
+
+def _double(typ: Type) -> VectorType:
+    assert isinstance(typ, VectorType)
+    return VectorType(typ.element_type, typ.num_elements * 2)
+
+
+# The AVX-512 forms of those that work within 128-bit lanes: bytes and
+# words need BW.
+for _stem in ("packsswb", "packssdw", "packuswb", "packusdw"):
+    _zmm(f"avx512.{_stem}.512", f"avx2.{_stem}", _AVX512BW)
+_zmm("avx512.pshuf.b.512", "avx2.pshuf.b", _AVX512BW)
+_zmm("avx512.psad.bw.512", "avx2.psad.bw", _AVX512BW)
+_zmm("avx512.pmul.hr.sw.512", "avx2.pmul.hr.sw", _AVX512BW)
+_zmm("avx512.pavg.b.512", "avx2.pavg.b", _AVX512BW)
+_zmm("avx512.pavg.w.512", "avx2.pavg.w", _AVX512BW)
+for _kind in ("psllv", "psrlv"):
+    for _letter in "dq":
+        _zmm(f"avx512.{_kind}.{_letter}.512", f"avx2.{_kind}.{_letter}.256", _AVX512F)
+_zmm("avx512.psrav.d.512", "avx2.psrav.d.256", _AVX512F)
+for _precision in ("ps", "pd"):
+    _zmm(
+        f"avx512.vpermilvar.{_precision}.512",
+        f"avx.vpermilvar.{_precision}.256",
+        _AVX512F,
+    )

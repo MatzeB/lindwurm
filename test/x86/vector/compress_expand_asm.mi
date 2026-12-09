@@ -1,0 +1,282 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @compress_b(ptr, ptr, ptr, i64) #0
+declare void @compress_b_zero(ptr, ptr, i64) #0
+declare void @compress_b_below(ptr, ptr, ptr) #0
+declare void @compress_b_none(ptr, ptr, ptr) #0
+declare void @expand_b(ptr, ptr, ptr, i64) #0
+declare void @expandload_b(ptr, ptr, i64) #0
+declare void @compressstore_b(ptr, ptr, i64) #0
+declare void @expand_w(ptr, ptr, ptr, i16) #0
+declare void @expandload_q(ptr, ptr, i8) #0
+declare void @compressstore_ps(ptr, ptr, i16) #0
+declare void @masked_load_b(ptr, ptr, i64) #0
+declare i32 @mask_bit_lane(i64) #0
+declare <64 x i8> @llvm.x86.avx512.mask.compress.v64i8(<64 x i8>, <64 x i8>, <64 x i1>)
+declare <64 x i8> @llvm.x86.avx512.mask.expand.v64i8(<64 x i8>, <64 x i8>, <64 x i1>)
+declare <16 x i16> @llvm.x86.avx512.mask.expand.v16i16(<16 x i16>, <16 x i16>, <16 x i1>)
+declare <64 x i8> @llvm.masked.expandload.v64i8(ptr, <64 x i1>, <64 x i8>)
+declare <8 x i64> @llvm.masked.expandload.v8i64(ptr, <8 x i1>, <8 x i64>)
+declare void @llvm.masked.compressstore.v64i8(<64 x i8>, ptr, <64 x i1>)
+declare void @llvm.masked.compressstore.v16f32(<16 x float>, ptr, <16 x i1>)
+declare <64 x i8> @llvm.masked.load.v64i8.p0(ptr, i32, <64 x i1>, <64 x i8>)
+attributes #0 = { nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512" }
+}
+g = import generic
+func @compress_b {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %pass:llvm<ptr>, %k:llvm<i64>):
+    %data:llvm<<64 x i8>>, %1:state = g.load [align=1] %a, %0
+    %through:llvm<<64 x i8>>, %2:state = g.load [align=1] %pass, %0
+    %3:state = g.state_join %1:state, %2:state
+    %mask:llvm<<64 x i1>> = g.bitcast %k
+    %r:llvm<<64 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.compress.v64i8", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>, <64 x i1>)">] %data, %through, %mask, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// compress_b:
+// 	kmovq	%rcx, %k1
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vpcompressb	%zmm0, %zmm1 {%k1}
+// 	vmovups	%zmm1, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @compress_b_zero {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %k:llvm<i64>):
+    %data:llvm<<64 x i8>>, %1:state = g.load [align=1] %a, %0
+    %2:llvm<<64 x i8>> = g.constant [constant="<64 x i8> zeroinitializer"]
+    %mask:llvm<<64 x i1>> = g.bitcast %k
+    %r:llvm<<64 x i8>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.compress.v64i8", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>, <64 x i1>)">] %data, %2, %mask, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// compress_b_zero:
+// 	kmovq	%rdx, %k1
+// 	vmovups	(%rsi), %zmm0
+// 	vpcompressb	%zmm0, %zmm0 {%k1} {z}
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @compress_b_below {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %pass:llvm<ptr>):
+    %data:llvm<<64 x i8>>, %1:state = g.load [align=1] %a, %0
+    %through:llvm<<64 x i8>>, %2:state = g.load [align=1] %pass, %0
+    %3:state = g.state_join %1:state, %2:state
+    %mask:llvm<<64 x i1>> = g.icmp [pred=$g.ult] %data, %through
+    %r:llvm<<64 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.compress.v64i8", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>, <64 x i1>)">] %data, %through, %mask, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// compress_b_below:
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vpcmpub	$1, %zmm1, %zmm0, %k1
+// 	vpcompressb	%zmm0, %zmm1 {%k1}
+// 	vmovups	%zmm1, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @compress_b_none {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %pass:llvm<ptr>):
+    %data:llvm<<64 x i8>>, %1:state = g.load [align=1] %a, %0
+    %through:llvm<<64 x i8>>, %2:state = g.load [align=1] %pass, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<64 x i1>> = g.constant [constant="<64 x i1> zeroinitializer"]
+    %r:llvm<<64 x i8>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.compress.v64i8", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>, <64 x i1>)">] %data, %through, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// compress_b_none:
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	movabsq	$0, %rax
+// 	kmovq	%rax, %k1
+// 	vpcompressb	%zmm0, %zmm1 {%k1}
+// 	vmovups	%zmm1, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @expand_b {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %pass:llvm<ptr>, %k:llvm<i64>):
+    %data:llvm<<64 x i8>>, %1:state = g.load [align=1] %a, %0
+    %through:llvm<<64 x i8>>, %2:state = g.load [align=1] %pass, %0
+    %3:state = g.state_join %1:state, %2:state
+    %mask:llvm<<64 x i1>> = g.bitcast %k
+    %r:llvm<<64 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.expand.v64i8", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>, <64 x i1>)">] %data, %through, %mask, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// expand_b:
+// 	kmovq	%rcx, %k1
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vpexpandb	%zmm0, %zmm1 {%k1}
+// 	vmovups	%zmm1, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @expandload_b {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %src:llvm<ptr>, %k:llvm<i64>):
+    %mask:llvm<<64 x i1>> = g.bitcast %k
+    %1:llvm<<64 x i8>> = g.constant [constant="<64 x i8> zeroinitializer"]
+    %r:llvm<<64 x i8>>, %2:state = g.builtin_call [callee_name="llvm.masked.expandload.v64i8", function_type=llvm<"<64 x i8> (ptr, <64 x i1>, <64 x i8>)">] %src, %mask, %1, %0
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// expandload_b:
+// 	kmovq	%rdx, %k1
+// 	vpexpandb	(%rsi), %zmm0 {%k1} {z}
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @compressstore_b {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %dst:llvm<ptr>, %a:llvm<ptr>, %k:llvm<i64>):
+    %data:llvm<<64 x i8>>, %1:state = g.load [align=1] %a, %0
+    %mask:llvm<<64 x i1>> = g.bitcast %k
+    %2:state = g.builtin_call [callee_name="llvm.masked.compressstore.v64i8", function_type=llvm<"void (<64 x i8>, ptr, <64 x i1>)">] %data, %dst, %mask, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// compressstore_b:
+// 	kmovq	%rdx, %k1
+// 	vmovups	(%rsi), %zmm0
+// 	vpcompressb	%zmm0, (%rdi) {%k1}
+// 	vzeroupper
+// 	retq
+// ```
+func @expand_w {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %pass:llvm<ptr>, %k:llvm<i16>):
+    %data:llvm<<16 x i16>>, %1:state = g.load [align=1] %a, %0
+    %through:llvm<<16 x i16>>, %2:state = g.load [align=1] %pass, %0
+    %3:state = g.state_join %1:state, %2:state
+    %mask:llvm<<16 x i1>> = g.bitcast %k
+    %r:llvm<<16 x i16>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.expand.v16i16", function_type=llvm<"<16 x i16> (<16 x i16>, <16 x i16>, <16 x i1>)">] %data, %through, %mask, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// expand_w:
+// 	movzwl	%cx, %ecx
+// 	kmovw	%ecx, %k0
+// 	vmovups	(%rsi), %ymm0
+// 	vpmovm2d	%k0, %zmm1
+// 	vpmovdw	%zmm1, %ymm1
+// 	vpmovw2m	%ymm1, %k1
+// 	vmovups	(%rdx), %ymm1
+// 	vpexpandw	%ymm0, %ymm1 {%k1}
+// 	vmovups	%ymm1, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @expandload_q {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %src:llvm<ptr>, %k:llvm<i8>):
+    %mask:llvm<<8 x i1>> = g.bitcast %k
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> zeroinitializer"]
+    %r:llvm<<8 x i64>>, %2:state = g.builtin_call [callee_name="llvm.masked.expandload.v8i64", function_type=llvm<"<8 x i64> (ptr, <8 x i1>, <8 x i64>)">] %src, %mask, %1, %0
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// expandload_q:
+// 	movzbl	%dl, %edx
+// 	kmovb	%edx, %k1
+// 	vpexpandq	(%rsi), %zmm0 {%k1} {z}
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @compressstore_ps {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %dst:llvm<ptr>, %a:llvm<ptr>, %k:llvm<i16>):
+    %data:llvm<<16 x float>>, %1:state = g.load [align=1] %a, %0
+    %mask:llvm<<16 x i1>> = g.bitcast %k
+    %2:state = g.builtin_call [callee_name="llvm.masked.compressstore.v16f32", function_type=llvm<"void (<16 x float>, ptr, <16 x i1>)">] %data, %dst, %mask, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// compressstore_ps:
+// 	movzwl	%dx, %edx
+// 	kmovw	%edx, %k1
+// 	vmovups	(%rsi), %zmm0
+// 	vcompressps	%zmm0, (%rdi) {%k1}
+// 	vzeroupper
+// 	retq
+// ```
+func @masked_load_b {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %src:llvm<ptr>, %k:llvm<i64>):
+    %1:llvm<i32> = g.iconst [1]
+    %mask:llvm<<64 x i1>> = g.bitcast %k
+    %2:llvm<<64 x i8>> = g.constant [constant="<64 x i8> zeroinitializer"]
+    %r:llvm<<64 x i8>>, %3:state = g.builtin_call [callee_name="llvm.masked.load.v64i8.p0", function_type=llvm<"<64 x i8> (ptr, i32, <64 x i1>, <64 x i8>)">] %src, %1, %mask, %2, %0
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// masked_load_b:
+// 	kmovq	%rdx, %k1
+// 	vmovdqu8	(%rsi), %zmm0 {%k1} {z}
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @mask_bit_lane {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi2,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %k:llvm<i64>):
+    %mask:llvm<<64 x i1>> = g.bitcast %k
+    %1:llvm<i64> = g.iconst [37]
+    %lane:llvm<i1> = g.extract_element %mask, %1
+    %r:llvm<i32> = g.zext %lane
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// mask_bit_lane:
+// 	movq	%rdi, %rax
+// 	shrq	$37, %rax
+// 	andl	$1, %eax
+// 	retq
+// ```

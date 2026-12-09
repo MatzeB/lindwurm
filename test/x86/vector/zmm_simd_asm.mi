@@ -1,0 +1,194 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @pshufb(ptr, ptr, ptr) #0
+declare void @pshufb_narrow(ptr, ptr, ptr, ptr) #0
+declare void @packuswb(ptr, ptr, ptr) #0
+declare void @packuswb_narrow(ptr, ptr, ptr, ptr) #0
+declare void @others(ptr, ptr, ptr) #0
+declare <64 x i8> @llvm.x86.avx512.pshuf.b.512(<64 x i8>, <64 x i8>)
+declare <64 x i8> @llvm.x86.avx512.packuswb.512(<32 x i16>, <32 x i16>)
+declare <8 x i64> @llvm.x86.avx512.psad.bw.512(<64 x i8>, <64 x i8>)
+declare <8 x i64> @llvm.x86.avx512.psllv.q.512(<8 x i64>, <8 x i64>)
+declare <16 x float> @llvm.x86.avx512.vpermilvar.ps.512(<16 x float>, <16 x i32>)
+declare <32 x i16> @llvm.x86.avx512.pmul.hr.sw.512(<32 x i16>, <32 x i16>)
+attributes #0 = { nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vl,+bmi,+bmi2,+evex512" }
+}
+g = import generic
+func @pshufb {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<64 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<64 x i8>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<64 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.pshuf.b.512", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>)">] %x, %y, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// pshufb:
+// 	vmovups	(%rsi), %zmm0
+// 	vpshufb	(%rdx), %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @pshufb_narrow {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>):
+    %x:llvm<<64 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<64 x i8>>, %2:state = g.load [align=1] %b, %0
+    %z:llvm<<64 x i8>>, %3:state = g.load [align=1] %c, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %r:llvm<<64 x i8>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.pshuf.b.512", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>)">] %x, %y, %4
+    %m:llvm<<64 x i8>> = g.mul %r, %z
+    %6:state = g.store [align=1] %m, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// pshufb_narrow:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vpshufb	(%rdx), %ymm0, %ymm0
+// 	vpshufb	32(%rdx), %ymm1, %ymm1
+// 	vpunpcklbw	%ymm0, %ymm0, %ymm2
+// 	vmovups	(%rcx), %ymm3
+// 	vpunpcklbw	%ymm3, %ymm3, %ymm4
+// 	vpmullw	%ymm4, %ymm2, %ymm2
+// 	vmovups	32(%rcx), %ymm4
+// 	vpunpckhbw	%ymm0, %ymm0, %ymm0
+// 	vpunpckhbw	%ymm3, %ymm3, %ymm3
+// 	vpmullw	%ymm3, %ymm0, %ymm0
+// 	vmovups	.Lconst.pshufb_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff(%rip), %ymm3
+// 	vandps	%ymm3, %ymm2, %ymm2
+// 	vandps	%ymm3, %ymm0, %ymm0
+// 	vpackuswb	%ymm0, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rdi)
+// 	vpunpcklbw	%ymm1, %ymm1, %ymm0
+// 	vpunpcklbw	%ymm4, %ymm4, %ymm2
+// 	vpmullw	%ymm2, %ymm0, %ymm0
+// 	vpunpckhbw	%ymm1, %ymm1, %ymm1
+// 	vpunpckhbw	%ymm4, %ymm4, %ymm4
+// 	vpmullw	%ymm4, %ymm1, %ymm1
+// 	vandps	%ymm3, %ymm0, %ymm0
+// 	vandps	%ymm3, %ymm1, %ymm1
+// 	vpackuswb	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.pshufb_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff:
+// 	.quad	71777214294589695
+// 	.quad	71777214294589695
+// 	.quad	71777214294589695
+// 	.quad	71777214294589695
+// ```
+func @packuswb {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<32 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<32 x i16>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<64 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.packuswb.512", function_type=llvm<"<64 x i8> (<32 x i16>, <32 x i16>)">] %x, %y, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// packuswb:
+// 	vmovups	(%rsi), %zmm0
+// 	vpackuswb	(%rdx), %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @packuswb_narrow {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>):
+    %x:llvm<<32 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<32 x i16>>, %2:state = g.load [align=1] %b, %0
+    %z:llvm<<64 x i8>>, %3:state = g.load [align=1] %c, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %r:llvm<<64 x i8>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.packuswb.512", function_type=llvm<"<64 x i8> (<32 x i16>, <32 x i16>)">] %x, %y, %4
+    %m:llvm<<64 x i8>> = g.mul %r, %z
+    %6:state = g.store [align=1] %m, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// packuswb_narrow:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vpackuswb	(%rdx), %ymm0, %ymm0
+// 	vpackuswb	32(%rdx), %ymm1, %ymm1
+// 	vpunpcklbw	%ymm0, %ymm0, %ymm2
+// 	vmovups	(%rcx), %ymm3
+// 	vpunpcklbw	%ymm3, %ymm3, %ymm4
+// 	vpmullw	%ymm4, %ymm2, %ymm2
+// 	vmovups	32(%rcx), %ymm4
+// 	vpunpckhbw	%ymm0, %ymm0, %ymm0
+// 	vpunpckhbw	%ymm3, %ymm3, %ymm3
+// 	vpmullw	%ymm3, %ymm0, %ymm0
+// 	vmovups	.Lconst.packuswb_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff(%rip), %ymm3
+// 	vandps	%ymm3, %ymm2, %ymm2
+// 	vandps	%ymm3, %ymm0, %ymm0
+// 	vpackuswb	%ymm0, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rdi)
+// 	vpunpcklbw	%ymm1, %ymm1, %ymm0
+// 	vpunpcklbw	%ymm4, %ymm4, %ymm2
+// 	vpmullw	%ymm2, %ymm0, %ymm0
+// 	vpunpckhbw	%ymm1, %ymm1, %ymm1
+// 	vpunpckhbw	%ymm4, %ymm4, %ymm4
+// 	vpmullw	%ymm4, %ymm1, %ymm1
+// 	vandps	%ymm3, %ymm0, %ymm0
+// 	vandps	%ymm3, %ymm1, %ymm1
+// 	vpackuswb	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.packuswb_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff:
+// 	.quad	71777214294589695
+// 	.quad	71777214294589695
+// 	.quad	71777214294589695
+// 	.quad	71777214294589695
+// ```
+func @others {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vl,+bmi,+bmi2,+evex512"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %bytes:llvm<<64 x i8>>, %1:state = g.load [align=1] %a, %0
+    %bytes2:llvm<<64 x i8>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %sad:llvm<<8 x i64>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.psad.bw.512", function_type=llvm<"<8 x i64> (<64 x i8>, <64 x i8>)">] %bytes, %bytes2, %3
+    %qwords:llvm<<8 x i64>> = g.bitcast %bytes2
+    %shifted:llvm<<8 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.psllv.q.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>)">] %sad, %qwords, %4
+    %floats:llvm<<16 x float>> = g.bitcast %shifted
+    %dwords:llvm<<16 x i32>> = g.bitcast %bytes
+    %permuted:llvm<<16 x float>>, %6:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermilvar.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x i32>)">] %floats, %dwords, %5
+    %words:llvm<<32 x i16>> = g.bitcast %permuted
+    %words2:llvm<<32 x i16>> = g.bitcast %bytes2
+    %rounded:llvm<<32 x i16>>, %7:state = g.builtin_call [callee_name="llvm.x86.avx512.pmul.hr.sw.512", function_type=llvm<"<32 x i16> (<32 x i16>, <32 x i16>)">] %words, %words2, %6
+    %8:state = g.store [align=1] %rounded, %out, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// others:
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vpsadbw	%zmm1, %zmm0, %zmm2
+// 	vpsllvq	%zmm1, %zmm2, %zmm2
+// 	vpermilps	%zmm0, %zmm2, %zmm2
+// 	vpmulhrsw	%zmm1, %zmm2, %zmm2
+// 	vmovups	%zmm2, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
