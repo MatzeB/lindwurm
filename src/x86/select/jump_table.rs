@@ -59,10 +59,7 @@ impl Selector<'_> {
         };
         for edge in self.cx.block(source).outgoing().to_vec() {
             let dest = self.cx.edge(edge).dest;
-            let values: Vec<ValueId> = self.cx.edge(edge).operands()[1..]
-                .iter()
-                .map(|&o| matchers::operand_value(self.cx, o))
-                .collect();
+            let values = self.edge_operand_values(edge)?;
             self.jump_target_with(source, dest, None, state, &values)?;
         }
         Ok(Selected::Nothing)

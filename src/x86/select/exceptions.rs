@@ -22,6 +22,38 @@ use crate::x86::registers::{CLS_GR64, Register};
 impl Selector<'_> {
     /// What the edge from `source_block` passes to the phis of `source_dest`, a struct member by
     /// member.
+    /// What `edge` itself passes to the phis of its destination, a struct member by member:
+    /// edges of one source into one block, as a jump table's, may pass different values.
+    pub(super) fn edge_operand_values(&mut self, edge: crate::ir::EdgeId) -> Result<Vec<ValueId>> {
+        let dest = self.cx.edge(edge).dest;
+        let phis = self
+            .cx
+            .block(dest)
+            .arguments()
+            .get(1..)
+            .unwrap_or(&[])
+            .to_vec();
+        let operands = self
+            .cx
+            .edge(edge)
+            .operands()
+            .get(1..)
+            .unwrap_or(&[])
+            .to_vec();
+        assert_eq!(phis.len(), operands.len(), "an operand per phi");
+        let mut values = Vec::new();
+        for (phi, operand) in phis.into_iter().zip(operands) {
+            let value = matchers::operand_value(self.cx, operand);
+            let ty = matchers::value_type(self.cx, phi);
+            if crate::x86::abi::scalar_parts(&ty).is_none() {
+                values.push(value);
+            } else {
+                values.extend(self.aggregate_parts(value)?);
+            }
+        }
+        Ok(values)
+    }
+
     pub(super) fn edge_values(
         &mut self,
         source_block: BlockId,
