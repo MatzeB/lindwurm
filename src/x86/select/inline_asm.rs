@@ -20,8 +20,8 @@ use crate::x86::instructions::{
 };
 use crate::x86::operands::{AsmOperand, AsmOperandKind, AsmOperands, PropValue};
 use crate::x86::registers::{
-    CLS_GR64, CLS_VR128, Register, RegisterClass, SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit,
-    sub_32bit,
+    CLS_GR64, CLS_VR128, CLS_VR256, Register, RegisterClass, SubRegIndex, sub_8bit, sub_8bit_hi,
+    sub_16bit, sub_32bit,
 };
 
 fn bits_of(ty: &LlvmType) -> Result<u32> {
@@ -30,12 +30,49 @@ fn bits_of(ty: &LlvmType) -> Result<u32> {
         LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Ok(*bits),
         LlvmType::Pointer { .. } | LlvmType::Double => Ok(64),
         LlvmType::Float => Ok(32),
-        other => Err(format!("inline asm operand of type {other}")),
+        other => match vector_bits(other) {
+            0 => Err(format!("inline asm operand of type {other}")),
+            bits => Ok(bits),
+        },
     }
 }
 
+/// The width of a vector one XMM or YMM register holds whole, 0 for other types.
+fn vector_bits(ty: &LlvmType) -> u32 {
+    let LlvmType::Vector {
+        count,
+        scalable: false,
+        element,
+    } = ty
+    else {
+        return 0;
+    };
+    let lane = match **element {
+        LlvmType::Float => 32,
+        LlvmType::Double => 64,
+        LlvmType::Integer(bits) if [8, 16, 32, 64].contains(&bits) => bits,
+        LlvmType::Pointer { address_space: 0 } => 64,
+        _ => return 0,
+    };
+    match u64::from(lane) * count {
+        bits @ (128 | 256) => bits as u32,
+        _ => 0,
+    }
+}
+
+/// A value of a vector register: a float, a double or a vector of 128 or 256 bits.
 fn is_vector(ty: &LlvmType) -> bool {
-    matches!(ty, LlvmType::Float | LlvmType::Double)
+    matches!(ty, LlvmType::Float | LlvmType::Double) || vector_bits(ty) != 0
+}
+
+/// A float or double in a general-purpose register, moved there and back around the template.
+fn gpr_float(ty: &LlvmType) -> Result<bool> {
+    if matches!(ty, LlvmType::Vector { .. }) {
+        return Err(format!(
+            "inline asm vector of type {ty} in a general register"
+        ));
+    }
+    Ok(matches!(ty, LlvmType::Float | LlvmType::Double))
 }
 
 fn width_sub_register(bits: u32) -> Option<SubRegIndex> {
@@ -63,21 +100,33 @@ fn full_register(register: Register) -> (Register, Option<SubRegIndex>) {
     (register, None)
 }
 
-fn fixed(register: Register, bits: u32) -> FixedRegister {
+fn fixed(register: Register, bits: u32) -> Result<FixedRegister> {
     let (full, mut index) = full_register(register);
     if CLS_GR64.contains(full) && index.is_none() {
         index = width_sub_register(bits);
+    } else if (bits == 256) != CLS_VR256.contains(full)
+        && (CLS_VR128.contains(full) || CLS_VR256.contains(full))
+    {
+        // llc refuses `{xmm1}` for a 256-bit value: it does not match the type.
+        return Err(format!(
+            "inline asm register {} for a {bits}-bit value",
+            full.info().asm_name
+        ));
     }
-    FixedRegister {
+    Ok(FixedRegister {
         register: full,
         subregister: index,
         early_clobber: false,
-    }
+    })
 }
 
 fn register_class(constraint: &Constraint, ty: &LlvmType) -> Result<RegisterClass> {
     if is_vector(ty) && constraint.allows_vector() {
-        return Ok(CLS_VR128);
+        return Ok(if vector_bits(ty) == 256 {
+            CLS_VR256
+        } else {
+            CLS_VR128
+        });
     }
     if constraint.allows_register() {
         return Ok(CLS_GR64);
@@ -111,7 +160,7 @@ fn result_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
         if constraint.early_clobber {
             return Err("inline asm early-clobber output in a named register".into());
         }
-        return Ok(Type::Register(fixed(register, bits)));
+        return Ok(Type::Register(fixed(register, bits)?));
     }
     let class = register_class(constraint, ty)?;
     let mut result = ClassConstraint::new(class);
@@ -125,7 +174,7 @@ fn result_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
 fn operand_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
     let bits = bits_of(ty)?;
     if let Some(register) = constraint.register {
-        return Ok(Type::Register(fixed(register, bits)));
+        return Ok(Type::Register(fixed(register, bits)?));
     }
     let class = register_class(constraint, ty)?;
     let mut operand = ClassConstraint::new(class);
@@ -145,21 +194,21 @@ impl Selector<'_> {
         ty: &LlvmType,
         constraint: &Type,
         deferred: &mut Vec<Deferred>,
-    ) -> Input {
+    ) -> Result<Input> {
         if *ty == LlvmType::Integer(1) {
             deferred.push(Deferred::Boolean(argument));
-            return Input::Empty;
+            return Ok(Input::Empty);
         }
-        if is_vector(ty) && uses_gpr(constraint) {
+        if uses_gpr(constraint) && gpr_float(ty)? {
             let opcode = if *ty == LlvmType::Float {
                 MOVPDI2DIrr
             } else {
                 MOVPQIto64rr
             };
             deferred.push(Deferred::Move(opcode, argument));
-            return Input::Empty;
+            return Ok(Input::Empty);
         }
-        self.input_of(argument)
+        Ok(self.input_of(argument))
     }
 
     /// An LLVM `i` operand may be an address with a constant addend.
@@ -339,11 +388,11 @@ impl Selector<'_> {
                 };
                 if branch
                     && (kind == AsmOperandKind::FlagOutput
-                        || (is_vector(ty) && uses_gpr(&constraint_type)))
+                        || (uses_gpr(&constraint_type) && gpr_float(ty)?))
                 {
                     return Err("asm goto output that needs code behind it".into());
                 }
-                if is_vector(ty) && uses_gpr(&constraint_type) {
+                if uses_gpr(&constraint_type) && gpr_float(ty)? {
                     let opcode = if *ty == LlvmType::Float {
                         MOVDI2PDIrr
                     } else {
@@ -396,7 +445,7 @@ impl Selector<'_> {
                             _ => return Err("an output without a register constraint".into()),
                         };
                         let input =
-                            self.register_input(argument, &ty, &operand_type, &mut deferred);
+                            self.register_input(argument, &ty, &operand_type, &mut deferred)?;
                         builder = builder.extra_operand(operand_type, input);
                         entries.push(AsmOperand::new(
                             AsmOperandKind::Operand,
@@ -450,7 +499,7 @@ impl Selector<'_> {
             }
             let constraint_type = operand_constraint(constraint, &ty)?;
             operand_count += 1;
-            let input = self.register_input(argument, &ty, &constraint_type, &mut deferred);
+            let input = self.register_input(argument, &ty, &constraint_type, &mut deferred)?;
             builder = builder.extra_operand(constraint_type, input);
             entries.push(AsmOperand::new(
                 AsmOperandKind::Operand,

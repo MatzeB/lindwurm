@@ -587,10 +587,22 @@ fn wide_abi_vector(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
     }
 }
 
+const ABI_CALLS: [GenericOp; 3] = [GenericOp::Call, GenericOp::InlineAsmCall, GenericOp::Invoke];
+
+/// A call of a function that is no intrinsic, which passes its vectors as the calling convention
+/// says, or inline assembly, which takes each in one register; or a part of such a call's struct
+/// result, which arrives in the register of its own.
 fn abi_boundary(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
-    [GenericOp::Call, GenericOp::InlineAsmCall, GenericOp::Invoke]
-        .iter()
-        .any(|o| o.id() == cx.context.opcode(operation))
+    let is_call = |operation: OperationId| {
+        ABI_CALLS
+            .iter()
+            .any(|o| o.id() == cx.context.opcode(operation))
+    };
+    if cx.context.opcode(operation) == GenericOp::ExtractValue.id() {
+        let source = matchers::data_inputs(cx.context, operation)[0];
+        return matchers::defining_op(cx.context, source).is_some_and(is_call);
+    }
+    is_call(operation)
 }
 
 /// Whether a YMM value crosses a function boundary.

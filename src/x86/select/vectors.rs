@@ -4011,9 +4011,12 @@ impl Selector<'_> {
                 GenericOp::Load
                 | GenericOp::BuiltinCall
                 | GenericOp::Call
-                // Python selects an invoke's value by its own rule (`_value_invoke`), without
-                // the vector rules.
+                // Python selects an invoke's value and inline assembly's by their own rules
+                // (`_value_invoke`, `_isel_call_value`, `asm_goto_value`), without the vector
+                // rules.
                 | GenericOp::Invoke
+                | GenericOp::InlineAsmCall
+                | GenericOp::InlineAsmCallBr
                 | GenericOp::Constant
                 | GenericOp::Poison
                 | GenericOp::Undef

@@ -1693,14 +1693,37 @@ fn inline_asm_operand(
                 .recursive_sub_register(sub)
                 .ok_or("no such sub-register")?;
         }
-    } else if !matches!(modifier, None | Some("x")) {
-        return Err(format!(
-            "inline asm modifier {} of {}",
-            modifier.unwrap(),
-            register.info().asm_name
-        ));
+    } else if let Some(modifier) = modifier {
+        register = vector_register_width(register, modifier)?;
     }
     att_register(register)
+}
+
+/// The register classes of the vector register modifiers.
+const VECTOR_WIDTHS: [(&str, RegisterClass); 3] =
+    [("x", CLS_VR128X), ("t", CLS_VR256X), ("g", CLS_VR512)];
+
+/// The XMM (`x`), YMM (`t`) or ZMM (`g`) register of the same number as the vector register
+/// `register`, as LLVM's x86 printer has them (Python's `_vector_register_width`).
+fn vector_register_width(register: Register, modifier: &str) -> Res<Register> {
+    let width = VECTOR_WIDTHS
+        .iter()
+        .find(|(name, _)| *name == modifier)
+        .map(|&(_, class)| class);
+    if let Some(width) = width {
+        for (_, class) in VECTOR_WIDTHS {
+            if let Some(index) = class.members().position(|member| member == register) {
+                return Ok(width
+                    .members()
+                    .nth(index)
+                    .expect("a register of each width"));
+            }
+        }
+    }
+    Err(format!(
+        "inline asm modifier {modifier} of {}",
+        register.info().asm_name
+    ))
 }
 
 /// The alignment a function is emitted with: its preferred alignment, `prefalign(N)`, or else the
