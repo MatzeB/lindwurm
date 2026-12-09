@@ -249,10 +249,13 @@ impl ApplicationPlan {
                 } else {
                     fixup.user
                 };
+                // The other side of a compare against zero may be another use's operand
+                // (Python's `_rewrite` replaces a basic fixup's operand by value, and finds
+                // none once the compare took its place).
+                if !claimed.insert(fixup.slot) {
+                    return Err(ApplicationError::ConflictingFixups);
+                }
                 for slot in std::iter::once(fixup.slot).chain(other) {
-                    if !claimed.insert(slot) {
-                        return Err(ApplicationError::ConflictingFixups);
-                    }
                     expected.push((
                         slot,
                         module.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
@@ -801,7 +804,14 @@ impl ExpressionExpander<'_, '_, '_> {
                     if let Some(slot) = fixup.other {
                         now.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
                     }
-                    now.push((fixup.source.slot, value));
+                    // Python's `_rewrite` replaces the operands that are still the fixup's: a
+                    // compare against zero may have replaced it as its other side.
+                    if group.kind == UseKind::IcmpZero
+                        || self.emitter.module.operand(fixup.source.slot)?.value
+                            == Some(fixup.source.operand)
+                    {
+                        now.push((fixup.source.slot, value));
+                    }
                     // Both sides of a compare change together: they may change width.
                     now.retain(|&(slot, value)| {
                         self.emitter

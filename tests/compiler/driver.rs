@@ -764,3 +764,30 @@ fn strength_reduction_takes_an_outer_recurrence_start_with_its_base() {
     let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
     assert!(asm.contains("movl\t$0, ("), "{asm}");
 }
+
+#[test]
+fn a_compare_against_zero_takes_the_operand_of_a_basic_use() {
+    // The exit test `%i - (%a % %b) == %n` is a compare against zero whose other side, `%n`, is
+    // a basic use of its own: the compare replaces it first, and the basic use finds no operand
+    // left to replace (Python's `_rewrite` replaces by value).
+    let llvm = concat!(
+        "define i32 @f(i32 %n, i32 %a, i32 %b) {\n",
+        "entry:\n",
+        "  br label %loop\n",
+        "loop:\n",
+        "  %i = phi i32 [ 0, %entry ], [ %next, %loop ]\n",
+        "  %r = urem i32 %a, %b\n",
+        "  %d = sub i32 %i, %r\n",
+        "  %done = icmp eq i32 %d, %n\n",
+        "  %next = add i32 %i, 1\n",
+        "  br i1 %done, label %exit, label %loop\n",
+        "exit:\n",
+        "  ret i32 %i\n",
+        "}\n",
+    );
+    // Python's output.
+    assert_eq!(
+        assembly_of(llvm, "f"),
+        "\nf:\n\t.cfi_startproc\n\tmovl\t$4294967295, %ecx\n\tmovl\t%edx, %r8d\n\t.p2align\t5\n.LBB0_1:\n\tincl\t%ecx\n\tmovl\t%esi, %eax\n\txorl\t%edx, %edx\n\tdivl\t%r8d\n\taddl\t%edi, %edx\n\tcmpl\t%ecx, %edx\n\tjne\t.LBB0_1\n\tmovl\t%ecx, %eax\n\tretq"
+    );
+}
