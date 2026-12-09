@@ -47,6 +47,66 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-09 13:50 UTC `a5542c555` and `fa980f447` — A loop's latch gives way to the branch in front of it
+
+Block placement lets the block in front of a loop take the header's slot
+from the latch linked there, when that block is a branch
+(`_latch_yields()`). In folly's gallop search the scan loop's empty-range
+guard took its branch into the scan on every search and fell into the
+empty case; it now falls into the scan, as llc lays it out. The first
+version (`a5542c555`) also fired for blocks whose only successor is the
+header, which reordered loop nests in large functions (39 times in
+f14's `main`, none a guard); `fa980f447` restricts it to branches.
+Against main `07cb158d1`, LLVM 23.1.0, Zen 5, `--march native`,
+compilerbench `f2abb98`.
+
+Assembly compared and DynamoRIO instructions counted on default, folly,
+zstd, spec2006-redist, openssl, cpython and imagecodecs, plain and
+PGO+ThinLTO, for the workloads whose assembly changed: no suite geomean
+moves more than 0.05% with `fa980f447` (0.08% with `a5542c555`), and no
+workload rises more than 0.2%; cpython `pickle` -0.5%, `unpickle` -0.3%.
+With `fa980f447`, folly's f14, checksum and hash are identical to main;
+conv (PGO) and iobuf's `main` still change.
+
+gallop_bench relinked from the benchmark's IR (`folly_full` build
+actions), cycles:u per iteration on one core, median of 7 and of 15
+rounds; both passes agree to 0.03. The fix's gallop code is identical
+with both commits.
+
+| Case | llc | main | fix | fix/main |
+| --- | ---: | ---: | ---: | ---: |
+| `tail32_init1(n1k_aligned)` | 4.51 | 3.22-3.32 | 3.03-3.07 | -6% to -8% |
+| `tail32_init32(n100k_aligned)` | 4.51 | 3.19-3.32 | 3.01-3.04 | -5% to -9% |
+| `lower_bound_default(n1k_aligned)` | 4.50 | 3.25-3.27 | 3.51-3.52 | +7.5% |
+| `lower_bound_default(n100k_stride1)` | 4.32-4.37 | 4.25-4.31 | 4.03 | -5% to -7% |
+| `std_lower_bound(n100k_stride1)` | 19.75 | 19.67 | 19.66 | 0 |
+
+Taken branches per iteration fall from 3.5 to 3.0 on the aligned cases
+and from 2.5 to 2.0 on stride1 (llc 2.5 both), instructions unchanged.
+The `lower_bound_default(n1k_aligned)` loss is not branch count: that
+case runs at about 5 instructions per cycle, and op cache misses rise
+from 5-11M to 18M per run with the guard, scan and gallop loop packed
+into fewer lines. Aligning the gallop loop to 64 bytes does not change
+it; no layout property tells it apart from the tail32 cases, so the
+trade was taken.
+
+folly cycles, perf, base main against the candidate:
+
+| Workloads | `a5542c555` PGO | `a5542c555` plain | `fa980f447` PGO | `fa980f447` plain |
+| --- | ---: | ---: | ---: | ---: |
+| timed changed workloads, geomean | +0.10% (10) | +0.50% (10) | -0.43% (4) | -0.33% (4) |
+| `conv-ref` | | +0.3% | -1.0% | 0 (same code) |
+| `conv-train` | | +0.7% | -0.7% | 0 (same code) |
+| `iobuf-ref` | +1.0% to +1.2% | | +0.0% | -0.6% |
+| `iobuf-train` | +0.9% to +1.2% | | -0.0% | -0.7% |
+| `f14-ref` | | +1.7% to +2.9% | same code | same code |
+| `f14-train` | | +2.1% to +2.2% | same code | same code |
+
+`a5542c555` figures: one pass over all ten timed workloads with one
+offset, then f14, iobuf and conv again with four offsets (ranges);
+`fa980f447`: conv and iobuf with four offsets. Empty cells moved less
+than 0.2%.
+
 ## 2026-12-09 03:50 UTC `1ca6e8732` — SETCC widened when its zero extension is in the next block
 
 The late SETCC fixup now also widens a SETCC whose `movzbl` sits in a
