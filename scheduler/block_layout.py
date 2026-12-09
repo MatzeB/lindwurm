@@ -61,7 +61,7 @@ outward, and each loop is rotated to take the fewest branches within it.
 from __future__ import annotations
 
 import heapq
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from itertools import pairwise
@@ -1560,16 +1560,31 @@ def layout_blocks(
             block = following
             continue
 
-        # End of a chain: the most frequent successor that starts one.
+        # End of a chain: the most frequent successor that starts one, or
+        # a loop header behind its own latch (`_latch_yields()`).
         best: Block | None = None
         best_frequency = -1.0
         for successor in successors(block, fallthrough_only=True):
-            if successor in visited or successor in prev_block:
+            if successor in visited:
+                continue
+            if successor in prev_block and not _latch_yields(
+                block,
+                successor,
+                prev_block,
+                next_block,
+                visited,
+                loops,
+                forward,
+                called,
+            ):
                 continue
             frequency = frequencies.scaled_weight(successor)
             if frequency > best_frequency:
                 best, best_frequency = successor, frequency
         if best is not None:
+            latch = prev_block.get(best)
+            if latch is not None:
+                del next_block[latch]
             next_block[block] = best
             prev_block[best] = block
             block = best
@@ -1608,6 +1623,42 @@ def layout_blocks(
         line_run_rounds,
     )
     function.add_property(BLOCKS_LAYOUTED)
+
+
+def _latch_yields(
+    block: Block,
+    header: Block,
+    prev_block: Mapping[Block, Block],
+    next_block: Mapping[Block, Block],
+    visited: set[Block],
+    loops: LoopInfo[Block],
+    forward: Mapping[Block, Block],
+    called: set[Loop[Block]],
+) -> bool:
+    """Whether `block`, outside the loop `header` heads, may take the slot
+    in front of the header from the latch linked there.
+
+    Linking put a latch above its header, so the header can fall out of the
+    loop. Rotation cuts the loop's ring again once compaction has ordered
+    its members, and may put the header first; but by then the block in
+    front of the loop has fallen into its other successor, and that stays
+    between them. The latch gives way while it is not placed yet; loops
+    around a call of the function itself keep the greedy cut.
+    """
+    loop = loops.node2loop[header]
+    first = loop.members[0]
+    assert isinstance(first, Block)
+    if forward.get(first, first) is not header or loop in called:
+        return False
+    latch = prev_block[header]
+    if latch in visited or loop not in _ancestors(loops.node2loop[latch]):
+        return False
+    # Only a header linked out of its loop: one linked to another member
+    # chose that member over its latch (`_latch_wants_top()`).
+    after = next_block.get(header)
+    if after is None or loop in _ancestors(loops.node2loop[after]):
+        return False
+    return loop not in _ancestors(loops.node2loop[block])
 
 
 def _header_waits(

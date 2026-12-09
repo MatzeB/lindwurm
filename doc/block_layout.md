@@ -208,7 +208,19 @@ and loop compaction keep ordinary conditional regions and loops together.
    is LLVM's choice from its worklist (`selectBestCandidateBlock()`): a
    rarely taken branch to an error path is found early but placed after
    the hotter chains found later, rather than between them, where it would
-   take up cache lines of the hot code and lengthen its branches. Loop
+   take up cache lines of the hot code and lengthen its branches.
+   A loop header that linking put behind its own latch, while the header
+   itself was linked to fall out of the loop, counts as starting a chain
+   when the latch is not placed yet: the block in front of the loop takes
+   the header's slot and the latch loses its link. Rotation (step 6) cuts
+   the loop again once its members are ordered and may put the header
+   first; without this the block in front of the loop had already fallen
+   into its other successor, which then stayed between it and the loop. A
+   scan loop's guard in folly's gallop search took its taken branch into
+   the scan on every search and fell into the copy of its empty case; it
+   now branches to the empty case and falls into the scan, as llc lays it
+   out. A header linked to another member of its loop keeps its latch
+   (`_latch_wants_top()`). Loop
    compaction (step 5) then keeps each loop's members together, so a cold
    member goes to the end of its loop rather than of the function. A ring
    is cut where the walk first reaches it: entering the

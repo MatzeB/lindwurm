@@ -3,7 +3,9 @@
 // test in front of the search also enters directly. The bypass goes through
 // the block of its edge, which holds a copy; that block goes behind the
 // search, which jumps, and the scan falls through the latch into the outer
-// header, which the latch tops.
+// header, which the latch tops. The scan's empty-range test falls into the
+// scan, whose latch gives way to it, and branches to the empty case at the
+// end, as llc lays it out.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -154,23 +156,46 @@ func @sweep {
 // 	xorl	%r8d, %r8d
 // 	xorl	%r9d, %r9d
 // 	xorl	%r10d, %r10d
-// 	jmp	.LBB0_5
-// 	.p2align	5
+// 	jmp	.LBB0_11
+// 	.p2align	4
+// 	.p2align	6,,33
 // .LBB0_1:
+// 	leaq	(%r15,%r11,4), %r14
+// .LBB0_2:
+// 	movq	%r14, %r11
+// 	subq	%r15, %r11
+// 	sarq	$2, %r11
+// 	cmpq	$32, %r11
+// 	jle	.LBB0_5
+// .LBB0_3:
+// 	shrq	$1, %r11
+// 	cmpl	%r12d, (%r15,%r11,4)
+// 	jae	.LBB0_1
+// 	leaq	(%r15,%r11,4), %r15
+// 	addq	$4, %r15
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// 	.p2align	6,,29
+// .LBB0_5:
+// 	movq	%r14, %r11
+// .LBB0_6:
+// 	cmpq	%r11, %r15
+// 	je	.LBB0_18
+// .LBB0_7:
 // 	cmpl	%r12d, (%r15)
-// 	jae	.LBB0_4
+// 	jae	.LBB0_10
 // 	addq	$4, %r15
 // 	cmpq	%r11, %r15
-// 	jne	.LBB0_1
+// 	jne	.LBB0_7
 // 	movq	%r11, %r15
-// .LBB0_4:
+// .LBB0_10:
 // 	subq	%rdi, %r15
 // 	sarq	$2, %r15
 // 	addq	%r15, %r10
 // 	incl	%r8d
 // 	cmpl	%edx, %r8d
 // 	jae	.LBB0_19
-// .LBB0_5:
+// .LBB0_11:
 // 	leaq	(,%r9,4), %r11
 // 	incq	%r9
 // 	xorl	%r14d, %r14d
@@ -181,57 +206,36 @@ func @sweep {
 // 	leaq	(%rdi,%r11), %r15
 // 	movl	(%rdi,%r9,4), %r12d
 // 	cmpq	%rax, %r11
-// 	jae	.LBB0_11
+// 	jae	.LBB0_17
 // 	movl	$1, %r11d
-// 	jmp	.LBB0_7
+// 	jmp	.LBB0_13
 // 	.p2align	4
 // 	.p2align	6,,35
-// .LBB0_7:
+// .LBB0_13:
 // 	leaq	(%r15,%r11,4), %r14
 // 	cmpl	%r12d, (%r15,%r11,4)
-// 	jae	.LBB0_10
+// 	jae	.LBB0_16
 // 	leaq	4(%r14), %r15
 // 	addq	%r11, %r11
 // 	movq	%rcx, %r14
 // 	subq	%r15, %r14
 // 	sarq	$2, %r14
 // 	cmpq	%r14, %r11
-// 	jl	.LBB0_7
+// 	jl	.LBB0_13
 // 	movq	%r14, %r11
 // 	movq	%rcx, %r14
-// .LBB0_10:
-// 	cmpq	$32, %r11
-// 	jg	.LBB0_14
-// 	jmp	.LBB0_16
-// 	.p2align	4
-// .LBB0_11:
-// 	movq	%rcx, %r11
-// 	jmp	.LBB0_17
-// 	.p2align	4
-// 	.p2align	6,,33
-// .LBB0_12:
-// 	leaq	(%r15,%r11,4), %r14
-// .LBB0_13:
-// 	movq	%r14, %r11
-// 	subq	%r15, %r11
-// 	sarq	$2, %r11
-// 	cmpq	$32, %r11
-// 	jle	.LBB0_16
-// .LBB0_14:
-// 	shrq	$1, %r11
-// 	cmpl	%r12d, (%r15,%r11,4)
-// 	jae	.LBB0_12
-// 	leaq	(%r15,%r11,4), %r15
-// 	addq	$4, %r15
-// 	jmp	.LBB0_13
-// 	.p2align	4
 // .LBB0_16:
-// 	movq	%r14, %r11
+// 	cmpq	$32, %r11
+// 	jg	.LBB0_3
+// 	jmp	.LBB0_5
+// 	.p2align	4
 // .LBB0_17:
-// 	cmpq	%r11, %r15
-// 	jne	.LBB0_1
+// 	movq	%rcx, %r11
+// 	jmp	.LBB0_6
+// 	.p2align	4
+// .LBB0_18:
 // 	movq	%r11, %r15
-// 	jmp	.LBB0_4
+// 	jmp	.LBB0_10
 // .LBB0_19:
 // 	movq	%r10, %rax
 // 	popq	%rcx
