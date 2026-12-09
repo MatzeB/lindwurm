@@ -204,6 +204,7 @@ const VEX_SAME_INPUTS: &[(Opcode, Opcode)] = &[
     (PORrr, VPORrr),
     (PSADBWrr, VPSADBWrr),
     (PSHUFBrr, VPSHUFBrr),
+    (PSHUFBrm, VPSHUFBrm),
     (PCLMULQDQrri, VPCLMULQDQrri),
     (PCLMULQDQrmi, VPCLMULQDQrmi),
     (AESENCrr, VAESENCrr),

@@ -282,9 +282,22 @@ pub(super) fn ymm_operation(
         return true;
     }
     if name == GenericOp::BuiltinCall {
+        if let Some(parts) = super::compress_expand::compress_expand(cx.context, operation) {
+            return super::compress_expand::vector_bits(&parts.ty) == 256
+                && super::compress_expand::compress_expand_legal(&parts, features);
+        }
         let target = cx.callee_name(operation).unwrap_or_default();
         if let Some(intrinsic) = super::simd_intrinsics::simd_intrinsic(&target) {
-            return intrinsic.bits == 256;
+            // One of 512 bits becomes two of 256 (`split_simd_intrinsic()`).
+            return intrinsic.bits == 256
+                || (intrinsic.bits == 512
+                    && intrinsic.narrower.as_deref().is_some_and(|narrower| {
+                        features.contains(
+                            super::simd_intrinsics::simd_intrinsic(narrower)
+                                .expect("a SIMD intrinsic")
+                                .feature,
+                        )
+                    }));
         }
         if let Some(lanes) = super::integer_multiply::pmadd_lanes(&target) {
             // One of ZMM registers becomes two of YMM ones (`narrow_target_intrinsics()`).
@@ -292,6 +305,9 @@ pub(super) fn ymm_operation(
         }
         if super::vector_masks::mask_bits(&target).is_some() {
             return true; // The `movmsk` of its pieces.
+        }
+        if super::vector_masks::mask_lanes(&target).is_some() {
+            return true; // Compares of its pieces (`narrow_mask_lanes()`).
         }
         if target.starts_with("llvm.x86.") {
             // An AVX2 intrinsic of 256 bits is its YMM instruction.

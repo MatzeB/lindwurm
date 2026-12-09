@@ -1,6 +1,8 @@
-//! The SSE and AVX target intrinsics that are one instruction: their instructions, features and
-//! signatures, for selection (`select/simd.rs`) and vector legalization, which keeps those of 256
-//! bits on YMM pieces (Python's `x86/isel/simd_intrinsics.py`).
+//! The SSE, AVX and AVX-512 target intrinsics that are one instruction: their instructions,
+//! features and signatures, for selection (`select/simd.rs`) and vector legalization, which keeps
+//! those of 256 bits on YMM pieces and those of 512 on ZMM pieces, or splits a 512-bit one into its
+//! `narrower` form on the halves where its graph takes narrower pieces (`narrow_target_intrinsics()`
+//! in `vector_zmm.rs`) (Python's `x86/isel/simd_intrinsics.py`).
 //!
 //! `simd_intrinsic("llvm.x86.avx2.packuswb")` is of kind `Binary`, the 128-bit instruction
 //! `PACKUSWBrr` (whose YMM form selection takes for 256 bits), the feature AVX2, the result
@@ -8,7 +10,7 @@
 //!
 //! - `Convert`: `op a` of the one argument, the AVX truncating conversions of 256 bits (`op` is
 //!   their YMM instruction), which return the x86 indefinite integer on overflow.
-//! - `Binary`: `op a, b` of the two arguments: the packs, PSADBW, the horizontal additions and
+//! - `Binary`: `op a, b` of the two arguments: the packs, PSADBW, PSHUFB, the horizontal additions and
 //!   subtractions, PMULHRSW, PSIGN, PAVG, the per-lane shifts of AVX2 and VPERMILPS/PD by a
 //!   variable control.
 //! - `Permute`: VPERMD and VPERMPS, which take the indices (the intrinsic's second argument)
@@ -40,7 +42,9 @@ pub enum SimdKind {
 }
 
 /// An intrinsic of `kind`: `op` is the 128-bit instruction, the YMM form of which selection takes
-/// for `bits` 256 (VPERMD and VPERMPS are their 256-bit instructions); `condition` is a `Test`'s.
+/// for `bits` 256 (VPERMD and VPERMPS are their 256-bit instructions) and its ZMM form for `bits`
+/// 512; `condition` is a `Test`'s. `narrower` names the intrinsic of half the width that does on
+/// each half what this one does on the whole, for one that works within 128-bit lanes.
 #[derive(Clone, Debug)]
 pub struct SimdIntrinsic {
     pub kind: SimdKind,
@@ -51,6 +55,7 @@ pub struct SimdIntrinsic {
     pub result: LlvmType,
     pub arguments: Vec<LlvmType>,
     pub condition: Option<CondCode>,
+    pub narrower: Option<String>,
 }
 
 type FeatureName = (Feature, &'static str);
@@ -60,6 +65,8 @@ const SSSE3: FeatureName = (FeatureSSSE3, "ssse3");
 const SSE41: FeatureName = (FeatureSSE41, "sse4.1");
 const AVX: FeatureName = (FeatureAVX, "avx");
 const AVX2: FeatureName = (FeatureAVX2, "avx2");
+const AVX512F: FeatureName = (FeatureAVX512, "avx512f");
+const AVX512BW: FeatureName = (FeatureBWI, "avx512bw");
 
 fn int(bits: u32) -> LlvmType {
     LlvmType::Integer(bits)
@@ -105,6 +112,25 @@ impl Table {
         arguments: Vec<LlvmType>,
         condition: Option<CondCode>,
     ) {
+        self.add_narrowing(
+            name, kind, op, bits, feature, result, arguments, condition, None,
+        );
+    }
+
+    /// `add` with the `narrower` form, by its name without `llvm.x86.`.
+    #[allow(clippy::too_many_arguments)] // Python's `_add`.
+    fn add_narrowing(
+        &mut self,
+        name: &str,
+        kind: SimdKind,
+        op: Opcode,
+        bits: u32,
+        feature: FeatureName,
+        result: LlvmType,
+        arguments: Vec<LlvmType>,
+        condition: Option<CondCode>,
+        narrower: Option<&str>,
+    ) {
         self.0.insert(
             format!("llvm.x86.{name}"),
             SimdIntrinsic {
@@ -116,12 +142,14 @@ impl Table {
                 result,
                 arguments,
                 condition,
+                narrower: narrower.map(|name| format!("llvm.x86.{name}")),
             },
         );
     }
 
     /// The 128-bit intrinsic `name128` and the 256-bit `name256` of `op`, with results of
-    /// `result` lanes and arguments of `argument` lanes.
+    /// `result` lanes and arguments of `argument` lanes. All of them work within 128-bit lanes:
+    /// `name128` is the `narrower` form of `name256`.
     #[allow(clippy::too_many_arguments)] // Python's `_binary`.
     fn binary(
         &mut self,
@@ -135,7 +163,7 @@ impl Table {
     ) {
         for (name, bits, feature) in [(name128, 128, feature128), (name256, 256, feature256)] {
             let arg = vector(argument.clone(), bits);
-            self.add(
+            self.add_narrowing(
                 name,
                 SimdKind::Binary,
                 op,
@@ -144,6 +172,7 @@ impl Table {
                 vector(result.clone(), bits),
                 vec![arg.clone(), arg],
                 None,
+                (bits == 256).then_some(name128),
             );
         }
     }
@@ -220,6 +249,15 @@ fn build() -> HashMap<String, SimdIntrinsic> {
             &element,
         );
     }
+    t.binary(
+        "ssse3.pshuf.b.128",
+        "avx2.pshuf.b",
+        PSHUFBrr,
+        SSSE3,
+        AVX2,
+        &int(8),
+        &int(8),
+    );
     t.binary(
         "ssse3.pmul.hr.sw.128",
         "avx2.pmul.hr.sw",
@@ -319,7 +357,8 @@ fn build() -> HashMap<String, SimdIntrinsic> {
     for (precision, index, op) in [("ps", 32, VPERMILPSrr), ("pd", 64, VPERMILPDrr)] {
         for (bits, suffix) in [(128, ""), (256, ".256")] {
             let data = vector(element(precision), bits);
-            t.add(
+            let narrower = format!("avx.vpermilvar.{precision}");
+            t.add_narrowing(
                 &format!("avx.vpermilvar.{precision}{suffix}"),
                 SimdKind::Binary,
                 op,
@@ -328,6 +367,7 @@ fn build() -> HashMap<String, SimdIntrinsic> {
                 data.clone(),
                 vec![data, vector(int(index), bits)],
                 None,
+                (bits == 256).then_some(narrower.as_str()),
             );
         }
     }
@@ -447,7 +487,73 @@ fn build() -> HashMap<String, SimdIntrinsic> {
             }
         }
     }
+    // The AVX-512 forms of those that work within 128-bit lanes: bytes and words need BW.
+    for stem in ["packsswb", "packssdw", "packuswb", "packusdw"] {
+        t.zmm(
+            &format!("avx512.{stem}.512"),
+            &format!("avx2.{stem}"),
+            AVX512BW,
+        );
+    }
+    t.zmm("avx512.pshuf.b.512", "avx2.pshuf.b", AVX512BW);
+    t.zmm("avx512.psad.bw.512", "avx2.psad.bw", AVX512BW);
+    t.zmm("avx512.pmul.hr.sw.512", "avx2.pmul.hr.sw", AVX512BW);
+    t.zmm("avx512.pavg.b.512", "avx2.pavg.b", AVX512BW);
+    t.zmm("avx512.pavg.w.512", "avx2.pavg.w", AVX512BW);
+    for kind in ["psllv", "psrlv"] {
+        for letter in ["d", "q"] {
+            t.zmm(
+                &format!("avx512.{kind}.{letter}.512"),
+                &format!("avx2.{kind}.{letter}.256"),
+                AVX512F,
+            );
+        }
+    }
+    t.zmm("avx512.psrav.d.512", "avx2.psrav.d.256", AVX512F);
+    for precision in ["ps", "pd"] {
+        t.zmm(
+            &format!("avx512.vpermilvar.{precision}.512"),
+            &format!("avx.vpermilvar.{precision}.256"),
+            AVX512F,
+        );
+    }
     t.0
+}
+
+fn double(ty: &LlvmType) -> LlvmType {
+    let LlvmType::Vector {
+        count,
+        scalable,
+        element,
+    } = ty
+    else {
+        unreachable!("a vector type");
+    };
+    LlvmType::Vector {
+        count: count * 2,
+        scalable: *scalable,
+        element: element.clone(),
+    }
+}
+
+impl Table {
+    /// The 512-bit intrinsic `name` of the instruction of the 256-bit `narrower`, with twice its
+    /// lanes: one that works within 128-bit lanes.
+    fn zmm(&mut self, name: &str, narrower: &str, feature: FeatureName) {
+        let half = self.0[&format!("llvm.x86.{narrower}")].clone();
+        assert!(half.kind == SimdKind::Binary && half.bits == 256);
+        self.add_narrowing(
+            name,
+            half.kind,
+            half.op,
+            512,
+            feature,
+            double(&half.result),
+            half.arguments.iter().map(double).collect(),
+            None,
+            Some(narrower),
+        );
+    }
 }
 
 /// The entry of the target intrinsic `name`, if it is one of these.
@@ -461,8 +567,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_122_calls() {
-        assert_eq!(build().len(), 122);
+    fn the_table_has_its_140_calls() {
+        assert_eq!(build().len(), 140);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(
             (pack.kind, pack.op, pack.bits),

@@ -368,6 +368,25 @@ impl Selector<'_> {
         Ok(Selected::Value(self.byte_swap(operation, source, bits)?))
     }
 
+    /// A compress or expand (`select_compress_expand()`) with its state: the memory form's, else
+    /// the call's.
+    fn compress_expand_call(
+        &mut self,
+        call: OperationId,
+        parts: &crate::x86::compress_expand::CompressExpand,
+        result: Option<ValueId>,
+    ) -> Result<(Selected, Option<ValueId>)> {
+        let (state, value) = self.select_compress_expand(call, parts)?;
+        if let (Some(result), Some(value)) = (result, value) {
+            self.map_value(result, value);
+        }
+        let state = match state {
+            Some(state) => state,
+            None => self.builtin_state(call)?,
+        };
+        Ok((state, value))
+    }
+
     /// The state and value of the intrinsic call `call`, selected once.
     pub(super) fn builtin(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
         let Some(result) = self
@@ -381,6 +400,9 @@ impl Selector<'_> {
             // An intrinsic without a value: only the discarded ones are selected.
             if let Some(&state) = self.state_map.get(&call) {
                 return Ok((state, None));
+            }
+            if let Some(parts) = crate::x86::compress_expand::compress_expand(self.cx, call) {
+                return self.compress_expand_call(call, &parts, None);
             }
             let name = matchers::callee_name(self.cx, call).unwrap_or_default();
             if name.starts_with("llvm.lifetime.start") || name.starts_with("llvm.lifetime.end") {
@@ -448,6 +470,9 @@ impl Selector<'_> {
         };
         if let Some(&state) = self.state_map.get(&call) {
             return Ok((state, self.value_map.get(&result).copied()));
+        }
+        if let Some(parts) = crate::x86::compress_expand::compress_expand(self.cx, call) {
+            return self.compress_expand_call(call, &parts, Some(result));
         }
         let name = matchers::callee_name(self.cx, call).unwrap_or_default();
         if super::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stacksave") {

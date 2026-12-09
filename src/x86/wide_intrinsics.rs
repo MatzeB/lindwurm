@@ -191,7 +191,6 @@ pub fn split_wide_intrinsic(
         wide_intrinsic(&name).expect("a wide intrinsic");
     let lanes = 512 / bits as u64;
     let wide = vector(bits, lanes);
-    let half = vector(bits, lanes / 2);
     let immediates: Vec<LlvmType> = imm_bits.map(LlvmType::Integer).into_iter().collect();
     let signature = |ty: &LlvmType| LlvmType::Function {
         result: Box::new(ty.clone()),
@@ -230,10 +229,9 @@ pub fn split_wide_intrinsic(
         cx,
         call,
         &format!("{}.256", name.strip_suffix(".512").unwrap_or(&name)),
-        (&wide, &half, lanes / 2),
         arity,
-        &signature(&half),
-    );
+        &immediates,
+    )?;
     Ok(())
 }
 
@@ -288,9 +286,9 @@ pub fn split_lane_local_ymm(
     };
     let wide = (**result).clone();
     let LlvmType::Vector {
-        element,
         count: lanes,
         scalable: false,
+        ..
     } = &wide
     else {
         return Err(invalid());
@@ -307,49 +305,59 @@ pub fn split_lane_local_ymm(
     {
         return Err(invalid());
     }
-    let half_lanes = *lanes / 2;
-    let half = LlvmType::Vector {
-        element: element.clone(),
-        count: half_lanes,
-        scalable: false,
-    };
-    split_into_halves(
-        cx,
-        call,
-        narrow,
-        (&wide, &half, half_lanes),
-        2,
-        &signature(&half),
-    );
+    split_into_halves(cx, call, narrow, 2, &[])?;
     Ok(true)
 }
 
+/// Replace `call` by two of `name` on the halves of its `arity` vector operands, its
+/// `immediates` unchanged, and join their results.
 fn split_into_halves(
     cx: &mut RewriteContext<'_, ()>,
     call: OperationId,
     name: &str,
-    (wide, half, half_lanes): (&LlvmType, &LlvmType, u64),
     arity: usize,
-    signature: &LlvmType,
-) {
+    immediates: &[LlvmType],
+) -> Result<(OperationId, OperationId), String> {
     let arguments = matchers::call_arguments(cx.context, call);
     let (vectors, selector) = (&arguments[..arity], &arguments[arity..]);
     let block = cx.block_of(call);
-    let poison = build_poison(cx.context, cx.function, wide);
     let mut state = optional_input_state(cx.context, call);
+    let wide = match &matchers::call_view(cx.context, call)
+        .expect("a call")
+        .function_type
+    {
+        Type::Llvm(text) => match LlvmType::from_mir_text(text) {
+            LlvmType::Function { result, .. } => *result,
+            _ => unreachable!("a function type"),
+        },
+        _ => unreachable!("an LLVM function type"),
+    };
+    let half = half_of(&wide)?;
+    let halves_of = vectors
+        .iter()
+        .map(|&vector| half_of(&matchers::value_type(cx.context, vector)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let signature = LlvmType::Function {
+        result: Box::new(half.clone()),
+        parameters: halves_of.iter().chain(immediates).cloned().collect(),
+        variadic: false,
+    };
     let mut properties = matchers::generic(cx.context, call).clone();
     if let GenericProps::BuiltinCall(record) = &mut properties {
         record.callee_name = name.to_string();
         record.function_type = Type::Llvm(signature.mir_text());
     }
-    let lanes = half_lanes * 2;
 
-    let mut halves = Vec::new();
-    for start in [0, half_lanes] {
-        let mut operands: Vec<ValueId> = vectors
-            .iter()
-            .map(|&v| shuffle(cx, block, (v, poison), half, half_lanes, start))
-            .collect();
+    let mut calls = Vec::new();
+    for upper in [false, true] {
+        let mut operands = Vec::new();
+        for (&vector, piece) in vectors.iter().zip(&halves_of) {
+            let vector_type = matchers::value_type(cx.context, vector);
+            let poison = build_poison(cx.context, cx.function, &vector_type);
+            let count = lanes_of(piece);
+            let start = if upper { count } else { 0 };
+            operands.push(shuffle(cx, block, (vector, poison), piece, count, start));
+        }
         operands.extend_from_slice(selector);
         if let Some(input) = state {
             operands.push(input);
@@ -361,17 +369,94 @@ fn split_into_halves(
             &operands,
             properties.clone(),
         );
-        halves.push(cx.context.add_result(piece, half.result_type()));
+        cx.context.add_result(piece, (&half).result_type());
         if state.is_some() {
             state = Some(cx.context.add_result(piece, Type::State));
         }
+        calls.push(piece);
     }
-    let combined = shuffle(cx, block, (halves[0], halves[1]), wide, lanes, 0);
+    let (low, high) = (
+        matchers::result_value(cx.context, calls[0]),
+        matchers::result_value(cx.context, calls[1]),
+    );
+    let combined = shuffle(cx, block, (low, high), &wide, lanes_of(&wide), 0);
     if let Some(state) = state {
         let old = state_result(cx.context, call);
         cx.context.replace_uses_with(old, Some(state));
     }
     replace_pure(cx.context, call, combined);
+    Ok((calls[0], calls[1]))
+}
+
+fn lanes_of(ty: &LlvmType) -> u64 {
+    match ty {
+        LlvmType::Vector { count, .. } => *count,
+        _ => unreachable!("a vector type"),
+    }
+}
+
+fn half_of(ty: &LlvmType) -> Result<LlvmType, String> {
+    match ty {
+        LlvmType::Vector {
+            count,
+            scalable,
+            element,
+        } if count % 2 == 0 => Ok(LlvmType::Vector {
+            count: count / 2,
+            scalable: *scalable,
+            element: element.clone(),
+        }),
+        _ => Err(format!("Cannot split a vector of {}", ty.mir_text())),
+    }
+}
+
+/// Split a 512-bit intrinsic of `simd_intrinsic()` that works within 128-bit lanes into its
+/// `narrower` form on the halves of its operands, and those again while they are wider than
+/// `widest` i32 lanes, the widest pieces of the call's graph. False for any other call.
+pub fn split_simd_intrinsic(
+    cx: &mut RewriteContext<'_, ()>,
+    call: OperationId,
+    widest: u32,
+) -> Result<bool, String> {
+    let name = cx.callee_name(call).unwrap_or_default();
+    match super::simd_intrinsics::simd_intrinsic(&name) {
+        Some(intrinsic) if intrinsic.bits == 512 => {}
+        _ => return Ok(false),
+    }
+    split_simd(cx, call, widest)?;
+    Ok(true)
+}
+
+fn split_simd(
+    cx: &mut RewriteContext<'_, ()>,
+    call: OperationId,
+    widest: u32,
+) -> Result<(), String> {
+    let name = cx.callee_name(call).unwrap_or_default();
+    let intrinsic = super::simd_intrinsics::simd_intrinsic(&name).expect("a SIMD intrinsic");
+    if intrinsic.bits <= widest * 32 {
+        return Ok(());
+    }
+    let view = matchers::call_view(cx.context, call).expect("a call");
+    let function_type = match view.function_type {
+        Type::Llvm(text) => Some(LlvmType::from_mir_text(text)),
+        _ => None,
+    };
+    let expected = LlvmType::Function {
+        result: Box::new(intrinsic.result.clone()),
+        parameters: intrinsic.arguments.clone(),
+        variadic: false,
+    };
+    let Some(narrower) = intrinsic.narrower.as_deref() else {
+        return Err(format!("Cannot split {name}"));
+    };
+    if function_type != Some(expected) {
+        return Err(format!("Cannot split {name}"));
+    }
+    let arity = intrinsic.arguments.len();
+    let (first, second) = split_into_halves(cx, call, narrower, arity, &[])?;
+    split_simd(cx, first, widest)?;
+    split_simd(cx, second, widest)
 }
 
 /// A term of a truth table: a built value or a constant of all zero or all one bits (Python's

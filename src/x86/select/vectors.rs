@@ -1565,6 +1565,9 @@ impl Selector<'_> {
         if crate::x86::vector_masks::mask_bits(name).is_some() {
             return Ok(Some(self.mask_bits(call, name)?));
         }
+        if crate::x86::vector_masks::mask_lanes(name).is_some() {
+            return Ok(Some(self.mask_lanes_intrinsic(call, name)?));
+        }
         if let Some((opcode, bits)) = target_instruction(name) {
             if vector_bits(return_type).ok() != Some(bits)
                 || arguments

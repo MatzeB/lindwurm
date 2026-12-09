@@ -97,6 +97,42 @@ impl MaskTarget for X86MaskTarget {
             })
             .map(|&(name, _, bits)| (name, bits))
     }
+
+    /// `kmov` and `vpmovm2*` (`MASK_LANES`) for a mask of 512 bits' lanes where ZMM registers may
+    /// be used: its graph decides that only later, and `narrow_target_intrinsics()` expands it
+    /// where it does not take them (`narrow_mask_lanes()`).
+    fn from_bits(&self, ty: &LlvmType) -> Option<(&'static str, u32)> {
+        if !super::vector_policy::zmm_registers(&self.policy) {
+            return None;
+        }
+        let LlvmType::Vector { count, .. } = ty else {
+            return None;
+        };
+        MASK_LANES
+            .iter()
+            .find(|&&(_, width, bits)| {
+                u64::from(bits) == *count
+                    && super::vector_zmm::zmm_mask_lanes(width, &self.policy.features)
+            })
+            .map(|&(name, width, _)| (name, width))
+    }
+
+    /// Compress and expand (`x86/compress_expand.rs`) read their mask in a mask register, from
+    /// integer lanes of the data's width.
+    fn mask_argument<X>(
+        &self,
+        cx: &RewriteContext<'_, X>,
+        call: OperationId,
+    ) -> Option<(usize, u32)> {
+        let parts = super::compress_expand::compress_expand(cx.context, call)?;
+        if !super::compress_expand::compress_expand_legal(&parts, &self.policy.features) {
+            return None;
+        }
+        Some((
+            parts.mask_index,
+            super::vector_policy::element_bits(&parts.ty),
+        ))
+    }
 }
 
 /// The intrinsics that take the sign bits of a 512-bit vector of integer lanes, `vpmov*2m` into a
@@ -112,6 +148,26 @@ pub const MASK_BITS: [(&str, u32, u32); 3] = [
 /// The lane width and result bits of the `MASK_BITS` intrinsic `name`.
 pub fn mask_bits(name: &str) -> Option<(u32, u32)> {
     MASK_BITS
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|&(_, width, bits)| (width, bits))
+}
+
+/// Their inverses, `kmov` into a mask register and `vpmovm2*`: a 512-bit vector of integer lanes
+/// from the bits of an integer, lane 0 from bit 0, by name: the lane width and the integer they
+/// take (Python's `MASK_LANES`). Mask lowering takes them for a mask that is a `bitcast` of an
+/// integer where ZMM registers may be used (`X86MaskTarget::from_bits()`); a mask register that
+/// selection needs of one is the `kmov` alone (`mask_register()` in `select/zmm.rs`).
+pub const MASK_LANES: [(&str, u32, u32); 4] = [
+    ("llvm.x86.avx512.cvtmask2q.512", 64, 8),
+    ("llvm.x86.avx512.cvtmask2d.512", 32, 16),
+    ("llvm.x86.avx512.cvtmask2w.512", 16, 32),
+    ("llvm.x86.avx512.cvtmask2b.512", 8, 64),
+];
+
+/// The lane width and integer bits of the `MASK_LANES` intrinsic `name`.
+pub fn mask_lanes(name: &str) -> Option<(u32, u32)> {
+    MASK_LANES
         .iter()
         .find(|(n, _, _)| *n == name)
         .map(|&(_, width, bits)| (width, bits))

@@ -36,6 +36,23 @@ pub trait MaskTarget {
     fn whole_movmsk(&self, _ty: &LlvmType) -> Option<(&'static str, u32)> {
         None
     }
+    /// An intrinsic that makes the lanes of a mask of type `ty` (`<N x i1>`) from the bits of an
+    /// `iN`, lane 0 from bit 0, and the lane width it makes them at; none where a mask made so
+    /// stays `<N x i1>`.
+    #[allow(clippy::wrong_self_convention)] // Python's `MaskTarget.from_bits()`.
+    fn from_bits(&self, _ty: &LlvmType) -> Option<(&'static str, u32)> {
+        None
+    }
+    /// For a target call that reads a mask under its own rules, which the target selects only
+    /// with an integer mask, the index of its mask argument and the lane width it reads the mask
+    /// at; none for others.
+    fn mask_argument<X>(
+        &self,
+        _cx: &RewriteContext<'_, X>,
+        _call: OperationId,
+    ) -> Option<(usize, u32)> {
+        None
+    }
 }
 
 type Cx<'a, 'b, X> = &'a mut RewriteContext<'b, X>;
@@ -171,12 +188,33 @@ fn makes_mask<X, T: MaskTarget>(
             matchers::int_constant(cx.context, matchers::data_inputs(cx.context, operation)[2])
                 .is_some()
         }
+        Some(GenericOp::Bitcast) => bits_width(cx, target, operation).is_some(),
         _ => false,
     }
 }
 
+/// The lane width at which the target makes the mask a `bitcast` of an `iN` defines
+/// (`MaskTarget::from_bits()`), none if it does not.
+fn bits_width<X, T: MaskTarget>(
+    cx: &RewriteContext<'_, X>,
+    target: &T,
+    operation: OperationId,
+) -> Option<u32> {
+    let source = cx.value_type(matchers::data_inputs(cx.context, operation)[0]);
+    if !matches!(source, LlvmType::Integer(_)) {
+        return None;
+    }
+    let result = cx.context.operation(operation).results()[0];
+    target.from_bits(&cx.value_type(result)).map(|made| made.1)
+}
+
 /// Whether `operation`, reading mask `value` and making no mask, has an integer form.
-fn reads_mask<X>(cx: &RewriteContext<'_, X>, operation: OperationId, value: ValueId) -> bool {
+fn reads_mask<X, T: MaskTarget>(
+    cx: &RewriteContext<'_, X>,
+    target: &T,
+    operation: OperationId,
+    value: ValueId,
+) -> bool {
     let inputs = matchers::data_inputs(cx.context, operation);
     let result_type = cx
         .context
@@ -213,6 +251,11 @@ fn reads_mask<X>(cx: &RewriteContext<'_, X>, operation: OperationId, value: Valu
                     && value != parts.pointer
                     && Some(value) != parts.passthru
                     && data_bits(cx, &parts.ty).is_some();
+            }
+            if let Some((index, _)) = target.mask_argument(cx, operation) {
+                let arguments = cx.call_arguments(operation);
+                return arguments[index] == value
+                    && arguments.iter().filter(|&&a| a == value).count() == 1;
             }
             let name = cx.callee_name(operation).unwrap_or_default();
             let kind = name.split('.').nth(3).unwrap_or("");
@@ -376,7 +419,7 @@ fn supported<X, T: MaskTarget>(
                     {
                         continue;
                     }
-                    if !reads_mask(cx, user, value) {
+                    if !reads_mask(cx, target, user, value) {
                         return Support::No;
                     }
                     if name_of(cx, user) != Some(GenericOp::ExtractElement) {
@@ -394,9 +437,17 @@ fn supported<X, T: MaskTarget>(
         })
     });
     if lanes_only && all_compares {
-        Support::Lanes
-    } else {
+        return Support::Lanes;
+    }
+    // A lane of an integer's bits is a bit test of the integer.
+    let from_bits = group.iter().any(|&v| {
+        matchers::defining_op(context, v)
+            .is_some_and(|o| context.opcode(o) == GenericOp::Bitcast.id())
+    });
+    if !lanes_only || !from_bits {
         Support::Yes
+    } else {
+        Support::No
     }
 }
 
@@ -467,6 +518,10 @@ fn widths<X, T: MaskTarget>(
                         element_bits(vector_element(&source)).expect("integer lanes"),
                     );
                 }
+                Some(GenericOp::Bitcast) => {
+                    let width = bits_width(cx, target, owner).expect("a mask from bits");
+                    state.width.insert(value, width);
+                }
                 _ => {}
             }
         }
@@ -507,7 +562,7 @@ fn widths<X, T: MaskTarget>(
         // Only constants and masks without a compare: any width does.
         state.width.entry(value).or_insert(32);
     }
-    settle_widths(cx, state, group);
+    settle_widths(cx, target, state, group);
 }
 
 /// The sources of a mask made from masks: the values passed to a block argument, or the operands
@@ -535,9 +590,16 @@ fn mask_sources<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Vec<ValueId> {
 
 /// The lane width at which `user`, which makes no mask, reads one; none where it takes the mask's
 /// sign bits at any width.
-fn read_width<X>(cx: &RewriteContext<'_, X>, user: OperationId) -> Option<u32> {
+fn read_width<X, T: MaskTarget>(
+    cx: &RewriteContext<'_, X>,
+    target: &T,
+    user: OperationId,
+) -> Option<u32> {
     match name_of(cx, user) {
         Some(GenericOp::BuiltinCall) => {
+            if let Some((_, bits)) = target.mask_argument(cx, user) {
+                return Some(bits);
+            }
             masked_kind(cx, user)?;
             let parts = masked_parts(cx, user).ok()?;
             data_bits(cx, &parts.ty)
@@ -562,7 +624,12 @@ fn read_width<X>(cx: &RewriteContext<'_, X>, user: OperationId) -> Option<u32> {
 ///
 /// Masks that no compare or truncation feeds keep the default width: no mask arrives in lanes of
 /// its own there.
-fn settle_widths<X>(cx: &RewriteContext<'_, X>, state: &mut State, group: &[ValueId]) {
+fn settle_widths<X, T: MaskTarget>(
+    cx: &RewriteContext<'_, X>,
+    target: &T,
+    state: &mut State,
+    group: &[ValueId],
+) {
     let context = &*cx.context;
     let members: HashSet<ValueId> = group.iter().copied().collect();
     let made: Vec<ValueId> = group
@@ -572,7 +639,7 @@ fn settle_widths<X>(cx: &RewriteContext<'_, X>, state: &mut State, group: &[Valu
             ValueProducer::Block(_) => true,
             ValueProducer::Operation(owner) => !matches!(
                 name_of(cx, owner),
-                Some(GenericOp::Icmp | GenericOp::Fcmp | GenericOp::Trunc)
+                Some(GenericOp::Icmp | GenericOp::Fcmp | GenericOp::Trunc | GenericOp::Bitcast)
             ),
         })
         .collect();
@@ -605,7 +672,7 @@ fn settle_widths<X>(cx: &RewriteContext<'_, X>, state: &mut State, group: &[Valu
             {
                 continue;
             }
-            if let Some(width) = read_width(cx, user)
+            if let Some(width) = read_width(cx, target, user)
                 && !widths.contains(&width)
             {
                 widths.push(width);
@@ -936,7 +1003,12 @@ fn blend<X>(
 /// The integer mask of group member `value`, from its definition.
 /// Materialize mask definitions before their readers in unscheduled MIR (Python
 /// `_make_dependencies`).
-fn make_dependencies<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
+fn make_dependencies<X, T: MaskTarget>(
+    cx: Cx<'_, '_, X>,
+    target: &T,
+    state: &mut State,
+    value: ValueId,
+) {
     let mut stack = vec![value];
     while let Some(&current) = stack.last() {
         let ValueProducer::Operation(owner) = cx.context.value(current).owner else {
@@ -953,13 +1025,13 @@ fn make_dependencies<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
             Some(source) => stack.push(source),
             None => {
                 stack.pop();
-                make(cx, state, current);
+                make(cx, target, state, current);
             }
         }
     }
 }
 
-fn make<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
+fn make<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, state: &mut State, value: ValueId) {
     let ValueProducer::Operation(owner) = cx.context.value(value).owner else {
         return;
     };
@@ -1013,6 +1085,10 @@ fn make<X>(cx: Cx<'_, '_, X>, state: &mut State, value: ValueId) {
                 crate::mir::generic::generic_properties(op, Fields::new())
                     .expect("a well-formed record"),
             )
+        }
+        GenericOp::Bitcast => {
+            let (name, _) = target.from_bits(&ty).expect("a mask from bits");
+            call(cx, owner, name, &mask_type, &[inputs[0]])
         }
         GenericOp::Select => {
             let c = mask(cx, state, owner, inputs[0], width);
@@ -1346,6 +1422,13 @@ fn read<X, T: MaskTarget>(
         set_masked_mask(cx, user, integer);
         return;
     }
+    if name == Some(GenericOp::BuiltinCall)
+        && let Some((index, bits)) = target.mask_argument(cx, user)
+    {
+        let integer = mask(cx, state, user, value, bits);
+        set_mask_argument(cx, user, index, integer);
+        return;
+    }
     let inputs = matchers::data_inputs(cx.context, user);
     let result = cx.context.operation(user).results()[0];
     let ty = if cx.context.value(result).ty == Type::State {
@@ -1609,6 +1692,7 @@ pub fn lower_vector_masks<X, T: MaskTarget>(
 ) -> bool {
     let mut state = State::default();
     let mut changed = constant_selects(cx);
+    changed |= constant_mask_arguments(cx, target);
     let selected = lowered_groups(cx, target, exclude);
     if selected.is_empty() {
         return changed;
@@ -1637,7 +1721,7 @@ pub fn lower_vector_masks<X, T: MaskTarget>(
     for group in &selected {
         for &value in group {
             if !state.new.contains_key(&value) {
-                make_dependencies(cx, &mut state, value);
+                make_dependencies(cx, target, &mut state, value);
             }
         }
     }
@@ -1703,4 +1787,74 @@ pub fn lower_vector_masks<X, T: MaskTarget>(
     }
     changed = true;
     changed
+}
+
+/// Give the target calls of `MaskTarget::mask_argument()` that read a constant mask, which is in
+/// no group, its integer constant.
+fn constant_mask_arguments<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T) -> bool {
+    let mut changed = false;
+    for block in cx.blocks() {
+        for call in cx.context.block(block).operations().to_vec() {
+            if name_of(cx, call) != Some(GenericOp::BuiltinCall) {
+                continue;
+            }
+            let Some((index, bits)) = target.mask_argument(cx, call) else {
+                continue;
+            };
+            let mask = cx.call_arguments(call)[index];
+            let lanes = if is_constant(cx, mask) {
+                constant_mask(cx, mask)
+            } else {
+                None
+            };
+            if let Some(lanes) = lanes {
+                let integer = integer_constant(cx, call, &lanes, bits);
+                set_mask_argument(cx, call, index, integer);
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+/// Make `call` read `mask`, an integer mask, as its argument `index`, with the function type that
+/// says so (`MaskTarget::mask_argument()`).
+pub fn set_mask_argument<X>(
+    cx: &mut RewriteContext<'_, X>,
+    call: OperationId,
+    index: usize,
+    mask: ValueId,
+) {
+    let slot = cx.context.operation(call).operands()[index];
+    cx.context.set_operand(slot, Some(mask));
+    let name = cx.callee_name(call).expect("a builtin call");
+    let old = match &matchers::call_view(cx.context, call)
+        .expect("a call")
+        .function_type
+    {
+        Type::Llvm(text) => LlvmType::from_mir_text(text),
+        _ => unreachable!("an LLVM function type"),
+    };
+    let LlvmType::Function {
+        result,
+        mut parameters,
+        variadic,
+    } = old
+    else {
+        unreachable!("a function type");
+    };
+    parameters[index] = cx.value_type(mask);
+    let function_type = LlvmType::Function {
+        result,
+        parameters,
+        variadic,
+    };
+    cx.declare_function(&name, &function_type);
+    if let Some(props) = cx
+        .context
+        .properties_mut::<crate::mir::OperationProperties>(call)
+        && let crate::mir::generic::GenericProps::BuiltinCall(record) = &mut props.generic
+    {
+        record.function_type = Type::Llvm(function_type.mir_text());
+    }
 }

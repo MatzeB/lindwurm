@@ -659,6 +659,19 @@ impl Selector<'_> {
     /// the compare whose mask `value` is, made in the mask register directly, a constant's bits
     /// through a general register (`kmov`), else `vpmov*2m` of it.
     pub(super) fn mask_register(&mut self, block: BlockId, value: ValueId) -> Result<ValueId> {
+        let mut source = value;
+        while matchers::matches(self.cx, source, &[GenericOp::Bitcast]) {
+            source = matchers::input_value(self.cx, source, 0);
+        }
+        if matchers::matches(self.cx, source, &[GenericOp::BuiltinCall]) {
+            let call = matchers::defining_op(self.cx, source).expect("a call");
+            if matchers::callee_name(self.cx, call)
+                .is_some_and(|name| crate::x86::vector_masks::mask_lanes(&name).is_some())
+            {
+                // The integer's bits are the mask register's.
+                return self.bits_into_mask(block, call);
+            }
+        }
         if let Some(bits) = self.constant_mask_bits(value) {
             let (lanes, _) =
                 vector_shape(&matchers::value_type(self.cx, value)).ok_or("not a vector")?;
@@ -674,10 +687,6 @@ impl Selector<'_> {
                 .build(MachineBuilder::new(load, entry).imm("src", bits as i128))?
                 .result("dst");
             return self.register_move(block, movement, loaded);
-        }
-        let mut source = value;
-        while matchers::matches(self.cx, source, &[GenericOp::Bitcast]) {
-            source = matchers::input_value(self.cx, source, 0);
         }
         let ty = matchers::value_type(self.cx, value);
         let source_type = matchers::value_type(self.cx, source);
@@ -744,6 +753,47 @@ impl Selector<'_> {
             }
         }
         Some(bits)
+    }
+
+    /// `MASK_LANES`: `kmov` of the integer into a mask register, `vpmovm2*` of that.
+    pub(super) fn mask_lanes_intrinsic(
+        &mut self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<ValueId> {
+        let block = self.parent(call);
+        let (width, _) =
+            crate::x86::vector_masks::mask_lanes(name).ok_or("a MASK_LANES intrinsic")?;
+        let mask = self.bits_into_mask(block, call)?;
+        let opcode = match width {
+            8 => VPMOVM2BZrk,
+            16 => VPMOVM2WZrk,
+            32 => VPMOVM2DZrk,
+            _ => VPMOVM2QZrk,
+        };
+        self.register_move(block, opcode, mask)
+    }
+
+    /// The mask register with the bits of the integer of `MASK_LANES` call `call`: `kmov` from a
+    /// general register.
+    fn bits_into_mask(&mut self, block: BlockId, call: OperationId) -> Result<ValueId> {
+        let name = matchers::callee_name(self.cx, call).unwrap_or_default();
+        let (_, bits) =
+            crate::x86::vector_masks::mask_lanes(&name).ok_or("a MASK_LANES intrinsic")?;
+        let source = matchers::call_arguments(self.cx, call)[0];
+        let opcode = match bits {
+            8 => KMOVBkr,
+            16 => KMOVWkr,
+            32 => KMOVDkr,
+            _ => KMOVQkr,
+        };
+        if bits < 32 {
+            // `kmovb`/`kmovw` read a 32-bit register.
+            let extend = if bits == 8 { MOVZX32rr8 } else { MOVZX32rr16 };
+            let extended = self.register_move(block, extend, source)?;
+            return self.register_move(block, opcode, extended);
+        }
+        self.register_move(block, opcode, source)
     }
 
     /// `MASK_BITS`: the mask register of the vector, `kmov` to a general register.
@@ -848,6 +898,102 @@ impl Selector<'_> {
         let built = self.build(builder)?;
         let state = Selected::Value(built.state().expect("a masked move's state"));
         self.map_state(call, state);
+        Ok((state, Some(built.result("dst"))))
+    }
+
+    /// `vpcompress*`/`vpexpand*` or their `ps`/`pd` forms under the mask register of the mask
+    /// (`x86/compress_expand.rs`): merging into the pass-through, zeroing where it is zero or
+    /// undefined; a compressing store, an expanding load. The state after a memory form, and the
+    /// result of one that has one.
+    pub(super) fn select_compress_expand(
+        &mut self,
+        call: OperationId,
+        parts: &crate::x86::compress_expand::CompressExpand,
+    ) -> Result<(Option<Selected>, Option<ValueId>)> {
+        use crate::x86::compress_expand::{compress_expand_legal, vector_bits};
+        let ty = &parts.ty;
+        if !compress_expand_legal(parts, &self.policy.features) {
+            return Err(format!(
+                "Unsupported compress or expand of {ty}: needs AVX-512 (VBMI2 for bytes and \
+                 words, VL below 512 bits)"
+            ));
+        }
+        let block = self.parent(call);
+        let register = self.mask_register(block, parts.mask)?;
+        let (_, element) = vector_shape(ty).ok_or("not a vector")?;
+        let stem = match (
+            element_bits(element)?,
+            matches!(element, LlvmType::Integer(_)),
+        ) {
+            (8, true) => "VP{}B",
+            (16, true) => "VP{}W",
+            (32, true) => "VP{}D",
+            (64, true) => "VP{}Q",
+            (32, false) => "V{}PS",
+            _ => "V{}PD",
+        };
+        let width = match vector_bits(ty) {
+            128 => "Z128",
+            256 => "Z256",
+            _ => "Z",
+        };
+        let kind = if parts.expand { "EXPAND" } else { "COMPRESS" };
+        let memory = parts.pointer.is_some();
+        let zeroed = parts.passthru.is_some_and(|passthru| {
+            matchers::is_undef_or_poison(self.cx, passthru)
+                || matchers::is_zeroinitializer(self.cx, passthru)
+        });
+        let suffix = if memory && !parts.expand {
+            "mrk".to_string()
+        } else {
+            format!(
+                "{}{}",
+                if memory { "rm" } else { "rr" },
+                if zeroed { "kz" } else { "k" }
+            )
+        };
+        let name = format!("{}{width}{suffix}", stem.replace("{}", kind));
+        let opcode = Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))?;
+        let mut builder = MachineBuilder::new(opcode, block);
+        let address = match parts.pointer {
+            Some(pointer) => {
+                let address = self.match_address(pointer, 64, false, true)?;
+                let state = self.state_input(call);
+                builder = builder.state(Input::Later(state));
+                Some(address)
+            }
+            None => None,
+        };
+        if let Some(passthru) = parts.passthru
+            && !zeroed
+        {
+            builder = builder.reg("src0", self.vector_input(passthru));
+        }
+        builder = builder.reg("mask", Input::Now(register));
+        match &address {
+            Some(address) if !parts.expand => {
+                let data = parts.data.expect("the stored data");
+                builder = builder.reg("src", self.vector_input(data));
+                builder = self.with_address(builder, "dst", address, false)?;
+            }
+            Some(address) => {
+                builder = self.with_address(builder, "src1", address, false)?;
+            }
+            None => {
+                let data = parts.data.expect("the data");
+                builder = builder.reg("src1", self.vector_input(data));
+            }
+        }
+        let built = self.build(builder)?;
+        let mut state = None;
+        if memory {
+            let selected = Selected::Value(built.state().expect("a memory form's state"));
+            self.map_state(call, selected);
+            state = Some(selected);
+        }
+        if !parts.expand && memory {
+            return Ok((state, None));
+        }
         Ok((state, Some(built.result("dst"))))
     }
 

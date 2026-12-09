@@ -132,7 +132,8 @@ fn zmm_broadcast(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
 
 /// Whether `operation` has a selection for ZMM pieces: what `ZMM_LANEWISE` lists, products of
 /// word, dword and qword lanes (`vpmullw`, `vpmulld`, `vpmullq`), shifts of such lanes, bitcasts
-/// between vectors, the lane-wise intrinsics of `ZMM_INTRINSICS`, integer add/and/or/xor
+/// between vectors, the lane-wise intrinsics of `ZMM_INTRINSICS` and the 512-bit ones of
+/// `simd_intrinsic()`, integer add/and/or/xor
 /// reductions, conversions (`zmm_conversion()`), splats of a scalar, a scalar put into lane 0 of
 /// zeros, and the shuffles that join or take apart 256-bit halves. The AVX-512 form of a
 /// lane-wise one works on the whole register, lane by lane, so the 128-bit selection of the
@@ -280,10 +281,20 @@ pub(super) fn zmm_operation(
             return zmm_mask_lanes(element_bits(&parts.ty), features);
         }
         let target = cx.callee_name(operation).unwrap_or_default();
+        if let Some(parts) = super::compress_expand::compress_expand(cx.context, operation) {
+            return super::compress_expand::vector_bits(&parts.ty) == 512
+                && super::compress_expand::compress_expand_legal(&parts, features);
+        }
+        if let Some(intrinsic) = super::simd_intrinsics::simd_intrinsic(&target) {
+            return intrinsic.bits == 512 && features.contains(intrinsic.feature);
+        }
         if let Some(lanes) = pmadd_lanes(&target) {
             return lanes == 16 && has_bw;
         }
         if let Some((lane, _)) = mask_bits(&target) {
+            return zmm_mask_lanes(lane, features);
+        }
+        if let Some((lane, _)) = super::vector_masks::mask_lanes(&target) {
             return zmm_mask_lanes(lane, features);
         }
         if let Some(bits) = super::vector_policy::carryless_multiply_bits(&target)
@@ -500,7 +511,11 @@ fn stores_all_lanes(cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> b
 /// Split each PMADDWD intrinsic wider than the pieces vector legalization gives its graph into
 /// intrinsics of their width (`narrow_word_intrinsic()`): `word_product_rule()` makes the widest
 /// form the target has, and a graph with an operation that has no form of that width takes
-/// narrower pieces. A target intrinsic is otherwise legal or an error.
+/// narrower pieces. The same for the sign bits of a 512-bit mask (`narrow_mask_bits()`), the
+/// lanes of one from an integer's bits (`narrow_mask_lanes()`), the 512-bit PCLMUL and ternary
+/// logic of a graph without ZMM pieces (`split_wide_intrinsic()`), and the 512-bit ones of
+/// `simd_intrinsic()` (`split_simd_intrinsic()`). A target intrinsic is otherwise legal or an
+/// error.
 pub fn narrow_target_intrinsics(
     cx: &mut RewriteContext<'_, ()>,
     policy: &X86VectorLegalization,
@@ -529,11 +544,20 @@ pub fn narrow_target_intrinsics(
             } else if mask_bits(&name).is_some() && widest < 16 {
                 narrow_mask_bits(cx, operation);
                 changed = true;
+            } else if super::vector_masks::mask_lanes(&name).is_some() && widest < 16 {
+                narrow_mask_lanes(cx, operation);
+                changed = true;
             } else if is_wide_intrinsic(&name) && widest < 16 {
                 split_wide_intrinsic(cx, &policy.features, operation)?;
                 changed = true;
-            } else if widest < 8
-                && super::wide_intrinsics::split_lane_local_ymm(cx, &policy.features, operation)?
+            } else if (widest < 16
+                && super::wide_intrinsics::split_simd_intrinsic(cx, operation, widest as u32)?)
+                || (widest < 8
+                    && super::wide_intrinsics::split_lane_local_ymm(
+                        cx,
+                        &policy.features,
+                        operation,
+                    )?)
             {
                 changed = true;
             } else if widest < 16
@@ -619,6 +643,88 @@ fn chunk_bits(
         vec![chunk],
         true,
     )
+}
+
+/// The lanes of a mask from the bits of an integer (`MASK_LANES`) for a graph without ZMM pieces,
+/// as LLVM expands a `bitcast` to `<N x i1>` without mask registers: the integer's bytes spread
+/// over the lanes, byte `i / 8` in lane `i`, each lane's bit `i % 8` tested by an `and` and a
+/// compare, which is extended to the lane width.
+fn narrow_mask_lanes(cx: &mut RewriteContext<'_, ()>, operation: OperationId) {
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let (width, lanes) = super::vector_masks::mask_lanes(&name).expect("a MASK_LANES intrinsic");
+    let lanes = u64::from(lanes);
+    let block = cx.block_of(operation);
+    let source = cx.call_arguments(operation)[0];
+    let vector = |count: u64, element: LlvmType| LlvmType::Vector {
+        count,
+        scalable: false,
+        element: Box::new(element),
+    };
+    let byte_vector = vector(lanes / 8, LlvmType::Integer(8));
+    let lane_bytes = vector(lanes, LlvmType::Integer(8));
+    let bytes_of = cx.build_value(
+        block,
+        GenericOp::Bitcast,
+        &byte_vector,
+        &[source],
+        crate::mir::generic::Cast::new(),
+    );
+    let poison = build_poison(cx.context, cx.function, &byte_vector);
+    let indices: Vec<String> = (0..lanes).map(|i| format!("i32 {}", i / 8)).collect();
+    let spread_mask = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(
+            vector(lanes, LlvmType::Integer(32)),
+            format!("<{}>", indices.join(", ")),
+        ),
+    );
+    let spread = cx.build_value(
+        block,
+        GenericOp::ShuffleVector,
+        &lane_bytes,
+        &[bytes_of, poison, spread_mask],
+        Plain,
+    );
+    let bit_lanes: Vec<String> = (0..lanes)
+        .map(|i| format!("i8 {}", i8::from_ne_bytes([1u8 << (i % 8)])))
+        .collect();
+    let bits = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(lane_bytes.clone(), format!("<{}>", bit_lanes.join(", "))),
+    );
+    let tested = cx.build_value(
+        block,
+        GenericOp::And,
+        &lane_bytes,
+        &[spread, bits],
+        crate::mir::generic::BinOp::new(),
+    );
+    let compare = cx.build_value(
+        block,
+        GenericOp::Icmp,
+        vector(lanes, LlvmType::Integer(1)),
+        &[tested, bits],
+        crate::mir::generic::Compare::new(crate::mir::generic::Predicate::Eq),
+    );
+    let mut result = cx.build_value(
+        block,
+        GenericOp::Sext,
+        &lane_bytes,
+        &[compare],
+        crate::mir::generic::Cast::new(),
+    );
+    if width > 8 {
+        result = cx.build_value(
+            block,
+            GenericOp::Sext,
+            vector(lanes, LlvmType::Integer(width)),
+            &[result],
+            crate::mir::generic::Cast::new(),
+        );
+    }
+    replace_pure(cx.context, operation, result);
 }
 
 /// The sign bits of a 512-bit mask (`MASK_BITS`) from the `movmsk` of each 128-bit chunk, as
