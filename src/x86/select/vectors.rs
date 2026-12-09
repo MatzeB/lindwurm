@@ -4008,6 +4008,9 @@ impl Selector<'_> {
                 GenericOp::Load
                 | GenericOp::BuiltinCall
                 | GenericOp::Call
+                // Python selects an invoke's value by its own rule (`_value_invoke`), without
+                // the vector rules.
+                | GenericOp::Invoke
                 | GenericOp::Constant
                 | GenericOp::Poison
                 | GenericOp::Undef

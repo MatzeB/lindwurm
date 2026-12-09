@@ -791,3 +791,28 @@ fn a_compare_against_zero_takes_the_operand_of_a_basic_use() {
         "\nf:\n\t.cfi_startproc\n\tmovl\t$4294967295, %ecx\n\tmovl\t%edx, %r8d\n\t.p2align\t5\n.LBB0_1:\n\tincl\t%ecx\n\tmovl\t%esi, %eax\n\txorl\t%edx, %edx\n\tdivl\t%r8d\n\taddl\t%edi, %edx\n\tcmpl\t%ecx, %edx\n\tjne\t.LBB0_1\n\tmovl\t%ecx, %eax\n\tretq"
     );
 }
+
+#[test]
+fn an_invoke_returning_a_vector_is_selected_by_the_invoke_rule() {
+    // The return asks for the invoke's value before its block is selected; Python selects it by
+    // `_value_invoke`, never by the vector rules.
+    let llvm = concat!(
+        "declare <2 x i64> @permute(<2 x i64>)\n",
+        "declare i32 @__gxx_personality_v0(...)\n",
+        "define <2 x i64> @f(ptr %p) personality ptr @__gxx_personality_v0 {\n",
+        "  %v = load <2 x i64>, ptr %p, align 16\n",
+        "  %r = invoke <2 x i64> @permute(<2 x i64> %v)\n",
+        "          to label %ok unwind label %lp\n",
+        "ok:\n",
+        "  ret <2 x i64> %r\n",
+        "lp:\n",
+        "  %l = landingpad { ptr, i32 } cleanup\n",
+        "  resume { ptr, i32 } %l\n",
+        "}\n",
+    );
+    // Python's output.
+    assert_eq!(
+        assembly_of(llvm, "f"),
+        "\nf:\n.Lfunc_begin0:\n\t.cfi_startproc\n\t.cfi_personality 155, DW.ref.__gxx_personality_v0\n\t.cfi_lsda 27, .Lexception0\n\tpushq\t%rax\n\t.cfi_def_cfa_offset 16\n\tmovups\t(%rdi), %xmm0\n.Leh0_1:\n\tcallq\tpermute@PLT\n.Leh0_2:\n\tpopq\t%rax\n\t.cfi_def_cfa_offset 8\n\tretq"
+    );
+}
