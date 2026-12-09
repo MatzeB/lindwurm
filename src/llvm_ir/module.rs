@@ -7965,7 +7965,7 @@ impl Module {
     }
 
     fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
-        self.check_operand_assignment_impl(id, value, true)
+        self.check_operand_assignment_impl(id, value, true, false)
     }
 
     /// An operand as verification finds it: its value is already installed. Verification checks
@@ -7974,12 +7974,12 @@ impl Module {
     /// in the instructions scanned for each metadata operand. Mutation paths still check the
     /// hypothetical replacement's consumers.
     fn check_installed_operand(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
-        self.check_operand_assignment_impl(id, value, false)
+        self.check_operand_assignment_impl(id, value, false, false)
     }
 
     fn check_installed_constant_operand(&self, id: OperandId) -> Result<(), IrError> {
         let value = self.operand(id)?.value.ok_or(IrError::BrokenLink)?;
-        self.check_operand_assignment_impl(id, value, false)
+        self.check_operand_assignment_impl(id, value, false, false)
     }
 
     fn check_operand_assignment_impl(
@@ -7987,6 +7987,7 @@ impl Module {
         id: OperandId,
         value: ValueId,
         check_consumers: bool,
+        scope_preserved: bool,
     ) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let candidate = self.value(value)?;
@@ -8123,8 +8124,11 @@ impl Module {
                 }
                 // Verification and fresh readers check every node at once
                 // (`check_metadata_scopes`), not a graph walk per local value.
+                // `scope_preserved`: the slot previously held a local of the same function, so
+                // the node already passed this check and the edit adds no metadata edges.
                 if check_consumers
                     && !self.defer_metadata_scopes
+                    && !scope_preserved
                     && let Some(function) = self.value_function(value)?
                     && !self.metadata_local_scope(owner, function)?
                 {
@@ -8697,10 +8701,22 @@ impl Module {
             self.operands[slot.slot].as_mut().unwrap().value = Some(value);
             self.values[value.slot].uses.push(slot);
         }
+        let previous: HashMap<_, _> = changes
+            .iter()
+            .map(|&(slot, previous, _)| (slot, previous))
+            .collect();
         let validation = (|| {
             let mut instructions = HashSet::default();
             for &(slot, value) in &normalized {
-                self.check_operand_assignment(slot, value)?;
+                let scope_preserved = previous.get(&slot).copied().flatten().is_some_and(|old| {
+                    self.value_function(old)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|function| {
+                            self.value_function(value).ok().flatten() == Some(function)
+                        })
+                });
+                self.check_operand_assignment_impl(slot, value, true, scope_preserved)?;
                 if !self.defer_instruction_metadata_contracts
                     && self.is_storage_pointer(value)?
                     && let OperandOwner::Instruction(id) = self.operand(slot)?.owner
