@@ -47,6 +47,47 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-09 21:40 UTC `7548cea83` — AVX-512 lane-local intrinsics, compress/expand, integer masks; PSHUFB load folds
+
+The 512-bit SIMD intrinsics, compress/expand and masks made from an
+integer's bits change no assembly in the seven suites: none of their
+workloads use AVX-512 code at `--march native`. Moving PSHUFB into
+`SIMD_INTRINSICS` lets its 128- and 256-bit forms fold the load of the
+index operand, which changes one function, `main` of folly's
+varint_bench (group-varint decode loops). Against main `1ba04a986`,
+LLVM 23.1.0, Zen 5, `--march native`.
+
+Assembly compared on default, folly, zstd, spec2006-redist, openssl,
+cpython and imagecodecs, plain and PGO+ThinLTO: only
+`folly/varint-{ref,test,train}` change, DynamoRIO instructions -0.20% on
+each, plain and PGO.
+
+Cycles, perf on one core, `-r 3 --offsets 4`, main against the branch:
+
+| Workload | plain | PGO+ThinLTO |
+| --- | ---: | ---: |
+| `folly/varint-ref` | 2.827G -> 2.898G (+2.5%) | 2.851G -> 2.865G (+0.5%) |
+| `folly/varint-train` | 0.595G -> 0.610G (+2.4%) | 0.600G -> 0.602G (+0.4%) |
+
+The loss is not the fold. The branch without the fold reproduces main's
+assembly exactly. varint-ref run part by part, plain, interleaved
+`perf stat` of eight rounds, cycles against main:
+
+| Part | branch | without the fold |
+| --- | ---: | ---: |
+| `group32` (the folded `vpshufb` loop, -0.9% instructions) | +0.2% | +0.0% |
+| `varint` (no PSHUFB, same instructions) | +2.6% | +0.1% |
+| `group64` (same instructions) | +4.9% | +0.0% |
+
+The fold shortens the first decode loop's block, and the rest of `main`
+moves 0x40 bytes down: every hot instruction of the `varint` and
+`group64` loops sits exactly 64 bytes earlier (`0x407b` -> `0x403b`,
+`0x4532` -> `0x44f2`), at the same place in its 64-byte line, with the
+same instructions. The cycles follow address bits above the line (op
+cache sets, predictor aliasing), which bench.py's offsets do not vary
+for `main`. Taken as a layout artifact of the plain build; the fold
+stays.
+
 ## 2026-12-09 13:50 UTC `a5542c555` and `fa980f447` — A loop's latch gives way to the branch in front of it
 
 Block placement lets the block in front of a loop take the header's slot
