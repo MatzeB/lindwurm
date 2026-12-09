@@ -4,6 +4,8 @@
 //! EFLAGS is dead since flag lifetimes do not overlap, and allocation picks a register that is
 //! free across the comparison. Placement and CSE have run, so no zero is shared or hoisted,
 //! which would cost a copy for the tie.
+//!
+//! The extension is in the SETCC's block or in a block whose only predecessor that is.
 
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
@@ -206,8 +208,8 @@ fn fixup(cx: &mut Context, extension: OperationId, liveness: &mut RegisterLivene
     if opcode_of(cx, setcc) != Some(SETCCr) {
         return false;
     }
-    let block = block_of(cx, extension);
-    if cx.operation(setcc).block != Some(block) || cx.value(byte).uses().len() != 1 {
+    let block = block_of(cx, setcc);
+    if cx.value(byte).uses().len() != 1 {
         return false;
     }
     let flags = operand_value(cx, setcc, 0);
@@ -227,6 +229,9 @@ fn fixup(cx: &mut Context, extension: OperationId, liveness: &mut RegisterLivene
     }
     let result = cx.operation(extension).results()[0];
     let destination = assigned_register(cx, result).expect("an assigned register");
+    if block_of(cx, extension) != block {
+        return fixup_across(cx, extension, setcc, producer, destination);
+    }
     let operations = cx.block(block).operations().to_vec();
     let at = |operation: OperationId| operations.iter().position(|&o| o == operation).unwrap();
     let (start, mut end) = (at(producer), at(extension));
@@ -280,6 +285,76 @@ fn fixup(cx: &mut Context, extension: OperationId, liveness: &mut RegisterLivene
     let Some(register) = register else {
         return false;
     };
+    widen(cx, extension, setcc, producer, register)
+}
+
+/// Widen a SETCC whose one zero extension lies in the block after it.
+///
+/// Placement sinks the extension of a condition that only the back edge needs into that edge's
+/// block, as in a loop stepping a pointer by a comparison. The SETCC alone would then write the
+/// low byte of a register whose previous value, often the loop's last result, it waits for. Like
+/// LLVM's X86FixupSetCC, which finds the extension through the use list, the zero goes in front
+/// of the flags definition, into the register the extension already has. The extension's block
+/// must have the SETCC's as its only predecessor, so that the register's other parts stay
+/// untouched on the way exactly when nothing in the two block ends touches them.
+fn fixup_across(
+    cx: &mut Context,
+    extension: OperationId,
+    setcc: OperationId,
+    producer: OperationId,
+    register: Register,
+) -> bool {
+    let block = block_of(cx, setcc);
+    let successor = block_of(cx, extension);
+    let incoming = cx.block(successor).incoming();
+    if incoming.len() != 1 || cx.edge(incoming[0]).source != block {
+        return false;
+    }
+    let constraint = operand_constraints(cx, extension)[0].clone();
+    if assigned_register(cx, cx.operation(setcc).results()[0]) != Some(register)
+        || !matches!(&constraint, Some(Type::Class(class)) if class.subregister == Some(sub_8bit))
+    {
+        // The extension reads the low byte of its own register.
+        return false;
+    }
+    let result = cx.operation(extension).results()[0];
+    let operations = cx.block(block).operations().to_vec();
+    let start = operations.iter().position(|&o| o == producer).unwrap();
+    let mut touched = RegisterUnits::EMPTY;
+    for &operation in &operations[start..] {
+        if operation != setcc {
+            touched.insert(&touches(cx, operation, result));
+        }
+    }
+    for &argument in cx.block(successor).arguments() {
+        if let Some(argument_register) = assigned_register(cx, argument) {
+            touched.insert(&argument_register.units());
+        }
+    }
+    for &operation in cx.block(successor).operations() {
+        if operation == extension {
+            break;
+        }
+        touched.insert(&touches(cx, operation, result));
+    }
+    if touched.intersects(&register.units()) {
+        return false;
+    }
+    widen(cx, extension, setcc, producer, register)
+}
+
+/// Replace SETCC and its extension by a zero in front of `producer` and a tied SETCC32r writing
+/// `register`.
+fn widen(
+    cx: &mut Context,
+    extension: OperationId,
+    setcc: OperationId,
+    producer: OperationId,
+    register: Register,
+) -> bool {
+    let block = block_of(cx, setcc);
+    let flags = operand_value(cx, setcc, 0);
+    let result = cx.operation(extension).results()[0];
     let zero = MachineBuilder::new(MOV32r0, block)
         .before(producer)
         .build(cx)
