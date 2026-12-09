@@ -285,7 +285,14 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         policy: policy.clone(),
     };
     cx.disambiguation = policy.disambiguation;
-    let mut changed = crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
+    let mut changed = apply_rewrites(
+        &rewrites_of(vec![
+            crate::x86::lower_generic::rule_split_volatile_aggregate_store(),
+        ]),
+        &mut cx,
+        false,
+    )?;
+    changed |= crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
     changed |= apply_rewrites(
         &rewrites_of(vec![
             crate::isel::extracted_lanes::rule_load_word_for_lanes(),

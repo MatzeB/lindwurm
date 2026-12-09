@@ -1842,6 +1842,154 @@ fn gcd_u64(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { gcd_u64(b, a % b) }
 }
 
+/// Follow insertions that cover a leaf before extracting it (Python's `_aggregate_leaf`).
+fn aggregate_leaf<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    mut value: ValueId,
+    ty: &LlvmType,
+    mut indices: Vec<i64>,
+) -> ValueId {
+    while let Some(insertion) = matchers::defining_op(cx.context, value)
+        .filter(|&op| cx.context.try_opcode(op) == Some(GenericOp::InsertValue.id()))
+    {
+        let inputs = matchers::data_inputs(cx.context, insertion);
+        let (prior, member) = (inputs[0], inputs[1]);
+        let GenericProps::Indices(record) = matchers::generic(cx.context, insertion) else {
+            panic!("an insertvalue's indices");
+        };
+        let path = record.indices.clone();
+        if path == indices {
+            return member;
+        }
+        if indices.starts_with(&path) {
+            value = member;
+            indices = indices[path.len()..].to_vec();
+        } else {
+            value = prior;
+        }
+    }
+    cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::ExtractValue,
+        ty,
+        &[value],
+        Indices::new(indices),
+    )
+}
+
+/// The member types of `ty` with their offsets, if it is a structure or an array.
+fn aggregate_fields<X>(cx: &RewriteContext<'_, X>, ty: &LlvmType) -> Option<Vec<(LlvmType, u64)>> {
+    let mut body = ty.clone();
+    if let LlvmType::Named(_) = ty {
+        let resolved = ty
+            .to_llvm()
+            .and_then(|t| cx.layout.resolve_named(&t).ok())?;
+        body = LlvmType::from_llvm(&cx.layout.identified_by_name(&resolved))?;
+    }
+    match &body {
+        LlvmType::Struct { fields, .. } => {
+            let offsets = cx
+                .layout
+                .struct_layout(&ty.to_llvm().expect("a sized type"))
+                .expect("a struct layout")
+                .field_offsets;
+            Some(fields.iter().cloned().zip(offsets).collect())
+        }
+        LlvmType::Array { count, element } => {
+            let stride = cx
+                .layout
+                .alloc_size(&element.to_llvm().expect("a sized type"))
+                .expect("a size");
+            Some(
+                (0..*count)
+                    .map(|index| ((**element).clone(), index * stride))
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
+/// Store aggregate members in layout order, with a single serial state chain (Python's
+/// `_split_volatile_aggregate_store`).
+fn split_volatile_aggregate_store<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+) -> bool {
+    let GenericProps::Store(properties) = matchers::generic(cx.context, operation) else {
+        return false;
+    };
+    if !properties.volatile || properties.ordering.is_some() {
+        return false;
+    }
+    let align = if properties.align == 0 {
+        1
+    } else {
+        properties.align as u64
+    };
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (value, address) = (inputs[0], inputs[1]);
+    let value_type = cx.value_type(value);
+    if aggregate_fields(cx, &value_type).is_none() {
+        return false;
+    }
+    let mut members: Vec<(LlvmType, u64, Vec<i64>)> = vec![(value_type, 0, Vec::new())];
+    let mut state = crate::mir::state::input_state(cx.context, operation);
+    while let Some((ty, offset, indices)) = members.pop() {
+        let Some(fields) = aggregate_fields(cx, &ty) else {
+            let member = aggregate_leaf(cx, operation, value, &ty, indices);
+            let piece_address = if offset == 0 {
+                address
+            } else {
+                let pointer = cx.value_type(address);
+                let amount = build_iconst(cx.context, cx.function, LlvmType::Integer(64), offset);
+                cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::PtrAdd,
+                    &pointer,
+                    &[address, amount],
+                    Plain,
+                )
+            };
+            let record = crate::mir::generic::piece_properties(
+                cx.context,
+                GenericOp::Store,
+                operation,
+                Fields::new().align(gcd_u64(align, offset) as i64),
+            )
+            .expect("a store record");
+            let block = cx.block_of(operation);
+            state = build_values(
+                cx.context,
+                block,
+                GenericOp::Store,
+                [crate::mir::Type::State],
+                &[member, piece_address, state],
+                record,
+            )[0];
+            continue;
+        };
+        for (index, (member_type, displacement)) in fields.into_iter().enumerate().rev() {
+            let mut path = indices.clone();
+            path.push(index as i64);
+            members.push((member_type, offset + displacement, path));
+        }
+    }
+    let result = cx.context.operation(operation).results()[0];
+    cx.context.replace_uses_with(result, Some(state));
+    cx.context.invalidate_operation(operation);
+    true
+}
+
+pub fn rule_split_volatile_aggregate_store<X: 'static>() -> RewriteRule<X> {
+    RewriteRule::new(
+        "R_SPLIT_VOLATILE_AGGREGATE_STORE",
+        split_volatile_aggregate_store::<X>,
+    )
+    .on_operations(&[GenericOp::Store])
+}
+
 /// A load or store of an integer of 17 to 63 bits other than 32, which no x86 instruction
 /// accesses, as power-of-two pieces of its store size in the state chain, as LLVM legalizes it: a
 /// load joins its pieces with zero extensions, shifts and ors, a store shifts its value down for
