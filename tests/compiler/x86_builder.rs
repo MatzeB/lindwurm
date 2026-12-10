@@ -37,10 +37,17 @@ impl Fixture {
             errors.is_empty(),
             "{errors:?}\n{}",
             llparse::mir_print::print_file(&self.module)
+                .into_utf8()
+                .unwrap()
         );
-        let text = llparse::mir_print::print_file(&self.module);
+        let text = llparse::mir_print::print_file(&self.module)
+            .into_utf8()
+            .unwrap();
         let again = llparse::mir_parse::parse_file(&text).unwrap();
-        assert_eq!(llparse::mir_print::print_file(&again), text);
+        assert_eq!(
+            llparse::mir_print::print_file(&again).into_utf8().unwrap(),
+            text
+        );
         text
     }
 }

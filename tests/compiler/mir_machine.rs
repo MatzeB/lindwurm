@@ -19,7 +19,7 @@ const GOOD: &str = "func @f {\n  ^entry(%s:state, %a:x.rdi):\n    %t:state, %v:x
 fn a_well_formed_load_verifies_and_round_trips() {
     assert_eq!(errors(GOOD), Vec::<String>::new());
     let module = llparse::mir_parse::parse_file(&format!("{HEADER}{GOOD}")).unwrap();
-    let text = llparse::mir_print::print_file(&module);
+    let text = llparse::mir_print::print_file(&module).into_utf8().unwrap();
     assert!(
         text.contains("%t:state, %v:x.gr64 = x.MOV64rm [(#1)] %s:state, %a:x.gr64"),
         "{text}"
@@ -106,7 +106,7 @@ fn immediates_conditions_and_clobbers_round_trip() {
     let text = "func @f {\n  ^entry(%s:state, %a:x.rdi):\n    %f:x.eflags = x.CMP64ri32 [-5] %a:x.gr64\n    %b:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags\n    %w:x.gr64 = x.MOV64ri [18446744073709551615]\n    x.RET64\n    > ^exit %s, %w, %b\n  ^exit(%e:state, %o:x.rax, %p:x.rdx):\n}\n";
     let module = llparse::mir_parse::parse_file(&format!("{HEADER}{text}")).unwrap();
     assert_eq!(module.verify().len(), 0);
-    let printed = llparse::mir_print::print_file(&module);
+    let printed = llparse::mir_print::print_file(&module).into_utf8().unwrap();
     assert!(printed.contains("x.CMP64ri32 [-5]") && printed.contains("[$x.below]"));
     assert!(
         printed.contains("x.MOV64ri [18446744073709551615]"),

@@ -90,6 +90,11 @@ impl ByteString {
         Escaped(&self.0)
     }
 
+    /// The bytes as a `String` if they are UTF-8, without replacing any.
+    pub fn into_utf8(self) -> Result<String, std::string::FromUtf8Error> {
+        String::from_utf8(self.0)
+    }
+
     /// The bytes as text: as they are if UTF-8, as [`escaped`](Self::escaped) shows them
     /// otherwise. For matching against known names, which no escaped spelling is.
     pub fn to_text(&self) -> String {
@@ -405,6 +410,28 @@ pub fn python_len(bytes: &[u8]) -> usize {
         .utf8_chunks()
         .map(|chunk| chunk.valid().chars().count() + chunk.invalid().len())
         .sum()
+}
+
+/// `items` with `separator` between them, as `[String]::join`.
+pub fn join<T: AsRef<[u8]>>(items: &[T], separator: &str) -> ByteString {
+    let mut out = ByteString::new();
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            out.push_str(separator);
+        }
+        out.push_bytes(item.as_ref());
+    }
+    out
+}
+
+impl FromIterator<ByteString> for ByteString {
+    fn from_iter<I: IntoIterator<Item = ByteString>>(iter: I) -> Self {
+        let mut out = ByteString::new();
+        for item in iter {
+            out.push_bytes(&item);
+        }
+        out
+    }
 }
 
 /// A part of output that [`bwrite!`] and [`bformat!`] put in: text as `Display` writes it, and

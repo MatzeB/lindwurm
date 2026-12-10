@@ -31,7 +31,7 @@ impl Notes {
 pub type NoteSet = [(String, Notes)];
 
 /// The comment lines for `item`, each analysis's lines in order.
-pub fn write_notes(out: &mut String, notes: &NoteSet, item: NoteItem) {
+pub fn write_notes(out: &mut crate::bytes::ByteString, notes: &NoteSet, item: NoteItem) {
     for (name, notes) in notes {
         for line in notes.lines(item) {
             out.push_str("    // ");

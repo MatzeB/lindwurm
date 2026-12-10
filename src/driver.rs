@@ -4,7 +4,7 @@
 //! stop boundary; MIR input runs the passes its options select, none by default, which only
 //! parses, verifies and prints it. Stages after the last ported one are not known yet, and
 //! naming one is an error saying so.
-use crate::bytes::ByteString;
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::isel::llvm2mir::{self, Options as TransferOptions};
 use crate::llvm_ir::DataLayout;
 use crate::llvm_print::ValuePrinter;
@@ -402,14 +402,15 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
 }
 
 /// Compile LLVM IR text through the selected stages and print the result.
-pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
+pub fn compile_llvm(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
+    let text = text.as_ref();
     crate::deep_stack::run(|| compile_llvm_marked(text, options).map(|(text, _)| text))
 }
 
 /// Where each function's output, and with `None` the module's, starts in assembly.
 pub type OutputMarks = Vec<(Option<String>, usize)>;
 
-fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)> {
+fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputMarks)> {
     if options.selection.verify_each {
         VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -575,7 +576,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     if last < 4 {
         return crate::llvm_print::print_module(&llvm)
             .ctx()
-            .map(|text| (text, Vec::new()));
+            .map(|text| (text.into(), Vec::new()));
     }
     let triple = llvm.target_triple().map_or_else(
         || DEFAULT_TRIPLE.to_string(),
@@ -669,7 +670,7 @@ fn write_functions(
     selection: &Selection,
     from_mir: bool,
     numbers: Vec<usize>,
-) -> Result<(String, OutputMarks)> {
+) -> Result<(ByteString, OutputMarks)> {
     let overrides = &selection.policy;
     crate::x86::policy::set_active_overrides(overrides);
     let (mut printer, mut out) = crate::mir_print::FilePrinter::new(module, extra);
@@ -765,23 +766,20 @@ fn write_functions(
             continue;
         }
         let notes = analysis_notes(module, index, &selection.analyses)?;
-        out.push_str(&timing::time("(print MIR)", || {
+        out.push_bytes(&timing::time("(print MIR)", || {
             printer.function_with_notes(module, index, &notes)
         }));
     }
     if emitting {
         crate::x86::emit::finish_module(module, &mut writer).map_err(DriverError)?;
         if selection.dwarf_dump {
-            // The driver writes text until it writes bytes.
-            let dumped = with_dwarf_dump(&writer.out.to_text(), &writer.marks)?;
+            let dumped = with_dwarf_dump(&writer.out, &writer.marks)?;
             if asm_body {
-                let (body, marks) =
-                    crate::x86::emit::asm_body_view(dumped.as_bytes(), &writer.marks);
-                return Ok((body.to_text(), marks));
+                return Ok(crate::x86::emit::asm_body_view(&dumped, &writer.marks));
             }
             return Ok((dumped, writer.marks));
         }
-        return Ok((writer.out.to_text(), writer.marks));
+        return Ok((writer.out, writer.marks));
     }
     Ok((out, Vec::new()))
 }
@@ -1540,11 +1538,11 @@ fn run_stage(
 }
 
 /// Run MIR text through the passes its options select and print it.
-pub fn run_mir(text: &str, options: &Options) -> Result<String> {
+pub fn run_mir(text: &str, options: &Options) -> Result<ByteString> {
     run_mir_marked(text, options).map(|(text, _)| text)
 }
 
-fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)> {
+fn run_mir_marked(text: &str, options: &Options) -> Result<(ByteString, OutputMarks)> {
     if options.selection.verify_each {
         VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -1651,18 +1649,29 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
 }
 
 /// Compile a file of either kind; MIR is recognized by its extension.
-pub fn compile(path: &str, text: &str, options: &Options) -> Result<String> {
-    compile_marked(path, text, options).map(|(text, _)| text)
+pub fn compile(path: &str, text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
+    compile_marked(path, text.as_ref(), options).map(|(text, _)| text)
 }
 
 /// `compile`, and for assembly where the parts of the output start (for `--check`).
-pub fn compile_marked(path: &str, text: &str, options: &Options) -> Result<(String, OutputMarks)> {
+pub fn compile_marked(
+    path: &str,
+    text: &[u8],
+    options: &Options,
+) -> Result<(ByteString, OutputMarks)> {
     crate::deep_stack::run(|| compile_marked_here(path, text, options))
 }
 
 /// [`compile_marked`] on the stack it runs on.
-fn compile_marked_here(path: &str, text: &str, options: &Options) -> Result<(String, OutputMarks)> {
+fn compile_marked_here(
+    path: &str,
+    text: &[u8],
+    options: &Options,
+) -> Result<(ByteString, OutputMarks)> {
     let result = if path.ends_with(".mi") {
+        // The MIR reader takes text until it reads bytes.
+        let text = std::str::from_utf8(text)
+            .map_err(|_| DriverError("MIR input that is not UTF-8".into()))?;
         timing::time("(parse MIR and run)", || run_mir_marked(text, options))
     } else {
         compile_llvm_marked(text, options)
@@ -1677,7 +1686,7 @@ fn compile_marked_here(path: &str, text: &str, options: &Options) -> Result<(Str
 /// assembler makes of all of it (Python `_with_dwarf_dump`). The assembler is GNU as
 /// (`as` on PATH, or `$LLPARSE_AS`), or LLVM's `llvm-mc` when `$LLPARSE_AS` names one; GNU as
 /// is asked for uncompressed debug sections, which is all the reader reads.
-fn with_dwarf_dump(output: &str, marks: &OutputMarks) -> Result<String> {
+fn with_dwarf_dump(output: &[u8], marks: &OutputMarks) -> Result<ByteString> {
     let start = marks
         .iter()
         .rev()
@@ -1723,7 +1732,9 @@ fn with_dwarf_dump(output: &str, marks: &OutputMarks) -> Result<String> {
     let object = run();
     let _ = std::fs::remove_dir_all(&directory);
     let dump = crate::debuginfo::verify::dump_object(&object?);
-    Ok(format!("{}{dump}", &output[..start]))
+    let mut out = ByteString::from(&output[..start]);
+    out.push_str(&dump);
+    Ok(out)
 }
 
 /// How `--check` and `--update` treat the output blocks of a MIR test.
@@ -1748,8 +1759,8 @@ pub struct BlockReport {
 /// `FILE.err`; a passing one removes a stale one.
 pub fn check_output_blocks(
     path: &std::path::Path,
-    text: &str,
-    actual: &str,
+    text: &[u8],
+    actual: &[u8],
     marks: &OutputMarks,
     mode: BlockMode,
 ) -> BlockReport {
@@ -1764,6 +1775,9 @@ pub fn check_output_blocks(
     };
     let error_shown = error_path.display().to_string();
     let run = || -> std::result::Result<BlockReport, Box<dyn std::error::Error>> {
+        // The output blocks are text until they are read as bytes.
+        let text = std::str::from_utf8(text).map_err(|_| "a test that is not UTF-8")?;
+        let actual = std::str::from_utf8(actual).map_err(|_| "output that is not UTF-8")?;
         let test = read_test_file(text)?;
         let output = if marks.is_empty() {
             split_output(actual)?
@@ -1840,7 +1854,8 @@ pub fn check_output_blocks(
 
 /// Python's `simplify_test.py`: every function defined in `text`, transferred to generic MIR on
 /// its own, simplified (`isel/generic_simplify`), freed of dead code and printed.
-pub fn simplify_test(text: &str) -> Result<String> {
+pub fn simplify_test(text: impl AsRef<[u8]>) -> Result<ByteString> {
+    let text = text.as_ref();
     use crate::isel::generic_simplify::{Filters, SimplifyEnv, simplify_generic_mir};
     let mut llvm = llvm_parse::parse_module_with_options(
         text,
@@ -1897,7 +1912,7 @@ pub fn simplify_test(text: &str) -> Result<String> {
         }
     }
     let mut data = Some(llvm);
-    let mut out = String::new();
+    let mut out = ByteString::new();
     for mut module in modules {
         let mir_function = module.functions.pop().expect("the transferred function");
         let mut context = module
@@ -1918,7 +1933,7 @@ pub fn simplify_test(text: &str) -> Result<String> {
         mir::dead_code::remove_dead_code(&mut context, &mir_function);
         // Python prints with the generic printer, which has no register class for `ARBITRARY`.
         let text = crate::mir_print::print_function(&context, &mir_function);
-        out.push_str(&text.replace("= g.arbitrary [state]", "= g.arbitrary"));
+        out.push_bytes(&text.replace_bytes(b"= g.arbitrary [state]", b"= g.arbitrary"));
     }
     Ok(out)
 }

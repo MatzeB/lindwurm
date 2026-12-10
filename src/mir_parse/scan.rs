@@ -1,3 +1,4 @@
+use crate::bytes::ByteString;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Word(String),
@@ -189,16 +190,20 @@ pub(crate) fn simple_name(name: impl AsRef<[u8]>) -> bool {
         .is_some_and(|c| c.is_ascii_alphabetic() || b"_.$-".contains(&c))
         && bytes.all(|c| c.is_ascii_alphanumeric() || b"_.$-".contains(&c))
 }
-pub fn quote_string(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            _ => out.push(c),
+/// A quoted string, including when its contents resemble an identifier; bytes that are no
+/// UTF-8 are written as they are, as Python writes the surrogates of its `str`.
+pub fn quote_string(s: impl AsRef<[u8]>) -> ByteString {
+    let s = s.as_ref();
+    let mut out = ByteString::with_capacity(s.len() + 2);
+    out.push('"');
+    for &byte in s {
+        match byte {
+            b'\\' => out.push_str("\\\\"),
+            b'"' => out.push_str("\\\""),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            _ => out.push_bytes(&[byte]),
         }
     }
     out.push('"');
@@ -224,30 +229,24 @@ pub fn quote_bytes(data: &[u8]) -> String {
     out.push('"');
     out
 }
-/// `s` as the scanner reads it back: as it is if it is an identifier, in quotes otherwise.
-/// Until the printer writes bytes, a name that is no UTF-8 cannot be printed.
-pub(crate) fn quote_name(name: impl AsRef<[u8]>) -> String {
-    let s = &String::from_utf8_lossy(name.as_ref());
-    let s: &str = s;
-    let mut chars = s.chars();
-    let identifier = chars
+/// `name` as the scanner reads it back: as it is if it is an identifier, in quotes otherwise.
+pub(crate) fn quote_name(name: impl AsRef<[u8]>) -> ByteString {
+    let name = name.as_ref();
+    let mut bytes = name.iter();
+    let identifier = bytes
         .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '.')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+        .is_some_and(|c| c.is_ascii_alphabetic() || b"_.".contains(c))
+        && bytes.all(|c| c.is_ascii_alphanumeric() || b"_.".contains(c));
     if identifier {
-        s.into()
+        name.into()
     } else {
-        quote_string(s)
+        quote_string(name)
     }
 }
 /// A block label: the names of the frame and jump table pseudo-blocks are always quoted.
-/// Until the printer writes bytes, a label that is no UTF-8 cannot be printed.
-pub(crate) fn quote_block_name(label: &[u8]) -> String {
-    let s = &String::from_utf8_lossy(label);
-    let s: &str = s;
-
-    if matches!(s, "frame" | "jump_tables") {
-        quote_string(s)
+pub(crate) fn quote_block_name(label: &[u8]) -> ByteString {
+    if matches!(label, b"frame" | b"jump_tables") {
+        quote_string(label)
     } else {
         quote_name(label)
     }

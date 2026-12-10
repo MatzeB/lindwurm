@@ -21,7 +21,10 @@ fn module() -> Module {
         },
         ..Options::default()
     };
-    let text = driver::compile_llvm(SOURCE, &options).unwrap();
+    let text = driver::compile_llvm(SOURCE, &options)
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     let mut module = llparse::mir_parse::parse_file(&text).unwrap();
     let source: String = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
     module.data = Some(
@@ -191,7 +194,7 @@ fn build_call_replaces_a_call_and_splitting_keeps_the_module_valid() {
         before + 1
     );
     assert!(module.verify().is_empty(), "{:?}", module.verify());
-    let text = llparse::mir_print::print_file(&module);
+    let text = llparse::mir_print::print_file(&module).into_utf8().unwrap();
     let tail = text.split("^after(").nth(1).expect("the new block");
     assert!(
         tail.contains("g.return") && tail.contains("g.add"),

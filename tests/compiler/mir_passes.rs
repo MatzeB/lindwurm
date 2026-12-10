@@ -33,7 +33,10 @@ fn check_with(directory: &str, pass: &str, analyses: &[&str], at_least: usize) {
         };
         let text = std::fs::read_to_string(&path).unwrap();
         let expected = std::fs::read_to_string(dir.join(format!("{stem}.out.mi"))).unwrap();
-        let actual = driver::compile(&format!("{stem}.mi"), &text, &options).unwrap();
+        let actual = driver::compile(&format!("{stem}.mi"), &text, &options)
+            .unwrap()
+            .into_utf8()
+            .unwrap();
         assert_eq!(actual, expected, "{}", path.display());
         checked += 1;
     }

@@ -28,6 +28,8 @@ fn assemble(selection: Selection, text: &str) -> String {
         },
     )
     .unwrap()
+    .into_utf8()
+    .unwrap()
 }
 
 #[test]
@@ -94,7 +96,7 @@ fn mixed_md5_table_has_no_checksums() {
 #[test]
 fn debug_records_name_variables_and_transfer_to_no_operation() {
     let mir = driver::compile_llvm(
-        &python_test("llvm_parse/debug_records.ll"),
+        python_test("llvm_parse/debug_records.ll"),
         &Options {
             functions: vec!["records".into()],
             selection: Selection {
@@ -103,6 +105,8 @@ fn debug_records_name_variables_and_transfer_to_no_operation() {
             },
         },
     )
+    .unwrap()
+    .into_utf8()
     .unwrap();
     assert!(mir.contains("  debug !6 variables [!1]\n"), "{mir}");
     assert!(
@@ -111,7 +115,10 @@ fn debug_records_name_variables_and_transfer_to_no_operation() {
     );
     // The data holds the nodes the entry names, and reads back.
     assert!(mir.contains("\n!6 = distinct !DISubprogram("), "{mir}");
-    let again = driver::run_mir(&mir, &Options::default()).unwrap();
+    let again = driver::run_mir(&mir, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     assert!(again.contains("  debug !6 variables [!1]\n"), "{again}");
 }
 
@@ -135,7 +142,10 @@ fn transferred_debug_entries_read_back() {
                 .map(str::to_string)
                 .collect()
         };
-        let again = driver::run_mir(&mir, &Options::default()).unwrap();
+        let again = driver::run_mir(&mir, &Options::default())
+            .unwrap()
+            .into_utf8()
+            .unwrap();
         assert_eq!(debug(&again), debug(&mir), "{name}");
     }
 }

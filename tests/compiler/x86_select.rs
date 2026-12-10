@@ -21,6 +21,8 @@ fn select(path: &str) -> String {
         },
     )
     .unwrap()
+    .into_utf8()
+    .unwrap()
 }
 
 fn golden(input: &str, expected: &str) {

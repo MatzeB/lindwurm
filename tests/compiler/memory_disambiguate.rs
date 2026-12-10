@@ -19,7 +19,10 @@ fn module() -> Module {
         },
         ..Options::default()
     };
-    let text = driver::compile_llvm(SOURCE, &options).unwrap();
+    let text = driver::compile_llvm(SOURCE, &options)
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     let mut module = llparse::mir_parse::parse_file(&text).unwrap();
     let source: String = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
     module.data = Some(

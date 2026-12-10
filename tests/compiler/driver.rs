@@ -49,6 +49,8 @@ fn llvm_stops_before_and_after_the_transfer() {
             },
         )
         .unwrap()
+        .into_utf8()
+        .unwrap()
     };
     assert!(stop("llvm2mir", true).starts_with("define i32 @abs"));
     assert!(stop("x86_strength_reduce", false).starts_with("define i32 @abs"));
@@ -68,8 +70,14 @@ fn mir_input_is_reprinted_and_selected_by_function() {
         },
         ..Options::default()
     };
-    let mir = driver::compile_llvm(ABS, &to_mir).unwrap();
-    let again = driver::compile("abs.mi", &mir, &Options::default()).unwrap();
+    let mir = driver::compile_llvm(ABS, &to_mir)
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    let again = driver::compile("abs.mi", &mir, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     assert_eq!(again, mir);
     let missing = Options {
         functions: vec!["other".into()],
@@ -92,7 +100,10 @@ fn mir_input_is_reprinted_and_selected_by_function() {
 }
 
 fn assembly_of(llvm: &str, function: &str) -> String {
-    let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
+    let asm = driver::compile_llvm(llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     let start = asm.find(&format!("\n{function}:\n")).expect("the function");
     let body = &asm[start..];
     body[..body.find("retq").expect("a return") + 4].to_string()
@@ -166,7 +177,10 @@ fn strength_reduced(llvm: &str) -> String {
         },
         ..Options::default()
     };
-    driver::compile_llvm(llvm, &options).unwrap()
+    driver::compile_llvm(llvm, &options)
+        .unwrap()
+        .into_utf8()
+        .unwrap()
 }
 
 #[test]
@@ -523,7 +537,7 @@ func @f {\n\
 \x20 ^exit(%2:state, %3:llvm<i32>):\n\
 }\n";
     let module = llparse::mir_parse::parse_file(text).unwrap();
-    let printed = llparse::mir_print::print_file(&module);
+    let printed = llparse::mir_print::print_file(&module).into_utf8().unwrap();
     let at = |needle: &str| printed.find(needle).unwrap_or_else(|| panic!("{printed}"));
     assert!(at("g.iconst [3]") < at("g.add %x, %1"), "{printed}");
     assert!(at("g.add %x, %1") < at("g.iconst [7]"), "{printed}");
@@ -569,6 +583,8 @@ attributes #0 = { "target-cpu"="raptorlake" "target-features"="+avx,+avx2,+bmi2,
             ..Default::default()
         },
     )
+    .unwrap()
+    .into_utf8()
     .unwrap();
     assert!(
         !mir.lines()
@@ -658,7 +674,10 @@ fn shrink_wrapping_after_many_unframed_joins() {
              br label %exit\n\
              exit: ret i32 42\n\
              }\n";
-    let asm = driver::compile_llvm(&llvm, &Options::default()).unwrap();
+    let asm = driver::compile_llvm(&llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     let body = &asm[asm.find("f:\n").unwrap_or_else(|| panic!("{asm}"))..];
     // The frame is set up in the cold block, after the last diamond's test.
     let setup = body.find("pushq").unwrap_or_else(|| panic!("{body}"));
@@ -668,7 +687,10 @@ fn shrink_wrapping_after_many_unframed_joins() {
 /// Compiles `llvm` and checks that its switch became a jump table, which the block holding the
 /// dispatch must still own after a pass splits it.
 fn assert_dispatch_keeps_its_table(llvm: &str) {
-    let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
+    let asm = driver::compile_llvm(llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     assert!(asm.contains(".LJTI0_0"), "{asm}");
 }
 
@@ -695,7 +717,10 @@ fn repeated_phi_entries_may_hold_copies_of_one_constant_expression() {
     // Python does, each written `getelementptr` over a global is a value of its own, equal to
     // the other.
     let llvm = "@g = global [2 x i64] zeroinitializer\n\ndefine ptr @f(i8 %k) {\nentry:\n  switch i8 %k, label %other [\n    i8 1, label %join\n    i8 2, label %join\n  ]\nother:\n  br label %join\njoin:\n  %p = phi ptr [ getelementptr inbounds (i8, ptr @g, i64 8), %entry ], [ getelementptr inbounds (i8, ptr @g, i64 8), %entry ], [ null, %other ]\n  ret ptr %p\n}\n";
-    let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
+    let asm = driver::compile_llvm(llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     assert!(asm.contains("addq\t$8, %rax"), "{asm}");
 }
 
@@ -761,7 +786,10 @@ fn strength_reduction_takes_an_outer_recurrence_start_with_its_base() {
         "  br label %l1\n",
         "}\n",
     );
-    let asm = driver::compile_llvm(llvm, &Options::default()).unwrap();
+    let asm = driver::compile_llvm(llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     assert!(asm.contains("movl\t$0, ("), "{asm}");
 }
 

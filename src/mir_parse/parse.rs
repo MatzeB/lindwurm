@@ -346,7 +346,8 @@ impl<'a> Parser<'a> {
                     ] = &crate::mir_parse::scan::scan(text)[..]
                         && let Some(decoded) = decoded.to_str()
                     {
-                        return Ok(crate::mir_parse::scan::quote_string(decoded));
+                        // The quoted text of a `str` is UTF-8.
+                        return Ok(crate::mir_parse::scan::quote_string(decoded).to_text());
                     }
                     return Ok(text.to_string());
                 }

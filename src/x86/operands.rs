@@ -365,16 +365,15 @@ impl AsmOperand {
     }
     /// How MIR writes it: `m1:16`, `f0:8:4` for a flag output of condition 4, `s8:64:sym` for a
     /// symbol.
-    pub fn text(&self) -> String {
+    pub fn text(&self) -> crate::bytes::ByteString {
         let text = format!("{}{}:{}", self.kind.letter(), self.index, self.bits);
         if let Some(condition) = self.condition {
-            return format!("{text}:{}", condition.0);
+            return format!("{text}:{}", condition.0).into();
         }
         if let Some(symbol) = &self.symbol {
-            // The MIR printer writes text until it writes bytes.
-            return format!("{text}:{}", symbol.to_text());
+            return crate::bformat!("{}:{}", text, symbol);
         }
-        text
+        text.into()
     }
     /// Whether the entry names an operand of the operation by its index.
     pub fn names_operand(&self) -> bool {

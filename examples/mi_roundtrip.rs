@@ -28,12 +28,14 @@ fn main() {
         if let Some(error) = module.verify().first() {
             println!("VERIFY {path}: {}", error.message);
         }
-        let printed = llparse::mir_print::print_file(&module);
+        let printed = llparse::mir_print::print_file(&module).into_utf8().unwrap();
         if let Some(dir) = &out_dir {
             std::fs::write(format!("{dir}/{}", path.replace('/', "__")), &printed)
                 .expect("writable output");
         }
-        match llparse::mir_parse::parse_file(&printed).map(|m| llparse::mir_print::print_file(&m)) {
+        match llparse::mir_parse::parse_file(&printed)
+            .map(|m| llparse::mir_print::print_file(&m).into_utf8().unwrap())
+        {
             Ok(again) if again == printed => ok += 1,
             Ok(_) => {
                 unstable += 1;

@@ -12,10 +12,13 @@ fn assert_valid(module: &mir::Module) {
 fn loop_example_roundtrips_and_tracks_all_uses() {
     let module = llparse::mir_parse::parse_file(include_str!("../../examples/count.mi")).unwrap();
     assert_valid(&module);
-    let text = llparse::mir_print::print_file(&module);
+    let text = llparse::mir_print::print_file(&module).into_utf8().unwrap();
     let again = llparse::mir_parse::parse_file(&text).unwrap();
     assert_valid(&again);
-    assert_eq!(llparse::mir_print::print_file(&again), text);
+    assert_eq!(
+        llparse::mir_print::print_file(&again).into_utf8().unwrap(),
+        text
+    );
     let c = &module.contexts[0];
     let f = &module.functions[0];
     assert_eq!(f.blocks(c).len(), 5);
@@ -29,12 +32,15 @@ fn aliases_quoted_names_and_numeric_names_are_preserved() {
     let module = llparse::mir_parse::parse_file(text).unwrap();
     assert_valid(&module);
     assert_eq!(module.functions[0].name, "two words\"ä");
-    let canonical = llparse::mir_print::print_file(&module);
+    let canonical = llparse::mir_print::print_file(&module).into_utf8().unwrap();
     assert!(canonical.contains("g = import generic"));
     assert!(canonical.contains("%\"0\":i32"));
     let parsed = llparse::mir_parse::parse_file(&canonical).unwrap();
     assert_valid(&parsed);
-    assert_eq!(llparse::mir_print::print_file(&parsed), canonical);
+    assert_eq!(
+        llparse::mir_print::print_file(&parsed).into_utf8().unwrap(),
+        canonical
+    );
 }
 #[test]
 fn forward_values_resolve_but_only_scheduled_order_is_rejected() {
@@ -80,10 +86,13 @@ fn structured_data_types_constants_probabilities_and_frame_roundtrip() {
 "#,
     );
     assert_valid(&module);
-    let text = llparse::mir_print::print_file(&module);
+    let text = llparse::mir_print::print_file(&module).into_utf8().unwrap();
     let again = llparse::mir_parse::parse_file(&text).unwrap();
     assert_valid(&again);
-    assert_eq!(llparse::mir_print::print_file(&again), text);
+    assert_eq!(
+        llparse::mir_print::print_file(&again).into_utf8().unwrap(),
+        text
+    );
     let f = &module.functions[0];
     assert_eq!(f.stack_objects[0].incoming_offset, Some(-8));
     assert_eq!(f.frame_size, 48);
@@ -194,7 +203,7 @@ fn dce_removes_unused_instructions_and_loop_argument_cycles() {
     let f = &module.functions[0];
     assert!(mir::dead_code::remove_dead_code(&mut module.contexts[0], f));
     assert_valid(&module);
-    let text = llparse::mir_print::print_file(&module);
+    let text = llparse::mir_print::print_file(&module).into_utf8().unwrap();
     assert!(!text.contains("g.add"));
     assert!(!text.contains("g.iconst"));
     assert!(!text.contains("%dead"));
@@ -797,7 +806,12 @@ func @h {
     assert_eq!(verify_messages(EXTEND), Vec::<String>::new());
     // The extension prints as it reads.
     let module = llparse::mir_parse::parse_file(EXTEND).unwrap();
-    assert!(llparse::mir_print::print_file(&module).contains("%z:i32<i8>[zeroext=32] = g.and"));
+    assert!(
+        llparse::mir_print::print_file(&module)
+            .into_utf8()
+            .unwrap()
+            .contains("%z:i32<i8>[zeroext=32] = g.and")
+    );
     for (old, new, expected) in [
         // The sum of two i8 in a 32-bit carrier is unspecified above 8 bits; a signed comparison
         // needs a sign extension, which the mask is not.

@@ -6,7 +6,10 @@ use llparse::mir::output_blocks::{
 const INPUT: &str = "// RUN: --run-pass=\ntarget triple = \"x86_64-unknown-linux-gnu\"\ntarget datalayout = \"e-m:e-i64:64-f80:128-n8:16:32:64-S128\"\ndata {\ndeclare i32 @f(i32)\n}\ng = import generic\nfunc @f {\n  ^entry(%0:state, %x:llvm<i32>):\n    g.return\n    > ^exit %0, %x\n  ^exit(%1:state, %2:llvm<i32>):\n}\n";
 
 fn printed() -> String {
-    driver::compile("t.mi", INPUT, &driver::Options::default()).unwrap()
+    driver::compile("t.mi", INPUT, &driver::Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap()
 }
 
 #[test]
@@ -71,8 +74,13 @@ fn check_leaves_an_err_file_and_update_rewrites_the_test() {
     let path = dir.join("t.mi");
     std::fs::write(&path, INPUT).unwrap();
     let actual = printed();
-    let report =
-        driver::check_output_blocks(&path, INPUT, &actual, &Vec::new(), BlockMode::default());
+    let report = driver::check_output_blocks(
+        &path,
+        INPUT.as_bytes(),
+        actual.as_bytes(),
+        &Vec::new(),
+        BlockMode::default(),
+    );
     assert!(
         !report.ok && report.stdout.contains("has no output block"),
         "{}",
@@ -81,8 +89,8 @@ fn check_leaves_an_err_file_and_update_rewrites_the_test() {
     assert!(dir.join("t.mi.err").exists());
     let report = driver::check_output_blocks(
         &path,
-        INPUT,
-        &actual,
+        INPUT.as_bytes(),
+        actual.as_bytes(),
         &Vec::new(),
         BlockMode {
             update: true,
@@ -91,8 +99,13 @@ fn check_leaves_an_err_file_and_update_rewrites_the_test() {
     );
     assert!(report.ok && report.stdout.contains("updated"));
     let text = std::fs::read_to_string(&path).unwrap();
-    let report =
-        driver::check_output_blocks(&path, &text, &actual, &Vec::new(), BlockMode::default());
+    let report = driver::check_output_blocks(
+        &path,
+        text.as_bytes(),
+        actual.as_bytes(),
+        &Vec::new(),
+        BlockMode::default(),
+    );
     assert!(report.ok);
     assert!(!dir.join("t.mi.err").exists());
     std::fs::remove_dir_all(&dir).unwrap();

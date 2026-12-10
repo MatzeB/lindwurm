@@ -147,7 +147,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
 
 fn main() {
     let arguments = parse(std::env::args().skip(1));
-    let text = std::fs::read_to_string(&arguments.input)
+    let text = std::fs::read(&arguments.input)
         .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.input)));
     let mut options = Options::default();
     // `cg_test --enable-tlsdesc` for `-mtls-dialect=gnu2`.

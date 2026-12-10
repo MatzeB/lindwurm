@@ -168,7 +168,12 @@ impl fmt::Display for Type {
             Self::AntiDependency => write!(f, "anti_dependency"),
             Self::StackAddress => write!(f, "stack_address"),
             Self::StackContents(s) => {
-                write!(f, "contents({})", crate::mir_parse::scan::quote_name(s))
+                // Messages show a byte that is no UTF-8 escaped; the printer writes it.
+                write!(
+                    f,
+                    "contents({})",
+                    crate::mir_parse::scan::quote_name(s).escaped()
+                )
             }
             Self::Scalar {
                 bits,
@@ -694,7 +699,8 @@ impl Module {
 }
 impl fmt::Display for Module {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&crate::mir_print::print_file(self))
+        // For messages: the MIR printer writes bytes, which this shows escaped.
+        write!(f, "{}", crate::mir_print::print_file(self).escaped())
     }
 }
 

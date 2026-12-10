@@ -18,7 +18,10 @@ fn compiled(llvm: &str, stop_after: &str) -> String {
         },
         ..Options::default()
     };
-    driver::compile_llvm(llvm, &options).unwrap()
+    driver::compile_llvm(llvm, &options)
+        .unwrap()
+        .into_utf8()
+        .unwrap()
 }
 
 fn module(mir: &str) -> llparse::mir::Module {
@@ -67,7 +70,9 @@ fn an_allocated_function_verifies_also_after_a_round_trip() {
     assert_eq!(errors(&mir), "");
     // Serializing and parsing discards every allocator object; the text still carries everything
     // needed to verify the allocation.
-    let again = llparse::mir_print::print_file(&module(&mir));
+    let again = llparse::mir_print::print_file(&module(&mir))
+        .into_utf8()
+        .unwrap();
     assert_eq!(errors(&again), "");
 }
 
@@ -188,7 +193,9 @@ fn the_frame_record_verifies_for_every_frame_pointer_kind() {
                 vec![]
             };
             assert_eq!(rbp_definitions(&mir), expected, "{kind}, {body}\n{mir}");
-            let again = llparse::mir_print::print_file(&module(&mir));
+            let again = llparse::mir_print::print_file(&module(&mir))
+                .into_utf8()
+                .unwrap();
             assert_eq!(errors(&again), "", "{kind}, {body}");
         }
     }

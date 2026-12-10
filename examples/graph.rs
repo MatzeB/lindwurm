@@ -132,10 +132,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             .join("\n")
             .into());
     }
-    let text = llparse::mir_print::print_file(&module);
+    let text = llparse::mir_print::print_file(&module).into_utf8().unwrap();
     let parsed = llparse::mir_parse::parse_file(&text)?;
     assert!(parsed.verify().is_empty());
-    assert_eq!(llparse::mir_print::print_file(&parsed), text);
+    assert_eq!(
+        llparse::mir_print::print_file(&parsed).into_utf8().unwrap(),
+        text
+    );
     print!("{text}");
     eprintln!("Print → parse → verify → print: identical");
     for (f, c) in parsed.functions.iter().zip(&parsed.contexts) {

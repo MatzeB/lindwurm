@@ -313,7 +313,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let text = match std::fs::read_to_string(&arguments.input) {
+    let text = match std::fs::read(&arguments.input) {
         Ok(text) => text,
         Err(error) => {
             eprintln!("cg_test: {}: {error}", arguments.input);
@@ -367,7 +367,14 @@ fn main() {
         }
         Ok((text, _)) => match &arguments.output {
             Some(path) if path != "-" => std::fs::write(path, text).expect("writable output"),
-            _ => print!("{text}"),
+            _ => {
+                use std::io::Write;
+                let mut stdout = std::io::stdout().lock();
+                stdout
+                    .write_all(&text)
+                    .and_then(|()| stdout.flush())
+                    .expect("writable standard output");
+            }
         },
         Err(error) => {
             eprintln!("cg_test: {error}");

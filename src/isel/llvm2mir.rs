@@ -544,7 +544,8 @@ fn llvm_type(printer: &ValuePrinter<'_>, ty: &LlvmType) -> Result<Type, Error> {
     let text = printer.type_text(ty)?;
     Ok(Type::Llvm(
         if matches!(ty, LlvmType::Function { .. }) || text.starts_with("target(") {
-            crate::mir_parse::quote_string(&text)
+            // The quoted text of a `str` is UTF-8.
+            crate::mir_parse::quote_string(&text).to_text()
         } else {
             text
         },

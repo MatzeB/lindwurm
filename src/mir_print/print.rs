@@ -1,46 +1,58 @@
+use crate::bytes::{ByteString, Piece, join};
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperationId, ValueId};
 use crate::mir::*;
 use crate::mir_parse::scan::{
     quote_block_name, quote_bytes, quote_name, quote_string, simple_name,
 };
+use crate::{bformat, bwrite};
 use std::fmt::Write;
 
-pub(super) fn format_data(value: &DataValue) -> String {
+/// A type as MIR writes it: a stack slot's name in `contents(...)` keeps its bytes.
+struct TypeText<'a>(&'a Type);
+
+impl Piece for TypeText<'_> {
+    fn put(&self, out: &mut ByteString) {
+        match self.0 {
+            Type::StackContents(name) => bwrite!(out, "contents({})", quote_name(name)),
+            ty => write!(out, "{ty}").unwrap(),
+        }
+    }
+}
+
+pub(super) fn format_data(value: &DataValue) -> ByteString {
     match value {
         DataValue::Null => "null".into(),
-        DataValue::Bool(b) => b.to_string(),
-        DataValue::Number(s) => s.clone(),
-        DataValue::String(s) => quote_string(&String::from_utf8_lossy(s)),
-        DataValue::Symbol(s) => format!("@{}", format_name(s)),
-        DataValue::TypedSymbol(ty, s) => format!("{ty} @{}", format_name(s)),
-        DataValue::Enum(s) => format!("${s}"),
-        DataValue::Type(t) => t.to_string(),
-        DataValue::Bytes(bytes) => quote_bytes(bytes),
-        DataValue::Constructor(name, fields) => format!(
-            "{name}({})",
-            fields
+        DataValue::Bool(b) => b.to_string().into(),
+        DataValue::Number(s) => s.as_str().into(),
+        DataValue::String(s) => quote_string(s),
+        DataValue::Symbol(s) => bformat!("@{}", format_name(s)),
+        DataValue::TypedSymbol(ty, s) => bformat!("{} @{}", ty, format_name(s)),
+        DataValue::Enum(s) => bformat!("${}", s),
+        DataValue::Type(t) => t.to_string().into(),
+        DataValue::Bytes(bytes) => quote_bytes(bytes).into(),
+        DataValue::Constructor(name, fields) => {
+            let fields: Vec<ByteString> = fields
                 .iter()
-                .map(|(k, v)| format!("{k}={}", format_data(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        DataValue::List(items) => format!(
-            "[{}]",
-            items.iter().map(format_data).collect::<Vec<_>>().join(", ")
-        ),
-        DataValue::Tuple(items) => format!(
-            "({})",
-            items.iter().map(format_data).collect::<Vec<_>>().join(", ")
-        ),
-        DataValue::Object(items) => format!(
-            "{{{}}}",
-            items
+                .map(|(k, v)| bformat!("{}={}", k, format_data(v)))
+                .collect();
+            bformat!("{}({})", name, join(&fields, ", "))
+        }
+        DataValue::List(items) => {
+            let items: Vec<ByteString> = items.iter().map(format_data).collect();
+            bformat!("[{}]", join(&items, ", "))
+        }
+        DataValue::Tuple(items) => {
+            let items: Vec<ByteString> = items.iter().map(format_data).collect();
+            bformat!("({})", join(&items, ", "))
+        }
+        DataValue::Object(items) => {
+            let items: Vec<ByteString> = items
                 .iter()
-                .map(|(k, v)| format!("{}: {}", quote_name(k), format_data(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
+                .map(|(k, v)| bformat!("{}: {}", quote_name(k), format_data(v)))
+                .collect();
+            bformat!("{{{}}}", join(&items, ", "))
+        }
     }
 }
 /// The dialects a function uses: (generic, x86). x86 is used by its operations, by operands
@@ -82,18 +94,18 @@ fn function_dialects(context: &Context, function: &MIFunction) -> (bool, bool) {
 }
 /// A symbol, relocation and offset as the assembler would write them (Python's
 /// `_constant_address_str`).
-fn format_constant_address(address: &crate::x86::operands::ConstantAddress) -> String {
+fn format_constant_address(address: &crate::x86::operands::ConstantAddress) -> ByteString {
     use crate::x86::operands::{AddressTarget, Relocation};
     let mut show_relocation = address.relocation != Relocation::Absolute;
     let mut result = match &address.target {
-        AddressTarget::Symbol(name) => format!("@{}", format_name(name)),
+        AddressTarget::Symbol(name) => bformat!("@{}", format_name(name)),
         AddressTarget::FrameSlot(name) => {
             // The name already says this is a frame slot.
             show_relocation = address.relocation != Relocation::StackAddress;
             quote_name(name)
         }
-        AddressTarget::JumpTable(table) => format!("jt({table})"),
-        AddressTarget::None => String::new(),
+        AddressTarget::JumpTable(table) => format!("jt({table})").into(),
+        AddressTarget::None => ByteString::new(),
     };
     if show_relocation {
         write!(result, "@{}", address.relocation.name()).unwrap();
@@ -106,7 +118,7 @@ fn format_constant_address(address: &crate::x86::operands::ConstantAddress) -> S
     result
 }
 /// An addressing mode in AT&T layout; base and index are operand indices (`#1`).
-fn format_address(address: &crate::x86::operands::AddressProps) -> String {
+fn format_address(address: &crate::x86::operands::AddressProps) -> ByteString {
     let mut result = address
         .address
         .as_ref()
@@ -114,11 +126,11 @@ fn format_address(address: &crate::x86::operands::AddressProps) -> String {
         .unwrap_or_default();
     if let Some(segment) = address.segment {
         let constant = if result.is_empty() {
-            "0".to_string()
+            "0".into()
         } else {
             result
         };
-        result = format!("$x.segment.{}:{constant}", segment.name());
+        result = bformat!("$x.segment.{}:{}", segment.name(), constant);
     }
     if address.base < 0 && address.index < 0 {
         return if result.is_empty() {
@@ -140,34 +152,32 @@ fn format_address(address: &crate::x86::operands::AddressProps) -> String {
     result.push(')');
     result
 }
-fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
+fn format_machine_value(value: &crate::x86::operands::PropValue) -> ByteString {
     use crate::x86::operands::PropValue;
     match value {
-        PropValue::Int(n) => n.to_string(),
+        PropValue::Int(n) => n.to_string().into(),
         PropValue::Address(address) => format_constant_address(address),
         PropValue::Mem(address) => format_address(address),
         PropValue::Cond(code) => match code.name() {
-            Some(name) => format!("$x.{name}"),
-            None => format!("$x.{:#x}", code.0),
+            Some(name) => format!("$x.{name}").into(),
+            None => format!("$x.{:#x}", code.0).into(),
         },
-        PropValue::Template(text) => quote_string(&String::from_utf8_lossy(text)),
+        PropValue::Template(text) => quote_string(text),
 
         // Printed by name after the other fields (`attribute_texts`).
         PropValue::Probabilities(_) | PropValue::Profiled(_) | PropValue::Unpredictable(_) => {
-            String::new()
+            ByteString::new()
         }
-        PropValue::TrapSlots(slots) => slots
-            .iter()
-            .map(|(position, name)| format!("{position}: {}", quote_name(name)))
-            .collect::<Vec<_>>()
-            .join(", "),
-        PropValue::Asm(asm) => {
-            let entries: Vec<_> = asm
-                .entries
+        PropValue::TrapSlots(slots) => {
+            let slots: Vec<ByteString> = slots
                 .iter()
-                .map(|e| crate::mir_parse::scan::quote_string(&e.text()))
+                .map(|(position, name)| bformat!("{}: {}", position, quote_name(name)))
                 .collect();
-            let mut text = format!("({})", entries.join(", "));
+            join(&slots, ", ")
+        }
+        PropValue::Asm(asm) => {
+            let entries: Vec<_> = asm.entries.iter().map(|e| quote_string(e.text())).collect();
+            let mut text = bformat!("({})", join(&entries, ", "));
             if !asm.ties.is_empty() {
                 let ties: Vec<_> = asm
                     .ties
@@ -189,7 +199,7 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
                     write!(digits, "{limb:016x}").unwrap();
                 }
             }
-            format!("0x{}", if digits.is_empty() { "0" } else { &digits })
+            format!("0x{}", if digits.is_empty() { "0" } else { &digits }).into()
         }
     }
 }
@@ -221,7 +231,7 @@ fn numbered_jump_table(
     Some(numbered)
 }
 /// The `[...]` entries of an operation, as Python's generic printer writes them.
-fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -> Vec<String> {
+fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -> Vec<ByteString> {
     use generic::{GenericProps, SPECIAL_CALLS};
     let op = context.operation(o);
     // `x86.cmpxchg_pair` has the properties of `cmpxchg`.
@@ -234,7 +244,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             // A trap with nothing folded prints no entry.
             // A jump table is written with its number in block order, not its key.
             let region = op.block.map(|block| context.block(block).parent);
-            let mut attrs: Vec<String> = p
+            let mut attrs: Vec<ByteString> = p
                 .machine
                 .iter()
                 .filter(|v| {
@@ -255,14 +265,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             if let Some((Some(probabilities), profiled)) =
                 crate::x86::operands::select_hints(&p.machine)
             {
-                attrs.push(format!(
-                    "probabilities=({})",
-                    probabilities
-                        .iter()
-                        .map(|p| format!("0x{p:08x}"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
+                attrs.push(probabilities_text(probabilities));
                 if profiled {
                     attrs.push("profiled=true".into());
                 }
@@ -277,7 +280,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             GenericProps::LlvmSource(source) => source
                 .attributes
                 .iter()
-                .map(|(k, v)| format!("{k}={}", format_data(v)))
+                .map(|(k, v)| bformat!("{}={}", k, format_data(v)))
                 .collect(),
             _ => Vec::new(),
         };
@@ -291,8 +294,8 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
     let result_type = || op.results().first().map(|&v| &context.value(v).ty);
     let mut attrs = Vec::new();
     match &p.generic {
-        GenericProps::IConst(c) => return vec![c.value.to_string()],
-        GenericProps::FConst(c) => return vec![c.text.clone()],
+        GenericProps::IConst(c) => return vec![c.value.to_string().into()],
+        GenericProps::FConst(c) => return vec![c.text.as_str().into()],
         GenericProps::LlvmSource(source) => {
             // The metadata a `g.metadata_as_value` wraps is not printed.
             if source.payload != DataValue::Null && generic_op != GenericOp::MetadataAsValue {
@@ -317,13 +320,13 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             attrs.extend(
                 entries
                     .iter()
-                    .map(|(k, v)| format!("{k}={}", format_data(v))),
+                    .map(|(k, v)| bformat!("{}={}", k, format_data(v))),
             );
         }
         GenericProps::Arbitrary(arbitrary) => {
             return vec![match arbitrary.register_class {
                 None => "state".into(),
-                Some(class) => format!("x.{}", class.text_name()),
+                Some(class) => format!("x.{}", class.text_name()).into(),
             }];
         }
         generic => {
@@ -374,24 +377,22 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             attrs.extend(
                 fields
                     .iter()
-                    .map(|(k, v)| format!("{k}={}", format_data(v))),
+                    .map(|(k, v)| bformat!("{}={}", k, format_data(v))),
             );
             if let GenericProps::Select(select) = generic
                 && let Some(probabilities) = &select.probabilities
             {
                 attrs.retain(|a| !a.starts_with("probabilities="));
-                attrs.push(format!(
-                    "probabilities=({})",
-                    probabilities
-                        .iter()
-                        .map(|p| format!("0x{p:08x}"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
+                attrs.push(probabilities_text(probabilities));
             }
         }
     }
     attrs
+}
+/// `probabilities=(...)`: successor or select probabilities in hexadecimal.
+fn probabilities_text<T: std::fmt::LowerHex>(probabilities: &[T]) -> ByteString {
+    let texts: Vec<String> = probabilities.iter().map(|p| format!("0x{p:08x}")).collect();
+    format!("probabilities=({})", texts.join(", ")).into()
 }
 /// The names of the values: unnamed definitions are numbered in the order a dump shows them
 /// (`printed_operations`), independent of first use.
@@ -442,7 +443,7 @@ pub fn type_info_text(name: Option<&[u8]>) -> String {
     name.map_or("null".to_string(), |name| format!("@{}", format_name(name)))
 }
 
-pub fn print_function(context: &Context, function: &MIFunction) -> String {
+pub fn print_function(context: &Context, function: &MIFunction) -> ByteString {
     print_function_with_notes(context, function, &[])
 }
 
@@ -451,11 +452,11 @@ pub fn print_function_with_notes(
     context: &Context,
     function: &MIFunction,
     notes: &crate::mir::notes::NoteSet,
-) -> String {
+) -> ByteString {
     use crate::mir::notes::{NoteItem, write_notes};
     let printed = crate::mir::definition_order::printed_operations(context, function);
     let names = value_names_in(context, function, &printed);
-    let mut out = String::new();
+    let mut out = ByteString::new();
     write!(out, "func @{}", format_name(&function.name)).unwrap();
     for p in &function.properties {
         write!(out, " {}", p.keyword()).unwrap();
@@ -490,12 +491,8 @@ pub fn print_function_with_notes(
         }
     }
     if !function.block_addresses.is_empty() {
-        let labels: Vec<_> = function
-            .block_addresses
-            .iter()
-            .map(|label| quote_string(label))
-            .collect();
-        writeln!(out, "  block_addresses [{}]", labels.join(", ")).unwrap();
+        let labels: Vec<_> = function.block_addresses.iter().map(quote_string).collect();
+        bwrite!(&mut out, "  block_addresses [{}]\n", join(&labels, ", "));
     }
     if let Some(pool) = &function.constant_pool {
         out.push_str("  constant_pool {\n");
@@ -505,24 +502,22 @@ pub fn print_function_with_notes(
         out.push_str("  }\n");
     }
     if !function.context_data.is_empty() {
-        writeln!(
-            out,
-            "  context {}",
+        bwrite!(
+            &mut out,
+            "  context {}\n",
             format_data(&DataValue::Object(function.context_data.clone()))
-        )
-        .unwrap();
+        );
     }
     for &b in function.blocks(context) {
         let block = context.block(b);
-        write!(out, "  ^{}", quote_block_name(&block.label)).unwrap();
+        bwrite!(&mut out, "  ^{}", quote_block_name(&block.label));
         if !block.arguments().is_empty() {
-            let args = block
+            let args: Vec<ByteString> = block
                 .arguments()
                 .iter()
-                .map(|&v| format!("{}:{}", names[&v], context.value(v).ty))
-                .collect::<Vec<_>>()
-                .join(", ");
-            write!(out, "({args})").unwrap();
+                .map(|&v| bformat!("{}:{}", names[&v], TypeText(&context.value(v).ty)))
+                .collect();
+            bwrite!(&mut out, "({})", join(&args, ", "));
         }
         let p = &block.properties;
         if p.alignment != 1 {
@@ -544,7 +539,7 @@ pub fn print_function_with_notes(
             out.push_str(" abnormal_entry");
         }
         if let Some(label) = &p.block_address {
-            write!(out, " block_address={}", quote_string(label)).unwrap();
+            bwrite!(&mut out, " block_address={}", quote_string(label));
         }
         if let Some(weight) = p.irr_loop_weight {
             write!(out, " irr_loop_weight={weight}").unwrap();
@@ -555,13 +550,12 @@ pub fn print_function_with_notes(
             let op = context.operation(o);
             out.push_str("    ");
             if !op.results().is_empty() {
-                let results = op
+                let results: Vec<ByteString> = op
                     .results()
                     .iter()
-                    .map(|&v| format!("{}:{}", names[&v], context.value(v).ty))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                write!(out, "{results} = ").unwrap();
+                    .map(|&v| bformat!("{}:{}", names[&v], TypeText(&context.value(v).ty)))
+                    .collect();
+                bwrite!(&mut out, "{} = ", join(&results, ", "));
             }
             let name = context.op_name(op.name);
             let alias = if name.namespace.as_deref() == Some(crate::mir::x86_ops::NAMESPACE) {
@@ -582,20 +576,13 @@ pub fn print_function_with_notes(
             if let Some(block_properties) = block_properties
                 && let Some(probabilities) = &block_properties.successor_probabilities
             {
-                attrs.push(format!(
-                    "probabilities=({})",
-                    probabilities
-                        .iter()
-                        .map(|p| format!("0x{p:08x}"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
+                attrs.push(probabilities_text(probabilities));
                 if block_properties.profiled_probabilities {
                     attrs.push("profiled=true".into());
                 }
             }
             if !attrs.is_empty() {
-                write!(out, " [{}]", attrs.join(", ")).unwrap();
+                bwrite!(&mut out, " [{}]", join(&attrs, ", "));
             }
             for (i, &operand) in op.operands().iter().enumerate() {
                 write!(
@@ -606,7 +593,7 @@ pub fn print_function_with_notes(
                 )
                 .unwrap();
                 if let Some(Some(ty)) = p.operand_constraints.get(i) {
-                    write!(out, ":{ty}").unwrap();
+                    bwrite!(&mut out, ":{}", TypeText(ty));
                 }
             }
             out.push('\n');
@@ -614,12 +601,11 @@ pub fn print_function_with_notes(
         }
         for &e in block.outgoing() {
             let edge = context.edge(e);
-            write!(
-                out,
+            bwrite!(
+                &mut out,
                 "    > ^{}",
                 quote_block_name(&context.block(edge.dest).label)
-            )
-            .unwrap();
+            );
             for (i, &operand) in edge.operands().iter().enumerate() {
                 write!(
                     out,
@@ -635,14 +621,13 @@ pub fn print_function_with_notes(
     if !function.stack_objects.is_empty() || function.frame_size != 0 {
         out.push_str("  frame {\n");
         for slot in &function.stack_objects {
-            write!(
-                out,
+            bwrite!(
+                &mut out,
                 "    {}: size={}, align={}",
                 quote_name(&slot.name),
                 slot.size_bytes,
                 slot.alignment
-            )
-            .unwrap();
+            );
             if slot.does_not_escape {
                 out.push_str(", does_not_escape=true");
             }
@@ -694,12 +679,12 @@ pub fn print_function_with_notes(
     if !tables.is_empty() {
         out.push_str("  jump_tables {\n");
         for (index, (block, table)) in tables.iter().enumerate() {
-            write!(
-                out,
-                "    {index}: ^{}",
+            bwrite!(
+                &mut out,
+                "    {}: ^{}",
+                index,
                 quote_block_name(&context.block(*block).label)
-            )
-            .unwrap();
+            );
             for slot in &table.entries {
                 write!(out, ", {slot}").unwrap();
             }
@@ -710,8 +695,8 @@ pub fn print_function_with_notes(
     out.push_str("}\n");
     out
 }
-pub fn print_file(module: &Module) -> String {
-    let mut out = format!(
+pub fn print_file(module: &Module) -> ByteString {
+    let mut out = bformat!(
         "target triple = {}\ntarget datalayout = {}\n",
         quote_string(&module.target.triple),
         quote_string(&module.target.data_layout)
@@ -725,12 +710,15 @@ pub fn print_file(module: &Module) -> String {
         }
     } else if !module.data_blocks.is_empty() {
         out.push_str("data {\n");
-        let functions: String = module
+        let functions: ByteString = module
             .functions
             .iter()
             .zip(&module.contexts)
             .map(|(f, context)| print_function(context, f))
             .collect();
+        // The search for the names the functions mention takes text; a name that is no UTF-8
+        // is in its escaped spelling, which no declaration of the data blocks matches.
+        let functions = functions.to_text();
         for block in &module.data_blocks {
             out.push_str(&prune_declarations(&block.text, &functions));
         }
@@ -749,7 +737,7 @@ pub fn print_file(module: &Module) -> String {
         out.push_str("x = import x86\n");
     }
     for (f, context) in module.functions.iter().zip(&module.contexts) {
-        out.push_str(&print_function(context, f));
+        out.push_bytes(&print_function(context, f));
     }
     out
 }
@@ -986,8 +974,8 @@ pub struct FilePrinter {
 
 impl FilePrinter {
     /// The target lines, and the printer for the functions.
-    pub fn new(module: &Module, extra: Vec<crate::llvm_ir::ValueId>) -> (Self, String) {
-        let header = format!(
+    pub fn new(module: &Module, extra: Vec<crate::llvm_ir::ValueId>) -> (Self, ByteString) {
+        let header = bformat!(
             "target triple = {}\ntarget datalayout = {}\n",
             quote_string(&module.target.triple),
             quote_string(&module.target.data_layout)
@@ -1006,7 +994,7 @@ impl FilePrinter {
 
     /// The text for one function of the module: its data block if it needs one, the import of
     /// the dialect, and the function.
-    pub fn function(&mut self, module: &Module, index: usize) -> String {
+    pub fn function(&mut self, module: &Module, index: usize) -> ByteString {
         self.function_with_notes(module, index, &[])
     }
 
@@ -1016,9 +1004,9 @@ impl FilePrinter {
         module: &Module,
         index: usize,
         notes: &crate::mir::notes::NoteSet,
-    ) -> String {
+    ) -> ByteString {
         let function = &module.functions[index];
-        let mut out = String::new();
+        let mut out = ByteString::new();
         if let Some(data) = &module.data {
             let mut roots = function_roots(&module.contexts[index], function, data);
             if !self.started {
@@ -1044,7 +1032,7 @@ impl FilePrinter {
             out.push_str("x = import x86\n");
             self.x86_imported = true;
         }
-        out.push_str(&print_function_with_notes(
+        out.push_bytes(&print_function_with_notes(
             &module.contexts[index],
             function,
             notes,

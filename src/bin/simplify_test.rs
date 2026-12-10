@@ -19,7 +19,12 @@ fn main() {
     let mut status = 0;
     for (label, text) in texts {
         match llparse::driver::simplify_test(&text) {
-            Ok(out) => print!("{out}"),
+            Ok(out) => {
+                use std::io::Write;
+                std::io::stdout()
+                    .write_all(&out)
+                    .expect("writable standard output");
+            }
             Err(error) => {
                 println!("ERROR {label}: {error}");
                 status = 1;

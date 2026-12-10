@@ -28,7 +28,7 @@ fn canonical_x86_corpus_round_trips() {
                 if let Some(error) = module.verify().first() {
                     failures.push(format!("{name}: verify: {}", error.message));
                 }
-                if llparse::mir_print::print_file(&module) != text {
+                if llparse::mir_print::print_file(&module).into_utf8().unwrap() != text {
                     failures.push(format!("{name}: printed text differs"));
                 }
             }

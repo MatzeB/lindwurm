@@ -365,7 +365,8 @@ impl LlvmType {
     pub fn mir_text(&self) -> String {
         let text = self.to_string();
         if matches!(self, Self::Function { .. }) || text.starts_with("target(") {
-            crate::mir_parse::quote_string(&text)
+            // The quoted text of a `str` is UTF-8.
+            crate::mir_parse::quote_string(&text).to_text()
         } else {
             text
         }

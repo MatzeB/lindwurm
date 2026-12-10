@@ -44,7 +44,10 @@ fn check_fixtures(directory: &str, stop_after: &str, at_least: usize) {
         }
         let text = std::fs::read_to_string(&path).unwrap();
         let expected = std::fs::read_to_string(path.with_extension("mi")).unwrap();
-        let actual = driver::compile(&path.to_string_lossy(), &text, &options).unwrap();
+        let actual = driver::compile(&path.to_string_lossy(), &text, &options)
+            .unwrap()
+            .into_utf8()
+            .unwrap();
         assert_eq!(actual, expected, "{}", path.display());
         checked += 1;
     }
@@ -64,7 +67,10 @@ fn a_mir_file_runs_the_pass_from_its_own_data() {
         },
         ..Options::default()
     };
-    let transferred = driver::compile("a.ll", &text, &stop("isel.llvm2mir.llvm2mir")).unwrap();
+    let transferred = driver::compile("a.ll", &text, &stop("isel.llvm2mir.llvm2mir"))
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     let options = Options {
         selection: Selection {
             run_pass: Some(vec!["x86.isel.call_rewrites.x86_rewrite_libcalls".into()]),
@@ -72,7 +78,10 @@ fn a_mir_file_runs_the_pass_from_its_own_data() {
         },
         ..Options::default()
     };
-    let rewritten = driver::compile("a.mi", &transferred, &options).unwrap();
+    let rewritten = driver::compile("a.mi", &transferred, &options)
+        .unwrap()
+        .into_utf8()
+        .unwrap();
     assert!(
         rewritten.contains("g.builtin_call [callee_name=\"llvm.sqrt.f64\""),
         "{rewritten}"
