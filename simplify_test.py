@@ -48,7 +48,7 @@ from isel.generic_simplify import (
 )
 from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
-from llvm_ir.keywords import InvalidKeywordError
+from llvm_ir.keywords import InvalidKeywordError, decode_keyword
 from llvm_ir.module import Module
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
@@ -124,8 +124,12 @@ def _default_combinespec() -> Path:
 def _transfer(function: Function, name: str) -> MIFunction:
     source = function.parent
     target = MITarget(
-        source.target_triple.decode() or "unknown-unknown-unknown",
-        source.data_layout.specification_bytes.decode() or "e",
+        decode_keyword(
+            source.target_triple or b"unknown-unknown-unknown", "target triple"
+        ),
+        decode_keyword(
+            source.data_layout.specification_bytes or b"e", "target datalayout"
+        ),
     )
     mir = llvm2mir(function, module=MIModule(target, data=source))
     mir.name = name
@@ -278,7 +282,7 @@ class Counts:
 
 
 def _check_file(path: Path, check_all: bool, verbose: bool, counts: Counts) -> None:
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8", errors="surrogateescape")
     missing = set(_MISSING.findall(text))
     module = _parse(text, path.name)
     if module is None:
@@ -358,7 +362,7 @@ def _simplify_module(text: str, label: str) -> int:
 
 def _spec(path: Path) -> str | None:
     """The specification an example file's `; Rule:` header names."""
-    match = _RULE.search(path.read_text(encoding="utf-8"))
+    match = _RULE.search(path.read_text(encoding="utf-8", errors="surrogateescape"))
     return match.group(1) if match else None
 
 
@@ -406,7 +410,9 @@ def main() -> int:
         return _simplify_module(sys.stdin.read(), "<stdin>")
     status = 0
     for path in args.files:
-        status |= _simplify_module(path.read_text(encoding="utf-8"), str(path))
+        status |= _simplify_module(
+            path.read_text(encoding="utf-8", errors="surrogateescape"), str(path)
+        )
     return status
 
 
