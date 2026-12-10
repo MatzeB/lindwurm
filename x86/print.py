@@ -8,12 +8,16 @@ from ir.print import PrintContext, format_name
 from isel.generic_print import print_attributes as print_generic_attributes
 from isel.generic_print import print_type as print_generic_type
 from mir.jump_table import MIJumpTable, jump_tables
-from mir.mifunction import MIFunction, get_stack_object_name, operation_function
+from mir.mifunction import MIFunction, operation_function
 from mir.mioperation import is_mi_operation
 from mir.mistack import StackObject
 from mir.registers import RegisterClass
 from mir_parse.scan import quote_string
-from mir_print.print import format_probabilities, format_successor_probabilities
+from mir_print.print import (
+    format_probabilities,
+    format_stack_object_name,
+    format_successor_probabilities,
+)
 from mir_print.print import print_context as mir_print_context
 
 from .fp80_expression import ExpressionProgram
@@ -40,7 +44,7 @@ def _constant_address_str(address: ConstantAddress, function: MIFunction | None)
     relocation = address.relocation
     show_relocation = relocation is not RelocationType.ABSOLUTE
     if isinstance(symbol, StackObject):
-        result = get_stack_object_name(function, symbol)
+        result = format_stack_object_name(function, symbol)
         # The name already says this is a frame slot, so STACK_ADDRESS adds
         # nothing. Any other relocation on one is a bug worth seeing.
         show_relocation = relocation is not RelocationType.STACK_ADDRESS
@@ -173,7 +177,7 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         if properties.slots:
             function = operation_function(operation)
             kept = ", ".join(
-                f"{position}: {get_stack_object_name(function, slot)}"
+                f"{position}: {format_stack_object_name(function, slot)}"
                 for position, slot in zip(
                     properties.folded, properties.slots, strict=True
                 )

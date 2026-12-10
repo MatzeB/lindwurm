@@ -548,7 +548,7 @@ def get_value_name(value: Value | Block) -> str:
 def get_stack_object_name(
     function: MIFunction | None, stack_object: StackObject
 ) -> str:
-    """Name a frame slot the way values are named: lazily, and per function.
+    """Get the unquoted name of a frame slot, assigned lazily per function.
 
     The spiller creates slots before they need a printable name. On first use,
     the function records both the object and its name, keeping the association

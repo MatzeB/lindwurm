@@ -1,0 +1,40 @@
+// RUN: --run-pass=x86.frame.x86_layout_frame --reparse-after=x86.frame.x86_layout_frame
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @quoted_slots scheduled registers_assigned {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:state, %11:contents("slot-dash") = x.MOV64mr ["slot-dash"] %0:state, %1:x.gr64, %9:state
+    %12:state, %13:contents("slot space") = x.MOV64mr ["slot space"] %10:state, %1:x.gr64, %9:state
+    %14:state, %15:contents("slot\FF") = x.MOV64mr ["slot\FF"] %12:state, %1:x.gr64, %9:state
+    %16:state, %17:x.gr64[x.rax] = x.MOV64rm ["slot\FF"] %14:state, %9:state, %15:contents("slot\FF")
+    x.RET64
+    > ^exit %16, %17, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+  frame {
+    "slot-dash": size=8, align=8, does_not_escape=true, model=ssa
+    "slot space": size=8, align=8, does_not_escape=true, model=ssa
+    "slot\FF": size=8, align=8, does_not_escape=true, model=ssa
+  }
+}
+// ```output
+// func @quoted_slots scheduled registers_assigned frame_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:contents("slot-dash") = x.MOV64mr ["slot-dash"] %0:state, %1:x.gr64, %9:state
+//     %12:state, %13:contents("slot space") = x.MOV64mr ["slot space"] %10:state, %1:x.gr64, %9:state
+//     %14:state, %15:contents("slot\FF") = x.MOV64mr ["slot\FF"] %12:state, %1:x.gr64, %9:state
+//     %16:state, %17:x.gr64[x.rax] = x.MOV64rm ["slot\FF"] %14:state, %9:state, %15:contents("slot\FF")
+//     x.RET64
+//     > ^exit %16, %17, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+//   frame {
+//     "slot-dash": size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     "slot space": size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     "slot\FF": size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     size=8
+//   }
+// }
+// ```

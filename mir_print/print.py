@@ -20,7 +20,13 @@ from io import StringIO
 from typing import TextIO
 
 from ir.ir import TERMINATOR, Block, Operation, Type, Value, value_block
-from ir.print import PrintContext, format_name, print_block, print_operation
+from ir.print import (
+    PrintContext,
+    format_name,
+    format_string,
+    print_block,
+    print_operation,
+)
 from llvm_ir.globals import GlobalVariable
 from llvm_print.print import print_attributes as llvm_print_attributes
 from llvm_print.print import print_context as llvm_print_context
@@ -52,6 +58,7 @@ from mir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
+from mir.mistack import StackObject
 from mir.mistate import StateType
 from mir.mitarget import MITarget
 from mir.module_data import data_block
@@ -119,10 +126,18 @@ class MIValueNames:
         return quote_name(name)
 
 
+def format_stack_object_name(function: MIFunction | None, slot: StackObject) -> str:
+    """A name in the bare MIR slot grammar, where '-' requires quotes."""
+    name = get_stack_object_name(function, slot)
+    if name.isascii():
+        return quote_name(name)
+    return format_string(name.encode("utf-8", errors="surrogateescape"))
+
+
 def _print_contents_type(out: PrintContext, type: StackContentsType) -> None:
     names = out.value_names
     assert isinstance(names, MIValueNames)
-    name = get_stack_object_name(names.function, type.stack_object)
+    name = format_stack_object_name(names.function, type.stack_object)
     out.write(f":contents({name})")
 
 
@@ -279,7 +294,7 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
 
     out.write("  frame {\n")
     for stack_object in stack_objects:
-        name = get_stack_object_name(function, stack_object)
+        name = format_stack_object_name(function, stack_object)
         out.write(
             f"    {name}: size={stack_object.size_bytes}, "
             f"align={stack_object.alignment}"

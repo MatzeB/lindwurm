@@ -393,6 +393,10 @@ The `.mi` spelling is intentionally distinct from LLVM's `.mir` extension.
 See [Single-pass MIR tests](mir_tests.md) for capture commands, pass selection,
 and the literal-output update workflow.
 
+Frame slot names use quotes when they contain characters outside the bare
+identifier grammar. For example, `"saved-reg"` names the same slot in the
+frame block, in an address, and in `contents("saved-reg")`.
+Bytes outside UTF-8 use hexadecimal escapes such as `\FF`.
 Frame slots can carry `does_not_escape=true`, `lifetime_scoped=true`, and
 `model=direct` or `model=ssa` guarantees after their size and alignment.
 `lifetime_scoped` records whole-object lifetime regions checked against explicit
