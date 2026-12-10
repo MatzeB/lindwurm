@@ -619,9 +619,17 @@ fn expand_ptrmask(
 /// with a wider product (Python's `_expand_overflow`).
 fn expand_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let name = cx.callee_name(operation).unwrap_or_default();
-    let fields: Vec<&str> = name.splitn(5, '.').collect();
-    let (kind, width) = (fields[1].to_string(), fields[4]);
-    if width != "i128" {
+    let kind = name.split('.').nth(1).unwrap_or_default().to_string();
+    let LlvmType::Struct { fields, .. } = cx.value_type(cx.result(operation)) else {
+        return false;
+    };
+    let [LlvmType::Integer(bits), _] = fields[..] else {
+        return false;
+    };
+    if bits > 128 {
+        return false;
+    }
+    if bits <= 64 {
         return kind == "umul"
             && expand_intrinsic(
                 cx,
@@ -647,9 +655,35 @@ fn expand_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
         }
         extracts.push(reader);
     }
-    let (product, overflow) =
-        crate::isel::wide_integers::expand_i128_overflow(cx, operation, &kind)
-            .expect("a valid intrinsic");
+    let arguments = cx.call_arguments(operation);
+    let [mut first, mut second] = arguments[..] else {
+        panic!("Invalid arithmetic-with-overflow intrinsic");
+    };
+    let (product, overflow) = if bits < 128 {
+        let block = cx.block_of(operation);
+        let carrier = LlvmType::Integer(128);
+        let extend = if kind.starts_with('s') {
+            GenericOp::Sext
+        } else {
+            GenericOp::Zext
+        };
+        first = cx.build_value(block, extend, &carrier, &[first], Cast::new());
+        second = cx.build_value(block, extend, &carrier, &[second], Cast::new());
+        let (result, overflow) =
+            crate::isel::wide_integers::i128_overflow_parts(cx, operation, &kind, first, second)
+                .expect("a valid intrinsic");
+        narrow_overflow_result(
+            cx,
+            block,
+            &LlvmType::Integer(bits),
+            result,
+            Some(overflow),
+            extend,
+        )
+    } else {
+        crate::isel::wide_integers::i128_overflow_parts(cx, operation, &kind, first, second)
+            .expect("a valid intrinsic")
+    };
     for extract in extracts {
         let GenericProps::Indices(indices) = matchers::generic(cx.context, extract) else {
             panic!("an extractvalue's indices");
@@ -665,6 +699,34 @@ fn expand_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
     }
     replace_pure(cx.context, operation, product);
     true
+}
+
+/// The value narrowed to the original width and whether it overflowed: the carrier overflowed
+/// or extending the narrowed result does not give the wide one (Python's
+/// `_narrow_overflow_result`).
+fn narrow_overflow_result(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    block: crate::ir::BlockId,
+    ty: &LlvmType,
+    result: ValueId,
+    overflow: Option<ValueId>,
+    extend: GenericOp,
+) -> (ValueId, ValueId) {
+    let narrow = cx.build_value(block, GenericOp::Trunc, ty, &[result], Cast::new());
+    let wide = cx.value_type(result);
+    let extended = cx.build_value(block, extend, &wide, &[narrow], Cast::new());
+    let flag = LlvmType::Integer(1);
+    let mut lost = cx.build_value(
+        block,
+        GenericOp::Icmp,
+        &flag,
+        &[extended, result],
+        crate::mir::generic::Compare::new(crate::mir::generic::Predicate::Ne),
+    );
+    if let Some(overflow) = overflow {
+        lost = cx.build_value(block, GenericOp::Or, &flag, &[overflow, lost], BinOp::new());
+    }
+    (narrow, lost)
 }
 
 fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
@@ -1549,10 +1611,66 @@ fn overflow_widths(kind: &str) -> &'static [u32] {
     }
 }
 
+/// `llvm.{kind}.with.overflow` of a native width: the result and the overflow bit (Python's
+/// `_native_multiply_with_overflow`).
+fn native_multiply_with_overflow(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    block: crate::ir::BlockId,
+    kind: &str,
+    ty: &LlvmType,
+    first: ValueId,
+    second: ValueId,
+) -> (ValueId, ValueId) {
+    let LlvmType::Integer(bits) = ty else {
+        panic!("an integer type");
+    };
+    let flag = LlvmType::Integer(1);
+    let pair_type = LlvmType::Struct {
+        fields: vec![ty.clone(), flag.clone()],
+        packed: false,
+    };
+    let signature = LlvmType::Function {
+        result: Box::new(pair_type.clone()),
+        parameters: vec![ty.clone(), ty.clone()],
+        variadic: false,
+    };
+    let mut fields = Fields::new().function_type(&signature).num_arguments(2);
+    fields.set("callee_name", format!("llvm.{kind}.with.overflow.i{bits}"));
+    fields.set(
+        "attributes",
+        crate::isel::call_state::unordered_attributes(),
+    );
+    let properties =
+        build_call_properties(GenericOp::BuiltinCall, fields, None).expect("a builtin call");
+    let call = build(
+        cx.context,
+        block,
+        GenericOp::BuiltinCall,
+        &[first, second],
+        properties,
+    );
+    let pair = cx.context.add_result(call, (&pair_type).result_type());
+    let result = cx.build_value(
+        block,
+        GenericOp::ExtractValue,
+        ty,
+        &[pair],
+        Indices::new(vec![0]),
+    );
+    let overflow = cx.build_value(
+        block,
+        GenericOp::ExtractValue,
+        &flag,
+        &[pair],
+        Indices::new(vec![1]),
+    );
+    (result, overflow)
+}
+
 /// `llvm.{s,u}{add,sub,mul}.with.overflow` of a width without an instruction that reports the
 /// overflow in its flags, such as i4, which clang makes of a switch on a narrow field, or an i8
-/// multiplication: the arithmetic in a wider type that holds every result, where it overflowed if
-/// extending the narrow result again does not give the wide one (Python's
+/// multiplication: the arithmetic in a wider type. It overflowed if the carrier overflows or
+/// extending the narrowed result does not give the wide one (Python's
 /// `_widen_overflow_arithmetic`).
 fn widen_overflow_arithmetic(
     cx: &mut RewriteContext<'_, GenericExtra>,
@@ -1595,10 +1713,11 @@ fn widen_overflow_arithmetic(
     } else {
         bits + 1
     };
-    let Some(wide_bits) = [8, 16, 32, 64].into_iter().find(|&n| n >= needed) else {
+    let wide_bits = [8, 16, 32, 64].into_iter().find(|&n| n >= needed);
+    if wide_bits.is_none() && !(arithmetic == "mul" && bits < 64) {
         return false;
-    };
-    let wide = LlvmType::Integer(wide_bits);
+    }
+    let wide = LlvmType::Integer(wide_bits.unwrap_or(64));
     let extend = if signed {
         GenericOp::Sext
     } else {
@@ -1608,16 +1727,16 @@ fn widen_overflow_arithmetic(
     let arguments = cx.call_arguments(operation);
     let first = cx.build_value(block, extend, &wide, &[arguments[0]], Cast::new());
     let second = cx.build_value(block, extend, &wide, &[arguments[1]], Cast::new());
-    let exact = cx.build_value(block, op, &wide, &[first, second], BinOp::new());
-    let narrow = cx.build_value(block, GenericOp::Trunc, &ty, &[exact], Cast::new());
-    let again = cx.build_value(block, extend, &wide, &[narrow], Cast::new());
-    let overflow = cx.build_value(
-        block,
-        GenericOp::Icmp,
-        LlvmType::Integer(1),
-        &[again, exact],
-        crate::mir::generic::Compare::new(crate::mir::generic::Predicate::Ne),
-    );
+    let (result, carrier_overflow) = if wide_bits.is_none() {
+        let (result, overflow) =
+            native_multiply_with_overflow(cx, block, &kind, &wide, first, second);
+        (result, Some(overflow))
+    } else {
+        let result = cx.build_value(block, op, &wide, &[first, second], BinOp::new());
+        (result, None)
+    };
+    let (narrow, overflow) =
+        narrow_overflow_result(cx, block, &ty, result, carrier_overflow, extend);
     let poison = build_poison(cx.context, cx.function, &pair_type);
     let pair = cx.build_value(
         block,

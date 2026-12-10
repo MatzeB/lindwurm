@@ -531,16 +531,14 @@ fn carry_chain<X>(
 }
 
 /// An i128 result and overflow bit of `llvm.{kind}.with.overflow.i128` with carry operations
-/// (Python's `expand_i128_overflow`).
-pub fn expand_i128_overflow<X>(
+/// (Python's `i128_overflow_parts`).
+pub fn i128_overflow_parts<X>(
     cx: &mut RewriteContext<'_, X>,
     operation: OperationId,
     kind: &str,
+    first: ValueId,
+    second: ValueId,
 ) -> R<(ValueId, ValueId)> {
-    let arguments = cx.call_arguments(operation);
-    let [first, second] = arguments[..] else {
-        return Err("Invalid arithmetic-with-overflow intrinsic".into());
-    };
     if kind == "umul" {
         return i128_unsigned_product(cx, operation, first, second);
     }
