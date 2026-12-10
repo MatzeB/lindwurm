@@ -1,7 +1,9 @@
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperationId, ValueId};
 use crate::mir::*;
-use crate::mir_parse::scan::{quote_block_name, quote_name, quote_string, simple_name};
+use crate::mir_parse::scan::{
+    quote_block_name, quote_bytes, quote_name, quote_string, simple_name,
+};
 use std::fmt::Write;
 
 pub(super) fn format_data(value: &DataValue) -> String {
@@ -14,10 +16,7 @@ pub(super) fn format_data(value: &DataValue) -> String {
         DataValue::TypedSymbol(ty, s) => format!("{ty} @{}", format_name(s)),
         DataValue::Enum(s) => format!("${s}"),
         DataValue::Type(t) => t.to_string(),
-        DataValue::Bytes(bytes) => {
-            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            format!("bytes({})", quote_string(&hex))
-        }
+        DataValue::Bytes(bytes) => quote_bytes(bytes),
         DataValue::Constructor(name, fields) => format!(
             "{name}({})",
             fields

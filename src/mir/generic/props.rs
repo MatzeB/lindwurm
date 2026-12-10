@@ -25,7 +25,7 @@ impl Flags {
             .map(|(b, _)| *b)
     }
 }
-/// Bytes, printed `bytes("hex")`.
+/// Bytes, printed `b"..."`.
 pub type Bytes = Vec<u8>;
 /// An LLVM type, kept as `Type::Llvm` text until MIR owns LLVM types.
 pub type LlvmType = Type;
@@ -112,7 +112,7 @@ impl Field for Bytes {
     fn from_data(value: &DataValue) -> Result<Self, String> {
         match value {
             DataValue::Bytes(b) => Ok(b.clone()),
-            _ => Err("expected bytes(\"...\")".into()),
+            _ => Err("expected b\"...\"".into()),
         }
     }
     fn to_data(&self) -> DataValue {

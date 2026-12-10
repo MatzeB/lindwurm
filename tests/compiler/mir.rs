@@ -284,7 +284,7 @@ func @f {
     %d:llvm<i32>, %2:state = g.udiv %a, %b, %1
     %g:llvm<ptr> = g.global [@g]
     %3:state = g.call [function_type=llvm<"void (ptr)">] %g, %q, %2
-    %4:state = g.inline_asm_call [asm_string=bytes("6e6f70"), constraints=bytes(""), function_type=llvm<"void ()">, side_effects=true] %3
+    %4:state = g.inline_asm_call [asm_string=b"nop", constraints=b"", function_type=llvm<"void ()">, side_effects=true] %3
     %5:llvm<i32> = g.iconst [1]
     %6:llvm<i32> = g.iconst [2]
     %p:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %5

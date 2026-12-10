@@ -49,7 +49,7 @@ func @through_frame {
     %1:llvm<i32> = g.iconst [0]
     %frame:llvm<ptr>, %2:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.frameaddress.p0", function_type=llvm<"ptr (i32)">] %1, %0
     %depth:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 ()">] %callee, %2
-    %4:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("72"), function_type=llvm<"void (ptr)">, side_effects=true] %frame, %3
+    %4:state = g.inline_asm_call [asm_string=b"", constraints=b"r", function_type=llvm<"void (ptr)">, side_effects=true] %frame, %3
     g.return
     > ^exit %4, %depth
   ^exit(%5:state, %6:llvm<i32>):

@@ -40,11 +40,11 @@ func @volatile {
 func @atomic {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
     %a:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.sequentially_consistent] %p, %0
-    %b:llvm<i32>, %2:state = g.load [align=4, ordering=$g.ordering.acquire, sync_scope=bytes("73696e676c65746872656164"), volatile=true] %p, %1
+    %b:llvm<i32>, %2:state = g.load [align=4, ordering=$g.ordering.acquire, sync_scope=b"singlethread", volatile=true] %p, %1
     %3:state = g.store [align=4, ordering=$g.ordering.release] %x, %p, %2
-    %4:state = g.store [align=8, ordering=$g.ordering.unordered, sync_scope=bytes("637573746f6d"), volatile=true] %x, %p, %3
+    %4:state = g.store [align=8, ordering=$g.ordering.unordered, sync_scope=b"custom", volatile=true] %x, %p, %3
     %5:state = g.fence [ordering=$g.ordering.sequentially_consistent] %4
-    %6:state = g.fence [ordering=$g.ordering.acquire_release, sync_scope=bytes("73696e676c65746872656164")] %5
+    %6:state = g.fence [ordering=$g.ordering.acquire_release, sync_scope=b"singlethread"] %5
     g.return
     > ^exit %6, %a
   ^exit(%7:state, %8:llvm<i32>):
@@ -52,7 +52,7 @@ func @atomic {
 func @compare_exchange {
   ^entry(%0:state, %p:llvm<ptr>, %old:llvm<i32>, %new:llvm<i32>, %q:llvm<ptr>):
     %strong:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %old, %new, %0
-    %weak:llvm<{ i32, i1 }>, %2:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire, sync_scope=bytes("73696e676c65746872656164"), volatile=true, weak=true] %p, %old, %new, %1
+    %weak:llvm<{ i32, i1 }>, %2:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire, sync_scope=b"singlethread", volatile=true, weak=true] %p, %old, %new, %1
     %3:llvm<ptr> = g.constant [constant="ptr null"]
     %pointers:llvm<{ ptr, i1 }>, %4:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.sequentially_consistent] %p, %q, %3, %2
     %done:llvm<i1> = g.extract_value [indices=(1)] %weak
@@ -65,7 +65,7 @@ func @read_modify_write {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %f:llvm<float>):
     %a:llvm<i32>, %1:state = g.atomic_rmw [operation="xchg", ordering=$g.ordering.sequentially_consistent] %p, %x, %0
     %b:llvm<i32>, %2:state = g.atomic_rmw [operation="add", ordering=$g.ordering.monotonic] %p, %a, %1
-    %c:llvm<i32>, %3:state = g.atomic_rmw [align=8, operation="nand", ordering=$g.ordering.acquire_release, sync_scope=bytes("73696e676c65746872656164"), volatile=true] %p, %b, %2
+    %c:llvm<i32>, %3:state = g.atomic_rmw [align=8, operation="nand", ordering=$g.ordering.acquire_release, sync_scope=b"singlethread", volatile=true] %p, %b, %2
     %d:llvm<i32>, %4:state = g.atomic_rmw [operation="umax", ordering=$g.ordering.sequentially_consistent] %p, %c, %3
     %e:llvm<float>, %5:state = g.atomic_rmw [operation="fadd", ordering=$g.ordering.sequentially_consistent] %p, %f, %4
     %g:llvm<i32>, %6:state = g.atomic_rmw [operation="usub_sat", ordering=$g.ordering.sequentially_consistent] %p, %d, %5

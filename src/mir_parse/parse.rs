@@ -295,6 +295,20 @@ impl<'a> Parser<'a> {
                     if text.is_empty() {
                         return Err(self.error("empty type parameter"));
                     }
+                    // A quoted type string reads its escapes as every quoted string does
+                    // (`\HH` included), so it holds the text Python's scanner gives.
+                    if let [
+                        Token {
+                            kind: Kind::Quoted(decoded),
+                            ..
+                        },
+                        Token {
+                            kind: Kind::End, ..
+                        },
+                    ] = &crate::mir_parse::scan::scan(text)[..]
+                    {
+                        return Ok(crate::mir_parse::scan::quote_string(decoded));
+                    }
                     return Ok(text.to_string());
                 }
             }
@@ -559,19 +573,13 @@ impl<'a> Parser<'a> {
                 }
                 Ok(DataValue::Number(s))
             }
+            Kind::QuotedBytes(data) => {
+                let data = data.clone();
+                self.bump();
+                Ok(DataValue::Bytes(data))
+            }
             Kind::Word(s) if s == "bytes" && self.tokens[self.pos + 1].kind == Kind::Punct('(') => {
-                self.bump();
-                self.bump();
-                let hex = self.quoted()?;
-                self.expect(')')?;
-                if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return Err(self.error("bytes() takes an even number of hexadecimal digits"));
-                }
-                let bytes = (0..hex.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                    .collect();
-                Ok(DataValue::Bytes(bytes))
+                Err(self.error("byte strings are written b\"...\", not 'bytes(\"...\")'"))
             }
             Kind::Word(s)
                 if s.starts_with(|c: char| c.is_ascii_uppercase())

@@ -232,7 +232,7 @@ pub enum DataValue {
     TypedSymbol(String, String),
     Enum(String),
     Type(Type),
-    /// `bytes("68656c6c6f")`
+    /// `b"hello"`
     Bytes(Vec<u8>),
     /// A record value such as `Attribute(name="align", argument=4, is_string=false)`.
     Constructor(String, Vec<(String, DataValue)>),

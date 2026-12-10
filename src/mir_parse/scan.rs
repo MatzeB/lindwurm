@@ -2,6 +2,8 @@
 pub(crate) enum Kind {
     Word(String),
     Quoted(String),
+    /// A byte string, `b"..."` (Python's `QuotedBytes`).
+    QuotedBytes(Vec<u8>),
     Punct(char),
     Newline,
     End,
@@ -64,10 +66,21 @@ pub(crate) fn scan_from(input: &str, offset: usize, line: usize, column: usize) 
             line += 1;
             column = 1;
             Kind::Newline
-        } else if b == b'"' {
+        } else if b == b'"'
+            || (b == b'b'
+                && bytes.get(i + 1) == Some(&b'"')
+                && !tokens
+                    .last()
+                    .is_some_and(|t| matches!(t.kind, Kind::Punct('@' | '%'))))
+        {
             let symbol = tokens
                 .last()
                 .is_some_and(|t| matches!(t.kind, Kind::Punct('@' | '%')));
+            let byte_string = b == b'b';
+            if byte_string {
+                i += 1;
+                column += 1;
+            }
             i += 1;
             column += 1;
             let mut decoded = Vec::new();
@@ -89,6 +102,15 @@ pub(crate) fn scan_from(input: &str, offset: usize, line: usize, column: usize) 
                             bad!('tokens, line, column, "symbol escapes use two hexadecimal digits");
                         };
                         decoded.push(hex);
+                        i += 2;
+                        column += 2;
+                    } else if bytes.get(i).is_some_and(u8::is_ascii_hexdigit) {
+                        // `\HH`, a byte in two hexadecimal digits, as LLVM writes string escapes.
+                        if !bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit) {
+                            bad!('tokens, line, column + 1, "expected two hex digits in an escape");
+                        }
+                        let hex = std::str::from_utf8(&bytes[i..i + 2]).expect("hex digits");
+                        decoded.push(u8::from_str_radix(hex, 16).expect("hex digits"));
                         i += 2;
                         column += 2;
                     } else {
@@ -115,9 +137,13 @@ pub(crate) fn scan_from(input: &str, offset: usize, line: usize, column: usize) 
             }
             i += 1;
             column += 1;
-            match String::from_utf8(decoded) {
-                Ok(text) => Kind::Quoted(text),
-                Err(_) => bad!('tokens, token_line, col, "quoted name is not UTF-8"),
+            if byte_string {
+                Kind::QuotedBytes(decoded)
+            } else {
+                match String::from_utf8(decoded) {
+                    Ok(text) => Kind::Quoted(text),
+                    Err(_) => bad!('tokens, token_line, col, "quoted name is not UTF-8"),
+                }
             }
         } else if b"{}[]()<>=,:@%^$".contains(&b) {
             i += 1;
@@ -181,6 +207,26 @@ pub fn quote_string(s: &str) -> String {
     out.push('"');
     out
 }
+/// `data` as a byte string `b"..."`, readable where it is text: printable ASCII as it is, `\\`,
+/// `\"`, `\n`, `\r` and `\t`, and any other byte as `\HH` (Python's `quote_bytes`).
+pub fn quote_bytes(data: &[u8]) -> String {
+    let mut out = String::from("b\"");
+    for &byte in data {
+        match byte {
+            b'\\' => out.push_str("\\\\"),
+            b'"' => out.push_str("\\\""),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            0x20..0x7f => out.push(byte as char),
+            _ => {
+                out.push_str(&format!("\\{byte:02X}"));
+            }
+        }
+    }
+    out.push('"');
+    out
+}
 /// `s` as the scanner reads it back: as it is if it is an identifier, in quotes otherwise.
 pub(crate) fn quote_name(s: &str) -> String {
     let mut chars = s.chars();
@@ -200,5 +246,79 @@ pub(crate) fn quote_block_name(s: &str) -> String {
         quote_string(s)
     } else {
         quote_name(s)
+    }
+}
+
+/// Byte strings in MIR text (`b"..."`, the byte properties of `g.inline_asm_call` and atomics):
+/// text stays readable, and every byte value reads back unchanged (Python's
+/// `test_mir_quoted_bytes.py`).
+#[cfg(test)]
+mod quoted_bytes_tests {
+    use super::*;
+
+    fn read(text: &str) -> Vec<u8> {
+        match &scan(text)[0].kind {
+            Kind::QuotedBytes(data) => data.clone(),
+            other => panic!("not a byte string: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn quote_bytes_and_read_back() {
+        let cases: [(&[u8], &str); 5] = [
+            (b"", r#"b"""#),
+            (b"addl $$1, $0\n\tretq", r#"b"addl $$1, $0\n\tretq""#),
+            (b"a\"b\\c\r", r#"b"a\"b\\c\r""#),
+            (b"\x00\x1f\x7f\x80\xff", r#"b"\00\1F\7F\80\FF""#),
+            ("é".as_bytes(), r#"b"\C3\A9""#),
+        ];
+        for (data, quoted) in cases {
+            assert_eq!(quote_bytes(data), quoted);
+            assert_eq!(read(quoted), data);
+        }
+    }
+
+    #[test]
+    fn every_byte_reads_back() {
+        let data: Vec<u8> = (0..=255).collect();
+        assert_eq!(read(&quote_bytes(&data)), data);
+    }
+
+    #[test]
+    fn literal_text_is_utf8() {
+        assert_eq!(read(r#"b"é \41""#), "é A".as_bytes());
+    }
+
+    #[test]
+    fn a_string_and_a_name_b_stay_what_they_are() {
+        let kinds: Vec<Kind> = scan(r#""text" b "x" bb"y""#)
+            .into_iter()
+            .map(|t| t.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                Kind::Quoted("text".into()),
+                Kind::Word("b".into()),
+                Kind::Quoted("x".into()),
+                Kind::Word("bb".into()),
+                Kind::Quoted("y".into()),
+                Kind::End,
+            ]
+        );
+    }
+
+    #[test]
+    fn lone_hex_digit_is_rejected() {
+        assert!(
+            scan(r#"b"\4x""#)
+                .iter()
+                .any(|t| matches!(t.kind, Kind::Error(_)))
+        );
+    }
+
+    #[test]
+    fn hex_escapes_in_a_quoted_name() {
+        assert_eq!(scan(r#""\41\62""#)[0].kind, Kind::Quoted("Ab".into()));
     }
 }

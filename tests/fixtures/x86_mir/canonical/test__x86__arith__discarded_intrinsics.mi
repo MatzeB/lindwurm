@@ -6,7 +6,7 @@ func @facts {
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %n:i32[x.rsi]):
     %1:i32<i1> = g.iconst [1]
     %2:i64 = g.iconst [8]
-    %3:state = g.builtin_call [bundles=(OperandBundle(tag=bytes("616c69676e"), start=1, end=3), OperandBundle(tag=bytes("6e6f6e6e756c6c"), start=3, end=4)), callee_name="llvm.assume", function_type=llvm<"void (i1)">, num_arguments=1] %1, %p, %2, %p, %0
+    %3:state = g.builtin_call [bundles=(OperandBundle(tag=b"align", start=1, end=3), OperandBundle(tag=b"nonnull", start=3, end=4)), callee_name="llvm.assume", function_type=llvm<"void (i1)">, num_arguments=1] %1, %p, %2, %p, %0
     %4:llvm<metadata> = g.metadata_as_value
     %5:state = g.builtin_call [callee_name="llvm.experimental.noalias.scope.decl", function_type=llvm<"void (metadata)">] %4, %3
     %6:state = g.builtin_call [callee_name="llvm.sideeffect", function_type=llvm<"void ()">] %5
