@@ -32,6 +32,12 @@ class QuotedName(Name):
 
 
 @dataclass(slots=True, frozen=True, repr=False)
+class QuotedBytes(Token):
+    """A byte string, `b"..."`, the quoted string's text as the scanner
+    reads it (`_scan_quoted()`): `encode_quoted_bytes()` gives the bytes."""
+
+
+@dataclass(slots=True, frozen=True, repr=False)
 class Number(Token):
     """An integer literal: decimal, hexadecimal, or explicitly signed."""
 
@@ -240,7 +246,11 @@ class Scanner:
                     self._next()
                 return Name(chars)
         if c in IDENTIFIER_START:
-            return Name(self._scan_identifier())
+            name = self._scan_identifier()
+            if name == "b" and self._c == '"':
+                quoted = self._scan_quoted()
+                return quoted if quoted is ERROR else QuotedBytes(quoted.text)
+            return Name(name)
         if c == '"':
             return self._scan_quoted()
         if c in DIGITS:
@@ -269,21 +279,33 @@ class Scanner:
         return chars
 
     def _scan_quoted(self) -> Token:
+        """A quoted string: `\\"`, `\\\\`, `\\n`, `\\r`, `\\t` and `\\HH`, a
+        byte in two hexadecimal digits, as LLVM writes string escapes. The
+        bytes are UTF-8, and a byte that is not decodes to a surrogate
+        escape, so that a byte string gets every byte back
+        (`encode_quoted_bytes()`)."""
         self._next()
-        chars = ""
+        data = bytearray()
         while (c := self._c) != '"':
             if c in ("", "\n"):
                 return self._error("unterminated quoted name")
             if c == "\\":
                 self._next()
                 c = self._c
+                if c in HEX_DIGITS:
+                    self._next()
+                    if self._c not in HEX_DIGITS:
+                        return self._error("expected two hex digits in an escape")
+                    data.append(int(c + self._c, 16))
+                    self._next()
+                    continue
                 if c not in ('"', "\\", "n", "r", "t"):
                     return self._error(f"unknown escape '\\{c}' in a quoted name")
                 c = {"n": "\n", "r": "\r", "t": "\t"}.get(c, c)
-            chars += c
+            data.extend(c.encode("utf-8", errors="surrogateescape"))
             self._next()
         self._next()
-        return QuotedName(chars)
+        return QuotedName(data.decode("utf-8", errors="surrogateescape"))
 
     def _scan_symbol_string(self) -> Token:
         """LLVM symbol strings use hexadecimal byte escapes, including UTF-8."""
@@ -399,6 +421,31 @@ def quote_string(name: str) -> str:
     escaped = name.replace("\\", "\\\\").replace('"', '\\"')
     escaped = escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
     return f'"{escaped}"'
+
+
+def quote_bytes(data: bytes) -> str:
+    """`data` as a byte string `b"..."`, readable where it is text: printable
+    ASCII as it is, `\\\\`, `\\"`, `\\n`, `\\r` and `\\t`, and any other
+    byte as `\\HH`."""
+    parts: list[str] = []
+    for byte in data:
+        c = chr(byte)
+        if c in _NAMED_ESCAPES:
+            parts.append(_NAMED_ESCAPES[c])
+        elif 0x20 <= byte < 0x7F:
+            parts.append(c)
+        else:
+            parts.append(f"\\{byte:02X}")
+    return 'b"' + "".join(parts) + '"'
+
+
+_NAMED_ESCAPES = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def encode_quoted_bytes(text: str) -> bytes:
+    """The bytes of the text of a byte string the scanner read
+    (`QuotedBytes`, `quote_bytes()`)."""
+    return text.encode("utf-8", errors="surrogateescape")
 
 
 def scan_all(istream: TextIO) -> list[Token]:

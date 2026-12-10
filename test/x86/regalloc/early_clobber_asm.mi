@@ -20,7 +20,7 @@ declare i32 @class_beside_clobber(i32, i32)
 g = import generic
 func @sum3 {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %r:llvm<i32>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424372c2024300a096164646c2024312c2024300a096164646c2024322c202430"), constraints=bytes("3d26722c722c722c7e7b63637d"), function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    %r:llvm<i32>, %1:state = g.inline_asm_call [asm_string=b"movl $$7, $0\n\taddl $1, $0\n\taddl $2, $0", constraints=b"=&r,r,r,~{cc}", function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<i32>):
@@ -38,7 +38,7 @@ func @sum3 {
 // ```
 func @tied_same {
   ^entry(%0:state, %x:llvm<i32>):
-    %r:llvm<i32>, %1:state = g.inline_asm_call [asm_string=bytes("6164646c202424312c2024300a096164646c2024312c202430"), constraints=bytes("3d26722c722c302c7e7b63637d"), function_type=llvm<"i32 (i32, i32)">] %x, %x, %0
+    %r:llvm<i32>, %1:state = g.inline_asm_call [asm_string=b"addl $$1, $0\n\taddl $1, $0", constraints=b"=&r,r,0,~{cc}", function_type=llvm<"i32 (i32, i32)">] %x, %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<i32>):
@@ -57,7 +57,7 @@ func @tied_same {
 func @two_outputs {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
     %1:llvm<i32> = g.iconst [3]
-    %r:llvm<{ i32, i32 }>, %2:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424302c2024300a096d6f766c202424302c2024310a096164646c2024322c2024300a096164646c2024332c2024310a096164646c2024332c202430"), constraints=bytes("3d26722c3d26722c722c722c7e7b63637d"), function_type=llvm<"{ i32, i32 } (i32, i32)">] %a, %b, %0
+    %r:llvm<{ i32, i32 }>, %2:state = g.inline_asm_call [asm_string=b"movl $$0, $0\n\tmovl $$0, $1\n\taddl $2, $0\n\taddl $3, $1\n\taddl $3, $0", constraints=b"=&r,=&r,r,r,~{cc}", function_type=llvm<"{ i32, i32 } (i32, i32)">] %a, %b, %0
     %s:llvm<i32> = g.extract_value [indices=(0)] %r
     %t:llvm<i32> = g.extract_value [indices=(1)] %r
     %u:llvm<i32> = g.mul %s, %1
@@ -83,7 +83,7 @@ func @two_outputs {
 // ```
 func @memory {
   ^entry(%0:state, %p:llvm<ptr>):
-    %r:llvm<i32>, %1:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false))), asm_string=bytes("6d6f766c2024243130302c2024300a096164646c2024312c202430"), constraints=bytes("3d26722c2a6d2c7e7b63637d"), function_type=llvm<"i32 (ptr)">] %p, %0
+    %r:llvm<i32>, %1:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false))), asm_string=b"movl $$100, $0\n\taddl $1, $0", constraints=b"=&r,*m,~{cc}", function_type=llvm<"i32 (ptr)">] %p, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<i32>):
@@ -108,7 +108,7 @@ func @pressure {
     %6:llvm<i64> = g.iconst [7]
     %7:llvm<i64> = g.iconst [5]
     %8:llvm<i64> = g.iconst [3]
-    %r:llvm<{ i64, i64, i64, i64, i64, i64, i64 }>, %9:state = g.inline_asm_call [asm_string=bytes("786f726c20247b303a6b7d2c20247b303a6b7d0a09786f726c20247b313a6b7d2c20247b313a6b7d0a09786f726c20247b323a6b7d2c20247b323a6b7d0a09786f726c20247b333a6b7d2c20247b333a6b7d0a09786f726c20247b343a6b7d2c20247b343a6b7d0a09616464712024372c2024300a09616464712024382c2024310a09616464712024372c2024320a09616464712024382c2024320a09616464712024352c2024330a09616464712024362c2024340a09616464712024382c2024350a09616464712024372c202436"), constraints=bytes("3d26722c3d26722c3d26722c3d26722c3d26722c3d26722c3d26722c722c722c352c362c7e7b63637d"), function_type=llvm<"{ i64, i64, i64, i64, i64, i64, i64 } (i64, i64, i64, i64)">] %a, %b, %t, %u, %0
+    %r:llvm<{ i64, i64, i64, i64, i64, i64, i64 }>, %9:state = g.inline_asm_call [asm_string=b"xorl ${0:k}, ${0:k}\n\txorl ${1:k}, ${1:k}\n\txorl ${2:k}, ${2:k}\n\txorl ${3:k}, ${3:k}\n\txorl ${4:k}, ${4:k}\n\taddq $7, $0\n\taddq $8, $1\n\taddq $7, $2\n\taddq $8, $2\n\taddq $5, $3\n\taddq $6, $4\n\taddq $8, $5\n\taddq $7, $6", constraints=b"=&r,=&r,=&r,=&r,=&r,=&r,=&r,r,r,5,6,~{cc}", function_type=llvm<"{ i64, i64, i64, i64, i64, i64, i64 } (i64, i64, i64, i64)">] %a, %b, %t, %u, %0
     %r0:llvm<i64> = g.extract_value [indices=(0)] %r
     %r1:llvm<i64> = g.extract_value [indices=(1)] %r
     %r2:llvm<i64> = g.extract_value [indices=(2)] %r
@@ -189,7 +189,7 @@ func @pressure {
 // ```
 func @byte {
   ^entry(%0:state, %b:llvm<i8>):
-    %r:llvm<i8>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f7662202424332c2024300a09616464622024312c202430"), constraints=bytes("3d26722c722c7e7b63637d"), function_type=llvm<"i8 (i8)">] %b, %0
+    %r:llvm<i8>, %1:state = g.inline_asm_call [asm_string=b"movb $$3, $0\n\taddb $1, $0", constraints=b"=&r,r,~{cc}", function_type=llvm<"i8 (i8)">] %b, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<i8>):
@@ -216,7 +216,7 @@ func @loop {
     %lsr.shl:llvm<i64> = g.shl %i, %4
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %6:state = g.load %scevgep, %5
-    %next:llvm<i32>, %7:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424372c2024300a096164646c2024312c2024300a096164646c2024322c202430"), constraints=bytes("3d26722c722c722c7e7b63637d"), function_type=llvm<"i32 (i32, i32)">] %x, %sum, %6
+    %next:llvm<i32>, %7:state = g.inline_asm_call [asm_string=b"movl $$7, $0\n\taddl $1, $0\n\taddl $2, $0", constraints=b"=&r,r,r,~{cc}", function_type=llvm<"i32 (i32, i32)">] %x, %sum, %6
     %i1:llvm<i64> = g.add %i, %3
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i1
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
@@ -249,7 +249,7 @@ func @loop {
 // ```
 func @fixed_beside {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %r:llvm<{ i32, i32, i32, i32 }>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424352c2024310a096d6f766c20242431312c20256564780a096164646c20256563782c20256561780a096d6f766c20242431332c2025656378"), constraints=bytes("3d7b61787d2c3d26722c3d7b63787d2c3d7b64787d2c302c322c7e7b63637d"), function_type=llvm<"{ i32, i32, i32, i32 } (i32, i32)">] %x, %y, %0
+    %r:llvm<{ i32, i32, i32, i32 }>, %1:state = g.inline_asm_call [asm_string=b"movl $$5, $1\n\tmovl $$11, %edx\n\taddl %ecx, %eax\n\tmovl $$13, %ecx", constraints=b"={ax},=&r,={cx},={dx},0,2,~{cc}", function_type=llvm<"{ i32, i32, i32, i32 } (i32, i32)">] %x, %y, %0
     %a:llvm<i32> = g.extract_value [indices=(0)] %r
     %b:llvm<i32> = g.extract_value [indices=(1)] %r
     %2:llvm<i32> = g.iconst [7]
@@ -290,7 +290,7 @@ func @fixed_beside {
 // ```
 func @class_beside_fixed {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %r:llvm<{ i32, i32 }>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c20242431312c20256564780a096c65616c2031282432292c202430"), constraints=bytes("3d722c3d7b64787d2c72"), function_type=llvm<"{ i32, i32 } (i32)">] %x, %0
+    %r:llvm<{ i32, i32 }>, %1:state = g.inline_asm_call [asm_string=b"movl $$11, %edx\n\tleal 1($2), $0", constraints=b"=r,={dx},r", function_type=llvm<"{ i32, i32 } (i32)">] %x, %0
     %weigh:llvm<ptr> = g.global [@weigh]
     %d:llvm<i32> = g.extract_value [indices=(1)] %r
     %a:llvm<i32> = g.extract_value [indices=(0)] %r
@@ -316,7 +316,7 @@ func @class_beside_fixed {
 // ```
 func @class_beside_clobber {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
-    %a:llvm<i32>, %1:state = g.inline_asm_call [asm_string=bytes("6c65616c2031282431292c2024300a096d6f766c20242431312c2025656478"), constraints=bytes("3d722c722c7e7b6564787d"), function_type=llvm<"i32 (i32)">] %x, %0
+    %a:llvm<i32>, %1:state = g.inline_asm_call [asm_string=b"leal 1($1), $0\n\tmovl $$11, %edx", constraints=b"=r,r,~{edx}", function_type=llvm<"i32 (i32)">] %x, %0
     %weigh:llvm<ptr> = g.global [@weigh]
     %w:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32, i32, i32)">] %weigh, %y, %x, %a, %x, %1
     g.return

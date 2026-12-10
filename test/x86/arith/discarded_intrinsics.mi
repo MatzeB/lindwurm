@@ -22,7 +22,7 @@ func @facts {
     %6:i32 = g.iconst [0]
     %positive:i32<i1> = g.icmp [pred=$g.sgt] %n, %6
     g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %positive
-    %7:state = g.builtin_call [bundles=(OperandBundle(tag=bytes("616c69676e"), start=1, end=3), OperandBundle(tag=bytes("6e6f6e6e756c6c"), start=3, end=4)), callee_name="llvm.assume", function_type=llvm<"void (i1)">, num_arguments=1] %5, %p, %4, %p, %0
+    %7:state = g.builtin_call [bundles=(OperandBundle(tag=b"align", start=1, end=3), OperandBundle(tag=b"nonnull", start=3, end=4)), callee_name="llvm.assume", function_type=llvm<"void (i1)">, num_arguments=1] %5, %p, %4, %p, %0
     %8:state = g.builtin_call [callee_name="llvm.experimental.noalias.scope.decl", function_type=llvm<"void (metadata)">] %3, %7
     %9:state = g.builtin_call [callee_name="llvm.sideeffect", function_type=llvm<"void ()">] %8
     %10:state = g.builtin_call [callee_name="llvm.var.annotation.p0.p0", function_type=llvm<"void (ptr, ptr, ptr, i32, ptr)">] %p, %.str, %.str, %2, %1, %9

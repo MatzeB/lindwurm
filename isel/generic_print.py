@@ -42,6 +42,7 @@ from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
 from mir_parse.scan import (
+    quote_bytes,
     quote_string,
 )
 from mir_print.print import (
@@ -97,7 +98,7 @@ def _format_value(value: Any) -> str:
     if isinstance(value, str):
         return quote_string(value)
     if isinstance(value, bytes):
-        return f"bytes({quote_string(value.hex())})"
+        return quote_bytes(value)
     if isinstance(value, lt.Type):
         return llvm_type_spelling(value)
     if isinstance(value, (tuple, list)):

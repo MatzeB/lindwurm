@@ -416,7 +416,7 @@ func @pn_calls_pn {
 // ```
 func @clobbers {
   ^entry(%0:state):
-    %1:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("7e7b7262787d2c7e7b7231327d2c7e7b7231337d2c7e7b7231347d2c7e7b7231357d2c7e7b7262707d"), function_type=llvm<"void ()">, side_effects=true] %0
+    %1:state = g.inline_asm_call [asm_string=b"", constraints=b"~{rbx},~{r12},~{r13},~{r14},~{r15},~{rbp}", function_type=llvm<"void ()">, side_effects=true] %0
     g.return
     > ^exit %1
   ^exit(%2:state):

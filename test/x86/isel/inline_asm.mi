@@ -21,9 +21,9 @@ func @control_word {
   ^entry(%0:state):
     %1:i32 = g.iconst [1]
     %word:i64<ptr> = g.alloca [align=2, allocated_type=llvm<i16>] %1
-    %2:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i16>, is_string=false))), asm_string=bytes("666e73746377202430"), constraints=bytes("3d2a6d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (ptr)">, side_effects=true] %word, %0
+    %2:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i16>, is_string=false))), asm_string=b"fnstcw $0", constraints=b"=*m,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"void (ptr)">, side_effects=true] %word, %0
     %old:i32<i16>, %3:state = g.load %word, %2
-    %4:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i16>, is_string=false))), asm_string=bytes("666c646377202430"), constraints=bytes("2a6d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (ptr)">, side_effects=true] %word, %3
+    %4:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i16>, is_string=false))), asm_string=b"fldcw $0", constraints=b"*m,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"void (ptr)">, side_effects=true] %word, %3
     %result:i32 = g.zext %old
     g.return
     > ^exit %4, %result
@@ -47,7 +47,7 @@ func @control_word {
 // ```
 func @add_tied {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
-    %sum:i32, %1:state = g.inline_asm_call [asm_string=bytes("6164646c2024322c202430"), constraints=bytes("3d722c302c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    %sum:i32, %1:state = g.inline_asm_call [asm_string=b"addl $2, $0", constraints=b"=r,0,r,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
     g.return
     > ^exit %1, %sum
   ^exit(%2:state, %3:i32[x.rax]):
@@ -63,7 +63,7 @@ func @add_tied {
 // ```
 func @fixed {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
-    %sum:i32, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c20256563782c20256561780a096164646c20256564782c2025656178"), constraints=bytes("3d7b61787d2c7b63787d2c7b64787d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    %sum:i32, %1:state = g.inline_asm_call [asm_string=b"movl %ecx, %eax\n\taddl %edx, %eax", constraints=b"={ax},{cx},{dx},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
     g.return
     > ^exit %1, %sum
   ^exit(%2:state, %3:i32[x.rax]):
@@ -80,7 +80,7 @@ func @fixed {
 func @modifier_immediate {
   ^entry(%0:state, %a:i64[x.rdi]):
     %1:i32 = g.iconst [3]
-    %shifted:i32, %2:state = g.inline_asm_call [asm_string=bytes("6d6f766c20247b313a6b7d2c2024300a0973686c6c2024322c202430"), constraints=bytes("3d722c722c692c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 (i64, i32)">] %a, %1, %0
+    %shifted:i32, %2:state = g.inline_asm_call [asm_string=b"movl ${1:k}, $0\n\tshll $2, $0", constraints=b"=r,r,i,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i32 (i64, i32)">] %a, %1, %0
     g.return
     > ^exit %2, %shifted
   ^exit(%3:state, %4:i32[x.rax]):
@@ -96,7 +96,7 @@ func @modifier_immediate {
 // ```
 func @low_byte {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %byte:i64, %1:state = g.inline_asm_call [asm_string=bytes("6d6f767a626c20247b313a627d2c20247b303a6b7d"), constraints=bytes("3d722c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i64 (i64)">] %a, %0
+    %byte:i64, %1:state = g.inline_asm_call [asm_string=b"movzbl ${1:b}, ${0:k}", constraints=b"=r,r,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (i64)">] %a, %0
     g.return
     > ^exit %1, %byte
   ^exit(%2:state, %3:i64[x.rax]):
@@ -113,7 +113,7 @@ func @low_byte {
 func @two_outputs {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
     %1:i32 = g.iconst [10]
-    %pair:llvm<{ i32, i32 }>, %2:state = g.inline_asm_call [asm_string=bytes("6d6f766c2024322c2024300a096d6f766c2024332c202431"), constraints=bytes("3d722c3d722c722c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"{ i32, i32 } (i32, i32)">] %a, %b, %0
+    %pair:llvm<{ i32, i32 }>, %2:state = g.inline_asm_call [asm_string=b"movl $2, $0\n\tmovl $3, $1", constraints=b"=r,=r,r,r,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"{ i32, i32 } (i32, i32)">] %a, %b, %0
     %first:i32 = g.extract_value [indices=(0)] %pair
     %second:i32 = g.extract_value [indices=(1)] %pair
     %3:i32 = g.iconst [5]
@@ -138,8 +138,8 @@ func @two_outputs {
 // ```
 func @dollars {
   ^entry(%0:state):
-    %five:i32, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424352c202430"), constraints=bytes("3d722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 ()">] %0
-    %seven:i32, %2:state = g.inline_asm_call [asm_string=bytes("24286d6f766c202424372c202430247c6d6f762024302c20372429"), constraints=bytes("3d722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 ()">] %1
+    %five:i32, %1:state = g.inline_asm_call [asm_string=b"movl $$5, $0", constraints=b"=r,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i32 ()">] %0
+    %seven:i32, %2:state = g.inline_asm_call [asm_string=b"$(movl $$7, $0$|mov $0, 7$)", constraints=b"=r,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i32 ()">] %1
     %result:i32 = g.add %five, %seven
     g.return
     > ^exit %2, %result
@@ -158,8 +158,8 @@ func @dollars {
 // ```
 func @clobbers {
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi], %c:i64[x.rdx]):
-    %1:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("7e7b7262787d2c7e7b7263787d2c7e7b7264787d2c7e7b7273697d2c7e7b7264697d2c7e7b7262707d2c7e7b72387d2c7e7b72397d2c7e7b7231307d2c7e7b7231317d2c7e7b7231327d2c7e7b7231337d2c7e7b7231347d2c7e7b7231357d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void ()">, side_effects=true] %0
-    %ab:i64, %2:state = g.inline_asm_call [asm_string=bytes("696d756c712024322c202430"), constraints=bytes("3d722c302c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i64 (i64, i64)">, side_effects=true] %a, %b, %1
+    %1:state = g.inline_asm_call [asm_string=b"", constraints=b"~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"void ()">, side_effects=true] %0
+    %ab:i64, %2:state = g.inline_asm_call [asm_string=b"imulq $2, $0", constraints=b"=r,0,r,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (i64, i64)">, side_effects=true] %a, %b, %1
     %result:i64 = g.add %ab, %c
     g.return
     > ^exit %2, %result
@@ -180,7 +180,7 @@ func @tied_memory {
   ^entry(%0:state):
     %cell:i64<ptr> = g.global [@cell]
     %old:i32, %1:state = g.load %cell, %0
-    %2:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false)), ()), asm_string=bytes("6164646c202424312c202430"), constraints=bytes("3d2a6d2c302c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (ptr, i32)">, side_effects=true] %cell, %old, %1
+    %2:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false)), ()), asm_string=b"addl $$1, $0", constraints=b"=*m,0,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"void (ptr, i32)">, side_effects=true] %cell, %old, %1
     %new:i32, %3:state = g.load %cell, %2
     g.return
     > ^exit %3, %new
@@ -201,7 +201,7 @@ func @tied_memory {
 // ```
 func @add_double {
   ^entry(%0:state, %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1]):
-    %sum:llvm<double>, %1:state = g.inline_asm_call [asm_string=bytes("61646473642024322c202430"), constraints=bytes("3d782c302c782c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"double (double, double)">] %a, %b, %0
+    %sum:llvm<double>, %1:state = g.inline_asm_call [asm_string=b"addsd $2, $0", constraints=b"=x,0,x,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"double (double, double)">] %a, %b, %0
     g.return
     > ^exit %1, %sum
   ^exit(%2:state, %3:llvm<double>[x.xmm0]):

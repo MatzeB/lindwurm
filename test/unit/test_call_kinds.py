@@ -231,12 +231,11 @@ def test_builder_can_reuse_a_callee_value() -> None:
         ('g.builtin_call [callee_name="ordinary"]', "LLVM intrinsic callee_name"),
         ("g.builtin_call []", "LLVM intrinsic callee_name"),
         (
-            'g.inline_asm_call [asm_string="text", constraints=bytes("")]',
+            'g.inline_asm_call [asm_string="text", constraints=b""]',
             "asm_string and constraints bytes",
         ),
         (
-            'g.inline_asm_call [asm_string=bytes(""), '
-            'constraints=bytes(""), side_effects=1]',
+            'g.inline_asm_call [asm_string=b"", constraints=b"", side_effects=1]',
             "side_effects must be boolean",
         ),
     ],
@@ -387,7 +386,7 @@ def test_builtin_schema_rejects_shared_base_without_identity() -> None:
     [
         ("g.call", ""),
         ("g.builtin_call", 'callee_name="llvm.sideeffect", '),
-        ("g.inline_asm_call", 'asm_string=bytes(""), constraints=bytes(""), '),
+        ("g.inline_asm_call", 'asm_string=b"", constraints=b"", '),
     ],
 )
 def test_undeclared_call_metadata_is_rejected(opcode: str, identity: str) -> None:

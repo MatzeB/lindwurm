@@ -9,7 +9,7 @@ declare float @asm_fp_tied(float)
 g = import generic
 func @asm_fp_input {
   ^entry(%0:state, %x:llvm<double>):
-    %r:llvm<i64>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f76712024312c202430"), constraints=bytes("3d722c72"), function_type=llvm<"i64 (double)">] %x, %0
+    %r:llvm<i64>, %1:state = g.inline_asm_call [asm_string=b"movq $1, $0", constraints=b"=r,r", function_type=llvm<"i64 (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<i64>):
@@ -26,7 +26,7 @@ func @asm_fp_input {
 // ```
 func @asm_fp_output {
   ^entry(%0:state, %bits:llvm<i64>):
-    %r:llvm<double>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f76712024312c202430"), constraints=bytes("3d7b7261787d2c72"), function_type=llvm<"double (i64)">] %bits, %0
+    %r:llvm<double>, %1:state = g.inline_asm_call [asm_string=b"movq $1, $0", constraints=b"={rax},r", function_type=llvm<"double (i64)">] %bits, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -43,7 +43,7 @@ func @asm_fp_output {
 // ```
 func @asm_fp_tied {
   ^entry(%0:state, %x:llvm<float>):
-    %r:llvm<float>, %1:state = g.inline_asm_call [asm_string=bytes("786f726c202424312c202430"), constraints=bytes("3d722c30"), function_type=llvm<"float (float)">] %x, %0
+    %r:llvm<float>, %1:state = g.inline_asm_call [asm_string=b"xorl $$1, $0", constraints=b"=r,0", function_type=llvm<"float (float)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):

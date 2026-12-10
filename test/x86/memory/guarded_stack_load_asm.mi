@@ -55,7 +55,7 @@ func @assignment_fill {
     %d2:llvm<ptr>, %22:state = g.load [align=8] %s, %21
     %end:llvm<ptr> = g.ptr_add %d2, %9
     %23:state = g.store [align=1] %7, %end, %22
-    %24:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("722c7e7b6d656d6f72797d"), function_type=llvm<"void (ptr)">, side_effects=true] %s, %23
+    %24:state = g.inline_asm_call [asm_string=b"", constraints=b"r,~{memory}", function_type=llvm<"void (ptr)">, side_effects=true] %s, %23
     %i.next:llvm<i64> = g.add %i, %9
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
     g.br [probabilities=(0x04000000, 0x7c000000)] %done

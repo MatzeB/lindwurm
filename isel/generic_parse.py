@@ -71,8 +71,10 @@ from mir_parse.scan import (
     HexFloat,
     Name,
     Number,
+    QuotedBytes,
     QuotedName,
     Token,
+    encode_quoted_bytes,
 )
 
 OPERATIONS = ops.GENERIC_OPERATION_NAMES | GENERIC_EXTENSION_OPERATION_NAMES
@@ -321,6 +323,10 @@ def _parse_value(parse: Parser) -> Any:
         return parse.parse_symbol()
     if isinstance(parse.token, QuotedName):
         return parse.expect_name("a string")
+    if isinstance(parse.token, QuotedBytes):
+        data = encode_quoted_bytes(parse.token.text)
+        parse.advance()
+        return data
     if isinstance(parse.token, Number):
         return parse.expect_number("an attribute value")
     if parse.maybe(LPAREN):
@@ -342,15 +348,12 @@ def _parse_value(parse: Parser) -> Any:
                 return _RECORDS[name](**values)
             except TypeError as error:
                 raise parse.fail(f"invalid {name} fields") from error
-        text = parse.expect_name("a type or byte string")
+        parse.expect_name("a type")
         parse.expect(RPAREN)
         if name == "type":
             raise parse.fail("LLVM types are written 'llvm<i32>', not 'type(\"i32\")'")
-        try:
-            if name == "bytes":
-                return bytes.fromhex(text)
-        except (ValueError, KeyError) as error:
-            raise parse.fail(f"invalid {name} value '{text}'") from error
+        if name == "bytes":
+            raise parse.fail('byte strings are written b"...", not \'bytes("...")\'')
         raise parse.fail(f"unknown attribute kind '{name}'")
     if name == "none":
         raise parse.fail("'none' is obsolete in MIR; use 'null'")

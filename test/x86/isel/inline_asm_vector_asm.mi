@@ -18,7 +18,7 @@ func @asm_in128 {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+pclmul,+vpclmulqdq"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %v:llvm<<2 x i64>>, %1:state = g.load [align=16] %in, %0
-    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=bytes("766d6f76712024312c202430"), constraints=bytes("3d722c78"), function_type=llvm<"i64 (<2 x i64>)">] %v, %1
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"vmovq $1, $0", constraints=b"=r,x", function_type=llvm<"i64 (<2 x i64>)">] %v, %1
     %3:state = g.store [align=8] %r, %out, %2
     g.return
     > ^exit %3
@@ -39,7 +39,7 @@ func @asm_out128 {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+pclmul,+vpclmulqdq"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %x:llvm<i64>, %1:state = g.load [align=8] %in, %0
-    %r:llvm<<2 x i64>>, %2:state = g.inline_asm_call [asm_string=bytes("766d6f76712024312c202430"), constraints=bytes("3d782c72"), function_type=llvm<"<2 x i64> (i64)">] %x, %1
+    %r:llvm<<2 x i64>>, %2:state = g.inline_asm_call [asm_string=b"vmovq $1, $0", constraints=b"=x,r", function_type=llvm<"<2 x i64> (i64)">] %x, %1
     %3:state = g.store [align=16] %r, %out, %2
     g.return
     > ^exit %3
@@ -60,7 +60,7 @@ func @asm_tied128 {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+pclmul,+vpclmulqdq"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %v:llvm<<2 x i64>>, %1:state = g.load [align=16] %in, %0
-    %r:llvm<<2 x i64>>, %2:state = g.inline_asm_call [asm_string=bytes("70616464712024302c202430"), constraints=bytes("3d782c30"), function_type=llvm<"<2 x i64> (<2 x i64>)">] %v, %1
+    %r:llvm<<2 x i64>>, %2:state = g.inline_asm_call [asm_string=b"paddq $0, $0", constraints=b"=x,0", function_type=llvm<"<2 x i64> (<2 x i64>)">] %v, %1
     %3:state = g.store [align=16] %r, %out, %2
     g.return
     > ^exit %3
@@ -81,8 +81,8 @@ func @asm_inout256 {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+pclmul,+vpclmulqdq"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %v:llvm<<4 x i64>>, %1:state = g.load [align=32] %in, %0
-    %r:llvm<<4 x i64>>, %2:state = g.inline_asm_call [asm_string=bytes("7670616464712024312c2024312c202430"), constraints=bytes("3d782c78"), function_type=llvm<"<4 x i64> (<4 x i64>)">] %v, %1
-    %t:llvm<<4 x i64>>, %3:state = g.inline_asm_call [asm_string=bytes("7670616464712024302c2024312c202430"), constraints=bytes("3d782c782c30"), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %v, %r, %2
+    %r:llvm<<4 x i64>>, %2:state = g.inline_asm_call [asm_string=b"vpaddq $1, $1, $0", constraints=b"=x,x", function_type=llvm<"<4 x i64> (<4 x i64>)">] %v, %1
+    %t:llvm<<4 x i64>>, %3:state = g.inline_asm_call [asm_string=b"vpaddq $0, $1, $0", constraints=b"=x,x,0", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %v, %r, %2
     %4:state = g.store [align=32] %t, %out, %3
     g.return
     > ^exit %4
@@ -107,7 +107,7 @@ func @asm_two128 {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+pclmul,+vpclmulqdq"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %v:llvm<<2 x i64>>, %1:state = g.load [align=16] %in, %0
-    %r:llvm<{ <2 x i64>, <2 x i64> }>, %2:state = g.inline_asm_call [asm_string=bytes("7670616464712024322c2024322c2024310a766d6f766471612024322c202430"), constraints=bytes("3d782c3d26782c78"), function_type=llvm<"{ <2 x i64>, <2 x i64> } (<2 x i64>)">] %v, %1
+    %r:llvm<{ <2 x i64>, <2 x i64> }>, %2:state = g.inline_asm_call [asm_string=b"vpaddq $2, $2, $1\nvmovdqa $2, $0", constraints=b"=x,=&x,x", function_type=llvm<"{ <2 x i64>, <2 x i64> } (<2 x i64>)">] %v, %1
     %a:llvm<<2 x i64>> = g.extract_value [indices=(0)] %r
     %3:state = g.store [align=16] %a, %out, %2
     %b:llvm<<2 x i64>> = g.extract_value [indices=(1)] %r
@@ -134,7 +134,7 @@ func @asm_two128 {
 func @asm_vector_pointer {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+pclmul,+vpclmulqdq"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
-    %r:llvm<{ <2 x i64>, ptr }>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f7664716120282431292c202430"), constraints=bytes("3d782c3d722c31"), function_type=llvm<"{ <2 x i64>, ptr } (ptr)">] %in, %0
+    %r:llvm<{ <2 x i64>, ptr }>, %1:state = g.inline_asm_call [asm_string=b"movdqa ($1), $0", constraints=b"=x,=r,1", function_type=llvm<"{ <2 x i64>, ptr } (ptr)">] %in, %0
     %v:llvm<<2 x i64>> = g.extract_value [indices=(0)] %r
     %2:state = g.store [align=16] %v, %out, %1
     g.return
@@ -155,7 +155,7 @@ func @asm_clmul256 {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+pclmul,+vpclmulqdq"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %v:llvm<<4 x i64>>, %1:state = g.load [align=32] %in, %0
-    %r:llvm<{ <4 x i64>, <4 x i64> }>, %2:state = g.inline_asm_call [asm_string=bytes("7670636c6d756c716471202424307831312c2024322c2024302c2024310a7670636c6d756c716471202424307830302c2024322c2024302c202430"), constraints=bytes("3d782c3d26782c782c30"), function_type=llvm<"{ <4 x i64>, <4 x i64> } (<4 x i64>, <4 x i64>)">] %v, %v, %1
+    %r:llvm<{ <4 x i64>, <4 x i64> }>, %2:state = g.inline_asm_call [asm_string=b"vpclmulqdq $$0x11, $2, $0, $1\nvpclmulqdq $$0x00, $2, $0, $0", constraints=b"=x,=&x,x,0", function_type=llvm<"{ <4 x i64>, <4 x i64> } (<4 x i64>, <4 x i64>)">] %v, %v, %1
     %a:llvm<<4 x i64>> = g.extract_value [indices=(0)] %r
     %3:state = g.store [align=32] %a, %out, %2
     %b:llvm<<4 x i64>> = g.extract_value [indices=(1)] %r
@@ -184,10 +184,10 @@ func @asm_modifiers {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+pclmul,+vpclmulqdq"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %v:llvm<<4 x i64>>, %1:state = g.load [align=32] %in, %0
-    %low:llvm<<2 x i64>>, %2:state = g.inline_asm_call [asm_string=bytes("766d6f7664716120247b313a787d2c20247b303a787d"), constraints=bytes("3d782c78"), function_type=llvm<"<2 x i64> (<4 x i64>)">] %v, %1
+    %low:llvm<<2 x i64>>, %2:state = g.inline_asm_call [asm_string=b"vmovdqa ${1:x}, ${0:x}", constraints=b"=x,x", function_type=llvm<"<2 x i64> (<4 x i64>)">] %v, %1
     %3:state = g.store [align=16] %low, %out, %2
     %f:llvm<<4 x float>>, %4:state = g.load [align=16] %in, %3
-    %zero:llvm<<4 x float>>, %5:state = g.inline_asm_call [asm_string=bytes("76786f72707320247b303a747d2c20247b303a747d2c20247b303a747d"), constraints=bytes("3d78"), function_type=llvm<"<4 x float> ()">] %4
+    %zero:llvm<<4 x float>>, %5:state = g.inline_asm_call [asm_string=b"vxorps ${0:t}, ${0:t}, ${0:t}", constraints=b"=x", function_type=llvm<"<4 x float> ()">] %4
     %sum:llvm<<4 x float>> = g.fadd %f, %zero
     %6:llvm<i64> = g.iconst [16]
     %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %6
@@ -218,7 +218,7 @@ func @asm_named256 {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+pclmul,+vpclmulqdq"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %v:llvm<<4 x i64>>, %1:state = g.load [align=32] %in, %0
-    %r:llvm<<4 x i64>>, %2:state = g.inline_asm_call [asm_string=bytes("766d6f766471612025796d6d312c2025796d6d32"), constraints=bytes("3d7b796d6d327d2c7b796d6d317d"), function_type=llvm<"<4 x i64> (<4 x i64>)">] %v, %1
+    %r:llvm<<4 x i64>>, %2:state = g.inline_asm_call [asm_string=b"vmovdqa %ymm1, %ymm2", constraints=b"={ymm2},{ymm1}", function_type=llvm<"<4 x i64> (<4 x i64>)">] %v, %1
     %3:state = g.store [align=32] %r, %out, %2
     g.return
     > ^exit %3

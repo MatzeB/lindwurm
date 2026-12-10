@@ -155,7 +155,7 @@ func @rmw_clobber {
     %sum:llvm<i64> = g.add %old, %x
     %4:state = g.store %sum, %p, %3
     %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
-    %5:state = g.inline_asm_call [asm_string=bytes("636c63"), constraints=bytes("7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void ()">, side_effects=true] %4
+    %5:state = g.inline_asm_call [asm_string=b"clc", constraints=b"~{dirflag},~{fpsr},~{flags}", function_type=llvm<"void ()">, side_effects=true] %4
     g.br [probabilities=(0x40000000, 0x40000000)] %carry
     > ^yes %5
     > ^no %5

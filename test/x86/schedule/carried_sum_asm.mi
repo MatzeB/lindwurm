@@ -13,7 +13,7 @@ func @sum {
     g.br
     > ^loop %0, %1, %start, %d
   ^loop(%3:state, %i:llvm<i64>, %carry:llvm<i32>, %input:llvm<i16>):
-    %opaque:llvm<i16>, %4:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("3d722c302c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i16 (i16)">, side_effects=true] %input, %3
+    %opaque:llvm<i16>, %4:state = g.inline_asm_call [asm_string=b"", constraints=b"=r,0,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i16 (i16)">, side_effects=true] %input, %3
     %lsr.shl:llvm<i64> = g.shl %i, %2
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %read:llvm<i16>, %5:state = g.load [align=2] %scevgep, %4
@@ -21,7 +21,7 @@ func @sum {
     %partial:llvm<i32> = g.add %carry, %a
     %b:llvm<i32> = g.zext %read
     %next:llvm<i32> = g.add %partial, %b
-    %6:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (i32)">, side_effects=true] %next, %5
+    %6:state = g.inline_asm_call [asm_string=b"", constraints=b"r,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"void (i32)">, side_effects=true] %next, %5
     %inc:llvm<i64> = g.add %i, %2
     %done:llvm<i1> = g.icmp [pred=$g.eq] %count, %inc
     g.br [probabilities=(0x04000000, 0x7c000000)] %done

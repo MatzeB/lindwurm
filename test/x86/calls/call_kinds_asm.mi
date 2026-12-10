@@ -28,7 +28,7 @@ func @calls {
     %a:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32)">] %ordinary, %x, %0
     %b:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %fp, %a, %1
     %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %b, %2
-    %d:llvm<i32>, %4:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("3d722c30"), function_type=llvm<"i32 (i32)">, side_effects=true] %c, %3
+    %d:llvm<i32>, %4:state = g.inline_asm_call [asm_string=b"", constraints=b"=r,0", function_type=llvm<"i32 (i32)">, side_effects=true] %c, %3
     g.return
     > ^exit %4, %d
   ^exit(%5:state, %6:llvm<i32>):

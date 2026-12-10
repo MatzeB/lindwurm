@@ -424,8 +424,13 @@ LLVM intrinsic calls use `g.builtin_call` and a `callee_name` property:
 
 The operands are arguments followed by bundle inputs and optional state,
 without a callee operand. `g.inline_asm_call` similarly holds the assembly in
-`asm_string` and `constraints` byte properties (`bytes("...")` uses hexadecimal
-bytes), plus its boolean assembly flags. Default false flags are omitted.
+`asm_string` and `constraints` byte properties, plus its boolean assembly
+flags. A byte property is a byte string, `b"addl $$1, $0\n\tretq"`, as
+Python writes one, where a plain `"..."` is a string property such as
+`callee_name`: printable ASCII as it is, `\\`, `\"`, `\n`, `\r` and `\t`,
+and any other byte as two hexadecimal digits, `\C3\A9`, as LLVM escapes
+its strings (`quote_bytes()` in mir_parse/scan.py); text written in it
+directly is UTF-8. Default false flags are omitted.
 Both forms retain the shared call attributes. Their branching counterparts
 are `g.builtin_call_br` and `g.inline_asm_call_br`; destinations remain CFG
 edges. Ordinary `g.call` and `g.invoke` retain their callee as operand zero.

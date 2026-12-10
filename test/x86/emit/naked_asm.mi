@@ -24,9 +24,9 @@ func @anchor {
 func @naked_add {
   attributes naked nounwind "frame-pointer"="all"
   ^entry(%0:state, %unused:llvm<i64>):
-    %1:state = g.inline_asm_call [asm_string=bytes("6d6f767120257264692c2025726178"), constraints=bytes("7e7b7261787d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void ()">, side_effects=true] %0
+    %1:state = g.inline_asm_call [asm_string=b"movq %rdi, %rax", constraints=b"~{rax},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"void ()">, side_effects=true] %0
     %2:llvm<i64> = g.iconst [37]
-    %3:state = g.inline_asm_call [asm_string=bytes("616464712024302c20257261780a0972657471"), constraints=bytes("692c7e7b7261787d2c7e7b63637d"), function_type=llvm<"void (i64)">, side_effects=true] %2, %1
+    %3:state = g.inline_asm_call [asm_string=b"addq $0, %rax\n\tretq", constraints=b"i,~{rax},~{cc}", function_type=llvm<"void (i64)">, side_effects=true] %2, %1
     g.unreachable %3
   ^exit(%4:state, %5:llvm<i64>):
 }
@@ -43,7 +43,7 @@ func @naked_add {
 func @naked_return {
   attributes naked nounwind
   ^entry(%0:state):
-    %1:state = g.inline_asm_call [asm_string=bytes("6e6f70"), constraints=bytes(""), function_type=llvm<"void ()">, side_effects=true] %0
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"", function_type=llvm<"void ()">, side_effects=true] %0
     g.return
     > ^exit %1
   ^exit(%2:state):

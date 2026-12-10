@@ -204,7 +204,7 @@ func @fences {
     %1:state = g.fence [ordering=$g.ordering.acquire] %0
     %2:state = g.fence [ordering=$g.ordering.release] %1
     %3:state = g.fence [ordering=$g.ordering.acquire_release] %2
-    %4:state = g.fence [ordering=$g.ordering.sequentially_consistent, sync_scope=bytes("73696e676c65746872656164")] %3
+    %4:state = g.fence [ordering=$g.ordering.sequentially_consistent, sync_scope=b"singlethread"] %3
     %5:state = g.fence [ordering=$g.ordering.sequentially_consistent] %4
     g.return
     > ^exit %5

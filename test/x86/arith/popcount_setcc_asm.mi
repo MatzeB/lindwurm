@@ -25,7 +25,7 @@ func @is_pow_two_loop {
   ^loop(%4:state, %i:llvm<i64>):
     %bits:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.ctpop.i64", function_type=llvm<"i64 (i64)">, return_attributes=(Attribute(name="range", argument="i64 1, 65", is_string=false))] %i, %2
     %single:llvm<i1> = g.icmp [pred=$g.eq] %bits, %1
-    %6:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (i1)">, side_effects=true] %single, %4
+    %6:state = g.inline_asm_call [asm_string=b"", constraints=b"r,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"void (i1)">, side_effects=true] %single, %4
     %next:llvm<i64> = g.add %i, %1
     %last:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
     g.br [probabilities=(0x04000000, 0x7c000000)] %last
