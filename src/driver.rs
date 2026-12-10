@@ -476,10 +476,9 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
         .enumerate()
         .filter(|(_, (_, f))| {
             options.functions.is_empty()
-                || options
-                    .functions
-                    .iter()
-                    .any(|name| llvm.name_str(f.value).ok().flatten().unwrap_or("") == name)
+                || options.functions.iter().any(|name| {
+                    llvm.name(f.value).ok().flatten().unwrap_or_default() == name.as_bytes()
+                })
         })
         .map(|(number, (id, _))| (id, number))
         .unzip();
@@ -1538,11 +1537,11 @@ fn run_stage(
 }
 
 /// Run MIR text through the passes its options select and print it.
-pub fn run_mir(text: &str, options: &Options) -> Result<ByteString> {
-    run_mir_marked(text, options).map(|(text, _)| text)
+pub fn run_mir(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
+    run_mir_marked(text.as_ref(), options).map(|(text, _)| text)
 }
 
-fn run_mir_marked(text: &str, options: &Options) -> Result<(ByteString, OutputMarks)> {
+fn run_mir_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputMarks)> {
     if options.selection.verify_each {
         VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -1669,9 +1668,6 @@ fn compile_marked_here(
     options: &Options,
 ) -> Result<(ByteString, OutputMarks)> {
     let result = if path.ends_with(".mi") {
-        // The MIR reader takes text until it reads bytes.
-        let text = std::str::from_utf8(text)
-            .map_err(|_| DriverError("MIR input that is not UTF-8".into()))?;
         timing::time("(parse MIR and run)", || run_mir_marked(text, options))
     } else {
         compile_llvm_marked(text, options)

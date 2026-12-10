@@ -1,7 +1,7 @@
 //! Classify callees, copy the attributes of calls and normalize the calls that builders make
 //! (Python's `isel/calls.py`).
 use super::Error;
-use crate::bytes::ByteStrExt;
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::llvm_analysis::branch_probability::{FunctionAttribute, function_attributes};
@@ -224,11 +224,12 @@ pub fn call_order_of(
     let Some(callee) = llvm.called_function(instruction).ok().flatten() else {
         return Some(CallOrder::Ordered);
     };
+    // Known callees are matched by their names; one that is no UTF-8 matches none.
     let name = llvm
-        .name_str(llvm.function(callee).ok()?.value)
+        .name(llvm.function(callee).ok()?.value)
         .ok()
         .flatten()
-        .map(str::to_string);
+        .map(|name| name.to_text());
     let mut attributes = function_attribute_pairs(llvm, callee);
     if let Ok(own) = llvm.call_attributes(instruction) {
         attributes.extend(attribute_pairs(&own));
@@ -269,7 +270,10 @@ pub fn parallel_read_call(
         let Some(name) = callee_name(llvm, instruction) else {
             return false;
         };
-        if !memory_free_intrinsics.contains(&name.as_str()) {
+        if !memory_free_intrinsics
+            .iter()
+            .any(|intrinsic| intrinsic.as_bytes() == name.as_bytes())
+        {
             return false;
         }
     }
@@ -284,10 +288,10 @@ pub fn direct_callee(llvm: &LlvmModule, instruction: InstructionId) -> Option<Fu
 }
 
 /// The name of the callee, when it is a function.
-pub fn callee_name(llvm: &LlvmModule, instruction: InstructionId) -> Option<String> {
+pub fn callee_name(llvm: &LlvmModule, instruction: InstructionId) -> Option<ByteString> {
     let function = direct_callee(llvm, instruction)?;
     let value = llvm.function(function).ok()?.value;
-    llvm.name_str(value).ok().flatten().map(str::to_string)
+    llvm.name(value).ok().flatten().map(ByteString::from)
 }
 
 /// Whether the callee is an intrinsic: a name in LLVM's reserved namespace.

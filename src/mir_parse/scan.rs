@@ -21,16 +21,23 @@ pub(crate) struct Token {
     pub start: usize,
 }
 
-pub(crate) fn scan(input: &str) -> Vec<Token> {
+pub(crate) fn scan(input: &(impl AsRef<[u8]> + ?Sized)) -> Vec<Token> {
+    let input = input.as_ref();
     scan_from(input, 0, 1, 1)
 }
 /// Scan `input` from byte `offset`, which is at `line` and `column`.
-pub(crate) fn scan_from(input: &str, offset: usize, line: usize, column: usize) -> Vec<Token> {
+pub(crate) fn scan_from(
+    input: &(impl AsRef<[u8]> + ?Sized),
+    offset: usize,
+    line: usize,
+    column: usize,
+) -> Vec<Token> {
+    let input = input.as_ref();
     let mut line = line;
     let mut column = column;
     let mut i = offset;
     let mut tokens: Vec<Token> = Vec::new();
-    let bytes = input.as_bytes();
+    let bytes = input;
     // A malformed token becomes an error token; scanning resumes on the next line.
     macro_rules! bad {
         ($label:lifetime, $line:expr, $column:expr, $message:expr) => {{
@@ -166,7 +173,11 @@ pub(crate) fn scan_from(input: &str, offset: usize, line: usize, column: usize) 
                 i += 1;
                 column += 1;
             }
-            Kind::Word(input[start..i].to_string())
+            // Names that are no UTF-8 are quoted, and their bytes kept.
+            match std::str::from_utf8(&input[start..i]) {
+                Ok(word) => Kind::Word(word.to_string()),
+                Err(_) => bad!('tokens, token_line, col, "a word that is not UTF-8; quote it"),
+            }
         };
         tokens.push(Token {
             kind,

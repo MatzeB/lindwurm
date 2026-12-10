@@ -88,9 +88,9 @@ fn instruction_op(
         match callee.map(|v| &v.kind) {
             Some(ValueKind::Function(function)) => {
                 let name = llvm
-                    .name_str(llvm.function(*function)?.value)?
+                    .name(llvm.function(*function)?.value)?
                     .unwrap_or_default();
-                if name.starts_with("llvm.") {
+                if name.starts_with(b"llvm.") {
                     return Ok(Some(if branching {
                         GenericOp::BuiltinCallBr
                     } else {
@@ -533,7 +533,10 @@ fn threadlocal_address(llvm: &LlvmModule, instruction: InstructionId) -> Result<
                 _ => false,
             });
     if !thread_local {
-        return unsupported(format!("invalid {name}: needs a thread-local variable"));
+        return unsupported(format!(
+            "invalid {}: needs a thread-local variable",
+            name.escaped()
+        ));
     }
     Ok(true)
 }
@@ -982,10 +985,7 @@ pub fn llvm2mir(
         },
     };
     let plan = compute_state_plan(llvm, &layout_blocks, &policy)?;
-    let name = llvm
-        .name_str(function.value)?
-        .unwrap_or_default()
-        .to_string();
+    let name = ByteString::from(llvm.name(function.value)?.unwrap_or_default());
     // The function's own arena; it joins the module with the function.
     let mut function_context = crate::mir::new_context();
     let mut mir_function = MIFunction::new(&mut function_context, name);
@@ -1740,7 +1740,7 @@ fn call_fields(
             let target = llvm.function(*function)?;
             fields.set(
                 "callee_name",
-                llvm.name_str(target.value)?.unwrap_or_default().to_string(),
+                ByteString::from(llvm.name(target.value)?.unwrap_or_default()),
             );
             let returned = convert(&target.return_attributes().iter().collect::<Vec<_>>())?;
             fields.set_if("callee_return_attributes", !returned.is_empty(), || {

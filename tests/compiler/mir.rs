@@ -2,7 +2,7 @@ use llparse::mir::{self, FunctionProperty, OperationProperties, Type};
 
 const HEADER: &str = "target triple = \"x86_64-unknown-linux-gnu\"\ntarget datalayout = \"e-p:64:64\"\ng = import generic\n";
 fn parse(body: &str) -> mir::Module {
-    llparse::mir_parse::parse_file(&format!("{HEADER}{body}")).unwrap()
+    llparse::mir_parse::parse_file(format!("{HEADER}{body}")).unwrap()
 }
 fn assert_valid(module: &mir::Module) {
     let errors = module.verify();
@@ -140,7 +140,7 @@ fn parser_reports_bad_input_with_source_locations() {
         ("func @f {\n^a align=3:\n}\n", "power of two"),
         ("func @f {\n# bad comment\n}\n", "comments use"),
     ] {
-        let error = llparse::mir_parse::parse_file(&format!("{HEADER}{body}")).unwrap_err();
+        let error = llparse::mir_parse::parse_file(format!("{HEADER}{body}")).unwrap_err();
         assert!(error.message.contains(message), "{body:?}: {error}");
         assert!(error.line >= 4);
         assert!(error.column > 0);

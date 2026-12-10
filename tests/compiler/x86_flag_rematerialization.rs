@@ -29,7 +29,7 @@ fn parse(body: &str, state: &str, result: &str) -> llparse::mir::Module {
     "
     )
     .replace(":g", ":x.gr64<sub_32bit>");
-    llparse::mir_parse::parse_file(&format!("{HEADER}{text}")).unwrap()
+    llparse::mir_parse::parse_file(format!("{HEADER}{text}")).unwrap()
 }
 
 fn schedule(cx: &mut Context, function: &MIFunction) {

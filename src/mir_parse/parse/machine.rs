@@ -219,20 +219,28 @@ impl Parser<'_> {
         let mut asm = AsmOperands::default();
         self.expect('(')?;
         while !self.eat(')') {
-            let text = self.quoted()?;
-            let malformed = || self.error(format!("malformed inline asm operand '{text}'"));
-            let kind = text
+            let text = self.quoted_bytes()?;
+            let malformed =
+                || self.error(format!("malformed inline asm operand '{}'", text.escaped()));
+            // `([romifas])(-?\d+):(\d+)(?::(.*))?`, the detail a flag output's condition or a
+            // symbol, whose bytes it keeps.
+            let colon = |from: usize| {
+                text[from..]
+                    .iter()
+                    .position(|&b| b == b':')
+                    .map(|n| from + n)
+            };
+            let (head, detail) = match colon(0).and_then(|first| colon(first + 1)) {
+                Some(second) => (&text[..second], Some(&text[second + 1..])),
+                None => (&text[..], None),
+            };
+            let head = std::str::from_utf8(head).map_err(|_| malformed())?;
+            let kind = head
                 .chars()
                 .next()
                 .and_then(AsmOperandKind::from_letter)
                 .ok_or_else(malformed)?;
-            // `([romifas])(-?\d+):(\d+)(?::(.*))?`, the detail a flag output's condition or a
-            // symbol.
-            let (index, rest) = text[1..].split_once(':').ok_or_else(malformed)?;
-            let (bits, detail) = match rest.split_once(':') {
-                Some((bits, detail)) => (bits, Some(detail)),
-                None => (rest, None),
-            };
+            let (index, bits) = head[1..].split_once(':').ok_or_else(malformed)?;
             let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
             if !digits(index.strip_prefix('-').unwrap_or(index)) || !digits(bits) {
                 return Err(malformed());
@@ -244,11 +252,15 @@ impl Parser<'_> {
             );
             match (kind, detail) {
                 (AsmOperandKind::FlagOutput, Some(detail)) => {
-                    let condition: u8 = detail.parse().map_err(|_| malformed())?;
+                    let condition: u8 = std::str::from_utf8(detail)
+                        .ok()
+                        .and_then(|detail| detail.parse().ok())
+                        .ok_or_else(malformed)?;
                     if condition >= 16 {
-                        return Err(
-                            self.error(format!("invalid inline asm hardware condition {detail}"))
-                        );
+                        return Err(self.error(format!(
+                            "invalid inline asm hardware condition {}",
+                            detail.escaped()
+                        )));
                     }
                     entry.condition = Some(crate::x86::operands::CondCode(condition));
                 }
@@ -313,26 +325,26 @@ impl Parser<'_> {
             return Ok(ConstantAddress::offset(self.i64()?));
         }
         let global = self.eat('@');
-        let mut name = self.name()?;
+        let mut name = self.name_bytes()?;
         // The scanner takes `a+4` as one word; identifiers do not hold signs, so it is `a +4`.
         let mut attached_offset = None;
         if let Some(sign) = name
-            .char_indices()
+            .iter()
             .skip(1)
-            .find(|&(_, c)| c == '+' || c == '-')
-            .map(|(i, _)| i)
-            && let Ok(offset) = name[sign..].parse::<i64>()
+            .position(|&c| c == b'+' || c == b'-')
+            .map(|i| i + 1)
+            && let Ok(offset) = name[sign..].parse_ascii::<i64>()
         {
             attached_offset = Some(offset);
             name.truncate(sign);
         }
-        let mut target = AddressTarget::Symbol(name.clone().into());
-        if !global && name == "jt" && self.eat('(') {
+        let mut target = AddressTarget::Symbol(name.clone());
+        if !global && name.as_bytes() == b"jt" && self.eat('(') {
             target = AddressTarget::JumpTable(self.u64()? as usize);
             self.expect(')')?;
         } else if !global {
             // Bare names refer to frame slots.
-            target = AddressTarget::FrameSlot(name.into());
+            target = AddressTarget::FrameSlot(name);
         }
         let mut relocation = if matches!(target, AddressTarget::FrameSlot(_)) {
             Relocation::StackAddress

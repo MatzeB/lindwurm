@@ -844,3 +844,48 @@ fn an_invoke_returning_a_vector_is_selected_by_the_invoke_rule() {
         "\nf:\n.Lfunc_begin0:\n\t.cfi_startproc\n\t.cfi_personality 155, DW.ref.__gxx_personality_v0\n\t.cfi_lsda 27, .Lexception0\n\tpushq\t%rax\n\t.cfi_def_cfa_offset 16\n\tmovups\t(%rdi), %xmm0\n.Leh0_1:\n\tcallq\tpermute@PLT\n.Leh0_2:\n\tpopq\t%rax\n\t.cfi_def_cfa_offset 8\n\tretq"
     );
 }
+
+/// Bytes that are no UTF-8 in the names of a function, block and slot and in an inline assembly
+/// template stay in the MIR text, which reads back to the same text.
+#[test]
+fn mir_keeps_bytes_that_are_no_utf8() {
+    let llvm = concat!(
+        "define void @\"f\\FD\"() {\n",
+        "  %\"slot\\FF\" = alloca i32, align 4\n",
+        "  store volatile i32 0, ptr %\"slot\\FF\", align 4\n",
+        "  call void asm sideeffect \"# \\FF\\80\\0Dend\", \"\"()\n",
+        "  br label %\"next\\FE\"\n",
+        "\"next\\FE\":\n",
+        "  ret void\n",
+        "}\n",
+    );
+    for stage in ["isel.llvm2mir.llvm2mir", "x86.isel.x86_select_instructions"] {
+        let mir = driver::compile_llvm(
+            llvm,
+            &Options {
+                selection: Selection {
+                    stop_after: Some(stage.into()),
+                    ..Selection::default()
+                },
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        let again = driver::compile("f.mi", &mir, &Options::default()).unwrap();
+        assert_eq!(again, mir, "{stage}");
+    }
+    let selected = driver::compile_llvm(
+        llvm,
+        &Options {
+            selection: Selection {
+                stop_after: Some("x86.isel.x86_select_instructions".into()),
+                ..Selection::default()
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let contains = |needle: &[u8]| selected.windows(needle.len()).any(|w| w == needle);
+    assert!(contains(b"\"# \xff\x80\\rend\""));
+    assert!(contains(b"\"next\xfe\""));
+}

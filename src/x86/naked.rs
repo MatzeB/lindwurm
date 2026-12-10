@@ -1,6 +1,7 @@
 //! Validate and emit naked bodies without ABI setup or register allocation (Python
 //! `x86/naked.py`).
 
+use crate::bytes::ByteStrExt;
 use crate::ir::ValueId;
 use crate::isel::rewrite::matchers;
 use crate::llvm_ir::{self, AttributeKind, FunctionId, Opcode, ValueKind};
@@ -39,11 +40,12 @@ pub fn is_naked(function: &crate::mir::MIFunction) -> bool {
 pub fn check_naked_body(module: &llvm_ir::Module, function: FunctionId) -> Result<(), String> {
     let error = |e: llvm_ir::IrError| format!("{e:?}");
     let data = module.function(function).map_err(error)?;
+    // Messages show a byte that is no UTF-8 escaped.
     let name = module
-        .name_str(data.value)
+        .name(data.value)
         .map_err(error)?
         .unwrap_or_default()
-        .to_string();
+        .escaped();
     if data.blocks().len() != 1 {
         return Err(format!("@{name}: naked function requires one block"));
     }

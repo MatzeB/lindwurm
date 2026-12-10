@@ -1,4 +1,4 @@
-use crate::bytes::ByteString;
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::generic::PropsKind;
@@ -41,7 +41,7 @@ struct FunctionState {
 /// The successor probabilities a terminator is written with, and whether they are profiled.
 type Probabilities = Option<(Vec<u32>, bool)>;
 struct Parser<'a> {
-    input: &'a str,
+    input: &'a [u8],
     tokens: Vec<Token>,
     pos: usize,
     module: Module,
@@ -172,8 +172,8 @@ impl<'a> Parser<'a> {
     fn raw_block(&mut self) -> Result<String> {
         let open = self.tokens[self.pos - 1].clone();
         let rest = &self.input[open.start + 1..];
-        let line_end = rest.find('\n');
-        if line_end.is_none_or(|n| !rest[..n].trim().is_empty()) {
+        let line_end = rest.iter().position(|&b| b == b'\n');
+        if line_end.is_none_or(|n| !rest[..n].trim_text().is_empty()) {
             return Err(Self::at(&open, "expected the end of the line after '{'"));
         }
         let body_start = open.start + 1 + line_end.unwrap() + 1;
@@ -187,10 +187,14 @@ impl<'a> Parser<'a> {
                 ));
             }
             let end = self.input[offset..]
-                .find('\n')
+                .iter()
+                .position(|&b| b == b'\n')
                 .map_or(self.input.len(), |n| offset + n);
-            if self.input[offset..end].trim() == "}" {
-                let text = self.input[body_start..offset].to_string();
+            if self.input[offset..end].trim_text() == b"}" {
+                // Text in another language is UTF-8: the printer writes its bytes escaped.
+                let text = std::str::from_utf8(&self.input[body_start..offset])
+                    .map_err(|_| Self::at(&open, "a block that is not UTF-8"))?
+                    .to_string();
                 // Resume after the closing line, keeping its line number.
                 let resume = end.min(self.input.len());
                 let mut tokens = crate::mir_parse::scan::scan_from(self.input, resume, line, 1);
@@ -204,7 +208,7 @@ impl<'a> Parser<'a> {
     }
     /// The text up to the end of the line after the word just read, unscanned, for text in
     /// another language. Scanning continues at the end of the line.
-    fn rest_of_line(&mut self) -> String {
+    fn rest_of_line(&mut self) -> Result<String> {
         let word = &self.tokens[self.pos - 1];
         let from = word.start
             + match &word.kind {
@@ -212,11 +216,15 @@ impl<'a> Parser<'a> {
                 _ => 1,
             };
         let end = self.input[from..]
-            .find('\n')
+            .iter()
+            .position(|&b| b == b'\n')
             .map_or(self.input.len(), |n| from + n);
         let line = word.line;
         let column = word.column + (from - word.start);
-        let text = self.input[from..end].trim().to_string();
+        // Text in another language is UTF-8: the printer writes its bytes escaped.
+        let text = std::str::from_utf8(self.input[from..end].trim_text())
+            .map_err(|_| Self::at(word, "a line that is not UTF-8"))?
+            .to_string();
         self.tokens.truncate(self.pos);
         self.tokens.append(&mut crate::mir_parse::scan::scan_from(
             self.input,
@@ -224,7 +232,7 @@ impl<'a> Parser<'a> {
             line,
             column + (end - from),
         ));
-        text
+        Ok(text)
     }
     fn skip_lines(&mut self) {
         while self.token().kind == Kind::Newline {
@@ -329,7 +337,8 @@ impl<'a> Parser<'a> {
                 if depth == 0 {
                     let end = self.token().start;
                     self.bump();
-                    let text = self.input[start..end].trim();
+                    let text = std::str::from_utf8(self.input[start..end].trim_text())
+                        .map_err(|_| self.error("a type parameter that is not UTF-8"))?;
                     if text.is_empty() {
                         return Err(self.error("empty type parameter"));
                     }
@@ -343,7 +352,7 @@ impl<'a> Parser<'a> {
                         Token {
                             kind: Kind::End, ..
                         },
-                    ] = &crate::mir_parse::scan::scan(text)[..]
+                    ] = &crate::mir_parse::scan::scan(text.as_bytes())[..]
                         && let Some(decoded) = decoded.to_str()
                     {
                         // The quoted text of a `str` is UTF-8.
@@ -1023,21 +1032,26 @@ impl<'a> Parser<'a> {
             let open = self.tokens[self.pos].clone();
             let mut depth = 0;
             let mut end = open.start;
-            for (offset, c) in self.input[open.start..].char_indices() {
+            for (offset, &c) in self.input[open.start..].iter().enumerate() {
                 match c {
-                    '(' => depth += 1,
-                    ')' => {
+                    b'(' => depth += 1,
+                    b')' => {
                         depth -= 1;
                         if depth == 0 {
                             end = open.start + offset;
                             break;
                         }
                     }
-                    '\n' => return Err(Self::at(&open, "unterminated landing pad actions")),
+                    b'\n' => return Err(Self::at(&open, "unterminated landing pad actions")),
                     _ => {}
                 }
             }
-            props.landing_pad_actions = Some(self.input[open.start + 1..end].to_string());
+            // Text in another language is UTF-8: the printer writes its bytes escaped.
+            props.landing_pad_actions = Some(
+                std::str::from_utf8(&self.input[open.start + 1..end])
+                    .map_err(|_| Self::at(&open, "landing pad actions that are not UTF-8"))?
+                    .to_string(),
+            );
             let resume = end + 1;
             self.tokens.truncate(self.pos);
             let column = open.column + (resume - open.start);
@@ -1100,8 +1114,8 @@ impl<'a> Parser<'a> {
         self.expect('{')?;
         self.skip_lines();
         while !self.eat('}') {
-            let name = self.name()?;
-            if name == "size" && self.eat('=') {
+            let name = self.name_bytes()?;
+            if name.as_bytes() == b"size" && self.eat('=') {
                 s.function.frame_size = self.u64()?;
             } else {
                 self.expect(':')?;
@@ -1192,7 +1206,7 @@ impl<'a> Parser<'a> {
             return Err(self.error("expected func"));
         }
         self.expect('@')?;
-        let name = self.name()?;
+        let name = self.name_bytes()?;
         self.context = crate::mir::new_context();
         let function = MIFunction::new(&mut self.context, name);
         let mut s = FunctionState {
@@ -1221,15 +1235,15 @@ impl<'a> Parser<'a> {
         while !self.eat('}') {
             if s.order.is_empty() && self.word_is("attributes") {
                 self.bump();
-                s.function.attributes = Some(self.rest_of_line());
+                s.function.attributes = Some(self.rest_of_line()?);
                 self.end_line()?;
             } else if s.order.is_empty() && self.word_is("personality") {
                 self.bump();
-                s.function.personality = Some(self.rest_of_line());
+                s.function.personality = Some(self.rest_of_line()?);
                 self.end_line()?;
             } else if s.order.is_empty() && self.word_is("type_infos") {
                 self.bump();
-                let text = self.rest_of_line();
+                let text = self.rest_of_line()?;
                 let inner = text
                     .trim()
                     .strip_prefix('[')
@@ -1448,7 +1462,8 @@ fn unsigned(s: &str) -> Option<u64> {
 
 /// Parse a complete `.mi` file. Syntax and reference resolution happen here;
 /// call Module::verify for structural and semantic diagnostics.
-pub fn parse_file(input: &str) -> Result<Module> {
+pub fn parse_file(input: impl AsRef<[u8]>) -> Result<Module> {
+    let input = input.as_ref();
     let tokens = scan(input);
     Parser {
         input,
