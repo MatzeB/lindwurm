@@ -58,6 +58,7 @@ pub mod names;
 mod opcode;
 mod operand_bundle;
 mod summary;
+mod type_table;
 mod types;
 pub mod verify;
 
@@ -140,4 +141,5 @@ pub use summary::{
     SummaryTypeId, SummaryVTableFunction, SummaryVirtualFunction, TypeIdSummary, TypeTestKind,
     TypeTestResolution, VariableSummary, VariableSummaryFlags,
 };
+pub use type_table::{TypeIndex, TypeRef, TypeTable};
 pub use types::{TargetExtensionInfo, Type, TypeValidationError};
