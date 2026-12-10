@@ -591,6 +591,14 @@ doc/x86_flags.md).
 
 ## Inline assembly
 
+File-scope `module asm` is emitted once before generated functions and data.
+The block starts in `.text`, is delimited by `#APP` and `#NO_APP`, and
+restores the text section and AT&T syntax afterward. The assembly text keeps
+its original bytes. Fragment options such as `target_cpu` and
+`target_features` survive LLVM and MIR round trips. As with LLVM's
+external-assembler path, those options do not add X86 directives to the
+assembly stream.
+
 A call of inline assembly becomes `INLINEASM` (`x86/inline_asm.py`,
 selection in `x86/isel/_isel_inline_asm.py`). ABI planning leaves such a
 call alone: its constraints say where its operands go. The operation takes

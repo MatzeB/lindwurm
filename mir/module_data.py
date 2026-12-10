@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from dataclasses import fields, is_dataclass
 from io import StringIO
+from itertools import chain
 from typing import Protocol, runtime_checkable
 
 from ir.ir import Operation, OperationName
@@ -148,6 +149,9 @@ def data_block(
     if printer is None:
         printer = DataPrinter(data)
     assert printer.module is data
+    if not printer.started and data.module_asm:
+        # Assembler text can name any of the module's symbols.
+        extra = chain(extra, data.globals)
     text = StringIO()
     chosen = module.functions if functions is None else list(functions)
     debug_nodes = [

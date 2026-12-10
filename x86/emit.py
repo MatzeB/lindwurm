@@ -24,6 +24,7 @@ from ir.print import format_operation_name
 from llvm_ir.function import Function
 from llvm_ir.globals import ComdatSelectionKind, GlobalValue, is_local_linkage
 from llvm_ir.linkage import Linkage
+from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, is_arbitrary
@@ -456,6 +457,21 @@ def function_alignment(declaration: Function, default: int) -> int:
     """
     preferred = declaration.preferred_alignment or default
     return max(preferred, declaration.alignment, 1)
+
+
+def x86_emit_module_asm(out: TextIO, module: Module | None) -> None:
+    """Emit file-scope assembler text before any generated functions."""
+    if module is None or not module.module_asm:
+        return
+    out.write("\t.text\n\t#APP\n")
+    # LLVM uses each fragment's target_cpu/target_features for its integrated
+    # assembler, with no X86 feature directives in textual output. As with
+    # llc -no-integrated-as, the downstream assembler reads the fragments.
+    for fragment in module.module_asm:
+        out.write(fragment.decode("utf-8", "surrogateescape"))
+        if not fragment.endswith(b"\n"):
+            out.write("\n")
+    out.write("\t#NO_APP\n\t.att_syntax\n\t.text\n")
 
 
 def _begin_function(

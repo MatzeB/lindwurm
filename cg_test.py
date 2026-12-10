@@ -111,6 +111,7 @@ from x86.emit import (
     function_comdat_group,
     x86_emit_exception_data,
     x86_emit_function,
+    x86_emit_module_asm,
     x86_symbol_names,
 )
 from x86.emit_data import x86_emit_globals
@@ -586,6 +587,8 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
             data_layout=state.layout,
             footer=False,
         )
+    if not ctx.emitted:
+        x86_emit_module_asm(ctx.asm_out, state.module.data)
     _mark_output(ctx, function.name)
     ctx.asm_out.write(out.getvalue())
     state.emitted = True
@@ -884,6 +887,8 @@ def _emit_module(
     """Write what follows the functions: the data the exception tables refer
     to, the module's globals, by default all it has, and the directives of
     the functions it only declares, those not named in `defined`."""
+    if not ctx.emitted:
+        x86_emit_module_asm(ctx.asm_out, module)
     _mark_output(ctx, None)
     if ctx.module_exceptions is not None:
         x86_emit_exception_data(
@@ -1722,7 +1727,16 @@ def main(argv: list[str] | None = None) -> None:
             for number, function in enumerate(list(mir_module.functions)):
                 if selected_functions is None or function.name in selected_functions:
                     cg_mir(cg_context, function, number)
-            if cg_context.emitted:
+            if cg_context.emitted or (
+                not mir_module.functions
+                and llvm_module.module_asm
+                and args.stop_before is None
+                and args.stop_after is None
+                and any(
+                    stage.function is x86_emit_function
+                    for stage in selected_stages(cg_context, mir=True)
+                )
+            ):
                 _emit_module(
                     cg_context, llvm_module, {f.name for f in mir_module.functions}
                 )

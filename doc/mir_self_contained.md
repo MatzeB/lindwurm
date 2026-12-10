@@ -8,10 +8,9 @@ Printing and parsing a `.mi` file preserves the information needed to resume
 the pipeline and produce the same assembly.
 
 Module data uses the LLVM data model: global variables and initializers,
-aliases, ifuncs, comdats, identified types, module flags and symbol
-declarations. LLVM types and constants are also retained as values where
-MIR needs them. The ownership boundary concerns function definitions, not
-these shared data formats.
+aliases, ifuncs, comdats, identified types, module flags, file-scope assembly
+and symbol declarations. LLVM types and constants are also retained where
+MIR needs them. LLVM function definitions are kept outside this shared data.
 
 ## Compilation unit
 
@@ -57,8 +56,11 @@ in MIR preserves its linkage, including `declare internal`; the `.mi`
 reader permits this inside `data`.
 
 Capture includes the data its functions reference, closed over constant
-initializers. `mir/module_data.py` discovers references through
-`ReferencesSymbols`, implemented by generic payloads, TLS preparation
+initializers. When a module has file-scope assembly, its first data block
+retains all symbol declarations and global variables, since the assembly
+can name them without an IR reference. The capture still contains only the
+selected MIR function bodies. `mir/module_data.py` discovers IR references
+through `ReferencesSymbols`, implemented by generic payloads, TLS preparation
 properties and x86 addresses. References are `GlobalValue` objects or
 `SymbolName` values. The latter is a nominal string type from
 `mir/symbol.py`, constructed at parsing and selection boundaries.

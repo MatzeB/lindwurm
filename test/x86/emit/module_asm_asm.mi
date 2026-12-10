@@ -1,0 +1,90 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+module asm ".section .rodata.module_asm,\22a\22,@progbits"
+module asm ".globl module_asm_value"
+module asm "module_asm_value: .long 40"
+module asm ".globl module_asm_alias"
+module asm ".set module_asm_alias, module_asm_backing"
+module asm(target_cpu: "haswell", target_features: "+avx") ".macro return_two reg\0A  movl $2, \5Creg\0A.endm\0A"
+@module_asm_value = external dso_local constant i32
+@module_asm_backing = global i32 17
+declare i32 @module_asm_read()
+declare i32 @module_asm_again()
+}
+g = import generic
+// ```preamble
+// 	.text
+// 	#APP
+// .section .rodata.module_asm,"a",@progbits
+// .globl module_asm_value
+// module_asm_value: .long 40
+// .globl module_asm_alias
+// .set module_asm_alias, module_asm_backing
+// .macro return_two reg
+//   movl $2, \reg
+// .endm
+// 	#NO_APP
+// 	.att_syntax
+// 	.text
+// ```
+func @module_asm_read {
+  ^entry(%0:state):
+    %delta:llvm<i32>, %1:state = g.inline_asm_call [asm_string=b"return_two $0", constraints=b"=r", function_type=llvm<"i32 ()">, side_effects=true] %0
+    %module_asm_value:llvm<ptr> = g.global [@module_asm_value]
+    %value:llvm<i32>, %2:state = g.load %module_asm_value, %1
+    %result:llvm<i32> = g.add %value, %delta
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	module_asm_read
+// .p2align	4, 0x90
+// .type	module_asm_read,@function
+// module_asm_read:
+// 	.cfi_startproc
+// 	#APP
+// 	return_two %eax
+// 	#NO_APP
+// 	addl	module_asm_value(%rip), %eax
+// 	retq
+// .Lfunc_end0:
+// .size	module_asm_read, .Lfunc_end0-module_asm_read
+// 	.cfi_endproc
+// ```
+func @module_asm_again {
+  ^entry(%0:state):
+    %delta:llvm<i32>, %1:state = g.inline_asm_call [asm_string=b"return_two $0", constraints=b"=r", function_type=llvm<"i32 ()">, side_effects=true] %0
+    g.return
+    > ^exit %1, %delta
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	module_asm_again
+// .p2align	4, 0x90
+// .type	module_asm_again,@function
+// module_asm_again:
+// 	.cfi_startproc
+// 	#APP
+// 	return_two %eax
+// 	#NO_APP
+// 	retq
+// .Lfunc_end1:
+// .size	module_asm_again, .Lfunc_end1-module_asm_again
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .data
+// .p2align	2
+// .globl	module_asm_backing
+// .type	module_asm_backing,@object
+// module_asm_backing:
+// 	.long	17
+// .size	module_asm_backing, 4
+// .ident	"lindwurm 0.1.0"
+// .section	.note.GNU-stack,"",@progbits
+// ```
