@@ -565,7 +565,7 @@ impl Selector<'_> {
             _ => return None,
         }
         let name = matchers::global_symbol(self.cx, matchers::data_inputs(self.cx, load)[0])?;
-        if !name.starts_with(format!("const.{}.", self.source.name.to_text())) {
+        if !name.starts_with(crate::x86::legalize::pool_name_prefix(&self.source.name)) {
             return None;
         }
         let type_text = match ty {
@@ -574,7 +574,8 @@ impl Selector<'_> {
             _ => return None,
         };
         let pool = self.source.constant_pool.as_deref()?;
-        let prefix = format!("@{} = ", name.to_text());
+        // The pool is LLVM IR, which spells the name as the printer does.
+        let prefix = format!("@{} = ", crate::mir_print::format_name(name));
         let line = pool
             .lines()
             .find_map(|line| line.trim_start().strip_prefix(&prefix))?;

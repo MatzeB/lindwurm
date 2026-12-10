@@ -3751,7 +3751,7 @@ impl Selector<'_> {
         let address = ConstantAddress {
             offset: 0,
             relocation: Relocation::RipRel,
-            target: AddressTarget::Symbol(name.into()),
+            target: AddressTarget::Symbol(name),
         };
         // The pool never changes, so placement may move the load (the arbitrary state).
         let built = self.build(
@@ -3765,28 +3765,29 @@ impl Selector<'_> {
     }
 
     /// Intern `size` bits in the constant pool, aligned to their size; the symbol.
-    pub(super) fn vector_pool_entry_public(&mut self, low: u128, high: u128, size: u32) -> String {
+    pub(super) fn vector_pool_entry_public(
+        &mut self,
+        low: u128,
+        high: u128,
+        size: u32,
+    ) -> crate::bytes::ByteString {
         self.vector_pool_entry(&[low, high], size)
     }
 
     /// Intern `size` bits (128, 256 or 512) in the MIR pool, aligned to their size: 16 bytes for
     /// SSE loads, 32 and 64 for whole cache lines of YMM and ZMM ones.
-    fn vector_pool_entry(&mut self, words: &[u128], size: u32) -> String {
+    fn vector_pool_entry(&mut self, words: &[u128], size: u32) -> crate::bytes::ByteString {
         let words = &words[..size as usize / 128];
         let hex: String = words.iter().rev().map(|w| format!("{w:032x}")).collect();
-        let base = format!("const.{}.v{size}.{hex}", self.source.name.to_text());
-        let (mut name, mut suffix) = (base.clone(), 0);
-        loop {
-            let taken = self
-                .data
-                .is_some_and(|d| d.named_global(name.as_bytes()).is_some());
-            if !taken {
-                break;
-            }
-            suffix += 1;
-            name = format!("{base}.{suffix}");
-        }
-        let prefix = format!("@{name} =");
+        let data = self.data;
+        let name = crate::x86::legalize::pool_entry_name(
+            &self.source.name,
+            &format!("v{size}.{hex}"),
+            |name| data.is_some_and(|d| d.named_global(name).is_some()),
+        );
+        // The pool is LLVM IR, which spells the name as the printer does.
+        let spelled = crate::mir_print::format_name(&name);
+        let prefix = format!("@{spelled} =");
         let known = self.pool_entries.iter().any(|l| l.starts_with(&prefix))
             || self
                 .source
@@ -3800,7 +3801,7 @@ impl Selector<'_> {
                 .collect();
             let lanes: Vec<String> = words.iter().map(|&w| format!("i64 {}", w as i64)).collect();
             self.pool_entries.push(format!(
-                "@{name} = private unnamed_addr constant <{} x i64> <{}>, align {}",
+                "@{spelled} = private unnamed_addr constant <{} x i64> <{}>, align {}",
                 words.len(),
                 lanes.join(", "),
                 size / 8

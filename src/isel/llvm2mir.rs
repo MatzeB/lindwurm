@@ -927,7 +927,8 @@ fn kept_attributes(
     let mut kept = Vec::new();
     for attribute in llvm.function_attributes(function)? {
         let name = match attribute {
-            Attribute::String { name, .. } => String::from_utf8_lossy(name).into_owned(),
+            // Matched against known names, which a name that is no UTF-8 is none of.
+            Attribute::String { name, .. } => name.to_text(),
             other => other.kind().map(|k| k.to_string()).unwrap_or_default(),
         };
         if all || KEPT.contains(&name.as_str()) || name.starts_with("no-builtin-") {

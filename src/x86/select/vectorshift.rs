@@ -673,7 +673,7 @@ impl Selector<'_> {
                 crate::x86::builder::Address::constant(crate::x86::operands::ConstantAddress {
                     offset: 0,
                     relocation: crate::x86::operands::Relocation::RipRel,
-                    target: crate::x86::operands::AddressTarget::Symbol(name.into()),
+                    target: crate::x86::operands::AddressTarget::Symbol(name),
                 });
             let input = self.vector_input(source);
             let built = self.build(

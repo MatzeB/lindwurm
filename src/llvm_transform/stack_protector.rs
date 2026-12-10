@@ -71,7 +71,8 @@ fn attribute_names<'a>(attributes: impl IntoIterator<Item = &'a Attribute>) -> V
     attributes
         .into_iter()
         .map(|attribute| match attribute {
-            Attribute::String { name, .. } => String::from_utf8_lossy(name).into_owned(),
+            // Matched against known names, which a name that is no UTF-8 is none of.
+            Attribute::String { name, .. } => crate::bytes::ByteStrExt::to_text(name.as_slice()),
             other => other.kind().map(|k| k.to_string()).unwrap_or_default(),
         })
         .collect()

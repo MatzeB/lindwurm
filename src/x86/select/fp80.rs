@@ -770,21 +770,16 @@ fn exact_narrowing(bits: u128, width: u32, fraction: u32) -> Option<u128> {
 
 impl Selector<'_> {
     /// `float_pool_entry` of the legalization: the exact `width` bits in the MIR pool.
-    fn float_pool_entry(&mut self, width: u32, bits: u128) -> String {
-        let base = format!(
-            "const.{}.f{width}.{bits:0w$x}",
-            self.source.name.to_text(),
-            w = (width / 4) as usize
+    fn float_pool_entry(&mut self, width: u32, bits: u128) -> crate::bytes::ByteString {
+        let data = self.data;
+        let name = crate::x86::legalize::pool_entry_name(
+            &self.source.name,
+            &format!("f{width}.{bits:0w$x}", w = (width / 4) as usize),
+            |name| data.is_some_and(|d| d.named_global(name).is_some()),
         );
-        let (mut name, mut suffix) = (base.clone(), 0);
-        while self
-            .data
-            .is_some_and(|d| d.named_global(name.as_bytes()).is_some())
-        {
-            suffix += 1;
-            name = format!("{base}.{suffix}");
-        }
-        let prefix = format!("@{name} =");
+        // The pool is LLVM IR, which spells the name as the printer does.
+        let spelled = crate::mir_print::format_name(&name);
+        let prefix = format!("@{spelled} =");
         let known = self
             .pool_entries
             .iter()
@@ -806,7 +801,7 @@ impl Selector<'_> {
                 .expect("a float literal");
             let type_text = if width == 32 { "float" } else { "double" };
             self.pool_entries.push(format!(
-                "@{name} = private unnamed_addr constant {type_text} {literal}, align {}",
+                "@{spelled} = private unnamed_addr constant {type_text} {literal}, align {}",
                 width / 8
             ));
         }
@@ -853,7 +848,7 @@ impl Selector<'_> {
             address: Some(ConstantAddress {
                 offset: 0,
                 relocation: Relocation::RipRel,
-                target: AddressTarget::Symbol(entry.into()),
+                target: AddressTarget::Symbol(entry),
             }),
         }
     }

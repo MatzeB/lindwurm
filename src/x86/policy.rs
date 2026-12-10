@@ -337,7 +337,8 @@ fn attribute_list(text: &str) -> Vec<(String, Option<String>)> {
             *i += 1;
         }
         *i += 1;
-        String::from_utf8_lossy(&value).into_owned()
+        // Text without some of its ASCII backslashes is still UTF-8.
+        String::from_utf8(value).expect("UTF-8 text")
     };
     while i < bytes.len() {
         if bytes[i].is_ascii_whitespace() {

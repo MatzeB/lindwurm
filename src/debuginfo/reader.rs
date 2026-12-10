@@ -141,6 +141,7 @@ fn name_at(data: &[u8], table: usize, offset: usize) -> String {
         .iter()
         .position(|&b| b == 0)
         .map_or(data.len(), |n| start + n);
+    // Python decodes the section name with "replace".
     String::from_utf8_lossy(&data[start.min(end)..end]).into_owned()
 }
 

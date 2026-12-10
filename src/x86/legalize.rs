@@ -63,7 +63,33 @@ fn memory_bits(source_bits: u32) -> Option<u32> {
     [8, 16, 32, 64].contains(&access).then_some(access)
 }
 
-const POOL_PREFIX: &str = "const.";
+/// The name of a constant-pool entry of `function` (Python `pool_name_prefix` and the
+/// pool entries): `const.FUNCTION.KIND`, with a suffix that steps around the symbols `taken`
+/// of the source module. The name keeps the bytes of the function's.
+pub(crate) fn pool_entry_name(
+    function: &[u8],
+    kind: &str,
+    taken: impl Fn(&[u8]) -> bool,
+) -> crate::bytes::ByteString {
+    let base = pool_name_prefix(function);
+    let mut name = base.clone();
+    name.push_str(kind);
+    let mut suffix = 0;
+    while taken(&name) {
+        suffix += 1;
+        name = base.clone();
+        name.push_str(&format!("{kind}.{suffix}"));
+    }
+    name
+}
+
+/// The start of every constant-pool name of `function` (Python `pool_name_prefix`).
+pub(crate) fn pool_name_prefix(function: &[u8]) -> crate::bytes::ByteString {
+    let mut prefix = crate::bytes::ByteString::from("const.");
+    prefix.push_bytes(function);
+    prefix.push('.');
+    prefix
+}
 
 /// Nonzero float and double constants come from the constant pool: a load of a pooled global.
 fn legalize_float_constant(cx: Scx<'_, '_>, operation: OperationId) -> bool {
@@ -83,24 +109,18 @@ fn legalize_float_constant(cx: Scx<'_, '_>, operation: OperationId) -> bool {
         return false;
     }
     let width = if ty == LlvmType::Float { 32 } else { 64 };
-    let base = format!(
-        "{POOL_PREFIX}{}.f{width}.{bits:0w$x}",
-        cx.function.name.escaped(),
-        w = width / 4
+    let name = pool_entry_name(
+        &cx.function.name,
+        &format!("f{width}.{bits:0w$x}", w = width / 4),
+        |name| {
+            cx.data
+                .as_ref()
+                .is_some_and(|d| d.named_global(name).is_some())
+        },
     );
-    let (mut name, mut suffix) = (base.clone(), 0);
-    loop {
-        let taken = cx
-            .data
-            .as_ref()
-            .is_some_and(|d| d.named_global(name.as_bytes()).is_some());
-        if !taken {
-            break;
-        }
-        suffix += 1;
-        name = format!("{base}.{suffix}");
-    }
-    let prefix = format!("@{name} =");
+    // The pool is LLVM IR, which spells the name as the printer does.
+    let spelled = crate::mir_print::format_name(&name);
+    let prefix = format!("@{spelled} =");
     let existing = cx
         .new_pool_entries
         .iter()
@@ -117,7 +137,7 @@ fn legalize_float_constant(cx: Scx<'_, '_>, operation: OperationId) -> bool {
         crate::llvm_text::floating::format_floating_bits(&llvm, bits).expect("a float literal");
     let type_text = if width == 32 { "float" } else { "double" };
     let line = format!(
-        "@{name} = private unnamed_addr constant {type_text} {literal}, align {}",
+        "@{spelled} = private unnamed_addr constant {type_text} {literal}, align {}",
         width / 8
     );
     cx.new_pool_entries.push(line);
@@ -125,13 +145,13 @@ fn legalize_float_constant(cx: Scx<'_, '_>, operation: OperationId) -> bool {
 }
 
 /// The constant `operation` stands for becomes a load of the pooled global `name`.
-fn pooled_load(cx: Scx<'_, '_>, operation: OperationId, name: &str, width: usize) -> bool {
+fn pooled_load(cx: Scx<'_, '_>, operation: OperationId, name: &[u8], width: usize) -> bool {
     let block = cx.block_of(operation);
     let address = cx.context.add_operation(
         block,
         GenericOp::Global.id(),
         OperationProperties::new(GenericProps::LlvmSource(crate::mir::generic::LlvmSource {
-            payload: crate::mir::DataValue::Symbol(name.to_string().into()),
+            payload: crate::mir::DataValue::Symbol(name.into()),
             attributes: Default::default(),
         })),
     );

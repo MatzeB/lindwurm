@@ -35,7 +35,7 @@ pub(super) fn is_text_order_error(error: &ParseError) -> bool {
 /// A type name as Python's messages spell it: the key, without quotes.
 pub(super) fn display_name(name: &TypeName) -> String {
     match name {
-        TypeName::Named(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        TypeName::Named(bytes) => crate::bytes::ByteStrExt::to_text(bytes.as_slice()),
         TypeName::Number(number) => number.to_string(),
     }
 }

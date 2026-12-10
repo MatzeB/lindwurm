@@ -577,10 +577,7 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
             .ctx()
             .map(|text| (text.into(), Vec::new()));
     }
-    let triple = llvm.target_triple().map_or_else(
-        || DEFAULT_TRIPLE.to_string(),
-        |t| String::from_utf8_lossy(t).into_owned(),
-    );
+    let triple = target_triple(&llvm, DEFAULT_TRIPLE)?;
     let data_layout = llvm
         .target_data_layout_text()
         .map_or_else(|| DEFAULT_DATA_LAYOUT.to_string(), str::to_string);
@@ -1848,6 +1845,17 @@ pub fn check_output_blocks(
     }
 }
 
+/// The module's target triple, `default` without one. MIR holds it as text: a triple that is
+/// no UTF-8 is refused rather than changed.
+fn target_triple(llvm: &crate::llvm_ir::Module, default: &str) -> Result<String> {
+    match llvm.target_triple() {
+        None => Ok(default.to_string()),
+        Some(triple) => std::str::from_utf8(triple)
+            .map(str::to_string)
+            .map_err(|_| DriverError("a target triple that is not UTF-8".into())),
+    }
+}
+
 /// Python's `simplify_test.py`: every function defined in `text`, transferred to generic MIR on
 /// its own, simplified (`isel/generic_simplify`), freed of dead code and printed.
 pub fn simplify_test(text: impl AsRef<[u8]>) -> Result<ByteString> {
@@ -1865,10 +1873,7 @@ pub fn simplify_test(text: impl AsRef<[u8]>) -> Result<ByteString> {
     .map_err(parse_error)?;
     let layout = DataLayout::for_module(&llvm);
     let target = mir::MIRTarget {
-        triple: llvm.target_triple().map_or_else(
-            || "unknown-unknown-unknown".to_string(),
-            |t| String::from_utf8_lossy(t).into_owned(),
-        ),
+        triple: target_triple(&llvm, "unknown-unknown-unknown")?,
         data_layout: llvm
             .target_data_layout_text()
             .map_or_else(|| "e".to_string(), str::to_string),

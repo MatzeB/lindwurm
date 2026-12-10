@@ -72,7 +72,6 @@ pub fn with_identified_types<R>(
 fn identified_table(
     data: Option<&crate::llvm_ir::Module>,
 ) -> std::rc::Rc<crate::hash::HashMap<String, LlvmType>> {
-    use crate::llvm_ir::TypeName;
     let Some(module) = data else {
         return std::rc::Rc::default();
     };
@@ -99,20 +98,8 @@ fn identified_table(
         else {
             continue;
         };
-        let name = match &definition.name {
-            TypeName::Number(number) => format!("%{number}"),
-            TypeName::Named(bytes) => {
-                let name = String::from_utf8_lossy(bytes);
-                if name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "_.$-".contains(c))
-                {
-                    format!("%{name}")
-                } else {
-                    format!("%\"{name}\"")
-                }
-            }
-        };
+        // The name as the printer spells it in the types the table resolves.
+        let name = format!("%{}", definition.name);
         table.insert(
             name,
             LlvmType::Struct {
@@ -570,8 +557,11 @@ impl Parser<'_> {
                         self.pos += 1;
                     }
                 }
+                // The printer spells a type name in ASCII, escaping other bytes.
                 Some(LlvmType::Named(
-                    String::from_utf8_lossy(&self.text[start..self.pos]).into_owned(),
+                    std::str::from_utf8(&self.text[start..self.pos])
+                        .ok()?
+                        .to_string(),
                 ))
             }
             _ => {
