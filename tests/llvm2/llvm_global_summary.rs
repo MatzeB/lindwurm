@@ -440,7 +440,7 @@ fn call_frequency_native_limits_and_source_storage_match_llvm() {
         llvm_print::print_module(&llvm_parse::parse_module(&printed).unwrap()).unwrap(),
         printed
     );
-    assert!(llvm_parse::parse_module(&source.replace("4294967295", "4294967296")).is_err());
+    assert!(llvm_parse::parse_module(source.replace("4294967295", "4294967296")).is_err());
 }
 
 #[test]
@@ -586,19 +586,19 @@ fn null_alias_source_is_an_explicit_unqualified_omission_with_a_checked_module()
     ] {
         assert!(
             llvm_parse::parse_module(
-                &source.replace("aliasee: null", &format!("aliasee: {invalid}"))
+                source.replace("aliasee: null", &format!("aliasee: {invalid}"))
             )
             .is_err(),
             "{invalid}"
         );
     }
-    assert!(llvm_parse::parse_module(&source.replace("module: ^0", "module: ^1")).is_err());
+    assert!(llvm_parse::parse_module(source.replace("module: ^0", "module: ^1")).is_err());
     assert!(
-        llvm_parse::parse_module(&source.replace(
+        llvm_parse::parse_module(source.replace(
             "^0 = module: (path: \"a\", hash: (0, 0, 0, 0, 0))",
             "^0 = flags: 0"
         ))
         .is_err()
     );
-    assert!(llvm_parse::parse_module(&source.replace(", aliasee: null", "")).is_err());
+    assert!(llvm_parse::parse_module(source.replace(", aliasee: null", "")).is_err());
 }

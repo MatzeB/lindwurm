@@ -88,7 +88,7 @@ fn source_distinguishes_direct_callees_from_intrinsic_addresses() {
         "define void @f() { call void getelementptr (i8, ptr @llvm.donothing, i64 1)()\n ret void }",
     ] {
         assert!(
-            llvm_parse::parse_module(&format!("{header}{body}\n")).is_err(),
+            llvm_parse::parse_module(format!("{header}{body}\n")).is_err(),
             "{body}"
         );
     }
@@ -99,7 +99,7 @@ fn source_distinguishes_direct_callees_from_intrinsic_addresses() {
         "getelementptr (i8, ptr @llvm.donothing, i64 0)",
     ] {
         stable(
-            &llvm_parse::parse_module(&format!(
+            &llvm_parse::parse_module(format!(
                 "{header}define void @f() {{ call void {target}()\n ret void }}\n"
             ))
             .unwrap(),

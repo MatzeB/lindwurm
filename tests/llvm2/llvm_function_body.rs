@@ -155,7 +155,7 @@ fn internal_blockaddresses_retire_but_external_ones_pin_the_body() {
         } else {
             ""
         };
-        let mut module = llvm_parse::parse_module(&format!("{prefix}define void @f() {{\nentry:\n indirectbr ptr blockaddress(@f, %dest), [label %dest]\ndest:\n ret void\n}}\n")).unwrap();
+        let mut module = llvm_parse::parse_module(format!("{prefix}define void @f() {{\nentry:\n indirectbr ptr blockaddress(@f, %dest), [label %dest]\ndest:\n ret void\n}}\n")).unwrap();
         let f = function(&module, "f");
         let block = module.function(f).unwrap().blocks()[0];
         let branch = module.block(block).unwrap().instructions()[0];
@@ -183,7 +183,7 @@ fn alias_and_ifunc_definition_users_require_repair_before_demotion() {
         "@dynamic = ifunc void (), ptr @resolver\n",
         "@dynamic = ifunc void (), ptr bitcast (ptr @resolver to ptr)\n",
     ] {
-        let mut module = llvm_parse::parse_module(&format!(
+        let mut module = llvm_parse::parse_module(format!(
             "{symbol}define ptr @resolver() {{\nentry:\n ret ptr null\n}}\n"
         ))
         .unwrap();

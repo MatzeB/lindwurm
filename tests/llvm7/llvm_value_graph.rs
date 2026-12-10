@@ -171,7 +171,7 @@ fn alignments_cover_the_full_llvm_range_and_reject_larger_powers_of_two() {
         Err(IrError::InvalidAlignment)
     );
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
-    assert!(llvm_parse::parse_module(&source.replace("4294967296", "8589934592")).is_err());
+    assert!(llvm_parse::parse_module(source.replace("4294967296", "8589934592")).is_err());
 }
 
 #[test]
@@ -731,7 +731,7 @@ fn empty_local_definitions_consume_argument_block_and_result_slots() {
         llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),
         output
     );
-    assert!(llvm_parse::parse_module(&source.replace("add i32 %0", "add i32 %\"\"")).is_err());
+    assert!(llvm_parse::parse_module(source.replace("add i32 %0", "add i32 %\"\"")).is_err());
 }
 
 #[test]
@@ -885,7 +885,7 @@ fn floating_class_masks_and_unwind_table_kinds_are_typed() {
     for mask in 1..=1023 {
         let mask = FpClassMask::from_bits(mask).unwrap();
         assert_eq!(
-            llvm_parse::parse_fp_class_mask(&llvm_print::format_fp_class_mask(mask)),
+            llvm_parse::parse_fp_class_mask(llvm_print::format_fp_class_mask(mask)),
             Some(mask)
         );
     }
@@ -1110,7 +1110,7 @@ fn allocation_kinds_have_typed_flags_and_reject_conflicting_roles() {
         "alloc,zeroed,uninitialized",
     ] {
         assert!(
-            llvm_parse::parse_module(&source.replace("alloc,uninitialized", kinds)).is_err(),
+            llvm_parse::parse_module(source.replace("alloc,uninitialized", kinds)).is_err(),
             "{kinds}"
         );
     }
@@ -1377,7 +1377,7 @@ fn summary_reference_access_is_typed_linked_and_editable() {
         "writeonly nope",
         "readonly ^6 extra",
     ] {
-        assert!(llvm_parse::parse_module(&source.replace("readonly ^6", invalid)).is_err());
+        assert!(llvm_parse::parse_module(source.replace("readonly ^6", invalid)).is_err());
     }
 }
 
@@ -1683,13 +1683,13 @@ fn landingpads_link_clauses_and_check_exception_value_types() {
     );
     assert_eq!(module.verify(), Ok(()));
     assert!(
-        llvm_parse::parse_module(&source.replace(" personality ptr @personality", ""))
+        llvm_parse::parse_module(source.replace(" personality ptr @personality", ""))
             .unwrap_err()
             .message
             .contains("InvalidException")
     );
     assert!(
-        llvm_parse::parse_module(&source.replace("resume { ptr, i32 } %caught", "resume i32 7"))
+        llvm_parse::parse_module(source.replace("resume { ptr, i32 } %caught", "resume i32 7"))
             .unwrap_err()
             .message
             .contains("TypeMismatch")
@@ -1819,7 +1819,7 @@ fn atomic_properties_and_scopes_are_typed_and_checked() {
     );
     assert_eq!(module.verify(), Ok(()));
     assert!(
-        llvm_parse::parse_module(&source.replace(
+        llvm_parse::parse_module(source.replace(
             "fence syncscope(\"singlethread\") acq_rel",
             "fence monotonic"
         ))
@@ -1827,7 +1827,7 @@ fn atomic_properties_and_scopes_are_typed_and_checked() {
     );
     assert!(
         llvm_parse::parse_module(
-            &source.replace("atomic elementwise <2 x float>", "atomic <2 x float>")
+            source.replace("atomic elementwise <2 x float>", "atomic <2 x float>")
         )
         .is_err()
     );
@@ -2081,9 +2081,9 @@ fn calls_keep_explicit_signatures_and_variadic_forwarding() {
         properties.function_type,
         Some(Type::Function { variadic: true, .. })
     ));
-    assert!(llvm_parse::parse_module(&source.replace("musttail call", "call")).is_err());
+    assert!(llvm_parse::parse_module(source.replace("musttail call", "call")).is_err());
     assert!(
-        llvm_parse::parse_module(&source.replace("void (ptr, ...)", "void (i32, ...)")).is_err()
+        llvm_parse::parse_module(source.replace("void (ptr, ...)", "void (i32, ...)")).is_err()
     );
 }
 
@@ -2508,13 +2508,11 @@ fn floating_instructions_link_operands_and_keep_typed_flags() {
     assert!(printed.contains("%test = fcmp oge float %remainder, %a"));
     assert!(llvm_parse::parse_module(&printed).unwrap().verify().is_ok());
     assert!(
-        llvm_parse::parse_module(
-            &source.replace("fadd reassoc nnan float", "fadd nnan nnan float")
-        )
-        .is_ok()
+        llvm_parse::parse_module(source.replace("fadd reassoc nnan float", "fadd nnan nnan float"))
+            .is_ok()
     );
     assert!(
-        llvm_parse::parse_module(&source.replace("fcmp ord <2 x double>", "fcmp ord <2 x i32>"))
+        llvm_parse::parse_module(source.replace("fcmp ord <2 x double>", "fcmp ord <2 x i32>"))
             .is_err()
     );
 }
@@ -2561,13 +2559,11 @@ fn floating_cast_and_select_flags_are_editable() {
         Err(IrError::InvalidFlags)
     );
     assert!(
-        llvm_parse::parse_module(&source.replace("uitofp ninf nneg", "uitofp nneg ninf")).is_ok()
+        llvm_parse::parse_module(source.replace("uitofp ninf nneg", "uitofp nneg ninf")).is_ok()
     );
+    assert!(llvm_parse::parse_module(source.replace("fptosi float", "fptosi nnan float")).is_err());
     assert!(
-        llvm_parse::parse_module(&source.replace("fptosi float", "fptosi nnan float")).is_err()
-    );
-    assert!(
-        llvm_parse::parse_module(&source.replace("select nnan i1", "select nnan nnan i1")).is_ok()
+        llvm_parse::parse_module(source.replace("select nnan i1", "select nnan nnan i1")).is_ok()
     );
 }
 
@@ -2706,9 +2702,9 @@ fn vector_bitcasts_check_total_width_and_keep_constant_links() {
             .unwrap()
             .contains("@scalar = global i128 7")
     );
-    assert!(llvm_parse::parse_module(&source.replace("to i128", "to i64")).is_err());
+    assert!(llvm_parse::parse_module(source.replace("to i128", "to i64")).is_err());
     assert!(
-        llvm_parse::parse_module(&source.replace(
+        llvm_parse::parse_module(source.replace(
             "bitcast <2 x i64> %bits to i128",
             "bitcast <2 x i64> %bits to ptr"
         ))
@@ -2802,12 +2798,12 @@ fn module_directives_and_comdats_are_ordered_properties() {
     assert!(printed.contains("target triple = \"aarch64-apple-darwin\""));
     assert!(llvm_parse::parse_module(&printed).is_ok());
     assert!(
-        llvm_parse::parse_module(&source.replace("$group = comdat any", "$group = comdat strange"))
+        llvm_parse::parse_module(source.replace("$group = comdat any", "$group = comdat strange"))
             .is_err()
     );
     assert_eq!(
         llvm_parse::parse_module(
-            &source.replace("module asm \"nop\"", "target triple = \"duplicate\"")
+            source.replace("module asm \"nop\"", "target triple = \"duplicate\"")
         )
         .unwrap()
         .target_triple(),
@@ -2859,7 +2855,7 @@ fn global_linkage_and_placement_are_typed_and_mutable() {
     assert!(printed.contains("section \"new section\", partition \"p\""));
     assert!(llvm_parse::parse_module(&printed).is_ok());
     assert!(
-        llvm_parse::parse_module(&source.replace(
+        llvm_parse::parse_module(source.replace(
             "@extern_weak = extern_weak global i32",
             "@extern_weak = private global i32"
         ))

@@ -181,7 +181,7 @@ fn native_parameter_accesses_roundtrip_exact_modular_sets_and_linked_calls() {
 #[test]
 fn parameter_source_integers_distinguish_wrapping_offsets_from_unsigned_indices() {
     let input = "((param: 18446744073709551616, offset: [18446744073709551617, 18446744073709551618]), (param: u0x2, offset: [s0x080, s0x7f], calls: ((callee: ^2, param: u0xFFFFFFFFFFFFFFFF, offset: [u0xFFFFFFFFFFFFFFFE, u0x3]))))";
-    let mut module = llvm_parse::parse_module(&source(input)).unwrap();
+    let mut module = llvm_parse::parse_module(source(input)).unwrap();
     let caller = module.summary_reference(1);
     let parameters = parameters(&module, caller);
     assert_eq!(parameters[0].parameter, u64::MAX);
@@ -208,7 +208,7 @@ fn parameter_source_integers_distinguish_wrapping_offsets_from_unsigned_indices(
 
 #[test]
 fn full_range_input_from_llvm_writer_preserves_full_semantics() {
-    let mut module = llvm_parse::parse_module(&source(
+    let mut module = llvm_parse::parse_module(source(
         "((param: 0, offset: [-9223372036854775808, 9223372036854775807]))",
     ))
     .unwrap();
@@ -229,7 +229,7 @@ fn full_range_input_from_llvm_writer_preserves_full_semantics() {
     assert_eq!(llvm_print::print_module(&module).unwrap(), output);
     for empty in ["[0, -1]", "[5, 4]"] {
         let mut module =
-            llvm_parse::parse_module(&source(&format!("((param: 0, offset: {empty}))"))).unwrap();
+            llvm_parse::parse_module(source(&format!("((param: 0, offset: {empty}))"))).unwrap();
         let caller = module.summary_reference(1);
         assert!(parameters(&module, caller)[0].offsets.is_empty());
     }
@@ -324,7 +324,7 @@ fn parameter_source_schemas_reject_bad_fields_shapes_and_signed_indices() {
         "((param: 0, offset: [0, 1], calls: ((callee: ^2, param: 0, offset: [0, 1], extra: 1))))",
     ] {
         assert!(
-            llvm_parse::parse_module(&source(invalid)).is_err(),
+            llvm_parse::parse_module(source(invalid)).is_err(),
             "{invalid}"
         );
     }

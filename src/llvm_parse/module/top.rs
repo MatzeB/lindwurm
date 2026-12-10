@@ -11,12 +11,12 @@ use crate::llvm_parse::parser::{PResult, Parser};
 use crate::llvm_parse::scanner::Token;
 
 /// The braces of `{ ... }` stripped from a group's spelling.
-fn inside_braces(spelling: &str) -> &str {
+fn inside_braces(spelling: &[u8]) -> &[u8] {
     spelling
-        .strip_prefix('{')
-        .and_then(|inner| inner.strip_suffix('}'))
+        .strip_prefix(b"{")
+        .and_then(|inner| inner.strip_suffix(b"}"))
         .unwrap_or(spelling)
-        .trim()
+        .trim_ascii()
 }
 
 /// A label as the module names a block.
@@ -32,7 +32,7 @@ fn label_name(p: &Parser<'_>) -> PResult<Option<ValueName>> {
 
 /// Read `input` into a module, statement by statement.
 pub(super) fn parse_module_tokens(
-    input: &str,
+    input: &[u8],
     verify: bool,
     options: ParseOptions,
 ) -> Result<Module, ParseError> {
@@ -143,7 +143,8 @@ pub(super) fn parse_module_tokens(
                         let Token::Label(key) = &p.t else {
                             return Err(p.error("expected 'name:' in module asm options"));
                         };
-                        let key = String::from_utf8_lossy(key).into_owned();
+                        let key = key.to_vec();
+
                         p.next()?;
                         let Token::StringLiteral(value) = &p.t else {
                             return Err(p.error("expected string in module asm options"));
@@ -760,7 +761,7 @@ pub(super) fn parse_module_tokens(
 
 /// A `uselistorder` directive as text, for the module's reader of it: up to the `}` of its
 /// index list.
-fn use_list_order_text(p: &mut Parser<'_>) -> PResult<String> {
+fn use_list_order_text(p: &mut Parser<'_>) -> PResult<Vec<u8>> {
     let start = p.start;
     while !p.is_punct("{") {
         p.error_on_eos()?;

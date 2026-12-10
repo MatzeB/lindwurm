@@ -53,8 +53,8 @@ fn cases_materialize_constructor_results_and_validate_folded_values() {
 
 #[test]
 fn duplicates_use_folded_values_and_poison_or_symbolic_cases_are_rejected() {
-    assert!(llvm_parse::parse_module(&SOURCE.replace("i129 258", "i129 257")).is_err());
-    assert!(llvm_parse::parse_module(&SOURCE.replace("i1 false", "i1 true")).is_err());
+    assert!(llvm_parse::parse_module(SOURCE.replace("i129 258", "i129 257")).is_err());
+    assert!(llvm_parse::parse_module(SOURCE.replace("i1 false", "i1 true")).is_err());
     for case in [
         "undef",
         "poison",

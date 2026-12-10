@@ -150,7 +150,7 @@ fn scalable_broadcasts_are_uniform_even_when_the_selected_input_is_not() {
     }
     stable(&module);
     assert!(
-        llvm_parse::parse_module(&SOURCE.replace("poison, i32 0, i32 0)", "poison, i32 1, i32 0)"))
+        llvm_parse::parse_module(SOURCE.replace("poison, i32 0, i32 0)", "poison, i32 1, i32 0)"))
             .is_err()
     );
     let mut module = Module::new();

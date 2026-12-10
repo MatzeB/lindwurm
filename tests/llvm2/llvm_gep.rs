@@ -118,7 +118,7 @@ fn vector_element_stride_uses_store_size_and_rejects_bit_addressing() {
             .to_string(),
         "3"
     );
-    let module = llvm_parse::parse(&source.replace("i24", "i1")).unwrap();
+    let module = llvm_parse::parse(source.replace("i24", "i1")).unwrap();
     assert_eq!(
         decompose_gep(&module, geps(&module)[1], &layout),
         Err(GepError::NonByteAddressableElement)

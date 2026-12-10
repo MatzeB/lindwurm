@@ -149,7 +149,7 @@ fn path_avoidance_oracle_checks_all_pairs_in_cycles_parallel_edges_and_unreachab
 
 #[test]
 fn declarations_foreign_and_cross_function_handles_are_checked_without_mutation() {
-    let module = llvm_parse::parse_module(&format!("declare void @decl()\n{SOURCE}")).unwrap();
+    let module = llvm_parse::parse_module(format!("declare void @decl()\n{SOURCE}")).unwrap();
     let info = module
         .post_dominance_info(function(&module, "decl"))
         .unwrap();

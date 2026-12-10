@@ -167,7 +167,7 @@ fn type_source_schemas_reject_unknown_fields_bad_widths_and_malformed_argument_p
         "typeTestRes: (kind: unknown, sizeM1BitWidth: 0), wpdResolutions: ((offset: 0, wpdRes: (kind: indir, resByArg: (args: (1), byArg: (kind: indir, byte: 4294967296)))))",
         "typeTestRes: (kind: unknown, sizeM1BitWidth: 0), wpdResolutions: ((offset: 0, wpdRes: (kind: indir, resByArg: (args: (1), byArg: (kind: indir, bit: -1)))))",
     ] {
-        let error = llvm_parse::parse_module(&type_id_source(resolution)).unwrap_err();
+        let error = llvm_parse::parse_module(type_id_source(resolution)).unwrap_err();
         assert_eq!(error.line, 2, "{resolution}: {error}");
     }
     for invalid in [
@@ -176,7 +176,7 @@ fn type_source_schemas_reject_unknown_fields_bad_widths_and_malformed_argument_p
         "(name: 0, summary: ())",
         "(name: \"T\")",
     ] {
-        assert!(llvm_parse::parse_module(&format!("^0 = typeid: {invalid}\n")).is_err());
+        assert!(llvm_parse::parse_module(format!("^0 = typeid: {invalid}\n")).is_err());
     }
 }
 

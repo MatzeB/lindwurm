@@ -111,7 +111,7 @@ fn internal_blockaddress_graphs_retire_but_external_global_references_pin_the_se
         } else {
             ""
         };
-        let mut module = llvm_parse::parse_module(&format!("{prefix}define void @dispatch() {{\nentry:\n indirectbr ptr blockaddress(@dispatch, %dest), [label %dest]\ndest:\n ret void\n}}\n")).unwrap();
+        let mut module = llvm_parse::parse_module(format!("{prefix}define void @dispatch() {{\nentry:\n indirectbr ptr blockaddress(@dispatch, %dest), [label %dest]\ndest:\n ret void\n}}\n")).unwrap();
         let f = function(&module, "dispatch");
         let entry = module.function(f).unwrap().blocks()[0];
         let branch = module.block(entry).unwrap().instructions()[0];
@@ -198,7 +198,7 @@ fn outside_metadata_and_calls_reject_without_mutating_any_selected_function() {
         "define void @caller() {\nentry:\n call void @target()\n ret void\n}\n",
         "declare void @llvm.test.consume(metadata)\ndefine void @caller() {\nentry:\n call void @llvm.test.consume(metadata ptr @target)\n ret void\n}\n",
     ] {
-        let mut module = llvm_parse::parse_module(&format!(
+        let mut module = llvm_parse::parse_module(format!(
             "declare void @first()\ndefine void @target() {{\nentry:\n ret void\n}}\n{extra}"
         ))
         .unwrap();

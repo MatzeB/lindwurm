@@ -201,7 +201,7 @@ fn pointer_integer_conversions_accept_dereferenceability_but_not_load_only_promi
 #[test]
 fn operand_constant_payload_and_reference_edits_recheck_every_shared_consumer() {
     let mut module =
-        llvm_parse::parse_module(&SOURCE.replace("!dereferenceable !2", "!dereferenceable !1"))
+        llvm_parse::parse_module(SOURCE.replace("!dereferenceable !2", "!dereferenceable !1"))
             .unwrap();
     let id = load(&module);
     let node = module.instruction(id).unwrap().metadata()[1].node;
@@ -275,7 +275,7 @@ fn operand_constant_payload_and_reference_edits_recheck_every_shared_consumer() 
 fn forward_construction_and_operandless_specialized_nodes_follow_metadata_contracts() {
     for replacement in ["!DIExpression(DW_OP_deref)", "distinct !DIAssignID()"] {
         let module =
-            llvm_parse::parse_module(&SOURCE.replace("!0 = !{}", &format!("!0 = {replacement}")))
+            llvm_parse::parse_module(SOURCE.replace("!0 = !{}", &format!("!0 = {replacement}")))
                 .unwrap();
         assert!(
             module
@@ -341,11 +341,11 @@ fn malformed_shapes_widths_and_instruction_placement_are_rejected() {
         ("!2 = !{i64 0}", "!2 = !{i64 4, i64 8}"),
         ("!3 = !{i64 -1}", "!3 = !{i64 undef}"),
     ] {
-        assert!(llvm_parse::parse_module(&SOURCE.replace(old, new)).is_err());
+        assert!(llvm_parse::parse_module(SOURCE.replace(old, new)).is_err());
     }
     assert!(
         llvm_parse::parse_module(
-            &SOURCE
+            SOURCE
                 .replace("define ptr", "define <2 x ptr>")
                 .replace("load ptr,", "load <2 x ptr>,")
                 .replace("ret ptr", "ret <2 x ptr>")

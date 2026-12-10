@@ -4,6 +4,7 @@ use super::{
     ParseError, TypeError, error, parse_decimal_integer, parse_integer_literal,
     parse_literal_constant, parse_value_name,
 };
+use crate::bytes::ByteStrExt;
 use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
@@ -26,7 +27,7 @@ use crate::llvm_ir::{
 use crate::llvm_ir::{ComdatName, TypeName, ValueName};
 use crate::llvm_parse::text_order;
 use crate::llvm_parse::{
-    AddressSpaces, decode_llvm_bytes, decode_llvm_string,
+    AddressSpaces, decode_llvm_bytes,
     parse_type_with_address_spaces as parse_source_type_with_address_spaces, quoted_name_end,
 };
 
@@ -43,17 +44,20 @@ fn module_address_spaces(graph: &Module) -> AddressSpaces {
     }
 }
 
-fn parse_type(text: &str) -> Result<(Type, usize), TypeError> {
+fn parse_type(text: &[u8]) -> Result<(Type, usize), TypeError> {
     parse_graph_type(text, AddressSpaces::default())
 }
 
-fn parse_graph_type(text: &str, address_spaces: AddressSpaces) -> Result<(Type, usize), TypeError> {
+fn parse_graph_type(
+    text: &[u8],
+    address_spaces: AddressSpaces,
+) -> Result<(Type, usize), TypeError> {
     let (ty, consumed) = parse_source_type_with_address_spaces(text, address_spaces)?;
     Ok((ty.into_opaque_pointers(), consumed))
 }
 
 fn parse_context_type(
-    text: &str,
+    text: &[u8],
     spaces: AddressSpaces,
     graph: &Module,
 ) -> Result<(Type, usize), TypeError> {
@@ -66,22 +70,22 @@ fn parse_context_type(
 }
 
 fn context_typed_value(
-    text: &str,
+    text: &[u8],
     line: usize,
     spaces: AddressSpaces,
     graph: &Module,
 ) -> Result<TypedOperand, ParseError> {
     let (ty, consumed) =
         parse_context_type(text, spaces, graph).map_err(|err| error(line, err.to_string()))?;
-    let value = text[consumed..].trim();
+    let value = text[consumed..].trim_ascii();
     if value.is_empty() {
         return Err(error(line, "expected one LLVM value"));
     }
-    Ok((ty, value.to_string()))
+    Ok((ty, value.to_vec()))
 }
 
 fn parsed_definition_name(
-    text: &str,
+    text: &[u8],
     line: usize,
     kind: &str,
     block_definition: bool,
@@ -91,7 +95,7 @@ fn parsed_definition_name(
 }
 
 fn parsed_value_name(
-    text: &str,
+    text: &[u8],
     line: usize,
     kind: &str,
     block_definition: bool,
@@ -135,7 +139,7 @@ fn source_value_name(
     }
 }
 
-type TypedOperand = (Type, String);
+type TypedOperand = (Type, Vec<u8>);
 
 struct ParsedHeader {
     name: ValueName,
@@ -146,8 +150,8 @@ struct ParsedHeader {
     calling_convention: CallingConvention,
     properties: FunctionProperties,
     comdat: Option<ComdatName>,
-    data: Vec<(FunctionDataKind, Type, String)>,
-    metadata: Vec<(MetadataName, String)>,
+    data: Vec<(FunctionDataKind, Type, Vec<u8>)>,
+    metadata: Vec<(MetadataName, Vec<u8>)>,
     attributes: Vec<Attribute>,
     return_attributes: Vec<Attribute>,
     attribute_groups: Vec<u64>,
@@ -175,7 +179,7 @@ struct ParsedInstruction {
     alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
     call_attribute_groups: Vec<u64>,
-    metadata: Vec<(MetadataName, String)>,
+    metadata: Vec<(MetadataName, Vec<u8>)>,
 }
 
 struct PendingInstruction {
@@ -197,12 +201,12 @@ struct PendingFunction {
 
 struct PendingDebugRecord {
     id: DebugRecordId,
-    arguments: Vec<String>,
+    arguments: Vec<Vec<u8>>,
     line: usize,
 }
 
 enum ParsedUseListTarget {
-    Value(Type, String),
+    Value(Type, Vec<u8>),
     Block {
         function: ValueName,
         block: ValueName,
@@ -217,7 +221,7 @@ struct PendingUseListOrder {
 }
 
 fn parse_use_list_order(
-    text: &str,
+    text: &[u8],
     line: usize,
     scope: Option<crate::llvm_ir::FunctionId>,
     graph: &mut Module,
@@ -231,7 +235,7 @@ fn parse_use_list_order(
             false,
         )
     };
-    let fields = split_top_level(body, ',');
+    let fields = split_top_level(body, b',');
     if fields.len() != if block_order { 3 } else { 2 } {
         return Err(error(line, "invalid use-list directive"));
     }
@@ -240,38 +244,41 @@ fn parse_use_list_order(
             return Err(error(line, "block use-list directive must be module-level"));
         }
         let function = fields[0]
-            .trim()
-            .strip_prefix('@')
+            .trim_ascii()
+            .strip_prefix(b"@")
             .ok_or_else(|| error(line, "expected function name"))?;
         let block = fields[1]
-            .trim()
-            .strip_prefix('%')
+            .trim_ascii()
+            .strip_prefix(b"%")
             .ok_or_else(|| error(line, "expected block name"))?;
         ParsedUseListTarget::Block {
             function: parsed_value_name(function, line, "function", false)?,
             block: parsed_value_name(block, line, "block", false)?,
         }
     } else {
-        let (ty, value) =
-            typed_value_with_address_spaces(fields[0].trim(), line, module_address_spaces(graph))?;
+        let (ty, value) = typed_value_with_address_spaces(
+            fields[0].trim_ascii(),
+            line,
+            module_address_spaces(graph),
+        )?;
         ParsedUseListTarget::Value(ty, value)
     };
     let order = fields
         .last()
         .unwrap()
-        .trim()
-        .strip_prefix('{')
-        .and_then(|text| text.strip_suffix('}'))
+        .trim_ascii()
+        .strip_prefix(b"{")
+        .and_then(|text| text.strip_suffix(b"}"))
         .ok_or_else(|| error(line, "expected use-list permutation"))?
-        .trim();
+        .trim_ascii();
     let indices = if order.is_empty() {
         Vec::new()
     } else {
-        split_top_level(order, ',')
+        split_top_level(order, b',')
             .iter()
             .map(|text| {
-                text.trim()
-                    .parse::<u32>()
+                text.trim_ascii()
+                    .parse_ascii::<u32>()
                     .map_err(|_| error(line, "invalid use-list index"))
             })
             .collect::<Result<_, _>>()?
@@ -326,7 +333,7 @@ fn infer_intrinsic_declarations(
         calls: Vec<InstructionId>,
         line: usize,
     }
-    let mut groups: Vec<(String, Vec<Signature>)> = Vec::new();
+    let mut groups: Vec<(Vec<u8>, Vec<Signature>)> = Vec::new();
     for function in functions {
         for pending in &function.instructions {
             let instruction = graph.instruction(pending.id).unwrap();
@@ -336,20 +343,20 @@ fn infer_intrinsic_declarations(
             let Some((_, spelling)) = pending.operands.first() else {
                 continue;
             };
-            let Some(name) = spelling.strip_prefix('@') else {
+            let Some(name) = spelling.strip_prefix(b"@") else {
                 continue;
             };
             let source_name = parsed_value_name(name, pending.line, "intrinsic", false)?;
             let Some(name) = source_name
-                .as_str()
-                .filter(|name| name.starts_with("llvm."))
+                .as_bytes()
+                .filter(|name| name.starts_with(b"llvm."))
             else {
                 continue;
             };
             if globals.contains_key(&source_name) {
                 continue;
             }
-            let name = name.to_string();
+            let name = name.to_vec();
             let group_index = groups
                 .iter()
                 .position(|(existing, _)| existing == &name)
@@ -404,9 +411,16 @@ fn infer_intrinsic_declarations(
             };
             let name = if overloaded {
                 // The suffix replaces one the name was written with.
-                let base = crate::llvm_ir::IntrinsicAttributes::lookup(&name)
-                    .map_or(name.as_str(), |known| known.name());
-                format!("{base}.{}", intrinsic_type_suffix(overloaded_type))
+                let base = name
+                    .to_str()
+                    .and_then(crate::llvm_ir::IntrinsicAttributes::lookup)
+                    .map_or(name.as_slice(), |known| known.name().as_bytes());
+                [
+                    base,
+                    b".",
+                    intrinsic_type_suffix(overloaded_type).as_bytes(),
+                ]
+                .concat()
             } else {
                 name.clone()
             };
@@ -428,7 +442,10 @@ fn infer_intrinsic_declarations(
                 if !compatible {
                     return Err(error(
                         signature.line,
-                        format!("conflicting inferred intrinsic declaration @{name}"),
+                        format!(
+                            "conflicting inferred intrinsic declaration @{}",
+                            name.escaped()
+                        ),
                     ));
                 }
                 value
@@ -465,7 +482,7 @@ fn infer_intrinsic_declarations(
 struct PendingGlobal {
     slot: crate::llvm_ir::OperandId,
     ty: Type,
-    spelling: String,
+    spelling: Vec<u8>,
     line: usize,
     /// The named types defined when it was read (`text_order`).
     types: usize,
@@ -476,7 +493,7 @@ struct PendingGlobal {
 struct PendingIndirectSymbol {
     slot: OperandId,
     ty: Type,
-    spelling: String,
+    spelling: Vec<u8>,
     line: usize,
     /// The named types defined when it was read (`text_order`).
     types: usize,
@@ -487,31 +504,31 @@ struct ParsedIndirectSymbol {
     kind: IndirectSymbolKind,
     value_type: Type,
     target_type: Type,
-    target: String,
+    target: Vec<u8>,
     properties: IndirectSymbolProperties,
-    metadata: Vec<(MetadataName, String)>,
+    metadata: Vec<(MetadataName, Vec<u8>)>,
 }
 
 struct ParsedGlobal {
     name: ValueName,
     ty: Type,
     constant: bool,
-    initializer: Option<String>,
+    initializer: Option<Vec<u8>>,
     alignment: Option<u64>,
     properties: GlobalProperties,
     comdat: Option<ComdatName>,
-    metadata: Vec<(MetadataName, String)>,
+    metadata: Vec<(MetadataName, Vec<u8>)>,
     attribute_groups: Vec<u64>,
     attributes: Vec<Attribute>,
 }
 
-fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
+fn attribute_tokens(text: &[u8], line: usize) -> Result<Vec<&[u8]>, ParseError> {
     let mut ranges = Vec::new();
     let mut start = None;
     let mut depth = 0_i32;
     let mut quoted = false;
-    for (index, ch) in text.char_indices() {
-        if ch.is_whitespace() && !quoted && depth == 0 {
+    for (index, &ch) in text.iter().enumerate() {
+        if ch.is_ascii_whitespace() && !quoted && depth == 0 {
             if let Some(begin) = start.take() {
                 ranges.push(begin..index);
             }
@@ -521,14 +538,14 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
             start = Some(index);
         }
         if quoted {
-            if ch == '"' {
+            if ch == b'"' {
                 quoted = false;
             }
         } else {
             match ch {
-                '"' => quoted = true,
-                '(' | '[' | '{' | '<' => depth += 1,
-                ')' | ']' | '}' | '>' => depth -= 1,
+                b'"' => quoted = true,
+                b'(' | b'[' | b'{' | b'<' => depth += 1,
+                b')' | b']' | b'}' | b'>' => depth -= 1,
                 _ => {}
             }
             if depth < 0 {
@@ -551,10 +568,10 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
         let begin = ranges[index].start;
         let mut end = ranges[index].end;
         while index + 1 < ranges.len()
-            && (text[begin..end].ends_with('=')
-                || text[ranges[index + 1].clone()].starts_with('=')
-                || text[begin..end].parse::<AttributeKind>().is_ok()
-                    && text[ranges[index + 1].clone()].starts_with('('))
+            && (text[begin..end].ends_with(b"=")
+                || text[ranges[index + 1].clone()].starts_with(b"=")
+                || text[begin..end].parse_ascii::<AttributeKind>().is_ok()
+                    && text[ranges[index + 1].clone()].starts_with(b"("))
         {
             index += 1;
             end = ranges[index].end;
@@ -565,11 +582,11 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
     Ok(result)
 }
 
-fn parse_attribute_integer(text: &str) -> Option<u64> {
-    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+fn parse_attribute_integer(text: &[u8]) -> Option<u64> {
+    if text.is_empty() || !text.iter().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    text.parse().ok()
+    text.parse_ascii().ok()
 }
 
 /// The attributes of LLVM 23 the scanner has no keyword for, and the function attributes its
@@ -599,34 +616,41 @@ pub const ATTRIBUTE_WORDS: [&str; 19] = [
 
 /// An argument as Python's parser keeps it: its tokens joined by single spaces, except after
 /// `(` and before `,` and `)`.
-fn written_argument(argument: &str) -> String {
-    let spaced = argument.replace('|', " | ");
-    let mut out = String::new();
-    for word in spaced.split_whitespace() {
-        if !out.is_empty() && !out.ends_with('(') && !word.starts_with([',', ')']) {
-            out.push(' ');
+fn written_argument(argument: &[u8]) -> Vec<u8> {
+    let mut spaced = Vec::with_capacity(argument.len());
+    for &byte in argument {
+        if byte == b'|' {
+            spaced.extend_from_slice(b" | ");
+        } else {
+            spaced.push(byte);
         }
-        out.push_str(word);
+    }
+    let mut out = Vec::new();
+    for word in spaced.split_ascii_words() {
+        if !out.is_empty() && !out.ends_with(b"(") && !matches!(word[0], b',' | b')') {
+            out.push(b' ');
+        }
+        out.extend_from_slice(word);
     }
     out
 }
 
 fn parse_attribute(
-    token: &str,
+    token: &[u8],
     line: usize,
     spaces: AddressSpaces,
 ) -> Result<Attribute, ParseError> {
     match parse_known_attribute(token, line, spaces) {
         Err(failure) => {
-            let (name, argument) = match token.split_once('(') {
-                Some((name, argument)) => (name.trim_end(), argument.strip_suffix(')')),
+            let (name, argument) = match token.split_once_at(b'(') {
+                Some((name, argument)) => (name.trim_ascii_end(), argument.strip_suffix(b")")),
                 None => (token, None),
             };
             // Words the IR models have structure, and malformed arguments are errors.
-            let modelled = name.parse::<crate::llvm_ir::AttributeKind>().is_ok();
+            let modelled = name.parse_ascii::<crate::llvm_ir::AttributeKind>().is_ok();
             if !modelled
-                && ATTRIBUTE_WORDS.contains(&name)
-                && (argument.is_some() || !token.contains('('))
+                && let Some(&name) = ATTRIBUTE_WORDS.iter().find(|word| word.as_bytes() == name)
+                && (argument.is_some() || !token.contains(&b'('))
             {
                 return Ok(Attribute::Written {
                     name: name.to_string(),
@@ -640,16 +664,16 @@ fn parse_attribute(
 }
 
 fn parse_known_attribute(
-    token: &str,
+    token: &[u8],
     line: usize,
     spaces: AddressSpaces,
 ) -> Result<Attribute, ParseError> {
-    if token == "uwtable" {
+    if token == b"uwtable" {
         return Ok(Attribute::UnwindTable(
             crate::llvm_ir::UnwindTableKind::Asynchronous,
         ));
     }
-    if token.starts_with('"') {
+    if token.starts_with(b"\"") {
         let end = quoted_name_end(token).ok_or_else(|| error(line, "invalid string attribute"))?;
         let name = decode_llvm_bytes(&token[..end])
             .ok_or_else(|| error(line, "invalid string attribute"))?;
@@ -657,10 +681,10 @@ fn parse_known_attribute(
             None
         } else {
             let value = token[end..]
-                .trim_start()
-                .strip_prefix('=')
+                .trim_ascii_start()
+                .strip_prefix(b"=")
                 .ok_or_else(|| error(line, "invalid string attribute"))?
-                .trim_start();
+                .trim_ascii_start();
             Some(
                 decode_llvm_bytes(value)
                     .ok_or_else(|| error(line, "invalid string attribute value"))?,
@@ -668,39 +692,39 @@ fn parse_known_attribute(
         };
         return Ok(Attribute::String { name, value });
     }
-    if let Some((name, number)) = token.split_once('=') {
-        let value = parse_attribute_integer(number.trim())
+    if let Some((name, number)) = token.split_once_at(b'=') {
+        let value = parse_attribute_integer(number.trim_ascii())
             .ok_or_else(|| error(line, "invalid unsigned integer attribute"))?;
         return Ok(Attribute::Integer {
             kind: name
-                .trim()
-                .parse()
+                .trim_ascii()
+                .parse_ascii()
                 .map_err(|_| error(line, "unknown attribute kind"))?,
             value,
         });
     }
-    if let Some((name, arg)) = token.split_once('(') {
-        let name = name.trim_end();
+    if let Some((name, arg)) = token.split_once_at(b'(') {
+        let name = name.trim_ascii_end();
         let arg = arg
-            .strip_suffix(')')
+            .strip_suffix(b")")
             .ok_or_else(|| error(line, "invalid attribute argument"))?;
-        let structured = match name {
+        let structured = match name.to_str().unwrap_or("") {
             "nofpclass" => Some(Attribute::NoFpClass(
                 super::parse_fp_class_mask(arg)
                     .ok_or_else(|| error(line, "invalid floating point class mask"))?,
             )),
             "uwtable" => Some(Attribute::UnwindTable(
-                arg.trim()
-                    .parse()
+                arg.trim_ascii()
+                    .parse_ascii()
                     .map_err(|_| error(line, "invalid unwind table kind"))?,
             )),
             "allockind" => {
-                let text = decode_llvm_string(arg)
+                let text = decode_llvm_bytes(arg)
                     .ok_or_else(|| error(line, "expected allocation kind string"))?;
                 let kinds = text
-                    .split(',')
+                    .split_at_byte(b',')
                     .map(|kind| {
-                        kind.parse()
+                        kind.parse_ascii()
                             .map_err(|_| error(line, "unknown allocation kind"))
                     })
                     .collect::<Result<Vec<_>, ParseError>>()?;
@@ -711,20 +735,20 @@ fn parse_known_attribute(
                     default: MemoryAccess::None,
                     locations: Vec::new(),
                 };
-                for (index, field) in split_top_level(arg, ',').iter().enumerate() {
-                    if let Some((location, access)) = field.split_once(':') {
+                for (index, field) in split_top_level(arg, b',').iter().enumerate() {
+                    if let Some((location, access)) = field.split_once_at(b':') {
                         let access = access
-                            .trim()
-                            .parse()
+                            .trim_ascii()
+                            .parse_ascii()
                             .map_err(|_| error(line, "unknown memory access"))?;
                         // `target_mem` stands for every target-specific location.
-                        let locations = if location.trim() == "target_mem" {
+                        let locations = if location.trim_ascii() == b"target_mem" {
                             vec![MemoryLocation::Target0, MemoryLocation::Target1]
                         } else {
                             vec![
                                 location
-                                    .trim()
-                                    .parse::<MemoryLocation>()
+                                    .trim_ascii()
+                                    .parse_ascii::<MemoryLocation>()
                                     .map_err(|_| error(line, "unknown memory location"))?,
                             ]
                         };
@@ -733,8 +757,8 @@ fn parse_known_attribute(
                         }
                     } else if index == 0 {
                         effects.default = field
-                            .trim()
-                            .parse()
+                            .trim_ascii()
+                            .parse_ascii()
                             .map_err(|_| error(line, "unknown default memory access"))?;
                     } else {
                         return Err(error(line, "default memory access must come first"));
@@ -747,9 +771,9 @@ fn parse_known_attribute(
                     location: CaptureLocation::Other,
                     components: Vec::new(),
                 }];
-                for field in split_top_level(arg, ',') {
-                    let component = if let Some((location, component)) = field.split_once(':') {
-                        if location.trim() != "ret"
+                for field in split_top_level(arg, b',') {
+                    let component = if let Some((location, component)) = field.split_once_at(b':') {
+                        if location.trim_ascii() != b"ret"
                             || clauses
                                 .iter()
                                 .any(|clause| clause.location == CaptureLocation::Return)
@@ -769,33 +793,33 @@ fn parse_known_attribute(
                     };
                     clauses.last_mut().unwrap().components.push(
                         component
-                            .trim()
-                            .parse::<CaptureComponent>()
+                            .trim_ascii()
+                            .parse_ascii::<CaptureComponent>()
                             .map_err(|_| error(line, "unknown capture component"))?,
                     );
                 }
                 Some(Attribute::Captures(clauses))
             }
             "initializes" => {
-                let ranges = split_top_level(arg, ',')
+                let ranges = split_top_level(arg, b',')
                     .iter()
                     .map(|field| {
                         let pair = field
-                            .trim()
-                            .strip_prefix('(')
-                            .and_then(|text| text.strip_suffix(')'))
+                            .trim_ascii()
+                            .strip_prefix(b"(")
+                            .and_then(|text| text.strip_suffix(b")"))
                             .ok_or_else(|| error(line, "expected initialization range"))?;
                         let (lower, upper) = pair
-                            .split_once(',')
+                            .split_once_at(b',')
                             .ok_or_else(|| error(line, "expected initialization bounds"))?;
                         Ok(InitializationRange {
                             lower: lower
-                                .trim()
-                                .parse()
+                                .trim_ascii()
+                                .parse_ascii()
                                 .map_err(|_| error(line, "invalid initialization bound"))?,
                             upper: upper
-                                .trim()
-                                .parse()
+                                .trim_ascii()
+                                .parse_ascii()
                                 .map_err(|_| error(line, "invalid initialization bound"))?,
                         })
                     })
@@ -808,10 +832,10 @@ fn parse_known_attribute(
                     return Err(error(line, "range requires integer type"));
                 };
                 let (lower, upper) = arg[consumed..]
-                    .split_once(',')
+                    .split_once_at(b',')
                     .ok_or_else(|| error(line, "expected range bounds"))?;
-                let bound = |text: &str| {
-                    parse_integer_literal(text.trim())
+                let bound = |text: &[u8]| {
+                    parse_integer_literal(text.trim_ascii())
                         .filter(|value| value.fits_bits(bit_width))
                         .and_then(|value| value.normalized_to_bits(bit_width))
                         .ok_or_else(|| error(line, "invalid range bound"))
@@ -830,18 +854,18 @@ fn parse_known_attribute(
             }
             return Ok(attribute);
         }
-        if matches!(name, "allocsize" | "vscale_range") {
-            let values = split_top_level(arg, ',')
+        if matches!(name, b"allocsize" | b"vscale_range") {
+            let values = split_top_level(arg, b',')
                 .iter()
                 .map(|field| {
-                    parse_attribute_integer(field.trim()).and_then(|n| u32::try_from(n).ok())
+                    parse_attribute_integer(field.trim_ascii()).and_then(|n| u32::try_from(n).ok())
                 })
                 .collect::<Option<Vec<_>>>()
                 .ok_or_else(|| error(line, "expected unsigned 32-bit attribute arguments"))?;
             if !(1..=2).contains(&values.len()) {
                 return Err(error(line, "expected one or two attribute arguments"));
             }
-            let attribute = if name == "allocsize" {
+            let attribute = if name == b"allocsize" {
                 Attribute::AllocationSize {
                     element_size_argument: values[0],
                     number_of_elements_argument: values.get(1).copied(),
@@ -863,7 +887,7 @@ fn parse_known_attribute(
         if let Some(value) = parse_attribute_integer(arg) {
             return Ok(Attribute::Integer {
                 kind: name
-                    .parse()
+                    .parse_ascii()
                     .map_err(|_| error(line, "unknown attribute kind"))?,
                 value,
             });
@@ -873,7 +897,7 @@ fn parse_known_attribute(
         {
             return Ok(Attribute::Type {
                 kind: name
-                    .parse()
+                    .parse_ascii()
                     .map_err(|_| error(line, "unknown attribute kind"))?,
                 ty,
             });
@@ -882,14 +906,14 @@ fn parse_known_attribute(
     }
     if token.is_empty()
         || !token
-            .bytes()
+            .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
     {
         return Err(error(line, "invalid attribute"));
     }
     let attribute = Attribute::Flag(
         token
-            .parse()
+            .parse_ascii()
             .map_err(|_| error(line, "unknown attribute kind"))?,
     );
     if !attribute.is_well_formed() {
@@ -899,7 +923,7 @@ fn parse_known_attribute(
 }
 
 fn parse_attribute_suffix(
-    text: &str,
+    text: &[u8],
     line: usize,
     groups: &mut Vec<u64>,
     attributes: &mut Vec<Attribute>,
@@ -909,10 +933,10 @@ fn parse_attribute_suffix(
     let mut index = 0;
     while index < tokens.len() {
         let token = tokens[index];
-        if let Some(number) = token.strip_prefix('#') {
+        if let Some(number) = token.strip_prefix(b"#") {
             groups.push(
                 number
-                    .parse::<u64>()
+                    .parse_ascii::<u64>()
                     .map_err(|_| error(line, "invalid attribute group reference"))?,
             );
             index += 1;
@@ -924,7 +948,7 @@ fn parse_attribute_suffix(
 }
 
 fn take_attribute(
-    tokens: &[&str],
+    tokens: &[&[u8]],
     index: &mut usize,
     line: usize,
     spaces: AddressSpaces,
@@ -933,7 +957,7 @@ fn take_attribute(
         .get(*index)
         .ok_or_else(|| error(line, "missing attribute"))?;
     *index += 1;
-    if matches!(*token, "align" | "alignstack")
+    if matches!(*token, b"align" | b"alignstack")
         && let Some(value) = tokens
             .get(*index)
             .and_then(|text| parse_attribute_integer(text))
@@ -941,7 +965,7 @@ fn take_attribute(
         *index += 1;
         return Ok(Attribute::Integer {
             kind: token
-                .parse()
+                .parse_ascii()
                 .map_err(|_| error(line, "unknown attribute kind"))?,
             value,
         });
@@ -952,7 +976,7 @@ fn take_attribute(
 struct PendingMetadataValue {
     slot: OperandId,
     ty: Type,
-    spelling: String,
+    spelling: Vec<u8>,
     line: usize,
     locals: Option<Locals>,
     /// The named types defined when it was read (`text_order`).
@@ -961,18 +985,18 @@ struct PendingMetadataValue {
 
 fn parse_metadata_node(
     graph: &mut Module,
-    text: &str,
+    text: &[u8],
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<MetadataId, ParseError> {
-    let text = text.trim();
+    let text = text.trim_ascii();
     if let Some(number) = text
-        .strip_prefix('!')
-        .and_then(|value| value.parse::<u64>().ok())
+        .strip_prefix(b"!")
+        .and_then(|value| value.parse_ascii::<u64>().ok())
     {
         return Ok(graph.metadata_reference(number));
     }
-    let (distinct, body) = if let Some(rest) = text.strip_prefix("distinct ") {
+    let (distinct, body) = if let Some(rest) = text.strip_prefix(b"distinct ") {
         (true, rest)
     } else {
         (false, text)
@@ -988,24 +1012,24 @@ fn parse_metadata_node(
 fn parse_metadata_data(
     graph: &mut Module,
     owner: MetadataId,
-    text: &str,
+    text: &[u8],
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<MetadataNodeData, ParseError> {
     let body = text
-        .strip_prefix("!{")
-        .or_else(|| text.strip_prefix('{'))
-        .unwrap_or("");
-    if let Some(body) = body.strip_suffix('}') {
+        .strip_prefix(b"!{")
+        .or_else(|| text.strip_prefix(b"{"))
+        .unwrap_or(b"");
+    if let Some(body) = body.strip_suffix(b"}") {
         let mut operands = Vec::new();
-        if !body.trim().is_empty() {
-            for field in split_top_level(body, ',') {
+        if !body.trim_ascii().is_empty() {
+            for field in split_top_level(body, b',') {
                 let index = operands.len();
                 operands.push(parse_metadata_value(
                     graph,
                     owner,
                     index,
-                    field.trim(),
+                    field.trim_ascii(),
                     line,
                     pending,
                     true,
@@ -1015,33 +1039,33 @@ fn parse_metadata_data(
         return Ok(MetadataNodeData::Tuple { operands });
     }
     let body = text
-        .strip_prefix('!')
+        .strip_prefix(b"!")
         .ok_or_else(|| error(line, "expected metadata node"))?;
     let (kind, fields) = body
-        .split_once('(')
+        .split_once_at(b'(')
         .ok_or_else(|| error(line, "invalid specialized metadata"))?;
     let fields = fields
-        .strip_suffix(')')
+        .strip_suffix(b")")
         .ok_or_else(|| error(line, "invalid specialized metadata"))?;
-    let kind = crate::llvm_ir::DebugNodeKind::from_keyword(kind.trim())
+    let kind = crate::llvm_ir::DebugNodeKind::from_keyword(ascii_or_empty(kind.trim_ascii()))
         .ok_or_else(|| error(line, "unknown specialized metadata kind"))?;
     let mut parsed = Vec::new();
-    if !fields.trim().is_empty() {
-        for field in split_top_level(fields, ',') {
-            let field = field.trim();
+    if !fields.trim_ascii().is_empty() {
+        for field in split_top_level(fields, b',') {
+            let field = field.trim_ascii();
             let (name, value) = if let Some((name, value)) =
-                field.split_once(':').filter(|(name, _)| {
+                field.split_once_at(b':').filter(|(name, _)| {
                     !name.is_empty()
                         && name
-                            .bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                            .iter()
+                            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
                 }) {
                 (
                     Some(
-                        crate::llvm_ir::DebugField::from_keyword(name.trim())
+                        crate::llvm_ir::DebugField::from_keyword(ascii(name.trim_ascii()))
                             .ok_or_else(|| error(line, "unknown specialized metadata field"))?,
                     ),
-                    value.trim_start(),
+                    value.trim_ascii_start(),
                 )
             } else {
                 (None, field)
@@ -1067,24 +1091,24 @@ fn parse_metadata_value(
     graph: &mut Module,
     owner: MetadataId,
     index: usize,
-    text: &str,
+    text: &[u8],
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
     bare_tuple: bool,
 ) -> Result<MetadataValue, ParseError> {
     let spaces = module_address_spaces(graph);
-    let parse_type = |text: &str| parse_graph_type(text, spaces);
-    if text == "null" {
+    let parse_type = |text: &[u8]| parse_graph_type(text, spaces);
+    if text == b"null" {
         return Ok(MetadataValue::Null);
     }
-    if text == "true" {
+    if text == b"true" {
         return Ok(MetadataValue::Boolean(true));
     }
-    if text == "false" {
+    if text == b"false" {
         return Ok(MetadataValue::Boolean(false));
     }
-    if let Some(value) = text.strip_prefix('!') {
-        if value.starts_with('"') {
+    if let Some(value) = text.strip_prefix(b"!") {
+        if value.starts_with(b"\"") {
             return Ok(MetadataValue::String(
                 decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid metadata string"))?,
             ));
@@ -1093,12 +1117,12 @@ fn parse_metadata_value(
             graph, text, line, pending,
         )?));
     }
-    if text.starts_with('"') {
+    if text.starts_with(b"\"") {
         return Ok(MetadataValue::FieldString(
             decode_llvm_bytes(text).ok_or_else(|| error(line, "invalid metadata string"))?,
         ));
     }
-    if (bare_tuple && text.starts_with('{')) || text.starts_with("distinct ") {
+    if (bare_tuple && text.starts_with(b"{")) || text.starts_with(b"distinct ") {
         return Ok(MetadataValue::Node(parse_metadata_node(
             graph, text, line, pending,
         )?));
@@ -1107,7 +1131,7 @@ fn parse_metadata_value(
         return Ok(MetadataValue::Integer(integer));
     }
     if let Ok((ty, consumed)) = parse_type(text) {
-        let spelling = text[consumed..].trim();
+        let spelling = text[consumed..].trim_ascii();
         if !spelling.is_empty() {
             let slot = graph
                 .add_metadata_value_operand(owner, index)
@@ -1115,7 +1139,7 @@ fn parse_metadata_value(
             pending.push(PendingMetadataValue {
                 slot,
                 ty: ty.clone(),
-                spelling: spelling.to_string(),
+                spelling: spelling.to_vec(),
                 line,
                 locals: None,
                 types: graph.named_types().len(),
@@ -1124,12 +1148,12 @@ fn parse_metadata_value(
         }
     }
     let words: Option<Vec<_>> = text
-        .split('|')
-        .map(str::trim)
+        .split_at_byte(b'|')
+        .map(<[u8]>::trim_ascii)
         .map(|word| {
-            crate::llvm_ir::DebugSymbol::from_keyword(word).or_else(|| {
-                let value = word.parse::<u64>().ok()?;
-                word.bytes()
+            crate::llvm_ir::DebugSymbol::from_keyword(word.to_str()?).or_else(|| {
+                let value = word.parse_ascii::<u64>().ok()?;
+                word.iter()
                     .all(|byte| byte.is_ascii_digit())
                     .then_some(crate::llvm_ir::DebugSymbol::Integer(value))
             })
@@ -1146,17 +1170,17 @@ fn resolve_metadata_operand(
     globals: &HashMap<ValueName, ValueId>,
     named: &Locals,
     scope: crate::llvm_ir::FunctionId,
-    spelling: &str,
+    spelling: &[u8],
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<ValueId, ParseError> {
     let spaces = module_address_spaces(graph);
     if let Ok((ty, consumed)) = parse_context_type(spelling, spaces, graph) {
-        let value = spelling[consumed..].trim();
+        let value = spelling[consumed..].trim_ascii();
         if value.is_empty() {
             return Err(error(line, "missing value in metadata operand"));
         }
-        let target = if let Some(name) = value.strip_prefix('%') {
+        let target = if let Some(name) = value.strip_prefix(b"%") {
             let name = parsed_value_name(name, line, "metadata value", false)?;
             *named
                 .get(&name)
@@ -1172,9 +1196,9 @@ fn resolve_metadata_operand(
             .map_err(|err| error(line, format!("{err:?}")))?;
         return Ok(graph.metadata_as_value(wrapper).unwrap().value);
     }
-    let data = if spelling == "null" {
+    let data = if spelling == b"null" {
         MetadataAsValueData::Null
-    } else if spelling.starts_with("!\"") {
+    } else if spelling.starts_with(b"!\"") {
         MetadataAsValueData::String(
             decode_llvm_bytes(&spelling[1..])
                 .ok_or_else(|| error(line, "invalid metadata operand string"))?,
@@ -1194,17 +1218,17 @@ fn resolve_metadata_operand(
 }
 
 fn typed_value_with_address_spaces(
-    text: &str,
+    text: &[u8],
     line: usize,
     address_spaces: AddressSpaces,
 ) -> Result<TypedOperand, ParseError> {
     let (ty, consumed) =
         parse_graph_type(text, address_spaces).map_err(|err| error(line, err.to_string()))?;
-    let value = text[consumed..].trim();
+    let value = text[consumed..].trim_ascii();
     if value.is_empty() {
         return Err(error(line, "expected one LLVM value"));
     }
-    Ok((ty, value.to_string()))
+    Ok((ty, value.to_vec()))
 }
 
 fn floating_type(ty: &Type) -> bool {
@@ -1262,22 +1286,32 @@ fn gep_shape(ty: &Type, pointer: bool) -> Option<Option<(u64, bool)>> {
 
 /// Separate a keyword from the following token, which may begin with punctuation
 /// rather than whitespace (for example `fneg fast<4 x float>`).
-fn keyword_prefix(text: &str) -> (&str, &str) {
+fn keyword_prefix(text: &[u8]) -> (&str, &[u8]) {
     let end = text
-        .bytes()
+        .iter()
         .take_while(|byte| {
             byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-')
         })
         .count();
-    (&text[..end], text[end..].trim_start())
+    (ascii(&text[..end]), text[end..].trim_ascii_start())
 }
 
-fn strip_keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
+/// Bytes read as ASCII, as text.
+fn ascii(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).expect("ASCII")
+}
+
+/// A keyword as text; bytes that are no UTF-8 are no keyword, so they read as none.
+fn ascii_or_empty(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).unwrap_or("")
+}
+
+fn strip_keyword<'a>(text: &'a [u8], keyword: &str) -> Option<&'a [u8]> {
     let (head, tail) = keyword_prefix(text);
     (head == keyword).then_some(tail)
 }
 
-fn parse_gep_flags(mut rest: &str, line: usize) -> Result<(bool, bool, bool, &str), ParseError> {
+fn parse_gep_flags(mut rest: &[u8], line: usize) -> Result<(bool, bool, bool, &[u8]), ParseError> {
     let (mut inbounds, mut nusw, mut nuw) = (false, false, false);
     loop {
         let (field, tail) = keyword_prefix(rest);
@@ -1299,7 +1333,7 @@ fn resolve_constant(
     graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
-    spelling: &str,
+    spelling: &[u8],
     line: usize,
 ) -> Result<ValueId, ParseError> {
     let original = resolve_constant_inner(graph, symbols, ty, spelling, line)?;
@@ -1321,24 +1355,25 @@ fn resolve_constant_inner(
     graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
-    spelling: &str,
+    spelling: &[u8],
     line: usize,
 ) -> Result<ValueId, ParseError> {
     let ty = graph
         .prepare_type(ty)
         .map_err(|err| error(line, format!("{err:?}")))?;
     let spaces = module_address_spaces(graph);
-    let spelling = spelling.trim();
+    let spelling = spelling.trim_ascii();
     if text_order::is_opaque_struct(graph, &ty) {
         check_opaque_struct_constant(graph, symbols, spelling, line)?;
     }
     let opcode_end = spelling
-        .find(|ch: char| ch.is_whitespace() || ch == '(')
+        .iter()
+        .position(|&ch| ch.is_ascii_whitespace() || ch == b'(')
         .unwrap_or(spelling.len());
-    let keyword = &spelling[..opcode_end];
-    let arguments = spelling[opcode_end..].trim_start();
+    let keyword = ascii_or_empty(&spelling[..opcode_end]);
+    let arguments = spelling[opcode_end..].trim_ascii_start();
     let opcode = Opcode::from_keyword(keyword);
-    if let Some(name) = spelling.strip_prefix('@') {
+    if let Some(name) = spelling.strip_prefix(b"@") {
         let name = parsed_value_name(name, line, "global", false)?;
         let value = *symbols
             .get(&name)
@@ -1350,21 +1385,21 @@ fn resolve_constant_inner(
     }
     if keyword == "blockaddress" {
         let contents = arguments
-            .strip_prefix('(')
-            .and_then(|text| text.strip_suffix(')'))
+            .strip_prefix(b"(")
+            .and_then(|text| text.strip_suffix(b")"))
             .ok_or_else(|| error(line, "expected blockaddress argument list"))?;
-        let fields = split_top_level(contents, ',');
+        let fields = split_top_level(contents, b',');
         let [function_name, block_name] = fields.as_slice() else {
             return Err(error(line, "expected function and block in blockaddress"));
         };
         let function_name = function_name
-            .trim()
-            .strip_prefix('@')
+            .trim_ascii()
+            .strip_prefix(b"@")
             .ok_or_else(|| error(line, "expected function in blockaddress"))?;
         let function_name = parsed_value_name(function_name, line, "function", false)?;
         let block_name = block_name
-            .trim()
-            .strip_prefix('%')
+            .trim_ascii()
+            .strip_prefix(b"%")
             .ok_or_else(|| error(line, "expected block in blockaddress"))?;
         let block_name = parsed_value_name(block_name, line, "block", false)?;
         let function_value = *symbols
@@ -1416,7 +1451,7 @@ fn resolve_constant_inner(
         ),
         ("no_cfi ", SymbolModifierKind::NoCfi),
     ] {
-        if let Some(target) = spelling.strip_prefix(prefix) {
+        if let Some(target) = spelling.strip_prefix(prefix.as_bytes()) {
             if !matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }) {
                 return Err(error(line, "symbol modifier requires ptr type"));
             }
@@ -1427,15 +1462,16 @@ fn resolve_constant_inner(
         }
     }
     if let Some(contents) = spelling
-        .strip_prefix("ptrauth (")
-        .and_then(|text| text.strip_suffix(')'))
+        .strip_prefix(b"ptrauth (")
+        .and_then(|text| text.strip_suffix(b")"))
     {
         if ty != (Type::Pointer { address_space: 0 }) {
             return Err(error(line, "ptrauth requires ptr type"));
         }
         let mut values = Vec::new();
-        for field in split_top_level(contents, ',') {
-            let (operand_type, source) = context_typed_value(field.trim(), line, spaces, graph)?;
+        for field in split_top_level(contents, b',') {
+            let (operand_type, source) =
+                context_typed_value(field.trim_ascii(), line, spaces, graph)?;
             values.push(resolve_constant(
                 graph,
                 symbols,
@@ -1452,13 +1488,14 @@ fn resolve_constant_inner(
         opcode
     {
         let contents = arguments
-            .trim()
-            .strip_prefix('(')
-            .and_then(|text| text.strip_suffix(')'))
+            .trim_ascii()
+            .strip_prefix(b"(")
+            .and_then(|text| text.strip_suffix(b")"))
             .ok_or_else(|| error(line, "expected parenthesized vector constant operands"))?;
         let mut operands = Vec::new();
-        for field in split_top_level(contents, ',') {
-            let (operand_type, spelling) = context_typed_value(field.trim(), line, spaces, graph)?;
+        for field in split_top_level(contents, b',') {
+            let (operand_type, spelling) =
+                context_typed_value(field.trim_ascii(), line, spaces, graph)?;
             operands.push(resolve_constant(
                 graph,
                 symbols,
@@ -1478,32 +1515,34 @@ fn resolve_constant_inner(
     }
     if let Some(opcode @ (Opcode::ICmp | Opcode::FCmp)) = opcode {
         let open = arguments
-            .find('(')
+            .iter()
+            .position(|&byte| byte == b'(')
             .ok_or_else(|| error(line, "expected comparison constant operands"))?;
-        let predicate_text = arguments[..open].trim();
+        let predicate_text = arguments[..open].trim_ascii();
         let predicate = if opcode == Opcode::ICmp {
             ConstantPredicate::Integer(
                 predicate_text
-                    .parse()
+                    .parse_ascii()
                     .map_err(|_| error(line, "invalid integer comparison predicate"))?,
             )
         } else {
             ConstantPredicate::Floating(
                 predicate_text
-                    .parse()
+                    .parse_ascii()
                     .map_err(|_| error(line, "invalid floating comparison predicate"))?,
             )
         };
         let contents = arguments[open + 1..]
-            .strip_suffix(')')
+            .strip_suffix(b")")
             .ok_or_else(|| error(line, "unclosed comparison constant"))?;
-        let fields = split_top_level(contents, ',');
+        let fields = split_top_level(contents, b',');
         let [left, right] = fields.as_slice() else {
             return Err(error(line, "expected two comparison constant operands"));
         };
         let mut operands = Vec::new();
         for field in [left, right] {
-            let (operand_type, spelling) = context_typed_value(field.trim(), line, spaces, graph)?;
+            let (operand_type, spelling) =
+                context_typed_value(field.trim_ascii(), line, spaces, graph)?;
             if predicate.result_type(&operand_type).as_ref() != Some(&ty) {
                 return Err(error(line, "comparison constant result type mismatch"));
             }
@@ -1557,8 +1596,8 @@ fn resolve_constant_inner(
     }
     if let Type::Vector { element, .. } = &resolved
         && let Some(contents) = spelling
-            .strip_prefix("splat (")
-            .and_then(|text| text.strip_suffix(')'))
+            .strip_prefix(b"splat (")
+            .and_then(|text| text.strip_suffix(b")"))
     {
         let (actual, source) = context_typed_value(contents, line, spaces, graph)?;
         if actual != **element {
@@ -1569,11 +1608,11 @@ fn resolve_constant_inner(
             .add_splat_constant(ty, value)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    let (contents, field_types): (&str, Vec<Type>) = match &resolved {
+    let (contents, field_types): (&[u8], Vec<Type>) = match &resolved {
         Type::Array { count, element } => {
             let contents = spelling
-                .strip_prefix('[')
-                .and_then(|text| text.strip_suffix(']'))
+                .strip_prefix(b"[")
+                .and_then(|text| text.strip_suffix(b"]"))
                 .ok_or_else(|| error(line, "expected array constant"))?;
             let count =
                 usize::try_from(*count).map_err(|_| error(line, "array constant too large"))?;
@@ -1585,8 +1624,8 @@ fn resolve_constant_inner(
             element,
         } => {
             let contents = spelling
-                .strip_prefix('<')
-                .and_then(|text| text.strip_suffix('>'))
+                .strip_prefix(b"<")
+                .and_then(|text| text.strip_suffix(b">"))
                 .ok_or_else(|| error(line, "expected vector constant"))?;
             let count =
                 usize::try_from(*count).map_err(|_| error(line, "vector constant too large"))?;
@@ -1624,23 +1663,23 @@ fn resolve_constant_inner(
         }
         _ => return Err(error(line, "unsupported constant")),
     };
-    let fields = if contents.trim().is_empty() {
+    let fields = if contents.trim_ascii().is_empty() {
         Vec::new()
     } else {
-        split_top_level(contents, ',')
+        split_top_level(contents, b',')
     };
     if fields.len() != field_types.len() {
         return Err(error(line, "aggregate element count mismatch"));
     }
     let mut elements = Vec::new();
     for (field, expected) in fields.into_iter().zip(field_types) {
-        let field = field.trim();
+        let field = field.trim_ascii();
         let (actual, consumed) =
             parse_context_type(field, spaces, graph).map_err(|err| error(line, err.to_string()))?;
         if actual != expected {
             return Err(error(line, "aggregate element type mismatch"));
         }
-        let child = field[consumed..].trim();
+        let child = field[consumed..].trim_ascii();
         if child.is_empty() {
             return Err(error(line, "missing aggregate element"));
         }
@@ -1653,24 +1692,24 @@ fn resolve_constant_inner(
 
 /// The elements of a struct constant, `{ ... }` or `<{ ... }>`, and whether it is the packed
 /// spelling.
-fn struct_constant_elements(spelling: &str) -> Option<(Vec<&str>, bool)> {
+fn struct_constant_elements(spelling: &[u8]) -> Option<(Vec<&[u8]>, bool)> {
     let (contents, packed) = if let Some(contents) = spelling
-        .strip_prefix("<{")
-        .and_then(|text| text.strip_suffix("}>"))
+        .strip_prefix(b"<{")
+        .and_then(|text| text.strip_suffix(b"}>"))
     {
         (contents, true)
     } else {
         let contents = spelling
-            .strip_prefix('{')
-            .and_then(|text| text.strip_suffix('}'))?;
+            .strip_prefix(b"{")
+            .and_then(|text| text.strip_suffix(b"}"))?;
         (contents, false)
     };
-    let elements = if contents.trim().is_empty() {
+    let elements = if contents.trim_ascii().is_empty() {
         Vec::new()
     } else {
-        split_top_level(contents, ',')
+        split_top_level(contents, b',')
             .into_iter()
-            .map(str::trim)
+            .map(<[u8]>::trim_ascii)
             .collect()
     };
     Some((elements, packed))
@@ -1681,7 +1720,7 @@ fn struct_constant_elements(spelling: &str) -> Option<(Vec<&str>, bool)> {
 fn struct_constant_mismatch(
     graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
-    elements: &[&str],
+    elements: &[&[u8]],
     message: &str,
     line: usize,
 ) -> ParseError {
@@ -1691,7 +1730,9 @@ fn struct_constant_mismatch(
             Ok(parsed) => parsed,
             Err(err) => return error(line, err.to_string()),
         };
-        if let Err(err) = resolve_constant(graph, symbols, ty, element[consumed..].trim(), line) {
+        if let Err(err) =
+            resolve_constant(graph, symbols, ty, element[consumed..].trim_ascii(), line)
+        {
             return err;
         }
     }
@@ -1704,13 +1745,16 @@ fn struct_constant_mismatch(
 fn check_opaque_struct_constant(
     graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
-    spelling: &str,
+    spelling: &[u8],
     line: usize,
 ) -> Result<(), ParseError> {
     match spelling {
-        "zeroinitializer" => return Err(error(line, text_order::INVALID_NULL)),
-        "undef" | "poison" => {
-            return Err(error(line, format!("Invalid type for {spelling} constant")));
+        b"zeroinitializer" => return Err(error(line, text_order::INVALID_NULL)),
+        b"undef" | b"poison" => {
+            return Err(error(
+                line,
+                format!("Invalid type for {} constant", spelling.escaped()),
+            ));
         }
         _ => {}
     }
@@ -1739,96 +1783,101 @@ fn check_opaque_struct_constant(
 }
 
 fn parse_constant_cast_parts(
-    arguments: &str,
+    arguments: &[u8],
     line: usize,
     spaces: AddressSpaces,
 ) -> Result<(TypedOperand, Type), ParseError> {
     let contents = arguments
-        .strip_prefix('(')
-        .and_then(|text| text.strip_suffix(')'))
+        .strip_prefix(b"(")
+        .and_then(|text| text.strip_suffix(b")"))
         .ok_or_else(|| error(line, "expected parenthesized cast operand"))?;
     let (source, destination) = split_top_level_keyword(contents, "to")
         .ok_or_else(|| error(line, "expected cast destination"))?;
-    let destination = destination.trim_start();
-    let source = typed_value_with_address_spaces(source.trim(), line, spaces)?;
+    let destination = destination.trim_ascii_start();
+    let source = typed_value_with_address_spaces(source.trim_ascii(), line, spaces)?;
     let (destination_type, consumed) =
         parse_graph_type(destination, spaces).map_err(|err| error(line, err.to_string()))?;
-    if !destination[consumed..].trim().is_empty() {
+    if !destination[consumed..].trim_ascii().is_empty() {
         return Err(error(line, "unexpected cast destination suffix"));
     }
     Ok((source, destination_type))
 }
 
 fn parse_gep_constant_parts(
-    spelling: &str,
+    spelling: &[u8],
     line: usize,
     spaces: AddressSpaces,
 ) -> Result<(GepProperties, Vec<TypedOperand>), ParseError> {
-    let parse_type = |text: &str| parse_graph_type(text, spaces);
+    let parse_type = |text: &[u8]| parse_graph_type(text, spaces);
     let rest = spelling
-        .strip_prefix("getelementptr")
+        .strip_prefix(b"getelementptr")
         .ok_or_else(|| error(line, "expected getelementptr constant"))?
-        .trim_start();
+        .trim_ascii_start();
     let (inbounds, nusw, nuw, mut rest) = parse_gep_flags(rest, line)?;
     let mut inrange = None;
     if let Some(tail) = rest
-        .strip_prefix("inrange")
-        .map(str::trim_start)
-        .and_then(|tail| tail.strip_prefix('('))
+        .strip_prefix(b"inrange")
+        .map(<[u8]>::trim_ascii_start)
+        .and_then(|tail| tail.strip_prefix(b"("))
     {
         let close = tail
-            .find(')')
+            .iter()
+            .position(|&byte| byte == b')')
             .ok_or_else(|| error(line, "unclosed GEP inrange"))?;
-        let fields = split_top_level(&tail[..close], ',');
+        let fields = split_top_level(&tail[..close], b',');
         let [start, end] = fields.as_slice() else {
             return Err(error(line, "expected GEP inrange bounds"));
         };
-        let start = parse_decimal_integer(start.trim())
+        let start = parse_decimal_integer(start.trim_ascii())
             .ok_or_else(|| error(line, "invalid GEP inrange start"))?;
-        let end = parse_decimal_integer(end.trim())
+        let end = parse_decimal_integer(end.trim_ascii())
             .ok_or_else(|| error(line, "invalid GEP inrange end"))?;
         if start >= end {
             return Err(error(line, "GEP inrange end must exceed start"));
         }
         inrange = Some(GepInRange::Range { start, end });
-        rest = tail[close + 1..].trim_start();
+        rest = tail[close + 1..].trim_ascii_start();
     }
     let contents = rest
-        .strip_prefix('(')
-        .and_then(|rest| rest.strip_suffix(')'))
+        .strip_prefix(b"(")
+        .and_then(|rest| rest.strip_suffix(b")"))
         .ok_or_else(|| error(line, "expected parenthesized GEP operands"))?;
-    let fields = split_top_level(contents, ',');
+    let fields = split_top_level(contents, b',');
     if fields.len() < 2 {
         return Err(error(line, "expected GEP source type and base"));
     }
-    let source = fields[0].trim();
+    let source = fields[0].trim_ascii();
     let (source_element_type, consumed) =
         parse_type(source).map_err(|err| error(line, err.to_string()))?;
-    if !source[consumed..].trim().is_empty() {
+    if !source[consumed..].trim_ascii().is_empty() {
         return Err(error(line, "unexpected text after GEP source type"));
     }
     let mut operands = Vec::new();
     for (index, field) in fields.iter().skip(1).enumerate() {
-        let field = field.trim();
-        let field = match field.split_once(char::is_whitespace) {
-            Some(("inrange", tail)) => {
+        let field = field.trim_ascii();
+        let split = field
+            .iter()
+            .position(u8::is_ascii_whitespace)
+            .map(|at| (&field[..at], &field[at + 1..]));
+        let field = match split {
+            Some((b"inrange", tail)) => {
                 if index == 0 {
                     return Err(error(line, "GEP inrange cannot mark the base pointer"));
                 }
                 if inrange.replace(GepInRange::Index(index - 1)).is_some() {
                     return Err(error(line, "duplicate GEP inrange constraint"));
                 }
-                tail.trim_start()
+                tail.trim_ascii_start()
             }
             _ => field,
         };
         let (operand_type, consumed) =
             parse_type(field).map_err(|err| error(line, err.to_string()))?;
-        let value_text = field[consumed..].trim();
+        let value_text = field[consumed..].trim_ascii();
         if value_text.is_empty() {
             return Err(error(line, "missing GEP operand"));
         }
-        operands.push((operand_type, value_text.to_string()));
+        operands.push((operand_type, value_text.to_vec()));
     }
     Ok((
         GepProperties {
@@ -1847,7 +1896,7 @@ fn resolve_gep_constant(
     graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
-    spelling: &str,
+    spelling: &[u8],
     line: usize,
 ) -> Result<ValueId, ParseError> {
     let (properties, sources) =
@@ -1866,19 +1915,19 @@ fn resolve_binary_constant(
     symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
     opcode: Opcode,
-    mut rest: &str,
+    mut rest: &[u8],
     line: usize,
 ) -> Result<ValueId, ParseError> {
     let spaces = module_address_spaces(graph);
     let mut flags = IntegerFlags::default();
     loop {
-        if let Some(tail) = rest.strip_prefix("nuw ") {
+        if let Some(tail) = rest.strip_prefix(b"nuw ") {
             if flags.nuw {
                 return Err(error(line, "duplicate nuw flag"));
             }
             flags.nuw = true;
             rest = tail;
-        } else if let Some(tail) = rest.strip_prefix("nsw ") {
+        } else if let Some(tail) = rest.strip_prefix(b"nsw ") {
             if flags.nsw {
                 return Err(error(line, "duplicate nsw flag"));
             }
@@ -1889,22 +1938,22 @@ fn resolve_binary_constant(
         }
     }
     let contents = rest
-        .strip_prefix('(')
-        .and_then(|rest| rest.strip_suffix(')'))
+        .strip_prefix(b"(")
+        .and_then(|rest| rest.strip_suffix(b")"))
         .ok_or_else(|| error(line, "expected parenthesized binary operands"))?;
-    let fields = split_top_level(contents, ',');
+    let fields = split_top_level(contents, b',');
     let [left, right] = fields.as_slice() else {
         return Err(error(line, "expected two binary operands"));
     };
     let mut values = Vec::new();
     for field in [left, right] {
-        let field = field.trim();
+        let field = field.trim_ascii();
         let (source_type, consumed) =
             parse_context_type(field, spaces, graph).map_err(|err| error(line, err.to_string()))?;
         if source_type != ty {
             return Err(error(line, "binary operand type mismatch"));
         }
-        let spelling = field[consumed..].trim();
+        let spelling = field[consumed..].trim_ascii();
         if spelling.is_empty() {
             return Err(error(line, "missing binary operand"));
         }
@@ -1923,29 +1972,28 @@ fn resolve_binary_constant(
 
 // A cast separator is a token, independent of whitespace and of any quoted
 // identifiers or nested constant expressions in its source/destination types.
-fn split_top_level_keyword<'a>(text: &'a str, keyword: &str) -> Option<(&'a str, &'a str)> {
+fn split_top_level_keyword<'a>(text: &'a [u8], keyword: &str) -> Option<(&'a [u8], &'a [u8])> {
     let word = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-');
     let mut depth = 0_i32;
     let mut quoted = false;
-    for (position, ch) in text.char_indices() {
-        if ch == '"' {
+    for (position, &ch) in text.iter().enumerate() {
+        if ch == b'"' {
             quoted = !quoted;
         } else if !quoted {
             if depth == 0
-                && text[position..].starts_with(keyword)
+                && text[position..].starts_with(keyword.as_bytes())
                 && (position == 0
-                    || (!word(text.as_bytes()[position - 1])
-                        && !matches!(text.as_bytes()[position - 1], b'@' | b'%' | b'!' | b'#')))
+                    || (!word(text[position - 1])
+                        && !matches!(text[position - 1], b'@' | b'%' | b'!' | b'#')))
                 && text
-                    .as_bytes()
                     .get(position + keyword.len())
                     .is_none_or(|&byte| !word(byte))
             {
                 return Some((&text[..position], &text[position + keyword.len()..]));
             }
             match ch {
-                '(' | '[' | '{' | '<' => depth += 1,
-                ')' | ']' | '}' | '>' => depth -= 1,
+                b'(' | b'[' | b'{' | b'<' => depth += 1,
+                b')' | b']' | b'}' | b'>' => depth -= 1,
                 _ => {}
             }
         }
@@ -1953,32 +2001,33 @@ fn split_top_level_keyword<'a>(text: &'a str, keyword: &str) -> Option<(&'a str,
     None
 }
 
-fn parse_inline_asm(text: &str, line: usize) -> Result<InlineAsmProperties, ParseError> {
+fn parse_inline_asm(text: &[u8], line: usize) -> Result<InlineAsmProperties, ParseError> {
     let body = text
-        .strip_prefix("asm ")
+        .strip_prefix(b"asm ")
         .ok_or_else(|| error(line, "expected inline assembly"))?;
-    let fields = split_top_level(body, ',');
+    let fields = split_top_level(body, b',');
     let [assembly, constraints] = fields.as_slice() else {
         return Err(error(line, "expected assembly string and constraints"));
     };
     let quote = assembly
-        .find('"')
+        .iter()
+        .position(|&byte| byte == b'"')
         .ok_or_else(|| error(line, "missing assembly string"))?;
     let mut properties = InlineAsmProperties::default();
-    for flag in assembly[..quote].split_whitespace() {
+    for flag in assembly[..quote].split_ascii_words() {
         match flag {
-            "sideeffect" if !properties.side_effects => properties.side_effects = true,
-            "alignstack" if !properties.align_stack => properties.align_stack = true,
-            "inteldialect" if properties.dialect == AsmDialect::Att => {
+            b"sideeffect" if !properties.side_effects => properties.side_effects = true,
+            b"alignstack" if !properties.align_stack => properties.align_stack = true,
+            b"inteldialect" if properties.dialect == AsmDialect::Att => {
                 properties.dialect = AsmDialect::Intel
             }
-            "unwind" if !properties.can_unwind => properties.can_unwind = true,
+            b"unwind" if !properties.can_unwind => properties.can_unwind = true,
             _ => return Err(error(line, "invalid or duplicate inline assembly flag")),
         }
     }
-    properties.assembly = decode_llvm_bytes(assembly[quote..].trim())
+    properties.assembly = decode_llvm_bytes(assembly[quote..].trim_ascii())
         .ok_or_else(|| error(line, "invalid assembly string"))?;
-    properties.constraints = decode_llvm_bytes(constraints.trim())
+    properties.constraints = decode_llvm_bytes(constraints.trim_ascii())
         .ok_or_else(|| error(line, "invalid assembly constraints"))?;
     Ok(properties)
 }
@@ -1986,7 +2035,8 @@ fn parse_inline_asm(text: &str, line: usize) -> Result<InlineAsmProperties, Pars
 /// Parse the supported subset directly into a use-def graph. The parser does
 /// not build or retain the older syntax module or instruction text.
 /// Legacy typed pointers are upgraded to opaque pointers throughout the module.
-pub fn parse_module(input: &str) -> Result<Module, ParseError> {
+pub fn parse_module(input: impl AsRef<[u8]>) -> Result<Module, ParseError> {
+    let input = input.as_ref();
     parse_module_impl(input, true, ParseOptions::default())
 }
 
@@ -2030,7 +2080,11 @@ impl Default for ParseOptions {
 }
 
 /// [`parse_module`] with explicit reader switches.
-pub fn parse_module_with_options(input: &str, options: ParseOptions) -> Result<Module, ParseError> {
+pub fn parse_module_with_options(
+    input: impl AsRef<[u8]>,
+    options: ParseOptions,
+) -> Result<Module, ParseError> {
+    let input = input.as_ref();
     parse_module_impl(input, true, options)
 }
 
@@ -2038,20 +2092,20 @@ pub fn parse_module_with_options(input: &str, options: ParseOptions) -> Result<M
 /// Operand resolution and mutation contracts still apply during construction.
 /// Known instruction-result metadata contracts are deferred until completion;
 /// invalid contracts remain inspectable here, with checked native edits restored.
-pub fn parse_module_unverified(input: &str) -> Result<Module, ParseError> {
-    parse_module_impl(input, false, ParseOptions::default())
+pub fn parse_module_unverified(input: impl AsRef<[u8]>) -> Result<Module, ParseError> {
+    parse_module_impl(input.as_ref(), false, ParseOptions::default())
 }
 
 /// [`parse_module_unverified`] with explicit reader switches.
 pub fn parse_module_unverified_with_options(
-    input: &str,
+    input: impl AsRef<[u8]>,
     options: ParseOptions,
 ) -> Result<Module, ParseError> {
-    parse_module_impl(input, false, options)
+    parse_module_impl(input.as_ref(), false, options)
 }
 
 fn parse_module_impl(
-    input: &str,
+    input: &[u8],
     verify: bool,
     options: ParseOptions,
 ) -> Result<Module, ParseError> {
@@ -2137,7 +2191,7 @@ fn resolve_operands(
                 {
                     value
                 } else if graph.operand(slot).unwrap().index == 0
-                    && spelling.starts_with("asm ")
+                    && spelling.starts_with(b"asm ")
                     && matches!(
                         graph.instruction(id).unwrap().opcode,
                         Opcode::Call | Opcode::Invoke | Opcode::CallBr
@@ -2174,7 +2228,7 @@ fn resolve_operands(
                         line,
                         &mut pending_metadata_values,
                     )?
-                } else if let Some(name) = spelling.strip_prefix('%') {
+                } else if let Some(name) = spelling.strip_prefix(b"%") {
                     let name = parsed_value_name(name, line, "local", false)?;
                     *named
                         .get(&name)
@@ -2187,7 +2241,7 @@ fn resolve_operands(
                 if graph.value(value).unwrap().ty != expected {
                     return Err(error(
                         line,
-                        format!("operand {spelling} has the wrong type"),
+                        format!("operand {} has the wrong type", spelling.escaped()),
                     ));
                 }
                 let ahead = match graph.value(value).unwrap().kind {
@@ -2247,7 +2301,7 @@ fn resolve_operands(
     {
         text_order::set_visible_types(types);
         text_order::set_line(line);
-        let value = if let Some(local) = spelling.strip_prefix('%') {
+        let value = if let Some(local) = spelling.strip_prefix(b"%") {
             let name = parsed_value_name(local, line, "local", false)?;
             *locals
                 .as_ref()
@@ -2335,7 +2389,7 @@ fn finish_module(
                 let ty = graph
                     .prepare_type(ty)
                     .map_err(|err| error(line, format!("{err:?}")))?;
-                let value = if let Some(name) = spelling.strip_prefix('%') {
+                let value = if let Some(name) = spelling.strip_prefix(b"%") {
                     let name = parsed_value_name(name, line, "use-list value", false)?;
                     *locals
                         .as_ref()

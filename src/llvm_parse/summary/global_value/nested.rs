@@ -9,11 +9,11 @@ use crate::llvm_parse::{ParseError, error};
 
 fn type_id(
     graph: &mut Module,
-    text: &str,
+    text: &[u8],
     explicit_guid: bool,
     line: usize,
 ) -> Result<SummaryTypeId, ParseError> {
-    if text.starts_with('^') {
+    if text.starts_with(b"^") {
         Ok(SummaryTypeId::Reference(bare_reference(graph, text, line)?))
     } else {
         let text = if explicit_guid {
@@ -27,28 +27,28 @@ fn type_id(
 
 fn virtual_function(
     graph: &mut Module,
-    text: &str,
+    text: &[u8],
     line: usize,
 ) -> Result<SummaryVirtualFunction, ParseError> {
-    let values = super::super::split_top_level(tuple(text, line)?, ',');
+    let values = super::super::split_top_level(tuple(text, line)?, b',');
     let [id, offset] = values.as_slice() else {
         return Err(error(line, "expected virtual function type and offset"));
     };
     Ok(SummaryVirtualFunction {
-        type_id: type_id(graph, id.trim(), true, line)?,
+        type_id: type_id(graph, id.trim_ascii(), true, line)?,
         offset: unsigned(named(offset, "offset", line)?, line)?,
     })
 }
 
 fn virtual_functions(
     graph: &mut Module,
-    text: &str,
+    text: &[u8],
     line: usize,
 ) -> Result<Vec<SummaryVirtualFunction>, ParseError> {
     fields(text, line)?
         .into_iter()
         .map(|(name, value)| {
-            if name != "vFuncId" {
+            if name != b"vFuncId" {
                 return Err(error(line, "expected vFuncId summary field"));
             }
             virtual_function(graph, value, line)
@@ -58,20 +58,20 @@ fn virtual_functions(
 
 fn constant_virtual_calls(
     graph: &mut Module,
-    text: &str,
+    text: &[u8],
     line: usize,
 ) -> Result<Vec<SummaryConstVirtualCall>, ParseError> {
     list(text, line)?
         .into_iter()
         .map(|text| {
             let fields = fields(text, line)?;
-            let [("vFuncId", function), rest @ ..] = fields.as_slice() else {
+            let [(b"vFuncId", function), rest @ ..] = fields.as_slice() else {
                 return Err(error(line, "expected vFuncId in constant virtual call"));
             };
             let function = virtual_function(graph, function, line)?;
             let arguments = match rest {
                 [] => Vec::new(),
-                [("args", values)] => unsigned_list(values, line)?,
+                [(b"args", values)] => unsigned_list(values, line)?,
                 _ => return Err(error(line, "expected constant virtual call arguments")),
             };
             Ok(SummaryConstVirtualCall {
@@ -85,26 +85,26 @@ fn constant_virtual_calls(
 pub(super) fn type_id_info(
     result: &mut FunctionTypeIdInfo,
     graph: &mut Module,
-    text: &str,
+    text: &[u8],
     line: usize,
 ) -> Result<(), ParseError> {
     for (name, value) in fields(text, line)? {
         match name {
-            "typeTests" => {
+            b"typeTests" => {
                 for value in list(value, line)? {
                     result.type_tests.push(type_id(graph, value, false, line)?);
                 }
             }
-            "typeTestAssumeVCalls" => result
+            b"typeTestAssumeVCalls" => result
                 .type_test_assume_vcalls
                 .extend(virtual_functions(graph, value, line)?),
-            "typeCheckedLoadVCalls" => result
+            b"typeCheckedLoadVCalls" => result
                 .type_checked_load_vcalls
                 .extend(virtual_functions(graph, value, line)?),
-            "typeTestAssumeConstVCalls" => result
+            b"typeTestAssumeConstVCalls" => result
                 .type_test_assume_const_vcalls
                 .extend(constant_virtual_calls(graph, value, line)?),
-            "typeCheckedLoadConstVCalls" => result
+            b"typeCheckedLoadConstVCalls" => result
                 .type_checked_load_const_vcalls
                 .extend(constant_virtual_calls(graph, value, line)?),
             _ => return Err(error(line, "unknown function type-ID summary field")),
@@ -113,29 +113,29 @@ pub(super) fn type_id_info(
     Ok(())
 }
 
-fn unsigned_list(text: &str, line: usize) -> Result<Vec<u64>, ParseError> {
+fn unsigned_list(text: &[u8], line: usize) -> Result<Vec<u64>, ParseError> {
     list(text, line)?
         .into_iter()
         .map(|text| unsigned(text, line))
         .collect()
 }
 
-fn allocation_kind(text: &str, line: usize) -> Result<SummaryAllocationKind, ParseError> {
+fn allocation_kind(text: &[u8], line: usize) -> Result<SummaryAllocationKind, ParseError> {
     match text {
-        "none" => Ok(SummaryAllocationKind::None),
-        "notcold" => Ok(SummaryAllocationKind::NotCold),
-        "cold" => Ok(SummaryAllocationKind::Cold),
-        "hot" => Ok(SummaryAllocationKind::Hot),
+        b"none" => Ok(SummaryAllocationKind::None),
+        b"notcold" => Ok(SummaryAllocationKind::NotCold),
+        b"cold" => Ok(SummaryAllocationKind::Cold),
+        b"hot" => Ok(SummaryAllocationKind::Hot),
         _ => Err(error(line, "invalid summary allocation kind")),
     }
 }
 
-pub(super) fn allocations(text: &str, line: usize) -> Result<Vec<SummaryAllocation>, ParseError> {
+pub(super) fn allocations(text: &[u8], line: usize) -> Result<Vec<SummaryAllocation>, ParseError> {
     list(text, line)?
         .into_iter()
         .map(|text| {
             let fields = fields(text, line)?;
-            let [("versions", versions), ("memProf", contexts)] = fields.as_slice() else {
+            let [(b"versions", versions), (b"memProf", contexts)] = fields.as_slice() else {
                 return Err(error(line, "expected allocation versions and memProf"));
             };
             let versions = list(versions, line)?
@@ -146,7 +146,7 @@ pub(super) fn allocations(text: &str, line: usize) -> Result<Vec<SummaryAllocati
                 .into_iter()
                 .map(|text| {
                     let fields = super::fields(text, line)?;
-                    let [("type", kind), ("stackIds", ids)] = fields.as_slice() else {
+                    let [(b"type", kind), (b"stackIds", ids)] = fields.as_slice() else {
                         return Err(error(line, "expected profile allocation type and stackIds"));
                     };
                     Ok(SummaryMemoryProfile {
@@ -162,18 +162,18 @@ pub(super) fn allocations(text: &str, line: usize) -> Result<Vec<SummaryAllocati
 
 pub(super) fn callsites(
     graph: &mut Module,
-    text: &str,
+    text: &[u8],
     line: usize,
 ) -> Result<Vec<SummaryCallsite>, ParseError> {
     list(text, line)?
         .into_iter()
         .map(|text| {
             let fields = fields(text, line)?;
-            let [("callee", callee), ("clones", clones), ("stackIds", ids)] = fields.as_slice()
+            let [(b"callee", callee), (b"clones", clones), (b"stackIds", ids)] = fields.as_slice()
             else {
                 return Err(error(line, "expected callsite callee, clones and stackIds"));
             };
-            let callee = if *callee == "null" {
+            let callee = if *callee == b"null" {
                 None
             } else {
                 Some(reference(graph, callee, line)?)
@@ -191,19 +191,22 @@ pub(super) fn callsites(
         .collect()
 }
 
-fn offset_range(text: &str, line: usize) -> Result<crate::llvm_ir::SummaryOffsetRange, ParseError> {
+fn offset_range(
+    text: &[u8],
+    line: usize,
+) -> Result<crate::llvm_ir::SummaryOffsetRange, ParseError> {
     use crate::llvm_ir::SummaryOffsetRange;
     use num_traits::ToPrimitive;
     let contents = text
-        .strip_prefix('[')
-        .and_then(|text| text.strip_suffix(']'))
+        .strip_prefix(b"[")
+        .and_then(|text| text.strip_suffix(b"]"))
         .ok_or_else(|| error(line, "expected parameter offset range [lower, upper]"))?;
-    let bounds = super::super::split_top_level(contents, ',');
+    let bounds = super::super::split_top_level(contents, b',');
     let [lower, upper] = bounds.as_slice() else {
         return Err(error(line, "expected two parameter offset bounds"));
     };
-    let signed = |text: &str| {
-        crate::llvm_parse::parse_integer_literal(text.trim())
+    let signed = |text: &[u8]| {
+        crate::llvm_parse::parse_integer_literal(text.trim_ascii())
             .and_then(|integer| integer.normalized_to_bits(64))
             .and_then(|integer| integer.as_bigint().to_i64())
             .ok_or_else(|| error(line, "invalid parameter offset integer"))
@@ -229,7 +232,7 @@ fn offset_range(text: &str, line: usize) -> Result<crate::llvm_ir::SummaryOffset
 
 pub(super) fn parameters(
     graph: &mut Module,
-    text: &str,
+    text: &[u8],
     line: usize,
 ) -> Result<Vec<crate::llvm_ir::SummaryParameterAccess>, ParseError> {
     use crate::llvm_ir::{SummaryParameterAccess, SummaryParameterCall};
@@ -237,21 +240,21 @@ pub(super) fn parameters(
         .into_iter()
         .map(|text| {
             let record = fields(text, line)?;
-            let [("param", parameter), ("offset", offsets), rest @ ..] = record.as_slice() else {
+            let [(b"param", parameter), (b"offset", offsets), rest @ ..] = record.as_slice() else {
                 return Err(error(line, "expected parameter number and offset range"));
             };
             let parameter = unsigned(parameter, line)?;
             let offsets = offset_range(offsets, line)?;
             let calls = match rest {
                 [] => Vec::new(),
-                [("calls", calls)] => list(calls, line)?
+                [(b"calls", calls)] => list(calls, line)?
                     .into_iter()
                     .map(|text| {
                         let record = fields(text, line)?;
                         let [
-                            ("callee", callee),
-                            ("param", parameter),
-                            ("offset", offsets),
+                            (b"callee", callee),
+                            (b"param", parameter),
+                            (b"offset", offsets),
                         ] = record.as_slice()
                         else {
                             return Err(error(

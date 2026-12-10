@@ -146,7 +146,7 @@ fn hex_payloads_require_ascii_digits_and_bounded_word_counts() {
             let text = format!("{prefix}{invalid}");
             assert_eq!(llvm_parse::parse_floating_bits(&ty, &text), None, "{text}");
             assert!(
-                llvm_parse::parse_module(&format!(
+                llvm_parse::parse_module(format!(
                     "@x = global {name} {text}\n",
                     name = match ty {
                         Type::Fp128 => "fp128",
@@ -221,7 +221,7 @@ fn a_nan_written_as_a_double_fits_a_narrower_type_only_without_lost_payload_bits
         ("float 0x7FF0000000000001", false),
         ("half 0x7FF8000000000001", false),
     ] {
-        let parsed = llvm_parse::parse_module(&format!("@g = global {constant}\n"));
+        let parsed = llvm_parse::parse_module(format!("@g = global {constant}\n"));
         assert_eq!(parsed.is_ok(), valid, "{constant}");
     }
 }

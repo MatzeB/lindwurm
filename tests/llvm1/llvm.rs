@@ -90,7 +90,7 @@ fn recursive_types_and_spelling() {
     for case in cases {
         let (ty, consumed) = parse_type(case).unwrap();
         assert_eq!(consumed, case.len(), "{case}");
-        let (again, _) = parse_type(&ty.to_string()).unwrap();
+        let (again, _) = parse_type(ty.to_string()).unwrap();
         assert_eq!(again, ty, "{case}");
     }
     assert!(parse_type("i0").is_err());

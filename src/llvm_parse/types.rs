@@ -15,8 +15,14 @@ impl fmt::Display for TypeError {
 }
 impl std::error::Error for TypeError {}
 
+/// Bytes the parser took as ASCII as text.
+fn ascii(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).expect("ASCII")
+}
+
 /// Parse one LLVM type at the start of `input`, returning its byte length.
-pub fn parse_type(input: &str) -> Result<(Type, usize), TypeError> {
+pub fn parse_type(input: impl AsRef<[u8]>) -> Result<(Type, usize), TypeError> {
+    let input = input.as_ref();
     parse_type_with_address_spaces(input, AddressSpaces::default())
 }
 
@@ -29,9 +35,10 @@ pub struct AddressSpaces {
 
 /// Resolve symbolic `G`, `A`, and `P` address spaces while parsing types.
 pub fn parse_type_with_address_spaces(
-    input: &str,
+    input: impl AsRef<[u8]>,
     address_spaces: AddressSpaces,
 ) -> Result<(Type, usize), TypeError> {
+    let input = input.as_ref();
     let mut parser = Parser {
         input,
         pos: 0,
@@ -48,7 +55,7 @@ pub fn parse_type_with_address_spaces(
 }
 
 struct Parser<'a> {
-    input: &'a str,
+    input: &'a [u8],
     pos: usize,
     address_spaces: AddressSpaces,
     /// The named types mentioned, for the module's reader once the whole type has been read.
@@ -56,17 +63,17 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
-    fn rest(&self) -> &str {
+    fn rest(&self) -> &[u8] {
         &self.input[self.pos..]
     }
     fn ws(&mut self) {
-        while self.rest().starts_with(char::is_whitespace) {
-            self.pos += self.rest().chars().next().unwrap().len_utf8();
+        while self.rest().first().is_some_and(u8::is_ascii_whitespace) {
+            self.pos += 1;
         }
     }
     fn eat(&mut self, s: &str) -> bool {
         self.ws();
-        if self.rest().starts_with(s) {
+        if self.rest().starts_with(s.as_bytes()) {
             self.pos += s.len();
             true
         } else {
@@ -89,23 +96,29 @@ impl Parser<'_> {
     // Type counts and numeric parameters accept unsigned decimal or u0x hex.
     fn number(&mut self) -> Result<u64, TypeError> {
         self.ws();
-        if let Some(digits) = self.rest().strip_prefix("u0x") {
-            let count = digits.bytes().take_while(u8::is_ascii_hexdigit).count();
+        if let Some(digits) = self.rest().strip_prefix(b"u0x") {
+            let count = digits.iter().take_while(|b| b.is_ascii_hexdigit()).count();
             if count == 0
-                || digits[count..].starts_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '_')
+                || digits[count..]
+                    .first()
+                    .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_')
             {
                 return Err(self.error("invalid unsigned hexadecimal number".into()));
             }
-            let value = u64::from_str_radix(&digits[..count], 16)
+            let value = u64::from_str_radix(ascii(&digits[..count]), 16)
                 .map_err(|_| self.error("number out of range".into()))?;
             self.pos += 3 + count;
             return Ok(value);
         }
-        let n = self.rest().bytes().take_while(u8::is_ascii_digit).count();
+        let n = self
+            .rest()
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
         if n == 0 {
             return Err(self.error("expected number".into()));
         }
-        let value = self.rest()[..n]
+        let value = ascii(&self.rest()[..n])
             .parse()
             .map_err(|_| self.error("number out of range".into()))?;
         self.pos += n;
@@ -115,14 +128,14 @@ impl Parser<'_> {
         self.ws();
         let n = self
             .rest()
-            .bytes()
+            .iter()
             .take_while(|b| b.is_ascii_alphanumeric() || matches!(*b, b'_' | b'.' | b'$' | b'-'))
             .count();
-        let word = self.rest()[..n].to_string();
+        let word = ascii(&self.rest()[..n]).to_string();
         self.pos += n;
         word
     }
-    fn quoted(&mut self) -> Result<String, TypeError> {
+    fn quoted(&mut self) -> Result<Vec<u8>, TypeError> {
         let consumed = crate::llvm_text::names::quoted_name_end(self.rest())
             .ok_or_else(|| self.error("unterminated quoted name".into()))?;
         let name = crate::llvm_text::names::decode_name(&self.rest()[..consumed], false)
@@ -132,12 +145,12 @@ impl Parser<'_> {
     }
     fn named(&mut self) -> Result<TypeName, TypeError> {
         self.require("%")?;
-        let length = if self.rest().starts_with('"') {
+        let length = if self.rest().starts_with(b"\"") {
             crate::llvm_text::names::quoted_name_end(self.rest())
                 .ok_or_else(|| self.error("unterminated type name".into()))?
         } else {
             self.rest()
-                .bytes()
+                .iter()
                 .take_while(|byte| {
                     byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-')
                 })
@@ -151,9 +164,9 @@ impl Parser<'_> {
     fn address_space(&mut self) -> Result<u32, TypeError> {
         let old = self.pos;
         self.ws();
-        let present = self.rest().strip_prefix("addrspace").is_some_and(|tail| {
-            !tail.starts_with(|ch: char| {
-                ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '$' | '-')
+        let present = self.rest().strip_prefix(b"addrspace").is_some_and(|tail| {
+            !tail.first().is_some_and(|&b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'$' | b'-')
             })
         });
         if !present {
@@ -162,13 +175,13 @@ impl Parser<'_> {
         self.pos += "addrspace".len();
         self.require("(")?;
         self.ws();
-        if self.rest().starts_with('"') {
+        if self.rest().starts_with(b"\"") {
             let name = self.quoted()?;
             self.require(")")?;
-            return match name.as_str() {
-                "G" => Ok(self.address_spaces.globals),
-                "A" => Ok(self.address_spaces.alloca),
-                "P" => Ok(self.address_spaces.program),
+            return match name.as_slice() {
+                b"G" => Ok(self.address_spaces.globals),
+                b"A" => Ok(self.address_spaces.alloca),
+                b"P" => Ok(self.address_spaces.program),
                 _ => Err(self.error("unknown symbolic address space".into())),
             };
         }
@@ -213,7 +226,7 @@ impl Parser<'_> {
                 scalable,
                 element,
             }
-        } else if self.rest().starts_with('%') {
+        } else if self.rest().starts_with(b"%") {
             let name = self.named()?;
             self.names.push(name.clone());
             Type::Named(name)
@@ -329,8 +342,8 @@ impl Parser<'_> {
         let mut int_parameters = Vec::new();
         while self.eat(",") {
             self.ws();
-            if self.rest().starts_with(|c: char| c.is_ascii_digit())
-                || self.rest().starts_with("u0x")
+            if self.rest().first().is_some_and(u8::is_ascii_digit)
+                || self.rest().starts_with(b"u0x")
             {
                 let number = self.number()?;
                 let number = u32::try_from(number)

@@ -45,9 +45,9 @@ fn modern_attribute_kinds_construct_natively_and_roundtrip_as_bounded_flags() {
 #[test]
 fn noext_is_not_an_integer_only_extension_promise_and_dead_on_return_requires_a_pointer() {
     for ty in ["i8", "float", "ptr", "{i32}", "void"] {
-        stable(&llvm_parse::parse_module(&format!("declare noext {ty} @f()\n")).unwrap());
+        stable(&llvm_parse::parse_module(format!("declare noext {ty} @f()\n")).unwrap());
         if ty != "void" {
-            stable(&llvm_parse::parse_module(&format!("declare void @f({ty} noext)\n")).unwrap());
+            stable(&llvm_parse::parse_module(format!("declare void @f({ty} noext)\n")).unwrap());
         }
     }
     stable(&llvm_parse::parse_module("declare noext zeroext i8 @f(i8 noext signext)\n").unwrap());

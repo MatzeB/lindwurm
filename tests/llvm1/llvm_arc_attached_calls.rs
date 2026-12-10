@@ -47,7 +47,7 @@ fn native_constructor_identities_resolve_all_callback_names_without_mutating_que
         "llvm.objc.retainAutoreleasedReturnValue",
         "llvm.objc.unsafeClaimAutoreleasedReturnValue",
     ] {
-        let mut module = llvm_parse::parse_module(&source(name)).unwrap();
+        let mut module = llvm_parse::parse_module(source(name)).unwrap();
         let original = stable(&module);
         let id = call(&module);
         let slot = module.instruction(id).unwrap().bundle_inputs(0).unwrap()[0];
@@ -85,7 +85,7 @@ fn native_constructor_identities_resolve_all_callback_names_without_mutating_que
 #[test]
 fn invalid_callback_links_indices_and_names_fail_before_changing_graph_or_hints() {
     let mut module =
-        llvm_parse::parse_module(&source("objc_retainAutoreleasedReturnValue")).unwrap();
+        llvm_parse::parse_module(source("objc_retainAutoreleasedReturnValue")).unwrap();
     let id = call(&module);
     let slot = module.instruction(id).unwrap().bundle_inputs(0).unwrap()[0];
     let base = module.operand(slot).unwrap().value.unwrap();
@@ -143,7 +143,7 @@ fn callback_queries_distinguish_absent_malformed_foreign_and_staged_bundles() {
         ),
     ] {
         let module =
-            llvm_parse::parse_module_unverified(&original.replace(&bundle, &replacement)).unwrap();
+            llvm_parse::parse_module_unverified(original.replace(&bundle, &replacement)).unwrap();
         let before = format!("{module:?}");
         assert_eq!(
             module.call_arc_attached_function(call(&module)),

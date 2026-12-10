@@ -58,7 +58,7 @@ fn resolver_queries_follow_aliases_casts_and_zero_geps() {
         "addrspacecast (ptr addrspace(1) addrspacecast (ptr @b to ptr addrspace(1)) to ptr)",
     ] {
         let module =
-            llvm_parse::parse_module(&SOURCE.replace("getelementptr (i8, ptr @b, i64 0)", target))
+            llvm_parse::parse_module(SOURCE.replace("getelementptr (i8, ptr @b, i64 0)", target))
                 .unwrap();
         assert_eq!(
             module.ifunc_resolver_function(symbol(&module, "dynamic")),

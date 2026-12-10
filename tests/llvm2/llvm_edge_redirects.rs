@@ -323,7 +323,7 @@ fn indirect_branch_targets_can_be_redirected_without_changing_the_address_slot()
 #[test]
 fn foreign_handles_cross_function_inputs_and_malformed_phis_fail_before_edits() {
     let source = include_str!("../fixtures/value_graph_redirect.ll");
-    let mut module = llvm_parse::parse(&format!(
+    let mut module = llvm_parse::parse(format!(
         "{source}\ndefine i32 @other(i32 %value) {{\nentry:\n  ret i32 %value\n}}\n"
     ))
     .unwrap();

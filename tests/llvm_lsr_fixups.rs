@@ -26,7 +26,7 @@ fn native_groups_match_python_helpers_in_both_loop_orders_without_changing_ir() 
     let mut checked = 0;
     for file in files {
         let mut module = llvm_parse::parse_module(
-            &std::fs::read_to_string(format!(
+            std::fs::read_to_string(format!(
                 "{}/tests/fixtures/{file}",
                 env!("CARGO_MANIFEST_DIR")
             ))

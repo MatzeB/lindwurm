@@ -91,7 +91,7 @@ fn target_extension_parameters_preserve_byte_names_and_unsigned_integers() {
     assert_eq!(int_parameters, &[u32::MAX]);
     assert_eq!(type_parameters.len(), 2);
     assert_eq!(ty.to_string(), spelling);
-    assert_eq!(parse_type(&ty.to_string()).unwrap().0, ty);
+    assert_eq!(parse_type(ty.to_string()).unwrap().0, ty);
 
     let source = format!("declare {ty} @f({ty})\n");
     let module = llvm_parse::parse(&source).unwrap();

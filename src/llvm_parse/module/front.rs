@@ -48,7 +48,7 @@ pub(super) fn typed_value(p: &mut Parser<'_>, graph: &Module) -> PResult<TypedOp
 
 /// The value of an operand of type `metadata`: a metadata node, or a typed value wrapped as
 /// metadata (Python's `_parse_metadata_operand`).
-pub(super) fn metadata_operand(p: &mut Parser<'_>) -> PResult<String> {
+pub(super) fn metadata_operand(p: &mut Parser<'_>) -> PResult<Vec<u8>> {
     let start = p.start;
     if matches!(
         p.t,
@@ -518,14 +518,14 @@ fn at_attribute_word(p: &Parser<'_>) -> bool {
 }
 
 /// One attribute from its spelling, as the old reader made it (`take_attribute`).
-fn attribute_from(p: &Parser<'_>, spelling: &str, line: usize) -> PResult<Attribute> {
-    if let Some((keyword, number)) = spelling.split_once(' ')
-        && matches!(keyword, "align" | "alignstack")
-        && let Some(value) = parse_attribute_integer(number.trim())
+fn attribute_from(p: &Parser<'_>, spelling: &[u8], line: usize) -> PResult<Attribute> {
+    if let Some((keyword, number)) = spelling.split_once_at(b' ')
+        && matches!(keyword, b"align" | b"alignstack")
+        && let Some(value) = parse_attribute_integer(number.trim_ascii())
     {
         return Ok(Attribute::Integer {
             kind: keyword
-                .parse()
+                .parse_ascii()
                 .map_err(|_| error(line, "unknown attribute kind"))?,
             value,
         });
@@ -1075,7 +1075,7 @@ fn operation(
             }
             let first = if opcode == Opcode::Load {
                 let ty = context_type(p, graph)?;
-                (ty, String::new())
+                (ty, Vec::new())
             } else {
                 typed_value(p, graph)?
             };

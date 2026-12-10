@@ -226,7 +226,7 @@ fn malformed_ranges_reject_bad_shapes_widths_placement_and_modular_intervals() {
         let source = SOURCE.replace("i8 -10, i8 -2, i8 3, i8 9", fields);
         assert!(llvm_parse::parse_module(&source).is_err(), "{source}");
     }
-    assert!(llvm_parse::parse_module(&SOURCE.replace("load i8, ptr %p", "add i8 1, 2")).is_err());
+    assert!(llvm_parse::parse_module(SOURCE.replace("load i8, ptr %p", "add i8 1, 2")).is_err());
 }
 
 #[test]

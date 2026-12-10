@@ -196,7 +196,7 @@ fn native_encodings_match_llvm_integer_conversion_without_host_float_rounding() 
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let folded = llvm_parse::parse_module(&String::from_utf8(result.stdout).unwrap()).unwrap();
+    let folded = llvm_parse::parse_module(String::from_utf8(result.stdout).unwrap()).unwrap();
     let mut checks = 0;
     for (_, f) in folded.functions() {
         let block = folded.block(f.blocks()[0]).unwrap();

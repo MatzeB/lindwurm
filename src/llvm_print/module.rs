@@ -3,6 +3,7 @@ mod constant_plan;
 mod global_summary;
 mod metadata_slots;
 mod type_summary;
+use crate::bytes::ByteStrExt;
 use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, AttributeKind, BlockItem, CallingConvention, Constant,
@@ -324,7 +325,7 @@ fn print_attribute(
             upper,
         } => format!("range(i{bit_width} {lower}, {upper})"),
         Attribute::Written { name, argument } => match argument {
-            Some(argument) => format!("{name}({argument})"),
+            Some(argument) => format!("{name}({})", argument.escaped()),
             None => name.clone(),
         },
     })
@@ -778,7 +779,9 @@ fn print_items(
                 } else {
                     let options: Vec<_> = options
                         .iter()
-                        .map(|(key, value)| format!("{key}: {}", format_llvm_bytes(value)))
+                        .map(|(key, value)| {
+                            format!("{}: {}", key.escaped(), format_llvm_bytes(value))
+                        })
                         .collect();
                     writeln!(
                         out,

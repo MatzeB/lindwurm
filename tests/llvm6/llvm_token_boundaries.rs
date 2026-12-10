@@ -70,7 +70,7 @@ fn atomic_and_allocation_keywords_accept_tabs_and_punctuation() {
 #[test]
 fn calling_convention_numbers_stay_bounded_and_keywords_do_not_match_prefixes() {
     for prefix in ["cc42", "cc 42", "cc\t42", "riscv_vls_cc ( 256 )"] {
-        llvm_parse::parse_module(&format!("declare {prefix} void @f()\n")).unwrap();
+        llvm_parse::parse_module(format!("declare {prefix} void @f()\n")).unwrap();
     }
     for prefix in [
         "cc1024",
@@ -81,7 +81,7 @@ fn calling_convention_numbers_stay_bounded_and_keywords_do_not_match_prefixes() 
         "riscv_vls_cc ( 48 )",
     ] {
         assert!(
-            llvm_parse::parse_module(&format!("declare {prefix} void @f()\n")).is_err(),
+            llvm_parse::parse_module(format!("declare {prefix} void @f()\n")).is_err(),
             "{prefix}"
         );
     }

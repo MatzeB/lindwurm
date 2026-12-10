@@ -210,7 +210,7 @@ fn invalid_raw_profiles_are_readonly_errors_and_can_be_replaced_or_removed() {
         "!\"function_entry_count\", i64 1, null",
         "!\"function_entry_count\", i64 1, i64 poison",
     ] {
-        let mut module = llvm_parse::parse_module_unverified(&format!(
+        let mut module = llvm_parse::parse_module_unverified(format!(
             "define void @f() !prof !0 {{ ret void }}\n!0 = !{{{fields}}}\n"
         ))
         .unwrap();

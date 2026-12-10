@@ -190,7 +190,7 @@ fn rewrites_drop_samesign_and_stale_metadata_but_preserve_annotations_and_other_
 fn wide_counters_and_preparation_reports_retain_native_identities() {
     let source = SOURCE.split("\ndefine i8 @sgt_ne").next().unwrap();
     for bits in [2, 64, 257] {
-        let mut m = llvm_parse::parse_module(&source.replace("i8", &format!("i{bits}"))).unwrap();
+        let mut m = llvm_parse::parse_module(source.replace("i8", &format!("i{bits}"))).unwrap();
         let f = function(&m, "sgt_eq");
         let h = header(&m, f);
         let stop = instruction(&m, f, "stop");

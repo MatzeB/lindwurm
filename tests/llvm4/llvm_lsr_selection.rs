@@ -59,7 +59,7 @@ fn search_matches_actual_python_solver_and_zero_budget_keeps_full_initial_soluti
     for line in include_str!("../fixtures/python_lsr_selection.tsv").lines() {
         let row: Vec<_> = line.split('\t').collect();
         let mut m = llvm_parse::parse_module(
-            &std::fs::read_to_string(format!(
+            std::fs::read_to_string(format!(
                 "{}/tests/fixtures/{}",
                 env!("CARGO_MANIFEST_DIR"),
                 row[0]

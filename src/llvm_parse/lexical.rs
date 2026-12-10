@@ -1,10 +1,10 @@
-pub(super) fn split_top_level(text: &str, separator: char) -> Vec<&str> {
+pub(super) fn split_top_level(text: &[u8], separator: u8) -> Vec<&[u8]> {
     let mut result = Vec::new();
     let mut depth = 0i32;
     let mut quote = false;
     let mut begin = 0;
-    for (i, ch) in text.char_indices() {
-        if ch == '"' {
+    for (i, &ch) in text.iter().enumerate() {
+        if ch == b'"' {
             quote = !quote;
             continue;
         }
@@ -12,11 +12,11 @@ pub(super) fn split_top_level(text: &str, separator: char) -> Vec<&str> {
             continue;
         }
         match ch {
-            '(' | '[' | '{' | '<' => depth += 1,
-            ')' | ']' | '}' | '>' => depth -= 1,
+            b'(' | b'[' | b'{' | b'<' => depth += 1,
+            b')' | b']' | b'}' | b'>' => depth -= 1,
             _ if ch == separator && depth == 0 => {
                 result.push(&text[begin..i]);
-                begin = i + ch.len_utf8();
+                begin = i + 1;
             }
             _ => {}
         }

@@ -34,7 +34,7 @@ pub(super) struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(text: &'a str) -> PResult<Self> {
+    pub fn new(text: &'a [u8]) -> PResult<Self> {
         let mut parser = Parser {
             scanner: Scanner::new(text),
             t: Token::Error,
@@ -50,7 +50,7 @@ impl<'a> Parser<'a> {
         Ok(parser)
     }
 
-    pub fn text(&self) -> &'a str {
+    pub fn text(&self) -> &'a [u8] {
         self.scanner.text()
     }
 
@@ -127,19 +127,16 @@ impl<'a> Parser<'a> {
 
     /// The source from `start` to the end of the last token read, as the module's resolvers
     /// read a spelling: comments and line breaks between tokens become one space.
-    pub fn spelling(&self, start: usize) -> Cow<'a, str> {
+    pub fn spelling(&self, start: usize) -> Cow<'a, [u8]> {
         let text = self.text();
         let raw = &text[start..self.prev_end.max(start)];
-        if !raw
-            .bytes()
-            .any(|b| matches!(b, b';' | b'/' | b'\n' | b'\r'))
-        {
+        if !raw.iter().any(|b| matches!(b, b';' | b'/' | b'\n' | b'\r')) {
             return Cow::Borrowed(raw);
         }
         // Rebuild it from its tokens: a quote may hold any of those characters. The spelling
         // starts at a token, so its tokens scan alike on their own.
         let mut scanner = Scanner::new(raw);
-        let mut out = String::with_capacity(raw.len());
+        let mut out = Vec::with_capacity(raw.len());
         let mut last_end = None;
         loop {
             let token = scanner.scan();
@@ -150,9 +147,9 @@ impl<'a> Parser<'a> {
             if let Some(last_end) = last_end
                 && last_end != token_start
             {
-                out.push(' ');
+                out.push(b' ');
             }
-            out.push_str(&raw[token_start..scanner.position()]);
+            out.extend_from_slice(&raw[token_start..scanner.position()]);
             last_end = Some(scanner.position());
         }
         Cow::Owned(out)
@@ -418,7 +415,7 @@ impl<'a> Parser<'a> {
 
     /// Step over one value (Python's `_parse_value` and `_parse_constant`), and return its
     /// spelling. What the value means is left to the module's resolvers.
-    pub fn skip_value(&mut self) -> PResult<Cow<'a, str>> {
+    pub fn skip_value(&mut self) -> PResult<Cow<'a, [u8]>> {
         let start = self.start;
         self.skip_value_tokens()?;
         Ok(self.spelling(start))

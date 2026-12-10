@@ -309,7 +309,7 @@ fn arbitrary_width_exit_expressions_remain_native_and_roundtrip() {
         .next()
         .unwrap();
     let mut m =
-        llvm_parse::parse_module(&("define i8 @update".to_owned() + source).replace("i8", "i257"))
+        llvm_parse::parse_module(("define i8 @update".to_owned() + source).replace("i8", "i257"))
             .unwrap();
     let f = function(&m, "update");
     let header = block(&m, f, "loop");

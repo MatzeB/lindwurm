@@ -364,7 +364,7 @@ fn behavior_codes_use_unsigned_widths_and_minimum_values_use_signed_nonnegativit
         ("i4 -8", ModuleFlagBehavior::Min),
         ("i128 7", ModuleFlagBehavior::Max),
     ] {
-        let module = llvm_parse::parse_module(&format!(
+        let module = llvm_parse::parse_module(format!(
             "!llvm.module.flags = !{{!0}}\n!0 = !{{{behavior}, !\"key\", i32 0}}\n"
         ))
         .unwrap();

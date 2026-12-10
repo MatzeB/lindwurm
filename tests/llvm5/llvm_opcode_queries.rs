@@ -229,10 +229,12 @@ fn fixed_counts_match_linked_slots_while_variable_forms_keep_their_own_rules() {
 
 #[test]
 fn unknown_instructions_fail_at_their_line_without_entering_either_reader_mode() {
-    for parse in [
-        llvm_parse::parse_module,
-        llvm_parse::parse_module_unverified,
-    ] {
+    type Reader = fn(&str) -> Result<llparse::llvm_ir::Module, llvm_parse::ParseError>;
+    let readers: [Reader; 2] = [
+        |text| llvm_parse::parse_module(text),
+        |text| llvm_parse::parse_module_unverified(text),
+    ];
+    for parse in readers {
         // Python's message names the word the scanner read: `future` of `future.operation`.
         for (token, word) in [
             ("future.operation", "future"),

@@ -68,7 +68,7 @@ fn fixed_vector_selectors_require_equal_folded_i32_lanes() {
     );
     stable(&module);
     assert!(
-        llvm_parse::parse_module(&source.replace("sub (i32 3, i32 2)", "sub (i32 3, i32 3)"))
+        llvm_parse::parse_module(source.replace("sub (i32 3, i32 2)", "sub (i32 3, i32 3)"))
             .is_err()
     );
     for selector in [

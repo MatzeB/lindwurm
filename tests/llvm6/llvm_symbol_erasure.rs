@@ -124,7 +124,7 @@ fn outside_users_pin_the_entire_selection_without_changing_links_or_names() {
         "define ptr @outside() {\nentry:\n ret ptr @a\n}\n",
         "declare void @llvm.test.consume(metadata)\ndefine void @outside() {\nentry:\n call void @llvm.test.consume(metadata ptr @a)\n ret void\n}\n",
     ] {
-        let mut module = llvm_parse::parse_module(&format!(
+        let mut module = llvm_parse::parse_module(format!(
             "@first = global i32 9\n@a = global ptr @b\n@b = global ptr @a\n{extra}"
         ))
         .unwrap();

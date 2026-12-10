@@ -67,7 +67,7 @@ fn initializer(module: &Module) -> llparse::llvm_ir::ValueId {
 #[test]
 fn literal_array_forms_follow_current_links_without_rewriting_the_graph() {
     for &(ty, spelling, expected, _) in CASES {
-        let module = llvm_parse::parse_module(&global_source(ty, spelling)).unwrap();
+        let module = llvm_parse::parse_module(global_source(ty, spelling)).unwrap();
         let value = initializer(&module);
         let before = llvm_print::print_module(&module).unwrap();
         let constant = module.value(value).unwrap().constant.clone();
@@ -86,7 +86,7 @@ fn literal_array_forms_follow_current_links_without_rewriting_the_graph() {
 #[test]
 fn filters_accept_element_arrays_and_zero_aggregates_but_reject_data_undef_and_poison() {
     for &(ty, spelling, _, valid) in CASES {
-        let result = llvm_parse::parse_module(&filter_source(ty, spelling));
+        let result = llvm_parse::parse_module(filter_source(ty, spelling));
         assert_eq!(result.is_ok(), valid, "{ty} {spelling}: {result:?}");
         if let Ok(module) = result {
             let output = llvm_print::print_module(&module).unwrap();
@@ -101,7 +101,7 @@ fn filters_accept_element_arrays_and_zero_aggregates_but_reject_data_undef_and_p
 #[test]
 fn array_element_edits_revalidate_filter_users_and_restore_failed_transactions() {
     let mut module =
-        llvm_parse::parse_module(&filter_source("[2 x i32]", "[i32 0, i32 0]")).unwrap();
+        llvm_parse::parse_module(filter_source("[2 x i32]", "[i32 0, i32 0]")).unwrap();
     let (_, f) = module.functions().nth(2).unwrap();
     let lp = module.block(f.blocks()[2]).unwrap().instructions()[0];
     let clause = module.instruction(lp).unwrap().operands()[0];
@@ -233,8 +233,7 @@ fn mixed_filters_and_nested_literal_edits_use_the_same_classification() {
         output
     );
     let mut module =
-        llvm_parse::parse_module(&filter_source("[1 x { ptr }]", "[{ ptr } { ptr null }]"))
-            .unwrap();
+        llvm_parse::parse_module(filter_source("[1 x { ptr }]", "[{ ptr } { ptr null }]")).unwrap();
     let (_, f) = module.functions().nth(2).unwrap();
     let lp = module.block(f.blocks()[2]).unwrap().instructions()[0];
     let array = module

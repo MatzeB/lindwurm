@@ -162,7 +162,7 @@ fn attribute_group_delimiters_and_addrspace_parentheses_are_independent_tokens()
         "attributes\t#0\t=\t{ nounwind }",
         "attributes\n#0\n=\n{\n nounwind\n}",
     ] {
-        llvm_parse::parse_module(&format!("declare void @f() #0\n{group}\n")).unwrap();
+        llvm_parse::parse_module(format!("declare void @f() #0\n{group}\n")).unwrap();
     }
     for group in [
         "attributes_extra #0={nounwind}",
@@ -174,7 +174,7 @@ fn attribute_group_delimiters_and_addrspace_parentheses_are_independent_tokens()
         "attributes #0={nounwind} junk",
     ] {
         assert!(
-            llvm_parse::parse_module(&format!("{group}\n")).is_err(),
+            llvm_parse::parse_module(format!("{group}\n")).is_err(),
             "{group}"
         );
     }

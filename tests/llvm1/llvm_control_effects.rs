@@ -87,7 +87,7 @@ fn invokes_distinguish_cleanup_search_and_handlers_that_catch_everything() {
         ("cleanup", false, true),
         ("cleanup\n      catch ptr null", false, true),
     ] {
-        let module = llvm_parse::parse_module(&SOURCE.replace("catch ptr null", clauses)).unwrap();
+        let module = llvm_parse::parse_module(SOURCE.replace("catch ptr null", clauses)).unwrap();
         let ids = instructions(&module, "handling");
         let invoke = ids[0];
         assert_eq!(module.instruction(invoke).unwrap().opcode, Opcode::Invoke);
@@ -153,7 +153,7 @@ fn funclet_unwind_destinations_and_cleanup_pads_follow_the_selected_phase() {
             "{opcode:?}"
         );
     }
-    let module = llvm_parse::parse_module(&source.replace(
+    let module = llvm_parse::parse_module(source.replace(
         "[label %handler] unwind label %cleanup",
         "[label %handler] unwind to caller",
     ))

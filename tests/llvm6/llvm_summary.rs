@@ -79,7 +79,7 @@ fn source_scalar_summaries_are_unsigned_64_bit_values() {
             "18446744073709551616",
             "340282366920938463463374607431768211455",
         ] {
-            let module = llvm_parse::parse_module(&format!("^0 = {kind}: {oversized}\n")).unwrap();
+            let module = llvm_parse::parse_module(format!("^0 = {kind}: {oversized}\n")).unwrap();
             assert_eq!(
                 llvm_print::print_module(&module).unwrap(),
                 format!("^0 = {kind}: {}\n", u64::MAX)
@@ -161,7 +161,7 @@ fn multiline_module_hashes_keep_source_error_locations() {
             hash: [0, 1, 2, 3, 4],
         })
     );
-    let error = llvm_parse::parse_module(&valid.replace("3, 4", "3, 4294967296")).unwrap_err();
+    let error = llvm_parse::parse_module(valid.replace("3, 4", "3, 4294967296")).unwrap_err();
     assert_eq!(error.line, 2);
     assert!(error.message.contains("exceeds u32"));
 }

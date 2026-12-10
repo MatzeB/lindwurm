@@ -151,7 +151,7 @@ fn initial_classification_matches_python_and_documented_slot_roles_in_both_order
     let mut checked = 0;
     for file in files {
         let mut module = llvm_parse::parse_module(
-            &std::fs::read_to_string(format!(
+            std::fs::read_to_string(format!(
                 "{}/tests/fixtures/{file}",
                 env!("CARGO_MANIFEST_DIR")
             ))

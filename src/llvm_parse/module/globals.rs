@@ -147,7 +147,7 @@ fn comdat_reference(p: &mut Parser<'_>, name: &ValueName) -> PResult<ComdatName>
 }
 
 /// `!kind !node`: an attachment, its node as a spelling.
-fn attachment(p: &mut Parser<'_>) -> PResult<(MetadataName, String)> {
+fn attachment(p: &mut Parser<'_>) -> PResult<(MetadataName, Vec<u8>)> {
     let Token::MetadataName(kind) = &p.t else {
         return Err(p.error(format!("Expected MetadataName, got '{}'", p.t)));
     };
@@ -336,10 +336,15 @@ fn parse_alias_or_ifunc(
                 p.skip_value()?;
                 let target = p.spelling(start).into_owned();
                 let keyword_end = target
-                    .find(|ch: char| ch.is_whitespace() || ch == '(')
+                    .iter()
+                    .position(|&ch| ch.is_ascii_whitespace() || ch == b'(')
                     .unwrap_or(target.len());
-                let (_, ty) =
-                    parse_constant_cast_parts(target[keyword_end..].trim_start(), line, spaces)?;
+                let (_, ty) = parse_constant_cast_parts(
+                    target[keyword_end..].trim_ascii_start(),
+                    line,
+                    spaces,
+                )?;
+
                 (ty, target)
             }
             Some(Opcode::GetElementPtr) => {

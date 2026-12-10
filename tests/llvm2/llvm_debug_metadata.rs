@@ -401,11 +401,14 @@ fn reader_rejects_unknown_kinds_fields_and_symbols_with_physical_line_diagnostic
         "!0 = !DILocation(line: 1)",
         "!0 = !DIFile(filename: \"x\", directory: \"\", filename: \"y\")",
     ] {
-        for parse in [
-            llvm_parse::parse_module,
-            llvm_parse::parse_module_unverified,
-        ] {
+        type Reader = fn(&str) -> Result<llparse::llvm_ir::Module, llvm_parse::ParseError>;
+        let readers: [Reader; 2] = [
+            |text| llvm_parse::parse_module(text),
+            |text| llvm_parse::parse_module_unverified(text),
+        ];
+        for parse in readers {
             let error = parse(&format!("; preceding\n{source}\n")).unwrap_err();
+
             assert_eq!(error.line, 2, "{source}");
         }
     }

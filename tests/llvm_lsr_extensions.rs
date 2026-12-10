@@ -57,7 +57,7 @@ fn any_extensions_match_python_and_constant_folds_in_both_loop_orders_and_preser
     let mut checked = 0;
     for file in files {
         let mut module = llvm_parse::parse_module(
-            &std::fs::read_to_string(format!(
+            std::fs::read_to_string(format!(
                 "{}/tests/fixtures/{file}",
                 env!("CARGO_MANIFEST_DIR")
             ))

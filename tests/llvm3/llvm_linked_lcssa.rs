@@ -171,7 +171,7 @@ fn unreachable_uses_and_debug_names_do_not_require_exit_phis() {
         source.strip_suffix("}\n").unwrap()
     );
     let module = llvm_parse::parse_module(&source).unwrap();
-    let mut module = llvm_parse::parse_module(&unnamed(module)).unwrap();
+    let mut module = llvm_parse::parse_module(unnamed(module)).unwrap();
     let header = module.functions().next().unwrap().1.blocks()[1];
     let before = stable(&module);
     assert_eq!(form_lcssa(&mut module, header).unwrap(), Some(vec![]));

@@ -252,9 +252,9 @@ impl LlvmType {
                     .collect::<Option<_>>()?,
                 variadic: *variadic,
             },
-            Self::Named(name) => {
-                T::Named(crate::llvm_parse::parse_type_name(name.strip_prefix('%')?)?)
-            }
+            Self::Named(name) => T::Named(crate::llvm_parse::parse_type_name(
+                name.as_bytes().strip_prefix(b"%")?,
+            )?),
             Self::Other(_) => return None,
         })
     }

@@ -333,7 +333,7 @@ fn overshooting_counters_and_bypassable_exit_tests_do_not_prove_finite_bounds() 
             None
         );
     }
-    let control = llvm_parse::parse_module(&source.replace("250", "200")).unwrap();
+    let control = llvm_parse::parse_module(source.replace("250", "200")).unwrap();
     let f = function(&control, "overshoot");
     let header = block(&control, f, "loop");
     let mut analysis = LoopRecurrences::new(&control, f, x86_default_data_layout()).unwrap();

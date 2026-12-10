@@ -51,7 +51,7 @@ fn call_contract_matrix_distinguishes_writes_unwinding_and_nontermination() {
         ("nounwind noreturn memory(none)", true, false),
         ("", true, false),
     ] {
-        let mut module = llvm_parse::parse_module(&format!("declare i32 @callee() {attributes}\ndefine void @f() {{\nentry:\n %dead = call i32 @callee()\n ret void\n}}\n")).unwrap();
+        let mut module = llvm_parse::parse_module(format!("declare i32 @callee() {attributes}\ndefine void @f() {{\nentry:\n %dead = call i32 @callee()\n ret void\n}}\n")).unwrap();
         let ids = instructions(&module, "f");
         let before = format!("{module:?}");
         assert_eq!(

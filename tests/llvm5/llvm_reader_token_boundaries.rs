@@ -105,7 +105,7 @@ fn casts_use_keyword_tokens_outside_nested_expressions_and_quoted_names() {
     }
     assert!(before.contains("@b = global ptr inttoptr (i64 8 to ptr)"));
     assert!(before.contains("ptrtoint ptr %to to i64"));
-    assert!(llvm_parse::parse_module(&CASTS.replace("to\ti32", "to\n i32")).is_ok());
+    assert!(llvm_parse::parse_module(CASTS.replace("to\ti32", "to\n i32")).is_ok());
     for source in [
         CASTS.replace("to\ti32", "toi32"),
         CASTS.replace("to\ti64", "into i64"),

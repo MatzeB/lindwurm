@@ -255,7 +255,7 @@ fn malformed_graphs_fail_verification_but_remain_inspectable_unverified() {
         "distinct !DIAssignID()",
     ] {
         let module = llvm_parse::parse_module(
-            &SOURCE.replace("!0 = !{!2, !3, !2}", &format!("!0 = {empty}")),
+            SOURCE.replace("!0 = !{!2, !3, !2}", &format!("!0 = {empty}")),
         )
         .unwrap();
         assert_eq!(

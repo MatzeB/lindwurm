@@ -203,7 +203,7 @@ fn malformed_calls_and_unused_prototypes_are_rejected_and_unverified_calls_can_b
         llvm_print::print_module_unverified(&module).unwrap();
     }
     let mut module =
-        llvm_parse::parse_module_unverified(&SOURCE.replace("metadata !0", "metadata !\"bad\""))
+        llvm_parse::parse_module_unverified(SOURCE.replace("metadata !0", "metadata !\"bad\""))
             .unwrap();
     let id = call(&module);
     let scope = module.metadata_reference(1);

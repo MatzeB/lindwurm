@@ -28,7 +28,7 @@ fn every_ordering_pair_is_checked_independently_and_valid_pairs_roundtrip() {
         for (column, failure) in ORDERINGS.into_iter().enumerate() {
             let valid = VALID[row][column];
             assert_eq!(success.permits_failure(failure), valid);
-            let result = llvm_parse::parse_module(&source(success, failure));
+            let result = llvm_parse::parse_module(source(success, failure));
             assert_eq!(result.is_ok(), valid, "{success:?} {failure:?}: {result:?}");
             if let Ok(module) = result {
                 let output = llvm_print::print_module(&module).unwrap();
@@ -67,7 +67,7 @@ fn merged_orderings_cover_both_outcomes_without_strengthening_the_ir() {
 
 #[test]
 fn native_property_edits_and_rewrites_accept_new_pairs_and_reject_invalid_pairs_atomically() {
-    let mut module = llvm_parse::parse_module(&source(Acquire, Monotonic)).unwrap();
+    let mut module = llvm_parse::parse_module(source(Acquire, Monotonic)).unwrap();
     let (_, function) = module.functions().next().unwrap();
     let instruction = module.block(function.blocks()[0]).unwrap().instructions()[0];
     let result = module.instruction(instruction).unwrap().result;

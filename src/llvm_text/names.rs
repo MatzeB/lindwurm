@@ -3,37 +3,34 @@ use crate::llvm_ir::names::plain_name;
 
 /// Decode one LLVM name after its `%` or `@` sigil. Block definitions may
 /// also have an unquoted name beginning with a digit, such as `1st:`.
-pub fn decode_name(text: &str, block_definition: bool) -> Option<String> {
-    if text.starts_with('"') {
-        return decode_llvm_string(text).filter(|name| !name.is_empty());
+pub fn decode_name(text: &[u8], block_definition: bool) -> Option<Vec<u8>> {
+    if text.starts_with(b"\"") {
+        return decode_llvm_bytes(text).filter(|name| !name.is_empty());
     }
     if plain_name(text)
-        || text.bytes().all(|byte| byte.is_ascii_digit()) && !text.is_empty()
+        || text.iter().all(|byte| byte.is_ascii_digit()) && !text.is_empty()
         || block_definition
             && !text.is_empty()
-            && text.bytes().all(|byte| {
+            && text.iter().all(|&byte| {
                 byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-')
             })
     {
-        Some(text.to_string())
+        Some(text.to_vec())
     } else {
         None
     }
 }
 
-pub fn decode_llvm_string(text: &str) -> Option<String> {
-    String::from_utf8(decode_llvm_bytes(text)?).ok()
-}
-
-pub fn decode_llvm_bytes(text: &str) -> Option<Vec<u8>> {
+pub fn decode_llvm_bytes(text: impl AsRef<[u8]>) -> Option<Vec<u8>> {
+    let text = text.as_ref();
     if let Some(body) = text
-        .strip_prefix('"')
-        .and_then(|text| text.strip_suffix('"'))
+        .strip_prefix(b"\"")
+        .and_then(|text| text.strip_suffix(b"\""))
     {
-        if body.contains('"') {
+        if body.contains(&b'"') {
             return None;
         }
-        return Some(unescape_llvm_bytes(body.as_bytes()));
+        return Some(unescape_llvm_bytes(body));
     }
     None
 }
@@ -63,11 +60,11 @@ pub(crate) fn unescape_llvm_bytes(source: &[u8]) -> Vec<u8> {
 }
 
 /// Find the next literal quote. LLVM byte escapes are decoded separately.
-pub fn quoted_name_end(text: &str) -> Option<usize> {
-    if !text.starts_with('"') {
+pub fn quoted_name_end(text: &[u8]) -> Option<usize> {
+    if !text.starts_with(b"\"") {
         return None;
     }
-    let bytes = text.as_bytes();
+    let bytes = text;
     let mut index = 1;
     while index < bytes.len() {
         match bytes[index] {

@@ -159,7 +159,7 @@ fn type_identity_references_keep_their_kinds_through_forward_resolution_and_edit
         output
     );
     assert!(
-        llvm_parse::parse_module(&source.replace(
+        llvm_parse::parse_module(source.replace(
             "^2 = typeid: (name: \"T\", summary: (typeTestRes: (kind: unsat, sizeM1BitWidth: 0)))",
             "^2 = flags: 0"
         ))
@@ -357,7 +357,7 @@ fn nested_source_schemas_reject_invalid_fields_shapes_and_value_kinds() {
         ", callsites: ((callee: null, clones: (0), stackIds: ()))",
         ", callsites: ((callee: null, clones: (0), stackIds: (1), extra: 0))",
     ] {
-        let error = llvm_parse::parse_module(&source(extra)).unwrap_err();
+        let error = llvm_parse::parse_module(source(extra)).unwrap_err();
         // The callsite's forward target becomes known to be a type-ID at its
         // definition; local shape errors are reported on the function itself.
         let expected_line = if extra.contains("callee: ^2") { 3 } else { 2 };
@@ -413,7 +413,7 @@ fn callsite_forward_links_are_checked_when_published_and_when_edited() {
 
 #[test]
 fn repeated_type_lists_and_unsigned_profile_values_normalize_semantically() {
-    let mut module = llvm_parse::parse_module(&source(", typeIdInfo: (typeTests: (1), typeTests: (2)), typeIdInfo: (typeTests: (^2)), allocs: ((versions: (cold), memProf: ((type: cold, stackIds: (18446744073709551616, 5)))))")).unwrap();
+    let mut module = llvm_parse::parse_module(source(", typeIdInfo: (typeTests: (1), typeTests: (2)), typeIdInfo: (typeTests: (^2)), allocs: ((versions: (cold), memProf: ((type: cold, stackIds: (18446744073709551616, 5)))))")).unwrap();
     let target = id(&mut module, 1);
     let ty = id(&mut module, 2);
     let body = function(&module, target);

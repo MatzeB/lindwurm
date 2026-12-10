@@ -4,7 +4,7 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 fn fold(ty: &str, expression: &str) -> IntegerConstantFold {
-    let module = llvm_parse::parse_module(&format!("@g = global {ty} {expression}\n")).unwrap();
+    let module = llvm_parse::parse_module(format!("@g = global {ty} {expression}\n")).unwrap();
     let (_, global) = module.globals().next().unwrap();
     let value = module
         .operand(global.initializer.unwrap())

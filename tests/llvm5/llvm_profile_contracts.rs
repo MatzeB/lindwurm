@@ -169,7 +169,7 @@ fn attachment_reference_edits_cannot_install_wrong_counts_even_on_one_shared_con
 
 #[test]
 fn forward_nodes_and_weight_inputs_are_staged_but_definite_shape_errors_are_rejected() {
-    let mut module = llvm_parse::parse_module(&SOURCE.replace(", !prof !0", "")).unwrap();
+    let mut module = llvm_parse::parse_module(SOURCE.replace(", !prof !0", "")).unwrap();
     let id = instructions(&module)[0];
     let node = module.reserve_inline_metadata(false);
     module

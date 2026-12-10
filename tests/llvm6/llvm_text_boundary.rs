@@ -106,7 +106,7 @@ fn source_name_codecs_keep_byte_names_distinct_from_numeric_slots() {
     let named = llvm_parse::parse_value_name("\"42\"", false).unwrap();
     assert_eq!(named, ValueName::Named(b"42".to_vec()));
     assert_eq!(
-        llvm_parse::parse_value_name(&named.to_string(), false),
+        llvm_parse::parse_value_name(named.to_string(), false),
         Some(named)
     );
     assert!(llvm_parse::parse_value_name("1st", false).is_none());
@@ -126,13 +126,13 @@ fn source_name_codecs_keep_byte_names_distinct_from_numeric_slots() {
     let metadata = llvm_parse::parse_metadata_name("\\31\\FF").unwrap();
     assert_eq!(metadata.as_bytes(), &[b'1', 0xff]);
     assert_eq!(
-        llvm_parse::parse_metadata_name(&metadata.to_string()),
+        llvm_parse::parse_metadata_name(metadata.to_string()),
         Some(metadata)
     );
     assert!(llvm_parse::parse_comdat_name("42").is_none());
     let comdat = llvm_parse::parse_comdat_name("\"42\"").unwrap();
     assert_eq!(
-        llvm_parse::parse_comdat_name(&comdat.to_string()),
+        llvm_parse::parse_comdat_name(comdat.to_string()),
         Some(comdat)
     );
     assert_ne!(
@@ -219,7 +219,7 @@ fn fp_masks_have_native_bits_and_io_only_compound_spelling() {
     for bits in 0..=1023 {
         let mask = FpClassMask::from_bits(bits).unwrap();
         assert_eq!(
-            llvm_parse::parse_fp_class_mask(&llvm_print::format_fp_class_mask(mask)),
+            llvm_parse::parse_fp_class_mask(llvm_print::format_fp_class_mask(mask)),
             Some(mask)
         );
         assert_eq!(mask.contains(FpClass::NegativeZero), bits & 32 != 0);
@@ -264,7 +264,7 @@ fn calling_conventions_roundtrip_all_numeric_identities_and_native_vector_length
         assert_eq!(cc.riscv_vector_length(), Some(length));
         let spelling = format!("riscv_vls_cc ( {length} )");
         assert_eq!(llvm_parse::parse_calling_convention(&spelling), Some(cc));
-        let module = llvm_parse::parse_module(&format!("declare {spelling} void @f()\n")).unwrap();
+        let module = llvm_parse::parse_module(format!("declare {spelling} void @f()\n")).unwrap();
         let printed = llvm_print::print_module(&module).unwrap();
         assert_eq!(
             llvm_print::print_module(&llvm_parse::parse_module(&printed).unwrap()).unwrap(),
@@ -288,7 +288,7 @@ fn calling_conventions_roundtrip_all_numeric_identities_and_native_vector_length
             "{spelling}"
         );
         assert!(
-            llvm_parse::parse_module(&format!("declare {spelling} void @f()\n")).is_err(),
+            llvm_parse::parse_module(format!("declare {spelling} void @f()\n")).is_err(),
             "{spelling}"
         );
     }

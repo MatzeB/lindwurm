@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 use super::keywords::KEYWORDS;
+use crate::bytes::ByteStrExt;
 
 /// How an integer literal is written: decimal digits with their sign, or `u0x`/`s0x` and hex
 /// digits (Python's `IntegerLiteral` holds the value; the parser computes it from these).
@@ -97,7 +98,7 @@ fn number(digits: &str) -> &str {
 }
 
 fn write_name(f: &mut fmt::Formatter<'_>, name: &[u8]) -> fmt::Result {
-    f.write_str(&String::from_utf8_lossy(name))
+    write!(f, "{}", name.escaped())
 }
 
 /// As Python prints a token (`repr`): what `scan` dumps.
@@ -207,6 +208,12 @@ pub fn keyword(word: &str) -> Option<&'static str> {
         .copied()
 }
 
+/// The byte two hex digits spell.
+fn hex_byte(digits: &[u8]) -> u8 {
+    let value = |digit: u8| (digit as char).to_digit(16).expect("a hex digit") as u8;
+    (value(digits[0]) << 4) | value(digits[1])
+}
+
 fn is_name_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '.' | '_' | '$' | '-')
 }
@@ -246,9 +253,13 @@ fn single_char_token(c: char) -> Option<&'static str> {
     })
 }
 
-/// The scanner over one text.
+/// The character a byte that is not UTF-8 reads as: no name character, as a lone surrogate in
+/// Python's `surrogateescape` text is none.
+const NOT_UTF8: char = char::REPLACEMENT_CHARACTER;
+
+/// The scanner over one text, its bytes: Python reads the file as `str` with `surrogateescape`.
 pub struct Scanner<'a> {
-    text: &'a str,
+    text: &'a [u8],
     /// The position of the current character.
     position: usize,
     line: usize,
@@ -262,9 +273,9 @@ pub struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
-    pub fn new(text: &'a str) -> Self {
+    pub fn new(text: &'a (impl AsRef<[u8]> + ?Sized)) -> Self {
         Scanner {
-            text,
+            text: text.as_ref(),
             position: 0,
             line: 1,
             error: false,
@@ -284,17 +295,42 @@ impl<'a> Scanner<'a> {
     }
 
     /// The text scanned.
-    pub fn text(&self) -> &'a str {
+    pub fn text(&self) -> &'a [u8] {
         self.text
+    }
+
+    /// The text from `start` to `end`, which the scanner read as characters.
+    fn str(&self, start: usize, end: usize) -> &'a str {
+        std::str::from_utf8(&self.text[start..end]).expect("scanned characters")
+    }
+
+    /// The character at `position` and its length in bytes; a byte that is no UTF-8 is
+    /// [`NOT_UTF8`], one byte long.
+    fn char_at(&self, position: usize) -> Option<(char, usize)> {
+        let byte = *self.text.get(position)?;
+        if byte < 0x80 {
+            return Some((byte as char, 1));
+        }
+        let end = (position + 4).min(self.text.len());
+        let chunk = self.text[position..end].utf8_chunks().next()?;
+        Some(match chunk.valid().chars().next() {
+            Some(c) => (c, c.len_utf8()),
+            None => (NOT_UTF8, 1),
+        })
     }
 
     /// The current character; None at the end.
     fn c(&self) -> Option<char> {
-        let byte = *self.text.as_bytes().get(self.position)?;
-        if byte < 0x80 {
-            Some(byte as char)
-        } else {
-            self.text[self.position..].chars().next()
+        self.char_at(self.position).map(|(c, _)| c)
+    }
+
+    /// The current character as a message shows it.
+    fn c_text(&self) -> String {
+        match self.char_at(self.position) {
+            Some((_, length)) => self.text[self.position..self.position + length]
+                .escaped()
+                .to_string(),
+            None => String::new(),
         }
     }
 
@@ -303,17 +339,17 @@ impl<'a> Scanner<'a> {
     }
 
     fn next(&mut self) {
-        if let Some(c) = self.c() {
+        if let Some((c, length)) = self.char_at(self.position) {
             if c == '\n' {
                 self.line += 1;
             }
-            self.position += c.len_utf8();
+            self.position += length;
         }
     }
 
     /// Step back to `position`, which no newline lies after (Python's `_push_back`).
     fn back_to(&mut self, position: usize) {
-        debug_assert!(!self.text[position..self.position].contains('\n'));
+        debug_assert!(!self.text[position..self.position].contains(&b'\n'));
         self.position = position;
     }
 
@@ -323,15 +359,16 @@ impl<'a> Scanner<'a> {
         self.error = true;
     }
 
+    /// The characters `accept` takes, from here on; it stops at a byte that is no UTF-8.
     fn scan_while(&mut self, accept: impl Fn(char) -> bool) -> &'a str {
         let start = self.position;
-        while let Some(c) = self.c() {
-            if !accept(c) {
+        while let Some((c, length)) = self.char_at(self.position) {
+            if !accept(c) || (c == NOT_UTF8 && length == 1) {
                 break;
             }
             self.next();
         }
-        &self.text[start..self.position]
+        self.str(start, self.position)
     }
 
     fn digits(&mut self) -> &'a str {
@@ -384,7 +421,7 @@ impl<'a> Scanner<'a> {
                 self.report("Malformed hexadecimal floating-point literal");
                 return Token::Error;
             }
-            return Token::Float(&self.text[start..self.position]);
+            return Token::Float(self.str(start, self.position));
         }
         if sign {
             self.report("Hexadecimal floating-point bits cannot have a sign");
@@ -444,7 +481,7 @@ impl<'a> Scanner<'a> {
     fn scan_special_float(&mut self, start: usize, sign: char) -> Token<'a> {
         let word = self.scan_while(is_name_char);
         if word == "inf" || word == "qnan" {
-            return Token::Float(&self.text[start..self.position]);
+            return Token::Float(self.str(start, self.position));
         }
         if (word == "nan" || word == "snan") && self.is('(') {
             self.next();
@@ -457,7 +494,7 @@ impl<'a> Scanner<'a> {
             if let Some(hex) = payload.strip_prefix("0x")
                 && hex.chars().all(|c| c.is_ascii_hexdigit())
             {
-                return Token::Float(&self.text[start..self.position]);
+                return Token::Float(self.str(start, self.position));
             }
         }
         self.report(format_args!("Expected number after '{sign}', got '{word}'"));
@@ -472,7 +509,7 @@ impl<'a> Scanner<'a> {
         if self.is(':') {
             let label = &self.text[start..self.position];
             self.next();
-            return Some(Token::Label(Cow::Borrowed(label.as_bytes())));
+            return Some(Token::Label(Cow::Borrowed(label)));
         }
         self.back_to(rest);
         None
@@ -514,7 +551,7 @@ impl<'a> Scanner<'a> {
             } else {
                 self.digits();
                 self.scan_exponent("eE");
-                return Token::Float(&self.text[start..self.position]);
+                return Token::Float(self.str(start, self.position));
             }
         }
         if sign == Some('+') {
@@ -526,12 +563,12 @@ impl<'a> Scanner<'a> {
             // `-3:` is a label called "-3", `3:` the block numbered 3.
             let text = &self.text[start..self.position - 1];
             return if sign.is_some() {
-                Token::Label(Cow::Borrowed(text.as_bytes()))
+                Token::Label(Cow::Borrowed(text))
             } else {
                 Token::LabelId(digits)
             };
         }
-        Token::Integer(IntegerText::Decimal(&self.text[start..self.position]))
+        Token::Integer(IntegerText::Decimal(self.str(start, self.position)))
     }
 
     fn scan_quoted_name(&mut self) -> Cow<'a, [u8]> {
@@ -549,8 +586,8 @@ impl<'a> Scanner<'a> {
             Some(c) if is_name_start(c) => Some(Token::Symbol(Cow::Borrowed(
                 self.scan_while(is_name_char).as_bytes(),
             ))),
-            c => {
-                let c = c.map_or(String::new(), String::from);
+            _ => {
+                let c = self.c_text();
                 self.report(format_args!("No symbol or string after @, got '{c}'"));
                 None
             }
@@ -583,7 +620,7 @@ impl<'a> Scanner<'a> {
                     // `$` may start a label as well.
                     let label = &self.text[start..self.position];
                     self.next();
-                    return Some(Token::Label(Cow::Borrowed(label.as_bytes())));
+                    return Some(Token::Label(Cow::Borrowed(label)));
                 }
                 Some(Token::ComdatName(Cow::Borrowed(name.as_bytes())))
             }
@@ -632,22 +669,22 @@ impl<'a> Scanner<'a> {
             self.next();
             if c != '\\' {
                 if let Some(name) = &mut name {
-                    name.extend_from_slice(&self.text.as_bytes()[at..self.position]);
+                    name.extend_from_slice(&self.text[at..self.position]);
                 }
                 continue;
             }
-            let owned = name.get_or_insert_with(|| self.text.as_bytes()[start..at].to_vec());
+            let owned = name.get_or_insert_with(|| self.text[start..at].to_vec());
             // Up to two more characters: the escape, if it is one.
             let escape_start = self.position;
             self.next();
             self.next();
             let escape = &self.text[escape_start..self.position];
-            if escape.len() == 2 && escape.chars().all(|h| h.is_ascii_hexdigit()) {
-                owned.push(u8::from_str_radix(escape, 16).expect("hex digits"));
+            if escape.len() == 2 && escape.iter().all(u8::is_ascii_hexdigit) {
+                owned.push(hex_byte(escape));
             } else {
                 // No escape after all: the backslash stands for itself.
                 owned.push(b'\\');
-                if escape.contains('\n') {
+                if escape.contains(&b'\n') {
                     self.report("Metadata name ends in a backslash");
                 } else {
                     self.back_to(escape_start);
@@ -656,7 +693,7 @@ impl<'a> Scanner<'a> {
         }
         Token::MetadataName(match name {
             Some(name) => Cow::Owned(name),
-            None => Cow::Borrowed(&self.text.as_bytes()[start..self.position]),
+            None => Cow::Borrowed(&self.text[start..self.position]),
         })
     }
 
@@ -681,7 +718,7 @@ impl<'a> Scanner<'a> {
                 Some(_) => self.next(),
             }
         }
-        let raw = &self.text.as_bytes()[start..end];
+        let raw = &self.text[start..end];
         if !raw.contains(&b'\\') {
             return Token::StringLiteral(Cow::Borrowed(raw));
         }
@@ -698,8 +735,7 @@ impl<'a> Scanner<'a> {
             } else if let Some(digits) = raw.get(index..index + 2)
                 && digits.iter().all(u8::is_ascii_hexdigit)
             {
-                let digits = std::str::from_utf8(digits).expect("hex digits");
-                value.push(u8::from_str_radix(digits, 16).expect("hex digits"));
+                value.push(hex_byte(digits));
                 index += 2;
             } else {
                 // Not an escape, so the backslash stands for itself.
@@ -868,6 +904,7 @@ impl<'a> Scanner<'a> {
                     }
                 }
                 _ => {
+                    let c = self.c_text();
                     self.report(format_args!("Unexpected char '{c}'"));
                     self.next();
                     continue;

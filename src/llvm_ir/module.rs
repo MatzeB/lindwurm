@@ -312,7 +312,7 @@ pub enum Attribute {
     /// its name and its argument, if any, as written.
     Written {
         name: String,
-        argument: Option<String>,
+        argument: Option<Vec<u8>>,
     },
 }
 
@@ -2380,7 +2380,7 @@ pub struct Module {
     target_data_layout_text: Option<String>,
     target_triple: Option<Vec<u8>>,
     module_asm: Vec<Vec<u8>>,
-    module_asm_options: Vec<Vec<(String, Vec<u8>)>>,
+    module_asm_options: Vec<Vec<(Vec<u8>, Vec<u8>)>>,
     comdats: Vec<NamedComdat>,
     comdat_indices: HashMap<ComdatName, ComdatId>,
     named_types: Vec<NamedTypeDefinition>,
@@ -3049,7 +3049,7 @@ impl Module {
     }
 
     /// The options of each `module asm` entry, parallel to [`Self::module_asm`].
-    pub fn module_asm_options(&self) -> &[Vec<(String, Vec<u8>)>] {
+    pub fn module_asm_options(&self) -> &[Vec<(Vec<u8>, Vec<u8>)>] {
         &self.module_asm_options
     }
 
@@ -3097,7 +3097,11 @@ impl Module {
 
     /// Adds `module asm(key: "value", ...) "..."`; the options are those a
     /// newer LLVM writes, such as `target_features` and `target_cpu`.
-    pub fn add_module_asm_with_options(&mut self, value: Vec<u8>, options: Vec<(String, Vec<u8>)>) {
+    pub fn add_module_asm_with_options(
+        &mut self,
+        value: Vec<u8>,
+        options: Vec<(Vec<u8>, Vec<u8>)>,
+    ) {
         let index = self.module_asm.len();
         self.module_asm.push(value);
         self.module_asm_options.push(options);

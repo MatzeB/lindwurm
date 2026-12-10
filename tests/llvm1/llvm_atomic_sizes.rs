@@ -19,7 +19,7 @@ fn atomic_instruction_families_enforce_byte_sized_power_of_two_accesses() {
     for bits in [1, 7, 8, 16, 24, 32, 64, 80, 128, 256] {
         for operation in ["load", "store", "rmw", "cmpxchg"] {
             let valid = matches!(bits, 8 | 16 | 32 | 64 | 128 | 256);
-            let result = llvm_parse::parse_module(&source(&format!("i{bits}"), operation));
+            let result = llvm_parse::parse_module(source(&format!("i{bits}"), operation));
             assert_eq!(result.is_ok(), valid, "{bits} {operation}: {result:?}");
             if let Ok(module) = result {
                 let output = llvm_print::print_module(&module).unwrap();
@@ -40,7 +40,7 @@ fn atomic_instruction_families_enforce_byte_sized_power_of_two_accesses() {
         "ppc_fp128",
     ] {
         for operation in ["load", "store", "rmw"] {
-            let result = llvm_parse::parse_module(&source(ty, operation));
+            let result = llvm_parse::parse_module(source(ty, operation));
             assert_eq!(
                 result.is_ok(),
                 ty != "x86_fp80",
@@ -75,7 +75,7 @@ fn pointer_access_size_uses_the_value_address_space_and_current_layout() {
         );
         llvm_parse::parse_module(&input).unwrap();
     }
-    let mut module = llvm_parse::parse_module(&source("ptr", "load")).unwrap();
+    let mut module = llvm_parse::parse_module(source("ptr", "load")).unwrap();
     module.set_target_data_layout(llvm_parse::parse_data_layout("e-p:24:32").unwrap());
     assert_eq!(module.verify(), Err(IrError::InvalidAtomic));
     module.set_target_data_layout(llvm_parse::parse_data_layout("e-p:32:32").unwrap());

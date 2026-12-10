@@ -8,8 +8,8 @@ impl std::fmt::Display for ValueName {
         match self {
             Self::Number(number) => write!(f, "{number}"),
             Self::Named(bytes) => {
-                if let Ok(name) = std::str::from_utf8(bytes)
-                    && plain_name(name)
+                if plain_name(bytes)
+                    && let Ok(name) = std::str::from_utf8(bytes)
                 {
                     f.write_str(name)
                 } else {
@@ -51,8 +51,8 @@ impl std::fmt::Display for ComdatName {
 }
 
 fn display_name_bytes(bytes: &[u8], f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    if let Ok(name) = std::str::from_utf8(bytes)
-        && plain_name(name)
+    if plain_name(bytes)
+        && let Ok(name) = std::str::from_utf8(bytes)
     {
         f.write_str(name)
     } else {

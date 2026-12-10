@@ -57,7 +57,7 @@ impl AsmWriter {
         if module.data.is_none() && !module.data_blocks.is_empty() {
             let text: Vec<&str> = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
             writer.data_ir = crate::llvm_parse::parse_module_unverified_with_options(
-                &text.join("\n"),
+                text.join("\n"),
                 crate::llvm_parse::ParseOptions {
                     detached_block_labels: true,
                     ..Default::default()

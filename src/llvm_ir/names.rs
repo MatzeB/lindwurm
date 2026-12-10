@@ -30,6 +30,18 @@ impl ValueName {
     }
 }
 
+impl From<Vec<u8>> for ValueName {
+    fn from(name: Vec<u8>) -> Self {
+        Self::Named(name)
+    }
+}
+
+impl From<&[u8]> for ValueName {
+    fn from(name: &[u8]) -> Self {
+        Self::Named(name.to_vec())
+    }
+}
+
 impl From<String> for ValueName {
     fn from(name: String) -> Self {
         Self::Named(name.into_bytes())
@@ -210,8 +222,8 @@ impl PartialEq<&str> for ComdatName {
 }
 
 /// Whether `name` is written without quotes.
-pub fn plain_name(name: &str) -> bool {
-    let mut bytes = name.bytes();
+pub fn plain_name(name: &[u8]) -> bool {
+    let mut bytes = name.iter().copied();
     let Some(first) = bytes.next() else {
         return false;
     };
@@ -222,7 +234,9 @@ pub fn plain_name(name: &str) -> bool {
 
 /// A global, local, comdat or metadata name, quoted if it has to be.
 pub fn format_name(name: &str) -> String {
-    if plain_name(name) || !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()) {
+    if plain_name(name.as_bytes())
+        || !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit())
+    {
         return name.to_string();
     }
     format_llvm_string(name)

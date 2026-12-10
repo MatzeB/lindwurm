@@ -140,7 +140,7 @@ fn vector_expression_masks_validate_transitive_edits_and_final_batches() {
     );
     stable(&module);
     assert!(
-        llvm_parse::parse_module(&SOURCE.replace(
+        llvm_parse::parse_module(SOURCE.replace(
             "splat (i32 5), <vscale x 4 x i32> splat (i32 5)",
             "splat (i32 6), <vscale x 4 x i32> splat (i32 5)"
         ))
@@ -201,5 +201,5 @@ fn vector_truncation_masks_check_every_folded_lane() {
         );
     }
     stable(&module);
-    assert!(llvm_parse::parse_module(&source.replace("i64 3>", "i64 4>")).is_err());
+    assert!(llvm_parse::parse_module(source.replace("i64 3>", "i64 4>")).is_err());
 }

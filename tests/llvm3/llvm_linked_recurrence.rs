@@ -109,7 +109,7 @@ fn handles_arbitrary_widths_commuted_add_and_modular_subtraction() {
         ),
         (32, "add i32 %i, add (i32 2, i32 3)", "5"),
     ] {
-        let mut module = llvm_parse::parse_module(&loop_source(bits, update)).unwrap();
+        let mut module = llvm_parse::parse_module(loop_source(bits, update)).unwrap();
         let f = function(&module);
         let result = analyze_affine_recurrences(&module, f).unwrap();
         assert_eq!(result.len(), 1, "{update}");
@@ -152,7 +152,7 @@ fn skips_symbolic_poison_and_non_affine_updates() {
         "add i32 %i, poison",
         "add i32 %i, undef",
     ] {
-        let module = llvm_parse::parse_module(&loop_source(32, update)).unwrap();
+        let module = llvm_parse::parse_module(loop_source(32, update)).unwrap();
         assert!(
             analyze_affine_recurrences(&module, function(&module))
                 .unwrap()

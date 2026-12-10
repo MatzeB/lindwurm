@@ -104,7 +104,7 @@ fn opcode_counts_follow_the_pinned_verifier_including_unconditional_and_call_for
         ("call void @callee()\nret void", Opcode::Call, 1),
         ("%x = select i1 %c, i8 1, i8 2\nret void", Opcode::Select, 2),
     ] {
-        let mut module = llvm_parse::parse_module(&format!("declare void @callee()\ndefine void @f(i1 %c, i8 %tag, ptr %p) {{\nentry:\n{body}\n}}\n")).unwrap();
+        let mut module = llvm_parse::parse_module(format!("declare void @callee()\ndefine void @f(i1 %c, i8 %tag, ptr %p) {{\nentry:\n{body}\n}}\n")).unwrap();
         let id = first(&module, opcode);
         let w = weight(&mut module, 32, 7);
         let weights = vec![w; count];
@@ -249,7 +249,7 @@ fn swapping_shared_weights_leaves_other_consumers_and_phi_inputs_unchanged() {
 #[test]
 fn no_profile_unknown_profile_and_symmetric_parallel_swaps_have_precise_noops() {
     for profile in ["", ", !prof !0"] {
-        let mut module = llvm_parse::parse_module(&format!("define void @f(i1 %c) {{\n br i1 %c, label %a, label %a{profile}\na: ret void\n}}\n!0 = !{{!\"VP\", i32 0, i64 100}}\n")).unwrap();
+        let mut module = llvm_parse::parse_module(format!("define void @f(i1 %c) {{\n br i1 %c, label %a, label %a{profile}\na: ret void\n}}\n!0 = !{{!\"VP\", i32 0, i64 100}}\n")).unwrap();
         let branch = first(&module, Opcode::Br);
         let before = format!("{module:?}");
         assert_eq!(module.instruction_branch_weights(branch).unwrap(), None);
@@ -279,7 +279,7 @@ fn malformed_schemas_pending_inputs_and_foreign_handles_are_readonly_errors() {
         "!{!\"branch_weights\", float 1.0, i32 2}",
         "!{!\"branch_weights\", !\"unknown-origin\", i32 1, i32 2}",
     ] {
-        let mut module = llvm_parse::parse_module_unverified(&format!("define void @f(i1 %c) {{\n br i1 %c, label %a, label %b, !prof !0\na: ret void\nb: ret void\n}}\n!0 = {tuple}\n")).unwrap();
+        let mut module = llvm_parse::parse_module_unverified(format!("define void @f(i1 %c) {{\n br i1 %c, label %a, label %b, !prof !0\na: ret void\nb: ret void\n}}\n!0 = {tuple}\n")).unwrap();
         let branch = first(&module, Opcode::Br);
         let before = format!("{module:?}");
         assert_eq!(

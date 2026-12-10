@@ -37,7 +37,7 @@ fn legacy_calling_conventions_share_numeric_identity_on_functions_and_calls() {
         );
         assert!(stable(&module).contains(&format!("musttail call {keyword}")));
         for bad in [format!("{keyword}_extra"), format!("{keyword}123")] {
-            assert!(llvm_parse::parse_module(&format!("declare {bad} void @bad()\n")).is_err());
+            assert!(llvm_parse::parse_module(format!("declare {bad} void @bad()\n")).is_err());
         }
     }
 }

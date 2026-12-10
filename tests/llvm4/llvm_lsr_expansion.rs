@@ -844,7 +844,7 @@ fn expands_strict_descriptions_across_the_candidate_fixture_inventory() {
     let mut total = 0;
     for file in files {
         let mut m = llvm_parse::parse_module(
-            &std::fs::read_to_string(format!(
+            std::fs::read_to_string(format!(
                 "{}/tests/fixtures/{file}",
                 env!("CARGO_MANIFEST_DIR")
             ))

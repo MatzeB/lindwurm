@@ -135,3 +135,22 @@ fn errors_are_reported_by_line() {
         ]
     );
 }
+
+#[test]
+fn bytes_that_are_no_utf8_stay_bytes() {
+    // Python reads the file with `surrogateescape`: a quoted name keeps the byte, and a byte
+    // outside quotes is no name character.
+    let mut scanner = Scanner::new(&b"@\"a\xff\" %\"\xfe\\41\" !\"m\x80\" \xfd"[..]);
+    assert_eq!(scanner.scan(), Token::Symbol(Cow::Borrowed(b"a\xff")));
+    assert_eq!(
+        scanner.scan(),
+        Token::ValueName(Cow::Owned(b"\xfeA".to_vec()))
+    );
+    assert_eq!(scanner.scan(), Token::Punct("!"));
+    assert_eq!(
+        scanner.scan(),
+        Token::StringLiteral(Cow::Borrowed(b"m\x80"))
+    );
+    assert_eq!(scanner.scan(), Token::Eos);
+    assert_eq!(scanner.diagnostics, ["line 1: Unexpected char '\\udcfd'"]);
+}
