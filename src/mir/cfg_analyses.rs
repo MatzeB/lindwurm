@@ -16,6 +16,7 @@ use super::branch_probability::{
 };
 use super::notes::{NoteItem, Notes};
 use super::{Context, MIFunction};
+use crate::bytes::ByteStrExt;
 use crate::graph::NodeKey;
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree, dominance_frontiers};
@@ -24,7 +25,7 @@ use crate::hash::HashMap;
 use crate::ir::BlockId;
 
 fn name(context: &Context, block: BlockId) -> String {
-    format!("^{}", context.block(block).label)
+    format!("^{}", context.block(block).label.escaped())
 }
 
 fn gcd(a: u64, b: u64) -> u64 {

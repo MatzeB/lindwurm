@@ -15,6 +15,7 @@
 //! result is written first. Its register shares no unit with any register operand of the
 //! instruction except its tied operand. Address registers of memory operands count as reads.
 use super::*;
+use crate::bytes::ByteStrExt;
 use crate::ir::{FastMap as HashMap, FastSet as HashSet};
 use crate::ir::{OperationId, ValueId, VerifyError};
 use crate::x86::operands::PropValue;
@@ -255,7 +256,11 @@ impl MIFunction {
         };
         let live_out = checker.live_outs(&blocks);
         for &block in &blocks {
-            let location = format!("func @{}, block ^{}", self.name, c.block(block).label);
+            let location = format!(
+                "func @{}, block ^{}",
+                self.name,
+                c.block(block).label.escaped()
+            );
             let mut live = live_out[&block].clone();
             checker.check_overlap(&location, &live, "at block exit");
             for &operation in c.block(block).operations().iter().rev() {

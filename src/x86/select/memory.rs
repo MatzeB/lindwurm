@@ -17,7 +17,7 @@ const SMALL_SYMBOL_OFFSET: i64 = 16 * 1024 * 1024;
 /// A frame slot selection made: named, ordered and entered in the function when it is finished.
 #[derive(Clone, Debug)]
 pub struct Slot {
-    pub base_name: String,
+    pub base_name: crate::bytes::ByteString,
     pub size: u64,
     pub alignment: u64,
     pub does_not_escape: bool,
@@ -31,8 +31,8 @@ pub struct Slot {
 }
 
 /// The name a slot has until the function is finished.
-fn provisional(index: usize) -> String {
-    format!("\u{1}{index}")
+fn provisional(index: usize) -> crate::bytes::ByteString {
+    format!("\u{1}{index}").into()
 }
 
 impl Selector<'_> {
@@ -150,7 +150,7 @@ impl Selector<'_> {
         let value = self.cx.value(result);
         let base_name = match (&value.name, value.numbered) {
             (Some(name), false) => name.clone(),
-            _ => "stack".to_string(),
+            _ => "stack".into(),
         };
         let (scoped, does_not_escape) = self.scoped_lifetime(result, i128::from(size));
         let slot = self.slots.len();
@@ -171,7 +171,7 @@ impl Selector<'_> {
     /// A new frame slot for an argument passed on the stack.
     pub fn argument_slot(&mut self, incoming: Option<i64>, outgoing: Option<i64>) -> usize {
         self.slots.push(Slot {
-            base_name: "stack".to_string(),
+            base_name: "stack".into(),
             size: 8,
             alignment: 8,
             does_not_escape: false,

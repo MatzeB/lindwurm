@@ -7,6 +7,7 @@
 //! condition, through an empty block on either side, to a new block whose arguments replace the
 //! CMOV results. Everything in the block that depends on a CMOV result moves behind the branch.
 
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::graph::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
@@ -615,16 +616,21 @@ fn still_convertible(cx: &Context, group: &mut Group, split: &HashSet<BlockId>) 
 }
 
 /// A new block of the function with the label `base`, made unique among its blocks.
-fn new_block(cx: &mut Context, function: &MIFunction, base: &str, arguments: bool) -> BlockId {
-    let taken: HashSet<String> = function
+fn new_block(
+    cx: &mut Context,
+    function: &MIFunction,
+    base: ByteString,
+    arguments: bool,
+) -> BlockId {
+    let taken: HashSet<ByteString> = function
         .blocks(cx)
         .iter()
         .map(|&b| cx.block(b).label.clone())
         .collect();
-    let mut label = base.to_string();
+    let mut label = base.clone();
     let mut counter = 0;
     while taken.contains(&label) {
-        label = format!("{base}.{counter}");
+        label = base.with_suffix(format_args!(".{counter}"));
         counter += 1;
     }
     let block = cx.add_block(function.body, label, BlockProperties::default());
@@ -774,9 +780,10 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
     let moved = dependent_operations(cx, group);
     let name = cx.block(block).label.clone();
     // Placement split the critical edges already: both sides get a block.
-    let true_block = new_block(cx, function, &format!("{name}.cmov.true"), false);
-    let false_block = new_block(cx, function, &format!("{name}.cmov.false"), false);
-    let merge = new_block(cx, function, &format!("{name}.cmov.end"), true);
+    let true_block = new_block(cx, function, name.with_suffix(".cmov.true"), false);
+    let false_block = new_block(cx, function, name.with_suffix(".cmov.false"), false);
+    let merge = new_block(cx, function, name.with_suffix(".cmov.end"), true);
+
     let mut results: Vec<ValueId> = Vec::new();
     for &cmov in cmovs {
         let Type::Class(class) = cx.value(cx.operation(cmov).results()[0]).ty.clone() else {

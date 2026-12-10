@@ -1,5 +1,6 @@
 use super::*;
 use super::{FastMap, FastSet};
+use crate::bytes::ByteStrExt;
 use crate::graph::dominance::compute_dominator_tree;
 use std::fmt;
 
@@ -51,7 +52,7 @@ impl<T, B> Context<T, B> {
             if block.parent != region {
                 error(&mut errors, "region", "block has wrong parent");
             }
-            let ctx = format!("block ^{}", block.label);
+            let ctx = format!("block ^{}", block.label.escaped());
             for (i, &v) in block.arguments.iter().enumerate() {
                 let value = self.value(v);
                 if attached_values.insert(v) {
@@ -213,7 +214,11 @@ impl<T, B> Context<T, B> {
                 let operand = self.operand(id);
                 let v = operand.value.unwrap();
                 let def = self.value_block(v).unwrap();
-                let ctx = format!("block ^{}, operand {}", block.label, operand.number);
+                let ctx = format!(
+                    "block ^{}, operand {}",
+                    block.label.escaped(),
+                    operand.number
+                );
                 if !dom.is_reachable(def) || !dom.dominates(def, b) {
                     error(&mut errors, &ctx, "definition does not dominate use");
                     continue;

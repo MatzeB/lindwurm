@@ -3,6 +3,7 @@
 //!
 //! The text is written to a `String`; `emit_function` in the parent module adds the pool and the
 //! frame-line filter.
+use crate::bytes::ByteStrExt;
 use crate::hash::{HashMap, HashSet};
 
 use super::format::{
@@ -780,7 +781,12 @@ impl<'a> Emitter<'a> {
         self.block_labels
             .get(&block)
             .map(String::as_str)
-            .ok_or_else(|| format!("block {} has no label", self.cx.block(block).label))
+            .ok_or_else(|| {
+                format!(
+                    "block {} has no label",
+                    self.cx.block(block).label.escaped()
+                )
+            })
     }
 
     fn target_label(&self, target: Target) -> Res<&str> {
@@ -919,7 +925,10 @@ impl<'a> Emitter<'a> {
                     }
                 }
                 AddressTarget::FrameSlot(slot) => {
-                    return Err(format!("the frame slot {slot} is still an address"));
+                    return Err(format!(
+                        "the frame slot {} is still an address",
+                        slot.escaped()
+                    ));
                 }
             }
             if address.offset != 0 {

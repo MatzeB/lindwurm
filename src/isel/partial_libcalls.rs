@@ -26,6 +26,7 @@
 use super::calls::{call_writes_memory, library_function};
 use super::rewrite::builder::{self, Const};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
+use crate::bytes::ByteStrExt;
 use crate::graph::branch_probability::{FPH_ORD_WEIGHT, FPH_UNO_WEIGHT, taken_probabilities};
 use crate::ir::OperationId;
 use crate::mir::generic::{Fields, Predicate};
@@ -118,7 +119,8 @@ fn inline<X>(
 ) -> Result<(), String> {
     let block = cx.block_of(call);
     let label = cx.context.block(block).label.clone();
-    let (join, state) = cx.split_after(call, &format!("{label}.split"));
+    let (join, state) = cx.split_after(call, label.with_suffix(".split"));
+
     let fast_op = instruction(cx, call, ty, intrinsic)?;
     let fast = cx.context.operation(fast_op).results()[0];
     let argument = cx.call_arguments(call)[0];

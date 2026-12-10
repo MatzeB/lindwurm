@@ -18,6 +18,7 @@
 //!    does not dominate; block arguments at the iterated dominance frontier of those definitions
 //!    join them. No block entered abnormally joins: the dispatch block's edges pass nothing but
 //!    ARBITRARY values, such as the result of a second return, which the jump sets.
+use crate::bytes::ByteStrExt;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree, dominance_frontiers};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
@@ -347,8 +348,11 @@ fn end_block(
     suffix: &str,
 ) -> BlockId {
     let block = context.operation(call).block.expect("a placed call");
-    let stem = format!("{}.{suffix}", context.block(block).label);
-    let (rest, state) = split_after(context, edges.function, &mut edges.names, call, &stem);
+    let stem = context
+        .block(block)
+        .label
+        .with_suffix(format_args!(".{suffix}"));
+    let (rest, state) = split_after(context, edges.function, &mut edges.names, call, stem);
     let operand = state_operand(context, call);
     context.set_operand(operand, Some(state));
     context.set_operation_name(call, GenericOp::Invoke.id());
@@ -375,9 +379,12 @@ fn split_normal_edge(
 ) -> BlockId {
     let block = context.operation(invoke).block.expect("a placed invoke");
     let edge = context.block(block).outgoing()[0];
-    let name = edges
-        .names
-        .claim(&format!("{}.{suffix}", context.block(block).label));
+    let name = edges.names.claim(
+        context
+            .block(block)
+            .label
+            .with_suffix(format_args!(".{suffix}")),
+    );
     let new = context.split_edge(edge, name, BlockProperties::default());
     // The state goes through the new block's argument, as in every block.
     let state = context.add_argument(new, Type::State);
@@ -753,8 +760,9 @@ impl Repair<'_> {
             .name
             .clone()
             .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "value".to_string());
-        context.set_value_name(slot, format!("{name}.slot"));
+            .unwrap_or_else(|| "value".into());
+        context.set_value_name(slot, name.with_suffix(".slot"));
+
         store_at_end(context, self.home, self.value, slot, align);
         let value_type = context.value(self.value).ty.clone();
         for &arrival in arrivals {

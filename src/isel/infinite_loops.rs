@@ -4,6 +4,7 @@
 //! be left, and one jump in each such loop becomes `loop_infinite`, whose second edge, never
 //! taken, leads to a block holding an `unreachable` and nothing else. A loop whose blocks all
 //! end in conditional branches gets a block of its own on one of its edges for the way out.
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::graph::dfs::postorder;
 use crate::hash::HashSet;
 use crate::ir::{BlockId, EdgeId};
@@ -15,16 +16,16 @@ use crate::mir::{
 /// What the never-taken edge gets, as a numerator over 2^31: 1 in 4096.
 const NEVER_PROBABILITY: u32 = (1 << 31) / 4096;
 
-fn unique_label(context: &Context, function: &MIFunction, wanted: &str) -> String {
-    let taken: HashSet<_> = function
+fn unique_label(context: &Context, function: &MIFunction, wanted: ByteString) -> ByteString {
+    let taken: HashSet<&[u8]> = function
         .blocks(context)
         .iter()
-        .map(|&b| context.block(b).label.as_str())
+        .map(|&b| context.block(b).label.as_bytes())
         .collect();
-    let mut candidate = wanted.to_string();
+    let mut candidate = wanted.clone();
     let mut index = 0;
-    while taken.contains(candidate.as_str()) {
-        candidate = format!("{wanted}.{index}");
+    while taken.contains(candidate.as_bytes()) {
+        candidate = wanted.with_suffix(format_args!(".{index}"));
         index += 1;
     }
     candidate
@@ -112,7 +113,7 @@ fn never_taken_exit(context: &mut Context, function: &MIFunction, block: BlockId
     let label = unique_label(
         context,
         function,
-        &format!("{}.never", context.block(block).label),
+        context.block(block).label.with_suffix(".never"),
     );
     let never = context.add_block(function.body, label, BlockProperties::default());
     // Before the exit block.
@@ -168,10 +169,13 @@ pub fn end_infinite_loops(context: &mut Context, function: &MIFunction) {
                 let label = unique_label(
                     context,
                     function,
-                    &format!(
-                        "{}_{}",
-                        context.block(source).label,
-                        context.block(dest).label
+                    ByteString::from(
+                        [
+                            &context.block(source).label[..],
+                            b"_",
+                            &context.block(dest).label,
+                        ]
+                        .concat(),
                     ),
                 );
                 let block = context.split_edge(edge, label, BlockProperties::default());

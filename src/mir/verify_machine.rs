@@ -2,6 +2,7 @@
 //! operands and results against the instruction's description, register constraints, ties,
 //! referenced operands and control flow.
 use super::*;
+use crate::bytes::ByteStrExt;
 use crate::ir::VerifyError;
 use crate::x86::instructions::{AddressKind, Constraint, ControlFlow, Opcode, OperandSpec, traits};
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue};
@@ -476,7 +477,10 @@ impl MachineCheck<'_> {
                     .iter()
                     .any(|slot| &slot.name == name)
             {
-                self.error(format!("unknown stack slot '{name}'; globals require @"));
+                self.error(format!(
+                    "unknown stack slot '{}'; globals require @",
+                    name.escaped()
+                ));
             }
         }
         // Control flow.

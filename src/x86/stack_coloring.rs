@@ -399,10 +399,10 @@ pub fn color_stack_objects(
     if !function.properties.contains(&FunctionProperty::Scheduled) {
         return Err("Stack coloring requires scheduled contents SSA".into());
     }
-    let index: HashMap<&str, usize> = versions
+    let index: HashMap<&[u8], usize> = versions
         .iter()
         .enumerate()
-        .map(|(i, (slot, _))| (function.stack_objects[*slot].name.as_str(), i))
+        .map(|(i, (slot, _))| (function.stack_objects[*slot].name.as_bytes(), i))
         .collect();
     let mut found: Vec<(usize, ValueId)> = Vec::new();
     for &block in function.blocks(cx) {
@@ -414,7 +414,7 @@ pub fn color_stack_objects(
         );
         for value in values {
             if let Type::StackContents(name) = &cx.value(value).ty
-                && let Some(&i) = index.get(name.as_str())
+                && let Some(&i) = index.get(name.as_bytes())
             {
                 found.push((i, value));
             }

@@ -1,7 +1,7 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Word(String),
-    Quoted(String),
+    Quoted(crate::bytes::ByteString),
     /// A byte string, `b"..."` (Python's `QuotedBytes`).
     QuotedBytes(Vec<u8>),
     Punct(char),
@@ -140,10 +140,7 @@ pub(crate) fn scan_from(input: &str, offset: usize, line: usize, column: usize) 
             if byte_string {
                 Kind::QuotedBytes(decoded)
             } else {
-                match String::from_utf8(decoded) {
-                    Ok(text) => Kind::Quoted(text),
-                    Err(_) => bad!('tokens, token_line, col, "quoted name is not UTF-8"),
-                }
+                Kind::Quoted(decoded.into())
             }
         } else if b"{}[]()<>=,:@%^$".contains(&b) {
             i += 1;
@@ -185,8 +182,8 @@ pub(crate) fn scan_from(input: &str, offset: usize, line: usize, column: usize) 
     });
     tokens
 }
-pub(crate) fn simple_name(name: &str) -> bool {
-    let mut bytes = name.bytes();
+pub(crate) fn simple_name(name: impl AsRef<[u8]>) -> bool {
+    let mut bytes = name.as_ref().iter().copied();
     bytes
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || b"_.$-".contains(&c))
@@ -228,7 +225,10 @@ pub fn quote_bytes(data: &[u8]) -> String {
     out
 }
 /// `s` as the scanner reads it back: as it is if it is an identifier, in quotes otherwise.
-pub(crate) fn quote_name(s: &str) -> String {
+/// Until the printer writes bytes, a name that is no UTF-8 cannot be printed.
+pub(crate) fn quote_name(name: impl AsRef<[u8]>) -> String {
+    let s = &String::from_utf8_lossy(name.as_ref());
+    let s: &str = s;
     let mut chars = s.chars();
     let identifier = chars
         .next()
@@ -241,11 +241,15 @@ pub(crate) fn quote_name(s: &str) -> String {
     }
 }
 /// A block label: the names of the frame and jump table pseudo-blocks are always quoted.
-pub(crate) fn quote_block_name(s: &str) -> String {
+/// Until the printer writes bytes, a label that is no UTF-8 cannot be printed.
+pub(crate) fn quote_block_name(label: &[u8]) -> String {
+    let s = &String::from_utf8_lossy(label);
+    let s: &str = s;
+
     if matches!(s, "frame" | "jump_tables") {
         quote_string(s)
     } else {
-        quote_name(s)
+        quote_name(label)
     }
 }
 

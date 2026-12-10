@@ -65,7 +65,8 @@ pub fn describe(cx: &Context, operation: OperationId) -> String {
 }
 
 fn block_label(cx: &Context, block: BlockId) -> String {
-    cx.block(block).label.clone()
+    use crate::bytes::ByteStrExt;
+    cx.block(block).label.escaped().to_string()
 }
 
 pub fn position(cx: &Context, block: BlockId, operation: OperationId) -> usize {

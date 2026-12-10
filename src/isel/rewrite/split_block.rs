@@ -7,6 +7,7 @@
 //! a terminator, and from the blocks between into the join. Effects the moved operations order
 //! independently of the operation are joined into the state before it, so they stay in front of
 //! the branch.
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandId, OperationId, ValueId, ValueProducer};
 use crate::mir::state::{input_state, is_arbitrary, join_states, optional_state_result};
@@ -14,7 +15,7 @@ use crate::mir::{BlockProperties, Context, MIFunction, Type};
 
 /// Makes new blocks of a function, each with a state argument and a name of its own.
 pub struct BlockNames {
-    taken: HashSet<String>,
+    taken: HashSet<ByteString>,
 }
 
 impl BlockNames {
@@ -38,12 +39,13 @@ impl BlockNames {
     }
 
     /// `stem`, or `stem.1`, `stem.2`, ... if that is taken, now taken.
-    pub fn claim(&mut self, stem: &str) -> String {
-        let mut name = stem.to_string();
+    pub fn claim(&mut self, stem: impl AsRef<[u8]>) -> ByteString {
+        let stem = stem.as_ref();
+        let mut name = ByteString::from(stem);
         let mut index = 0;
         while self.taken.contains(&name) {
             index += 1;
-            name = format!("{stem}.{index}");
+            name = stem.with_suffix(format_args!(".{index}"));
         }
         self.taken.insert(name.clone());
         name
@@ -55,7 +57,7 @@ impl BlockNames {
         &mut self,
         context: &mut Context,
         function: &MIFunction,
-        stem: &str,
+        stem: impl AsRef<[u8]>,
     ) -> BlockId {
         let name = self.claim(stem);
         let block = context.add_block(function.body, name, BlockProperties::default());
@@ -99,7 +101,7 @@ pub fn split_after(
     function: &MIFunction,
     names: &mut BlockNames,
     operation: OperationId,
-    stem: &str,
+    stem: impl AsRef<[u8]>,
 ) -> (BlockId, ValueId) {
     let block = context
         .operation(operation)

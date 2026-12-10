@@ -43,11 +43,11 @@ pub fn store_spilled_setcc(cx: &mut Context, function: &mut MIFunction) -> Resul
         }
         uses.push((reference.operation, reference.properties));
     }
-    let names: HashMap<&str, usize> = function
+    let names: HashMap<&[u8], usize> = function
         .stack_objects
         .iter()
         .enumerate()
-        .map(|(i, object)| (object.name.as_str(), i))
+        .map(|(i, object)| (object.name.as_bytes(), i))
         .collect();
     let mut trapped: HashSet<usize> = HashSet::default();
     for &block in function.blocks(cx) {
@@ -59,7 +59,7 @@ pub fn store_spilled_setcc(cx: &mut Context, function: &mut MIFunction) -> Resul
             for value in &properties.machine {
                 if let PropValue::TrapSlots(slots) = value {
                     for (_, name) in slots {
-                        if let Some(&slot) = names.get(name.as_str()) {
+                        if let Some(&slot) = names.get(name.as_bytes()) {
                             trapped.insert(slot);
                         }
                     }

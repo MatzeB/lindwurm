@@ -12,6 +12,7 @@ use super::loop_invariants::carry_loop_invariants;
 use super::operation::{allocate_operation, edge_weight};
 use super::ordered::{OrderedMap, OrderedSet};
 use super::support::compute_register_pressure;
+use crate::bytes::ByteStrExt;
 use crate::graph::block_frequency::{compute_block_frequencies, py_sum};
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
@@ -468,7 +469,7 @@ fn after_definition(cx: &Context, value: ValueId) -> OperationId {
                     opcode.info().control_flow == crate::x86::instructions::ControlFlow::AsmGoto
                 }) && cx.block(block).outgoing().len() > 1),
                 "a value would be stored behind the asm goto of {}",
-                cx.block(block).label
+                cx.block(block).label.escaped()
             );
             let successor = cx.edge(cx.block(block).outgoing()[0]).dest;
             assert_eq!(
@@ -2018,7 +2019,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     {
         // Before the folds: a restore read once more than by the store that goes may fold into
         // that reader.
-        let slots: HashMap<String, hooks::SlotId> = env
+        let slots: HashMap<crate::bytes::ByteString, hooks::SlotId> = env
             .ctx
             .spill_infos
             .iter()

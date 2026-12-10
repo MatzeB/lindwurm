@@ -7,6 +7,7 @@
 //! instruction and returns the new value, a [`Selected::Forward`] to another source value, or
 //! nothing. Blocks and their arguments are made when first needed, so the order of the worklists
 //! is the order of the output's blocks and operations, and must follow Python's.
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{Arbitrary, GenericProps};
@@ -133,7 +134,7 @@ pub struct Selector<'a> {
     slots: Vec<memory::Slot>,
     frame_setup: Option<ValueId>,
     /// The labels of the new function's blocks, which are made unique (`name`, `name.0`, ...).
-    block_names: crate::hash::HashSet<String>,
+    block_names: crate::hash::HashSet<ByteString>,
     /// The state each operation stands at, a barrier for local patterns
     /// (`fold::standing_states`); state wiring follows MIR operands.
     standing: HashMap<OperationId, Option<ValueId>>,
@@ -465,7 +466,10 @@ impl<'a> Selector<'a> {
             stack_arguments: HashMap::default(),
             slots: Vec::new(),
             frame_setup: None,
-            block_names: ["entry", "exit"].into_iter().map(String::from).collect(),
+            block_names: ["entry", "exit"]
+                .into_iter()
+                .map(ByteString::from)
+                .collect(),
             standing,
             ymm: false,
             zmm: false,
@@ -598,11 +602,15 @@ impl<'a> Selector<'a> {
 
     /// A block of the new function that no source block stands for, before the exit; its label
     /// made unique like those of the others.
-    pub fn new_block_before_exit(&mut self, base: String, properties: BlockProperties) -> BlockId {
+    pub fn new_block_before_exit(
+        &mut self,
+        base: ByteString,
+        properties: BlockProperties,
+    ) -> BlockId {
         let mut label = base.clone();
         let mut counter = 0;
         while self.block_names.contains(&label) {
-            label = format!("{base}.{counter}");
+            label = base.with_suffix(format_args!(".{counter}"));
             counter += 1;
         }
         self.block_names.insert(label.clone());
@@ -624,7 +632,8 @@ impl<'a> Selector<'a> {
         let mut label = source.label.clone();
         let mut counter = 0;
         while self.block_names.contains(&label) {
-            label = format!("{}.{counter}", source.label);
+            label = source.label.with_suffix(format_args!(".{counter}"));
+
             counter += 1;
         }
         self.block_names.insert(label.clone());

@@ -1,4 +1,5 @@
 //! `cargo run --example graph [-- file.mi]`: print MIR on stdout, CFG analysis on stderr.
+use llparse::bytes::ByteStrExt;
 use llparse::graph::{dfs, dominance, loops};
 use llparse::ir::{BlockId, ValueId};
 use llparse::mir::generic::{BinOp, Branch, Compare, Flags, IConst, Plain, Predicate};
@@ -158,13 +159,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         for b in pre {
             let idom = dom
                 .immediate_dominator(b)
-                .map(|p| c.block(p).label.as_str())
-                .unwrap_or("(entry)");
+                .map(|p| c.block(p).label.escaped().to_string())
+                .unwrap_or_else(|| "(entry)".to_string());
             let depth = loops
                 .as_ref()
                 .map(|l| l.loops[l.node_to_loop[&b].0].depth)
                 .unwrap_or(0);
-            eprintln!("  ^{}: idom={idom}, loop depth={depth}", c.block(b).label);
+            eprintln!(
+                "  ^{}: idom={idom}, loop depth={depth}",
+                c.block(b).label.escaped()
+            );
         }
     }
     Ok(())

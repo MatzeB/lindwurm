@@ -1,4 +1,5 @@
 use super::*;
+use crate::bytes::ByteStrExt;
 use crate::ir::{FastMap as HashMap, FastSet as HashSet};
 use crate::ir::{ValueProducer, VerifyError, VerifyOptions};
 use std::collections::VecDeque;
@@ -159,7 +160,7 @@ impl MIFunction {
         }
         for &b in self.blocks(c) {
             let block = c.block(b);
-            let ctx = format!("func @{}, block ^{}", self.name, block.label);
+            let ctx = format!("func @{}, block ^{}", self.name, block.label.escaped());
             if !labels.insert(&block.label) {
                 report(&mut errors, &ctx, "duplicate block label");
             }
@@ -202,7 +203,7 @@ impl MIFunction {
                     Type::StackContents(name) if !stack_names.contains(name) => report(
                         &mut errors,
                         &ctx,
-                        format!("unknown stack object '{name}' in contents type"),
+                        format!("unknown stack object '{}' in contents type", name.escaped()),
                     ),
                     Type::Llvm(s) if s.trim().is_empty() => {
                         report(&mut errors, &ctx, "empty LLVM type")
@@ -945,7 +946,11 @@ impl MIFunction {
             if live.is_empty() && !defined.contains_key(&block) {
                 continue;
             }
-            let ctx = format!("func @{}, block ^{}", self.name, c.block(block).label);
+            let ctx = format!(
+                "func @{}, block ^{}",
+                self.name,
+                c.block(block).label.escaped()
+            );
             for &operation in c.block(block).operations().iter().rev() {
                 let results = c.operation(operation).results();
                 let clobbers =

@@ -319,7 +319,7 @@ pub enum OperandOwner {
 #[derive(Debug)]
 pub struct Value<T> {
     pub ty: T,
-    pub name: Option<String>,
+    pub name: Option<crate::bytes::ByteString>,
     pub numbered: bool,
     pub owner: ValueProducer,
     pub number: usize,
@@ -371,7 +371,7 @@ impl Operation {
 }
 #[derive(Debug)]
 pub struct Block<B> {
-    pub label: String,
+    pub label: crate::bytes::ByteString,
     pub properties: B,
     pub parent: RegionId,
     arguments: Vec<ValueId>,
@@ -633,26 +633,30 @@ impl<T, B> Context<T, B> {
     pub fn set_properties<P: Any>(&mut self, id: OperationId, properties: P) {
         self.operations[id.0].as_mut().unwrap().properties = Box::new(properties);
     }
-    pub fn set_value_name(&mut self, id: ValueId, name: impl Into<String>) {
+    pub fn set_value_name(&mut self, id: ValueId, name: impl Into<crate::bytes::ByteString>) {
         self.values[id.0].name = Some(name.into());
         self.values[id.0].numbered = false;
     }
-    pub fn set_numbered_value_name(&mut self, id: ValueId, name: impl Into<String>) {
+    pub fn set_numbered_value_name(
+        &mut self,
+        id: ValueId,
+        name: impl Into<crate::bytes::ByteString>,
+    ) {
         let name = name.into();
-        assert!(!name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()));
+        assert!(!name.is_empty() && name.iter().all(u8::is_ascii_digit));
         self.values[id.0].name = Some(name);
         self.values[id.0].numbered = true;
     }
     pub fn set_value_type(&mut self, id: ValueId, ty: T) {
         self.values[id.0].ty = ty;
     }
-    pub fn set_block_label(&mut self, id: BlockId, label: impl Into<String>) {
+    pub fn set_block_label(&mut self, id: BlockId, label: impl Into<crate::bytes::ByteString>) {
         self.block_data[id.0].label = label.into();
     }
     pub fn add_block(
         &mut self,
         region: RegionId,
-        label: impl Into<String>,
+        label: impl Into<crate::bytes::ByteString>,
         properties: B,
     ) -> BlockId {
         let _ = self.region(region);
@@ -1118,7 +1122,12 @@ impl<T, B> Context<T, B> {
             .collect()
     }
     /// Preserves the outgoing slot and original destination edge/operands. Caller adds a terminator.
-    pub fn split_edge(&mut self, e: EdgeId, label: impl Into<String>, properties: B) -> BlockId {
+    pub fn split_edge(
+        &mut self,
+        e: EdgeId,
+        label: impl Into<crate::bytes::ByteString>,
+        properties: B,
+    ) -> BlockId {
         let source = self.edge(e).source;
         let region = self.block(source).parent;
         let b = self.split_edge_unplaced(e, label, properties);
@@ -1138,7 +1147,7 @@ impl<T, B> Context<T, B> {
     pub fn split_edge_unplaced(
         &mut self,
         e: EdgeId,
-        label: impl Into<String>,
+        label: impl Into<crate::bytes::ByteString>,
         properties: B,
     ) -> BlockId {
         let source = self.edge(e).source;

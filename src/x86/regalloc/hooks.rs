@@ -781,7 +781,7 @@ pub fn make_spill_slot(
     };
     let mut number = function.stack_objects.len();
     let name = loop {
-        let name = format!("\u{1}{number}");
+        let name = crate::bytes::ByteString::from(format!("\u{1}{number}"));
         if !function.stack_objects.iter().any(|slot| slot.name == name) {
             break name;
         }
@@ -1727,7 +1727,7 @@ fn spill_slot(
     cx: &Context,
     operation: OperationId,
     field: &str,
-    slots: &HashMap<String, SlotId>,
+    slots: &HashMap<crate::bytes::ByteString, SlotId>,
 ) -> Option<SlotId> {
     let properties = memory_property(cx, operation, field)?;
     let address = properties.address.as_ref()?;
@@ -1750,7 +1750,7 @@ fn spill_slot(
 pub fn classify_transfer(
     cx: &Context,
     operation: OperationId,
-    slots: &HashMap<String, SlotId>,
+    slots: &HashMap<crate::bytes::ByteString, SlotId>,
 ) -> Option<Transfer> {
     let opcode = opcode_of(cx, operation)?;
     // The transfers that keep only the low 32 bits of a general purpose register.

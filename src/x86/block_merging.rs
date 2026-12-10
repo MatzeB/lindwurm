@@ -26,6 +26,7 @@
 //! `frequency` times per call of the function take that jump; a block that runs more often joins
 //! only where the whole of it is the tail of the others. Whole blocks merge again afterwards,
 //! since blocks in front of one tail may now be the same.
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::hash::{HashMap, HashSet};
 
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
@@ -45,7 +46,7 @@ use crate::x86::tail_duplication::never_reached;
 #[derive(Clone, Debug, PartialEq)]
 enum Home {
     Register(Register, Option<SubRegIndex>),
-    Stack(String),
+    Stack(crate::bytes::ByteString),
     Type(Type),
 }
 
@@ -489,15 +490,15 @@ fn split<S>(
     block: BlockId,
     count: usize,
     tails: &CommonTails<S>,
-    labels: &mut HashSet<String>,
+    labels: &mut HashSet<ByteString>,
 ) -> BlockId {
     // Python's `set_value_name` reserves a block's name for good, also once the block is gone,
     // and adds a number to one that is taken.
-    let wanted = format!("{}_tail", cx.block(block).label);
+    let wanted = cx.block(block).label.with_suffix("_tail");
     let mut label = wanted.clone();
     let mut index = 0;
     while labels.contains(&label) {
-        label = format!("{wanted}.{index}");
+        label = wanted.with_suffix(format_args!(".{index}"));
         index += 1;
     }
     labels.insert(label.clone());
@@ -530,7 +531,7 @@ struct Known<S, E> {
     states: Option<HashMap<BlockId, S>>,
     visits: Option<HashMap<BlockId, f64>>,
     /// The block names given so far, those of removed blocks included.
-    labels: HashSet<String>,
+    labels: HashSet<ByteString>,
 }
 impl<S, E: FnOnce(&Context, &MIFunction) -> HashMap<BlockId, S>> Known<S, E> {
     fn states(&mut self, cx: &Context, function: &MIFunction) -> &mut HashMap<BlockId, S> {

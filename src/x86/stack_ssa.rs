@@ -4,6 +4,7 @@
 //! values (`Type::StackContents(slot name)`), after allocation and before edge hoisting. The
 //! contents types carry the slot's name as it is at the time: `mir::finalize_frame_names` renames
 //! them together with the addresses when the provisional names become final.
+use crate::bytes::ByteStrExt;
 use crate::hash::{HashMap, HashSet};
 
 use crate::ir::OperationId;
@@ -31,12 +32,12 @@ pub(crate) struct StackReference {
     pub(crate) slot: usize,
 }
 
-fn slot_indices(function: &MIFunction) -> HashMap<&str, usize> {
+fn slot_indices(function: &MIFunction) -> HashMap<&[u8], usize> {
     function
         .stack_objects
         .iter()
         .enumerate()
-        .map(|(i, o)| (o.name.as_str(), i))
+        .map(|(i, o)| (o.name.as_bytes(), i))
         .collect()
 }
 
@@ -67,7 +68,7 @@ pub(crate) fn operation_stack_addresses(
 
 fn addresses_of(
     cx: &Context,
-    slots: &HashMap<&str, usize>,
+    slots: &HashMap<&[u8], usize>,
     operation: OperationId,
 ) -> Result<Vec<StackReference>, String> {
     let mut result = Vec::new();
@@ -97,10 +98,11 @@ fn addresses_of(
         let AddressTarget::FrameSlot(slot) = &constant.target else {
             continue;
         };
-        let Some(&slot) = slots.get(slot.as_str()) else {
+        let Some(&slot) = slots.get(slot.as_bytes()) else {
             return Err(format!(
-                "{} refers to the unknown slot {slot}",
-                opcode.name()
+                "{} refers to the unknown slot {}",
+                opcode.name(),
+                slot.escaped()
             ));
         };
         result.push(StackReference {
@@ -280,8 +282,8 @@ fn with_trap_reads(
                     continue;
                 };
                 for (_, name) in trap_slots {
-                    let Some(&slot) = slots.get(name.as_str()) else {
-                        return Err(format!("a trap reads the unknown slot {name}"));
+                    let Some(&slot) = slots.get(name.as_bytes()) else {
+                        return Err(format!("a trap reads the unknown slot {}", name.escaped()));
                     };
                     reads.push(StackAccess {
                         operation,
@@ -305,7 +307,7 @@ fn with_trap_reads(
 /// Drop contents operands/results and phis before reconstructing them. DIRECT_ACCESSES is
 /// retained so reconstruction remains possible while symbolic addresses exist.
 fn remove_stack_contents(cx: &mut Context, function: &mut MIFunction) {
-    let mut slots: HashSet<String> = HashSet::default();
+    let mut slots: HashSet<crate::bytes::ByteString> = HashSet::default();
     let blocks = function.blocks(cx).to_vec();
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {

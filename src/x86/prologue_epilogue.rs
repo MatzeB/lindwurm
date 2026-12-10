@@ -13,6 +13,7 @@
 //! the frame needs; tearing down adds that back and pops them in reverse, the pops defining the
 //! values the returns and edges hand on. The spills and reloads the pushes and pops replace go.
 //! Symbolic frame addresses become numeric displacements with explicit RSP/RBP bases.
+use crate::bytes::ByteStrExt;
 use crate::hash::{HashMap, HashSet};
 
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
@@ -1040,7 +1041,8 @@ fn pushes_of(cx: &Context, function: &MIFunction) -> Result<Vec<CalleeSave>> {
             _ => {
                 return Err(format!(
                     "slot {} pushed for {:?} holds another value",
-                    function.stack_objects[slot].name, function.stack_objects[slot].pushed
+                    function.stack_objects[slot].name.escaped(),
+                    function.stack_objects[slot].pushed
                 ));
             }
         }

@@ -21,6 +21,7 @@ use super::nextuse::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
 use super::ordered::{OrderedMap, OrderedSet};
 pub use super::support::assigned_register;
 pub use super::support::operand_constraints as constraints_of;
+use crate::bytes::ByteStrExt;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::loops::{LoopId, Member};
 use crate::hash::{HashMap, HashSet};
@@ -126,7 +127,7 @@ pub fn top_of(cx: &Context, block: BlockId) -> OperationId {
         .iter()
         .copied()
         .find(|&o| !cx.has_trait(o, &Trait::Unscheduled))
-        .unwrap_or_else(|| panic!("{} holds no instruction", cx.block(block).label))
+        .unwrap_or_else(|| panic!("{} holds no instruction", cx.block(block).label.escaped()))
 }
 
 /// One value that has to arrive somewhere on the other side of an edge.

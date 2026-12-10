@@ -25,6 +25,7 @@
 //! between. Block lines are the output lines prefixed with `// `, or `//` alone for an empty
 //! line. Function boundaries come from the MIR scanner, so braces, `//` and fences in strings or
 //! comments cannot move them. Files use `\n` line endings.
+use crate::bytes::ByteStrExt;
 use crate::mir_parse::scan::{Kind, scan};
 
 pub const PREAMBLE: &str = "preamble";
@@ -191,7 +192,9 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
                 return fail(format!("line {}: expected '@' after 'func'", line + 1));
             }
             let symbol = match tokens.get(i + 2).map(|t| &t.kind) {
-                Some(Kind::Word(t) | Kind::Quoted(t)) => t.clone(),
+                Some(Kind::Word(t)) => t.clone(),
+                Some(Kind::Quoted(t)) if let Some(t) = t.to_str() => t.to_string(),
+
                 _ => return fail(format!("line {}: expected a function name", line + 1)),
             };
             if spans.iter().any(|s| s.name == symbol) {

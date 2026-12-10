@@ -7,6 +7,7 @@
 //! the original LLVM instruction. Port of Python's `isel/llvm2mir.py`.
 use super::state::{PlanPolicy, StatePlan, StateRef, compute_state_plan};
 use super::{Error, calls};
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId as MirBlock, OperationId, ValueId as MirValue};
 use crate::llvm_analysis::branch_probability::{llvm_branch_probabilities, select_probabilities};
@@ -555,24 +556,25 @@ fn llvm_type(printer: &ValuePrinter<'_>, ty: &LlvmType) -> Result<Type, Error> {
 /// does not try them all again.
 #[derive(Default)]
 struct UniqueNames {
-    taken: HashSet<String>,
-    next: HashMap<String, usize>,
+    taken: HashSet<ByteString>,
+    next: HashMap<ByteString, usize>,
 }
 impl UniqueNames {
-    fn contains(&self, name: &str) -> bool {
+    fn contains(&self, name: &[u8]) -> bool {
         self.taken.contains(name)
     }
 }
 
 /// Reserve `name`, adding a numeric suffix if it is taken already: the first of `name`,
 /// `name.0`, `name.1`, ... that is free.
-fn unique_name(names: &mut UniqueNames, name: &str) -> String {
+fn unique_name(names: &mut UniqueNames, name: impl AsRef<[u8]>) -> ByteString {
+    let name = name.as_ref();
     // Position in that sequence: 0 is `name`, k > 0 is `name.{k - 1}`.
     let candidate = |k: usize| {
         if k == 0 {
-            name.to_string()
+            ByteString::from(name)
         } else {
-            format!("{name}.{}", k - 1)
+            name.with_suffix(format_args!(".{}", k - 1))
         }
     };
     let mut k = names.next.get(name).copied().unwrap_or(0);
@@ -582,7 +584,7 @@ fn unique_name(names: &mut UniqueNames, name: &str) -> String {
         chosen = candidate(k);
     }
     names.taken.insert(chosen.clone());
-    names.next.insert(name.to_string(), k + 1);
+    names.next.insert(name.into(), k + 1);
     chosen
 }
 
@@ -658,7 +660,7 @@ impl Transfer<'_> {
     }
 
     fn name_value(&mut self, value: MirValue, source: LlvmValueId) -> Result<(), Error> {
-        if let Some(name) = self.llvm.name_str(source)?
+        if let Some(name) = self.llvm.name(source)?
             && !name.is_empty()
         {
             let name = unique_name(&mut self.value_names, name);
@@ -1018,16 +1020,15 @@ pub fn llvm2mir(
     let mut block_names = UniqueNames::default();
     let mut blocks = HashMap::default();
     for (index, &source) in layout_blocks.iter().enumerate() {
-        let label = match llvm.name_str(llvm.block(source)?.value)? {
-            Some(name) if !name.is_empty() => name.to_string(),
-            _ if index == 0 => "entry".to_string(),
-            _ => format!("bb{index}"),
+        let label = match llvm.name(llvm.block(source)?.value)? {
+            Some(name) if !name.is_empty() => unique_name(&mut block_names, name),
+            _ if index == 0 => unique_name(&mut block_names, "entry"),
+            _ => unique_name(&mut block_names, format!("bb{index}")),
         };
-        let label = unique_name(&mut block_names, &label);
         let block = context.add_block(mir_function.body, label, BlockProperties::default());
         blocks.insert(source, block);
     }
-    let exit_label = if block_names.contains("exit") {
+    let exit_label = if block_names.contains(b"exit") {
         "abi_exit"
     } else {
         "exit"
@@ -1267,7 +1268,7 @@ pub fn llvm2mir(
             debug_assert_eq!(data.opcode, Opcode::Invoke);
             let label = unique_name(
                 &mut block_names,
-                &format!("{}.pad", transfer.context.block(landing).label),
+                transfer.context.block(landing).label.with_suffix(".pad"),
             );
             let pad = transfer.context.add_block(
                 mir_function.body,

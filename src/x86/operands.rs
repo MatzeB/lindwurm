@@ -205,7 +205,7 @@ pub enum AddressTarget {
     /// A global symbol (`@name`).
     Symbol(String),
     /// A frame slot of the function, by its name in `MIFunction::stack_objects`.
-    FrameSlot(String),
+    FrameSlot(crate::bytes::ByteString),
     /// A jump table of the function, by its number.
     JumpTable(usize),
 }
@@ -267,7 +267,7 @@ pub enum PropValue {
     /// What the operands of an inline assembly template stand for.
     Asm(AsmOperands),
     /// The operands of a `TRAP_KEEP` folded into slots: the operand's position and the slot's name.
-    TrapSlots(Vec<(usize, String)>),
+    TrapSlots(Vec<(usize, crate::bytes::ByteString)>),
     /// What a conditional move (CMOV16rr/32rr/64rr) keeps of the select it comes from, for the
     /// branch cmov conversion may make of it: the probabilities of the move taking its second
     /// source (the select's true value) and keeping its first. They follow the sources, not the

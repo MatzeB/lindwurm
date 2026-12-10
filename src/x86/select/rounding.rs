@@ -135,7 +135,7 @@ impl Selector<'_> {
 
     fn rounding_slot(&mut self, size: u64) -> usize {
         let slot = self.argument_slot(None, None);
-        self.slots[slot].base_name = "rounding".to_string();
+        self.slots[slot].base_name = "rounding".into();
         self.slots[slot].size = size;
         self.slots[slot].alignment = size;
         slot

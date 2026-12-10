@@ -149,7 +149,7 @@ impl Selector<'_> {
             return slot;
         }
         let slot = self.argument_slot(None, None);
-        self.slots[slot].base_name = "fp80.scratch".to_string();
+        self.slots[slot].base_name = "fp80.scratch".into();
         self.slots[slot].size = 48;
         self.slots[slot].alignment = 16;
         self.slots[slot].does_not_escape = true;
@@ -1063,7 +1063,7 @@ impl Selector<'_> {
                     continue;
                 }
                 let slot = self.argument_slot(None, None);
-                self.slots[slot].base_name = "fp80.call".to_string();
+                self.slots[slot].base_name = "fp80.call".into();
                 self.slots[slot].size = 16;
                 self.slots[slot].alignment = 16;
                 self.slots[slot].does_not_escape = true;

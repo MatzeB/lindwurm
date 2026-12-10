@@ -198,7 +198,7 @@ impl Parser<'_> {
                 loop {
                     let position = self.i128()?;
                     self.expect(':')?;
-                    let name = self.name()?;
+                    let name = self.name_bytes()?;
                     slots.push((
                         usize::try_from(position).map_err(|_| self.error("a position"))?,
                         name,
@@ -332,7 +332,7 @@ impl Parser<'_> {
             self.expect(')')?;
         } else if !global {
             // Bare names refer to frame slots.
-            target = AddressTarget::FrameSlot(name);
+            target = AddressTarget::FrameSlot(name.into());
         }
         let mut relocation = if matches!(target, AddressTarget::FrameSlot(_)) {
             Relocation::StackAddress

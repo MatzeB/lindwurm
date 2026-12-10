@@ -240,7 +240,11 @@ impl<'a, X> RewriteContext<'a, X> {
     }
 
     /// [`split_block::split_after`] with this run's block names.
-    pub fn split_after(&mut self, op: OperationId, stem: &str) -> (BlockId, crate::ir::ValueId) {
+    pub fn split_after(
+        &mut self,
+        op: OperationId,
+        stem: impl AsRef<[u8]>,
+    ) -> (BlockId, crate::ir::ValueId) {
         let names = self
             .names
             .get_or_insert_with(|| BlockNames::new(self.context, self.function));
@@ -248,7 +252,7 @@ impl<'a, X> RewriteContext<'a, X> {
     }
 
     /// A new block with a state argument and a name of its own, at the end of the function.
-    pub fn new_block(&mut self, stem: &str) -> BlockId {
+    pub fn new_block(&mut self, stem: impl AsRef<[u8]>) -> BlockId {
         let names = self
             .names
             .get_or_insert_with(|| BlockNames::new(self.context, self.function));

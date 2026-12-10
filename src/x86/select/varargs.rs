@@ -124,7 +124,7 @@ impl Selector<'_> {
 
     fn new_slot(&mut self, name: &str, size: u64, alignment: u64, incoming: Option<i64>) -> usize {
         let slot = self.argument_slot(incoming, None);
-        self.slots[slot].base_name = name.to_string();
+        self.slots[slot].base_name = name.into();
         self.slots[slot].size = size;
         self.slots[slot].alignment = alignment;
         slot

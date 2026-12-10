@@ -57,7 +57,7 @@ pub fn merge_indirect_branches<N>(
     function: &MIFunction,
     sources: &[BlockId],
     names: &mut N,
-    unique: impl Fn(&mut N, &str) -> String,
+    unique: impl Fn(&mut N, &'static str) -> crate::bytes::ByteString,
 ) {
     let mut group_of: HashMap<BlockId, usize> = HashMap::default();
     let mut groups: Vec<Vec<BlockId>> = Vec::new();
@@ -389,7 +389,12 @@ fn sinkable_target_load(cx: &Context, member: BlockId) -> Option<OperationId> {
 }
 
 /// One dispatch block for the `indirectbr`s ending `members`.
-fn merge_group(cx: &mut Context, function: &MIFunction, members: &[BlockId], label: String) {
+fn merge_group(
+    cx: &mut Context,
+    function: &MIFunction,
+    members: &[BlockId],
+    label: crate::bytes::ByteString,
+) {
     let mut targets: Vec<BlockId> = Vec::new();
     for &member in members {
         for dest in cx.successors(member) {

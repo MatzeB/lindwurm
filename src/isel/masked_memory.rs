@@ -549,13 +549,13 @@ fn expand_variable<X>(
         let join = if last {
             final_block
         } else {
-            cx.new_block(&format!("masked.next{number}"))
+            cx.new_block(format!("masked.next{number}"))
         };
         let lane_value = lanes.stored.is_none().then(|| {
             cx.context
                 .add_argument(join, Type::Llvm(element.mir_text()))
         });
-        let access = cx.new_block(&format!("masked.lane{number}"));
+        let access = cx.new_block(format!("masked.lane{number}"));
         let bit = lanes.lane(cx, current, lanes.mask, number);
         let bit = cx.build_value(
             current,

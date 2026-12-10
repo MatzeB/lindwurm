@@ -1,5 +1,6 @@
 //! The language-specific data area of x86 functions (Python `x86/lsda.py`, `mir/exceptions.py`).
 
+use crate::bytes::ByteStrExt;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -552,7 +553,7 @@ pub fn exception_table_notes(cx: &Context, function: &MIFunction) -> Notes {
             if plan.action(pad).is_some() {
                 notes.add(
                     NoteItem::Operation(operation),
-                    format!("lands at ^{}", cx.block(pad).label),
+                    format!("lands at ^{}", cx.block(pad).label.escaped()),
                 );
             }
         }

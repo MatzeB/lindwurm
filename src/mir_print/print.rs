@@ -1092,9 +1092,11 @@ pub fn format_string(data: &[u8]) -> String {
 
 /// A global, local, comdat or metadata name, quoted if it has to be (Python's
 /// `ir/print.format_name`).
-pub fn format_name(name: &str) -> String {
+pub fn format_name(name: impl AsRef<[u8]>) -> String {
+    let name = name.as_ref();
     if simple_name(name) {
-        return name.into();
+        // A simple name is ASCII.
+        return name.iter().map(|&b| b as char).collect();
     }
-    format_string(name.as_bytes())
+    format_string(name)
 }

@@ -1,3 +1,4 @@
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::generic::PropsKind;
@@ -24,18 +25,18 @@ impl Error for ParseError {}
 type Result<T> = std::result::Result<T, ParseError>;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct ValueName {
-    text: String,
+    text: ByteString,
     numbered: bool,
 }
 struct FunctionState {
     function: MIFunction,
     values: HashMap<ValueName, ValueId>,
-    blocks: HashMap<String, (BlockId, bool, Token)>,
+    blocks: HashMap<ByteString, (BlockId, bool, Token)>,
     order: Vec<BlockId>,
     deferred: Vec<(OperandId, ValueName, Token)>,
     has_context: bool,
     calls: Vec<OperationId>,
-    jump_tables: Vec<(String, crate::mir::JumpTable, Token)>,
+    jump_tables: Vec<(ByteString, crate::mir::JumpTable, Token)>,
 }
 /// The successor probabilities a terminator is written with, and whether they are profiled.
 type Probabilities = Option<(Vec<u32>, bool)>;
@@ -105,10 +106,38 @@ impl<'a> Parser<'a> {
     fn name(&mut self) -> Result<String> {
         match self.bump() {
             Token {
-                kind: Kind::Word(s) | Kind::Quoted(s),
+                kind: Kind::Word(s),
+                ..
+            } => Ok(s),
+            t @ Token {
+                kind: Kind::Quoted(_),
+                ..
+            } => Self::text(&t),
+            t => Err(Self::at(&t, "expected a name")),
+        }
+    }
+    /// A name that holds bytes as LLVM names do: a block's, a value's or a slot's.
+    fn name_bytes(&mut self) -> Result<ByteString> {
+        match self.bump() {
+            Token {
+                kind: Kind::Word(s),
+                ..
+            } => Ok(s.into()),
+            Token {
+                kind: Kind::Quoted(s),
                 ..
             } => Ok(s),
             t => Err(Self::at(&t, "expected a name")),
+        }
+    }
+    /// A quoted token's text, which has to be UTF-8 where MIR does not hold bytes.
+    fn text(t: &Token) -> Result<String> {
+        match &t.kind {
+            Kind::Quoted(s) => s
+                .to_str()
+                .map(str::to_string)
+                .ok_or_else(|| Self::at(t, "quoted name is not UTF-8")),
+            _ => Err(Self::at(t, "expected a quoted string")),
         }
     }
     /// `!12`, a metadata node of the module's data, by its number.
@@ -125,13 +154,8 @@ impl<'a> Parser<'a> {
         })
     }
     fn quoted(&mut self) -> Result<String> {
-        match self.bump() {
-            Token {
-                kind: Kind::Quoted(s),
-                ..
-            } => Ok(s),
-            t => Err(Self::at(&t, "expected a quoted string")),
-        }
+        let t = self.bump();
+        Self::text(&t)
     }
     /// The lines after the `{` just read up to one holding only `}`, unscanned, for a block
     /// in another language. Scanning continues after that line.
@@ -211,10 +235,13 @@ impl<'a> Parser<'a> {
         match t.kind.clone() {
             Kind::Word(text) => {
                 let numbered = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-                if !numbered && !crate::mir_parse::scan::simple_name(&text) {
+                if !numbered && !crate::mir_parse::scan::simple_name(text.as_bytes()) {
                     return Err(Self::at(&t, "invalid SSA name"));
                 }
-                Ok(ValueName { text, numbered })
+                Ok(ValueName {
+                    text: text.into(),
+                    numbered,
+                })
             }
             Kind::Quoted(text) => Ok(ValueName {
                 text,
@@ -225,12 +252,13 @@ impl<'a> Parser<'a> {
     }
     fn define(&mut self, s: &mut FunctionState, name: ValueName, value: ValueId) -> Result<()> {
         if s.values.contains_key(&name) {
-            return Err(self.error(format!("'%{}' is defined twice", name.text)));
+            return Err(self.error(format!("'%{}' is defined twice", name.text.escaped())));
         }
         if name.numbered {
-            self.context.set_numbered_value_name(value, &name.text);
+            self.context
+                .set_numbered_value_name(value, name.text.clone());
         } else {
-            self.context.set_value_name(value, &name.text);
+            self.context.set_value_name(value, name.text.clone());
         }
         s.values.insert(name, value);
         Ok(())
@@ -248,7 +276,7 @@ impl<'a> Parser<'a> {
             self.expect(':')?;
             self.expect('^')?;
             let token = self.token().clone();
-            let name = self.name()?;
+            let name = self.name_bytes()?;
             let mut entries = Vec::new();
             while self.eat(',') {
                 entries.push(self.u64()? as usize);
@@ -268,13 +296,13 @@ impl<'a> Parser<'a> {
         self.end_line()?;
         Ok(())
     }
-    fn block_named(&mut self, s: &mut FunctionState, name: String, t: Token) -> BlockId {
+    fn block_named(&mut self, s: &mut FunctionState, name: ByteString, t: Token) -> BlockId {
         if let Some(&(b, _, _)) = s.blocks.get(&name) {
             return b;
         }
         let b = self
             .context
-            .add_block(s.function.body, &name, BlockProperties::default());
+            .add_block(s.function.body, name.clone(), BlockProperties::default());
         s.blocks.insert(name, (b, false, t));
         b
     }
@@ -306,6 +334,7 @@ impl<'a> Parser<'a> {
                             kind: Kind::End, ..
                         },
                     ] = &crate::mir_parse::scan::scan(text)[..]
+                        && let Some(decoded) = decoded.to_str()
                     {
                         return Ok(crate::mir_parse::scan::quote_string(decoded));
                     }
@@ -393,7 +422,7 @@ impl<'a> Parser<'a> {
             "stack_address" => Type::StackAddress,
             "contents" => {
                 self.expect('(')?;
-                let slot = self.name()?;
+                let slot = self.name_bytes()?;
                 self.expect(')')?;
                 Type::StackContents(slot)
             }
@@ -540,11 +569,12 @@ impl<'a> Parser<'a> {
         }
         let token = self.token().clone();
         match &token.kind {
-            Kind::Quoted(s) => {
-                let s = s.clone();
+            Kind::Quoted(_) => {
+                let s = Self::text(&token)?;
                 self.bump();
                 Ok(DataValue::String(s))
             }
+
             Kind::Word(s) if s == "null" || s == "true" || s == "false" => {
                 self.bump();
                 Ok(match s.as_str() {
@@ -917,7 +947,7 @@ impl<'a> Parser<'a> {
         self.expect('>')?;
         self.expect('^')?;
         let token = self.token().clone();
-        let name = self.name()?;
+        let name = self.name_bytes()?;
         let dest = self.block_named(s, name, token);
         let edge = self.context.add_successor(block, dest, &[]);
         if !matches!(self.token().kind, Kind::Newline | Kind::End) && !self.is('}') {
@@ -942,10 +972,10 @@ impl<'a> Parser<'a> {
     fn block(&mut self, s: &mut FunctionState) -> Result<()> {
         self.expect('^')?;
         let token = self.token().clone();
-        let name = self.name()?;
+        let name = self.name_bytes()?;
         let block = self.block_named(s, name.clone(), token);
         if s.blocks[&name].1 {
-            return Err(self.error(format!("block '{name}' is defined twice")));
+            return Err(self.error(format!("block '{}' is defined twice", name.escaped())));
         }
         s.blocks.get_mut(&name).unwrap().1 = true;
         s.order.push(block);
@@ -1273,14 +1303,16 @@ impl<'a> Parser<'a> {
         self.end_line()?;
         for (name, (_, defined, t)) in &s.blocks {
             if !defined {
-                return Err(Self::at(t, format!("block '{name}' is never defined")));
+                return Err(Self::at(
+                    t,
+                    format!("block '{}' is never defined", name.escaped()),
+                ));
             }
         }
         for (operand, name, t) in s.deferred {
-            let value = s
-                .values
-                .get(&name)
-                .ok_or_else(|| Self::at(&t, format!("'%{}' is not defined", name.text)))?;
+            let value = s.values.get(&name).ok_or_else(|| {
+                Self::at(&t, format!("'%{}' is not defined", name.text.escaped()))
+            })?;
             self.context.set_operand(operand, Some(*value));
         }
         // A call that does not count its arguments has every operand but the callee and the
@@ -1308,7 +1340,10 @@ impl<'a> Parser<'a> {
         }
         for (name, entries, token) in s.jump_tables {
             let Some(&(block, _, _)) = s.blocks.get(&name) else {
-                return Err(Self::at(&token, format!("unknown dispatch block '{name}'")));
+                return Err(Self::at(
+                    &token,
+                    format!("unknown dispatch block '{}'", name.escaped()),
+                ));
             };
             let properties = self.context.block_properties_mut(block);
             if properties.jump_table.is_some() {

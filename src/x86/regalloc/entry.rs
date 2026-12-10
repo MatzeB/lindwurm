@@ -11,6 +11,7 @@ use super::flow::{FlowCursor, Hint};
 use super::hooks;
 use super::nextuse::LOOP_EXIT_PENALTY;
 use super::operation::edge_weight;
+use crate::bytes::ByteStrExt;
 use crate::graph::loops::{LoopId, Member};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, EdgeId, OperandOwner, Trait, ValueId};
@@ -76,7 +77,7 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
     assert!(
         !allocated.is_empty(),
         "{} is allocated before any of its predecessors",
-        env.cx.block(block).label
+        env.cx.block(block).label.escaped()
     );
     let live_ins: Vec<ValueId> = env.ctx.liveness[&block]
         .live_in
@@ -93,7 +94,7 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                 || model.in_memory.contains(&value)
                 || is_rematerializable(env.cx, value),
             "a value is live into {} but has no register, stack slot, or rematerialization recipe",
-            env.cx.block(block).label
+            env.cx.block(block).label.escaped()
         );
         if model.in_memory.contains(&value) {
             state.in_memory.insert(value);

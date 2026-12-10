@@ -14,6 +14,7 @@ mod verify_machine;
 pub mod verify_registers;
 pub mod x86_instructions;
 pub mod x86_ops;
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};
 pub use llvm_type::{LlvmType, with_identified_types};
@@ -25,7 +26,7 @@ pub enum Type {
     State,
     AntiDependency,
     StackAddress,
-    StackContents(String),
+    StackContents(crate::bytes::ByteString),
     /// Carrier type; None means its own integer width. `extension` declares what the carrier
     /// holds above the source bits (no part of the type's identity).
     Scalar {
@@ -474,7 +475,7 @@ pub enum StackModel {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StackObject {
-    pub name: String,
+    pub name: crate::bytes::ByteString,
     pub size_bytes: u64,
     pub alignment: u64,
     pub incoming_offset: Option<i64>,
@@ -497,10 +498,10 @@ pub struct StackObject {
     /// it before the return address (`protector=true`).
     pub protector: bool,
     /// The name the slot gets when the function is first printed (`finalize_frame_names`).
-    pub base_name: Option<String>,
+    pub base_name: Option<crate::bytes::ByteString>,
 }
 impl StackObject {
-    pub fn new(name: impl Into<String>, size_bytes: u64, alignment: u64) -> Self {
+    pub fn new(name: impl Into<crate::bytes::ByteString>, size_bytes: u64, alignment: u64) -> Self {
         Self {
             name: name.into(),
             size_bytes,
@@ -941,10 +942,10 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
     }
     let blocks = function.blocks(context).to_vec();
     let printed = definition_order::printed_operations(context, function);
-    let mut order: Vec<String> = Vec::new();
+    let mut order: Vec<ByteString> = Vec::new();
     let mut seen = crate::hash::HashSet::default();
-    let mut reach = |name: &String| {
-        if name.starts_with('\u{1}') && seen.insert(name.clone()) {
+    let mut reach = |name: &ByteString| {
+        if name.starts_with(b"\x01") && seen.insert(name.clone()) {
             order.push(name.clone());
         }
     };
@@ -998,26 +999,24 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
     let originals = std::mem::take(&mut function.stack_objects);
     let (named, provisional): (Vec<StackObject>, Vec<StackObject>) = originals
         .into_iter()
-        .partition(|o| !o.name.starts_with('\u{1}'));
+        .partition(|o| !o.name.starts_with(b"\x01"));
     function.stack_objects.extend(named.iter().cloned());
-    let mut objects: crate::hash::HashMap<String, StackObject> = provisional
+    let mut objects: crate::hash::HashMap<ByteString, StackObject> = provisional
         .into_iter()
         .map(|o| (o.name.clone(), o))
         .collect();
-    let mut names: crate::hash::HashMap<String, String> = crate::hash::HashMap::default();
-    let mut taken: crate::hash::HashSet<String> = named.iter().map(|o| o.name.clone()).collect();
+    let mut names: crate::hash::HashMap<ByteString, ByteString> = crate::hash::HashMap::default();
+    let mut taken: crate::hash::HashSet<ByteString> =
+        named.iter().map(|o| o.name.clone()).collect();
     for provisional in &order {
         let Some(mut object) = objects.remove(provisional) else {
             continue;
         };
-        let base = object
-            .base_name
-            .take()
-            .unwrap_or_else(|| "stack".to_string());
+        let base = object.base_name.take().unwrap_or_else(|| "stack".into());
         let mut name = base.clone();
         let mut counter = 0;
         while taken.contains(&name) {
-            name = format!("{base}.{counter}");
+            name = base.with_suffix(format_args!(".{counter}"));
             counter += 1;
         }
         taken.insert(name.clone());

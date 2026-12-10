@@ -9,6 +9,7 @@
 //! where a target's policy does not keep the parts together. Both accept `and`/`or` of `i1` and
 //! their logical forms, `select a, b, false` and `select a, true, b`.
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
+use crate::bytes::ByteStrExt;
 use crate::graph::branch_probability::{HOT_PROBABILITY, probabilities_from_masses};
 use crate::graph::loops::{LoopId, LoopInfo, compute_loopinfo};
 use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, ValueId, ValueProducer};
@@ -684,11 +685,14 @@ fn split<X>(
     let probabilities = successor_probabilities(cx.context, block);
     let profiled = has_profiled_probabilities(cx.context, block);
 
-    let label = cx.context.block(block).label.clone();
-    let stem = format!(
-        "{}.cond.split",
-        if label.is_empty() { "block" } else { &label }
-    );
+    let label = &cx.context.block(block).label;
+    let stem = if label.is_empty() {
+        b"block"
+    } else {
+        &label[..]
+    }
+    .with_suffix(".cond.split");
+
     let tests: Vec<BlockId> = leaves[1..].iter().map(|_| cx.new_block(&stem)).collect();
     // The and/or tree goes; its parts are what the branches test.
     let condition = matchers::operand_value(cx.context, cx.context.operation(branch).operands()[0]);

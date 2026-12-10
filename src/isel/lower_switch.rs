@@ -96,7 +96,7 @@ struct Switch {
     state: ValueId,
     selector: ValueId,
     width: u32,
-    names: HashSet<String>,
+    names: HashSet<crate::bytes::ByteString>,
     /// The selector's width where it was zero-extended to `width`: case values are then its
     /// unsigned values. Zero for a sign-extended selector.
     zero_extended_bits: u32,
@@ -282,7 +282,7 @@ fn state_of<X>(cx: &RewriteContext<'_, X>, ctx: &Switch, block: BlockId) -> Valu
 fn child<X>(cx: &mut RewriteContext<'_, X>, ctx: &mut Switch) -> BlockId {
     let mut number = ctx.names.len();
     let name = loop {
-        let name = format!("switch{number}");
+        let name = crate::bytes::ByteString::from(format!("switch{number}"));
         if !ctx.names.contains(&name) {
             break name;
         }
@@ -829,7 +829,7 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
         .flat_map(|b| cx.context.block(b).operations().to_vec())
         .filter(|&op| cx.context.opcode(op) == GenericOp::Switch.id())
         .collect();
-    let mut names: HashSet<String> = cx
+    let mut names: HashSet<crate::bytes::ByteString> = cx
         .blocks()
         .into_iter()
         .map(|b| cx.context.block(b).label.clone())

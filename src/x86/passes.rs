@@ -1,5 +1,6 @@
 //! Small structural passes on x86 machine MIR (Python `x86/passes.py`).
 
+use crate::bytes::{ByteStrExt, ByteString};
 use crate::ir::{BlockId, EdgeId};
 use crate::mir::{BlockProperties, Context, MIFunction};
 use crate::x86::instructions::{ControlFlow, JMP_1};
@@ -31,7 +32,7 @@ pub(crate) fn split_edge(
 }
 
 /// The labels of the blocks of `function`, for [`split_edge_labelled`].
-fn block_labels(context: &Context, function: &MIFunction) -> crate::hash::HashSet<String> {
+fn block_labels(context: &Context, function: &MIFunction) -> crate::hash::HashSet<ByteString> {
     function
         .blocks(context)
         .iter()
@@ -44,7 +45,7 @@ fn block_labels(context: &Context, function: &MIFunction) -> crate::hash::HashSe
 fn split_edge_labelled(
     context: &mut Context,
     edge: crate::ir::EdgeId,
-    taken: &mut crate::hash::HashSet<String>,
+    taken: &mut crate::hash::HashSet<ByteString>,
 ) -> BlockId {
     let source = context.edge(edge).source;
     let region = context.block(source).parent;
@@ -57,18 +58,22 @@ fn split_edge_labelled(
 fn split_edge_unplaced(
     context: &mut Context,
     edge: crate::ir::EdgeId,
-    taken: &mut crate::hash::HashSet<String>,
+    taken: &mut crate::hash::HashSet<ByteString>,
 ) -> BlockId {
     let (source, target) = (context.edge(edge).source, context.edge(edge).dest);
-    let stem = format!(
-        "{}_{}",
-        context.block(source).label,
-        context.block(target).label
+    let stem = ByteString::from(
+        [
+            &context.block(source).label[..],
+            b"_",
+            &context.block(target).label,
+        ]
+        .concat(),
     );
     let mut label = stem.clone();
     let mut counter = 0;
     while taken.contains(&label) {
-        label = format!("{stem}.{counter}");
+        label = stem.with_suffix(format_args!(".{counter}"));
+
         counter += 1;
     }
     taken.insert(label.clone());

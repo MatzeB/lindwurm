@@ -146,11 +146,21 @@ pub trait ByteStrExt {
     fn split_at_byte(&self, separator: u8) -> std::slice::Split<'_, u8, impl FnMut(&u8) -> bool>;
     /// The words between runs of ASCII white space.
     fn split_ascii_words(&self) -> impl Iterator<Item = &ByteStr>;
+    /// The bytes followed by `suffix` as text, as Python's `f"{name}{suffix}"` spells a name
+    /// made from another.
+    fn with_suffix(&self, suffix: impl std::fmt::Display) -> ByteString;
 }
 
 impl ByteStrExt for [u8] {
     fn to_str(&self) -> Option<&str> {
         std::str::from_utf8(self).ok()
+    }
+
+    fn with_suffix(&self, suffix: impl std::fmt::Display) -> ByteString {
+        use std::io::Write;
+        let mut out = self.to_vec();
+        write!(out, "{suffix}").expect("writing to a vector");
+        ByteString(out)
     }
 
     fn escaped(&self) -> Escaped<'_> {
