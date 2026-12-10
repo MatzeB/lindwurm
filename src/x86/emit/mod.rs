@@ -26,7 +26,7 @@ pub struct AsmWriter {
     /// The number of each of the module's functions among all of its definitions.
     pub numbers: Vec<usize>,
     /// Where the output of each function, and with `None` the module's, starts in `out`.
-    pub marks: Vec<(Option<String>, usize)>,
+    pub marks: Vec<(Option<ByteString>, usize)>,
     /// The assembly symbols of the module's globals; a function's constant pool adds its own.
     pub global_names: data::GlobalNames,
     /// What the exception tables of the functions so far refer to through indirections.
@@ -120,8 +120,8 @@ fn is_frame_line(line: &[u8]) -> bool {
 /// module's part stay whole.
 pub fn asm_body_view(
     text: &[u8],
-    marks: &[(Option<String>, usize)],
-) -> (ByteString, Vec<(Option<String>, usize)>) {
+    marks: &[(Option<ByteString>, usize)],
+) -> (ByteString, Vec<(Option<ByteString>, usize)>) {
     let Some(&(_, first)) = marks.first() else {
         return (text.into(), marks.to_vec());
     };
@@ -202,10 +202,9 @@ pub fn emit_function(
         }
         text = body;
     }
-    writer.marks.push((
-        Some(module.functions[index].name.to_text()),
-        writer.out.len(),
-    ));
+    writer
+        .marks
+        .push((Some(module.functions[index].name.clone()), writer.out.len()));
     writer.out.push_bytes(&text);
     Ok(())
 }

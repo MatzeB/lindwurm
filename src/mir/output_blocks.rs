@@ -25,6 +25,8 @@
 //! between. Block lines are the output lines prefixed with `// `, or `//` alone for an empty
 //! line. Function boundaries come from the MIR scanner, so braces, `//` and fences in strings or
 //! comments cannot move them. Files use `\n` line endings.
+use crate::bformat;
+use crate::bytes::{ByteStrExt, ByteString, join};
 use crate::mir_parse::scan::{Kind, scan};
 
 pub const PREAMBLE: &str = "preamble";
@@ -49,7 +51,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T> {
 /// Zero-based indexes of a function's `func` line and closing-brace line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FunctionSpan {
-    pub name: String,
+    pub name: ByteString,
     pub first: usize,
     pub last: usize,
 }
@@ -68,7 +70,7 @@ pub struct OutputBlock {
     pub kind: &'static str,
     pub first: usize,
     pub last: usize,
-    pub lines: Vec<String>,
+    pub lines: Vec<ByteString>,
 }
 
 #[derive(Clone, Debug)]
@@ -80,7 +82,7 @@ pub struct TestFunction {
 /// A test file's lines, its functions and blocks, and blocks out of place.
 #[derive(Debug)]
 pub struct TestFile {
-    pub lines: Vec<String>,
+    pub lines: Vec<ByteString>,
     pub header_last: Option<usize>,
     pub preamble: Option<OutputBlock>,
     pub functions: Vec<TestFunction>,
@@ -91,34 +93,34 @@ pub struct TestFile {
 /// A printed MIR file in the parts its blocks hold.
 #[derive(Clone, Debug, Default)]
 pub struct Output {
-    pub preamble: Vec<String>,
-    pub functions: Vec<(String, Vec<String>)>,
-    pub postamble: Vec<String>,
+    pub preamble: Vec<ByteString>,
+    pub functions: Vec<(ByteString, Vec<ByteString>)>,
+    pub postamble: Vec<ByteString>,
 }
 impl Output {
-    fn function(&self, name: &str) -> Option<&Vec<String>> {
+    fn function(&self, name: &[u8]) -> Option<&Vec<ByteString>> {
         self.functions
             .iter()
-            .find(|(n, _)| n == name)
+            .find(|(n, _)| n.as_bytes() == name)
             .map(|(_, l)| l)
     }
 }
 
-fn lines_of(text: &str) -> Result<Vec<String>> {
-    if text.contains('\r') {
+fn lines_of(text: &[u8]) -> Result<Vec<ByteString>> {
+    if text.contains(&b'\r') {
         return fail("carriage returns are not supported; use \\n");
     }
-    Ok(text.split('\n').map(str::to_string).collect())
+    Ok(text.split(|&b| b == b'\n').map(ByteString::from).collect())
 }
 
 /// The header end and every top-level function of `text`, in order.
-pub fn scan_spans(text: &str) -> Result<FileSpans> {
+pub fn scan_spans(text: &[u8]) -> Result<FileSpans> {
     let mut tokens = scan(text);
     let mut spans: Vec<FunctionSpan> = Vec::new();
     let mut header_last = None;
     let mut previous_newline = true;
     let mut depth = 0usize;
-    let mut name: Option<String> = None;
+    let mut name: Option<ByteString> = None;
     let mut first = 0;
     let mut i = 0;
     let word_is = |tokens: &[crate::mir_parse::scan::Token], i: usize, w: &str| matches!(&tokens[i].kind, Kind::Word(t) if t == w);
@@ -142,7 +144,11 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
             // The module's data, in LLVM syntax up to a `}` alone on a line.
             let open = tokens[i + 1].clone();
             let rest = &text[open.start + 1..];
-            let Some(eol) = rest.find('\n').filter(|&n| rest[..n].trim().is_empty()) else {
+            let Some(eol) = rest
+                .iter()
+                .position(|&b| b == b'\n')
+                .filter(|&n| rest[..n].trim_text().is_empty())
+            else {
                 return fail(format!(
                     "line {}: expected the end of the line after '{{'",
                     open.line
@@ -154,8 +160,11 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
                 if offset >= text.len() {
                     return fail(format!("line {}: missing '}}' alone on a line", open.line));
                 }
-                let end = text[offset..].find('\n').map_or(text.len(), |n| offset + n);
-                if text[offset..end].trim() == "}" {
+                let end = text[offset..]
+                    .iter()
+                    .position(|&b| b == b'\n')
+                    .map_or(text.len(), |n| offset + n);
+                if text[offset..end].trim_text() == b"}" {
                     let mut rest_tokens =
                         crate::mir_parse::scan::scan_from(text, end.min(text.len()), data_line, 1);
                     tokens.truncate(i + 2);
@@ -182,7 +191,11 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
             continue;
         } else if depth == 0 && word_is(&tokens, i, "func") {
             if let Some(n) = &name {
-                return fail(format!("line {}: expected '{{' after @{n}", line + 1));
+                return fail(format!(
+                    "line {}: expected '{{' after @{}",
+                    line + 1,
+                    n.escaped()
+                ));
             }
             if !previous_newline {
                 return fail(format!("line {}: 'func' must start its line", line + 1));
@@ -190,16 +203,16 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
             if tokens.get(i + 1).map(|t| &t.kind) != Some(&Kind::Punct('@')) {
                 return fail(format!("line {}: expected '@' after 'func'", line + 1));
             }
-            let symbol = match tokens.get(i + 2).map(|t| &t.kind) {
-                Some(Kind::Word(t)) => t.clone(),
-                Some(Kind::Quoted(t)) if let Some(t) = t.to_str() => t.to_string(),
-
+            let symbol: ByteString = match tokens.get(i + 2).map(|t| &t.kind) {
+                Some(Kind::Word(t)) => t.as_str().into(),
+                Some(Kind::Quoted(t)) => t.clone(),
                 _ => return fail(format!("line {}: expected a function name", line + 1)),
             };
             if spans.iter().any(|s| s.name == symbol) {
                 return fail(format!(
-                    "line {}: function @{symbol} is defined twice",
-                    line + 1
+                    "line {}: function @{} is defined twice",
+                    line + 1,
+                    symbol.escaped()
                 ));
             }
             name = Some(symbol);
@@ -224,8 +237,9 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
                     Some(Kind::Error(message)) => return fail(message.clone()),
                     _ => {
                         return fail(format!(
-                            "line {}: the closing '}}' of @{function} must end its line",
-                            line + 1
+                            "line {}: the closing '}}' of @{} must end its line",
+                            line + 1,
+                            function.escaped()
                         ));
                     }
                 }
@@ -246,7 +260,11 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
         i += 1;
     }
     if let Some(n) = name {
-        return fail(format!("line {}: function @{n} is not closed", first + 1));
+        return fail(format!(
+            "line {}: function @{} is not closed",
+            first + 1,
+            n.escaped()
+        ));
     }
     Ok(FileSpans {
         header_last,
@@ -254,10 +272,10 @@ pub fn scan_spans(text: &str) -> Result<FileSpans> {
     })
 }
 
-fn read_block(lines: &[String], kind: &'static str, first: usize) -> Result<OutputBlock> {
+fn read_block(lines: &[ByteString], kind: &'static str, first: usize) -> Result<OutputBlock> {
     let mut contents = Vec::new();
     for (index, line) in lines.iter().enumerate().skip(first + 1) {
-        if line == CLOSE_FENCE {
+        if line.as_bytes() == CLOSE_FENCE.as_bytes() {
             return Ok(OutputBlock {
                 kind,
                 first,
@@ -265,10 +283,10 @@ fn read_block(lines: &[String], kind: &'static str, first: usize) -> Result<Outp
                 lines: contents,
             });
         }
-        if line == "//" {
-            contents.push(String::new());
+        if line.as_bytes() == b"//" {
+            contents.push(ByteString::new());
         } else if let Some(text) = line.strip_prefix("// ") {
-            contents.push(text.to_string());
+            contents.push(text.into());
         } else {
             return fail(format!(
                 "line {}: {kind} block opened on line {} is not closed; its lines start with '// ' up to '{CLOSE_FENCE}'",
@@ -282,13 +300,13 @@ fn read_block(lines: &[String], kind: &'static str, first: usize) -> Result<Outp
 
 /// The `kind` block that follows line `after`, past blank lines only.
 fn attached(
-    lines: &[String],
+    lines: &[ByteString],
     blocks: &mut Vec<OutputBlock>,
     after: Option<usize>,
     kind: &str,
 ) -> Option<OutputBlock> {
     let mut index = after.map_or(0, |a| a + 1);
-    while index < lines.len() && lines[index].trim().is_empty() {
+    while index < lines.len() && lines[index].trim_text().is_empty() {
         index += 1;
     }
     let position = blocks
@@ -297,17 +315,17 @@ fn attached(
     Some(blocks.remove(position))
 }
 
-fn open_fence(line: &str) -> Option<&'static str> {
+fn open_fence(line: &[u8]) -> Option<&'static str> {
     match line {
-        "// ```preamble" => Some(PREAMBLE),
-        "// ```output" => Some(OUTPUT),
-        "// ```postamble" => Some(POSTAMBLE),
+        b"// ```preamble" => Some(PREAMBLE),
+        b"// ```output" => Some(OUTPUT),
+        b"// ```postamble" => Some(POSTAMBLE),
         _ => None,
     }
 }
 
 /// Functions, their blocks, and the blocks that are out of place.
-pub fn read_test_file(text: &str) -> Result<TestFile> {
+pub fn read_test_file(text: &[u8]) -> Result<TestFile> {
     let lines = lines_of(text)?;
     let spans = scan_spans(text)?;
     let mut inside = vec![false; lines.len()];
@@ -349,13 +367,13 @@ pub fn read_test_file(text: &str) -> Result<TestFile> {
 }
 
 /// The printed output in the parts the blocks of a test hold.
-pub fn split_output(text: &str) -> Result<Output> {
-    if !text.is_empty() && !text.ends_with('\n') {
+pub fn split_output(text: &[u8]) -> Result<Output> {
+    if !text.is_empty() && !text.ends_with(b"\n") {
         return fail("output does not end with a newline");
     }
     let mut lines = lines_of(text)?;
     lines.pop();
-    if lines.iter().any(|l| l == "```") {
+    if lines.iter().any(|l| l.as_bytes() == b"```") {
         return fail("an output line '```' would close its block");
     }
     let spans = scan_spans(text)?.functions;
@@ -381,15 +399,16 @@ pub fn split_output(text: &str) -> Result<Output> {
 
 /// The printed output in parts at `marks`, where the driver noted that the output of a function,
 /// or with `None` the module's, starts: for assembly, which does not scan as MIR.
-pub fn split_marked_output(text: &str, marks: &[(Option<String>, usize)]) -> Result<Output> {
-    if !text.is_empty() && !text.ends_with('\n') {
+pub fn split_marked_output(text: &[u8], marks: &[(Option<ByteString>, usize)]) -> Result<Output> {
+    if !text.is_empty() && !text.ends_with(b"\n") {
         return fail("output does not end with a newline");
     }
-    if text.split('\n').any(|l| l == "```") {
+    if text.split(|&b| b == b'\n').any(|l| l == b"```") {
         return fail("an output line '```' would close its block");
     }
-    let lines_in = |part: &str| -> Vec<String> {
-        let mut lines: Vec<String> = part.split('\n').map(str::to_string).collect();
+    let lines_in = |part: &[u8]| -> Vec<ByteString> {
+        let mut lines: Vec<ByteString> =
+            part.split(|&b| b == b'\n').map(ByteString::from).collect();
         lines.pop();
         lines
     };
@@ -412,20 +431,20 @@ pub fn split_marked_output(text: &str, marks: &[(Option<String>, usize)]) -> Res
 }
 
 /// The fenced comment lines that hold `output`.
-pub fn format_block(kind: &str, output: &[String]) -> Vec<String> {
-    let mut lines = vec![format!("// ```{kind}")];
+pub fn format_block(kind: &str, output: &[ByteString]) -> Vec<ByteString> {
+    let mut lines = vec![format!("// ```{kind}").into()];
     lines.extend(output.iter().map(|l| {
         if l.is_empty() {
-            "//".to_string()
+            "//".into()
         } else {
-            format!("// {l}")
+            bformat!("// {}", l)
         }
     }));
-    lines.push(CLOSE_FENCE.to_string());
+    lines.push(CLOSE_FENCE.into());
     lines
 }
 
-type Edit = (usize, usize, Vec<String>);
+type Edit = (usize, usize, Vec<ByteString>);
 
 /// Replace `block` by one for `output`, or insert one after line `after`. Without output the
 /// block goes unless `keep` asks for an empty one.
@@ -434,7 +453,7 @@ fn edit(
     block: &Option<OutputBlock>,
     after: Option<usize>,
     kind: &str,
-    output: &[String],
+    output: &[ByteString],
     keep: bool,
 ) {
     let lines = if !output.is_empty() || keep {
@@ -459,12 +478,12 @@ pub fn update_text(
     output: &Output,
     preamble: bool,
     postamble: bool,
-) -> Result<String> {
+) -> Result<ByteString> {
     let unknown: Vec<_> = output
         .functions
         .iter()
         .filter(|(name, _)| !test.functions.iter().any(|f| &f.span.name == name))
-        .map(|(name, _)| format!("@{name}"))
+        .map(|(name, _)| format!("@{}", name.escaped()))
         .collect();
     if !unknown.is_empty() {
         let mut unknown = unknown;
@@ -522,7 +541,7 @@ pub fn update_text(
             .map(|o| (o.first, o.last + 1, Vec::new())),
     );
     edits.sort_by_key(|e| e.0);
-    let mut result: Vec<String> = Vec::new();
+    let mut result: Vec<ByteString> = Vec::new();
     let mut index = 0;
     for (first, stop, new) in edits {
         result.extend(test.lines[index..first].iter().cloned());
@@ -530,19 +549,19 @@ pub fn update_text(
         index = stop;
     }
     result.extend(test.lines[index..].iter().cloned());
-    Ok(result.join("\n"))
+    Ok(join(&result, "\n"))
 }
 
 /// `difflib.unified_diff` with three lines of context, without line terminators, and hunk
 /// numbers shifted by `old_offset` and `new_offset`.
 fn unified_diff(
-    old: &[String],
-    new: &[String],
-    from: &str,
-    to: &str,
+    old: &[ByteString],
+    new: &[ByteString],
+    from: &ByteString,
+    to: &ByteString,
     old_offset: usize,
     new_offset: usize,
-) -> Vec<String> {
+) -> Vec<ByteString> {
     // Longest common subsequence, preferring earlier matches.
     let (n, m) = (old.len(), new.len());
     let mut table = vec![vec![0usize; m + 1]; n + 1];
@@ -640,20 +659,23 @@ fn unified_diff(
             _ => format!("{begin},{length}"),
         }
     };
-    let mut out = vec![format!("--- {from}"), format!("+++ {to}")];
+    let mut out = vec![bformat!("--- {}", from), bformat!("+++ {}", to)];
     for group in groups {
         let (first, last) = (group[0], group[group.len() - 1]);
-        out.push(format!(
-            "@@ -{} +{} @@",
-            range(first.1, last.2, old_offset),
-            range(first.3, last.4, new_offset)
-        ));
+        out.push(
+            format!(
+                "@@ -{} +{} @@",
+                range(first.1, last.2, old_offset),
+                range(first.3, last.4, new_offset)
+            )
+            .into(),
+        );
         for (tag, i1, i2, j1, j2) in group {
             if tag == 'e' {
-                out.extend(old[i1..i2].iter().map(|l| format!(" {l}")));
+                out.extend(old[i1..i2].iter().map(|l| bformat!(" {}", l)));
             } else {
-                out.extend(old[i1..i2].iter().map(|l| format!("-{l}")));
-                out.extend(new[j1..j2].iter().map(|l| format!("+{l}")));
+                out.extend(old[i1..i2].iter().map(|l| bformat!("-{}", l)));
+                out.extend(new[j1..j2].iter().map(|l| bformat!("+{}", l)));
             }
         }
     }
@@ -671,8 +693,12 @@ pub fn check_text(
     preamble: bool,
     postamble: bool,
     updating: bool,
-) -> Result<Vec<String>> {
-    let defined = |name: &str| test.functions.iter().any(|f| f.span.name == name);
+) -> Result<Vec<ByteString>> {
+    let defined = |name: &[u8]| {
+        test.functions
+            .iter()
+            .any(|f| f.span.name.as_bytes() == name)
+    };
     let known = Output {
         preamble: output.preamble.clone(),
         functions: output
@@ -684,19 +710,22 @@ pub fn check_text(
         postamble: output.postamble.clone(),
     };
     let updated = read_test_file(&update_text(test, &known, preamble, postamble)?)?;
-    let mut problems: Vec<String> = output
+    let mut problems: Vec<ByteString> = output
         .functions
         .iter()
         .filter(|(name, _)| !defined(name))
-        .map(|(name, _)| format!("{path}: output for @{name}, which the test lacks\n"))
+        .map(|(name, _)| bformat!("{}: output for @{}, which the test lacks\n", path, name))
         .collect();
     for orphan in &test.orphans {
-        problems.push(format!(
-            "{path}:{}: {} block out of place{}\n",
-            orphan.first + 1,
-            orphan.kind,
-            if updating { ", removed" } else { "" }
-        ));
+        problems.push(
+            format!(
+                "{path}:{}: {} block out of place{}\n",
+                orphan.first + 1,
+                orphan.kind,
+                if updating { ", removed" } else { "" }
+            )
+            .into(),
+        );
     }
     let end = test
         .functions
@@ -705,7 +734,7 @@ pub fn check_text(
     // Python's list of tuples.
     #[allow(clippy::type_complexity)]
     let mut parts: Vec<(
-        String,
+        ByteString,
         Option<usize>,
         &Option<OutputBlock>,
         &Option<OutputBlock>,
@@ -717,7 +746,7 @@ pub fn check_text(
     )];
     for (function, new) in test.functions.iter().zip(&updated.functions) {
         parts.push((
-            format!("@{}", function.span.name),
+            bformat!("@{}", function.span.name),
             Some(function.span.last),
             &function.block,
             &new.block,
@@ -728,16 +757,20 @@ pub fn check_text(
         match (expected, actual) {
             (None, None) => {}
             (None, Some(actual)) => problems.push(if updating {
-                format!("{path}:{}: {label}: block added\n", actual.first + 1)
+                bformat!("{}:{}: {}: block added\n", path, actual.first + 1, label)
             } else {
-                format!(
-                    "{path}:{}: {label} has no output block; use --update\n",
-                    anchor.map_or(0, |a| a + 1)
+                bformat!(
+                    "{}:{}: {} has no output block; use --update\n",
+                    path,
+                    anchor.map_or(0, |a| a + 1),
+                    label
                 )
             }),
-            (Some(expected), None) => problems.push(format!(
-                "{path}:{}: {label} printed no output, {}\n",
+            (Some(expected), None) => problems.push(bformat!(
+                "{}:{}: {} printed no output, {}\n",
+                path,
                 expected.first + 1,
+                label,
                 if updating {
                     "block removed"
                 } else {
@@ -751,20 +784,27 @@ pub fn check_text(
                 let diff = unified_diff(
                     &test.lines[expected.first..=expected.last],
                     &updated.lines[actual.first..=actual.last],
-                    &format!(
-                        "{path}:{}-{} {label} expected",
+                    &bformat!(
+                        "{}:{}-{} {} expected",
+                        path,
                         expected.first + 1,
-                        expected.last + 1
+                        expected.last + 1,
+                        label
                     ),
-                    &format!(
-                        "{actual_path}:{}-{} {label} actual",
+                    &bformat!(
+                        "{}:{}-{} {} actual",
+                        actual_path,
                         actual.first + 1,
-                        actual.last + 1
+                        actual.last + 1,
+                        label
                     ),
                     expected.first,
                     actual.first,
                 );
-                problems.extend(diff.into_iter().map(|l| l + "\n"));
+                problems.extend(diff.into_iter().map(|mut l| {
+                    l.push('\n');
+                    l
+                }));
             }
         }
     }

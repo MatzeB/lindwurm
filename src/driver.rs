@@ -408,7 +408,7 @@ pub fn compile_llvm(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteStr
 }
 
 /// Where each function's output, and with `None` the module's, starts in assembly.
-pub type OutputMarks = Vec<(Option<String>, usize)>;
+pub type OutputMarks = Vec<(Option<ByteString>, usize)>;
 
 fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputMarks)> {
     if options.selection.verify_each {
@@ -1742,7 +1742,7 @@ pub struct BlockMode {
 /// What a check or update did: what to print, and whether the test passed.
 #[derive(Debug)]
 pub struct BlockReport {
-    pub stdout: String,
+    pub stdout: ByteString,
     pub stderr: String,
     pub ok: bool,
 }
@@ -1768,9 +1768,6 @@ pub fn check_output_blocks(
     };
     let error_shown = error_path.display().to_string();
     let run = || -> std::result::Result<BlockReport, Box<dyn std::error::Error>> {
-        // The output blocks are text until they are read as bytes.
-        let text = std::str::from_utf8(text).map_err(|_| "a test that is not UTF-8")?;
-        let actual = std::str::from_utf8(actual).map_err(|_| "output that is not UTF-8")?;
         let test = read_test_file(text)?;
         let output = if marks.is_empty() {
             split_output(actual)?
@@ -1780,15 +1777,17 @@ pub fn check_output_blocks(
         let (preamble, postamble) = (mode.preamble, mode.postamble);
         if mode.update {
             let updated = update_text(&test, &output, preamble, postamble)?;
-            if updated == text {
+            if updated.as_bytes() == text {
                 return Ok(BlockReport {
-                    stdout: String::new(),
+                    stdout: ByteString::new(),
                     stderr: String::new(),
                     ok: true,
                 });
             }
-            let mut stdout: String =
-                check_text(&test, &output, &shown, &shown, preamble, postamble, true)?.concat();
+            let mut stdout: ByteString =
+                check_text(&test, &output, &shown, &shown, preamble, postamble, true)?
+                    .into_iter()
+                    .collect();
             let mut temporary = path.as_os_str().to_os_string();
             temporary.push(".tmp");
             std::fs::write(&temporary, &updated)?;
@@ -1812,7 +1811,7 @@ pub fn check_output_blocks(
         if problems.is_empty() {
             let _ = std::fs::remove_file(&error_path);
             return Ok(BlockReport {
-                stdout: String::new(),
+                stdout: ByteString::new(),
                 stderr: String::new(),
                 ok: true,
             });
@@ -1825,7 +1824,7 @@ pub fn check_output_blocks(
             &error_path,
             update_text(&test, &known, preamble, postamble)?,
         )?;
-        let mut stdout: String = problems.concat();
+        let mut stdout: ByteString = problems.into_iter().collect();
         stdout.push_str(&format!(
             "{shown}: output differs; see {error_shown} or use --update\n"
         ));
@@ -1838,7 +1837,7 @@ pub fn check_output_blocks(
     match run() {
         Ok(report) => report,
         Err(error) => BlockReport {
-            stdout: String::new(),
+            stdout: ByteString::new(),
             stderr: format!("{shown}: {error}\n"),
             ok: false,
         },

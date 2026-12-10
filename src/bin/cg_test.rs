@@ -359,7 +359,14 @@ fn main() {
                 &marks,
                 mode,
             );
-            print!("{}", report.stdout);
+            {
+                use std::io::Write;
+                let mut stdout = std::io::stdout().lock();
+                stdout
+                    .write_all(&report.stdout)
+                    .and_then(|()| stdout.flush())
+                    .expect("writable standard output");
+            }
             eprint!("{}", report.stderr);
             if !report.ok {
                 std::process::exit(1);
