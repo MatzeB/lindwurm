@@ -33,6 +33,7 @@ from llvm_ir.instructions import (
     FLAG_REASSOC,
     MetadataAsValue,
 )
+from llvm_ir.keywords import decode_keyword
 from llvm_ir.metadata import MDString
 from llvm_ir.types import Type as LLVMType
 
@@ -484,7 +485,7 @@ def simplify_frem(
     return _simplify_binary(ctx, I_FRem, operands, typ, properties)
 
 
-def _metadata_string(term: Term) -> str | None:
+def _metadata_string(term: Term, what: str) -> str | None:
     operation = producer(term, I_MetadataAsValue)
     if operation is None:
         return None
@@ -496,12 +497,13 @@ def _metadata_string(term: Term) -> str | None:
     metadata = source.value.metadata
     if not isinstance(metadata, MDString):
         return None
-    return metadata.value.decode()
+    return decode_keyword(metadata.value, what)
 
 
 def _environment(rounding: Term, exceptions: Term) -> FPEnvironment | None:
     """The environment of a constrained call's metadata arguments."""
-    mode, behaviour = _metadata_string(rounding), _metadata_string(exceptions)
+    mode = _metadata_string(rounding, "constrained FP rounding mode")
+    behaviour = _metadata_string(exceptions, "constrained FP exception behavior")
     if (
         mode is None
         or behaviour is None

@@ -483,6 +483,10 @@ class Parser:
             value = self.expect_name(f"target {key}")
             if not value.strip():
                 raise self.fail(f"target {key} must be non-empty")
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise self.fail(f"invalid target {key}: expected UTF-8") from None
             values[key] = value
             self.end_of_line()
             self.skip_newlines()

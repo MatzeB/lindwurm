@@ -58,6 +58,7 @@ from isel.rewrite_debug import (
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
+from llvm_ir.keywords import InvalidKeywordError
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
 from llvm_ir.transform import strip_debug_info
@@ -1757,4 +1758,7 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except InvalidKeywordError as error:
+        sys.exit(f"error: {error}")

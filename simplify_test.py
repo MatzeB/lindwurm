@@ -48,6 +48,7 @@ from isel.generic_simplify import (
 )
 from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
+from llvm_ir.keywords import InvalidKeywordError
 from llvm_ir.module import Module
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
@@ -410,4 +411,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except InvalidKeywordError as error:
+        sys.exit(f"error: {error}")

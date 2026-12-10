@@ -139,7 +139,7 @@ def read_object(data: bytes) -> ElfObject:
 
     def name_at(table_offset: int, offset: int) -> str:
         end = data.index(b"\0", table_offset + offset)
-        return data[table_offset + offset : end].decode("utf-8", "replace")
+        return data[table_offset + offset : end].decode("utf-8", "surrogateescape")
 
     section_names = [name_at(names_offset, header[0]) for header in headers]
     obj = ElfObject()

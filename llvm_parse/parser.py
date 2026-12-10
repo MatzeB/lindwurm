@@ -156,6 +156,7 @@ from llvm_ir.intrinsics import (
     lookup_intrinsic,
     upgrade_deposit_extract_intrinsics,
 )
+from llvm_ir.keywords import InvalidKeywordError
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import (
     MDFieldString,
@@ -1490,7 +1491,7 @@ class Parser:
         self._eat(id_target)
         self._expect(lparen)
         name_token = self._expect_cls(StringLiteral)
-        name = name_token.value.decode(errors="replace") if name_token else ""
+        name = name_token.value.decode(errors="surrogateescape") if name_token else ""
         type_parameters: list[Type] = []
         int_parameters: list[int] = []
         while self._maybe_eat(comma) is not None:
@@ -3917,7 +3918,7 @@ class Parser:
                     if string.value not in CODE_MODELS:
                         self._error(f"Invalid code model {string}")
                     else:
-                        global_var.code_model = string.value.decode()
+                        global_var.code_model = string.value.decode("ascii")
             elif t is id_comdat:
                 global_var.comdat = self._parse_comdat_reference(name)
             elif (sanitizer_flag := SANITIZER_FLAGS.get(t)) is not None:
@@ -4273,7 +4274,7 @@ class Parser:
                 module.target_triple, layout = self._resolve_target(
                     module.target_triple, self._layout_specification
                 )
-        except LayoutError as error:
+        except (LayoutError, InvalidKeywordError) as error:
             self._error(str(error), at_token=False)
             return
         module.data_layout = layout

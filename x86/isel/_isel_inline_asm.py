@@ -288,7 +288,7 @@ def select_inline_asm(
         raise InlineAsmError("inline asm in Intel syntax")
     if asm.can_unwind:
         raise InlineAsmError("inline asm that may unwind")
-    constraints = parse_constraints(asm.constraints.decode("utf-8"))
+    constraints = parse_constraints(asm.constraints)
     direct_outputs = [
         constraint
         for constraint in constraints.operands

@@ -69,11 +69,15 @@ class ModuleDebug:
         self.has_line_table = False
         # Directives are streamed before their first .loc. Decide the
         # whole table's checksum format before writing any of them.
+        files_have_md5 = True
+        for file in _debug_files(module):
+            if _md5(file) is None:
+                files_have_md5 = False
         self.md5 = (
             bool(units)
             and self.version >= 5
             and all(_md5(DI(unit).node("file")) is not None for unit in units)
-            and all(_md5(file) is not None for file in _debug_files(module))
+            and files_have_md5
         )
 
     @classmethod
@@ -402,14 +406,23 @@ def _debug_files(module: Module) -> Iterable[MDSpecializedNode]:
             )
 
 
+_CHECKSUM_LENGTH = {"CSK_MD5": 32, "CSK_SHA1": 40, "CSK_SHA256": 64}
+
+
 def _md5(file: MDNode | None) -> str | None:
+    """Validate a DIFile checksum and return it if it can be emitted as MD5."""
     if file is None:
         return None
     view = DI(file)
-    if view.keyword("checksumkind") != "CSK_MD5":
+    if "checksumkind" not in view.fields and "checksum" not in view.fields:
         return None
-    checksum = view.string("checksum").decode("ascii", "replace")
-    return checksum or None
+    kind = view.keyword("checksumkind")
+    checksum = view.string("checksum")
+    if len(checksum) != _CHECKSUM_LENGTH.get(kind or "", -1) or any(
+        byte not in b"0123456789abcdefABCDEF" for byte in checksum
+    ):
+        raise UnsupportedDebugInfoError("invalid checksum")
+    return checksum.decode("ascii") if kind == "CSK_MD5" else None
 
 
 def _is_constant_expression(expression: MDNode | None) -> bool:

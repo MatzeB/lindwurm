@@ -633,7 +633,8 @@ def print_type(out: _PrintContext, type: Type) -> None:
     elif isinstance(type, StructType):
         print_struct_body(out, type)
     elif isinstance(type, TargetExtType):
-        out.write(f"target({format_string(type.name.encode())}")
+        name = format_string(type.name.encode("utf-8", errors="surrogateescape"))
+        out.write(f"target({name}")
         for type_parameter in type.type_parameters:
             out.write(", ")
             print_type(out, type_parameter)

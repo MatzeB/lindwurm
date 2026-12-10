@@ -34,6 +34,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from ir.ir import TERMINATOR, OperationName
+from llvm_ir.keywords import decode_keyword
 from mir.mioperation import (
     MI_CLOBBERS,
     ControlFlowShape,
@@ -282,10 +283,11 @@ def _clobber(name: str) -> RegisterUnits:
     return register_named(lowered).register_units
 
 
-def parse_constraints(text: str) -> Constraints:
+def parse_constraints(raw: bytes) -> Constraints:
     """LLVM's constraint string, as `InlineAsm::ParseConstraints()` reads it,
     for the forms this backend handles."""
     result = Constraints()
+    text = decode_keyword(raw, "inline asm constraint string")
     if not text:
         return result
     for entry in text.split(","):

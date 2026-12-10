@@ -29,9 +29,7 @@ def x86_stack_guard(module: Module) -> StackGuard:
                 and isinstance(key := node.operands[1], MDString)
                 and key.value.startswith(b"stack-protector-guard")
             ):
-                raise ValueError(
-                    f'Unsupported module flag "{key.value.decode(errors="replace")}"'
-                )
+                raise ValueError(f"Unsupported module flag {key.value!r}")
     components = module.target_triple.lower().split(b"-")
     if any(component.startswith(b"fuchsia") for component in components):
         return StackGuard(address_space=_FS, offset=0x10)

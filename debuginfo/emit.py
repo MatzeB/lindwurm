@@ -381,7 +381,9 @@ class _Writer:
         self.out.write(f"{self.target.section('debug_str')}\n")
         for value, label in self.strings.items():
             self.out.write(f"{label}:\n")
-            self.line(f".asciz\t{asm_string(value)}", value.decode("utf-8", "replace"))
+            self.line(
+                f".asciz\t{asm_string(value)}", value.decode("utf-8", "surrogateescape")
+            )
 
 
 # The debug section a `DW_FORM_sec_offset` attribute points into, where
@@ -518,7 +520,9 @@ def _write_string_offsets(writer: _Writer) -> None:
         offset += len(value) + 1
     writer.out.write(f"{target.section('debug_str.dwo')}\n")
     for value in strings:
-        writer.line(f".asciz\t{asm_string(value)}", value.decode("utf-8", "replace"))
+        writer.line(
+            f".asciz\t{asm_string(value)}", value.decode("utf-8", "surrogateescape")
+        )
 
 
 def _write_address_table(writer: _Writer, base: str) -> None:

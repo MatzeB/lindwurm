@@ -108,7 +108,7 @@ def naked_body(function: MIFunction, function_number: int) -> Iterator[str]:
             asm = operation.props(ops.InlineAsmCallProperties)
             if asm.intel_dialect or asm.can_unwind or asm.align_stack or asm.bundles:
                 raise InlineAsmError("unsupported inline asm options in naked function")
-            constraints = parse_constraints(asm.constraints.decode())
+            constraints = parse_constraints(asm.constraints)
             arguments = g.call_arguments(operation)
             if len(constraints.operands) != len(arguments):
                 raise InlineAsmError(

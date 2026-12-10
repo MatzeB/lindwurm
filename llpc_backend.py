@@ -7,6 +7,7 @@ import argparse
 from typing import NoReturn
 
 from cg_test import main as codegen
+from llvm_ir.keywords import InvalidKeywordError
 
 
 class BackendArgumentParser(argparse.ArgumentParser):
@@ -50,7 +51,7 @@ def main() -> None:
         options.append(f"--split-dwarf-file={args.split_dwarf_file}")
     try:
         codegen([*options, f"--output={args.o}", "--", args.llvm_ir])
-    except (OSError, UnicodeError) as error:
+    except (OSError, UnicodeError, InvalidKeywordError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
 

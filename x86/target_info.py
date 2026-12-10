@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.keywords import decode_keyword
 from llvm_ir.module import Module
 from mir.mitarget import MITarget
 
@@ -14,14 +15,16 @@ DEFAULT_DATA_LAYOUT = (
 
 def effective_target(triple: bytes = b"", layout: bytes = b"") -> MITarget:
     return MITarget(
-        (triple or DEFAULT_TARGET_TRIPLE).decode(),
-        (layout or DEFAULT_DATA_LAYOUT).decode(),
+        decode_keyword(triple or DEFAULT_TARGET_TRIPLE, "target triple"),
+        decode_keyword(layout or DEFAULT_DATA_LAYOUT, "target datalayout"),
     )
 
 
 def resolve_target(triple: bytes, layout: bytes) -> tuple[bytes, DataLayout]:
     """Resolve omitted LLVM headers without overriding explicit input values."""
-    return triple or DEFAULT_TARGET_TRIPLE, DataLayout(layout or DEFAULT_DATA_LAYOUT)
+    triple = triple or DEFAULT_TARGET_TRIPLE
+    decode_keyword(triple, "target triple")
+    return triple, DataLayout(layout or DEFAULT_DATA_LAYOUT)
 
 
 def resolve_module_target(module: Module) -> None:
