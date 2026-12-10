@@ -172,7 +172,9 @@ fn poison_only_from_operands(
                 .value
                 .ok_or(IrError::BrokenLink)?;
             let name = module.name(callee)?.unwrap_or_default();
-            return Ok(MIN_MAX.iter().any(|prefix| name.starts_with(prefix)));
+            return Ok(MIN_MAX
+                .iter()
+                .any(|prefix| name.starts_with(prefix.as_bytes())));
         }
         _ => {}
     }

@@ -124,11 +124,11 @@ fn seven_stage_candidates_match_pinned_python_inventory_and_reconstruct() {
         llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
-            let fname = module.name(data.value).unwrap().unwrap();
+            let fname = module.name_str(data.value).unwrap().unwrap();
             let mut labels = HashMap::default();
             for &block in data.blocks() {
                 let name = module
-                    .name(module.block(block).unwrap().value)
+                    .name_str(module.block(block).unwrap().value)
                     .unwrap()
                     .unwrap();
                 for (i, &instruction) in module
@@ -154,7 +154,7 @@ fn seven_stage_candidates_match_pinned_python_inventory_and_reconstruct() {
                 }
                 for header in headers {
                     let hname = module
-                        .name(module.block(header).unwrap().value)
+                        .name_str(module.block(header).unwrap().value)
                         .unwrap()
                         .unwrap();
                     let raw = collect_counter_uses(&mut analysis, header).unwrap();
@@ -244,7 +244,7 @@ fn seven_stage_candidates_match_pinned_python_inventory_and_reconstruct() {
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -261,7 +261,7 @@ fn named(module: &Module, f: FunctionId, name: &str) -> ValueId {
                 .iter()
                 .filter_map(|&i| module.instruction(i).unwrap().result)
         }))
-        .find(|&v| module.name(v).unwrap() == Some(name))
+        .find(|&v| module.name_str(v).unwrap() == Some(name))
         .unwrap()
 }
 fn prepared() -> Module {
@@ -359,7 +359,7 @@ fn candidate_reuse_discovers_scales_outside_negations_and_only_legal_symbols() {
     assert!(
         globals
             .iter()
-            .all(|&g| module.name(g).unwrap() == Some("g"))
+            .all(|&g| module.name_str(g).unwrap() == Some("g"))
     );
 }
 

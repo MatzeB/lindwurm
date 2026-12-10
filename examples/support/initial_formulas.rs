@@ -25,7 +25,7 @@ pub fn formula_rows(
             formula.scale(),
             formula
                 .base_global
-                .and_then(|v| module.name(v).unwrap())
+                .and_then(|v| module.name_str(v).unwrap())
                 .unwrap_or("-"),
             formula.base_offset,
             formula.unfolded_offset,
@@ -37,7 +37,7 @@ pub fn formula_rows(
                 llparse::llvm_print::display_type(module, &value.ty).unwrap(),
                 value
                     .base
-                    .and_then(|v| module.name(v).unwrap())
+                    .and_then(|v| module.name_str(v).unwrap())
                     .unwrap_or("-"),
                 recurrence_format::linear(analysis.expressions(), module, &value.start),
                 recurrence_format::linear(analysis.expressions(), module, &value.step)
@@ -50,7 +50,7 @@ pub fn formula_rows(
                 llparse::llvm_print::display_type(module, &value.ty).unwrap(),
                 value
                     .base
-                    .and_then(|v| module.name(v).unwrap())
+                    .and_then(|v| module.name_str(v).unwrap())
                     .unwrap_or("-"),
                 recurrence_format::linear(analysis.expressions(), module, &value.start),
                 recurrence_format::linear(analysis.expressions(), module, &value.step)

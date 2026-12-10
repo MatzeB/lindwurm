@@ -182,7 +182,7 @@ impl GlobalNames {
         let values = global_values(ir);
         let named: Vec<(ValueId, String)> = values
             .iter()
-            .map(|&v| (v, ir.name(v).ok().flatten().unwrap_or("").to_string()))
+            .map(|&v| (v, ir.name_str(v).ok().flatten().unwrap_or("").to_string()))
             .collect();
         let strings: Vec<String> = named.iter().map(|(_, n)| n.clone()).collect();
         let renamed = super::format::name_unnamed_globals(&strings);
@@ -204,7 +204,7 @@ impl GlobalNames {
 
     /// The (unmangled) name of a global value.
     pub fn name(&self, ir: &IrModule, value: ValueId) -> String {
-        match ir.name(value) {
+        match ir.name_str(value) {
             Ok(Some(name)) if !name.is_empty() => name.to_string(),
             _ => self.unnamed.get(&value).cloned().unwrap_or_default(),
         }

@@ -216,7 +216,7 @@ pub fn call_order_of(
         return Some(CallOrder::Ordered);
     };
     let name = llvm
-        .name(llvm.function(callee).ok()?.value)
+        .name_str(llvm.function(callee).ok()?.value)
         .ok()
         .flatten()
         .map(str::to_string);
@@ -278,7 +278,7 @@ pub fn direct_callee(llvm: &LlvmModule, instruction: InstructionId) -> Option<Fu
 pub fn callee_name(llvm: &LlvmModule, instruction: InstructionId) -> Option<String> {
     let function = direct_callee(llvm, instruction)?;
     let value = llvm.function(function).ok()?.value;
-    llvm.name(value).ok().flatten().map(str::to_string)
+    llvm.name_str(value).ok().flatten().map(str::to_string)
 }
 
 /// Whether the callee is an intrinsic: a name in LLVM's reserved namespace.

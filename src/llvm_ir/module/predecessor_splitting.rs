@@ -169,9 +169,10 @@ impl Module {
                     inputs.extend([value, self.block(predecessor)?.value]);
                 }
                 let merged_name = match self.name(result)? {
-                    Some(name) if !name.is_empty() => format!("{name}.merge"),
-                    _ => "merge".to_string(),
+                    Some(name) if !name.is_empty() => [name, b".merge"].concat(),
+                    _ => b"merge".to_vec(),
                 };
+
                 let merged = self.append_instruction_with_operands(
                     split,
                     Opcode::Phi,

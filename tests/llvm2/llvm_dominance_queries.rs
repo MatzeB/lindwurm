@@ -140,7 +140,7 @@ fn edge_availability_distinguishes_invoke_paths_bypasses_dead_edges_and_scope_er
     let module = llvm_parse::parse_module(source).unwrap();
     let (function, f) = module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some("f"))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some("f"))
         .unwrap();
     let [entry, invoke, bypass, normal, exit, _unwind, dead] =
         <[_; 7]>::try_from(f.blocks()).unwrap();
@@ -161,7 +161,7 @@ fn edge_availability_distinguishes_invoke_paths_bypasses_dead_edges_and_scope_er
         .unwrap();
     let (_, other) = module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some("other"))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some("other"))
         .unwrap();
     let mut foreign = Module::new();
     let foreign_value = foreign.add_integer_constant(Type::Integer(32), 0).unwrap();

@@ -9,7 +9,7 @@ use llparse::{llvm_parse, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_chain_uses.ll");
 fn function(m: &Module, name: &str) -> llparse::llvm_ir::FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -42,7 +42,7 @@ fn inventories_keep_exact_slots_path_order_and_one_level_of_truncation() {
         let path: Vec<_> = inventory
             .path
             .iter()
-            .map(|&b| m.name(m.block(b).unwrap().value).unwrap().unwrap())
+            .map(|&b| m.name_str(m.block(b).unwrap().value).unwrap().unwrap())
             .collect();
         assert_eq!(
             path,
@@ -68,7 +68,7 @@ fn inventories_keep_exact_slots_path_order_and_one_level_of_truncation() {
             if name == "diamond" {
                 assert!(
                     !["left", "right"].contains(
-                        &m.name(
+                        &m.name_str(
                             m.block(m.instruction(use_.user).unwrap().parent)
                                 .unwrap()
                                 .value
@@ -86,9 +86,9 @@ fn inventories_keep_exact_slots_path_order_and_one_level_of_truncation() {
             let use_ = inventory
                 .uses
                 .iter()
-                .find(|u| m.name(u.operand).unwrap() == Some("t16"))
+                .find(|u| m.name_str(u.operand).unwrap() == Some("t16"))
                 .unwrap();
-            assert_eq!(m.name(use_.wide_operand).unwrap(), Some("t32"));
+            assert_eq!(m.name_str(use_.wide_operand).unwrap(), Some("t32"));
         }
     }
     assert!(records > 10);
@@ -151,7 +151,7 @@ fn grouping_tracks_far_users_reuses_symbolic_steps_and_captures_sources() {
     let before = format!("{m:?}");
     let mut profitable = Vec::new();
     for (f, function) in m.functions().filter(|(_, f)| !f.declaration) {
-        let name = m.name(function.value).unwrap().unwrap();
+        let name = m.name_str(function.value).unwrap().unwrap();
         let mut analysis =
             LoopRecurrences::new(&m, f, llvm_transform::x86_default_data_layout()).unwrap();
         let header = analysis.loop_info().loops()[0].header();

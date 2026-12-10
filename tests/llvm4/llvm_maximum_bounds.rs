@@ -3,7 +3,7 @@ use llparse::{llvm_parse, llvm_print, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_maximum_bounds.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -18,7 +18,7 @@ fn instruction(m: &Module, f: FunctionId, name: &str) -> InstructionId {
             m.instruction(i)
                 .unwrap()
                 .result
-                .is_some_and(|v| m.name(v).unwrap() == Some(name))
+                .is_some_and(|v| m.name_str(v).unwrap() == Some(name))
         })
         .unwrap()
 }
@@ -27,7 +27,7 @@ fn header(m: &Module, f: FunctionId) -> llparse::llvm_ir::BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some("loop"))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some("loop"))
         .unwrap()
 }
 fn expected(name: &str) -> Option<IcmpPredicate> {
@@ -53,7 +53,7 @@ fn maximum_bounds_rewrite_in_place_with_precise_predicates_and_idempotence() {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();
     let cases: Vec<_> = m
         .functions()
-        .map(|(f, data)| (f, m.name(data.value).unwrap().unwrap().to_owned()))
+        .map(|(f, data)| (f, m.name_str(data.value).unwrap().unwrap().to_owned()))
         .collect();
     let mut changed = 0;
     for (f, name) in cases {

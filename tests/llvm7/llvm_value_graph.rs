@@ -758,7 +758,7 @@ fn numeric_names_and_slots_have_distinct_identity_and_byte_names_roundtrip() {
     let named_zero = function.arguments()[1];
     assert_ne!(first, named_zero);
     assert_eq!(module.name(first).unwrap(), None);
-    assert_eq!(module.name(named_zero).unwrap(), Some("0"));
+    assert_eq!(module.name_str(named_zero).unwrap(), Some("0"));
     let call = module.block(function.blocks()[0]).unwrap().instructions()[0];
     assert_eq!(
         module
@@ -2822,7 +2822,7 @@ fn global_linkage_and_placement_are_typed_and_mutable() {
     );
     let (id, global) = module
         .globals()
-        .find(|(_, global)| module.name(global.value).unwrap() == Some("everything"))
+        .find(|(_, global)| module.name_str(global.value).unwrap() == Some("everything"))
         .unwrap();
     assert_eq!(
         global.properties().linkage,

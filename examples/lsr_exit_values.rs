@@ -8,14 +8,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(&args[0])?)?;
     let function = module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(args[1].as_str()))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(args[1].as_str()))
         .ok_or("unknown function")?
         .0;
     let header = *module
         .function(function)?
         .blocks()
         .iter()
-        .find(|&&b| module.name(module.block(b).unwrap().value).unwrap() == Some(args[2].as_str()))
+        .find(|&&b| {
+            module.name_str(module.block(b).unwrap().value).unwrap() == Some(args[2].as_str())
+        })
         .ok_or("unknown header")?;
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &module,

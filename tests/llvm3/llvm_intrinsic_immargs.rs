@@ -1,7 +1,7 @@
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -220,7 +220,7 @@ fn native_construction_installs_constraints_and_checked_edits_preserve_them() {
         m.set_value_name(value, Some("llvm.ctlz.i32".into())),
         Err(IrError::InvalidAttribute)
     );
-    assert_eq!(m.name(value).unwrap(), Some("ordinary"));
+    assert_eq!(m.name_str(value).unwrap(), Some("ordinary"));
     m.set_argument_attributes(other, 1, vec![Attribute::Flag(AttributeKind::ImmArg)])
         .unwrap();
     m.set_value_name(value, Some("llvm.ctlz.i32".into()))

@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for &block in data.blocks() {
             let label = |b| -> Result<String, Box<dyn std::error::Error>> {
                 Ok(module
-                    .name(module.block(b)?.value)?
+                    .name_str(module.block(b)?.value)?
                     .map(str::to_owned)
                     .unwrap_or_else(|| format!("{b:?}")))
             };
@@ -21,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             println!(
                 "{}\t{}\t{}",
-                module.name(data.value)?.unwrap_or("<unnamed>"),
+                module.name_str(data.value)?.unwrap_or("<unnamed>"),
                 label(block)?,
                 parent
             );

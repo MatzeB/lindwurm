@@ -79,7 +79,7 @@ mod tests {
             .unwrap();
             let (function, data) = module
                 .functions()
-                .find(|(_, f)| module.name(f.value).unwrap() == Some("ordinary"))
+                .find(|(_, f)| module.name(f.value).unwrap() == Some(&b"ordinary"[..]))
                 .unwrap();
             let x = data.arguments()[0];
             let hint = data.use_list_orders()[0];

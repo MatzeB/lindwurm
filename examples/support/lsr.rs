@@ -31,7 +31,9 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
                 && selected
                     .as_deref()
                     // The Python comparison uses an empty selector for unnamed definitions.
-                    .is_none_or(|name| module.name(f.value).ok().flatten().unwrap_or("") == name)
+                    .is_none_or(|name| {
+                        module.name_str(f.value).ok().flatten().unwrap_or("") == name
+                    })
         })
         .map(|(id, _)| id)
         .collect();

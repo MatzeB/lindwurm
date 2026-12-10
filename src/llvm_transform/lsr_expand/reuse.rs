@@ -1,6 +1,7 @@
 //! Existing counters and tested invariants captured from the borrowed graph.
 use super::expressions::{Kind, NodeId, Nodes};
 use super::*;
+use crate::bytes::ByteStrExt;
 use crate::llvm_analysis::recurrence::{Expression, ExpressionData, LoopRecurrences};
 use crate::llvm_ir::{Attribute, AttributeKind, Instruction};
 
@@ -572,13 +573,13 @@ fn dependencies_preserve_definedness(
                 let plain_minmax = if instruction.opcode == Opcode::Call {
                     let call = instruction.call_operands().ok_or(IrError::InvalidCall)?;
                     let callee = module.strip_constant_identities(input(module, call.callee)?)?;
-                    let name = module.name(callee)?.unwrap_or("");
+                    let name = module.name(callee)?.unwrap_or_default();
                     call.arguments.len() == 2
                         && ["llvm.smin.i", "llvm.smax.i", "llvm.umin.i", "llvm.umax.i"]
                             .iter()
                             .any(|prefix| {
-                                name.strip_prefix(prefix)
-                                    .is_some_and(|bits| bits.parse::<u32>().is_ok())
+                                name.strip_prefix(prefix.as_bytes())
+                                    .is_some_and(|bits| bits.parse_ascii::<u32>().is_ok())
                             })
                 } else {
                     false

@@ -239,7 +239,7 @@ fn apply_widened_phi(
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some("loop"))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some("loop"))
         .unwrap();
     let llparse::llvm_ir::OperandOwner::Instruction(phi) = m.operand(slot).unwrap().owner else {
         panic!()
@@ -291,7 +291,7 @@ fn invoke_results_can_feed_real_expansion_after_normal_edge_preparation() {
     let mut m = llvm_parse::parse_module(INVOKE).unwrap();
     let (f, data) = m
         .functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some("f"))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some("f"))
         .unwrap();
     let source = data.blocks()[1];
     let join = data.blocks()[2];
@@ -353,7 +353,7 @@ fn unwind_phi_edges_are_resolved_and_rejected_without_mutation() {
     let mut m = llvm_parse::parse_module(&source).unwrap();
     let f = m
         .functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some("f"))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some("f"))
         .unwrap()
         .0;
     let phi = m

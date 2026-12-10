@@ -7,7 +7,7 @@ use llparse::{llvm_parse, llvm_print};
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -57,7 +57,9 @@ fn deleting_a_declaration_retires_arguments_items_names_and_preserves_surviving_
         .unwrap();
     assert_ne!(fresh, old);
     assert_eq!(
-        module.name(module.function(fresh).unwrap().value).unwrap(),
+        module
+            .name_str(module.function(fresh).unwrap().value)
+            .unwrap(),
         Some("old")
     );
     module

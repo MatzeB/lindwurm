@@ -985,7 +985,7 @@ impl<'m, 't> UnitBuilder<'m, 't> {
             };
             let name = self
                 .module
-                .name(data.value)
+                .name_str(data.value)
                 .ok()
                 .flatten()
                 .unwrap_or_default();

@@ -42,7 +42,7 @@ fn global_symbols_share_a_unique_namespace_and_update_lookup_on_rename() {
     assert_eq!(module.named_global(b"entity.1"), Some(function));
     assert_eq!(module.named_global(b"entity.2"), Some(alias_value));
     module.set_name(global, Some("entity.1".into())).unwrap();
-    assert_eq!(module.name(global).unwrap(), Some("entity.1.1"));
+    assert_eq!(module.name_str(global).unwrap(), Some("entity.1.1"));
     assert_eq!(module.named_global(b"entity"), None);
     assert_eq!(module.named_global(b"entity.1.1"), Some(global));
     assert!(stable(&module).contains("@entity.2 = alias i32, ptr @entity.1.1"));
@@ -100,7 +100,7 @@ fn local_name_collisions_print_uniquely_without_changing_debug_names_or_uses() {
     assert!(output.contains("define i32 @f(i32 %x, i32 %x.2, i32 %x.1)"));
     assert!(output.contains("x.3:\n  %x.4 = add i32 %x, %x.2\n  %x.5 = add i32 %x.4, %x.1"));
     for value in [args[0], args[1], block_value, results[0], results[1]] {
-        assert_eq!(module.name(value).unwrap(), Some("x"));
+        assert_eq!(module.name_str(value).unwrap(), Some("x"));
     }
     assert_eq!(module.value(args[0]).unwrap().uses(), uses);
 }

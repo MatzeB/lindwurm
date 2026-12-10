@@ -58,7 +58,7 @@ fn samesign_compares_keep_their_flag() {
     let f = function(&module);
     let compare = module
         .values()
-        .find(|(id, _)| module.name(*id).unwrap() == Some("test"))
+        .find(|(id, _)| module.name_str(*id).unwrap() == Some("test"))
         .unwrap()
         .0;
     let llparse::llvm_ir::ValueKind::Instruction(compare) = module.value(compare).unwrap().kind

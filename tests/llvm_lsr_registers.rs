@@ -48,7 +48,7 @@ fn decomposition_and_division_match_python_in_both_loop_orders_and_reconstruct_i
         llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
-            let fname = module.name(data.value).unwrap().unwrap();
+            let fname = module.name_str(data.value).unwrap().unwrap();
             let values: Vec<_> = data
                 .arguments()
                 .iter()
@@ -76,7 +76,7 @@ fn decomposition_and_division_match_python_in_both_loop_orders_and_reconstruct_i
                 }
                 for header in headers {
                     let hname = module
-                        .name(module.block(header).unwrap().value)
+                        .name_str(module.block(header).unwrap().value)
                         .unwrap()
                         .unwrap();
                     let actual = register_operations::rows(&mut analysis, header, &values).unwrap();
@@ -88,7 +88,7 @@ fn decomposition_and_division_match_python_in_both_loop_orders_and_reconstruct_i
                     assert_eq!(actual, expected, "{file} {fname} {hname} reverse={reverse}");
                     checked += actual.len();
                     for &value in &values {
-                        if module.name(value).unwrap().is_none() {
+                        if module.name_str(value).unwrap().is_none() {
                             continue;
                         }
                         let Some(expression) = analysis.describe_any(header, value).unwrap() else {
@@ -103,7 +103,7 @@ fn decomposition_and_division_match_python_in_both_loop_orders_and_reconstruct_i
                             (&sum.start, &sum.step, sum.base),
                             (&expression.start, &expression.step, expression.base),
                             "sum {file} {fname} {hname} {:?}",
-                            module.name(value).unwrap()
+                            module.name_str(value).unwrap()
                         );
                         for divisor in [-8, -3, -2, -1, 0, 1, 2, 3, 8] {
                             if let Some(quotient) =
@@ -133,7 +133,7 @@ fn decomposition_and_division_match_python_in_both_loop_orders_and_reconstruct_i
 fn function(module: &Module, name: &str) -> llparse::llvm_ir::FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -150,7 +150,7 @@ fn named(module: &Module, f: llparse::llvm_ir::FunctionId, name: &str) -> ValueI
                 .iter()
                 .filter_map(|&i| module.instruction(i).unwrap().result)
         }))
-        .find(|&v| module.name(v).unwrap() == Some(name))
+        .find(|&v| module.name_str(v).unwrap() == Some(name))
         .unwrap()
 }
 
@@ -228,7 +228,7 @@ fn signed_exact_division_and_pointer_decomposition_hold_under_modular_execution(
         .iter()
         .find(|l| {
             module
-                .name(module.block(l.header()).unwrap().value)
+                .name_str(module.block(l.header()).unwrap().value)
                 .unwrap()
                 == Some("inner")
         })
@@ -375,7 +375,7 @@ fn depth_limited_enclosing_splits_keep_the_pointer_base_and_unsplit_recurrence_s
         .iter()
         .find(|l| {
             module
-                .name(module.block(l.header()).unwrap().value)
+                .name_str(module.block(l.header()).unwrap().value)
                 .unwrap()
                 == Some("level4")
         })
@@ -396,7 +396,7 @@ fn depth_limited_enclosing_splits_keep_the_pointer_base_and_unsplit_recurrence_s
         .iter()
         .map(|l| {
             let name = module
-                .name(module.block(l.header()).unwrap().value)
+                .name_str(module.block(l.header()).unwrap().value)
                 .unwrap()
                 .unwrap();
             (

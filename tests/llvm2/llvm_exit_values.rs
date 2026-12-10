@@ -3,7 +3,7 @@ use llparse::{llvm_parse, llvm_print, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_exit_values.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -12,7 +12,7 @@ fn block(m: &Module, f: FunctionId, name: &str) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn instruction(m: &Module, f: FunctionId, name: &str) -> InstructionId {
@@ -26,7 +26,7 @@ fn instruction(m: &Module, f: FunctionId, name: &str) -> InstructionId {
             m.instruction(i)
                 .unwrap()
                 .result
-                .is_some_and(|v| m.name(v).unwrap() == Some(name))
+                .is_some_and(|v| m.name_str(v).unwrap() == Some(name))
         })
         .unwrap()
 }
@@ -50,8 +50,8 @@ fn exit_rewrites_preserve_phi_edges_and_retire_only_otherwise_dead_counter_pairs
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();
     let cases: Vec<_> = m
         .functions()
-        .filter(|(_, f)| m.name(f.value).unwrap() != Some("observe"))
-        .map(|(f, data)| (f, m.name(data.value).unwrap().unwrap().to_owned()))
+        .filter(|(_, f)| m.name_str(f.value).unwrap() != Some("observe"))
+        .map(|(f, data)| (f, m.name_str(data.value).unwrap().unwrap().to_owned()))
         .collect();
     for (f, name) in cases {
         let header = block(&m, f, "loop");
@@ -155,8 +155,8 @@ fn modular_exit_residues_execute_like_original_including_wraps_multiple_edges_an
         let mut m = llvm_parse::parse_module(SOURCE).unwrap();
         let cases: Vec<_> = m
             .functions()
-            .filter(|(_, f)| m.name(f.value).unwrap() != Some("observe"))
-            .map(|(f, data)| (f, m.name(data.value).unwrap().unwrap().to_owned()))
+            .filter(|(_, f)| m.name_str(f.value).unwrap() != Some("observe"))
+            .map(|(f, data)| (f, m.name_str(data.value).unwrap().unwrap().to_owned()))
             .collect();
         for (f, name) in &cases {
             let header = block(&m, *f, "loop");

@@ -224,7 +224,7 @@ fn declarations_staged_initializers_and_identity_preserving_transitions() {
 fn function_exactness_includes_group_attributes_and_symbol_kinds() {
     let module = llvm_parse::parse_module("@g = global i32 0\n@alias = alias i32, ptr @g\n@ifunc = ifunc i32 (), ptr @resolver\ndefine ptr @resolver() {\n ret ptr @plain\n}\ndefine i32 @plain() {\n ret i32 0\n}\ndefine i32 @inline() nobuiltin {\n ret i32 0\n}\ndefine i32 @group() #0 {\n ret i32 0\n}\ndeclare i32 @decl() nobuiltin\ndefine weak_odr i32 @odr() {\n ret i32 0\n}\nattributes #0 = { nobuiltin }\n").unwrap();
     for (id, function) in module.functions() {
-        let name = module.name(function.value).unwrap().unwrap();
+        let name = module.name_str(function.value).unwrap().unwrap();
         let exact = matches!(name, "resolver" | "plain");
         assert_eq!(
             module.global_value_has_exact_definition(function.value),
@@ -307,7 +307,7 @@ fn invalid_and_retired_handles_are_not_classified_as_symbols() {
 fn locality_is_uniform_for_functions_aliases_and_ifuncs() {
     let module = llvm_parse::parse_module("@g = global i32 0\n@a = hidden alias i32, ptr @g\n@w = weak hidden alias i32, ptr @g\n@i = protected ifunc i32 (), ptr @resolver\ndefine ptr @resolver() {\n ret ptr @f\n}\ndefine hidden i32 @f() {\n ret i32 0\n}\n!llvm.module.flags = !{!0}\n!0 = !{i32 1, !\"SemanticInterposition\", i32 1}\n").unwrap();
     for (_, function) in module.functions() {
-        let local = module.name(function.value).unwrap() == Some("f");
+        let local = module.name_str(function.value).unwrap() == Some("f");
         assert_eq!(module.global_value_is_dso_local(function.value), Ok(local));
         assert_eq!(
             module.global_value_is_interposable(function.value),
@@ -319,7 +319,7 @@ fn locality_is_uniform_for_functions_aliases_and_ifuncs() {
         );
     }
     for (_, symbol) in module.indirect_symbols() {
-        let weak = module.name(symbol.value).unwrap() == Some("w");
+        let weak = module.name_str(symbol.value).unwrap() == Some("w");
         assert_eq!(module.global_value_is_dso_local(symbol.value), Ok(true));
         assert_eq!(module.global_value_is_interposable(symbol.value), Ok(weak));
         assert_eq!(

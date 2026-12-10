@@ -28,8 +28,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .collect();
         for header in headers {
             let counter = collect_counter_uses(&mut analysis, header)?;
-            let fname = m.name(function.value)?.unwrap_or("");
-            let hname = m.name(m.block(header)?.value)?.unwrap_or("");
+            let fname = m.name_str(function.value)?.unwrap_or("");
+            let hname = m.name_str(m.block(header)?.value)?.unwrap_or("");
             if args.len() == 2 {
                 let Some(collection) = collect_chains(&mut analysis, header, &counter.processed)?
                 else {
@@ -41,7 +41,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let block = m.block(user.parent).unwrap();
                     format!(
                         "{}.{}",
-                        m.name(block.value).unwrap().unwrap_or(""),
+                        m.name_str(block.value).unwrap().unwrap_or(""),
                         block.instructions().iter().position(|&i| i == id).unwrap()
                     )
                 };
@@ -64,7 +64,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 for (index, chain) in collection.chains.iter().enumerate() {
                     let base = match &chain.base {
                         ChainBase::Constant => "constant".into(),
-                        ChainBase::Value(v) => format!("value:{}", m.name(*v)?.unwrap_or("")),
+                        ChainBase::Value(v) => format!("value:{}", m.name_str(*v)?.unwrap_or("")),
                         ChainBase::Term(_) => "term".into(),
                         ChainBase::Expression(_) => "expression".into(),
                     };
@@ -73,7 +73,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         u8::from(chain.profitable),
                         chain
                             .source
-                            .map(|v| m.name(v).unwrap().unwrap_or(""))
+                            .map(|v| m.name_str(v).unwrap().unwrap_or(""))
                             .unwrap_or("-"),
                         chain.increments.len(),
                         user_set(&chain.near_users),
@@ -94,8 +94,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         println!(
                             "link\t{fname}\t{hname}\t{index}\t{link_index}\t{}\t{}\t{}\t{increment}\t{slots}",
                             position(link.use_.user),
-                            m.name(link.use_.operand)?.unwrap_or(""),
-                            m.name(link.use_.wide_operand)?.unwrap_or("")
+                            m.name_str(link.use_.operand)?.unwrap_or(""),
+                            m.name_str(link.use_.wide_operand)?.unwrap_or("")
                         );
                     }
                 }
@@ -109,7 +109,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let path: Vec<_> = inventory
                 .path
                 .iter()
-                .map(|&b| m.name(m.block(b).unwrap().value).unwrap().unwrap_or(""))
+                .map(|&b| m.name_str(m.block(b).unwrap().value).unwrap().unwrap_or(""))
                 .collect();
             println!("path\t{fname}\t{hname}\t{}", path.join(","));
             for use_ in inventory.uses {
@@ -127,9 +127,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .collect();
                 println!(
                     "use\t{fname}\t{hname}\t{}\t{index}\t{}\t{}\t{}",
-                    m.name(block.value)?.unwrap_or(""),
-                    m.name(use_.operand)?.unwrap_or(""),
-                    m.name(use_.wide_operand)?.unwrap_or(""),
+                    m.name_str(block.value)?.unwrap_or(""),
+                    m.name_str(use_.operand)?.unwrap_or(""),
+                    m.name_str(use_.wide_operand)?.unwrap_or(""),
                     slots.join(",")
                 );
             }

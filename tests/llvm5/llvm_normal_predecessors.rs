@@ -4,7 +4,7 @@ const SOURCE: &str = include_str!("../fixtures/predecessor_normal_edges.ll");
 fn block(m: &Module, name: &str) -> BlockId {
     m.functions()
         .flat_map(|(_, f)| f.blocks().iter().copied())
-        .find(|&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn stable(m: &Module) -> String {

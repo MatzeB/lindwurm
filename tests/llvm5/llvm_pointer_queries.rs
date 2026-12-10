@@ -3,7 +3,7 @@ use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 fn named(module: &Module, name: &str) -> ValueId {
     module
         .values()
-        .find(|&(id, _)| module.name(id).unwrap() == Some(name))
+        .find(|&(id, _)| module.name_str(id).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -281,7 +281,7 @@ fn phis_selects_freezes_and_nonzero_constant_geps_are_endpoints() {
         }
         let (_, global) = module
             .globals()
-            .find(|(_, global)| module.name(global.value).unwrap() == Some("offset"))
+            .find(|(_, global)| module.name_str(global.value).unwrap() == Some("offset"))
             .unwrap();
         let gep = module
             .operand(global.initializer.unwrap())

@@ -4,7 +4,7 @@ const SOURCE: &str = include_str!("../fixtures/landingpad_split.ll");
 fn block(m: &Module, name: &str) -> BlockId {
     m.functions()
         .flat_map(|(_, f)| f.blocks().iter().copied())
-        .find(|&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn stable(m: &Module) -> String {
@@ -71,7 +71,7 @@ fn clones_unwind_dispatch_and_preserves_existing_phi_and_exception_identities() 
     assert_eq!(m.instruction(phi).unwrap().operands(), slots);
     assert_eq!(m.instruction(pad).unwrap().opcode, Opcode::Phi);
     assert_eq!(m.instruction(pad).unwrap().result, Some(pad_result));
-    assert_eq!(m.name(pad_result).unwrap(), Some("pad"));
+    assert_eq!(m.name_str(pad_result).unwrap(), Some("pad"));
     assert_eq!(m.value(pad_result).unwrap().uses(), uses);
     for (index, split) in splits.iter().enumerate() {
         assert_eq!(split.source, sources[index]);

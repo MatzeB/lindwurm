@@ -120,6 +120,7 @@ impl Module {
         let value = self.function(function)?.value;
         Ok(self
             .name(value)?
+            .and_then(|name| std::str::from_utf8(name).ok())
             .and_then(crate::llvm_ir::IntrinsicImmediateParameters::lookup))
     }
 

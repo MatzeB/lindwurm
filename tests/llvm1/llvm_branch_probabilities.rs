@@ -66,7 +66,7 @@ fn branch_probabilities_match_llvm() {
         if data.blocks().is_empty() {
             continue;
         }
-        let name = module.name(data.value).unwrap().unwrap().to_string();
+        let name = module.name_str(data.value).unwrap().unwrap().to_string();
         for (block, slots) in llvm_branch_probabilities(&module, function, None).unwrap() {
             let successors = module.successors(block).unwrap();
             let edges: Vec<u64> = successors
@@ -81,7 +81,7 @@ fn branch_probabilities_match_llvm() {
                 })
                 .collect();
             let label = module
-                .name(module.block(block).unwrap().value)
+                .name_str(module.block(block).unwrap().value)
                 .unwrap()
                 .unwrap()
                 .to_string();

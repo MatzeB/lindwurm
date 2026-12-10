@@ -31,7 +31,7 @@ fn main() -> Result<(), String> {
         DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
     llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).map_err(|e| e.to_string())?;
     for (function, data) in module.functions().filter(|(_, f)| !f.declaration) {
-        let function_name = module.name(data.value).unwrap().unwrap();
+        let function_name = module.name_str(data.value).unwrap().unwrap();
         let info = module.loop_info(function).map_err(|e| e.to_string())?;
         let labels = labels(&module, data.blocks());
         let mut analysis =
@@ -39,7 +39,7 @@ fn main() -> Result<(), String> {
         for natural in info.loops() {
             let header = natural.header();
             let name = module
-                .name(module.block(header).unwrap().value)
+                .name_str(module.block(header).unwrap().value)
                 .unwrap()
                 .unwrap_or("?");
             let report = collect_counter_uses(&mut analysis, header).map_err(|e| e.to_string())?;
@@ -93,7 +93,7 @@ fn main() -> Result<(), String> {
                     let base = use_
                         .expression
                         .base
-                        .and_then(|value| module.name(value).unwrap())
+                        .and_then(|value| module.name_str(value).unwrap())
                         .unwrap_or("-");
                     let roles = use_
                         .operands
@@ -151,7 +151,7 @@ fn main() -> Result<(), String> {
                     let base = use_
                         .expression
                         .base
-                        .and_then(|value| module.name(value).unwrap())
+                        .and_then(|value| module.name_str(value).unwrap())
                         .unwrap_or("-");
                     println!(
                         "{function_name}\t{name}\tuse\t{index}\t{}\t{}\t{slots}\t{}\t{base}\t{}\t{}",
@@ -196,7 +196,7 @@ fn labels(
     let mut labels = HashMap::default();
     for &block in blocks {
         let name = module
-            .name(module.block(block).unwrap().value)
+            .name_str(module.block(block).unwrap().value)
             .unwrap()
             .unwrap_or("?");
         for (index, &id) in module

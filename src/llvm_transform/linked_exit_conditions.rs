@@ -354,12 +354,14 @@ pub fn prepare_lsr_exit_conditions(
                     report.moved.push(decision.condition);
                     decision.condition
                 } else {
-                    let termcond = format!(
-                        "{}.termcond",
+                    let termcond = [
                         module
                             .name(module.block(header)?.value)?
-                            .unwrap_or_default()
-                    );
+                            .unwrap_or_default(),
+                        b".termcond",
+                    ]
+                    .concat();
+
                     let cloned = module.clone_instruction_before(
                         decision.condition,
                         decision.branch,

@@ -16,7 +16,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(path)?)?;
     let function = module
         .functions()
-        .find(|(_, f)| module.name(f.value).ok().flatten() == Some(function_name.as_str()))
+        .find(|(_, f)| module.name_str(f.value).ok().flatten() == Some(function_name.as_str()))
         .map(|(id, _)| id)
         .ok_or("function not found")?;
     let header = module
@@ -25,7 +25,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .copied()
         .find(|&b| {
-            module.name(module.block(b).unwrap().value).ok().flatten() == Some(header_name.as_str())
+            module
+                .name_str(module.block(b).unwrap().value)
+                .ok()
+                .flatten()
+                == Some(header_name.as_str())
         })
         .ok_or("loop header not found")?;
     if simplify {

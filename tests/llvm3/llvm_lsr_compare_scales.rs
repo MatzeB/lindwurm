@@ -7,7 +7,7 @@ use llparse::{llvm_parse, llvm_transform::x86_default_data_layout};
 use num_bigint::BigInt;
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -16,7 +16,7 @@ fn header(m: &Module, f: FunctionId) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some("loop"))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some("loop"))
         .unwrap()
 }
 fn value(m: &Module, f: FunctionId, name: &str) -> ValueId {
@@ -31,7 +31,7 @@ fn value(m: &Module, f: FunctionId, name: &str) -> ValueId {
                 .iter()
                 .filter_map(|&i| m.instruction(i).unwrap().result)
         }))
-        .find(|&v| m.name(v).unwrap() == Some(name))
+        .find(|&v| m.name_str(v).unwrap() == Some(name))
         .unwrap()
 }
 fn range(low: i64, high: i64) -> Option<ValueRange> {
@@ -240,7 +240,7 @@ fn compare_plan<'a>(
         .iter()
         .position(|u| {
             u.group.fixups.iter().any(|fix| {
-                m.name(m.instruction(fix.user).unwrap().result.unwrap())
+                m.name_str(m.instruction(fix.user).unwrap().result.unwrap())
                     .unwrap()
                     == Some("test")
             })
@@ -406,7 +406,7 @@ fn comparison_groups_with_offset_ranges_are_not_rescaled() {
         .iter()
         .position(|u| {
             u.fixups.iter().any(|fix| {
-                m.name(m.instruction(fix.user).unwrap().result.unwrap())
+                m.name_str(m.instruction(fix.user).unwrap().result.unwrap())
                     .unwrap()
                     == Some("test")
             })

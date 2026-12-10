@@ -157,7 +157,7 @@ pub fn simplify_loop(
         let header_name = module
             .name(module.block(header)?.value)?
             .unwrap_or_default()
-            .to_string();
+            .to_vec();
         let suffix = if plan.latch {
             "backedge"
         } else if plan.destination == header {
@@ -168,7 +168,7 @@ pub fn simplify_loop(
         let split = module.split_predecessors_unverified(
             plan.destination,
             &plan.sources,
-            Some(format!("{header_name}.{suffix}").into()),
+            Some([&header_name[..], b".", suffix.as_bytes()].concat().into()),
         )?;
         if plan.latch {
             // Python places the merged latch after its last original source.

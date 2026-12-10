@@ -13,7 +13,7 @@ fn calls(module: &Module) -> Vec<InstructionId> {
 fn named(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -90,7 +90,9 @@ fn implicit_invoke_uses_the_variadic_prototype_without_losing_cfg_destinations()
     assert_eq!(instruction.call_operands().unwrap().destinations.len(), 2);
     let target = module.called_function(id).unwrap().unwrap();
     assert_eq!(
-        module.name(module.function(target).unwrap().value).unwrap(),
+        module
+            .name_str(module.function(target).unwrap().value)
+            .unwrap(),
         Some("llvm.experimental.patchpoint.void")
     );
     assert!(module.function(target).unwrap().variadic);

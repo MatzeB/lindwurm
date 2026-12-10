@@ -25,7 +25,7 @@ fn render_term(
 ) -> String {
     use llparse::llvm_analysis::recurrence::Factor;
     match context.term(id).unwrap() {
-        Term::Value(value) => module.name(*value).unwrap().unwrap_or("?").to_string(),
+        Term::Value(value) => module.name_str(*value).unwrap().unwrap_or("?").to_string(),
         Term::Extended {
             value,
             signed,
@@ -43,7 +43,7 @@ fn render_term(
         } => format!(
             "r{}({};{})",
             module
-                .name(module.block(*header).unwrap().value)
+                .name_str(module.block(*header).unwrap().value)
                 .unwrap()
                 .unwrap(),
             encode(context, module, start),
@@ -799,7 +799,7 @@ fn enclosing_recurrences_normalize_and_evaluate_across_independent_iterations() 
             .unwrap();
     let (function, data) = module
         .functions()
-        .find(|(_, data)| module.name(data.value).unwrap() == Some("three_levels"))
+        .find(|(_, data)| module.name_str(data.value).unwrap() == Some("three_levels"))
         .unwrap();
     let info = module.loop_info(function).unwrap();
     let header = |name| {
@@ -807,7 +807,7 @@ fn enclosing_recurrences_normalize_and_evaluate_across_independent_iterations() 
             .iter()
             .find(|natural| {
                 module
-                    .name(module.block(natural.header()).unwrap().value)
+                    .name_str(module.block(natural.header()).unwrap().value)
                     .unwrap()
                     == Some(name)
             })
@@ -917,7 +917,7 @@ fn enclosing_recurrence_constructors_validate_scope_widths_and_ownership() {
             .unwrap();
     let (function, data) = module
         .functions()
-        .find(|(_, data)| module.name(data.value).unwrap() == Some("three_levels"))
+        .find(|(_, data)| module.name_str(data.value).unwrap() == Some("three_levels"))
         .unwrap();
     let entry = data.blocks()[0];
     let info = module.loop_info(function).unwrap();
@@ -972,7 +972,7 @@ fn enclosing_recurrence_constructors_validate_scope_widths_and_ownership() {
     assert_eq!(context.term_count(), before);
     let other = module
         .functions()
-        .find(|(_, data)| module.name(data.value).unwrap() == Some("nested"))
+        .find(|(_, data)| module.name_str(data.value).unwrap() == Some("nested"))
         .unwrap()
         .1
         .arguments()[0];

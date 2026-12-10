@@ -6,7 +6,7 @@ use llparse::{llvm_parse, llvm_print};
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -74,8 +74,8 @@ fn copies_preserve_properties_metadata_and_original_uses_with_fresh_identity() {
     assert_eq!(module.operand(cloned.operands()[0]).unwrap().value, Some(y));
     assert_eq!(module.value_uses(original_result).unwrap(), uses);
     assert!(module.value_uses(result).unwrap().is_empty());
-    assert_eq!(module.name(result).unwrap(), Some("copy"));
-    assert_eq!(module.name(original_result).unwrap(), Some("r"));
+    assert_eq!(module.name_str(result).unwrap(), Some("copy"));
+    assert_eq!(module.name_str(original_result).unwrap(), Some("r"));
     assert!(!module.use_list_order_is_active(hint).unwrap());
     assert_eq!(
         module
@@ -345,7 +345,7 @@ fn invalid_remapped_properties_roll_back_after_allocation_and_staged_sources_nee
         .unwrap();
     assert_eq!(
         module
-            .name(module.instruction(copy).unwrap().result.unwrap())
+            .name_str(module.instruction(copy).unwrap().result.unwrap())
             .unwrap(),
         Some("failed")
     );

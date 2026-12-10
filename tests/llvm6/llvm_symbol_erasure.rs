@@ -7,14 +7,14 @@ use llparse::{llvm_parse, llvm_print};
 fn global(module: &Module, name: &str) -> GlobalId {
     module
         .globals()
-        .find(|(_, g)| module.name(g.value).unwrap() == Some(name))
+        .find(|(_, g)| module.name_str(g.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }

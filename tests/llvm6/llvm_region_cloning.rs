@@ -2,7 +2,7 @@ use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -55,7 +55,7 @@ fn whole_loop_maps_cross_block_phis_and_ssa_in_requested_layout_order() {
             (m.block(old).unwrap().value, m.block(new).unwrap().value)
         );
         assert_eq!(
-            m.name(m.block(new).unwrap().value).unwrap(),
+            m.name_str(m.block(new).unwrap().value).unwrap(),
             Some(format!("copy{index}").as_str())
         );
         let expected: Vec<_> = m

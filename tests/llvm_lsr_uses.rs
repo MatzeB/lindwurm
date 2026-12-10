@@ -17,7 +17,7 @@ mod recurrence_format;
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -27,7 +27,7 @@ fn block(module: &Module, f: FunctionId, name: &str) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&&b| module.name_str(module.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn value(module: &Module, f: FunctionId, name: &str) -> ValueId {
@@ -43,7 +43,7 @@ fn value(module: &Module, f: FunctionId, name: &str) -> ValueId {
                 .iter()
                 .filter_map(|&i| module.instruction(i).unwrap().result)
         }))
-        .find(|&v| module.name(v).unwrap() == Some(name))
+        .find(|&v| module.name_str(v).unwrap() == Some(name))
         .unwrap()
 }
 fn instruction(module: &Module, value: ValueId) -> InstructionId {
@@ -57,13 +57,13 @@ fn user_named(module: &Module, use_: &ClassifiedCounterUse, name: &str) -> bool 
         .instruction(use_.counter_use.user)
         .unwrap()
         .result
-        .is_some_and(|v| module.name(v).unwrap() == Some(name))
+        .is_some_and(|v| module.name_str(v).unwrap() == Some(name))
 }
 fn labels(module: &Module, f: FunctionId) -> HashMap<InstructionId, (usize, String)> {
     let mut map = HashMap::default();
     for &b in module.function(f).unwrap().blocks() {
         let name = module
-            .name(module.block(b).unwrap().value)
+            .name_str(module.block(b).unwrap().value)
             .unwrap()
             .unwrap();
         for (index, &id) in module.block(b).unwrap().instructions().iter().enumerate() {
@@ -81,11 +81,11 @@ fn encode(
     let module = analysis.module();
     let labels = labels(module, analysis.function());
     let name = module
-        .name(module.function(analysis.function()).unwrap().value)
+        .name_str(module.function(analysis.function()).unwrap().value)
         .unwrap()
         .unwrap();
     let header = module
-        .name(module.block(header).unwrap().value)
+        .name_str(module.block(header).unwrap().value)
         .unwrap()
         .unwrap();
     let mut rows = Vec::new();
@@ -94,7 +94,7 @@ fn encode(
         let base = use_
             .expression
             .base
-            .and_then(|v| module.name(v).unwrap())
+            .and_then(|v| module.name_str(v).unwrap())
             .unwrap_or("-");
         let roles = use_
             .operands
@@ -182,9 +182,9 @@ fn initial_classification_matches_python_and_documented_slot_roles_in_both_order
                     let classified =
                         classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
                     assert_eq!(raw, old);
-                    let fname = module.name(data.value).unwrap().unwrap();
+                    let fname = module.name_str(data.value).unwrap().unwrap();
                     let hname = module
-                        .name(module.block(header).unwrap().value)
+                        .name_str(module.block(header).unwrap().value)
                         .unwrap()
                         .unwrap();
                     let expected: Vec<_> = rows

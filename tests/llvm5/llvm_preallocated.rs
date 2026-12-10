@@ -5,7 +5,7 @@ const SOURCE: &str = include_str!("../fixtures/preallocated_frame.ll");
 fn named(module: &Module, name: &str) -> ValueId {
     module
         .values()
-        .find(|(id, _)| module.name(*id).unwrap() == Some(name))
+        .find(|(id, _)| module.name_str(*id).unwrap() == Some(name))
         .unwrap()
         .0
 }

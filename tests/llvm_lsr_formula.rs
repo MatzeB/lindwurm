@@ -40,11 +40,11 @@ fn initial_formulas_match_python_in_both_loop_orders_and_reconstruct_group_expre
         llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
-            let fname = module.name(data.value).unwrap().unwrap();
+            let fname = module.name_str(data.value).unwrap().unwrap();
             let mut labels = HashMap::default();
             for &block in data.blocks() {
                 let name = module
-                    .name(module.block(block).unwrap().value)
+                    .name_str(module.block(block).unwrap().value)
                     .unwrap()
                     .unwrap();
                 for (i, &instruction) in module
@@ -70,7 +70,7 @@ fn initial_formulas_match_python_in_both_loop_orders_and_reconstruct_group_expre
                 }
                 for header in headers {
                     let hname = module
-                        .name(module.block(header).unwrap().value)
+                        .name_str(module.block(header).unwrap().value)
                         .unwrap()
                         .unwrap();
                     let raw = collect_counter_uses(&mut analysis, header).unwrap();
@@ -163,7 +163,7 @@ fn canonicalization_preserves_reconstruction_and_register_multiplicity() {
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_registers.ll")).unwrap();
     let f = module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some("divisible"))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some("divisible"))
         .unwrap()
         .0;
     let mut analysis =
@@ -180,7 +180,7 @@ fn canonicalization_preserves_reconstruction_and_register_multiplicity() {
                 .instruction(i)
                 .unwrap()
                 .result
-                .filter(|&v| module.name(v).unwrap() == Some("iv"))
+                .filter(|&v| module.name_str(v).unwrap() == Some("iv"))
         })
         .unwrap();
     let recurrence = analysis.describe_any(header, iv).unwrap().unwrap();
@@ -301,7 +301,7 @@ fn initial_match_splits_opaque_loop_local_terms_and_local_pointer_bases() {
                     .instruction(i)
                     .unwrap()
                     .result
-                    .filter(|&v| module.name(v).unwrap() == Some(name))
+                    .filter(|&v| module.name_str(v).unwrap() == Some(name))
             })
             .unwrap();
         let expression = analysis.describe_any(header, value).unwrap().unwrap();
@@ -401,7 +401,7 @@ fn legality_checks_offset_endpoints_and_unit_scale_fallback_without_costs() {
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_registers.ll")).unwrap();
     let f = module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some("divisible"))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some("divisible"))
         .unwrap()
         .0;
     let mut analysis =

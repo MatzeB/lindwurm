@@ -4,7 +4,7 @@ use llparse::{llvm_parse, llvm_print, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_exit_conditions.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -13,7 +13,7 @@ fn block(m: &Module, f: FunctionId, name: &str) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn instruction(m: &Module, f: FunctionId, name: &str) -> InstructionId {
@@ -27,7 +27,7 @@ fn instruction(m: &Module, f: FunctionId, name: &str) -> InstructionId {
             m.instruction(id)
                 .unwrap()
                 .result
-                .is_some_and(|v| m.name(v).unwrap() == Some(name))
+                .is_some_and(|v| m.name_str(v).unwrap() == Some(name))
         })
         .unwrap()
 }
@@ -75,7 +75,7 @@ fn exits_match_expected_eligibility_and_use_the_earliest_dominating_anchor() {
             .post_increment_uses()
             .iter()
             .map(|&(id, _)| {
-                m.name(m.block(m.instruction(id).unwrap().parent).unwrap().value)
+                m.name_str(m.block(m.instruction(id).unwrap().parent).unwrap().value)
                     .unwrap()
                     .unwrap()
             })

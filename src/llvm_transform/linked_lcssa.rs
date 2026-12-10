@@ -28,7 +28,8 @@ fn exit_phi(
         operands.extend([value, module.block(predecessor)?.value]);
     }
     // Python names it after the value, which may have no name.
-    let name = format!("{}.lcssa", module.name(value)?.unwrap_or_default());
+    let name = [module.name(value)?.unwrap_or_default(), b".lcssa"].concat();
+
     module.insert_instruction_with_operands_before(
         anchor,
         Opcode::Phi,

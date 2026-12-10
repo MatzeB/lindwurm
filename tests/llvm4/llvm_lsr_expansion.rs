@@ -8,7 +8,7 @@ use llparse::llvm_transform::{
 use llparse::{llvm_parse, llvm_print};
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -25,7 +25,7 @@ fn value(m: &Module, f: FunctionId, name: &str) -> ValueId {
                 .iter()
                 .filter_map(|&i| m.instruction(i).unwrap().result)
         }))
-        .find(|&v| m.name(v).unwrap() == Some(name))
+        .find(|&v| m.name_str(v).unwrap() == Some(name))
         .unwrap()
 }
 fn block(m: &Module, f: FunctionId, name: &str) -> BlockId {
@@ -33,7 +33,7 @@ fn block(m: &Module, f: FunctionId, name: &str) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn terminator(m: &Module, b: BlockId) -> InstructionId {
@@ -207,7 +207,7 @@ fn post_increment_reads_have_separate_cache_entries_and_positions() {
             m.instruction(i)
                 .unwrap()
                 .result
-                .is_some_and(|v| m.name(v).unwrap() == Some("next"))
+                .is_some_and(|v| m.name_str(v).unwrap() == Some("next"))
         })
         .unwrap();
     let mut analysis =

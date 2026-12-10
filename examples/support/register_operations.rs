@@ -12,7 +12,7 @@ fn encode(analysis: &LoopRecurrences<'_>, value: &Register) -> String {
         llparse::llvm_print::display_type(module, &value.ty).unwrap(),
         value
             .base
-            .and_then(|v| module.name(v).unwrap())
+            .and_then(|v| module.name_str(v).unwrap())
             .unwrap_or("-"),
         recurrence_format::linear(analysis.expressions(), module, &value.start),
         recurrence_format::linear(analysis.expressions(), module, &value.step)
@@ -26,7 +26,7 @@ pub fn rows(
     let module = analysis.module();
     let mut rows = Vec::new();
     for &value in values {
-        let Some(name) = module.name(value)? else {
+        let Some(name) = module.name_str(value)? else {
             continue;
         };
         let Some(expression) = analysis.describe_any(header, value)? else {
@@ -48,7 +48,7 @@ pub fn rows(
         let outer = outer
             .map(|term| match analysis.expressions().term(term).unwrap() {
                 llparse::llvm_analysis::recurrence::Term::Recurrence { header, .. } => module
-                    .name(module.block(*header).unwrap().value)
+                    .name_str(module.block(*header).unwrap().value)
                     .unwrap()
                     .unwrap(),
                 _ => unreachable!(),
@@ -59,7 +59,9 @@ pub fn rows(
             constant
                 .map(|c| c.to_string())
                 .unwrap_or_else(|| "-".into()),
-            unknown.and_then(|v| module.name(v).unwrap()).unwrap_or("-"),
+            unknown
+                .and_then(|v| module.name_str(v).unwrap())
+                .unwrap_or("-"),
             parts.len()
         ));
         for (index, part) in parts.iter().enumerate() {

@@ -52,7 +52,7 @@ fn ir<T>(result: std::result::Result<T, crate::llvm_ir::IrError>) -> Result<T> {
 }
 
 /// The name of the intrinsic `call` calls, if it calls one.
-fn intrinsic(module: &Module, call: InstructionId) -> Result<Option<String>> {
+fn intrinsic(module: &Module, call: InstructionId) -> Result<Option<&[u8]>> {
     let instruction = ir(module.instruction(call))?;
     if !instruction.opcode.is_call_like() {
         return Ok(None);
@@ -60,8 +60,8 @@ fn intrinsic(module: &Module, call: InstructionId) -> Result<Option<String>> {
     let Some(function) = ir(module.called_function(call))? else {
         return Ok(None);
     };
-    let name = ir(module.name(ir(module.function(function))?.value))?.unwrap_or("");
-    Ok(name.starts_with("llvm.").then(|| name.to_string()))
+    let name = ir(module.name(ir(module.function(function))?.value))?.unwrap_or_default();
+    Ok(name.starts_with(b"llvm.").then_some(name))
 }
 
 /// Lower as the module docs say; the receivers, in function order.
@@ -69,7 +69,7 @@ pub fn lower_builtin_sjlj(module: &mut Module, function: FunctionId) -> Result<V
     let mut setjmps = Vec::new();
     for &block in ir(module.function(function))?.blocks() {
         for &instruction in ir(module.block(block))?.instructions() {
-            if intrinsic(module, instruction)?.as_deref() == Some(SJLJ_SETJMP) {
+            if intrinsic(module, instruction)? == Some(SJLJ_SETJMP.as_bytes()) {
                 setjmps.push(instruction);
             }
         }
@@ -95,7 +95,7 @@ pub fn lower_builtin_longjmp(module: &mut Module, function: FunctionId) -> Resul
     let pointer = Type::Pointer { address_space: 0 };
     for block in ir(module.function(function))?.blocks().to_vec() {
         for call in ir(module.block(block))?.instructions().to_vec() {
-            if intrinsic(module, call)?.as_deref() != Some(SJLJ_LONGJMP) {
+            if intrinsic(module, call)? != Some(SJLJ_LONGJMP.as_bytes()) {
                 continue;
             }
             let function_type = Type::Function {
@@ -139,11 +139,11 @@ pub fn lower_builtin_longjmp(module: &mut Module, function: FunctionId) -> Resul
 }
 
 /// The name of `block` as a base for the names of blocks made from it.
-fn block_base(module: &Module, block: BlockId) -> Result<String> {
+fn block_base(module: &Module, block: BlockId) -> Result<Vec<u8>> {
     let value = ir(module.block(block))?.value;
     Ok(match ir(module.value_name(value))? {
-        Some(ValueName::Named(name)) => String::from_utf8_lossy(name).into_owned(),
-        _ => "bb".to_string(),
+        Some(ValueName::Named(name)) => name.clone(),
+        _ => b"bb".to_vec(),
     })
 }
 
@@ -167,9 +167,10 @@ fn lower_builtin_setjmp(
     let next = *instructions
         .get(index + 1)
         .ok_or("a setjmp that ends its block")?;
-    let arrival_name = namer.name(&format!("{base}.arrival"));
+    let arrival_name = namer.name([&base[..], b".arrival"].concat());
     let arrival = ir(module.split_block_before(next, Some(arrival_name)))?;
-    let receiver_name = namer.name(&format!("{base}.receiver"));
+    let receiver_name = namer.name([&base[..], b".receiver"].concat());
+
     let receiver = ir(module.append_block(function, Some(receiver_name)))?;
     let mut order = ir(module.function(function))?.blocks().to_vec();
     order.retain(|&b| b != receiver);

@@ -12,7 +12,7 @@ mod recurrence_format;
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, data)| module.name(data.value).unwrap() == Some(name))
+        .find(|(_, data)| module.name_str(data.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -22,7 +22,7 @@ fn block(module: &Module, function: FunctionId, name: &str) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&&b| module.name_str(module.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn value(module: &Module, function: FunctionId, name: &str) -> ValueId {
@@ -38,7 +38,7 @@ fn value(module: &Module, function: FunctionId, name: &str) -> ValueId {
                 .iter()
                 .filter_map(|&id| module.instruction(id).unwrap().result)
         }))
-        .find(|&id| module.name(id).unwrap() == Some(name))
+        .find(|&id| module.name_str(id).unwrap() == Some(name))
         .unwrap()
 }
 fn instruction(module: &Module, value: ValueId) -> InstructionId {
@@ -51,7 +51,7 @@ fn labels(module: &Module, function: FunctionId) -> HashMap<InstructionId, (usiz
     let mut labels = HashMap::default();
     for &block in module.function(function).unwrap().blocks() {
         let name = module
-            .name(module.block(block).unwrap().value)
+            .name_str(module.block(block).unwrap().value)
             .unwrap()
             .unwrap();
         for (index, &id) in module
@@ -70,11 +70,11 @@ fn encode(analysis: &LoopRecurrences<'_>, header: BlockId, report: &CounterUses)
     let module = analysis.module();
     let labels = labels(module, analysis.function());
     let name = module
-        .name(module.function(analysis.function()).unwrap().value)
+        .name_str(module.function(analysis.function()).unwrap().value)
         .unwrap()
         .unwrap();
     let header = module
-        .name(module.block(header).unwrap().value)
+        .name_str(module.block(header).unwrap().value)
         .unwrap()
         .unwrap();
     let mut rows = Vec::new();
@@ -89,7 +89,7 @@ fn encode(analysis: &LoopRecurrences<'_>, header: BlockId, report: &CounterUses)
         let base = use_
             .expression
             .base
-            .and_then(|value| module.name(value).unwrap())
+            .and_then(|value| module.name_str(value).unwrap())
             .unwrap_or("-");
         rows.push(format!(
             "{name}\t{header}\tuse\t{index}\t{}\t{}\t{slots}\t{}\t{base}\t{}\t{}",
@@ -153,10 +153,10 @@ fn counter_users_and_processed_sets_match_python_in_both_loop_orders() {
                 for header in headers {
                     let report = collect_counter_uses(&mut analysis, header).unwrap();
                     let header_name = module
-                        .name(module.block(header).unwrap().value)
+                        .name_str(module.block(header).unwrap().value)
                         .unwrap()
                         .unwrap();
-                    let function_name = module.name(data.value).unwrap().unwrap();
+                    let function_name = module.name_str(data.value).unwrap().unwrap();
                     let expected: Vec<_> = rows
                         .iter()
                         .filter(|row| {

@@ -167,7 +167,7 @@ fn native_encodings_match_llvm_integer_conversion_without_host_float_rounding() 
                     && m.instruction(i)
                         .unwrap()
                         .result
-                        .is_some_and(|v| m.name(v).unwrap() == Some("expected.bits"))
+                        .is_some_and(|v| m.name_str(v).unwrap() == Some("expected.bits"))
             })
             .unwrap();
         m.set_operand(m.instruction(expected).unwrap().operands()[0], literal)

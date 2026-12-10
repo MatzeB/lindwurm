@@ -5,7 +5,7 @@ const SOURCE: &str = include_str!("../fixtures/lsr_unwind_edges.ll");
 fn block(m: &Module, name: &str) -> BlockId {
     m.functions()
         .flat_map(|(_, f)| f.blocks().iter().copied())
-        .find(|&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn stable(m: &Module) -> String {
@@ -46,7 +46,7 @@ fn shared_unwind_fixups_prepare_each_pad_once_and_keep_original_slots() {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();
     let f = m
         .functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some("f"))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some("f"))
         .unwrap()
         .0;
     let handler = block(&m, "handler");
@@ -82,7 +82,7 @@ fn mixed_normal_and_unwind_requests_do_not_reuse_changed_predecessor_labels() {
         let mut m = llvm_parse::parse_module(&source).unwrap();
         let f = m
             .functions()
-            .find(|(_, f)| m.name(f.value).unwrap() == Some("f"))
+            .find(|(_, f)| m.name_str(f.value).unwrap() == Some("f"))
             .unwrap()
             .0;
         let normal = m.block(block(&m, "latch")).unwrap().instructions()[0];

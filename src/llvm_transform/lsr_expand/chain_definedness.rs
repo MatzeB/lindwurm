@@ -229,7 +229,7 @@ entry:
                     let Some(value) = m.instruction(i).unwrap().result else {
                         continue;
                     };
-                    let Some(name) = m.name(value).unwrap() else {
+                    let Some(name) = m.name_str(value).unwrap() else {
                         continue;
                     };
                     if let Some(&(_, expected)) = expected.iter().find(|&&(label, _)| label == name)

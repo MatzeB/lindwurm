@@ -237,7 +237,9 @@ mod tests {
         let destination = module
             .functions()
             .flat_map(|(_, f)| f.blocks().iter().copied())
-            .find(|&b| module.name(module.block(b).unwrap().value).unwrap() == Some("handler"))
+            .find(|&b| {
+                module.name(module.block(b).unwrap().value).unwrap() == Some(&b"handler"[..])
+            })
             .unwrap();
         let plan = module.landingpad_split_plan(destination).unwrap();
         let before = format!("{module:?}");

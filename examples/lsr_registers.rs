@@ -32,7 +32,7 @@ fn main() -> Result<(), String> {
         DataLayout::for_module_with_default(&module, llvm_transform::x86_default_data_layout());
     llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).map_err(|e| e.to_string())?;
     for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
-        let fname = module.name(data.value).unwrap().unwrap();
+        let fname = module.name_str(data.value).unwrap().unwrap();
         let values: Vec<_> = data
             .arguments()
             .iter()
@@ -56,7 +56,7 @@ fn main() -> Result<(), String> {
             .collect();
         for header in headers {
             let hname = module
-                .name(module.block(header).unwrap().value)
+                .name_str(module.block(header).unwrap().value)
                 .unwrap()
                 .unwrap();
             for row in register_operations::rows(&mut analysis, header, &values)

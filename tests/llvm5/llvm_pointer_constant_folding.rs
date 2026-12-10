@@ -215,7 +215,7 @@ fn folded_callees_recover_native_return_contracts_and_intrinsic_protocols() {
     .unwrap();
     let (function, data) = module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some("f"))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some("f"))
         .unwrap();
     let parameter = data.arguments()[0];
     let block = module.function(function).unwrap().blocks()[0];

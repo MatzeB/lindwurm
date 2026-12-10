@@ -14,7 +14,7 @@ fn main() -> Result<(), String> {
     let module = llvm_parse::parse_module(&source).map_err(|e| format!("{e:?}"))?;
     let layout = DataLayout::for_module_with_default(&module, x86_default_data_layout());
     for (function, data) in module.functions().filter(|(_, f)| !f.declaration) {
-        let name = module.name(data.value).unwrap().unwrap();
+        let name = module.name_str(data.value).unwrap().unwrap();
         let info = module.loop_info(function).map_err(|e| e.to_string())?;
         let mut analysis =
             LoopRecurrences::new(&module, function, &layout).map_err(|e| e.to_string())?;
@@ -34,7 +34,7 @@ fn main() -> Result<(), String> {
         for natural in info.loops() {
             let header = natural.header();
             let header_name = module
-                .name(module.block(header).unwrap().value)
+                .name_str(module.block(header).unwrap().value)
                 .unwrap()
                 .unwrap();
             let count = analysis
@@ -47,7 +47,7 @@ fn main() -> Result<(), String> {
                 .entry_guards(header)
                 .map_err(|e| e.to_string())?
                 .iter()
-                .map(|(&value, r)| (module.name(value).unwrap().unwrap(), r))
+                .map(|(&value, r)| (module.name_str(value).unwrap().unwrap(), r))
                 .collect();
             guards.sort_by_key(|(name, _)| *name);
             for (value, r) in guards {
@@ -57,7 +57,7 @@ fn main() -> Result<(), String> {
                 );
             }
             for &value in &values {
-                let Some(value_name) = module.name(value).unwrap() else {
+                let Some(value_name) = module.name_str(value).unwrap() else {
                     continue;
                 };
                 let Some(expression) = analysis

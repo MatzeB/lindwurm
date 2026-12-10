@@ -455,7 +455,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
         let values = crate::x86::emit::data::global_values(&llvm);
         let names: Vec<String> = values
             .iter()
-            .map(|&v| llvm.name(v).ok().flatten().unwrap_or("").to_string())
+            .map(|&v| llvm.name_str(v).ok().flatten().unwrap_or("").to_string())
             .collect();
         let renamed = crate::x86::emit::format::name_unnamed_globals(&names);
         for ((&value, old), new) in values.iter().zip(&names).zip(renamed) {
@@ -476,7 +476,7 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
                 || options
                     .functions
                     .iter()
-                    .any(|name| llvm.name(f.value).ok().flatten().unwrap_or("") == name)
+                    .any(|name| llvm.name_str(f.value).ok().flatten().unwrap_or("") == name)
         })
         .map(|(number, (id, _))| (id, number))
         .unzip();

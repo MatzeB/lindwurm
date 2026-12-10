@@ -12,7 +12,7 @@ fn named(m: &Module, name: &str) -> llparse::llvm_ir::ValueId {
                 .iter()
                 .filter_map(|&i| m.instruction(i).unwrap().result)
         }))
-        .find(|&v| m.name(v).unwrap() == Some(name))
+        .find(|&v| m.name_str(v).unwrap() == Some(name))
         .unwrap()
 }
 #[test]

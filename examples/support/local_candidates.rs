@@ -22,7 +22,9 @@ fn snapshot(analysis: &LoopRecurrences<'_>, plan: &CandidatePlan, stage: &str) -
                     format!(
                         "{}~{}~{}~{}",
                         llparse::llvm_print::display_type(module, &r.ty).unwrap(),
-                        r.base.and_then(|v| module.name(v).unwrap()).unwrap_or("-"),
+                        r.base
+                            .and_then(|v| module.name_str(v).unwrap())
+                            .unwrap_or("-"),
                         recurrence_format::linear(analysis.expressions(), module, &r.start),
                         recurrence_format::linear(analysis.expressions(), module, &r.step)
                     )
@@ -35,7 +37,7 @@ fn snapshot(analysis: &LoopRecurrences<'_>, plan: &CandidatePlan, stage: &str) -
                 formula.scale(),
                 formula
                     .base_global
-                    .and_then(|v| module.name(v).unwrap())
+                    .and_then(|v| module.name_str(v).unwrap())
                     .unwrap_or("-"),
                 formula.base_offset,
                 formula.unfolded_offset,
@@ -63,7 +65,7 @@ fn snapshot(analysis: &LoopRecurrences<'_>, plan: &CandidatePlan, stage: &str) -
                 llparse::llvm_print::display_type(module, &register.ty).unwrap(),
                 register
                     .base
-                    .and_then(|v| module.name(v).unwrap())
+                    .and_then(|v| module.name_str(v).unwrap())
                     .unwrap_or("-"),
                 recurrence_format::linear(analysis.expressions(), module, &register.start),
                 recurrence_format::linear(analysis.expressions(), module, &register.step)

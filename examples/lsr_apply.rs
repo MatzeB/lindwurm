@@ -13,7 +13,7 @@ fn run() -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     let f = m
         .functions()
-        .find(|(_, f)| m.name(f.value).ok().flatten() == Some(args[1].as_str()))
+        .find(|(_, f)| m.name_str(f.value).ok().flatten() == Some(args[1].as_str()))
         .map(|(f, _)| f)
         .ok_or("unknown function")?;
     let header = *m
@@ -21,7 +21,7 @@ fn run() -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(args[2].as_str()))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(args[2].as_str()))
         .ok_or("unknown header")?;
     let layout = DataLayout::for_module_with_default(&m, llvm_transform::x86_default_data_layout());
     llvm_transform::lower_scalar_geps_in_module(&mut m, &layout).map_err(|e| e.to_string())?;

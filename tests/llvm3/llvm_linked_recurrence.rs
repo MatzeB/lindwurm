@@ -5,7 +5,7 @@ use llparse::{llvm_parse, llvm_print};
 fn function(module: &Module) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some("f"))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some("f"))
         .unwrap()
         .0
 }
@@ -61,7 +61,7 @@ fn recurrence_facts_match_explicit_strength_reduction_inputs() {
         let facts = analyze_affine_recurrences(&module, function(&module)).unwrap();
         assert_eq!(facts.len(), usize::from(bits != 0), "{source}");
         for fact in facts {
-            let name = |id| module.name(id).unwrap().unwrap();
+            let name = |id| module.name_str(id).unwrap().unwrap();
             assert_eq!(name(module.block(fact.header).unwrap().value), header);
             assert_eq!(name(module.block(fact.preheader).unwrap().value), "entry");
             assert_eq!(name(module.block(fact.latch).unwrap().value), latch);

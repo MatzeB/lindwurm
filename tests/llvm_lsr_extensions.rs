@@ -14,7 +14,7 @@ use recurrence_eval::{Evaluator, unsigned};
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -31,7 +31,7 @@ fn named(module: &Module, f: FunctionId, name: &str) -> ValueId {
                 .iter()
                 .filter_map(|&i| module.instruction(i).unwrap().result)
         }))
-        .find(|&v| module.name(v).unwrap() == Some(name))
+        .find(|&v| module.name_str(v).unwrap() == Some(name))
         .unwrap()
 }
 #[test]
@@ -85,7 +85,7 @@ fn any_extensions_match_python_and_constant_folds_in_both_loop_orders_and_preser
         llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
-            let fname = module.name(data.value).unwrap().unwrap();
+            let fname = module.name_str(data.value).unwrap().unwrap();
             let values: Vec<_> = data
                 .arguments()
                 .iter()
@@ -113,7 +113,7 @@ fn any_extensions_match_python_and_constant_folds_in_both_loop_orders_and_preser
                 }
                 for header in headers {
                     let hname = module
-                        .name(module.block(header).unwrap().value)
+                        .name_str(module.block(header).unwrap().value)
                         .unwrap()
                         .unwrap();
                     let expected: Vec<_> = rows

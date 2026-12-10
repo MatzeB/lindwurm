@@ -18,7 +18,7 @@ use llparse::{llvm_parse, llvm_print};
 mod apply_formulas;
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -27,7 +27,7 @@ fn block(m: &Module, f: FunctionId, name: &str) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn value(m: &Module, f: FunctionId, name: &str) -> ValueId {
@@ -43,7 +43,7 @@ fn value(m: &Module, f: FunctionId, name: &str) -> ValueId {
                 .iter()
                 .filter_map(|&i| m.instruction(i).unwrap().result)
         }))
-        .find(|&v| m.name(v).unwrap() == Some(name))
+        .find(|&v| m.name_str(v).unwrap() == Some(name))
         .unwrap()
 }
 fn instruction(m: &Module, v: ValueId) -> InstructionId {

@@ -5,6 +5,7 @@
 //! with what LLVM's BranchProbabilityInfo reads from the IR: `!prof` branch weights,
 //! `unreachable`, calls of `noreturn` and `cold` functions, exception pads, and the
 //! comparison that decides a conditional branch.
+use crate::bytes::ByteStrExt;
 use crate::graph::branch_probability::{
     BranchFacts, FPH_NONTAKEN_WEIGHT, FPH_ORD_WEIGHT, FPH_TAKEN_WEIGHT, FPH_UNO_WEIGHT,
     PH_NONTAKEN_WEIGHT, PH_TAKEN_WEIGHT, UINT32_MAX, WEIGHT_COLD, WEIGHT_NORETURN,
@@ -42,7 +43,7 @@ pub fn function_attributes(
         && declared
             .iter()
             .all(|a| matches!(a, Attribute::String { .. }))
-        && let Some(table) = super::python_intrinsics::lookup(name)
+        && let Some(table) = name.to_str().and_then(super::python_intrinsics::lookup)
     {
         return Ok(table
             .iter()
@@ -344,6 +345,7 @@ impl Facts<'_> {
             .name(data.value)
             .ok()
             .flatten()
+            .and_then(<[u8]>::to_str)
             .is_some_and(is_comparison_library_function)
     }
 

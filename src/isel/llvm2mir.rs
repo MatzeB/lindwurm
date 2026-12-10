@@ -87,7 +87,7 @@ fn instruction_op(
         match callee.map(|v| &v.kind) {
             Some(ValueKind::Function(function)) => {
                 let name = llvm
-                    .name(llvm.function(*function)?.value)?
+                    .name_str(llvm.function(*function)?.value)?
                     .unwrap_or_default();
                 if name.starts_with("llvm.") {
                     return Ok(Some(if branching {
@@ -658,7 +658,7 @@ impl Transfer<'_> {
     }
 
     fn name_value(&mut self, value: MirValue, source: LlvmValueId) -> Result<(), Error> {
-        if let Some(name) = self.llvm.name(source)?
+        if let Some(name) = self.llvm.name_str(source)?
             && !name.is_empty()
         {
             let name = unique_name(&mut self.value_names, name);
@@ -807,7 +807,7 @@ impl Transfer<'_> {
         let value = self.llvm.value(source)?;
         match (&value.kind, &value.constant) {
             (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
-                let symbol = self.llvm.name(source)?.unwrap_or_default().to_string();
+                let symbol = self.llvm.name_str(source)?.unwrap_or_default().to_string();
                 let ty = self.printer.type_text(&value.ty)?;
                 let payload = if ty == "ptr" {
                     DataValue::Symbol(symbol)
@@ -979,7 +979,10 @@ pub fn llvm2mir(
         },
     };
     let plan = compute_state_plan(llvm, &layout_blocks, &policy)?;
-    let name = llvm.name(function.value)?.unwrap_or_default().to_string();
+    let name = llvm
+        .name_str(function.value)?
+        .unwrap_or_default()
+        .to_string();
     // The function's own arena; it joins the module with the function.
     let mut function_context = crate::mir::new_context();
     let mut mir_function = MIFunction::new(&mut function_context, name);
@@ -1015,7 +1018,7 @@ pub fn llvm2mir(
     let mut block_names = UniqueNames::default();
     let mut blocks = HashMap::default();
     for (index, &source) in layout_blocks.iter().enumerate() {
-        let label = match llvm.name(llvm.block(source)?.value)? {
+        let label = match llvm.name_str(llvm.block(source)?.value)? {
             Some(name) if !name.is_empty() => name.to_string(),
             _ if index == 0 => "entry".to_string(),
             _ => format!("bb{index}"),
@@ -1427,7 +1430,7 @@ fn clause_type_info(llvm: &LlvmModule, value: LlvmValueId) -> Result<Option<Stri
     match (&data.kind, &data.constant) {
         (_, Some(Constant::Null)) => Ok(None),
         (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
-            Ok(Some(llvm.name(value)?.unwrap_or_default().to_string()))
+            Ok(Some(llvm.name_str(value)?.unwrap_or_default().to_string()))
         }
         _ => unsupported("a landingpad clause that names no global".to_string()),
     }
@@ -1735,7 +1738,7 @@ fn call_fields(
             let target = llvm.function(*function)?;
             fields.set(
                 "callee_name",
-                llvm.name(target.value)?.unwrap_or_default().to_string(),
+                llvm.name_str(target.value)?.unwrap_or_default().to_string(),
             );
             let returned = convert(&target.return_attributes().iter().collect::<Vec<_>>())?;
             fields.set_if("callee_return_attributes", !returned.is_empty(), || {

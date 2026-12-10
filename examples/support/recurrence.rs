@@ -7,7 +7,7 @@ fn render_term(
 ) -> String {
     use llparse::llvm_analysis::recurrence::Factor;
     match context.term(id).unwrap() {
-        Term::Value(value) => module.name(*value).unwrap().unwrap_or("?").to_string(),
+        Term::Value(value) => module.name_str(*value).unwrap().unwrap_or("?").to_string(),
         Term::Extended {
             value,
             signed,
@@ -25,7 +25,7 @@ fn render_term(
         } => format!(
             "r{}({};{})",
             module
-                .name(module.block(*header).unwrap().value)
+                .name_str(module.block(*header).unwrap().value)
                 .unwrap()
                 .unwrap(),
             linear(context, module, start),

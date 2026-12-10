@@ -13,7 +13,7 @@ pub fn rows(
     let module = analysis.module();
     let mut rows = Vec::new();
     for &value in values {
-        let Some(name) = module.name(value)? else {
+        let Some(name) = module.name_str(value)? else {
             continue;
         };
         let Some(expression) = analysis.describe_any(header, value)? else {
@@ -28,7 +28,9 @@ pub fn rows(
                     format!(
                         "{}\t{}\t{}\t{}",
                         llparse::llvm_print::display_type(module, &r.ty).unwrap(),
-                        r.base.and_then(|v| module.name(v).unwrap()).unwrap_or("-"),
+                        r.base
+                            .and_then(|v| module.name_str(v).unwrap())
+                            .unwrap_or("-"),
                         recurrence_format::linear(analysis.expressions(), module, &r.start),
                         recurrence_format::linear(analysis.expressions(), module, &r.step)
                     )

@@ -680,7 +680,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(path)?)?;
     let function = module
         .functions()
-        .find(|(_, f)| module.name(f.value).ok().flatten() == Some(selected))
+        .find(|(_, f)| module.name_str(f.value).ok().flatten() == Some(selected))
         .map(|(id, _)| id)
         .ok_or("unknown function")?;
     let snapshot = Snapshot::capture(&module, function)?;

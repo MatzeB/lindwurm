@@ -64,7 +64,7 @@ fn old_alignment_moves_to_pointer_attributes_and_old_declarations_are_retired() 
         assert_eq!(alignment(props, 0), if index < 3 { Some(4) } else { None });
         let callee = module.called_function(call).unwrap().unwrap();
         if module
-            .name(module.function(callee).unwrap().value)
+            .name_str(module.function(callee).unwrap().value)
             .unwrap()
             .unwrap()
             .starts_with("llvm.memset")

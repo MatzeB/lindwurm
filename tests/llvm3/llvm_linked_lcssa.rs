@@ -6,7 +6,7 @@ fn block(module: &Module, name: &str) -> BlockId {
     module
         .functions()
         .flat_map(|(_, f)| f.blocks().iter().copied())
-        .find(|&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&b| module.name_str(module.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn stable(module: &Module) -> String {

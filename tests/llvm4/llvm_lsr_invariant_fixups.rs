@@ -18,7 +18,7 @@ use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("../fixtures/lsr_invariant_fixups.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -27,7 +27,7 @@ fn header(m: &Module, f: FunctionId) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some("loop"))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some("loop"))
         .unwrap()
 }
 fn plan(analysis: &mut LoopRecurrences<'_>, h: BlockId) -> CandidatePlan {
@@ -82,7 +82,7 @@ fn discovery_tracks_repeated_native_slots_and_classifies_phi_edges() {
                     continue;
                 }
                 additional.push(fixup.slot);
-                assert_eq!(m.name(fixup.operand).unwrap(), Some(operand), "{name}");
+                assert_eq!(m.name_str(fixup.operand).unwrap(), Some(operand), "{name}");
                 assert_eq!(fixup.fully_outside_loop, outside, "{name}");
                 assert_eq!(use_.group.all_fixups_outside_loop, outside, "{name}");
                 assert_eq!(use_.group.kind, UseKind::Basic);
@@ -146,7 +146,7 @@ fn discovery_walks_nested_algebra_and_enclosing_recurrence_inputs() {
             .iter()
             .flat_map(|u| u.group.fixups.iter())
             .filter(|f| !old.contains(&f.slot))
-            .map(|f| m.name(f.operand).unwrap().unwrap())
+            .map(|f| m.name_str(f.operand).unwrap().unwrap())
             .collect();
         assert_eq!(
             names,

@@ -18,7 +18,7 @@ fn main() -> Result<(), String> {
         llparse::llvm_transform::x86_default_data_layout(),
     );
     for (function, data) in module.functions().filter(|(_, data)| !data.declaration) {
-        let function_name = module.name(data.value).unwrap().unwrap_or("?");
+        let function_name = module.name_str(data.value).unwrap().unwrap_or("?");
         let info = module
             .loop_info(function)
             .map_err(|error| format!("{error:?}"))?;
@@ -40,11 +40,11 @@ fn main() -> Result<(), String> {
         for natural in info.loops() {
             let header = natural.header();
             let header_name = module
-                .name(module.block(header).unwrap().value)
+                .name_str(module.block(header).unwrap().value)
                 .unwrap()
                 .unwrap_or("?");
             for &value in &values {
-                let Some(name) = module.name(value).unwrap() else {
+                let Some(name) = module.name_str(value).unwrap() else {
                     continue;
                 };
                 let queries = if extended {
@@ -80,7 +80,7 @@ fn main() -> Result<(), String> {
                     };
                     let base = expression
                         .base
-                        .and_then(|value| module.name(value).unwrap())
+                        .and_then(|value| module.name_str(value).unwrap())
                         .unwrap_or("-");
                     let prefix = query
                         .map(|(signed, bits)| format!("{signed}\t{bits}\t"))

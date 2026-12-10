@@ -6,14 +6,14 @@ const SOURCE: &str = include_str!("../fixtures/block_address_targets.ll");
 fn value(m: &Module, name: &str) -> ValueId {
     for (_, function) in m.functions() {
         for &argument in function.arguments() {
-            if m.name(argument).unwrap() == Some(name) {
+            if m.name_str(argument).unwrap() == Some(name) {
                 return argument;
             }
         }
         for &block in function.blocks() {
             for &id in m.block(block).unwrap().instructions() {
                 if let Some(value) = m.instruction(id).unwrap().result
-                    && m.name(value).unwrap() == Some(name)
+                    && m.name_str(value).unwrap() == Some(name)
                 {
                     return value;
                 }

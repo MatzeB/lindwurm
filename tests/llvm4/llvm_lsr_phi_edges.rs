@@ -31,7 +31,7 @@ join:
 fn block(m: &Module, name: &str) -> BlockId {
     m.functions()
         .flat_map(|(_, f)| f.blocks().iter().copied())
-        .find(|&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn stable(m: &Module) -> String {
@@ -179,7 +179,7 @@ fn result_producing_normal_edges_prepare_without_a_critical_edge() {
         llvm_parse::parse_module(include_str!("../fixtures/lsr_invoke_phi_edge.ll")).unwrap();
     let f = m
         .functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some("f"))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some("f"))
         .unwrap()
         .0;
     let join = block(&m, "join");
@@ -282,12 +282,12 @@ indirect:
     .unwrap();
     let f = m
         .functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some("f"))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some("f"))
         .unwrap()
         .0;
     let g = m
         .functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some("g"))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some("g"))
         .unwrap()
         .0;
     let phi = m.block(block(&m, "loop")).unwrap().instructions()[0];

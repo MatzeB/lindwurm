@@ -16,7 +16,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let function = module
             .functions()
             .find(|(_, function)| {
-                !function.declaration && module.name(function.value).ok().flatten() == Some(name)
+                !function.declaration
+                    && module.name_str(function.value).ok().flatten() == Some(name)
             })
             .map(|(id, _)| id)
             .ok_or_else(|| format!("no definition of @{name}"))?;

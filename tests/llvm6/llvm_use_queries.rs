@@ -129,7 +129,7 @@ fn replacement_failure_rolls_back_all_selected_owners_and_use_order() {
     let old = symbol(&module, "anchor");
     let global = module
         .globals()
-        .find(|(_, global)| module.name(global.value).unwrap() == Some("offset"))
+        .find(|(_, global)| module.name_str(global.value).unwrap() == Some("offset"))
         .unwrap()
         .1;
     let new = module
@@ -188,7 +188,7 @@ fn related_selected_constant_inputs_validate_together_without_changing_other_use
     let mut module = llvm_parse::parse_module("@selector = global <2 x i32> <i32 0, i32 0>\n@field = global <2 x ptr> getelementptr ({ i32, i32 }, ptr null, i64 0, <2 x i32> <i32 0, i32 0>)\n@keep = global i32 0\n").unwrap();
     let selector = module
         .globals()
-        .find(|(_, global)| module.name(global.value).unwrap() == Some("selector"))
+        .find(|(_, global)| module.name_str(global.value).unwrap() == Some("selector"))
         .unwrap()
         .1;
     let vector = module
@@ -219,7 +219,7 @@ fn related_selected_constant_inputs_validate_together_without_changing_other_use
     assert_eq!(module.value_uses(old).unwrap().len(), 1);
     let keep = module
         .globals()
-        .find(|(_, global)| module.name(global.value).unwrap() == Some("keep"))
+        .find(|(_, global)| module.name_str(global.value).unwrap() == Some("keep"))
         .unwrap()
         .1;
     assert_eq!(

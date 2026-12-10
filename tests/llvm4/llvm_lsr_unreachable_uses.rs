@@ -5,7 +5,7 @@ use llparse::{
 const SOURCE: &str = include_str!("../fixtures/lsr_unreachable_uses.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -14,7 +14,7 @@ fn header(m: &Module, f: FunctionId) -> llparse::llvm_ir::BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some("loop"))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some("loop"))
         .unwrap()
 }
 fn stable(m: &Module) -> String {

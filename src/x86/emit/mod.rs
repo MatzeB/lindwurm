@@ -226,7 +226,7 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         .filter(|(_, f)| {
             f.declaration
                 && !ir
-                    .name(f.value)
+                    .name_str(f.value)
                     .ok()
                     .flatten()
                     .is_some_and(|n| defined.contains(n))

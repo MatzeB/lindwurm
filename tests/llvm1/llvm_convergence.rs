@@ -294,7 +294,7 @@ fn native_token_and_attribute_edits_update_queries_and_final_verification() {
     assert_eq!(llvm_print::print_module(&module).unwrap(), before);
     let target = module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some("conv"))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some("conv"))
         .unwrap()
         .0;
     module.set_function_attributes(target, vec![]).unwrap();

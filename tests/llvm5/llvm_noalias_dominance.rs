@@ -213,7 +213,11 @@ fn pinned_llvm_optional_verifier_cases_keep_their_expected_results() {
     let mut results = vec![];
     for (id, function) in module.functions().filter(|(_, f)| !f.blocks().is_empty()) {
         results.push((
-            module.name(function.value).unwrap().unwrap().to_string(),
+            module
+                .name_str(function.value)
+                .unwrap()
+                .unwrap()
+                .to_string(),
             checked(&module, id).is_some(),
         ));
     }

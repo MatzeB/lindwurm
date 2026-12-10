@@ -336,7 +336,7 @@ impl CandidatePlan {
                     continue;
                 }
                 if modeled(module, user)?
-                    || callee_name(module, user)?.is_some_and(|n| n.starts_with("llvm.lifetime."))
+                    || callee_name(module, user)?.is_some_and(|n| n.starts_with(b"llvm.lifetime."))
                 {
                     continue;
                 }

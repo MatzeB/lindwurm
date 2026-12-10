@@ -3,7 +3,7 @@ use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 fn named(module: &Module, name: &str) -> ValueId {
     module
         .values()
-        .find(|(id, _)| module.name(*id).unwrap() == Some(name))
+        .find(|(id, _)| module.name_str(*id).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -84,7 +84,7 @@ fn arguments_calls_loads_and_allocas_use_producer_facts() {
         Err(AlignmentQueryError::Layout(_))
     ));
     for (id, value) in module.values() {
-        if let Some(name) = module.name(id).unwrap()
+        if let Some(name) = module.name_str(id).unwrap()
             && matches!(value.ty, Type::Pointer { .. })
         {
             assert_eq!(

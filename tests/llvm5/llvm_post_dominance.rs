@@ -4,7 +4,7 @@ const SOURCE: &str = include_str!("../fixtures/post_dominance.ll");
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -14,7 +14,7 @@ fn block(module: &Module, f: FunctionId, name: &str) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&&b| module.name_str(module.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn stable(module: &Module) {

@@ -29,7 +29,7 @@ pub fn is_debug_call(llvm: &Module, instruction: InstructionId) -> bool {
     crate::isel::calls::direct_callee(llvm, instruction)
         .and_then(|callee| llvm.function(callee).ok())
         .and_then(|callee| llvm.name(callee.value).ok().flatten())
-        .is_some_and(|name| name.starts_with("llvm.dbg."))
+        .is_some_and(|name| name.starts_with(b"llvm.dbg."))
 }
 
 /// The debug items of a block: its records and its `llvm.dbg.*` calls.

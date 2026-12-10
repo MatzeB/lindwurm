@@ -2,6 +2,7 @@
 //! (`llvm_transform/strength_reduction.py`): per loop the uses with their initial formulas, and
 //! the plan that was chosen. `LLPARSE_LSR_DEBUG=1` prints it to standard output, so that the
 //! dumps of Rust and Python can be compared for any file (`scripts/lsr_debug_python.py`).
+use crate::bytes::ByteStrExt;
 use crate::llvm_analysis::lsr_candidates::CandidatePlan;
 use crate::llvm_analysis::lsr_fixups::FixupGroup;
 use crate::llvm_analysis::lsr_formula::Formula;
@@ -28,7 +29,7 @@ fn name(module: &Module, value: ValueId) -> String {
         .name(value)
         .ok()
         .flatten()
-        .map_or_else(|| "None".to_string(), str::to_string);
+        .map_or_else(|| "None".to_string(), |name| name.escaped().to_string());
     match module.value(value).map(|v| v.kind) {
         Ok(ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)) => {
             format!("@{text}")
@@ -42,7 +43,7 @@ fn block_name(module: &Module, block: BlockId) -> String {
         .block(block)
         .ok()
         .and_then(|b| module.name(b.value).ok().flatten())
-        .map_or_else(|| "None".to_string(), str::to_string)
+        .map_or_else(|| "None".to_string(), |name| name.escaped().to_string())
 }
 
 fn term(analysis: &LoopRecurrences<'_>, id: TermId) -> Term {
@@ -248,7 +249,7 @@ pub fn format_use(analysis: &LoopRecurrences<'_>, group: &FixupGroup) -> String 
                                     class_name(instruction.opcode)
                                 }
                             },
-                            str::to_string,
+                            |name| name.escaped().to_string(),
                         )
                 })
                 .unwrap_or_default();

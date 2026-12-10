@@ -20,14 +20,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     llvm_transform::lower_scalar_geps_in_module(&mut module, &layout)?;
     let function = module
         .functions()
-        .find(|(_, f)| module.name(f.value).ok().flatten() == Some(args[1].as_str()))
+        .find(|(_, f)| module.name_str(f.value).ok().flatten() == Some(args[1].as_str()))
         .map(|(id, _)| id)
         .ok_or("function not found")?;
     let blocks = module.function(function)?.blocks().to_vec();
     let header = blocks
         .iter()
         .copied()
-        .find(|&b| module.name(module.block(b).unwrap().value).unwrap() == Some(args[2].as_str()))
+        .find(|&b| {
+            module.name_str(module.block(b).unwrap().value).unwrap() == Some(args[2].as_str())
+        })
         .ok_or("header not found")?;
     let instructions: Vec<_> = blocks
         .iter()
@@ -43,7 +45,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .iter()
                 .filter_map(|&i| module.instruction(i).unwrap().result),
         )
-        .find(|&v| module.name(v).unwrap() == Some(args[3].as_str()))
+        .find(|&v| module.name_str(v).unwrap() == Some(args[3].as_str()))
         .ok_or("value not found")?;
     let mut explicit_anchor = None;
     let mut options = ExpansionOptions::default();
@@ -55,7 +57,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let block = blocks
                 .iter()
                 .copied()
-                .find(|&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+                .find(|&b| module.name_str(module.block(b).unwrap().value).unwrap() == Some(name))
                 .ok_or("insertion block not found")?;
             explicit_anchor = module.block(block)?.instructions().last().copied();
             continue;
@@ -66,7 +68,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let header = blocks
             .iter()
             .copied()
-            .find(|&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+            .find(|&b| module.name_str(module.block(b).unwrap().value).unwrap() == Some(name))
             .ok_or("post-increment header not found")?;
         options.post_increment.insert(header);
     }

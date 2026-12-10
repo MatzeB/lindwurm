@@ -11,7 +11,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(&args[0])?)?;
     let function = module
         .functions()
-        .find(|(_, f)| module.name(f.value).ok().flatten() == Some(args[1].as_str()))
+        .find(|(_, f)| module.name_str(f.value).ok().flatten() == Some(args[1].as_str()))
         .map(|(id, _)| id)
         .ok_or("unknown function")?;
     let blocks = module.function(function)?.blocks().to_vec();
@@ -19,7 +19,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         blocks
             .iter()
             .copied()
-            .find(|&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+            .find(|&b| module.name_str(module.block(b).unwrap().value).unwrap() == Some(name))
     };
     let header = find_block(&args[2]).ok_or("unknown header")?;
     let block = find_block(&args[3]).ok_or("unknown insertion block")?;
@@ -33,7 +33,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .instruction(id)
                     .unwrap()
                     .result
-                    .is_some_and(|v| module.name(v).unwrap() == Some(name.as_str()))
+                    .is_some_and(|v| module.name_str(v).unwrap() == Some(name.as_str()))
             })
             .ok_or("unknown insertion value")?
     } else {

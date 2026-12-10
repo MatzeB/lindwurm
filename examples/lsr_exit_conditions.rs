@@ -12,7 +12,7 @@ fn label(
             continue;
         };
         let name = module
-            .name(module.block(block).unwrap().value)
+            .name_str(module.block(block).unwrap().value)
             .unwrap()
             .unwrap_or("-");
         if terminator == instruction {
@@ -31,7 +31,7 @@ fn label(
         .instruction(instruction)
         .unwrap()
         .result
-        .and_then(|v| module.name(v).unwrap())
+        .and_then(|v| module.name_str(v).unwrap())
         .unwrap_or("-")
         .into()
 }
@@ -43,14 +43,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(&args[0])?)?;
     let function = module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(args[1].as_str()))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(args[1].as_str()))
         .ok_or("unknown function")?
         .0;
     let block = *module
         .function(function)?
         .blocks()
         .iter()
-        .find(|&&b| module.name(module.block(b).unwrap().value).unwrap() == Some(args[2].as_str()))
+        .find(|&&b| {
+            module.name_str(module.block(b).unwrap().value).unwrap() == Some(args[2].as_str())
+        })
         .ok_or("unknown header")?;
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
         &module,
@@ -74,17 +76,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!(
                 "post\t{}\t{}",
                 label(&module, function, user),
-                module.name(value)?.unwrap_or("-")
+                module.name_str(value)?.unwrap_or("-")
             );
         }
         for &id in report.moved() {
             println!(
                 "moved\t{}\t{}",
                 module
-                    .name(module.instruction(id)?.result.unwrap())?
+                    .name_str(module.instruction(id)?.result.unwrap())?
                     .unwrap_or("-"),
                 module
-                    .name(module.block(module.instruction(id)?.parent)?.value)?
+                    .name_str(module.block(module.instruction(id)?.parent)?.value)?
                     .unwrap_or("-")
             );
         }
@@ -92,7 +94,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!(
                 "cloned\t{}\t{}",
                 module
-                    .name(module.instruction(source)?.result.unwrap())?
+                    .name_str(module.instruction(source)?.result.unwrap())?
                     .unwrap_or("-"),
                 label(&module, function, cloned)
             );

@@ -11,7 +11,7 @@ use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("../fixtures/lsr_chain_uses.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -207,7 +207,7 @@ fn execution_comparison_source(source: &str, mut transform: impl FnMut(&mut Modu
         .collect::<Vec<_>>()
         .join("\n");
     for (_, f) in m.functions().filter(|(_, f)| !f.declaration) {
-        let name = m.name(f.value).unwrap().unwrap();
+        let name = m.name_str(f.value).unwrap().unwrap();
         original = original.replace(&format!("@{name}("), &format!("@original_{name}("));
     }
     text.push_str(&original);

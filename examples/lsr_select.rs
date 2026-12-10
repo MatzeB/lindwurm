@@ -80,10 +80,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .unwrap();
                     println!(
                         "{}\t{}\tinvariant_fixup\t{}\t{}\t{}\t{}\t{}",
-                        m.name(data.value)?.unwrap_or("-"),
-                        m.name(m.block(header)?.value)?.unwrap_or("-"),
-                        m.name(fixup.operand)?.unwrap_or("-"),
-                        m.name(m.block(instruction.parent)?.value)?.unwrap_or("-"),
+                        m.name_str(data.value)?.unwrap_or("-"),
+                        m.name_str(m.block(header)?.value)?.unwrap_or("-"),
+                        m.name_str(fixup.operand)?.unwrap_or("-"),
+                        m.name_str(m.block(instruction.parent)?.value)?
+                            .unwrap_or("-"),
                         position,
                         m.operand(fixup.slot)?.index,
                         fixup.fully_outside_loop
@@ -93,8 +94,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             while plan.generate_next(&mut analysis, &policy)?.is_some() {}
             let prefix = format!(
                 "{}\t{}",
-                m.name(data.value)?.unwrap_or("-"),
-                m.name(m.block(header)?.value)?.unwrap_or("-")
+                m.name_str(data.value)?.unwrap_or("-"),
+                m.name_str(m.block(header)?.value)?.unwrap_or("-")
             );
             if let Some(selection) = select_formulas(&mut analysis, &plan, &policy, options)? {
                 let indices = selection

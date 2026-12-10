@@ -15,7 +15,7 @@ fn gep(module: &Module) -> InstructionId {
 fn initializer(module: &Module, name: &str) -> ValueId {
     let global = module
         .globals()
-        .find(|(_, g)| module.name(g.value).unwrap() == Some(name))
+        .find(|(_, g)| module.name_str(g.value).unwrap() == Some(name))
         .unwrap()
         .1;
     module

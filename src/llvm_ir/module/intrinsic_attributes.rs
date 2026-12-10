@@ -11,6 +11,7 @@ impl Module {
     ) -> Result<Option<IntrinsicAttributes>, IrError> {
         Ok(self
             .name(self.function(function)?.value)?
+            .and_then(|name| std::str::from_utf8(name).ok())
             .and_then(IntrinsicAttributes::lookup))
     }
 

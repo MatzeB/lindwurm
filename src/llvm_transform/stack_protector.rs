@@ -22,6 +22,7 @@
 //! A `tail` call may not read the caller's allocas, so its check comes before it and it stays a
 //! tail call. Not done are LLVM's layout of arrays nearest the slot and any special handling of
 //! `returns_twice` calls.
+use crate::bytes::ByteStrExt;
 use crate::hash::HashSet;
 use crate::llvm_ir::decompose_gep;
 use crate::llvm_ir::{
@@ -100,15 +101,15 @@ pub fn buffer_size(module: &Module, function: FunctionId) -> Result<u64> {
         } = attribute
             && name == b"stack-protector-buffer-size"
         {
-            let text = String::from_utf8_lossy(value);
-            if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) {
+            if !value.is_empty() && value.iter().all(|b| b.is_ascii_digit()) {
                 // Python's int() has no upper bound.
-                return Ok(text.parse().unwrap_or(u64::MAX));
+                return Ok(value.parse_ascii().unwrap_or(u64::MAX));
             }
             let name = module.name(module.function(function).map_err(|e| e.to_string())?.value);
             return Err(format!(
-                "@{}: invalid stack-protector-buffer-size \"{text}\"",
-                name.ok().flatten().unwrap_or("")
+                "@{}: invalid stack-protector-buffer-size \"{}\"",
+                name.ok().flatten().unwrap_or_default().escaped(),
+                value.escaped()
             ));
         }
     }
@@ -333,8 +334,8 @@ fn ignored_call(module: &Module, call: InstructionId) -> Result<bool> {
     let Some(function) = ir(module.called_function(call))? else {
         return Ok(false);
     };
-    let name = ir(module.name(ir(module.function(function))?.value))?.unwrap_or("");
-    Ok(name.starts_with("llvm.lifetime.") || name.starts_with("llvm.dbg."))
+    let name = ir(module.name(ir(module.function(function))?.value))?.unwrap_or_default();
+    Ok(name.starts_with(b"llvm.lifetime.") || name.starts_with(b"llvm.dbg."))
 }
 
 fn constant_offset(module: &Module, gep: InstructionId) -> Option<i128> {
@@ -348,7 +349,7 @@ fn constant_offset(module: &Module, gep: InstructionId) -> Option<i128> {
 /// Names unused in a function: `base`, then `base1`, `base2`, ..., as Python's `Namer`.
 pub(crate) struct Namer {
     names: HashSet<Vec<u8>>,
-    serials: crate::hash::HashMap<String, u64>,
+    serials: crate::hash::HashMap<Vec<u8>, u64>,
 }
 
 impl Namer {
@@ -374,16 +375,17 @@ impl Namer {
         })
     }
 
-    pub(crate) fn name(&mut self, base: &str) -> ValueName {
-        let mut name = base.to_string();
+    pub(crate) fn name(&mut self, base: impl AsRef<[u8]>) -> ValueName {
+        let base = base.as_ref();
+        let mut name = base.to_vec();
         let mut serial = self.serials.get(base).copied().unwrap_or(0);
-        while self.names.contains(name.as_bytes()) {
+        while self.names.contains(&name) {
             serial += 1;
-            name = format!("{base}{serial}");
+            name = [base, serial.to_string().as_bytes()].concat();
         }
-        self.serials.insert(base.to_string(), serial);
-        self.names.insert(name.clone().into_bytes());
-        ValueName::Named(name.into_bytes())
+        self.serials.insert(base.to_vec(), serial);
+        self.names.insert(name.clone());
+        ValueName::Named(name)
     }
 }
 
@@ -742,7 +744,7 @@ entry:
             .filter(|(_, f)| !f.declaration)
             .map(|(id, f)| {
                 (
-                    module.name(f.value).unwrap().unwrap().to_string(),
+                    module.name_str(f.value).unwrap().unwrap().to_string(),
                     requires_stack_protector(&module, id, &layout).unwrap(),
                 )
             })
@@ -769,7 +771,7 @@ entry:
         let mut module = crate::llvm_parse::parse_module(SOURCE).unwrap();
         let (function, _) = module
             .functions()
-            .find(|(_, f)| module.name(f.value).unwrap() == Some("taken"))
+            .find(|(_, f)| module.name(f.value).unwrap() == Some(&b"taken"[..]))
             .unwrap();
         let guard = StackGuard {
             address_space: Some(257),
@@ -784,7 +786,7 @@ entry:
             .iter()
             .map(|&b| {
                 let value = module.block(b).unwrap().value;
-                module.name(value).unwrap().unwrap_or("").to_string()
+                module.name_str(value).unwrap().unwrap_or("").to_string()
             })
             .collect();
         assert_eq!(names, ["entry", "SP_return", "CallStackCheckFailBlk"]);

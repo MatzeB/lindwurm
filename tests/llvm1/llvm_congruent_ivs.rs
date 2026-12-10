@@ -2,7 +2,7 @@ use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module, ValueKind};
 use llparse::{llvm_parse, llvm_transform};
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
-        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| m.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -11,7 +11,7 @@ fn block(m: &Module, f: FunctionId, name: &str) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&&b| m.name_str(m.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn instruction(m: &Module, f: FunctionId, name: &str) -> InstructionId {
@@ -25,7 +25,7 @@ fn instruction(m: &Module, f: FunctionId, name: &str) -> InstructionId {
             m.instruction(i)
                 .unwrap()
                 .result
-                .is_some_and(|v| m.name(v).unwrap() == Some(name))
+                .is_some_and(|v| m.name_str(v).unwrap() == Some(name))
         })
         .unwrap()
 }
@@ -269,7 +269,7 @@ fn cleanup_proves_poison_provenance_before_sharing_phis_and_updates() {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();
     let cases: Vec<_> = m
         .functions()
-        .map(|(f, data)| (f, m.name(data.value).unwrap().unwrap().to_owned()))
+        .map(|(f, data)| (f, m.name_str(data.value).unwrap().unwrap().to_owned()))
         .collect();
     for (f, name) in cases {
         let h = block(&m, f, "loop");
@@ -369,7 +369,7 @@ fn cleanup_executes_like_original_at_wrapping_and_defined_flagged_boundaries() {
         let mut m = llvm_parse::parse_module(SOURCE).unwrap();
         let functions: Vec<_> = m
             .functions()
-            .map(|(f, data)| (f, m.name(data.value).unwrap().unwrap().to_owned()))
+            .map(|(f, data)| (f, m.name_str(data.value).unwrap().unwrap().to_owned()))
             .collect();
         for (f, _) in &functions {
             let h = block(&m, *f, "loop");

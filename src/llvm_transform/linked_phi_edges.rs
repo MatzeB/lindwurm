@@ -58,15 +58,15 @@ pub fn prepare_lsr_phi_edges_reading(
         let slot = first_incoming_from(module, phi, source)?;
         let edge = module.phi_incoming_edge(slot)?;
         let target = edge.destination;
-        let name = |block| -> Result<String, IrError> {
+        let name = |block| -> Result<Vec<u8>, IrError> {
             Ok(module
                 .name(module.block(block)?.value)?
                 .unwrap_or_default()
-                .to_string())
+                .to_vec())
         };
-        let wanted = format!("{}.{}_crit_edge", name(edge.source)?, name(target)?);
+        let wanted = [&name(edge.source)?[..], b".", &name(target)?, b"_crit_edge"].concat();
         // A name of the function's own is made unique as Python's `Namer` does.
-        let taken: HashSet<String> = module
+        let taken: HashSet<Vec<u8>> = module
             .function(function)?
             .blocks()
             .iter()
@@ -76,7 +76,7 @@ pub fn prepare_lsr_phi_edges_reading(
         let mut serial = 0;
         while taken.contains(&split_name) {
             serial += 1;
-            split_name = format!("{wanted}{serial}");
+            split_name = [&wanted[..], serial.to_string().as_bytes()].concat();
         }
         let block =
             module.split_phi_incoming_edge_and_verify_function(slot, Some(split_name.into()))?;

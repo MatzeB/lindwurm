@@ -10,7 +10,7 @@ fn instruction(m: &Module, name: &str) -> InstructionId {
             m.instruction(i)
                 .unwrap()
                 .result
-                .is_some_and(|v| m.name(v).unwrap() == Some(name))
+                .is_some_and(|v| m.name_str(v).unwrap() == Some(name))
         })
         .unwrap()
 }

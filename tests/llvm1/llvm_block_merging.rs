@@ -4,7 +4,7 @@ fn block(module: &Module, name: &str) -> BlockId {
     module
         .functions()
         .flat_map(|(_, f)| f.blocks().iter().copied())
-        .find(|&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&b| module.name_str(module.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn stable(module: &Module) -> String {
@@ -89,7 +89,7 @@ fn native_merge_folds_phi_metadata_uses_and_preserves_surviving_handles() {
             .collect::<Vec<_>>(),
         list_slots
     );
-    assert_eq!(module.name(result).unwrap(), Some("sum"));
+    assert_eq!(module.name_str(result).unwrap(), Some("sum"));
     for id in [branch, phi] {
         assert!(module.instruction(id).is_err());
     }

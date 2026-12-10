@@ -16,7 +16,7 @@ fn stable(module: &Module) -> String {
 fn global(module: &Module, name: &str) -> GlobalId {
     module
         .globals()
-        .find(|(_, g)| module.name(g.value).unwrap() == Some(name))
+        .find(|(_, g)| module.name_str(g.value).unwrap() == Some(name))
         .unwrap()
         .0
 }

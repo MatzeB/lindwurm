@@ -3956,9 +3956,15 @@ impl Module {
             .ok_or(IrError::InvalidHandle)
     }
 
-    /// UTF-8 debug name, when present. Numeric assembly slots and byte names
-    /// that are not UTF-8 are available through `value_name` instead.
-    pub fn name(&self, id: ValueId) -> Result<Option<&str>, IrError> {
+    /// The name's bytes, when it has one; numeric assembly slots are available through
+    /// `value_name`.
+    pub fn name(&self, id: ValueId) -> Result<Option<&crate::bytes::ByteStr>, IrError> {
+        Ok(self.value_name(id)?.and_then(super::ValueName::as_bytes))
+    }
+
+    /// The name as text, when it has one and that is UTF-8: what the code from the transfer on
+    /// reads until its names are bytes as well.
+    pub fn name_str(&self, id: ValueId) -> Result<Option<&str>, IrError> {
         Ok(self.value_name(id)?.and_then(super::ValueName::as_str))
     }
 

@@ -1,4 +1,5 @@
 //! Shared operand boundaries for native SCEV-based transformations.
+use crate::bytes::ByteStrExt;
 use crate::llvm_analysis::recurrence::RecurrenceError;
 use crate::llvm_ir::{InstructionId, IrError, Module, Opcode, OperandId, ValueId};
 fn input(module: &Module, slot: OperandId) -> Result<ValueId, RecurrenceError> {
@@ -7,7 +8,7 @@ fn input(module: &Module, slot: OperandId) -> Result<ValueId, RecurrenceError> {
 pub(crate) fn callee_name(
     module: &Module,
     id: InstructionId,
-) -> Result<Option<&str>, RecurrenceError> {
+) -> Result<Option<&[u8]>, RecurrenceError> {
     let Some(call) = module.instruction(id)?.call_operands() else {
         return Ok(None);
     };
@@ -43,8 +44,8 @@ pub(crate) fn modeled(module: &Module, id: InstructionId) -> Result<bool, Recurr
             ["llvm.smin.i", "llvm.smax.i", "llvm.umin.i", "llvm.umax.i"]
                 .iter()
                 .any(|prefix| {
-                    name.strip_prefix(prefix)
-                        .is_some_and(|bits| bits.parse::<u32>().is_ok())
+                    name.strip_prefix(prefix.as_bytes())
+                        .is_some_and(|bits| bits.parse_ascii::<u32>().is_ok())
                 })
         }),
         _ => false,

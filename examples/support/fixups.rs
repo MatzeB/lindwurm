@@ -14,7 +14,7 @@ pub fn rows(
         let base = group
             .expression
             .base
-            .and_then(|v| module.name(v).unwrap())
+            .and_then(|v| module.name_str(v).unwrap())
             .unwrap_or("-");
         let access = group
             .access

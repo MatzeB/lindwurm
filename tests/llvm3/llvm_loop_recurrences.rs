@@ -7,7 +7,7 @@ use num_bigint::BigInt;
 fn function(module: &Module, name: &str) -> FunctionId {
     module
         .functions()
-        .find(|(_, f)| module.name(f.value).unwrap() == Some(name))
+        .find(|(_, f)| module.name_str(f.value).unwrap() == Some(name))
         .unwrap()
         .0
 }
@@ -17,7 +17,7 @@ fn block(module: &Module, function: FunctionId, name: &str) -> BlockId {
         .unwrap()
         .blocks()
         .iter()
-        .find(|&&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+        .find(|&&b| module.name_str(module.block(b).unwrap().value).unwrap() == Some(name))
         .unwrap()
 }
 fn value(module: &Module, function: FunctionId, name: &str) -> ValueId {
@@ -42,7 +42,7 @@ fn value(module: &Module, function: FunctionId, name: &str) -> ValueId {
                         .filter_map(|&i| module.instruction(i).unwrap().result)
                 }),
         )
-        .find(|&v| module.name(v).unwrap() == Some(name))
+        .find(|&v| module.name_str(v).unwrap() == Some(name))
         .unwrap()
 }
 fn render_term(
@@ -52,7 +52,7 @@ fn render_term(
 ) -> String {
     use llparse::llvm_analysis::recurrence::Factor;
     match context.term(id).unwrap() {
-        Term::Value(value) => module.name(*value).unwrap().unwrap_or("?").to_string(),
+        Term::Value(value) => module.name_str(*value).unwrap().unwrap_or("?").to_string(),
         Term::Extended {
             value,
             signed,
@@ -70,7 +70,7 @@ fn render_term(
         } => format!(
             "r{}({};{})",
             module
-                .name(module.block(*header).unwrap().value)
+                .name_str(module.block(*header).unwrap().value)
                 .unwrap()
                 .unwrap(),
             linear(context, module, start),
@@ -125,7 +125,7 @@ fn describe(
         context.has_variant_terms(header, expression).unwrap(),
         expression
             .base
-            .and_then(|v| module.name(v).unwrap())
+            .and_then(|v| module.name_str(v).unwrap())
             .unwrap_or("-"),
         linear(context.expressions(), module, &expression.start),
         linear(context.expressions(), module, &expression.step)
@@ -185,7 +185,7 @@ fn symbolic_pointer_and_merged_recurrences_match_python_in_forward_and_reverse_q
         let module = llvm_parse::parse_module(source).unwrap();
         let before = format!("{module:?}");
         for (function, data) in module.functions().filter(|(_, f)| !f.declaration) {
-            let name = module.name(data.value).unwrap().unwrap();
+            let name = module.name_str(data.value).unwrap().unwrap();
             for reverse in [false, true] {
                 let mut analysis =
                     LoopRecurrences::new(&module, function, x86_default_data_layout()).unwrap();
@@ -481,7 +481,7 @@ fn direct_extended_queries_match_reference_in_both_orders() {
         .unwrap();
         let module = llvm_parse::parse_module(&source).unwrap();
         for (function, data) in module.functions().filter(|(_, data)| !data.declaration) {
-            let name = module.name(data.value).unwrap().unwrap();
+            let name = module.name_str(data.value).unwrap().unwrap();
             for reverse in [false, true] {
                 let mut analysis =
                     LoopRecurrences::new(&module, function, x86_default_data_layout()).unwrap();

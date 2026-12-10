@@ -55,7 +55,7 @@ fn arithmetic_rewrite_keeps_result_debug_records_slots_and_position() {
         module.instruction(instruction).unwrap().result,
         Some(result)
     );
-    assert_eq!(module.name(result).unwrap(), Some("r"));
+    assert_eq!(module.name_str(result).unwrap(), Some("r"));
     assert_eq!(module.value(result).unwrap().uses(), result_uses);
     assert_eq!(module.instruction(instruction).unwrap().operands(), slots);
     assert_eq!(module.block(block).unwrap().instructions(), positions);

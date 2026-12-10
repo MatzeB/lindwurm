@@ -40,7 +40,7 @@ pub fn check_naked_body(module: &llvm_ir::Module, function: FunctionId) -> Resul
     let error = |e: llvm_ir::IrError| format!("{e:?}");
     let data = module.function(function).map_err(error)?;
     let name = module
-        .name(data.value)
+        .name_str(data.value)
         .map_err(error)?
         .unwrap_or_default()
         .to_string();

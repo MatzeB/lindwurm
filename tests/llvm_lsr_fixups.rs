@@ -38,11 +38,11 @@ fn native_groups_match_python_helpers_in_both_loop_orders_without_changing_ir() 
         llvm_transform::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
         let before = format!("{module:?}");
         for (f, data) in module.functions().filter(|(_, f)| !f.declaration) {
-            let fname = module.name(data.value).unwrap().unwrap();
+            let fname = module.name_str(data.value).unwrap().unwrap();
             let mut labels = HashMap::default();
             for &block in data.blocks() {
                 let name = module
-                    .name(module.block(block).unwrap().value)
+                    .name_str(module.block(block).unwrap().value)
                     .unwrap()
                     .unwrap();
                 for (i, &instruction) in module
@@ -68,7 +68,7 @@ fn native_groups_match_python_helpers_in_both_loop_orders_without_changing_ir() 
                 }
                 for header in headers {
                     let hname = module
-                        .name(module.block(header).unwrap().value)
+                        .name_str(module.block(header).unwrap().value)
                         .unwrap()
                         .unwrap();
                     let raw = collect_counter_uses(&mut analysis, header).unwrap();
@@ -192,13 +192,13 @@ fn target_legality_checks_scales_symbols_signed_offsets_and_range_overflow() {
     let policy = X86StrengthReductionPolicy::default();
     let local = module
         .globals()
-        .find(|(_, g)| module.name(g.value).unwrap() == Some("local"))
+        .find(|(_, g)| module.name_str(g.value).unwrap() == Some("local"))
         .unwrap()
         .1
         .value;
     let external = module
         .globals()
-        .find(|(_, g)| module.name(g.value).unwrap() == Some("external"))
+        .find(|(_, g)| module.name_str(g.value).unwrap() == Some("external"))
         .unwrap()
         .1
         .value;

@@ -3,6 +3,7 @@ use super::lsr_expand::{
     ApplicationError, ApplicationPlan, ChainExpansionError, ChainExpansionPlan, ExpansionInputs,
     ExpressionExpander,
 };
+use crate::bytes::ByteStrExt;
 use crate::llvm_analysis::{
     iv_users::collect_counter_uses,
     lsr_candidates::{CandidateInputs, CandidatePlan, GenerationError},
@@ -356,8 +357,8 @@ fn select(
             .function(function)
             .ok()
             .and_then(|f| module.name(f.value).ok().flatten())
-            .unwrap_or("None")
-            .to_string();
+            .map_or_else(|| "None".to_string(), |name| name.escaped().to_string());
+
         dump += &super::lsr_debug::plan_text(
             &analysis,
             &name,
