@@ -47,7 +47,7 @@ fn parse_arguments(
 ) -> Result<Option<Arguments>, String> {
     let mut input = None;
     let mut output = None;
-    let mut functions: Vec<String> = Vec::new();
+    let mut functions: Vec<llparse::bytes::ByteString> = Vec::new();
     let (mut check, mut update, mut preamble, mut postamble) = (false, false, false, false);
     let (mut check_rewrites, mut rewrite_statistics) = (false, false);
     let mut rewrite_limits = Vec::new();
@@ -90,7 +90,8 @@ fn parse_arguments(
                 functions.push(
                     inline
                         .or_else(|| iter.next())
-                        .ok_or("--function requires a value")?,
+                        .ok_or("--function requires a value")?
+                        .into(),
                 );
             }
             "--stop-before"
@@ -141,7 +142,7 @@ fn parse_arguments(
         options.functions = header_functions
             .iter()
             .filter_map(|a| a.strip_prefix("--function="))
-            .map(str::to_string)
+            .map(llparse::bytes::ByteString::from)
             .collect();
     }
     let explicit = driver::Selection::default();

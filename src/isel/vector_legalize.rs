@@ -1416,9 +1416,12 @@ pub fn constant_lane(cx: &RewriteContext<'_, ()>, value: ValueId, number: u64) -
         let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant") else {
             panic!("Cannot take apart vector constant")
         };
-        let lanes =
-            crate::x86::lower_generic::gep_lanes(lanes_of_vector(&ty) as usize, &element, text)
-                .unwrap_or_else(|| panic!("Cannot take apart vector constant"));
+        let lanes = crate::x86::lower_generic::gep_lanes(
+            lanes_of_vector(&ty) as usize,
+            &element,
+            text.to_str().unwrap_or_default(),
+        )
+        .unwrap_or_else(|| panic!("Cannot take apart vector constant"));
         return lanes[number as usize].clone();
     };
     super::constant_expr::operand_const(&element, &text).expect("a lane constant")

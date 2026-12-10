@@ -134,7 +134,7 @@ fn constant_text(context: &crate::mir::Context, value: crate::ir::ValueId) -> Op
         return None;
     };
     match source.attributes.get("constant")? {
-        DataValue::String(text) => Some(text.clone()),
+        DataValue::String(text) => Some(text.to_text()),
         _ => None,
     }
 }
@@ -1790,7 +1790,7 @@ fn lower_deposit_extract(
         .unwrap_or_default();
     if bmi2
         && let LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) = cx.value_type(cx.result(operation))
-        && name.ends_with(&format!(".i{bits}"))
+        && name.ends_with(format!(".i{bits}"))
     {
         return false;
     }
@@ -1933,7 +1933,7 @@ pub fn expand_round<X>(
         .properties_mut::<crate::mir::OperationProperties>(operation)
         && let GenericProps::BuiltinCall(call) = &mut props.generic
     {
-        call.callee_name = target;
+        call.callee_name = target.into();
     }
     builder::set_operand(cx.context, operation, 0, total);
     true
@@ -2414,7 +2414,7 @@ fn rule_split_struct_select() -> RewriteRule<GenericExtra> {
 fn tls_model(
     cx: &RewriteContext<'_, GenericExtra>,
     thread_local: crate::ir::ValueId,
-    variable: &str,
+    variable: &[u8],
     shared_library: bool,
 ) -> u8 {
     use crate::llvm_ir::ThreadLocalMode;
@@ -2432,7 +2432,7 @@ fn tls_model(
         };
     }
     if let Some(data) = cx.data.as_ref()
-        && let Some(value) = data.named_global(variable.as_bytes())
+        && let Some(value) = data.named_global(variable)
         && let Ok(crate::llvm_ir::ValueKind::Global(id)) = data.value(value).map(|v| v.kind)
         && let Ok(global) = data.global(id)
     {
@@ -2498,19 +2498,22 @@ fn lower_thread_local(
     cx: &mut RewriteContext<'_, GenericExtra>,
     operation: OperationId,
     policy: &X86Policy,
-    module_base: &std::cell::RefCell<Option<String>>,
+    module_base: &std::cell::RefCell<Option<crate::bytes::ByteString>>,
 ) -> bool {
     use crate::mir::x86_ops::X86Op;
     let value = cx.result(operation);
     let variable = matchers::thread_local_variable(cx.context, value)
         .expect("a thread-local variable")
-        .to_string();
+        .clone();
     let ty = cx.value_type(value);
     let LlvmType::Pointer { address_space } = ty else {
         panic!("a pointer")
     };
     if address_space != 0 {
-        panic!("Thread-local @{variable} outside address space 0");
+        panic!(
+            "Thread-local @{} outside address space 0",
+            variable.escaped()
+        );
     }
     let symbol = || DataValue::String(variable.clone());
     let i64_type = LlvmType::Integer(64);
@@ -2631,7 +2634,9 @@ fn lower_thread_local(
 /// (Python's `exception_type_ids()` in mir/exceptions.py). `llvm.eh.typeid.for` is that number,
 /// and the type table of the LSDA follows it. A catch-all clause catches null, which takes a
 /// number too.
-fn exception_type_ids(cx: &RewriteContext<'_, GenericExtra>) -> Vec<Option<String>> {
+fn exception_type_ids(
+    cx: &RewriteContext<'_, GenericExtra>,
+) -> Vec<Option<crate::bytes::ByteString>> {
     exception_type_ids_of(cx.context, &cx.blocks())
 }
 
@@ -2639,8 +2644,8 @@ fn exception_type_ids(cx: &RewriteContext<'_, GenericExtra>) -> Vec<Option<Strin
 pub(crate) fn exception_type_ids_of(
     context: &crate::mir::Context,
     blocks: &[crate::ir::BlockId],
-) -> Vec<Option<String>> {
-    let mut ids: Vec<Option<String>> = Vec::new();
+) -> Vec<Option<crate::bytes::ByteString>> {
+    let mut ids: Vec<Option<crate::bytes::ByteString>> = Vec::new();
     for &block in blocks {
         let Some(actions) = &context.block(block).properties.landing_pad_actions else {
             continue;
@@ -2661,7 +2666,7 @@ pub(crate) fn exception_type_ids_of(
 /// pad compares the unwinder's against.
 fn lower_type_id(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let argument = cx.call_arguments(operation)[0];
-    let info = matchers::global_symbol(cx.context, argument).map(str::to_string);
+    let info = matchers::global_symbol(cx.context, argument).cloned();
     let ids = exception_type_ids(cx);
     // A type info no landing pad names gets the next number, as in LLVM.
     let number = ids
@@ -2691,7 +2696,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             .collect()
     };
     let libm_prefix_refs: Vec<&str> = libm_prefixes.iter().map(String::as_str).collect();
-    let module_base: std::rc::Rc<std::cell::RefCell<Option<String>>> = Default::default();
+    let module_base: std::rc::Rc<std::cell::RefCell<Option<crate::bytes::ByteString>>> =
+        Default::default();
     let thread_policy = policy.clone();
     let mut rules = vec![rule_lower_constant()];
     if fma {

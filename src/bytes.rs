@@ -37,6 +37,59 @@ impl ByteString {
     pub fn push_str(&mut self, text: &str) {
         self.0.extend_from_slice(text.as_bytes());
     }
+
+    // The slice methods with a text or byte argument, as `str` has them, so that a name compares
+    // with text as Python's `str` does.
+    pub fn starts_with(&self, prefix: impl AsRef<[u8]>) -> bool {
+        self.0.starts_with(prefix.as_ref())
+    }
+
+    pub fn ends_with(&self, suffix: impl AsRef<[u8]>) -> bool {
+        self.0.ends_with(suffix.as_ref())
+    }
+
+    pub fn strip_prefix(&self, prefix: impl AsRef<[u8]>) -> Option<&ByteStr> {
+        self.0.strip_prefix(prefix.as_ref())
+    }
+
+    pub fn strip_suffix(&self, suffix: impl AsRef<[u8]>) -> Option<&ByteStr> {
+        self.0.strip_suffix(suffix.as_ref())
+    }
+
+    pub fn to_str(&self) -> Option<&str> {
+        std::str::from_utf8(&self.0).ok()
+    }
+
+    pub fn escaped(&self) -> Escaped<'_> {
+        Escaped(&self.0)
+    }
+
+    /// The bytes as text: as they are if UTF-8, as [`escaped`](Self::escaped) shows them
+    /// otherwise. For matching against known names, which no escaped spelling is.
+    pub fn to_text(&self) -> String {
+        match self.to_str() {
+            Some(text) => text.to_string(),
+            None => self.escaped().to_string(),
+        }
+    }
+}
+
+impl PartialEq<ByteString> for str {
+    fn eq(&self, other: &ByteString) -> bool {
+        self.as_bytes() == other.0
+    }
+}
+
+impl PartialEq<ByteString> for &str {
+    fn eq(&self, other: &ByteString) -> bool {
+        self.as_bytes() == other.0
+    }
+}
+
+impl PartialEq<ByteString> for String {
+    fn eq(&self, other: &ByteString) -> bool {
+        self.as_bytes() == other.0
+    }
 }
 
 impl Deref for ByteString {
@@ -94,6 +147,12 @@ impl From<ByteString> for Vec<u8> {
     }
 }
 
+impl PartialEq<String> for ByteString {
+    fn eq(&self, other: &String) -> bool {
+        self.0 == other.as_bytes()
+    }
+}
+
 impl PartialEq<str> for ByteString {
     fn eq(&self, other: &str) -> bool {
         self.0 == other.as_bytes()
@@ -131,6 +190,14 @@ pub trait ByteStrExt {
     /// The bytes as a message shows them (Python's `str` of a `surrogateescape` name, as its
     /// standard error writes it): UTF-8 as it is, every other byte as `\udcXX`.
     fn escaped(&self) -> Escaped<'_>;
+    /// The bytes as text: as they are if UTF-8, as [`escaped`](Self::escaped) shows them
+    /// otherwise. For matching against known names, which no escaped spelling is.
+    fn to_text(&self) -> String {
+        match self.to_str() {
+            Some(text) => text.to_string(),
+            None => self.escaped().to_string(),
+        }
+    }
     /// The parts before and after the first `separator`.
     fn split_once_at(&self, separator: u8) -> Option<(&ByteStr, &ByteStr)>;
     /// Where `needle` first occurs.

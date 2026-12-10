@@ -1,6 +1,7 @@
 //! Classify callees, copy the attributes of calls and normalize the calls that builders make
 //! (Python's `isel/calls.py`).
 use super::Error;
+use crate::bytes::ByteStrExt;
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::llvm_analysis::branch_probability::{FunctionAttribute, function_attributes};
@@ -18,14 +19,14 @@ use crate::mir::{
 pub enum Argument {
     None,
     Integer(String),
-    Text(String),
+    Text(crate::bytes::ByteString),
     Type(String),
 }
 
 /// Python's `Attribute(name, argument, is_string)`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PyAttribute {
-    pub name: String,
+    pub name: crate::bytes::ByteString,
     pub argument: Argument,
     pub is_string: bool,
 }
@@ -34,37 +35,41 @@ impl PyAttribute {
     pub fn from_llvm(printer: &ValuePrinter<'_>, attribute: &Attribute) -> Result<Self, Error> {
         Ok(match attribute {
             Attribute::String { name, value } => Self {
-                name: String::from_utf8_lossy(name).into_owned(),
-                argument: value.as_ref().map_or(Argument::None, |v| {
-                    Argument::Text(String::from_utf8_lossy(v).into_owned())
-                }),
+                name: name.as_slice().into(),
+                argument: value
+                    .as_ref()
+                    .map_or(Argument::None, |v| Argument::Text(v.as_slice().into())),
                 is_string: true,
             },
             Attribute::Flag(kind) => Self {
-                name: kind.to_string(),
+                name: kind.to_string().into(),
                 argument: Argument::None,
                 is_string: false,
             },
             Attribute::Integer { kind, value } => Self {
-                name: kind.to_string(),
+                name: kind.to_string().into(),
                 argument: Argument::Integer(value.to_string()),
                 is_string: false,
             },
             Attribute::Type { kind, ty } => Self {
-                name: kind.to_string(),
+                name: kind.to_string().into(),
                 argument: Argument::Type(printer.type_text(ty)?),
                 is_string: false,
             },
             other => {
                 // The captured text between the parentheses of the written form.
                 let written = printer.attribute_text(other)?;
-                let name = other.kind().map(|k| k.to_string()).unwrap_or_default();
+                let name = other
+                    .kind()
+                    .map(|k| k.to_string())
+                    .unwrap_or_default()
+                    .into();
                 let argument = written
                     .find('(')
                     .and_then(|open| {
                         written
                             .rfind(')')
-                            .map(|close| written[open + 1..close].to_string())
+                            .map(|close| written[open + 1..close].into())
                     })
                     .map_or(Argument::None, Argument::Text);
                 Self {
@@ -80,19 +85,19 @@ impl PyAttribute {
     pub fn simple(attribute: &Attribute) -> Option<Self> {
         Some(match attribute {
             Attribute::String { name, value } => Self {
-                name: String::from_utf8_lossy(name).into_owned(),
-                argument: value.as_ref().map_or(Argument::None, |v| {
-                    Argument::Text(String::from_utf8_lossy(v).into_owned())
-                }),
+                name: name.as_slice().into(),
+                argument: value
+                    .as_ref()
+                    .map_or(Argument::None, |v| Argument::Text(v.as_slice().into())),
                 is_string: true,
             },
             Attribute::Flag(kind) => Self {
-                name: kind.to_string(),
+                name: kind.to_string().into(),
                 argument: Argument::None,
                 is_string: false,
             },
             Attribute::Integer { kind, value } => Self {
-                name: kind.to_string(),
+                name: kind.to_string().into(),
                 argument: Argument::Integer(value.to_string()),
                 is_string: false,
             },
@@ -117,7 +122,7 @@ impl PyAttribute {
         )
     }
 
-    fn key(&self) -> (String, Argument) {
+    fn key(&self) -> (crate::bytes::ByteString, Argument) {
         (self.name.clone(), self.argument.clone())
     }
 }
@@ -133,7 +138,7 @@ pub fn direct_call_attributes(
     llvm: &LlvmModule,
     printer: &ValuePrinter<'_>,
     instruction: InstructionId,
-) -> Result<Option<Vec<(String, Argument)>>, Error> {
+) -> Result<Option<Vec<(crate::bytes::ByteString, Argument)>>, Error> {
     let data = llvm.instruction(instruction)?;
     if data.opcode != crate::llvm_ir::Opcode::Call {
         return Ok(None);
@@ -152,8 +157,8 @@ pub fn direct_call_attributes(
         let py = match attribute {
             FunctionAttribute::Declared(attribute) => PyAttribute::from_llvm(printer, &attribute)?,
             FunctionAttribute::Named(name, argument) => PyAttribute {
-                name: name.to_string(),
-                argument: argument.map_or(Argument::None, |a| Argument::Text(a.to_string())),
+                name: name.to_string().into(),
+                argument: argument.map_or(Argument::None, |a| Argument::Text(a.to_string().into())),
                 is_string: false,
             },
         };
@@ -170,12 +175,16 @@ pub fn direct_call_attributes(
     Ok(Some(result))
 }
 
-fn has(attributes: &[(String, Argument)], name: &str, argument: Option<&str>) -> bool {
+fn has(
+    attributes: &[(crate::bytes::ByteString, Argument)],
+    name: &str,
+    argument: Option<&str>,
+) -> bool {
     attributes.iter().any(|(n, a)| {
         n == name
             && match (argument, a) {
                 (None, Argument::None) => true,
-                (Some(text), Argument::Text(t)) => text == t,
+                (Some(text), Argument::Text(t)) => *t == text,
                 _ => false,
             }
     })
@@ -333,12 +342,13 @@ pub(crate) fn call_attribute_pairs(
             let Some(DataValue::String(name)) = field("name") else {
                 return None;
             };
+            let name = name.to_str()?.to_string();
             let argument = match field("argument") {
-                Some(DataValue::String(text)) => Some(text.clone()),
+                Some(DataValue::String(text)) => Some(text.to_str()?.to_string()),
                 Some(DataValue::Number(n)) => Some(n.clone()),
                 _ => None,
             };
-            Some((name.clone(), argument))
+            Some((name, argument))
         })
         .collect()
 }
@@ -353,9 +363,9 @@ fn writes_no_memory(attributes: &[(String, Option<String>)]) -> bool {
 
 pub(crate) fn declared_function(
     data: &crate::llvm_ir::Module,
-    name: &str,
+    name: impl AsRef<[u8]>,
 ) -> Option<crate::llvm_ir::FunctionId> {
-    let value = data.named_global(name.as_bytes())?;
+    let value = data.named_global(name.as_ref())?;
     match data.value(value).ok()?.kind {
         crate::llvm_ir::ValueKind::Function(function) => Some(function),
         _ => None,
@@ -365,9 +375,12 @@ pub(crate) fn declared_function(
 /// Whether a function with `attributes` (the text of its `attributes` entry) calls the C
 /// library's function `name` as an ordinary function: `"no-builtins"` (clang's -fno-builtin) says
 /// so for all of them, `"no-builtin-NAME"` (-fno-builtin-NAME) for one.
-pub fn builtin_disabled(attributes: Option<&str>, name: &str) -> bool {
+pub fn builtin_disabled(attributes: Option<&str>, name: impl AsRef<[u8]>) -> bool {
     attributes.is_some_and(|text| {
-        text.contains("\"no-builtins\"") || text.contains(&format!("\"no-builtin-{name}\""))
+        text.contains("\"no-builtins\"")
+            || text
+                .as_bytes()
+                .contains_slice(&[b"\"no-builtin-", name.as_ref(), b"\""].concat())
     })
 }
 
@@ -430,7 +443,8 @@ pub fn library_function(
     if builtin_disabled(caller.attributes.as_deref(), name) {
         return None;
     }
-    Some(name.to_string())
+    // A name that is no UTF-8 is no library function's.
+    Some(name.to_str()?.to_string())
 }
 
 /// Whether a direct call may write memory, by its attributes and its callee's.
@@ -444,6 +458,7 @@ pub fn call_writes_memory(
         return false;
     }
     let callee = crate::isel::rewrite::matchers::direct_callee(context, call);
+
     let declared = data.zip(callee).and_then(|(data, name)| {
         let function = declared_function(data, name)?;
         Some(attribute_pairs(&data.function_attributes(function).ok()?))

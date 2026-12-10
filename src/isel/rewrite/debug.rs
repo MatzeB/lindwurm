@@ -261,7 +261,7 @@ pub(super) fn apply<X>(
         let handled = (rule.callback)(cx, op);
         if let Some(before) = &before {
             let after = function_fingerprint(cx.context, cx.function);
-            let function = &cx.function.name;
+            let function = cx.function.name.escaped();
             if !handled && after != *before {
                 return Err(format!(
                     "{name} declined {opcode} in {function} but changed {}",
@@ -276,7 +276,7 @@ pub(super) fn apply<X>(
             }
         }
         if handled {
-            let function = &cx.function.name;
+            let function = cx.function.name.escaped();
             with(|d| {
                 *d.applications.entry(name).or_default() += 1;
                 if limit.is_some() {

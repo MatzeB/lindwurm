@@ -227,10 +227,10 @@ pub enum DataValue {
     Bool(bool),
     /// Exact spelling avoids truncating wide integers and floating-point encodings.
     Number(String),
-    String(String),
-    Symbol(String),
+    String(ByteString),
+    Symbol(ByteString),
     /// A symbol with its type spelled, as in `ptr addrspace(1) @name`.
-    TypedSymbol(String, String),
+    TypedSymbol(String, ByteString),
     Enum(String),
     Type(Type),
     /// `b"hello"`
@@ -538,14 +538,14 @@ pub struct FunctionDebug {
 
 #[derive(Debug)]
 pub struct MIFunction {
-    pub name: String,
+    pub name: ByteString,
     /// The function's LLVM attributes, in LLVM syntax.
     pub attributes: Option<String>,
     /// The personality constant, in LLVM syntax.
     pub personality: Option<String>,
     /// The type infos the landing pads name by type ID (the one at index i has ID i + 1): their
     /// symbols, none for a catch-all's null. Present for a function with landing pads.
-    pub type_infos: Option<Vec<Option<String>>>,
+    pub type_infos: Option<Vec<Option<ByteString>>>,
     /// Labels of the blocks that indirect branches land on.
     pub block_addresses: Vec<String>,
     /// The function's subprogram and the variables its debug records name, which the
@@ -568,7 +568,7 @@ pub struct MIFunction {
     pub policy: Option<crate::x86::policy::X86Policy>,
 }
 impl MIFunction {
-    pub fn new(context: &mut Context, name: impl Into<String>) -> Self {
+    pub fn new(context: &mut Context, name: impl Into<ByteString>) -> Self {
         Self {
             name: name.into(),
             attributes: None,

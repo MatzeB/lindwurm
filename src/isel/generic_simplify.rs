@@ -295,7 +295,7 @@ pub fn constant_definition(
                 payload: DataValue::Null,
                 attributes: [(
                     "constant".to_string(),
-                    DataValue::String(constant.typed_text()),
+                    DataValue::String(constant.typed_text().into()),
                 )]
                 .into(),
             }),

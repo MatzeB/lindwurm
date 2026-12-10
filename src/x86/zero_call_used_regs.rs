@@ -160,7 +160,7 @@ fn registers_to_zero(
     if kind == "all" || (kind == "used" && used.intersects(&special)) {
         return Err(format!(
             "@{}: zero-call-used-regs={kind} of x87 or mask registers is not supported",
-            function.name
+            function.name.escaped()
         ));
     }
     Ok(candidates

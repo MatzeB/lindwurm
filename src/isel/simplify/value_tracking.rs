@@ -66,7 +66,7 @@ pub enum GlobalKind {
 /// What the rules read of Python's `GlobalValue`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlobalValue {
-    pub name: String,
+    pub name: crate::bytes::ByteString,
     pub kind: GlobalKind,
     pub linkage: Linkage,
     pub visibility: Visibility,
@@ -77,9 +77,9 @@ pub struct GlobalValue {
 
 /// The global value of the module's data a symbol names; for a symbol it does not define, one
 /// with default properties, as the global of a module without data.
-fn lookup_global(sx: &Sx<'_>, name: &str) -> GlobalValue {
+fn lookup_global(sx: &Sx<'_>, name: &[u8]) -> GlobalValue {
     let mut glob = GlobalValue {
-        name: name.to_string(),
+        name: name.into(),
         kind: GlobalKind::Unknown,
         linkage: Linkage::External,
         visibility: Visibility::Default,
@@ -89,7 +89,7 @@ fn lookup_global(sx: &Sx<'_>, name: &str) -> GlobalValue {
     let Some(data) = sx.data else {
         return glob;
     };
-    let Some(value) = data.named_global(name.as_bytes()) else {
+    let Some(value) = data.named_global(name) else {
         return glob;
     };
     match data.value(value).map(|v| v.kind) {
@@ -768,6 +768,7 @@ pub fn is_alloc_like_call(sx: &Sx<'_>, term: &Term) -> bool {
         if attribute.name == "allockind"
             && let AttributeArgument::Text(text) = &attribute.argument
         {
+            let text = text.to_str().unwrap_or_default();
             let kinds: Vec<&str> = text.trim_matches('"').split(',').collect();
             if kinds.contains(&"alloc") {
                 return true;

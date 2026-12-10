@@ -444,7 +444,7 @@ enum ObjectKind {
 enum ObjectId {
     Value(ValueId),
     Operation(OperationId),
-    Symbol(String),
+    Symbol(crate::bytes::ByteString),
 }
 
 /// The attribute names of the LLVM argument an entry block argument stands for, while the entry
@@ -559,7 +559,7 @@ fn underlying_object(cx: &impl MemoryCx, base: ValueId) -> Option<(ObjectKind, O
     }
     if opcode == GenericOp::ThreadLocal.id() {
         let name = matchers::thread_local_variable(cx.context(), base)?;
-        return Some((ObjectKind::Global, ObjectId::Symbol(name.to_string())));
+        return Some((ObjectKind::Global, ObjectId::Symbol(name.clone())));
     }
     if let Some(name) = matchers::global_symbol(cx.context(), base) {
         let alias = cx.data().is_some_and(|data| {
@@ -576,7 +576,7 @@ fn underlying_object(cx: &impl MemoryCx, base: ValueId) -> Option<(ObjectKind, O
         if alias {
             return None;
         }
-        return Some((ObjectKind::Global, ObjectId::Symbol(name.to_string())));
+        return Some((ObjectKind::Global, ObjectId::Symbol(name.clone())));
     }
     if noalias_call(cx, owner) {
         return Some((ObjectKind::Local, ObjectId::Operation(owner)));
@@ -696,7 +696,10 @@ fn callee_declaration(cx: &impl MemoryCx, call: OperationId) -> Option<&crate::l
 fn callee_effects(cx: &impl MemoryCx, call: OperationId) -> Option<MemoryEffects> {
     use crate::llvm_ir::IntrinsicAttributes;
     if let GenericProps::BuiltinCall(record) = matchers::generic(cx.context(), call) {
-        let intrinsic = IntrinsicAttributes::lookup(&record.callee_name)?;
+        let intrinsic = record
+            .callee_name
+            .to_str()
+            .and_then(IntrinsicAttributes::lookup)?;
         return Some(memory_effects::ir_function_effects(
             &intrinsic.function_attributes(),
         ));
@@ -712,7 +715,7 @@ fn callee_effects(cx: &impl MemoryCx, call: OperationId) -> Option<MemoryEffects
         && attributes
             .iter()
             .all(|a| matches!(a, crate::llvm_ir::Attribute::String { .. }))
-        && let Some(intrinsic) = IntrinsicAttributes::lookup(name)
+        && let Some(intrinsic) = name.to_str().and_then(IntrinsicAttributes::lookup)
     {
         return Some(memory_effects::ir_function_effects(
             &intrinsic.function_attributes(),

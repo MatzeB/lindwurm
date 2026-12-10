@@ -12,7 +12,6 @@ use super::loop_invariants::carry_loop_invariants;
 use super::operation::{allocate_operation, edge_weight};
 use super::ordered::{OrderedMap, OrderedSet};
 use super::support::compute_register_pressure;
-use crate::bytes::ByteStrExt;
 use crate::graph::block_frequency::{compute_block_frequencies, py_sum};
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};

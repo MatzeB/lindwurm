@@ -5,6 +5,7 @@
 //! definitions say: an integer is the `IConst` record, an opaque constant or global the
 //! `LlvmSource` payload. Construction helpers are in [`super::builder`]. Value queries accept
 //! SSA values only; pass a specific result to them. Void operations have no data result.
+use crate::bytes::ByteString;
 use crate::ir::{BlockId, OperandId, OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{BuiltinCall, Call, GenericProps, InlineAsmCall, LlvmSource};
 use crate::mir::{Context, DataValue, GenericOp, LlvmType, OperationProperties, Type};
@@ -46,7 +47,7 @@ pub fn source(context: &Context, value: ValueId) -> Option<&LlvmSource> {
 }
 
 /// The symbol a global definition names.
-pub fn global_symbol(context: &Context, value: ValueId) -> Option<&str> {
+pub fn global_symbol(context: &Context, value: ValueId) -> Option<&ByteString> {
     if !matches(context, value, &[GenericOp::Global]) {
         return None;
     }
@@ -70,7 +71,8 @@ pub fn global_declares_dso_local(context: &Context, value: ValueId) -> bool {
         return true;
     }
     let name = |key: &str| match source.attributes.get(key) {
-        Some(DataValue::Enum(text)) | Some(DataValue::String(text)) => {
+        Some(DataValue::Enum(text)) => Some(text.rsplit('.').next().unwrap_or(text).to_string()),
+        Some(DataValue::String(text)) if let Some(text) = text.to_str() => {
             Some(text.rsplit('.').next().unwrap_or(text).to_string())
         }
         _ => None,
@@ -82,7 +84,7 @@ pub fn global_declares_dso_local(context: &Context, value: ValueId) -> bool {
 }
 
 /// The symbol of the variable whose address a `ThreadLocal` definition is.
-pub fn thread_local_variable(context: &Context, value: ValueId) -> Option<&str> {
+pub fn thread_local_variable(context: &Context, value: ValueId) -> Option<&ByteString> {
     if !matches(context, value, &[GenericOp::ThreadLocal]) {
         return None;
     }
@@ -266,17 +268,21 @@ pub fn call_arguments(context: &Context, op: OperationId) -> Vec<ValueId> {
 }
 
 /// The name of the intrinsic a builtin call calls, or of the function a direct call calls.
+/// The name as text for matching against known names: a name that is no UTF-8 is spelled as
+/// messages show it, which matches none (Python compares its `str` with surrogates).
 pub fn callee_name(context: &Context, op: OperationId) -> Option<String> {
     let opcode = context.try_opcode(op)?;
-    if opcode == GenericOp::BuiltinCall.id() || opcode == GenericOp::BuiltinCallBr.id() {
-        return Some(builtin_record(context, op)?.callee_name.clone());
-    }
-    direct_callee(context, op).map(str::to_string)
+    let name = if opcode == GenericOp::BuiltinCall.id() || opcode == GenericOp::BuiltinCallBr.id() {
+        &builtin_record(context, op)?.callee_name
+    } else {
+        direct_callee(context, op)?
+    };
+    Some(name.to_text())
 }
 
 /// The function an ordinary direct call calls; `None` for any other operation, an indirect call
 /// among them.
-pub fn direct_callee(context: &Context, op: OperationId) -> Option<&str> {
+pub fn direct_callee(context: &Context, op: OperationId) -> Option<&ByteString> {
     if context.try_opcode(op)? != GenericOp::Call.id() {
         return None;
     }
@@ -379,6 +385,7 @@ pub fn constant_source(
         && context.opcode(op) == GenericOp::Constant.id()
         && let GenericProps::LlvmSource(source) = generic(context, op)
         && let Some(DataValue::String(text)) = source.attributes.get("constant")
+        && let Some(text) = text.to_str()
     {
         return constant_text_address(data, layout, text, 0);
     }
@@ -396,9 +403,9 @@ pub fn constant_source(
 
 fn global_variable(
     data: &crate::llvm_ir::Module,
-    name: &str,
+    name: &[u8],
 ) -> Option<(crate::llvm_ir::GlobalId, i128)> {
-    let global = data.named_global(name.as_bytes())?;
+    let global = data.named_global(name)?;
     match data.value(global).ok()?.kind {
         crate::llvm_ir::ValueKind::Global(id) => Some((id, 0)),
         _ => None,
@@ -421,7 +428,7 @@ fn constant_text_address(
     }
     let (ty, value) = split_type(text)?;
     if let Some(name) = value.strip_prefix('@') {
-        return global_variable(data, name.trim_matches('"'));
+        return global_variable(data, name.trim_matches('"').as_bytes());
     }
     let LlvmType::Pointer { address_space } = LlvmType::parse(ty)? else {
         return None;
@@ -476,7 +483,7 @@ pub fn is_null_pointer(context: &Context, value: ValueId) -> bool {
         && matches!(
             source.attributes.get("constant"),
             Some(DataValue::String(text))
-                if text.strip_suffix(" null").is_some_and(|ty| ty == "ptr" || ty.starts_with("ptr addrspace("))
+                if text.strip_suffix(b" null").is_some_and(|ty| ty == b"ptr" || ty.starts_with(b"ptr addrspace("))
         )
 }
 
@@ -527,7 +534,7 @@ pub fn int_lanes(context: &Context, value: ValueId) -> Option<Vec<IntLane>> {
     let DataValue::String(text) = source.attributes.get("constant")? else {
         return None;
     };
-    let rest = text.strip_prefix('<')?;
+    let rest = text.to_str()?.strip_prefix('<')?;
     let (_, rest) = rest.split_once('>')?;
     let rest = rest.trim();
     if rest == "zeroinitializer" {
@@ -567,7 +574,7 @@ pub fn is_zeroinitializer(context: &Context, value: ValueId) -> bool {
     context.opcode(op) == GenericOp::Constant.id()
         && matches!(
             source.attributes.get("constant"),
-            Some(DataValue::String(text)) if text.ends_with(" zeroinitializer")
+            Some(DataValue::String(text)) if text.ends_with(b" zeroinitializer")
         )
 }
 
@@ -586,6 +593,7 @@ pub fn vector_constant_lane(
         return None;
     };
     let inner = text
+        .to_str()?
         .split_once('>')?
         .1
         .trim()

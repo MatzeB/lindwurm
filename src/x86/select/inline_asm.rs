@@ -232,13 +232,14 @@ impl Selector<'_> {
             value = base;
         }
         let symbol = if let Some(name) = matchers::global_symbol(self.cx, value) {
-            name.to_string()
+            name.to_text()
         } else {
             let source = matchers::source(self.cx, value)?;
             let Some(DataValue::String(text)) = source.attributes.get("constant") else {
                 return None;
             };
-            text.trim()
+            text.to_text()
+                .trim()
                 .strip_prefix("ptr ")
                 .filter(|t| t.starts_with("blockaddress("))?
                 .to_string()
@@ -348,7 +349,12 @@ impl Selector<'_> {
             .state(Input::Later(state_input))
             .value(
                 "template",
-                PropValue::Template(String::from_utf8_lossy(&record.asm_string).into_owned()),
+                // Python decodes the template with "replace" until 31f74e1e.
+                PropValue::Template(
+                    String::from_utf8_lossy(&record.asm_string)
+                        .into_owned()
+                        .into(),
+                ),
             )
             .value("clobbers", PropValue::Clobbers(constraints.clobbers));
         let mut entries: Vec<AsmOperand> = Vec::new();

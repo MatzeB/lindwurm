@@ -1,6 +1,6 @@
 //! The language-specific data area of x86 functions (Python `x86/lsda.py`, `mir/exceptions.py`).
 
-use crate::bytes::ByteStrExt;
+use crate::bytes::ByteString;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -37,9 +37,9 @@ pub struct ActionTable {
 /// The parts of a function's LSDA that do not depend on addresses.
 #[derive(Clone, Debug)]
 pub struct LsdaPlan {
-    pub personality: String,
+    pub personality: ByteString,
     /// The type infos by type ID - 1; None is a catch-all's null.
-    pub type_infos: Vec<Option<String>>,
+    pub type_infos: Vec<Option<ByteString>>,
     /// The landing pad blocks, in the function's block order.
     pub pads: Vec<BlockId>,
     pub table: ActionTable,
@@ -60,8 +60,8 @@ impl LsdaPlan {
 /// What the functions of a module refer to through indirections.
 #[derive(Debug, Default)]
 pub struct ModuleExceptions {
-    pub personalities: BTreeSet<String>,
-    pub type_infos: BTreeSet<String>,
+    pub personalities: BTreeSet<ByteString>,
+    pub type_infos: BTreeSet<ByteString>,
 }
 
 // DW_EH_PE_indirect | DW_EH_PE_pcrel | DW_EH_PE_sdata4.
@@ -79,7 +79,7 @@ enum ClauseKind {
 #[derive(Clone, Debug)]
 struct Clause {
     kind: ClauseKind,
-    type_infos: Vec<Option<String>>,
+    type_infos: Vec<Option<ByteString>>,
 }
 
 /// The clauses of a `landingpad`, in its order, and whether it cleans up.
@@ -91,7 +91,7 @@ struct LandingPadActions {
 
 /// The type infos of each clause of a landing pad's actions, as written in `landing_pad(...)`,
 /// in the order of the clauses; `None` stands for null.
-pub(crate) fn clause_type_infos(actions: &str) -> Option<Vec<Vec<Option<String>>>> {
+pub(crate) fn clause_type_infos(actions: &str) -> Option<Vec<Vec<Option<ByteString>>>> {
     Some(
         parse_actions(actions)?
             .clauses
@@ -102,21 +102,22 @@ pub(crate) fn clause_type_infos(actions: &str) -> Option<Vec<Vec<Option<String>>
 }
 
 /// The first symbol `@name` or `@"name"` of `text`.
-pub fn first_symbol(text: &str) -> Option<String> {
+pub fn first_symbol(text: &str) -> Option<ByteString> {
     symbol_at(text, text.find('@')?).map(|(name, _)| name)
 }
 
 /// The symbol after the `@` at byte `at`, and the end of it.
-fn symbol_at(text: &str, at: usize) -> Option<(String, usize)> {
+fn symbol_at(text: &str, at: usize) -> Option<(ByteString, usize)> {
     let rest = &text[at + 1..];
     if let Some(quoted) = rest.strip_prefix('"') {
         let end = quoted.find('"')?;
-        return Some((quoted[..end].to_string(), at + 1 + 1 + end + 1));
+        let name = crate::llvm_text::names::unescape_llvm_bytes(&quoted.as_bytes()[..end]);
+        return Some((name.into(), at + 1 + 1 + end + 1));
     }
     let end = rest
         .find(|c: char| !(c.is_ascii_alphanumeric() || "_.$-".contains(c)))
         .unwrap_or(rest.len());
-    Some((rest[..end].to_string(), at + 1 + end))
+    Some((rest[..end].into(), at + 1 + end))
 }
 
 /// The inverse of `format_landing_pad_actions()`: `cleanup, catch @_ZTIi, catch null, filter
@@ -124,7 +125,7 @@ fn symbol_at(text: &str, at: usize) -> Option<(String, usize)> {
 fn parse_actions(text: &str) -> Option<LandingPadActions> {
     let mut actions = LandingPadActions::default();
     let mut position = 0;
-    let type_info = |position: &mut usize| -> Option<Option<String>> {
+    let type_info = |position: &mut usize| -> Option<Option<ByteString>> {
         let rest = &text[*position..];
         let trimmed = rest.trim_start();
         let start = text.len() - trimmed.len();
@@ -203,7 +204,7 @@ fn uleb128_size(mut value: i64) -> i64 {
     size
 }
 
-fn type_id(type_infos: &[Option<String>], info: &Option<String>) -> i64 {
+fn type_id(type_infos: &[Option<ByteString>], info: &Option<ByteString>) -> i64 {
     type_infos
         .iter()
         .position(|i| i == info)
@@ -230,7 +231,7 @@ fn filter_id(filters: &mut Vec<i64>, ends: &mut Vec<usize>, type_ids: &[i64]) ->
 /// cleanup that comes with clauses, then the clauses from the last, catches by type ID, filters
 /// by negative filter ID.
 fn type_ids(
-    type_infos: &[Option<String>],
+    type_infos: &[Option<ByteString>],
     actions: &LandingPadActions,
     filters: &mut Vec<i64>,
     ends: &mut Vec<usize>,
@@ -263,7 +264,7 @@ fn shared(left: &[i64], right: &[i64]) -> usize {
 /// LLVM's `computeActionsTable()` builds them: each landing pad's records chain from its last
 /// type ID back to its first, so landing pads whose type IDs start alike share the tail of the
 /// chain.
-fn action_table(type_infos: &[Option<String>], pads: &[LandingPadActions]) -> ActionTable {
+fn action_table(type_infos: &[Option<ByteString>], pads: &[LandingPadActions]) -> ActionTable {
     let mut table = ActionTable::default();
     let mut ends = Vec::new();
     let pad_ids: Vec<Vec<i64>> = pads
@@ -384,7 +385,7 @@ pub fn write_lsda(
     call_sites: &[CallSite],
     number: usize,
     function_begin: &str,
-    symbol: &dyn Fn(&str) -> String,
+    symbol: &dyn Fn(&[u8]) -> String,
     private_label: &dyn Fn(&str) -> String,
     section: &str,
     module: &mut ModuleExceptions,
@@ -465,7 +466,7 @@ pub fn write_lsda(
 pub fn write_module_exception_data(
     out: &mut String,
     module: &ModuleExceptions,
-    symbol: &dyn Fn(&str) -> String,
+    symbol: &dyn Fn(&[u8]) -> String,
     private_label: &dyn Fn(&str) -> String,
 ) {
     if !module.type_infos.is_empty() {
@@ -509,13 +510,16 @@ pub fn exception_table_notes(cx: &Context, function: &MIFunction) -> Notes {
     let infos: Vec<String> = plan
         .type_infos
         .iter()
-        .map(|i| i.as_ref().map_or("null".to_string(), |i| format!("@{i}")))
+        .map(|i| {
+            i.as_ref()
+                .map_or("null".to_string(), |i| format!("@{}", i.escaped()))
+        })
         .collect();
     notes.add(
         NoteItem::Block(entry),
         format!(
             "personality @{}, types [{}]",
-            plan.personality,
+            plan.personality.escaped(),
             infos.join(", ")
         ),
     );

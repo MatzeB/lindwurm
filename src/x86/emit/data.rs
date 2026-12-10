@@ -1429,7 +1429,7 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
                 if let Some(constant) = constant
                     && let AddressTarget::Symbol(name) = &constant.target
                 {
-                    symbols.insert(name.clone());
+                    symbols.insert(name.to_text());
                 }
             }
         }

@@ -358,10 +358,10 @@ record!(BuiltinCall {
     nonnull: bool = false,
     range: Option<Vec<i64>> = None,
     unpredictable: bool = false,
-    callee_name: String,
+    callee_name: crate::bytes::ByteString,
 });
 impl BuiltinCall {
-    pub fn new(function_type: LlvmType, callee_name: String) -> Self {
+    pub fn new(function_type: LlvmType, callee_name: crate::bytes::ByteString) -> Self {
         Self {
             function_type,
             callee_name,

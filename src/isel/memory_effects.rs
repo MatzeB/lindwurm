@@ -145,14 +145,15 @@ fn record_name(attribute: &DataValue) -> Option<Named> {
     };
     if name == "memory" {
         return match field("argument") {
-            Some(DataValue::String(text)) => Some(match parse_memory(text) {
+            Some(DataValue::String(text)) => Some(match text.to_str().and_then(parse_memory) {
                 Some(parsed) => Named::Memory(parsed),
                 None => Named::Other,
             }),
             _ => Some(Named::Other),
         };
     }
-    Some(Named::Flag(name.clone()))
+    // A non-string attribute is named by its keyword.
+    Some(Named::Flag(name.to_str()?.to_string()))
 }
 
 fn ir_effects(effects: &crate::llvm_ir::MemoryEffects) -> MemoryEffects {

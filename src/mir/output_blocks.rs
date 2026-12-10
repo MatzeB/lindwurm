@@ -25,7 +25,6 @@
 //! between. Block lines are the output lines prefixed with `// `, or `//` alone for an empty
 //! line. Function boundaries come from the MIR scanner, so braces, `//` and fences in strings or
 //! comments cannot move them. Files use `\n` line endings.
-use crate::bytes::ByteStrExt;
 use crate::mir_parse::scan::{Kind, scan};
 
 pub const PREAMBLE: &str = "preamble";

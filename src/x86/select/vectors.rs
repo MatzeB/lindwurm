@@ -3751,7 +3751,7 @@ impl Selector<'_> {
         let address = ConstantAddress {
             offset: 0,
             relocation: Relocation::RipRel,
-            target: AddressTarget::Symbol(name),
+            target: AddressTarget::Symbol(name.into()),
         };
         // The pool never changes, so placement may move the load (the arbitrary state).
         let built = self.build(
@@ -3774,7 +3774,7 @@ impl Selector<'_> {
     fn vector_pool_entry(&mut self, words: &[u128], size: u32) -> String {
         let words = &words[..size as usize / 128];
         let hex: String = words.iter().rev().map(|w| format!("{w:032x}")).collect();
-        let base = format!("const.{}.v{size}.{hex}", self.source.name);
+        let base = format!("const.{}.v{size}.{hex}", self.source.name.to_text());
         let (mut name, mut suffix) = (base.clone(), 0);
         loop {
             let taken = self
@@ -3817,6 +3817,7 @@ impl Selector<'_> {
             && let Some(source) = matchers::source(self.cx, result)
             && let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant")
             && let Some(symbol) = text
+                .to_text()
                 .trim()
                 .strip_prefix("ptr ")
                 .filter(|t| t.starts_with("blockaddress("))
@@ -3825,7 +3826,7 @@ impl Selector<'_> {
             let address = ConstantAddress {
                 offset: 0,
                 relocation: Relocation::RipRel,
-                target: AddressTarget::Symbol(symbol.to_string()),
+                target: AddressTarget::Symbol(symbol.into()),
             };
             let entry = self.entry;
             let built = self.build(
@@ -3839,6 +3840,7 @@ impl Selector<'_> {
         let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant") else {
             return Err("a constant without its text".into());
         };
+        let text = text.to_text();
         let rest = text
             .split_once('>')
             .map_or(text.as_str(), |(_, rest)| rest.trim());

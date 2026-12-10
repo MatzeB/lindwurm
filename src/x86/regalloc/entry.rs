@@ -11,7 +11,6 @@ use super::flow::{FlowCursor, Hint};
 use super::hooks;
 use super::nextuse::LOOP_EXIT_PENALTY;
 use super::operation::edge_weight;
-use crate::bytes::ByteStrExt;
 use crate::graph::loops::{LoopId, Member};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, EdgeId, OperandOwner, Trait, ValueId};

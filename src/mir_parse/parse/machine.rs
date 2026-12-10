@@ -190,7 +190,7 @@ impl Parser<'_> {
                 })?)
             }
             PropKind::Clobbers => PropValue::Clobbers(self.register_units()?),
-            PropKind::Template => PropValue::Template(self.quoted()?),
+            PropKind::Template => PropValue::Template(self.quoted_bytes()?),
             PropKind::Asm => PropValue::Asm(self.asm_operands()?),
             PropKind::TrapSlots => {
                 // `2: stack, 3: stack.0`
@@ -326,7 +326,7 @@ impl Parser<'_> {
             attached_offset = Some(offset);
             name.truncate(sign);
         }
-        let mut target = AddressTarget::Symbol(name.clone());
+        let mut target = AddressTarget::Symbol(name.clone().into());
         if !global && name == "jt" && self.eat('(') {
             target = AddressTarget::JumpTable(self.u64()? as usize);
             self.expect(')')?;

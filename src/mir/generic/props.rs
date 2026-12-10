@@ -43,10 +43,16 @@ pub trait Field: Sized + PartialEq {
 impl Field for crate::x86::registers::RegisterClass {
     fn from_data(value: &DataValue) -> Result<Self, String> {
         match value {
-            DataValue::Enum(name) | DataValue::Symbol(name) => name
+            DataValue::Enum(name) => name
                 .strip_prefix("x.")
                 .and_then(Self::by_text_name)
                 .ok_or_else(|| format!("unknown register class '{name}'")),
+            DataValue::Symbol(name) => name
+                .to_str()
+                .and_then(|name| name.strip_prefix("x."))
+                .and_then(Self::by_text_name)
+                .ok_or_else(|| format!("unknown register class '{}'", name.escaped())),
+
             _ => Err("expected a register class".into()),
         }
     }
@@ -97,7 +103,23 @@ impl Field for BigInt {
         DataValue::Number(self.to_string())
     }
 }
+/// A string of text; MIR strings hold bytes, which have to be UTF-8 here.
 impl Field for String {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        match value {
+            DataValue::String(s) => s
+                .to_str()
+                .map(str::to_string)
+                .ok_or_else(|| "expected a string that is UTF-8".into()),
+            _ => Err("expected a string".into()),
+        }
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::String(self.as_str().into())
+    }
+}
+/// A string of bytes, such as a symbol name.
+impl Field for crate::bytes::ByteString {
     fn from_data(value: &DataValue) -> Result<Self, String> {
         match value {
             DataValue::String(s) => Ok(s.clone()),
@@ -198,7 +220,10 @@ impl Field for Flags {
             let DataValue::String(keyword) = item else {
                 return Err("expected an instruction flag list".into());
             };
-            bits |= Flags::keyword_bit(keyword).ok_or("unknown generic instruction flag")?;
+            bits |= keyword
+                .to_str()
+                .and_then(Flags::keyword_bit)
+                .ok_or("unknown generic instruction flag")?;
         }
         Ok(Flags(bits))
     }
@@ -389,7 +414,7 @@ typed_fields! {
     inbounds: bool, nusw: bool, nuw: bool, align: i64, volatile: bool, elementwise: bool,
     scale: i64, success_ordering: AtomicOrdering, failure_ordering: AtomicOrdering, weak: bool,
     operation: String, calling_convention: i64, tail_kind: TailCallKind,
-    forwards_variadic_arguments: bool, runtime_call: bool, callee_name: String,
+    forwards_variadic_arguments: bool, runtime_call: bool, callee_name: crate::bytes::ByteString,
     cleanup: bool, kind: String,
 }
 typed_optional_fields! {

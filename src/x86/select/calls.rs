@@ -60,11 +60,11 @@ impl Selector<'_> {
 
     /// Whether the symbol is defined here, or otherwise local to the module (Python's
     /// `LLVMGlobalValue.dso_local`).
-    fn symbol_dso_local(&self, target: ValueId, name: &str) -> bool {
+    fn symbol_dso_local(&self, target: ValueId, name: &[u8]) -> bool {
         super::address::defined_in_pool(self.source.constant_pool.as_deref(), name)
             || match self
                 .data
-                .and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g)))
+                .and_then(|data| data.named_global(name).map(|g| (data, g)))
             {
                 Some((data, global)) => data.global_value_is_dso_local(global).unwrap_or(false),
                 None => matchers::global_declares_dso_local(self.cx, target),
@@ -72,7 +72,7 @@ impl Selector<'_> {
     }
 
     /// Whether an ELF call to a preemptible function marked `nonlazybind` goes through the GOT.
-    fn call_uses_got(&self, call: OperationId, target: ValueId, name: &str) -> bool {
+    fn call_uses_got(&self, call: OperationId, target: ValueId, name: &[u8]) -> bool {
         if self.symbol_dso_local(target, name) || self.policy.object_format != ObjectFormat::Elf {
             return false;
         }
@@ -82,7 +82,7 @@ impl Selector<'_> {
             return true;
         }
         let Some(data) = self.data else { return false };
-        let Some(value) = data.named_global(name.as_bytes()) else {
+        let Some(value) = data.named_global(name) else {
             return false;
         };
         let Ok(kind) = data.value(value).map(|v| v.kind) else {
@@ -264,7 +264,7 @@ impl Selector<'_> {
             .unwrap_or_default();
         let block = self.parent(call);
         let mut state_input = self.state_input(call);
-        let global = matchers::global_symbol(self.cx, target).map(str::to_string);
+        let global = matchers::global_symbol(self.cx, target).cloned();
         let mut memory_target = None;
         // AL carries the vector-register count of a variadic call. With all six integer
         // arguments, only R11 remains for an indirect target; a complex address is materialized
@@ -519,7 +519,7 @@ impl Selector<'_> {
                 let address = ConstantAddress {
                     offset: 0,
                     relocation: Relocation::GotPcRel,
-                    target: AddressTarget::Symbol(name.to_string()),
+                    target: AddressTarget::Symbol(name.into()),
                 };
                 builder = if tail {
                     MachineBuilder::new(TAILJMPm64, block)
@@ -542,7 +542,7 @@ impl Selector<'_> {
                 let address = ConstantAddress {
                     offset: 0,
                     relocation,
-                    target: AddressTarget::Symbol(name.to_string()),
+                    target: AddressTarget::Symbol(name.into()),
                 };
                 builder = if tail {
                     MachineBuilder::new(TAILJMPd64, block).symbol("dst", address)

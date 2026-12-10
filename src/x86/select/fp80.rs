@@ -391,7 +391,7 @@ impl Selector<'_> {
             .state(Input::Now(frame))
             .value(
                 "program",
-                crate::x86::operands::PropValue::Template(expression.program.join(" ")),
+                crate::x86::operands::PropValue::Template(expression.program.join(" ").into()),
             );
         for (value, source_kind) in &expression.inputs {
             let class = match source_kind.as_str() {
@@ -773,7 +773,7 @@ impl Selector<'_> {
     fn float_pool_entry(&mut self, width: u32, bits: u128) -> String {
         let base = format!(
             "const.{}.f{width}.{bits:0w$x}",
-            self.source.name,
+            self.source.name.to_text(),
             w = (width / 4) as usize
         );
         let (mut name, mut suffix) = (base.clone(), 0);
@@ -853,7 +853,7 @@ impl Selector<'_> {
             address: Some(ConstantAddress {
                 offset: 0,
                 relocation: Relocation::RipRel,
-                target: AddressTarget::Symbol(entry),
+                target: AddressTarget::Symbol(entry.into()),
             }),
         }
     }
@@ -949,7 +949,7 @@ impl Selector<'_> {
         let mut machine = crate::x86::operands::default_properties(layout);
         for (field, slot) in layout.iter().zip(machine.iter_mut()) {
             if field.name == "program" {
-                *slot = PropValue::Template(code.join(" "));
+                *slot = PropValue::Template(code.join(" ").into());
             } else if let Some(position) = old_fields.iter().position(|f| f.name == field.name) {
                 *slot = old_values[position].clone();
             }

@@ -505,6 +505,9 @@ def rust_records(document: dict) -> str:
             rust_type = RUST_TYPES[field["type"]]
             if field["name"] == "flags":
                 rust_type = "Flags"
+            if field["name"] == "callee_name":
+                # A symbol: bytes, which Python reads as `str` with surrogateescape.
+                rust_type = "crate::bytes::ByteString"
             default = rust_default(field["default"], rust_type)
             if field["name"] == "flags":
                 default = "Flags(0)"

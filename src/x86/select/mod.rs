@@ -580,7 +580,7 @@ impl<'a> Selector<'a> {
                     Some(quoted) => quoted.split('"').next().unwrap_or(""),
                     None => rest.split([' ', '=']).next().unwrap_or(""),
                 };
-                symbols.contains(name)
+                symbols.contains(name.as_bytes())
             })
             .collect();
         self.function.constant_pool = if kept.is_empty() {

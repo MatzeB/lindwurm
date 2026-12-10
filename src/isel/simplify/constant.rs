@@ -143,7 +143,7 @@ pub enum Const {
     /// A global value: its symbol, unquoted.
     Global {
         ty: LlvmType,
-        name: String,
+        name: crate::bytes::ByteString,
     },
     Expr(ConstExpr),
     /// Anything else, as written (`none`, `blockaddress (...)`, `ptrauth (...)`, ...).
@@ -362,17 +362,18 @@ pub fn llvm_quote(bytes: &[u8]) -> String {
 }
 
 /// A global's name as `@` takes it: quoted unless every character may stand bare.
-pub fn global_name_text(name: &str) -> String {
+pub fn global_name_text(name: &[u8]) -> String {
     let bare = !name.is_empty()
         && name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"-$._".contains(&c))
-        && !name.as_bytes()[0].is_ascii_digit();
-    let numbered = !name.is_empty() && name.bytes().all(|c| c.is_ascii_digit());
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || b"-$._".contains(c))
+        && !name[0].is_ascii_digit();
+    let numbered = !name.is_empty() && name.iter().all(u8::is_ascii_digit);
     if bare || numbered {
-        name.to_string()
+        // ASCII.
+        name.iter().map(|&c| c as char).collect()
     } else {
-        llvm_quote(name.as_bytes())
+        llvm_quote(name)
     }
 }
 
@@ -489,7 +490,7 @@ impl ConstParser<'_> {
         self.pos += length;
         &self.text[self.pos - length..self.pos]
     }
-    fn global_name(&mut self) -> Option<String> {
+    fn global_name(&mut self) -> Option<crate::bytes::ByteString> {
         let rest = &self.text[self.pos..];
         if let Some(quoted) = rest.strip_prefix('"') {
             let bytes = quoted.as_bytes();
@@ -502,15 +503,16 @@ impl ConstParser<'_> {
             }
             let raw = crate::llvm_text::names::unescape_llvm_bytes(&bytes[..end]);
             self.pos += end + 2;
-            return Some(String::from_utf8_lossy(&raw).into_owned());
+            return Some(raw.into());
         }
         let length = rest
             .bytes()
             .take_while(|c| c.is_ascii_alphanumeric() || b"-$._".contains(c))
             .count();
         self.pos += length;
-        Some(rest[..length].to_string())
+        Some(rest[..length].into())
     }
+
     fn value(&mut self, ty: LlvmType) -> Option<C> {
         self.skip_space();
         if self.keyword("undef") {

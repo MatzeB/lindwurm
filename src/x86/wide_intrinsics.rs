@@ -344,7 +344,7 @@ fn split_into_halves(
     };
     let mut properties = matchers::generic(cx.context, call).clone();
     if let GenericProps::BuiltinCall(record) = &mut properties {
-        record.callee_name = name.to_string();
+        record.callee_name = name.to_string().into();
         record.function_type = Type::Llvm(signature.mir_text());
     }
 

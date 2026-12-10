@@ -117,7 +117,7 @@ impl Selector<'_> {
 
     /// The type infos of the function's landing pads by type ID, with its personality: none for a
     /// function without landing pads or a personality that names no global.
-    pub(super) fn function_type_infos(&self) -> Option<Vec<Option<String>>> {
+    pub(super) fn function_type_infos(&self) -> Option<Vec<Option<crate::bytes::ByteString>>> {
         let blocks = self.source.blocks(self.cx).to_vec();
         let has_pad = blocks
             .iter()

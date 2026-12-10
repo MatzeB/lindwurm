@@ -1,5 +1,4 @@
 use super::*;
-use crate::bytes::ByteStrExt;
 use crate::ir::{FastMap as HashMap, FastSet as HashSet};
 use crate::ir::{ValueProducer, VerifyError, VerifyOptions};
 use std::collections::VecDeque;
@@ -148,19 +147,27 @@ impl MIFunction {
         let mut stack_names = HashSet::default();
         for slot in &self.stack_objects {
             if !stack_names.insert(&slot.name) {
-                report(&mut errors, &self.name, "duplicate stack object name");
+                report(
+                    &mut errors,
+                    &self.name.to_text(),
+                    "duplicate stack object name",
+                );
             }
             if !slot.alignment.is_power_of_two() {
                 report(
                     &mut errors,
-                    &self.name,
+                    &self.name.to_text(),
                     "stack alignment must be a positive power of two",
                 );
             }
         }
         for &b in self.blocks(c) {
             let block = c.block(b);
-            let ctx = format!("func @{}, block ^{}", self.name, block.label.escaped());
+            let ctx = format!(
+                "func @{}, block ^{}",
+                self.name.escaped(),
+                block.label.escaped()
+            );
             if !labels.insert(&block.label) {
                 report(&mut errors, &ctx, "duplicate block label");
             }
@@ -948,7 +955,7 @@ impl MIFunction {
             }
             let ctx = format!(
                 "func @{}, block ^{}",
-                self.name,
+                self.name.escaped(),
                 c.block(block).label.escaped()
             );
             for &operation in c.block(block).operations().iter().rev() {

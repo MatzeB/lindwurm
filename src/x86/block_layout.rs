@@ -1887,14 +1887,15 @@ fn tested_value(cx: &Context, block: BlockId) -> Option<ValueId> {
 }
 
 /// Whether `operation` is a direct call of the function `name`.
-fn calls_itself(cx: &Context, name: &str, operation: OperationId) -> bool {
+fn calls_itself(cx: &Context, name: &[u8], operation: OperationId) -> bool {
     match opcode_of(cx, operation) {
         Some(opcode) if opcode == CALL64pcrel32 || opcode == CALL64pcrel32_INVOKE => {}
         _ => return false,
     }
     matches!(
         property(cx, operation, "dst"),
-        Some(PropValue::Address(address)) if address.target == AddressTarget::Symbol(name.to_string())
+        Some(PropValue::Address(address))
+            if matches!(&address.target, AddressTarget::Symbol(symbol) if *symbol == name)
     )
 }
 

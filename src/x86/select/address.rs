@@ -5,6 +5,7 @@
 //! or an unencodable displacement leaves that value to be computed separately. Matching is
 //! bounded and does not reassociate the MIR or transfer overflow flags to other operations.
 use super::Result;
+use crate::bytes::ByteString;
 use crate::hash::HashSet;
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::isel::masked_memory::{MaskedKind, masked_kind_in};
@@ -551,7 +552,7 @@ impl AddressEnv<'_> {
 
     /// A thread-local variable's offset that is a link-time constant: from the thread pointer
     /// (local exec) or in its module's block (local dynamic).
-    fn tls_displacement(&self, value: ValueId) -> Option<(String, Relocation)> {
+    fn tls_displacement(&self, value: ValueId) -> Option<(ByteString, Relocation)> {
         let operation = matchers::defining_op(self.cx, value)?;
         if self.cx.opcode(operation) != X86Op::TlsOffset.id() {
             return None;
@@ -581,10 +582,10 @@ impl AddressEnv<'_> {
         )
     }
 
-    fn dso_local_global(&self, base: ValueId) -> Option<String> {
+    fn dso_local_global(&self, base: ValueId) -> Option<ByteString> {
         let name = matchers::global_symbol(self.cx, base)?;
         if defined_in_pool(self.pool, name) {
-            return Some(name.to_string());
+            return Some(name.clone());
         }
         let local = match self
             .data
@@ -593,7 +594,7 @@ impl AddressEnv<'_> {
             Some((data, global)) => data.global_value_is_dso_local(global).ok()?,
             None => matchers::global_declares_dso_local(self.cx, base),
         };
-        local.then(|| name.to_string())
+        local.then(|| name.clone())
     }
 
     fn encode_terms(
@@ -608,7 +609,8 @@ impl AddressEnv<'_> {
         }
         // Thread-local terms that take no register: one offset as the symbolic displacement, and
         // the thread pointer as the %fs segment where the address is that of an access.
-        let mut tls: Option<(String, Relocation)> = None;
+        let mut tls: Option<(ByteString, Relocation)> = None;
+
         let mut segment = space_segment;
         let mut registers: Terms = Vec::new();
         for &(value, term_scale) in terms {
@@ -743,16 +745,16 @@ pub fn segment_of(address_space: u32) -> Option<Segment> {
 }
 
 /// Whether the function's constant pool defines the symbol (`@name = private ...`).
-pub fn defined_in_pool(pool: Option<&str>, name: &str) -> bool {
+pub fn defined_in_pool(pool: Option<&str>, name: impl AsRef<[u8]>) -> bool {
+    let name = name.as_ref();
     pool.is_some_and(|pool| {
         pool.lines().any(|line| {
             line.trim_start().strip_prefix('@').is_some_and(|rest| {
                 let rest = rest.strip_prefix('"').map_or(rest, |quoted| quoted);
-                rest.starts_with(name)
-                    && rest[name.len()..]
-                        .trim_start_matches('"')
-                        .trim_start()
-                        .starts_with('=')
+                rest.as_bytes().strip_prefix(name).is_some_and(|after| {
+                    let quotes = after.iter().take_while(|&&c| c == b'"').count();
+                    after[quotes..].trim_ascii_start().starts_with(b"=")
+                })
             })
         })
     })

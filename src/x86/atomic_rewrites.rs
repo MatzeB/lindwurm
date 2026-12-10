@@ -368,7 +368,7 @@ fn lower_atomic_bit_test_value(
     let name = matchers::builtin_record(cx.context, call)
         .expect("a builtin call")
         .callee_name
-        .clone();
+        .to_text();
     let ty = match view.function_type {
         Type::Llvm(text) => match LlvmType::from_mir_text(text) {
             LlvmType::Function { result, .. } => *result,

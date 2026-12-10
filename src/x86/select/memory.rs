@@ -492,11 +492,11 @@ impl Selector<'_> {
 
     /// Whether the global `value` named `name` is bound in this module (Python's
     /// `LLVMGlobalValue.dso_local`).
-    fn global_dso_local(&self, value: ValueId, name: &str) -> bool {
+    fn global_dso_local(&self, value: ValueId, name: &[u8]) -> bool {
         super::address::defined_in_pool(self.source.constant_pool.as_deref(), name)
             || match self
                 .data
-                .and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g)))
+                .and_then(|data| data.named_global(name).map(|g| (data, g)))
             {
                 Some((data, global)) => data.global_value_is_dso_local(global).unwrap_or(false),
                 None => matchers::global_declares_dso_local(self.cx, value),
@@ -529,7 +529,7 @@ impl Selector<'_> {
         let displacement = ConstantAddress {
             offset,
             relocation: Relocation::Absolute,
-            target: AddressTarget::Symbol(name.to_string()),
+            target: AddressTarget::Symbol(name.clone()),
         };
         if found.scale == 0 {
             // An unscaled register can be the base. This avoids requiring a SIB byte and keeps
@@ -556,7 +556,7 @@ impl Selector<'_> {
     fn static_symbol(
         &mut self,
         block: crate::ir::BlockId,
-        symbol: String,
+        symbol: crate::bytes::ByteString,
         offset: i64,
     ) -> Result<ValueId> {
         let immediate = ConstantAddress {
@@ -574,7 +574,7 @@ impl Selector<'_> {
         let result = matchers::result_value(self.cx, operation);
         let name = matchers::global_symbol(self.cx, result)
             .ok_or("a global without its symbol")?
-            .to_string();
+            .clone();
         let dso_local = self.global_dso_local(result, &name);
         let entry = self.entry;
         if !dso_local {

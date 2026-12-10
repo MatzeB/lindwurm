@@ -6,6 +6,7 @@
 //! Semantic types and incoming extension facts remain attached to values; only required
 //! extensions introduce operations. Stack arguments, aggregates, variadics, invokes, and special
 //! calling conventions remain generic.
+use crate::bytes::ByteStrExt;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::Construction;
 use crate::isel::legalize::extend_before;
@@ -574,9 +575,7 @@ fn llvm_names(attributes: &[crate::llvm_ir::Attribute]) -> Names {
     attributes
         .iter()
         .map(|a| match a {
-            crate::llvm_ir::Attribute::String { name, .. } => {
-                (String::from_utf8_lossy(name).into_owned(), true)
-            }
+            crate::llvm_ir::Attribute::String { name, .. } => (name.to_text(), true),
             other => (
                 other.kind().map(|k| k.to_string()).unwrap_or_default(),
                 false,
@@ -597,7 +596,7 @@ fn data_names(attributes: &[DataValue]) -> Names {
                 return None;
             };
             let string = field("is_string") == Some(&DataValue::Bool(true));
-            Some((name.clone(), string))
+            Some((name.to_text(), string))
         })
         .collect()
 }
@@ -713,7 +712,7 @@ pub fn check_wide_integers_lowered(
                 {
                     panic!(
                         "@{}: {} on a wide integer reached {before}; lower_wide_integers has to run first",
-                        function.name,
+                        function.name.escaped(),
                         context.op_name(context.opcode(operation)).name
                     );
                 }
@@ -724,9 +723,9 @@ pub fn check_wide_integers_lowered(
 }
 
 /// The declaration of `name` in the module's data.
-fn declared<'a>(module: &'a Module, name: &str) -> Option<&'a crate::llvm_ir::Function> {
+fn declared<'a>(module: &'a Module, name: &[u8]) -> Option<&'a crate::llvm_ir::Function> {
     let data = module.data.as_ref()?;
-    let value = data.named_global(name.as_bytes())?;
+    let value = data.named_global(name)?;
     match data.value(value).ok()?.kind {
         crate::llvm_ir::ValueKind::Function(id) => data.function(id).ok(),
         _ => None,
@@ -897,7 +896,7 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
                 continue;
             };
             let arguments: Vec<ValueId> = matchers::call_arguments(context, operation);
-            let callee = matchers::direct_callee(context, operation).map(str::to_string);
+            let callee = matchers::direct_callee(context, operation).cloned();
             let callee_function = callee.as_deref().and_then(|n| declared(module, n));
             let mut argument_attribute_names: Vec<Names> = Vec::new();
             for index in 0..arguments.len() {

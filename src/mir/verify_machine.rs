@@ -2,7 +2,6 @@
 //! operands and results against the instruction's description, register constraints, ties,
 //! referenced operands and control flow.
 use super::*;
-use crate::bytes::ByteStrExt;
 use crate::ir::VerifyError;
 use crate::x86::instructions::{AddressKind, Constraint, ControlFlow, Opcode, OperandSpec, traits};
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue};
@@ -422,7 +421,7 @@ impl MachineCheck<'_> {
         for (field, value) in info.properties().iter().zip(&properties.machine) {
             if let (true, PropValue::Template(program)) = (field.name == "program", value) {
                 // A direct input (`fldt:1`) is a state dependency its own spec describes.
-                for word in program.split_whitespace() {
+                for word in program.to_text().split_whitespace() {
                     if let Some((kind, number)) = word.split_once(':')
                         && !kind.starts_with("fld")
                         && let Ok(number) = number.parse::<usize>()

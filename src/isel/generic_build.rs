@@ -106,7 +106,7 @@ fn definition(constant: &Const) -> (GenericOp, &LlvmType, GenericProps) {
             payload: DataValue::Null,
             attributes: [(
                 "constant".to_string(),
-                DataValue::String(format!("{ty} {text}")),
+                DataValue::String(format!("{ty} {text}").into()),
             )]
             .into(),
         })
@@ -132,8 +132,8 @@ fn definition(constant: &Const) -> (GenericOp, &LlvmType, GenericProps) {
             ty,
             GenericProps::LlvmSource(LlvmSource {
                 payload: match ty.address_space() {
-                    Some(0) | None => DataValue::Symbol(name.clone()),
-                    Some(_) => DataValue::TypedSymbol(ty.to_string(), name.clone()),
+                    Some(0) | None => DataValue::Symbol(name.clone().into()),
+                    Some(_) => DataValue::TypedSymbol(ty.to_string(), name.clone().into()),
                 },
                 attributes: Default::default(),
             }),

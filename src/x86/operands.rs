@@ -203,7 +203,7 @@ impl Segment {
 pub enum AddressTarget {
     None,
     /// A global symbol (`@name`).
-    Symbol(String),
+    Symbol(crate::bytes::ByteString),
     /// A frame slot of the function, by its name in `MIFunction::stack_objects`.
     FrameSlot(crate::bytes::ByteString),
     /// A jump table of the function, by its number.
@@ -263,7 +263,7 @@ pub enum PropValue {
     Cond(CondCode),
     Clobbers(RegisterUnits),
     /// The template of an inline assembly.
-    Template(String),
+    Template(crate::bytes::ByteString),
     /// What the operands of an inline assembly template stand for.
     Asm(AsmOperands),
     /// The operands of a `TRAP_KEEP` folded into slots: the operand's position and the slot's name.
@@ -402,7 +402,7 @@ impl PropValue {
             PropKind::ConstantAddress => Self::Address(ConstantAddress::offset(0)),
             PropKind::CondCode => Self::Cond(CondCode::OVERFLOW),
             PropKind::Clobbers => Self::Clobbers(RegisterUnits::EMPTY),
-            PropKind::Template => Self::Template(String::new()),
+            PropKind::Template => Self::Template(String::new().into()),
             PropKind::Asm => Self::Asm(AsmOperands::default()),
             PropKind::TrapSlots => Self::TrapSlots(Vec::new()),
             PropKind::Probabilities => Self::Probabilities(Hint(None)),

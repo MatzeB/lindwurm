@@ -21,15 +21,15 @@ use crate::mir::{GenericOp, LlvmType};
 /// their prefixes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FpEnvironment {
-    pub rounding: String,
-    pub exceptions: String,
+    pub rounding: crate::bytes::ByteString,
+    pub exceptions: crate::bytes::ByteString,
 }
 
 impl Default for FpEnvironment {
     fn default() -> Self {
         Self {
-            rounding: "tonearest".to_string(),
-            exceptions: "ignore".to_string(),
+            rounding: "tonearest".to_string().into(),
+            exceptions: "ignore".to_string().into(),
         }
     }
 }
@@ -521,7 +521,7 @@ binary_rules! {
 }
 
 /// The string of a `metadata !"..."` argument.
-fn metadata_string(sx: &Sx<'_>, term: &Term) -> Option<String> {
+fn metadata_string(sx: &Sx<'_>, term: &Term) -> Option<crate::bytes::ByteString> {
     let operation = producer(sx, term, GenericOp::MetadataAsValue)?;
     match crate::isel::rewrite::matchers::generic(sx.mir, operation) {
         crate::mir::generic::GenericProps::LlvmSource(crate::mir::generic::LlvmSource {
@@ -537,8 +537,8 @@ fn environment(sx: &Sx<'_>, rounding: &Term, exceptions: &Term) -> Option<FpEnvi
     let mode = metadata_string(sx, rounding)?;
     let behaviour = metadata_string(sx, exceptions)?;
     Some(FpEnvironment {
-        rounding: mode.strip_prefix("round.")?.to_string(),
-        exceptions: behaviour.strip_prefix("fpexcept.")?.to_string(),
+        rounding: mode.strip_prefix("round.")?.into(),
+        exceptions: behaviour.strip_prefix("fpexcept.")?.into(),
     })
 }
 

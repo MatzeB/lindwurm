@@ -19,7 +19,7 @@ impl Selector<'_> {
             .cloned()
     }
 
-    fn tls_symbol(&self, operation: OperationId) -> Result<String> {
+    fn tls_symbol(&self, operation: OperationId) -> Result<crate::bytes::ByteString> {
         match self.tls_attribute(operation, "symbol") {
             Some(DataValue::String(s)) => Ok(s),
             _ => Err("a thread-local operation without its symbol".into()),

@@ -1,6 +1,5 @@
 use super::*;
 use super::{FastMap, FastSet};
-use crate::bytes::ByteStrExt;
 use crate::graph::dominance::compute_dominator_tree;
 use std::fmt;
 

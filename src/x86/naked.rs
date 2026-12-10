@@ -174,7 +174,7 @@ pub fn naked_body(
     if blocks.len() != 2 {
         return Err(format!(
             "@{}: naked function requires one block",
-            function.name
+            function.name.escaped()
         ));
     }
     let entry = blocks[0];
@@ -248,7 +248,7 @@ pub fn naked_body(
                 );
                 return Err(format!(
                     "@{}: naked function cannot emit {name}",
-                    function.name
+                    function.name.escaped()
                 ));
             }
         }

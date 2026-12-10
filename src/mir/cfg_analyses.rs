@@ -16,7 +16,6 @@ use super::branch_probability::{
 };
 use super::notes::{NoteItem, Notes};
 use super::{Context, MIFunction};
-use crate::bytes::ByteStrExt;
 use crate::graph::NodeKey;
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree, dominance_frontiers};

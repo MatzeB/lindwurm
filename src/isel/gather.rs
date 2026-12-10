@@ -213,7 +213,8 @@ fn constant_gep<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<ConstGe
     let crate::mir::DataValue::String(text) = source.attributes.get("constant")? else {
         return None;
     };
-    let (_, rest) = split_type(text)?;
+    let (_, rest) = split_type(text.to_str()?)?;
+
     let rest = rest.strip_prefix("getelementptr")?.trim();
     let open = rest.find('(')?;
     let inner = rest[open + 1..].strip_suffix(')')?;

@@ -13,7 +13,6 @@
 //! the frame needs; tearing down adds that back and pops them in reverse, the pops defining the
 //! values the returns and edges hand on. The spills and reloads the pushes and pops replace go.
 //! Symbolic frame addresses become numeric displacements with explicit RSP/RBP bases.
-use crate::bytes::ByteStrExt;
 use crate::hash::{HashMap, HashSet};
 
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};

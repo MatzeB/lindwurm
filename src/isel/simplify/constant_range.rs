@@ -443,7 +443,7 @@ pub fn parse_range(text: &str) -> Option<(u32, BigInt, BigInt)> {
 /// An attribute as Python's `Attribute` holds it: its name, argument and kind.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AttributeView {
-    pub name: String,
+    pub name: crate::bytes::ByteString,
     pub argument: AttributeArgument,
     pub is_string: bool,
 }
@@ -452,7 +452,7 @@ pub struct AttributeView {
 pub enum AttributeArgument {
     None,
     Integer(BigInt),
-    Text(String),
+    Text(crate::bytes::ByteString),
     /// A type argument, as an LLVM IR type.
     Type(Option<crate::llvm_ir::Type>),
 }
@@ -488,15 +488,15 @@ pub fn attribute_of_data(data: &DataValue) -> Option<AttributeView> {
 pub fn attribute_of_llvm(attribute: &crate::llvm_ir::Attribute) -> AttributeView {
     use crate::llvm_ir::Attribute as A;
     let named = |name: String, argument| AttributeView {
-        name,
+        name: name.into(),
         argument,
         is_string: false,
     };
     match attribute {
         A::String { name, value } => AttributeView {
-            name: String::from_utf8_lossy(name).into_owned(),
+            name: name.as_slice().into(),
             argument: value.as_ref().map_or(AttributeArgument::None, |v| {
-                AttributeArgument::Text(String::from_utf8_lossy(v).into_owned())
+                AttributeArgument::Text(v.as_slice().into())
             }),
             is_string: true,
         },
@@ -512,29 +512,30 @@ pub fn attribute_of_llvm(attribute: &crate::llvm_ir::Attribute) -> AttributeView
             upper,
         } => named(
             "range".into(),
-            AttributeArgument::Text(format!(
-                "i{bit_width} {}, {}",
-                lower.as_bigint(),
-                upper.as_bigint()
-            )),
+            AttributeArgument::Text(
+                format!("i{bit_width} {}, {}", lower.as_bigint(), upper.as_bigint()).into(),
+            ),
         ),
         A::AllocationKind(kinds) => named(
             "allockind".into(),
-            AttributeArgument::Text(format!(
-                "\"{}\"",
-                kinds
-                    .iter()
-                    .map(|kind| kind.to_string())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )),
+            AttributeArgument::Text(
+                format!(
+                    "\"{}\"",
+                    kinds
+                        .iter()
+                        .map(|kind| kind.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )
+                .into(),
+            ),
         ),
         other => named(
             other
                 .kind()
                 .map(|kind| kind.to_string())
                 .unwrap_or_default(),
-            AttributeArgument::Text(String::new()),
+            AttributeArgument::Text(String::new().into()),
         ),
     }
 }
@@ -543,7 +544,7 @@ fn attribute_range(attributes: &[AttributeView], bits: u32) -> Option<ConstantRa
     for attribute in attributes {
         if attribute.name == "range"
             && let AttributeArgument::Text(text) = &attribute.argument
-            && let Some((width, lower, upper)) = parse_range(text)
+            && let Some((width, lower, upper)) = text.to_str().and_then(parse_range)
             && width == bits
         {
             return Some(ConstantRange::non_empty(bits, &lower, &upper));

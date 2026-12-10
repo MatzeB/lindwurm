@@ -65,7 +65,6 @@ pub fn describe(cx: &Context, operation: OperationId) -> String {
 }
 
 fn block_label(cx: &Context, block: BlockId) -> String {
-    use crate::bytes::ByteStrExt;
     cx.block(block).label.escaped().to_string()
 }
 

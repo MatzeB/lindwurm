@@ -21,7 +21,6 @@ use super::nextuse::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
 use super::ordered::{OrderedMap, OrderedSet};
 pub use super::support::assigned_register;
 pub use super::support::operand_constraints as constraints_of;
-use crate::bytes::ByteStrExt;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::loops::{LoopId, Member};
 use crate::hash::{HashMap, HashSet};

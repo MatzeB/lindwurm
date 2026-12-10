@@ -1,5 +1,4 @@
 //! `cargo run --example graph [-- file.mi]`: print MIR on stdout, CFG analysis on stderr.
-use llparse::bytes::ByteStrExt;
 use llparse::graph::{dfs, dominance, loops};
 use llparse::ir::{BlockId, ValueId};
 use llparse::mir::generic::{BinOp, Branch, Compare, Flags, IConst, Plain, Predicate};
@@ -146,7 +145,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let (pre, _) = dfs::pre_and_postorder([entry], |b| c.successors(b));
         let dom =
             dominance::compute_dominator_tree(entry, |b| c.predecessors(b), |b| c.successors(b));
-        eprintln!("@{}: {} reachable blocks", f.name, pre.len());
+        eprintln!("@{}: {} reachable blocks", f.name.escaped(), pre.len());
         let loops = if c.predecessors(entry).is_empty() {
             Some(loops::compute_loopinfo(
                 entry,

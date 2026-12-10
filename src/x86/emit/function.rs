@@ -773,8 +773,8 @@ pub(crate) fn format_inline_asm(
 // ---------------------------------------------------------------------------------------------
 
 impl<'a> Emitter<'a> {
-    fn symbol_name(&self, name: &str) -> String {
-        self.symbols.symbol_name(self.format, name)
+    fn symbol_name(&self, name: &[u8]) -> String {
+        self.symbols.symbol_name(self.format, &name.to_text())
     }
 
     fn block_label(&self, block: BlockId) -> Res<&str> {
@@ -1253,7 +1253,7 @@ impl<'a> Emitter<'a> {
             return Ok(None);
         }
         match field(self.cx, operation, opcode, "program")? {
-            PropValue::Template(program) => Ok(Some(program.clone())),
+            PropValue::Template(program) => Ok(Some(program.to_text())),
             _ => Err("an x87 expression without program".into()),
         }
     }
@@ -1265,7 +1265,7 @@ impl<'a> Emitter<'a> {
         let mut asm = None;
         for value in &properties_of(cx, operation)?.machine {
             match value {
-                PropValue::Template(t) => template = Some(t.as_str()),
+                PropValue::Template(t) => template = Some(t.to_text()),
                 PropValue::Asm(a) => asm = Some(a),
                 _ => {}
             }
@@ -1298,7 +1298,7 @@ impl<'a> Emitter<'a> {
                 symbols.symbol_name(format, name)
             })
         };
-        for line in format_inline_asm(template, &mut render, unique)? {
+        for line in format_inline_asm(&template, &mut render, unique)? {
             self.out.push('\t');
             self.out.push_str(&line);
             self.out.push('\n');
@@ -1800,7 +1800,7 @@ pub fn property_template(
     name: &str,
 ) -> Option<String> {
     match field(cx, operation, opcode, name).ok()? {
-        PropValue::Template(text) => Some(text.clone()),
+        PropValue::Template(text) => Some(text.to_text()),
         _ => None,
     }
 }
@@ -1839,7 +1839,9 @@ pub fn emit_function_text(
             return Err(format!("x86_emit_function needs {}", property.keyword()));
         }
     }
-    let name = function.name.as_str();
+    // The emitter writes text until it writes bytes.
+    let name_text = function.name.to_text();
+    let name = name_text.as_str();
     let number = writer.function_number;
     let (linkage, visibility, comdat) = declaration(module, name);
     let emitted_name = writer
@@ -1930,9 +1932,9 @@ pub fn emit_function_text(
         let mut personality = writer
             .symbols
             .names
-            .get(&plan.personality)
+            .get(&plan.personality.to_text())
             .cloned()
-            .unwrap_or_else(|| format!("{}{}", format.global_prefix, plan.personality));
+            .unwrap_or_else(|| format!("{}{}", format.global_prefix, plan.personality.to_text()));
         if format.eh_stubs {
             personality = personality_reference(&personality);
         }
@@ -2099,7 +2101,7 @@ pub fn emit_function_text(
             .exceptions
             .personalities
             .insert(plan.personality.clone());
-        let symbol = |name: &str| emitter.symbol_name(name);
+        let symbol = |name: &[u8]| emitter.symbol_name(name);
         let private = |name: &str| format.private_label(name);
         let mut tail = String::new();
         write_lsda(

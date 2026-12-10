@@ -11,7 +11,7 @@ pub(super) fn format_data(value: &DataValue) -> String {
         DataValue::Null => "null".into(),
         DataValue::Bool(b) => b.to_string(),
         DataValue::Number(s) => s.clone(),
-        DataValue::String(s) => quote_string(s),
+        DataValue::String(s) => quote_string(&String::from_utf8_lossy(s)),
         DataValue::Symbol(s) => format!("@{}", format_name(s)),
         DataValue::TypedSymbol(ty, s) => format!("{ty} @{}", format_name(s)),
         DataValue::Enum(s) => format!("${s}"),
@@ -150,7 +150,8 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
             Some(name) => format!("$x.{name}"),
             None => format!("$x.{:#x}", code.0),
         },
-        PropValue::Template(text) => quote_string(text),
+        PropValue::Template(text) => quote_string(&String::from_utf8_lossy(text)),
+
         // Printed by name after the other fields (`attribute_texts`).
         PropValue::Probabilities(_) | PropValue::Profiled(_) | PropValue::Unpredictable(_) => {
             String::new()
@@ -437,7 +438,7 @@ fn operand_name(context: &Context, id: OperandId, names: &HashMap<ValueId, Strin
 }
 /// A diagnostic function fragment; print_file adds mandatory target declarations and imports.
 /// A type info as MIR writes it: `@symbol`, or `null` for a catch-all's.
-pub fn type_info_text(name: Option<&str>) -> String {
+pub fn type_info_text(name: Option<&[u8]>) -> String {
     name.map_or("null".to_string(), |name| format!("@{}", format_name(name)))
 }
 
@@ -874,8 +875,8 @@ pub fn function_roots(
 ) -> Vec<crate::llvm_ir::ValueId> {
     let mut roots = Vec::new();
     let mut seen = crate::hash::HashSet::default();
-    let mut add = |name: &str, roots: &mut Vec<crate::llvm_ir::ValueId>| {
-        let Some(value) = data.named_global(name.as_bytes()) else {
+    let mut add = |name: &[u8], roots: &mut Vec<crate::llvm_ir::ValueId>| {
+        let Some(value) = data.named_global(name) else {
             return;
         };
         if seen.insert(value) {
@@ -885,7 +886,7 @@ pub fn function_roots(
     add(&function.name, &mut roots);
     if let Some(personality) = &function.personality {
         for name in symbols_in(personality) {
-            add(&name, &mut roots);
+            add(name.as_bytes(), &mut roots);
         }
     }
     for info in function.type_infos.iter().flatten().flatten() {
@@ -894,7 +895,7 @@ pub fn function_roots(
     for &block in function.blocks(context) {
         if let Some(actions) = &context.block(block).properties.landing_pad_actions {
             for name in symbols_in(actions) {
-                add(&name, &mut roots);
+                add(name.as_bytes(), &mut roots);
             }
         }
         for &op in context.block(block).operations() {
@@ -918,7 +919,7 @@ pub fn function_roots(
                 if let PropValue::Asm(asm) = value {
                     for entry in &asm.entries {
                         if let Some(symbol) = &entry.symbol {
-                            add(symbol, &mut roots);
+                            add(symbol.as_bytes(), &mut roots);
                         }
                     }
                 }
@@ -934,8 +935,8 @@ pub fn function_roots(
                         if x86 && key == "symbol" {
                             add(text, &mut roots);
                         }
-                        for name in symbols_in(text) {
-                            add(&name, &mut roots);
+                        for name in symbols_in(&text.to_text()) {
+                            add(name.as_bytes(), &mut roots);
                         }
                     }
                 }

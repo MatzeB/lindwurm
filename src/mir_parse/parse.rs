@@ -1,4 +1,4 @@
-use crate::bytes::{ByteStrExt, ByteString};
+use crate::bytes::ByteString;
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::generic::PropsKind;
@@ -156,6 +156,16 @@ impl<'a> Parser<'a> {
     fn quoted(&mut self) -> Result<String> {
         let t = self.bump();
         Self::text(&t)
+    }
+    /// A quoted token's bytes.
+    fn quoted_bytes(&mut self) -> Result<ByteString> {
+        match self.bump() {
+            Token {
+                kind: Kind::Quoted(s),
+                ..
+            } => Ok(s),
+            t => Err(Self::at(&t, "expected a quoted string")),
+        }
     }
     /// The lines after the `{` just read up to one holding only `}`, unscanned, for a block
     /// in another language. Scanning continues after that line.
@@ -516,7 +526,7 @@ impl<'a> Parser<'a> {
         }
         self.skip_lines();
         if self.eat('@') {
-            return Ok(DataValue::Symbol(self.name()?));
+            return Ok(DataValue::Symbol(self.name_bytes()?));
         }
         if self.eat('$') {
             let spelling = self.name()?;
@@ -569,11 +579,7 @@ impl<'a> Parser<'a> {
         }
         let token = self.token().clone();
         match &token.kind {
-            Kind::Quoted(_) => {
-                let s = Self::text(&token)?;
-                self.bump();
-                Ok(DataValue::String(s))
-            }
+            Kind::Quoted(_) => Ok(DataValue::String(self.quoted_bytes()?)),
 
             Kind::Word(s) if s == "null" || s == "true" || s == "false" => {
                 self.bump();
@@ -649,7 +655,7 @@ impl<'a> Parser<'a> {
                 }
                 Ok(DataValue::TypedSymbol(
                     format!("ptr addrspace({space})"),
-                    self.name()?,
+                    self.name_bytes()?,
                 ))
             }
             Kind::Word(s) if s == "llvm" || s == "ptr" || s.starts_with('i') => {
@@ -1236,7 +1242,7 @@ impl<'a> Parser<'a> {
                         if item == "null" {
                             None
                         } else {
-                            Some(item.trim_start_matches('@').trim_matches('"').to_string())
+                            Some(item.trim_start_matches('@').trim_matches('"').into())
                         }
                     })
                     .collect();

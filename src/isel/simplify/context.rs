@@ -6,6 +6,7 @@
 //! have. Constants are not uniqued, so [`same`] compares constants by content where LLVM
 //! compares pointers.
 use super::constant::{C, Const};
+use crate::bytes::ByteStrExt;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperationId, ValueId, ValueProducer};
@@ -146,7 +147,7 @@ pub struct SimplifyState {
     /// The constants Python's constant pool owns (`pooled`), by their text: there, every
     /// `g.constant` of one such literal holds the same LLVM object, and [`same`] compares
     /// identities.
-    pooled: RefCell<HashMap<String, C>>,
+    pooled: RefCell<HashMap<crate::bytes::ByteString, C>>,
     /// The initializers of globals read for load folding, read once (`load.rs`): for the module,
     /// where the state shares them ([`Self::sharing`]).
     pub initializers: Initializers,
@@ -401,7 +402,7 @@ fn read_source(mir: &Context, op: OperationId, ty: Option<LlvmType>) -> Option<C
     let Some(DataValue::String(text)) = source.attributes.get("constant") else {
         return None;
     };
-    Const::parse_typed(text)
+    Const::parse_typed(text.to_str()?)
 }
 
 pub fn as_constant(sx: &Sx<'_>, term: &Term) -> Option<C> {
@@ -915,7 +916,13 @@ pub fn dominates_phi(sx: &Sx<'_>, term: &Term, phi: ValueId) -> bool {
 }
 
 /// The name of an intrinsic without its type suffixes.
-pub fn intrinsic_base(name: &str) -> String {
+/// A name that is no UTF-8 is no intrinsic's: its base is its spelling in messages, which
+/// matches none.
+pub fn intrinsic_base(name: impl AsRef<[u8]>) -> String {
+    let name = name.as_ref();
+    let Some(name) = name.to_str() else {
+        return name.escaped().to_string();
+    };
     let mut parts: Vec<&str> = name.split('.').collect();
     while parts.len() > 2 && is_type_suffix(parts[parts.len() - 1]) {
         parts.pop();
@@ -952,9 +959,13 @@ pub fn intrinsic(sx: &Sx<'_>, term: &Term) -> Option<(String, Vec<ValueId>)> {
 }
 
 /// The LLVM declaration of a function named `name` in the module's data.
-pub fn declared_function(sx: &Sx<'_>, name: &str) -> Option<crate::llvm_ir::FunctionId> {
+pub fn declared_function(
+    sx: &Sx<'_>,
+    name: impl AsRef<[u8]>,
+) -> Option<crate::llvm_ir::FunctionId> {
     let data = sx.data?;
-    let global = data.named_global(name.as_bytes())?;
+    let global = data.named_global(name.as_ref())?;
+
     match data.value(global).ok()?.kind {
         crate::llvm_ir::ValueKind::Function(id) => Some(id),
         _ => None,

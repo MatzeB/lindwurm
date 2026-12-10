@@ -4,7 +4,6 @@
 //! values (`Type::StackContents(slot name)`), after allocation and before edge hoisting. The
 //! contents types carry the slot's name as it is at the time: `mir::finalize_frame_names` renames
 //! them together with the addresses when the provisional names become final.
-use crate::bytes::ByteStrExt;
 use crate::hash::{HashMap, HashSet};
 
 use crate::ir::OperationId;

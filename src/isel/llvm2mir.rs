@@ -779,7 +779,7 @@ impl Transfer<'_> {
         // the constrained floating-point rules, and it is not printed.
         let payload = match data {
             crate::llvm_ir::MetadataAsValueData::String(text) => {
-                DataValue::String(String::from_utf8_lossy(text).into_owned())
+                DataValue::String(text.as_slice().into())
             }
             _ => DataValue::Null,
         };
@@ -809,7 +809,7 @@ impl Transfer<'_> {
         let value = self.llvm.value(source)?;
         match (&value.kind, &value.constant) {
             (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
-                let symbol = self.llvm.name_str(source)?.unwrap_or_default().to_string();
+                let symbol = ByteString::from(self.llvm.name(source)?.unwrap_or_default());
                 let ty = self.printer.type_text(&value.ty)?;
                 let payload = if ty == "ptr" {
                     DataValue::Symbol(symbol)
@@ -878,7 +878,7 @@ impl Transfer<'_> {
                     payload: DataValue::Null,
                     attributes: [(
                         "constant".to_string(),
-                        DataValue::String(self.printer.typed(source)?),
+                        DataValue::String(self.printer.typed(source)?.into()),
                     )]
                     .into(),
                 }),
@@ -1426,12 +1426,12 @@ pub fn llvm2mir(
 }
 
 /// The symbol of a type info a clause names; none for null, which catches everything.
-fn clause_type_info(llvm: &LlvmModule, value: LlvmValueId) -> Result<Option<String>, Error> {
+fn clause_type_info(llvm: &LlvmModule, value: LlvmValueId) -> Result<Option<ByteString>, Error> {
     let data = llvm.value(value)?;
     match (&data.kind, &data.constant) {
         (_, Some(Constant::Null)) => Ok(None),
         (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
-            Ok(Some(llvm.name_str(value)?.unwrap_or_default().to_string()))
+            Ok(Some(llvm.name(value)?.unwrap_or_default().into()))
         }
         _ => unsupported("a landingpad clause that names no global".to_string()),
     }
@@ -1449,7 +1449,7 @@ fn landing_pad_actions(llvm: &LlvmModule, landing_pad: InstructionId) -> Result<
     if properties.cleanup {
         parts.push("cleanup".to_string());
     }
-    let text = |info: &Option<String>| crate::mir_print::type_info_text(info.as_deref());
+    let text = |info: &Option<ByteString>| crate::mir_print::type_info_text(info.as_deref());
     for (clause, &operand) in properties.clauses.iter().zip(data.operands()) {
         let value = llvm
             .operand(operand)?

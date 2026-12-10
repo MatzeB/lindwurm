@@ -72,7 +72,7 @@ fn key(context: &Context, operation: OperationId) -> Option<String> {
             };
             let null = text
                 .strip_suffix(" null")
-                .is_some_and(|ty| ty == "ptr" || ty.starts_with("ptr addrspace("));
+                .is_some_and(|ty| ty == b"ptr" || ty.starts_with(b"ptr addrspace("));
             null.then(|| format!("{opcode:?}|{ty}|null"))
         }
         (GenericOp::Global, GenericProps::LlvmSource(source)) => {
@@ -80,7 +80,7 @@ fn key(context: &Context, operation: OperationId) -> Option<String> {
         }
         (GenericOp::ThreadLocal, _) => {
             let name = matchers::thread_local_variable(context, *value)?;
-            Some(format!("{opcode:?}|{ty}|{name}"))
+            Some(format!("{opcode:?}|{ty}|{:?}", name.as_bytes()))
         }
         _ => None,
     }

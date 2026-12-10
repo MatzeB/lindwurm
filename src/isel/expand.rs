@@ -50,7 +50,7 @@ fn call_info<X>(cx: &RewriteContext<'_, X>, value: OperationId) -> Option<CallIn
         variadic,
         name: matchers::builtin_record(cx.context, value)?
             .callee_name
-            .clone(),
+            .to_text(),
         arguments: cx.call_arguments(value),
     })
 }

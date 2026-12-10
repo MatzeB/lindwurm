@@ -27,11 +27,11 @@ const UNSUPPORTED: [&str; 8] = [
 pub fn declared_memory_arguments(
     data: Option<&crate::llvm_ir::Module>,
     layout: &crate::llvm_ir::DataLayout,
-    name: &str,
+    name: &[u8],
     count: usize,
 ) -> Result<(Vec<Option<(i64, i64)>>, Option<usize>)> {
     let data = data.ok_or("no module data")?;
-    let global = data.named_global(name.as_bytes()).ok_or("no declaration")?;
+    let global = data.named_global(name).ok_or("no declaration")?;
     let crate::llvm_ir::ValueKind::Function(id) =
         data.value(global).map_err(|e| e.to_string())?.kind
     else {

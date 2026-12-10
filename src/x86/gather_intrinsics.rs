@@ -180,7 +180,11 @@ fn all_lanes<X>(cx: &RewriteContext<'_, X>, mask: ValueId, bits: u32) -> bool {
     let Some(DataValue::String(text)) = source.attributes.get("constant") else {
         return false;
     };
-    let Some((_, rest)) = text.strip_prefix('<').and_then(|rest| rest.split_once('>')) else {
+    let Some((_, rest)) = text
+        .to_str()
+        .and_then(|text| text.strip_prefix('<'))
+        .and_then(|rest| rest.split_once('>'))
+    else {
         return false;
     };
     let Some(inner) = rest

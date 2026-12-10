@@ -85,7 +85,7 @@ fn legalize_float_constant(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     let width = if ty == LlvmType::Float { 32 } else { 64 };
     let base = format!(
         "{POOL_PREFIX}{}.f{width}.{bits:0w$x}",
-        cx.function.name,
+        cx.function.name.escaped(),
         w = width / 4
     );
     let (mut name, mut suffix) = (base.clone(), 0);
@@ -131,7 +131,7 @@ fn pooled_load(cx: Scx<'_, '_>, operation: OperationId, name: &str, width: usize
         block,
         GenericOp::Global.id(),
         OperationProperties::new(GenericProps::LlvmSource(crate::mir::generic::LlvmSource {
-            payload: crate::mir::DataValue::Symbol(name.to_string()),
+            payload: crate::mir::DataValue::Symbol(name.to_string().into()),
             attributes: Default::default(),
         })),
     );

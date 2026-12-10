@@ -125,7 +125,7 @@ pub struct Selection {
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// Only the definition of this function.
-    pub functions: Vec<String>,
+    pub functions: Vec<crate::bytes::ByteString>,
     pub selection: Selection,
 }
 
@@ -483,7 +483,12 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     if !options.functions.is_empty() && targets.is_empty() {
         return fail(format!(
             "no definition of @{}",
-            options.functions.join(", @")
+            options
+                .functions
+                .iter()
+                .map(|name| name.escaped().to_string())
+                .collect::<Vec<_>>()
+                .join(", @")
         ));
     }
     // What the debug records said, which the first stage takes off each LLVM function and the
@@ -727,7 +732,10 @@ fn write_functions(
             if !keep_going {
                 return Err(error);
             }
-            eprintln!("unsupported @{}: {error}", module.functions[index].name);
+            eprintln!(
+                "unsupported @{}: {error}",
+                module.functions[index].name.escaped()
+            );
             continue;
         }
         {
@@ -744,7 +752,10 @@ fn write_functions(
                 if !keep_going {
                     return Err(DriverError(error));
                 }
-                eprintln!("unsupported @{}: {error}", module.functions[index].name);
+                eprintln!(
+                    "unsupported @{}: {error}",
+                    module.functions[index].name.escaped()
+                );
             }
             // The function's arena is done with: the rest of the module's assembly needs
             // only the function list.
@@ -1576,7 +1587,12 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
         if module.functions.is_empty() {
             return fail(format!(
                 "no definition of @{}",
-                options.functions.join(", @")
+                options
+                    .functions
+                    .iter()
+                    .map(|name| name.escaped().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", @")
             ));
         }
     }

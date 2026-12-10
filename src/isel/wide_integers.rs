@@ -275,7 +275,7 @@ pub fn expand_i128_bit_intrinsic<X>(
     operation: OperationId,
 ) -> R<Option<ValueId>> {
     let Some(callee) =
-        matchers::builtin_record(cx.context, operation).map(|record| record.callee_name.clone())
+        matchers::builtin_record(cx.context, operation).map(|record| record.callee_name.to_text())
     else {
         return Ok(None);
     };
@@ -1871,7 +1871,7 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
             let text = match matchers::generic(cx.context, operation) {
                 crate::mir::generic::GenericProps::LlvmSource(l) => {
                     match l.attributes.get("constant") {
-                        Some(crate::mir::DataValue::String(t)) => t.clone(),
+                        Some(crate::mir::DataValue::String(t)) => t.to_text(),
                         _ => continue,
                     }
                 }

@@ -13,6 +13,7 @@ pub mod function;
 pub mod lsda;
 pub mod unwind;
 
+use crate::bytes::ByteStrExt;
 use crate::mir::Module;
 use crate::x86::policy::X86Policy;
 
@@ -190,9 +191,10 @@ pub fn emit_function(
             .filter(|line| !is_frame_line(line))
             .collect();
     }
-    writer
-        .marks
-        .push((Some(module.functions[index].name.clone()), writer.out.len()));
+    writer.marks.push((
+        Some(module.functions[index].name.to_text()),
+        writer.out.len(),
+    ));
     writer.out.push_str(&text);
     Ok(())
 }
@@ -209,7 +211,7 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         lsda::write_module_exception_data(
             &mut writer.out,
             &writer.exceptions,
-            &|name| names.symbol_name(format, name),
+            &|name| names.symbol_name(format, &name.to_text()),
             &|name| format.private_label(name),
         );
     }
@@ -219,14 +221,14 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
     };
     let layout = crate::isel::rewrite::module_layout(&module.target, Some(ir));
     // The functions the module only declares: those that no function of it defines.
-    let defined: crate::hash::HashSet<&str> =
-        module.functions.iter().map(|f| f.name.as_str()).collect();
+    let defined: crate::hash::HashSet<&[u8]> =
+        module.functions.iter().map(|f| f.name.as_bytes()).collect();
     let declarations: Vec<_> = ir
         .functions()
         .filter(|(_, f)| {
             f.declaration
                 && !ir
-                    .name_str(f.value)
+                    .name(f.value)
                     .ok()
                     .flatten()
                     .is_some_and(|n| defined.contains(n))

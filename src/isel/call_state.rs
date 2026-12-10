@@ -24,14 +24,14 @@
 pub fn unordered_attributes() -> crate::mir::DataValue {
     use crate::isel::calls::{Argument, PyAttribute, attributes_data};
     let flag = |name: &str| PyAttribute {
-        name: name.to_string(),
+        name: name.to_string().into(),
         argument: Argument::None,
         is_string: false,
     };
     attributes_data(&[
         PyAttribute {
-            name: "memory".to_string(),
-            argument: Argument::Text("none".to_string()),
+            name: "memory".to_string().into(),
+            argument: Argument::Text("none".to_string().into()),
             is_string: false,
         },
         flag("nounwind"),
@@ -93,9 +93,11 @@ pub fn generic_call_order(
     let mut attributes: Vec<(String, Option<String>)> = Vec::new();
     match matchers::generic(context, call) {
         GenericProps::BuiltinCall(record) => {
-            callee = Some(record.callee_name.clone());
-            if let Some(table) =
-                crate::llvm_analysis::python_intrinsics::lookup(&record.callee_name)
+            callee = Some(record.callee_name.to_text());
+            if let Some(table) = record
+                .callee_name
+                .to_str()
+                .and_then(crate::llvm_analysis::python_intrinsics::lookup)
             {
                 attributes.extend(
                     table
@@ -109,7 +111,7 @@ pub fn generic_call_order(
                 && let Some(data) = data
                 && let Some(function) = crate::isel::calls::declared_function(data, name)
             {
-                callee = Some(name.to_string());
+                callee = Some(name.to_text());
                 attributes.extend(crate::isel::calls::function_attribute_pairs(data, function));
             }
         }

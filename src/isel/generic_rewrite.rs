@@ -1188,7 +1188,7 @@ fn rewrite_relative_load(cx: Cx<'_, '_>, call: OperationId) -> bool {
     let offset_type = arguments.get(1).map(|&offset| cx.value_type(offset));
     let pointer_type = LlvmType::Pointer { address_space: 0 };
     let Some(LlvmType::Integer(offset_bits)) = offset_type else {
-        panic!("Invalid relative-load intrinsic {target}");
+        panic!("Invalid relative-load intrinsic {}", target.escaped());
     };
     if arguments.len() != 2
         || cx.value_type(arguments[0]) != pointer_type
@@ -1197,7 +1197,7 @@ fn rewrite_relative_load(cx: Cx<'_, '_>, call: OperationId) -> bool {
         || variadic
         || bundles
     {
-        panic!("Invalid relative-load intrinsic {target}");
+        panic!("Invalid relative-load intrinsic {}", target.escaped());
     }
     let (base, offset) = (arguments[0], arguments[1]);
     let index_bits = cx.layout.index_size_bits(0).unwrap_or(64) as u32;
@@ -1489,7 +1489,7 @@ fn rewrite_bswap(cx: Cx<'_, '_>, call: OperationId) -> bool {
         || variadic
         || bundles
     {
-        panic!("Invalid byte-swap intrinsic {target}");
+        panic!("Invalid byte-swap intrinsic {}", target.escaped());
     }
     let block = cx.block_of(call);
     let swapped = cx.build_value(block, GenericOp::Bswap, &*result, &arguments, Plain);
@@ -1709,10 +1709,10 @@ fn llvm_noundef(attributes: &[crate::llvm_ir::Attribute]) -> bool {
 /// The declaration of the function `name` in the module's data.
 fn declared_function<'a, X>(
     cx: &'a RewriteContext<'_, X>,
-    name: &str,
+    name: &[u8],
 ) -> Option<&'a crate::llvm_ir::Function> {
     let data = cx.data.as_ref()?;
-    let value = data.named_global(name.as_bytes())?;
+    let value = data.named_global(name)?;
     match data.value(value).ok()?.kind {
         crate::llvm_ir::ValueKind::Function(id) => data.function(id).ok(),
         _ => None,
@@ -1765,16 +1765,18 @@ pub fn known_defined<X>(cx: &RewriteContext<'_, X>, operand: ValueId) -> bool {
             // Integers, floats, null, zeroinitializer and byte strings; not vectors or
             // aggregates of them, nor expressions, undef or poison.
             use crate::isel::simplify::constant::Const;
-            Const::parse_typed(text).is_some_and(|constant| {
-                matches!(
-                    *constant,
-                    Const::Int { .. }
-                        | Const::Fp { .. }
-                        | Const::Null { .. }
-                        | Const::Zero { .. }
-                        | Const::DataArray { .. }
-                )
-            })
+            text.to_str()
+                .and_then(Const::parse_typed)
+                .is_some_and(|constant| {
+                    matches!(
+                        *constant,
+                        Const::Int { .. }
+                            | Const::Fp { .. }
+                            | Const::Null { .. }
+                            | Const::Zero { .. }
+                            | Const::DataArray { .. }
+                    )
+                })
         }
         Call | BuiltinCall | InlineAsmCall => {
             let Some(view) = matchers::call_view(cx.context, producer) else {

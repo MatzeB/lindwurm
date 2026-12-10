@@ -674,7 +674,7 @@ fn row(
     } else {
         return Err(format!(
             "@{}: the CFA is neither RSP- nor RBP-relative here",
-            function.name
+            function.name.escaped()
         ));
     };
     let mut saved = Vec::new();
@@ -702,7 +702,7 @@ fn row(
         if location.is_none() && call {
             return Err(format!(
                 "@{}: the caller's {} is lost at a call",
-                function.name,
+                function.name.escaped(),
                 register_saved.name()
             ));
         }
