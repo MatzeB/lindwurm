@@ -73,7 +73,11 @@ def main() -> None:
     def run_rust(path: str) -> tuple[str, str]:
         try:
             result = subprocess.run(
-                [args.bin, "--asm=full", path], capture_output=True, text=True, timeout=args.timeout
+                [args.bin, "--asm=full", path],
+                capture_output=True,
+                text=True,
+                errors="surrogateescape",
+                timeout=args.timeout,
             )
         except subprocess.TimeoutExpired:
             return "timeout", f"timed out after {args.timeout}s"
@@ -91,6 +95,7 @@ def main() -> None:
                 cwd=PYTHON,
                 capture_output=True,
                 text=True,
+                errors="surrogateescape",
                 timeout=args.timeout * 3,
             )
             if result.returncode == 0:

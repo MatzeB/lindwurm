@@ -783,9 +783,8 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let global = self.ir.global(id).map_err(ir_err)?;
         let bss = self.thread_local_bss(id, initializer)?;
         let ty = if bss { "nobits" } else { "progbits" };
-        // Python decodes the section name with "replace" until 31f74e1e.
         let name: ByteString = match &global.properties().section {
-            Some(explicit) => String::from_utf8_lossy(explicit).into_owned().into(),
+            Some(explicit) => explicit.as_slice().into(),
             None if bss => ".tbss".into(),
             None => ".tdata".into(),
         };
@@ -924,8 +923,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         };
         let (name, flags, ty): (ByteString, &str, &str);
         if let Some(explicit) = &global.properties().section {
-            // Python decodes the section name with "replace" until 31f74e1e.
-            let section_name: ByteString = String::from_utf8_lossy(explicit).into_owned().into();
+            let section_name: ByteString = explicit.as_slice().into();
             if !format.comdat_groups {
                 return Ok(bformat!(".section\t{}", section_name));
             }

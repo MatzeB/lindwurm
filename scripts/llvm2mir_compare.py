@@ -37,8 +37,9 @@ _children_lock = threading.Lock()
 
 
 def run(command: list, timeout: float, **kwargs) -> subprocess.CompletedProcess[str]:
-    """`subprocess.run` with captured text output, whose child dies with the script."""
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kwargs) as child:
+    """`subprocess.run` with captured text output, whose child dies with the script. The output
+    keeps its bytes (as surrogates) and its line endings, as the compilers write them."""
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs) as child:
         with _children_lock:
             _children.add(child)
         try:
@@ -50,7 +51,24 @@ def run(command: list, timeout: float, **kwargs) -> subprocess.CompletedProcess[
         finally:
             with _children_lock:
                 _children.discard(child)
-    return subprocess.CompletedProcess(command, child.returncode, stdout, stderr)
+    return subprocess.CompletedProcess(
+        command,
+        child.returncode,
+        stdout.decode("utf-8", "surrogateescape"),
+        stderr.decode("utf-8", "surrogateescape"),
+    )
+
+
+def read_output(path: Path) -> str:
+    """A compiler output stored by `write_output`."""
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as file:
+        return file.read()
+
+
+def write_output(path: Path, text: str) -> None:
+    """Store a compiler output with its bytes and line endings."""
+    with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as file:
+        file.write(text)
 
 
 def kill_children() -> None:
@@ -222,7 +240,7 @@ def main() -> None:
         if source_dir is not None:
             # Python on the same MIR input, running just the pass.
             given = source_dir / key(path)
-            if not given.exists() or not given.read_text():
+            if not given.exists() or not read_output(given):
                 target.write_text("")
                 return
             command = [repo / ".venv/bin/python", "cg_test.py", f"--run-pass={args.stop_after}", *extra, str(given)]
@@ -233,7 +251,7 @@ def main() -> None:
         except subprocess.TimeoutExpired:
             target.write_text("")
             return
-        target.write_text(result.stdout if result.returncode == 0 else "")
+        write_output(target, result.stdout if result.returncode == 0 else "")
 
     def split_functions(text: str) -> dict[str, str]:
         parts = re.split(r"(?m)^(?=func @)", text)
@@ -251,7 +269,7 @@ def main() -> None:
     function_results: list[tuple[str, str, str, str]] = []
 
     def compare_functions(path: str) -> tuple[str, str, str]:
-        want = (oracle / key(path)).read_text()
+        want = read_output(oracle / key(path))
         if not want:
             return path, "skipped", "Python fails"
         command = [BIN, *stop, *extra, path]
@@ -262,7 +280,7 @@ def main() -> None:
             result = run(command, timeout=300, cwd=repo, env=env)
         except subprocess.TimeoutExpired:
             return path, "error", "cg_test timed out"
-        (rust / key(path)).write_text(result.stdout)
+        write_output(rust / key(path), result.stdout)
         if result.returncode != 0:
             return path, "error", (result.stderr.strip().splitlines() or [""])[0][:100]
         wanted = split_functions(want)
@@ -288,11 +306,11 @@ def main() -> None:
     def compare(path: str) -> tuple[str, str, str]:
         if args.per_function:
             return compare_functions(path)
-        want = (oracle / key(path)).read_text()
+        want = read_output(oracle / key(path))
         if not want:
             return path, "skipped", "Python fails"
         if source_dir is not None:
-            if not (source_dir / key(path)).read_text():
+            if not read_output(source_dir / key(path)):
                 return path, "skipped", "Python fails"
             command = [BIN, f"--run-pass={args.stop_after}", *extra, str(source_dir / key(path))]
         else:
@@ -301,7 +319,7 @@ def main() -> None:
             result = run(command, timeout=300, cwd=repo)
         except subprocess.TimeoutExpired:
             return path, "error", "cg_test timed out"
-        (rust / key(path)).write_text(result.stdout)
+        write_output(rust / key(path), result.stdout)
         if result.returncode != 0:
             return path, "error", (result.stderr.strip().splitlines() or [""])[0][:100]
         if result.stdout == want:

@@ -54,10 +54,14 @@ def main() -> None:
     def outputs(stage: str) -> tuple[str, str]:
         python = subprocess.run(
             [args.python_repo / ".venv/bin/python", "cg_test.py", f"--stop-after={stage}", *extra, path],
-            capture_output=True, text=True, cwd=args.python_repo,
+            capture_output=True, text=True, errors="surrogateescape", cwd=args.python_repo,
         )
         rust = subprocess.run(
-            [BIN, f"--stop-after={stage}", *extra, path], capture_output=True, text=True, cwd=ROOT
+            [BIN, f"--stop-after={stage}", *extra, path],
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",
+            cwd=ROOT,
         )
         name = stage.rsplit(".", 1)[-1]
         (keep / f"{name}.python.mi").write_text(python.stdout + python.stderr)

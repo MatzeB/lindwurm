@@ -59,9 +59,11 @@ def main() -> None:
         name = path.relative_to(ROOT)
         python = subprocess.run(
             [python_repo / ".venv/bin/python", "cg_test.py", *arguments, path],
-            capture_output=True, text=True, cwd=python_repo,
+            capture_output=True, text=True, errors="surrogateescape", cwd=python_repo,
         )
-        rust = subprocess.run([BIN, *arguments, name], capture_output=True, text=True, cwd=ROOT)
+        rust = subprocess.run(
+            [BIN, *arguments, name], capture_output=True, text=True, errors="surrogateescape", cwd=ROOT
+        )
         if python.returncode != 0:
             last = python.stderr.strip().splitlines()[-1:] or [""]
             print(f"PYTHON FAILS {name}: {last[0]}")
