@@ -1950,9 +1950,30 @@ fn target_triple(llvm: &crate::llvm_ir::Module, default: &str) -> Result<String>
 
 /// Python's `simplify_test.py`: every function defined in `text`, transferred to generic MIR on
 /// its own, simplified (`isel/generic_simplify`), freed of dead code and printed.
-pub fn simplify_test(text: impl AsRef<[u8]>) -> Result<ByteString> {
+pub fn simplify_test(text: impl AsRef<[u8]>) -> std::result::Result<ByteString, SimplifyTestError> {
     let text = text.as_ref();
-    catching_keywords(|| simplify_test_here(text))
+    match crate::llvm_ir::keywords::catch(|| simplify_test_here(text)) {
+        Ok(Ok(out)) => Ok(out),
+        Ok(Err(error)) => Err(SimplifyTestError::Failed(error)),
+        Err(error) => Err(SimplifyTestError::Keyword(error)),
+    }
+}
+
+/// Why [`simplify_test`] failed: Python's `simplify_test.py` reports a malformed keyword string
+/// (`InvalidKeywordError`) by exiting, and every other error per file.
+#[derive(Debug)]
+pub enum SimplifyTestError {
+    Keyword(crate::llvm_ir::keywords::InvalidKeywordError),
+    Failed(DriverError),
+}
+
+impl std::fmt::Display for SimplifyTestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SimplifyTestError::Keyword(error) => error.fmt(f),
+            SimplifyTestError::Failed(error) => error.fmt(f),
+        }
+    }
 }
 
 /// [`simplify_test`] inside its catch of keyword errors.
@@ -1969,11 +1990,22 @@ fn simplify_test_here(text: &[u8]) -> Result<ByteString> {
     )
     .map_err(parse_error)?;
     let layout = DataLayout::for_module(&llvm);
-    let target = mir::MIRTarget {
-        triple: target_triple(&llvm, "unknown-unknown-unknown")?,
-        data_layout: llvm
-            .target_data_layout_text()
-            .map_or_else(|| "e".to_string(), str::to_string),
+    // Python's `_transfer` decodes the triple and data layout for each function it transfers.
+    let triple = llvm
+        .target_triple()
+        .unwrap_or(b"unknown-unknown-unknown")
+        .to_vec();
+    let data_layout = llvm.target_data_layout_text().unwrap_or("e").to_string();
+    let target = || {
+        use crate::llvm_ir::keywords::{decode_keyword, raise};
+        mir::MIRTarget {
+            triple: decode_keyword(&triple, "target triple")
+                .unwrap_or_else(|error| raise(error))
+                .to_string(),
+            data_layout: decode_keyword(data_layout.as_bytes(), "target datalayout")
+                .unwrap_or_else(|error| raise(error))
+                .to_string(),
+        }
     };
     // Each function is transferred into a module of its own, whose data is the LLVM module.
     let mut modules = Vec::new();
@@ -1993,7 +2025,7 @@ fn simplify_test_here(text: &[u8]) -> Result<ByteString> {
     {
         let printer = ValuePrinter::new(&llvm).ctx()?;
         for function in functions {
-            let mut module = mir::Module::new(target.clone());
+            let mut module = mir::Module::new(target());
             llvm2mir::llvm2mir(
                 &llvm,
                 &printer,
