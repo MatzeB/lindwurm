@@ -3,8 +3,9 @@
 //!
 //! The text is written to a `String`; `emit_function` in the parent module adds the pool and the
 //! frame-line filter.
-use crate::bytes::ByteStrExt;
+use crate::bytes::{ByteStrExt, ByteString, Raw};
 use crate::hash::{HashMap, HashSet};
+use crate::{bformat, bwrite};
 
 use super::format::{
     AssemblyFormat, SymbolNames, assembly_format, begin_function, block_address_assembly_label,
@@ -144,29 +145,41 @@ const LINE_RUN_LINES: usize = 2;
 /// `text` up to its last branch to `label`, the first block's, which closes the cycle: what
 /// follows, such as the jump out of the loop, does not run on each round (Python `_cycle_text`).
 /// A block's text split after its own alignment directive, which comes first unless it has none.
-fn split_alignment(alignment: u32, text: String) -> (String, String) {
+fn split_alignment(alignment: u32, mut text: ByteString) -> (ByteString, ByteString) {
     if alignment == 1 {
-        return (String::new(), text);
+        return (ByteString::new(), text);
     }
-    match text.split_once('\n') {
-        Some((first, rest)) => (format!("{first}\n"), rest.to_string()),
-        None => (format!("{text}\n"), String::new()),
+    match text.iter().position(|&c| c == b'\n') {
+        Some(at) => {
+            let rest = text.split_off(at + 1);
+            (text, rest)
+        }
+        None => {
+            text.push('\n');
+            (text, ByteString::new())
+        }
     }
+}
+
+/// The estimated length in bytes of the instructions of `text`. Only the instructions count, and
+/// they are ASCII: bytes of a symbol that are no UTF-8 do not change it.
+fn estimated_length(text: &[u8]) -> Option<usize> {
+    crate::x86::instruction_length::estimated_length(&String::from_utf8_lossy(text))
 }
 
 /// Move the fetch-line directive before a bounded, branch-only entry (Python
 /// `_align_line_run_prefix`).
 fn align_line_run_prefix(
-    prefix: &str,
+    prefix: &[u8],
     entry_alignment: u32,
     row_alignment: u32,
     size: usize,
-) -> Option<String> {
+) -> Option<ByteString> {
     if prefix.is_empty() {
         return None;
     }
-    let (mut head, body) = split_alignment(entry_alignment, prefix.to_string());
-    let prefix_size = crate::x86::instruction_length::estimated_length(&body)?;
+    let (mut head, body) = split_alignment(entry_alignment, prefix.into());
+    let prefix_size = estimated_length(&body)?;
     let combined = prefix_size + row_alignment as usize - 1 + size;
     if (combined - 1) / FETCH_LINE != (size - 1) / FETCH_LINE {
         return None;
@@ -175,17 +188,18 @@ fn align_line_run_prefix(
     if skip != 0 {
         head.push_str(&format!("\t.p2align\t{},,{skip}\n", FETCH_LINE.ilog2()));
     }
-    Some(head + &body)
+    head.push_bytes(&body);
+    Some(head)
 }
 
-fn cycle_text<'t>(text: &'t str, label: Option<&str>) -> &'t str {
+fn cycle_text<'t>(text: &'t [u8], label: Option<&str>) -> &'t [u8] {
     let Some(label) = label else {
         return text;
     };
     let mut end = text.len();
-    for line in text.split_inclusive('\n').rev() {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        if fields.len() == 2 && fields[0].starts_with('j') && fields[1] == label {
+    for line in text.split_inclusive(|&c| c == b'\n').rev() {
+        let fields = line.text_words();
+        if fields.len() == 2 && fields[0].starts_with(b"j") && fields[1] == label.as_bytes() {
             return &text[..end];
         }
         end -= line.len();
@@ -206,12 +220,12 @@ struct Emitter<'a> {
     function: &'a MIFunction,
     format: &'static AssemblyFormat,
     symbols: &'a SymbolNames,
-    out: String,
+    out: ByteString,
     block_labels: HashMap<BlockId, String>,
     avx: bool,
     rtlib_use_got: bool,
     function_number: usize,
-    function_name: &'a str,
+    function_name: &'a [u8],
     /// The number of jump tables the blocks own.
     /// The keys of the jump tables, in the order of their blocks.
     jump_tables: Vec<usize>,
@@ -654,12 +668,14 @@ fn operand_sub_register(bits: u32, modifier: Option<&str>) -> Res<Option<SubRegI
 
 /// The lines of the expanded template, AT&T variants chosen; `operand(N, modifier)` renders `$N`.
 pub(crate) fn format_inline_asm(
-    template: &str,
-    operand: &mut dyn FnMut(usize, Option<&str>) -> Res<String>,
+    template: &[u8],
+    operand: &mut dyn FnMut(usize, Option<&str>) -> Res<ByteString>,
     unique_id: usize,
-) -> Res<Vec<String>> {
-    let bytes = template.as_bytes();
-    let mut pieces = String::new();
+) -> Res<Vec<ByteString>> {
+    let bytes = template;
+    // The ASCII text of `bytes[from..to]`, which holds only digits or letters.
+    let ascii = |from: usize, to: usize| std::str::from_utf8(&bytes[from..to]).unwrap_or_default();
+    let mut pieces = ByteString::new();
     let mut position = 0;
     // Inside `$(att$|intel$)`: whether the text belongs to the second variant.
     let mut variant: Option<u8> = None;
@@ -684,7 +700,7 @@ pub(crate) fn format_inline_asm(
                 j += 1;
             }
             number = Some(
-                template[i + 1..j]
+                ascii(i + 1, j)
                     .parse()
                     .map_err(|_| "inline asm operand number")?,
             );
@@ -694,7 +710,7 @@ pub(crate) fn format_inline_asm(
             while j < bytes.len() && bytes[j].is_ascii_digit() {
                 j += 1;
             }
-            let digits = &template[i + 2..j];
+            let digits = ascii(i + 2, j);
             let mut m = None;
             let mut k = j;
             if k < bytes.len() && bytes[k] == b':' {
@@ -703,7 +719,7 @@ pub(crate) fn format_inline_asm(
                     l += 1;
                 }
                 if l > k + 1 {
-                    m = Some(&template[k + 1..l]);
+                    m = Some(ascii(k + 1, l));
                     k = l;
                 }
             }
@@ -726,7 +742,7 @@ pub(crate) fn format_inline_asm(
             continue;
         }
         if variant != Some(1) {
-            pieces.push_str(&template[position..start]);
+            pieces.push_bytes(&bytes[position..start]);
         }
         position = end;
         i = end;
@@ -744,9 +760,9 @@ pub(crate) fn format_inline_asm(
         if dollar {
             pieces.push('$');
         } else if let Some(number) = number {
-            pieces.push_str(&operand(number, None)?);
+            pieces.push_bytes(&operand(number, None)?);
         } else if let Some(digits) = braced.filter(|d| !d.is_empty()) {
-            pieces.push_str(&operand(
+            pieces.push_bytes(&operand(
                 digits.parse().map_err(|_| "inline asm operand number")?,
                 modifier,
             )?);
@@ -760,21 +776,21 @@ pub(crate) fn format_inline_asm(
         }
     }
     if variant != Some(1) {
-        pieces.push_str(&template[position..]);
+        pieces.push_bytes(&bytes[position..]);
     }
     Ok(pieces
-        .split('\n')
-        .map(str::trim)
+        .split(|&c| c == b'\n')
+        .map(ByteStrExt::trim_text)
         .filter(|l| !l.is_empty())
-        .map(str::to_string)
+        .map(ByteString::from)
         .collect())
 }
 
 // ---------------------------------------------------------------------------------------------
 
 impl<'a> Emitter<'a> {
-    fn symbol_name(&self, name: &[u8]) -> String {
-        self.symbols.symbol_name(self.format, &name.to_text())
+    fn symbol_name(&self, name: &[u8]) -> ByteString {
+        self.symbols.symbol_name(self.format, name)
     }
 
     fn block_label(&self, block: BlockId) -> Res<&str> {
@@ -796,7 +812,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn jump_table_label(&self, number: usize) -> String {
+    fn jump_table_label(&self, number: usize) -> ByteString {
         jump_table_label(
             self.format,
             self.function_number,
@@ -805,12 +821,13 @@ impl<'a> Emitter<'a> {
         )
     }
 
-    fn block_address_label(&self, label: &str) -> String {
+    fn block_address_label(&self, label: &str) -> ByteString {
         let symbol = format!(
             "blockaddress(@{}, %{label})",
             crate::mir_print::format_name(self.function_name)
         );
-        block_address_assembly_label(self.format, &symbol).expect("a block address symbol splits")
+        block_address_assembly_label(self.format, symbol.as_bytes())
+            .expect("a block address symbol splits")
     }
 
     // ---- operand text
@@ -821,7 +838,7 @@ impl<'a> Emitter<'a> {
         opcode: Opcode,
         name: &str,
         symbolic: bool,
-    ) -> Res<String> {
+    ) -> Res<ByteString> {
         match field(self.cx, operation, opcode, name)? {
             PropValue::Address(constant) => {
                 let suffix = immediate_suffix(constant.relocation)
@@ -830,13 +847,13 @@ impl<'a> Emitter<'a> {
                 let AddressTarget::Symbol(symbol) = &constant.target else {
                     return Err("an immediate that is not a symbol".into());
                 };
-                let mut result = format!("${}{suffix}", self.symbol_name(symbol));
+                let mut result = bformat!("${}{}", self.symbol_name(symbol), suffix);
                 if constant.offset != 0 {
                     result.push_str(&signed(constant.offset));
                 }
                 Ok(result)
             }
-            PropValue::Int(value) => Ok(format!("${value}")),
+            PropValue::Int(value) => Ok(format!("${value}").into()),
             _ => Err(format!(
                 "immediate {name} of {} is not a number",
                 opcode.name()
@@ -844,7 +861,12 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn call_target_op(&self, operation: OperationId, opcode: Opcode, name: &str) -> Res<String> {
+    fn call_target_op(
+        &self,
+        operation: OperationId,
+        opcode: Opcode,
+        name: &str,
+    ) -> Res<ByteString> {
         let PropValue::Address(constant) = field(self.cx, operation, opcode, name)? else {
             return Err("a call target that is no address".into());
         };
@@ -870,7 +892,7 @@ impl<'a> Emitter<'a> {
         Ok(result)
     }
 
-    fn address_op(&self, operation: OperationId, opcode: Opcode, name: &str) -> Res<String> {
+    fn address_op(&self, operation: OperationId, opcode: Opcode, name: &str) -> Res<ByteString> {
         let PropValue::Mem(props) = field(self.cx, operation, opcode, name)? else {
             return Err(format!("{name} of {} is not an address", opcode.name()));
         };
@@ -882,8 +904,8 @@ impl<'a> Emitter<'a> {
         operation: OperationId,
         opcode: Opcode,
         props: &AddressProps,
-    ) -> Res<String> {
-        let mut result = String::new();
+    ) -> Res<ByteString> {
+        let mut result = ByteString::new();
         let mut base_reg: Option<&str> = None;
         if let Some(address) = &props.address {
             match &address.target {
@@ -933,7 +955,7 @@ impl<'a> Emitter<'a> {
             }
             if address.offset != 0 {
                 if result.is_empty() {
-                    result = address.offset.to_string();
+                    result = address.offset.to_string().into();
                 } else {
                     result.push_str(&signed(address.offset));
                 }
@@ -945,7 +967,7 @@ impl<'a> Emitter<'a> {
             result = "0".into();
         }
         if let Some(segment) = props.segment {
-            result = format!("%{}:{result}", segment.name());
+            result = bformat!("%{}:{}", segment.name(), result);
         }
         if absolute {
             return Ok(result);
@@ -1103,9 +1125,9 @@ impl<'a> Emitter<'a> {
                 .ok_or_else(|| format!("Unlowered operation: {}", opcode.name()))?
                 .to_string()
         };
-        let mut asmstring = att_asmstring(&template);
+        let mut asmstring: ByteString = att_asmstring(&template).into();
         if info.has_trait(traits::LOCK_PREFIX) {
-            asmstring = format!("lock\t{asmstring}");
+            asmstring = bformat!("lock\t{}", asmstring);
         }
         // Build the operand representations.
         for spec in info.operands() {
@@ -1127,7 +1149,7 @@ impl<'a> Emitter<'a> {
                             opcode.name()
                         ));
                     }
-                    self.block_label(outs[0])?.to_string()
+                    self.block_label(outs[0])?.into()
                 }
                 OperandSpec::CallTarget { .. } => self.call_target_op(operation, opcode, name)?,
                 OperandSpec::Immediate { symbolic, .. } => {
@@ -1145,7 +1167,7 @@ impl<'a> Emitter<'a> {
                             condition.name().unwrap_or("a condition")
                         ));
                     }
-                    ccode_asmname(condition.hardware()).to_string()
+                    ccode_asmname(condition.hardware()).into()
                 }
                 OperandSpec::ReadRegister { operand, .. } => att_register(operand_register(
                     cx,
@@ -1153,9 +1175,10 @@ impl<'a> Emitter<'a> {
                     opcode,
                     usize::from(*operand),
                     None,
-                )?)?,
+                )?)?
+                .into(),
                 OperandSpec::WriteRegister { result, .. } => {
-                    write_register(cx, operation, opcode, usize::from(*result))?
+                    write_register(cx, operation, opcode, usize::from(*result))?.into()
                 }
                 _ => {
                     return Err(format!(
@@ -1164,8 +1187,8 @@ impl<'a> Emitter<'a> {
                     ));
                 }
             };
-            asmstring = asmstring.replace(&format!("${{{name}}}"), &text);
-            asmstring = asmstring.replace(&format!("${name}"), &text);
+            asmstring = asmstring.replace_bytes(format!("${{{name}}}").as_bytes(), &text);
+            asmstring = asmstring.replace_bytes(format!("${name}").as_bytes(), &text);
         }
         if crate::x86::fp80_opcodes::is_expression(opcode) || planned {
             // Input registers are variadic; addresses append only state operands. Descending
@@ -1174,18 +1197,19 @@ impl<'a> Emitter<'a> {
             for index in (1..count).rev() {
                 if operand_constraint(cx, operation, index).is_ok() {
                     let text = att_register(operand_register(cx, operation, opcode, index, None)?)?;
-                    asmstring = asmstring.replace(&format!("$input{index}"), &text);
+                    asmstring = asmstring
+                        .replace_bytes(format!("$input{index}").as_bytes(), text.as_bytes());
                 }
             }
         }
-        if asmstring.contains("$fpresult") {
+        if asmstring.contains_slice(b"$fpresult") {
             // The results the table lacks of the x87 call pseudos: `fpresult<N>` is result
             // N + 1, in an XMM register.
             for number in 0..8 {
                 let name = format!("$fpresult{number}");
-                if asmstring.contains(&name) {
+                if asmstring.contains_slice(name.as_bytes()) {
                     let text = write_register(cx, operation, opcode, number + 1)?;
-                    asmstring = asmstring.replace(&name, &text);
+                    asmstring = asmstring.replace_bytes(name.as_bytes(), text.as_bytes());
                 }
             }
         }
@@ -1211,7 +1235,7 @@ impl<'a> Emitter<'a> {
                 divisor,
                 Some(sub_32bit),
             )?)?;
-            asmstring = asmstring.replace("$divisor32", &text);
+            asmstring = asmstring.replace_bytes(b"$divisor32", text.as_bytes());
         }
         if opcode == TLS_desc64 {
             let PropValue::Mem(props) = field(cx, operation, opcode, "sym")? else {
@@ -1224,10 +1248,10 @@ impl<'a> Emitter<'a> {
             else {
                 return Err("TLS_desc64 without a symbol".into());
             };
-            let tlscall = format!("{}@tlscall", self.symbol_name(symbol));
-            asmstring = asmstring.replace("$tlscall", &tlscall);
+            let tlscall = bformat!("{}@tlscall", self.symbol_name(symbol));
+            asmstring = asmstring.replace_bytes(b"$tlscall", &tlscall);
         }
-        self.out.push_str(&asmstring);
+        self.out.push_bytes(&asmstring);
         self.out.push('\n');
         if let Some(begin) = invoke_begin {
             self.end_call_site(operation, &begin)?;
@@ -1265,7 +1289,7 @@ impl<'a> Emitter<'a> {
         let mut asm = None;
         for value in &properties_of(cx, operation)?.machine {
             match value {
-                PropValue::Template(t) => template = Some(t.to_text()),
+                PropValue::Template(t) => template = Some(t),
                 PropValue::Asm(a) => asm = Some(a),
                 _ => {}
             }
@@ -1275,7 +1299,7 @@ impl<'a> Emitter<'a> {
         self.out.push_str("\t#APP\n");
         let unique = self.function_number * 1000 + self.inline_asm_count;
         let (symbols, format) = (&self.symbols, self.format);
-        let mut render = |number: usize, modifier: Option<&str>| -> Res<String> {
+        let mut render = |number: usize, modifier: Option<&str>| -> Res<ByteString> {
             let Some(entry) = asm.entries.get(number) else {
                 return Err(format!("inline asm template refers to operand {number}"));
             };
@@ -1292,15 +1316,15 @@ impl<'a> Emitter<'a> {
                         modifier.unwrap_or_default()
                     ));
                 }
-                return Ok(label);
+                return Ok(label.into());
             }
             inline_asm_operand(cx, operation, entry, modifier, &|name| {
                 symbols.symbol_name(format, name)
             })
         };
-        for line in format_inline_asm(&template, &mut render, unique)? {
+        for line in format_inline_asm(template, &mut render, unique)? {
             self.out.push('\t');
-            self.out.push_str(&line);
+            self.out.push_bytes(&line);
             self.out.push('\n');
         }
         self.out.push_str("\t#NO_APP\n");
@@ -1492,8 +1516,7 @@ impl<'a> Emitter<'a> {
         let (mut head, mut body) = split_alignment(alignment, text);
         let first = layout[start];
         let label = self.block_labels.get(&first).cloned();
-        let size =
-            crate::x86::instruction_length::estimated_length(cycle_text(&body, label.as_deref()));
+        let size = estimated_length(cycle_text(&body, label.as_deref()));
         if let Some(size) = size
             && (alignment as usize) < size
             && size <= FETCH_LINE * LINE_RUN_LINES
@@ -1527,7 +1550,7 @@ impl<'a> Emitter<'a> {
                                 let name = self
                                     .format
                                     .private_label(&format!("BB{}_{start}", self.function_number));
-                                body = format!("{name}:\n{body}");
+                                body.insert_bytes(0, format!("{name}:\n").as_bytes());
                                 name
                             }
                         };
@@ -1537,9 +1560,9 @@ impl<'a> Emitter<'a> {
                 }
             }
         }
-        self.out.push_str(&prefix);
-        self.out.push_str(&head);
-        self.out.push_str(&body);
+        self.out.push_bytes(&prefix);
+        self.out.push_bytes(&head);
+        self.out.push_bytes(&body);
         Ok(())
     }
 
@@ -1604,7 +1627,7 @@ impl<'a> Emitter<'a> {
         }
         if let Some(address) = &cx.block(block).properties.block_address {
             let label = self.block_address_label(address);
-            self.out.push_str(&format!("{label}:\n"));
+            bwrite!(&mut self.out, "{}:\n", label);
         }
         if let Some(top) = self.cfi.as_ref().and_then(|c| c.at_top.get(&block)) {
             let top = top.clone();
@@ -1656,8 +1679,8 @@ fn inline_asm_operand(
     operation: OperationId,
     entry: &AsmOperand,
     modifier: Option<&str>,
-    symbol_name: &dyn Fn(&str) -> String,
-) -> Res<String> {
+    symbol_name: &dyn Fn(&[u8]) -> ByteString,
+) -> Res<ByteString> {
     if entry.kind == AsmOperandKind::FlagOutput {
         return Err(format!(
             "inline asm template refers to flag output {}",
@@ -1671,30 +1694,31 @@ fn inline_asm_operand(
             .ok_or("an inline asm symbol without name")?;
         let mut text = symbol_name(symbol);
         if entry.index != 0 {
-            text += &signed(entry.index);
+            text.push_str(&signed(entry.index));
         }
         return match modifier {
             Some("c" | "P") => Ok(text),
-            Some("a") => Ok(format!("{text}(%rip)")),
+            Some("a") => Ok(bformat!("{}(%rip)", text)),
             Some(m) => Err(format!("inline asm modifier {m} of a symbol")),
-            None => Ok(format!("${text}")),
+            None => Ok(bformat!("${}", text)),
         };
     }
     if entry.kind == AsmOperandKind::Immediate {
-        return crate::x86::inline_asm::format_immediate(i128::from(entry.index), modifier);
+        return crate::x86::inline_asm::format_immediate(i128::from(entry.index), modifier)
+            .map(Into::into);
     }
     let mut register = inline_asm_register(cx, operation, entry)?;
     if entry.kind == AsmOperandKind::Address {
         if modifier != Some("a") {
             return Err("inline asm address operand requires modifier a".into());
         }
-        return Ok(format!("({})", att_register(register)?));
+        return Ok(format!("({})", att_register(register)?).into());
     }
     if entry.kind == AsmOperandKind::Memory {
         if let Some(m) = modifier {
             return Err(format!("inline asm modifier {m} of memory"));
         }
-        return Ok(format!("({})", att_register(register)?));
+        return Ok(format!("({})", att_register(register)?).into());
     }
     if CLS_GR64.contains(register) {
         if let Some(sub) = operand_sub_register(entry.bits, modifier)? {
@@ -1705,7 +1729,7 @@ fn inline_asm_operand(
     } else if let Some(modifier) = modifier {
         register = vector_register_width(register, modifier)?;
     }
-    att_register(register)
+    att_register(register).map(Into::into)
 }
 
 /// The register classes of the vector register modifiers.
@@ -1741,10 +1765,10 @@ fn vector_register_width(register: Register, modifier: &str) -> Res<Register> {
 /// As llc emits for an assembler other than its own, `.p2align` of that value: llc's integrated
 /// assembler takes the minimum, and pads to the preferred one only as far as the function's size
 /// calls for (`.prefalign`, which neither GNU as nor older clang know).
-fn function_alignment(module: &Module, name: &str, default: u64) -> u64 {
+fn function_alignment(module: &Module, name: &[u8], default: u64) -> u64 {
     let (mut preferred, mut minimum) = (None, 0);
     if let Some(data) = module.data.as_ref()
-        && let Some(value) = data.named_global(name.as_bytes())
+        && let Some(value) = data.named_global(name)
         && let Ok(value) = data.value(value)
         && let crate::llvm_ir::ValueKind::Function(id) = value.kind
         && let Ok(function) = data.function(id)
@@ -1757,12 +1781,12 @@ fn function_alignment(module: &Module, name: &str, default: u64) -> u64 {
 }
 
 /// The linkage, visibility and comdat group of the function's declaration in the module's data.
-fn declaration(module: &Module, name: &str) -> (Linkage, Visibility, Option<String>) {
+fn declaration(module: &Module, name: &[u8]) -> (Linkage, Visibility, Option<ByteString>) {
     let mut result = (Linkage::External, Visibility::Default, None);
     let Some(data) = module.data.as_ref() else {
         return result;
     };
-    let Some(value) = data.named_global(name.as_bytes()) else {
+    let Some(value) = data.named_global(name) else {
         return result;
     };
     let Ok(value) = data.value(value) else {
@@ -1782,14 +1806,14 @@ fn declaration(module: &Module, name: &str) -> (Linkage, Visibility, Option<Stri
 }
 
 /// The section the module's declaration of function `name` names, if any.
-fn declared_section(module: &Module, name: &str) -> Option<String> {
+fn declared_section(module: &Module, name: &[u8]) -> Option<ByteString> {
     let data = module.data.as_ref()?;
-    let value = data.value(data.named_global(name.as_bytes())?).ok()?;
+    let value = data.value(data.named_global(name)?).ok()?;
     let crate::llvm_ir::ValueKind::Function(id) = value.kind else {
         return None;
     };
     let section = data.function(id).ok()?.properties().section.as_ref()?;
-    Some(String::from_utf8_lossy(section).into_owned())
+    Some(section.as_slice().into())
 }
 
 /// The `Template` property `name` of an instruction.
@@ -1824,7 +1848,7 @@ pub fn emit_function_text(
     index: usize,
     policy: &X86Policy,
     writer: FunctionContext<'_>,
-) -> Res<String> {
+) -> Res<ByteString> {
     let cx = &module.contexts[index];
     let function = &module.functions[index];
     let format = assembly_format(policy.object_format)?;
@@ -1839,9 +1863,7 @@ pub fn emit_function_text(
             return Err(format!("x86_emit_function needs {}", property.keyword()));
         }
     }
-    // The emitter writes text until it writes bytes.
-    let name_text = function.name.to_text();
-    let name = name_text.as_str();
+    let name: &[u8] = &function.name;
     let number = writer.function_number;
     let (linkage, visibility, comdat) = declaration(module, name);
     let emitted_name = writer
@@ -1850,26 +1872,29 @@ pub fn emit_function_text(
         .get(name)
         .cloned()
         .unwrap_or_else(|| format.symbol_name(name, linkage));
-    let mut text_section = ".text".to_string();
-    let mut table_section = format.constant_section.to_string();
-    let mut lsda_section = format.lsda_section.to_string();
+    let mut text_section = ByteString::from(".text");
+    let mut table_section = ByteString::from(format.constant_section);
+    let mut lsda_section = ByteString::from(format.lsda_section);
     let group = comdat
         .as_deref()
         .filter(|_| format.comdat_groups)
-        .map(|comdat| format!("{},comdat", quoted(comdat)));
+        .map(|comdat| bformat!("{},comdat", quoted(comdat)));
     if let Some(group) = &group {
-        let stem = name.strip_prefix('\x01').unwrap_or(name);
-        text_section = format!(
-            ".section\t{},\"axG\",@progbits,{group}",
-            quoted(&format!(".text.{stem}"))
+        let stem = name.strip_prefix(b"\x01").unwrap_or(name);
+        text_section = bformat!(
+            ".section\t{},\"axG\",@progbits,{}",
+            quoted(&bformat!(".text.{}", Raw(stem))),
+            group
         );
-        table_section = format!(
-            ".section\t{},\"aG\",@progbits,{group}",
-            quoted(&format!(".rodata.{stem}"))
+        table_section = bformat!(
+            ".section\t{},\"aG\",@progbits,{}",
+            quoted(&bformat!(".rodata.{}", Raw(stem))),
+            group
         );
-        lsda_section = format!(
-            ".section\t{},\"aG\",@progbits,{group}",
-            quoted(&format!(".gcc_except_table.{stem}"))
+        lsda_section = bformat!(
+            ".section\t{},\"aG\",@progbits,{}",
+            quoted(&bformat!(".gcc_except_table.{}", Raw(stem))),
+            group
         );
     }
     if naked && let Some(section) = declared_section(module, name) {
@@ -1877,12 +1902,12 @@ pub fn emit_function_text(
             return Err("a custom section on a non-ELF naked function".into());
         }
         let suffix = match &group {
-            None => "\"ax\",@progbits".to_string(),
-            Some(group) => format!("\"axG\",@progbits,{group}"),
+            None => ByteString::from("\"ax\",@progbits"),
+            Some(group) => bformat!("\"axG\",@progbits,{}", group),
         };
-        text_section = format!(".section\t{},{suffix}", quoted(&section));
+        text_section = bformat!(".section\t{},{}", quoted(&section), suffix);
     }
-    let mut out = String::new();
+    let mut out = ByteString::new();
     begin_function(
         &mut out,
         &emitted_name,
@@ -1895,15 +1920,15 @@ pub fn emit_function_text(
     if naked {
         for line in crate::x86::naked::naked_body(module, index, number)? {
             out.push('\t');
-            out.push_str(&line);
+            out.push_bytes(&line);
             out.push('\n');
         }
         let end_label = format.private_label(&format!("func_end{number}"));
         out.push_str(&format!("{end_label}:\n"));
-        out.push_str(&fill_function_size(
+        out.push_bytes(&fill_function_size(
             format.function_size,
             &emitted_name,
-            &end_label,
+            end_label.as_bytes(),
         ));
         return Ok(out);
     }
@@ -1923,7 +1948,10 @@ pub fn emit_function_text(
         out.push_str(&format!("{function_begin}:\n"));
     }
     if let (Some((debug, data)), Some(subprogram)) = (&mut debug, subprogram) {
-        debug.begin_function(&mut out, data, subprogram);
+        // The debug information writes text until it writes bytes.
+        let mut text = String::new();
+        debug.begin_function(&mut text, data, subprogram);
+        out.push_str(&text);
     }
     if unwind_table {
         out.push_str("\t.cfi_startproc\n");
@@ -1932,17 +1960,20 @@ pub fn emit_function_text(
         let mut personality = writer
             .symbols
             .names
-            .get(&plan.personality.to_text())
+            .get(plan.personality.as_bytes())
             .cloned()
-            .unwrap_or_else(|| format!("{}{}", format.global_prefix, plan.personality.to_text()));
+            .unwrap_or_else(|| bformat!("{}{}", format.global_prefix, plan.personality));
         if format.eh_stubs {
             personality = personality_reference(&personality);
         }
         let exception_label = format.private_label(&format!("exception{number}"));
-        out.push_str(&format!(
-            "\t.cfi_personality 155, {personality}\n\t.cfi_lsda {}, {exception_label}\n",
-            format.lsda_encoding
-        ));
+        bwrite!(
+            &mut out,
+            "\t.cfi_personality 155, {}\n\t.cfi_lsda {}, {}\n",
+            personality,
+            format.lsda_encoding,
+            exception_label
+        );
     }
 
     let blocks = function.blocks(cx);
@@ -2061,7 +2092,7 @@ pub fn emit_function_text(
     for label in &function.block_addresses {
         if !landed.contains(label.as_str()) {
             let text = emitter.block_address_label(label);
-            emitter.out.push_str(&format!("{text}:\n"));
+            bwrite!(&mut emitter.out, "{}:\n", text);
         }
     }
     let end_label = format.private_label(&format!("func_end{number}"));
@@ -2074,10 +2105,10 @@ pub fn emit_function_text(
             action: 0,
         });
     }
-    emitter.out.push_str(&fill_function_size(
+    emitter.out.push_bytes(&fill_function_size(
         format.function_size,
         &emitted_name,
-        &end_label,
+        end_label.as_bytes(),
     ));
     if let (Some((debug, _)), Some(subprogram)) = (&mut debug, subprogram) {
         debug.add_function(crate::debuginfo::builder::DebugFunction {
@@ -2089,7 +2120,8 @@ pub fn emit_function_text(
                 .collect(),
             begin: function_begin.clone(),
             end: end_label.clone(),
-            section: text_section.clone(),
+            // The debug information takes text until it writes bytes.
+            section: text_section.to_text(),
             number,
         });
     }
@@ -2102,8 +2134,8 @@ pub fn emit_function_text(
             .personalities
             .insert(plan.personality.clone());
         let symbol = |name: &[u8]| emitter.symbol_name(name);
-        let private = |name: &str| format.private_label(name);
-        let mut tail = String::new();
+        let private = |name: &[u8]| format.private_symbol(name);
+        let mut tail = ByteString::new();
         write_lsda(
             &mut tail,
             &plan,
@@ -2116,10 +2148,10 @@ pub fn emit_function_text(
             writer.exceptions,
             format.eh_stubs,
         );
-        emitter.out.push_str(&tail);
+        emitter.out.push_bytes(&tail);
     }
     if !tables.is_empty() {
-        emitter.out.push_str(&format!("{table_section}\n"));
+        bwrite!(&mut emitter.out, "{}\n", table_section);
         for (i, &dispatch) in tables.iter().enumerate() {
             let label = emitter.jump_table_label(i);
             // A memory jump through the owned table reads full addresses. The register dispatch
@@ -2128,9 +2160,7 @@ pub fn emit_function_text(
                 crate::x86::extension_analysis::opcode_of(cx, jump) == Some(JMP64m)
             });
             let alignment = if absolute { 3 } else { 2 };
-            emitter
-                .out
-                .push_str(&format!(".p2align\t{alignment}\n{label}:\n"));
+            bwrite!(&mut emitter.out, ".p2align\t{}\n{}:\n", alignment, label);
             let outs = cx.block(dispatch).outgoing();
             for &slot in &cx
                 .block(dispatch)
@@ -2140,13 +2170,11 @@ pub fn emit_function_text(
                 .unwrap()
                 .entries
             {
-                let target = emitter.block_label(cx.edge(outs[slot]).dest)?;
+                let target = emitter.block_label(cx.edge(outs[slot]).dest)?.to_string();
                 if absolute {
                     emitter.out.push_str(&format!("\t.quad\t{target}\n"));
                 } else {
-                    emitter
-                        .out
-                        .push_str(&format!("\t.long\t{target}-{label}\n"));
+                    bwrite!(&mut emitter.out, "\t.long\t{}-{}\n", target, label);
                 }
             }
         }

@@ -4,6 +4,7 @@
 //! stop boundary; MIR input runs the passes its options select, none by default, which only
 //! parses, verifies and prints it. Stages after the last ported one are not known yet, and
 //! naming one is an error saying so.
+use crate::bytes::ByteString;
 use crate::isel::llvm2mir::{self, Options as TransferOptions};
 use crate::llvm_ir::DataLayout;
 use crate::llvm_print::ValuePrinter;
@@ -125,7 +126,7 @@ pub struct Selection {
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// Only the definition of this function.
-    pub functions: Vec<crate::bytes::ByteString>,
+    pub functions: Vec<ByteString>,
     pub selection: Selection,
 }
 
@@ -453,14 +454,15 @@ fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputM
     // code and data refer to globals by name (Python `name_unnamed_globals`).
     {
         let values = crate::x86::emit::data::global_values(&llvm);
-        let names: Vec<String> = values
+        let names: Vec<ByteString> = values
             .iter()
-            .map(|&v| llvm.name_str(v).ok().flatten().unwrap_or("").to_string())
+            .map(|&v| llvm.name(v).ok().flatten().unwrap_or_default().into())
             .collect();
         let renamed = crate::x86::emit::format::name_unnamed_globals(&names);
         for ((&value, old), new) in values.iter().zip(&names).zip(renamed) {
             if old.is_empty() {
-                llvm.set_name(value, Some(new)).ctx()?;
+                llvm.set_value_name(value, Some(new.into_bytes().into()))
+                    .ctx()?;
             }
         }
     }
@@ -770,13 +772,16 @@ fn write_functions(
     if emitting {
         crate::x86::emit::finish_module(module, &mut writer).map_err(DriverError)?;
         if selection.dwarf_dump {
-            let dumped = with_dwarf_dump(&writer.out, &writer.marks)?;
+            // The driver writes text until it writes bytes.
+            let dumped = with_dwarf_dump(&writer.out.to_text(), &writer.marks)?;
             if asm_body {
-                return Ok(crate::x86::emit::asm_body_view(&dumped, &writer.marks));
+                let (body, marks) =
+                    crate::x86::emit::asm_body_view(dumped.as_bytes(), &writer.marks);
+                return Ok((body.to_text(), marks));
             }
             return Ok((dumped, writer.marks));
         }
-        return Ok((writer.out, writer.marks));
+        return Ok((writer.out.to_text(), writer.marks));
     }
     Ok((out, Vec::new()))
 }

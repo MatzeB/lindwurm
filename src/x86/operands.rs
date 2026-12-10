@@ -350,7 +350,7 @@ pub struct AsmOperand {
     /// The condition a flag output captures.
     pub condition: Option<CondCode>,
     /// The symbol of a symbolic immediate.
-    pub symbol: Option<String>,
+    pub symbol: Option<crate::bytes::ByteString>,
 }
 
 impl AsmOperand {
@@ -371,7 +371,8 @@ impl AsmOperand {
             return format!("{text}:{}", condition.0);
         }
         if let Some(symbol) = &self.symbol {
-            return format!("{text}:{symbol}");
+            // The MIR printer writes text until it writes bytes.
+            return format!("{text}:{}", symbol.to_text());
         }
         text
     }

@@ -232,7 +232,7 @@ impl Selector<'_> {
             value = base;
         }
         let symbol = if let Some(name) = matchers::global_symbol(self.cx, value) {
-            name.to_text()
+            name.clone()
         } else {
             let source = matchers::source(self.cx, value)?;
             let Some(DataValue::String(text)) = source.attributes.get("constant") else {
@@ -242,7 +242,7 @@ impl Selector<'_> {
                 .trim()
                 .strip_prefix("ptr ")
                 .filter(|t| t.starts_with("blockaddress("))?
-                .to_string()
+                .into()
         };
         let mut entry = AsmOperand::new(AsmOperandKind::Symbol, offset, bits);
         entry.symbol = Some(symbol);
@@ -313,7 +313,10 @@ impl Selector<'_> {
         if record.can_unwind {
             return Err("inline asm that may unwind".into());
         }
-        let constraints = parse_constraints(&String::from_utf8_lossy(&record.constraints))?;
+        let constraints = parse_constraints(
+            std::str::from_utf8(&record.constraints)
+                .map_err(|_| "inline asm constraints that are not UTF-8")?,
+        )?;
         let direct_outputs = constraints
             .operands
             .iter()
@@ -349,12 +352,7 @@ impl Selector<'_> {
             .state(Input::Later(state_input))
             .value(
                 "template",
-                // Python decodes the template with "replace" until 31f74e1e.
-                PropValue::Template(
-                    String::from_utf8_lossy(&record.asm_string)
-                        .into_owned()
-                        .into(),
-                ),
+                PropValue::Template(record.asm_string.as_slice().into()),
             )
             .value("clobbers", PropValue::Clobbers(constraints.clobbers));
         let mut entries: Vec<AsmOperand> = Vec::new();

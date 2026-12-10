@@ -38,6 +38,32 @@ impl ByteString {
         self.0.extend_from_slice(text.as_bytes());
     }
 
+    pub fn push(&mut self, c: char) {
+        let mut buffer = [0; 4];
+        self.push_str(c.encode_utf8(&mut buffer));
+    }
+
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self(Vec::with_capacity(capacity))
+    }
+
+    pub fn truncate(&mut self, length: usize) {
+        self.0.truncate(length);
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub fn insert_bytes(&mut self, at: usize, bytes: &[u8]) {
+        self.0.splice(at..at, bytes.iter().copied());
+    }
+
+    /// The bytes from `at` on, which this one no longer holds.
+    pub fn split_off(&mut self, at: usize) -> ByteString {
+        ByteString(self.0.split_off(at))
+    }
+
     // The slice methods with a text or byte argument, as `str` has them, so that a name compares
     // with text as Python's `str` does.
     pub fn starts_with(&self, prefix: impl AsRef<[u8]>) -> bool {
@@ -216,6 +242,16 @@ pub trait ByteStrExt {
     /// The bytes followed by `suffix` as text, as Python's `f"{name}{suffix}"` spells a name
     /// made from another.
     fn with_suffix(&self, suffix: impl std::fmt::Display) -> ByteString;
+    /// Every `from` replaced by `to`, as `str::replace` does.
+    fn replace_bytes(&self, from: &[u8], to: &[u8]) -> ByteString;
+    /// The lines, as `str::lines` splits text: at `\n` and `\r\n`, with no empty last line.
+    fn byte_lines(&self) -> impl Iterator<Item = &ByteStr>;
+    /// Without the white space `str::trim` removes at either end; a byte that is no UTF-8 is
+    /// none.
+    fn trim_text(&self) -> &ByteStr;
+    /// The words between runs of white space, as `str::split_whitespace` splits text; a byte
+    /// that is no UTF-8 belongs to a word.
+    fn text_words(&self) -> Vec<&ByteStr>;
 }
 
 impl ByteStrExt for [u8] {
@@ -232,6 +268,82 @@ impl ByteStrExt for [u8] {
 
     fn escaped(&self) -> Escaped<'_> {
         Escaped(self)
+    }
+
+    fn replace_bytes(&self, from: &[u8], to: &[u8]) -> ByteString {
+        let mut out = Vec::with_capacity(self.len());
+        let mut rest = self;
+        while let Some(at) = rest.find_slice(from).filter(|_| !from.is_empty()) {
+            out.extend_from_slice(&rest[..at]);
+            out.extend_from_slice(to);
+            rest = &rest[at + from.len()..];
+        }
+        out.extend_from_slice(rest);
+        ByteString(out)
+    }
+
+    fn text_words(&self) -> Vec<&ByteStr> {
+        let mut words = Vec::new();
+        let mut start: Option<usize> = None;
+        let mut at = 0;
+        for chunk in self.utf8_chunks() {
+            for c in chunk.valid().chars() {
+                if c.is_whitespace() {
+                    if let Some(from) = start.take() {
+                        words.push(&self[from..at]);
+                    }
+                } else if start.is_none() {
+                    start = Some(at);
+                }
+                at += c.len_utf8();
+            }
+            if !chunk.invalid().is_empty() && start.is_none() {
+                start = Some(at);
+            }
+            at += chunk.invalid().len();
+        }
+        if let Some(from) = start {
+            words.push(&self[from..]);
+        }
+        words
+    }
+
+    fn trim_text(&self) -> &ByteStr {
+        let mut start = 0;
+        for chunk in self.utf8_chunks() {
+            let valid = chunk.valid();
+            let kept = valid.trim_start();
+            start += valid.len() - kept.len();
+            if !kept.is_empty() || !chunk.invalid().is_empty() {
+                break;
+            }
+        }
+        let rest = &self[start..];
+        // From the end: the last chunk's trailing white space, unless invalid bytes end it.
+        let mut end = rest.len();
+        while end > 0 {
+            let Some(c) = rest[..end]
+                .utf8_chunks()
+                .last()
+                .filter(|chunk| chunk.invalid().is_empty())
+                .and_then(|chunk| chunk.valid().chars().next_back())
+            else {
+                break;
+            };
+            if !c.is_whitespace() {
+                break;
+            }
+            end -= c.len_utf8();
+        }
+        &rest[..end]
+    }
+
+    fn byte_lines(&self) -> impl Iterator<Item = &ByteStr> {
+        let body = self.strip_suffix(b"\n").unwrap_or(self);
+        let empty = self.is_empty();
+        body.split(|&byte| byte == b'\n')
+            .filter(move |_| !empty)
+            .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
     }
 
     fn split_once_at(&self, separator: u8) -> Option<(&ByteStr, &ByteStr)> {
@@ -276,6 +388,106 @@ impl ByteStrExt for [u8] {
         self.split(u8::is_ascii_whitespace)
             .filter(|word| !word.is_empty())
     }
+}
+
+/// Output text: `write!` appends to a byte string as to a `String`.
+impl fmt::Write for ByteString {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.push_str(text);
+        Ok(())
+    }
+}
+
+/// The number of characters of Python's `str` of the bytes, read with `surrogateescape`: one
+/// per UTF-8 character and one per other byte.
+pub fn python_len(bytes: &[u8]) -> usize {
+    bytes
+        .utf8_chunks()
+        .map(|chunk| chunk.valid().chars().count() + chunk.invalid().len())
+        .sum()
+}
+
+/// A part of output that [`bwrite!`] and [`bformat!`] put in: text as `Display` writes it, and
+/// bytes as they are.
+pub trait Piece {
+    fn put(&self, out: &mut ByteString);
+}
+
+impl<T: fmt::Display + ?Sized> Piece for T {
+    fn put(&self, out: &mut ByteString) {
+        use fmt::Write;
+        let _ = write!(out, "{self}");
+    }
+}
+
+impl Piece for ByteString {
+    fn put(&self, out: &mut ByteString) {
+        out.push_bytes(&self.0);
+    }
+}
+
+impl Piece for &ByteString {
+    fn put(&self, out: &mut ByteString) {
+        out.push_bytes(&self.0);
+    }
+}
+
+/// Bytes as a [`Piece`], for a slice of them.
+#[derive(Clone, Copy)]
+pub struct Raw<'a>(pub &'a [u8]);
+
+impl Piece for Raw<'_> {
+    fn put(&self, out: &mut ByteString) {
+        out.push_bytes(self.0);
+    }
+}
+
+/// Append `template` to `out` with each `{}` replaced by the next piece; `{{` and `}}` are
+/// braces. The [`bwrite!`] macro calls it.
+pub fn write_pieces(out: &mut ByteString, template: &str, pieces: &[&dyn Piece]) {
+    let mut pieces = pieces.iter();
+    let mut rest = template;
+    while let Some(at) = rest.find(['{', '}']) {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        if let Some(after) = tail.strip_prefix("{}") {
+            pieces
+                .next()
+                .expect("a piece for each {} of the template")
+                .put(out);
+            rest = after;
+        } else if let Some(after) = tail.strip_prefix("{{").or_else(|| tail.strip_prefix("}}")) {
+            out.push_str(&tail[..1]);
+            rest = after;
+        } else {
+            panic!("bwrite! takes only {{}} in its template: {template:?}");
+        }
+    }
+    out.push_str(rest);
+    debug_assert!(pieces.next().is_none(), "a piece too many for {template:?}");
+}
+
+/// `write!` for output that holds bytes: `bwrite!(out, "\t.globl\t{}\n", symbol)` with `out` a
+/// [`ByteString`] and each piece a [`Piece`]. Only `{}` stands for a piece.
+#[macro_export]
+macro_rules! bwrite {
+    ($out:expr, $template:literal $(, $piece:expr)* $(,)?) => {
+        $crate::bytes::write_pieces(
+            $out,
+            $template,
+            &[$(&$piece as &dyn $crate::bytes::Piece),*],
+        )
+    };
+}
+
+/// `format!` for output that holds bytes: a [`ByteString`] (see [`bwrite!`]).
+#[macro_export]
+macro_rules! bformat {
+    ($template:literal $(, $piece:expr)* $(,)?) => {{
+        let mut out = $crate::bytes::ByteString::new();
+        $crate::bwrite!(&mut out, $template $(, $piece)*);
+        out
+    }};
 }
 
 /// What [`ByteStrExt::parse_ascii`] gives for bytes that spell no value.
@@ -332,5 +544,20 @@ mod tests {
         assert_eq!(b"4\xff".parse_ascii::<u32>(), Err(NotParsed));
         let owned = ByteString::from("abc");
         assert!(owned == "abc" && owned != "abd");
+    }
+
+    #[test]
+    fn pieces_keep_bytes() {
+        let name = ByteString::from(&b"f\xff"[..]);
+        let out = crate::bformat!("{{{}}} {} {}", name, 42, Raw(b"\x80"));
+        assert_eq!(out.as_bytes(), b"{f\xff} 42 \x80");
+        assert_eq!(python_len(b"a\xff\xc3\xa9"), 3);
+        assert_eq!(b" \t a\xff b \xc2\xa0\n".trim_text(), b"a\xff b");
+        assert_eq!(b"  \xff ".trim_text(), b"\xff");
+        assert_eq!(b" \n ".trim_text(), b"");
+        assert_eq!(
+            b" jmp\t.L\xff  x\xc2\xa0y ".text_words(),
+            vec![&b"jmp"[..], b".L\xff", b"x", b"y"]
+        );
     }
 }

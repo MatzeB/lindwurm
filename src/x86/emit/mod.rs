@@ -13,7 +13,7 @@ pub mod function;
 pub mod lsda;
 pub mod unwind;
 
-use crate::bytes::ByteStrExt;
+use crate::bytes::ByteString;
 use crate::mir::Module;
 use crate::x86::policy::X86Policy;
 
@@ -21,7 +21,7 @@ use crate::x86::policy::X86Policy;
 /// assembly): the text so far, the function number, symbol names.
 #[derive(Default)]
 pub struct AsmWriter {
-    pub out: String,
+    pub out: ByteString,
     pub function_number: usize,
     /// The number of each of the module's functions among all of its definitions.
     pub numbers: Vec<usize>,
@@ -89,21 +89,28 @@ impl AsmWriter {
 
 /// The lines that frame a function's assembly, which `--asm=body` leaves out: its section, symbol
 /// and alignment directives, not the indented ones that align blocks (Python `_FRAME_LINE`).
-fn is_frame_line(line: &str) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    let Some(rest) = line.strip_prefix('.') else {
+fn is_frame_line(line: &[u8]) -> bool {
+    // A character of a word; a byte that is no UTF-8 is none (Python's surrogate).
+    let word = |after: &[u8]| {
+        after
+            .utf8_chunks()
+            .next()
+            .and_then(|chunk| chunk.valid().chars().next())
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    };
+    let Some(rest) = line.strip_prefix(b".") else {
         return false;
     };
     for keyword in ["text", "globl", "p2align", "type", "size"] {
-        if let Some(after) = rest.strip_prefix(keyword)
-            && !after.chars().next().is_some_and(word)
+        if let Some(after) = rest.strip_prefix(keyword.as_bytes())
+            && !word(after)
         {
             return true;
         }
     }
-    if let Some(rest) = line.strip_prefix(".Lfunc_end") {
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        return digits > 0 && matches!(&rest[digits..], ":" | ":\n");
+    if let Some(rest) = line.strip_prefix(b".Lfunc_end") {
+        let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+        return digits > 0 && matches!(&rest[digits..], b":" | b":\n");
     }
     false
 }
@@ -112,25 +119,26 @@ fn is_frame_line(line: &str) -> bool {
 /// function's part without the lines that frame it. What comes before the first mark and the
 /// module's part stay whole.
 pub fn asm_body_view(
-    text: &str,
+    text: &[u8],
     marks: &[(Option<String>, usize)],
-) -> (String, Vec<(Option<String>, usize)>) {
+) -> (ByteString, Vec<(Option<String>, usize)>) {
     let Some(&(_, first)) = marks.first() else {
-        return (text.to_string(), marks.to_vec());
+        return (text.into(), marks.to_vec());
     };
-    let mut out = text[..first].to_string();
+    let mut out = ByteString::from(&text[..first]);
     let mut viewed = Vec::new();
     for (index, (name, start)) in marks.iter().enumerate() {
         let end = marks.get(index + 1).map_or(text.len(), |m| m.1);
         viewed.push((name.clone(), out.len()));
         let part = &text[*start..end];
         if name.is_some() {
-            out.extend(
-                part.split_inclusive('\n')
-                    .filter(|line| !is_frame_line(line)),
-            );
+            for line in part.split_inclusive(|&c| c == b'\n') {
+                if !is_frame_line(line) {
+                    out.push_bytes(line);
+                }
+            }
         } else {
-            out.push_str(part);
+            out.push_bytes(part);
         }
     }
     (out, viewed)
@@ -160,7 +168,7 @@ pub fn emit_function(
         data::name_constant_pool(pool, &mut writer.global_names.symbols, format)?;
     }
     // The pool's symbols are named before the code refers to them, its text follows the code.
-    let mut pool_text = String::new();
+    let mut pool_text = ByteString::new();
     if let Some(pool) = module.functions[index].constant_pool.as_deref() {
         let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
         data::emit_constant_pool(
@@ -184,18 +192,21 @@ pub fn emit_function(
             fp80_stack_regions: writer.fp80_stack_regions,
         },
     )?;
-    text.push_str(&pool_text);
+    text.push_bytes(&pool_text);
     if writer.asm_body {
-        text = text
-            .split_inclusive('\n')
-            .filter(|line| !is_frame_line(line))
-            .collect();
+        let mut body = ByteString::with_capacity(text.len());
+        for line in text.split_inclusive(|&c| c == b'\n') {
+            if !is_frame_line(line) {
+                body.push_bytes(line);
+            }
+        }
+        text = body;
     }
     writer.marks.push((
         Some(module.functions[index].name.to_text()),
         writer.out.len(),
     ));
-    writer.out.push_str(&text);
+    writer.out.push_bytes(&text);
     Ok(())
 }
 
@@ -211,8 +222,8 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         lsda::write_module_exception_data(
             &mut writer.out,
             &writer.exceptions,
-            &|name| names.symbol_name(format, &name.to_text()),
-            &|name| format.private_label(name),
+            &|name| names.symbol_name(format, name),
+            &|name| format.private_symbol(name),
         );
     }
     let Some(ir) = module.data.as_ref().or(writer.data_ir.as_ref()) else {
@@ -245,10 +256,18 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         true,
     )?;
     if let Some(debug) = &mut writer.debug {
-        let target = crate::x86::debug_info::X86DebugTarget {
-            symbols: &writer.global_names.symbols.names,
-        };
-        debug.finish(&mut writer.out, ir, &target);
+        // The debug information writes text until it writes bytes.
+        let symbols: crate::hash::HashMap<String, String> = writer
+            .global_names
+            .symbols
+            .names
+            .iter()
+            .map(|(name, symbol)| (name.to_text(), symbol.to_text()))
+            .collect();
+        let target = crate::x86::debug_info::X86DebugTarget { symbols: &symbols };
+        let mut text = String::new();
+        debug.finish(&mut text, ir, &target);
+        writer.out.push_str(&text);
     }
     Ok(())
 }

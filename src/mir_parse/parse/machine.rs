@@ -253,7 +253,7 @@ impl Parser<'_> {
                     entry.condition = Some(crate::x86::operands::CondCode(condition));
                 }
                 (AsmOperandKind::Symbol, Some(detail)) if !detail.is_empty() => {
-                    entry.symbol = Some(detail.to_string());
+                    entry.symbol = Some(detail.into());
                 }
                 (AsmOperandKind::FlagOutput | AsmOperandKind::Symbol, _) | (_, Some(_)) => {
                     return Err(malformed());

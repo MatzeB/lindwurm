@@ -14,6 +14,7 @@
 //!   (Python `_symbol_name`, including block-address labels).
 //! * [`block_address_assembly_label`], [`jump_table_label`], [`function_comdat_group`],
 //!   [`symbol_directives`], [`begin_function`].
+use crate::bytes::{ByteStr, ByteStrExt, ByteString, Raw};
 use crate::hash::HashMap;
 use crate::llvm_ir::{ComdatId, ComdatSelectionKind, Linkage, Module as IrModule, Visibility};
 use crate::x86::policy::ObjectFormat;
@@ -42,7 +43,7 @@ pub struct StructorSections {
 
 impl StructorSections {
     /// The directive for an entry of `priority`, keyed to the symbol `group` if it is not None.
-    pub fn section(&self, priority: u64, group: Option<&str>) -> String {
+    pub fn section(&self, priority: u64, group: Option<&[u8]>) -> ByteString {
         let suffix = if self.priorities && priority != 65535 {
             format!(".{priority}")
         } else {
@@ -52,8 +53,9 @@ impl StructorSections {
         match (group, self.grouped) {
             (Some(group), Some(grouped)) => grouped
                 .replace("{priority}", &suffix)
-                .replace("{group}", group),
-            _ => self.directive.replace("{priority}", &suffix),
+                .as_bytes()
+                .replace_bytes(b"{group}", group),
+            _ => self.directive.replace("{priority}", &suffix).into(),
         }
     }
 }
@@ -88,20 +90,22 @@ pub struct AssemblyFormat {
 }
 
 /// Fill `{name}`.
-pub fn fill_name(template: &str, name: &str) -> String {
-    template.replace("{name}", name)
+pub fn fill_name(template: &str, name: &[u8]) -> ByteString {
+    template.as_bytes().replace_bytes(b"{name}", name)
 }
 /// Fill `{name}` and `{size}`.
-pub fn fill_size(template: &str, name: &str, size: u64) -> String {
+pub fn fill_size(template: &str, name: &[u8], size: u64) -> ByteString {
     template
-        .replace("{name}", name)
-        .replace("{size}", &size.to_string())
+        .as_bytes()
+        .replace_bytes(b"{name}", name)
+        .replace_bytes(b"{size}", size.to_string().as_bytes())
 }
 /// Fill `{name}` and `{end_label}`.
-pub fn fill_function_size(template: &str, name: &str, end_label: &str) -> String {
+pub fn fill_function_size(template: &str, name: &[u8], end_label: &[u8]) -> ByteString {
     template
-        .replace("{name}", name)
-        .replace("{end_label}", end_label)
+        .as_bytes()
+        .replace_bytes(b"{name}", name)
+        .replace_bytes(b"{end_label}", end_label)
 }
 
 impl AssemblyFormat {
@@ -194,20 +198,25 @@ impl AssemblyFormat {
         format!("{}{name}", self.private_label_prefix)
     }
 
-    /// The assembly symbol of a global named `name` (bytes decoded as UTF-8, lossy).
-    pub fn symbol_name(&self, name: &str, linkage: Linkage) -> String {
-        if let Some(rest) = name.strip_prefix('\x01') {
+    /// A temporary label omitted from the object symbol table, named after bytes.
+    pub fn private_symbol(&self, name: &[u8]) -> ByteString {
+        crate::bformat!("{}{}", self.private_label_prefix, Raw(name))
+    }
+
+    /// The assembly symbol of a global named `name`.
+    pub fn symbol_name(&self, name: &[u8], linkage: Linkage) -> ByteString {
+        if let Some(rest) = name.strip_prefix(b"\x01") {
             return quoted(rest);
         }
         if linkage == Linkage::Private {
-            return quoted(&self.private_label(name));
+            return quoted(&self.private_symbol(name));
         }
-        quoted(&format!("{}{name}", self.global_prefix))
+        quoted(&crate::bformat!("{}{}", self.global_prefix, Raw(name)))
     }
 }
 
-fn is_plain_symbol(symbol: &str) -> bool {
-    let mut bytes = symbol.bytes();
+fn is_plain_symbol(symbol: &[u8]) -> bool {
+    let mut bytes = symbol.iter().copied();
     match bytes.next() {
         Some(b) if b.is_ascii_alphabetic() || matches!(b, b'_' | b'.' | b'$') => {}
         _ => return false,
@@ -216,73 +225,77 @@ fn is_plain_symbol(symbol: &str) -> bool {
 }
 
 /// `symbol` as the assembler reads it: in quotes unless it is plain.
-pub fn quoted(symbol: &str) -> String {
+pub fn quoted(symbol: &[u8]) -> ByteString {
     if is_plain_symbol(symbol) {
-        return symbol.to_string();
+        return symbol.into();
     }
-    let escaped = symbol.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{escaped}\"")
+    let escaped = symbol
+        .replace_bytes(b"\\", b"\\\\")
+        .replace_bytes(b"\"", b"\\\"");
+    crate::bformat!("\"{}\"", escaped)
 }
 
 /// The function and label of `blockaddress(@function, %label)` (Python
 /// `split_block_address_symbol`); None for any other symbol.
-pub fn split_block_address_symbol(symbol: &str) -> Option<(&str, &str)> {
-    let rest = symbol.strip_prefix("blockaddress(@")?.strip_suffix(')')?;
-    let (function, label) = if let Some(quoted) = rest.strip_prefix('"') {
-        let end = quoted.find('"')? + 2;
+pub fn split_block_address_symbol(symbol: &[u8]) -> Option<(&ByteStr, &ByteStr)> {
+    let rest = symbol.strip_prefix(b"blockaddress(@")?.strip_suffix(b")")?;
+    let (function, label) = if let Some(quoted) = rest.strip_prefix(b"\"") {
+        let end = quoted.iter().position(|&c| c == b'"')? + 2;
         let function = &rest[..end];
-        (function, rest[end..].strip_prefix(", %")?)
+        (function, rest[end..].strip_prefix(b", %")?)
     } else {
-        let comma = rest.find(',')?;
-        (&rest[..comma], rest[comma..].strip_prefix(", %")?)
+        let comma = rest.iter().position(|&c| c == b',')?;
+        (&rest[..comma], rest[comma..].strip_prefix(b", %")?)
     };
     Some((function, label))
 }
 
 /// The private label of a block-address symbol, where an indirect branch lands.
-pub fn block_address_assembly_label(format: &AssemblyFormat, symbol: &str) -> Option<String> {
+pub fn block_address_assembly_label(format: &AssemblyFormat, symbol: &[u8]) -> Option<ByteString> {
     let (function, label) = split_block_address_symbol(symbol)?;
-    Some(quoted(&format.private_label(&format!(
-        "BA{}_{function}_{label}",
-        function.chars().count()
+    Some(quoted(&format.private_symbol(&crate::bformat!(
+        "BA{}_{}_{}",
+        crate::bytes::python_len(function),
+        Raw(function),
+        Raw(label)
     ))))
 }
 
 /// The symbol-name table: global name to assembly symbol.
 #[derive(Debug, Default, Clone)]
 pub struct SymbolNames {
-    pub names: HashMap<String, String>,
+    pub names: HashMap<ByteString, ByteString>,
 }
 
 impl SymbolNames {
     /// Python `x86_symbol_names` over `(name, linkage)` pairs.
     pub fn new<'a>(
         format: &AssemblyFormat,
-        globals: impl IntoIterator<Item = (&'a str, Linkage)>,
+        globals: impl IntoIterator<Item = (&'a [u8], Linkage)>,
     ) -> Self {
         let names = globals
             .into_iter()
-            .map(|(name, linkage)| (name.to_string(), format.symbol_name(name, linkage)))
+            .map(|(name, linkage)| (name.into(), format.symbol_name(name, linkage)))
             .collect();
         Self { names }
     }
 
     /// Python `_symbol_name`.
-    pub fn symbol_name(&self, format: &AssemblyFormat, name: &str) -> String {
+    pub fn symbol_name(&self, format: &AssemblyFormat, name: &[u8]) -> ByteString {
         if let Some(known) = self.names.get(name) {
             return known.clone();
         }
         if let Some(label) = block_address_assembly_label(format, name) {
             return label;
         }
-        format!("{}{name}", format.global_prefix)
+        crate::bformat!("{}{}", format.global_prefix, Raw(name))
     }
 }
 
 /// The name of the unnamed global number `n` (1-based among unnamed ones): `__unnamed_N`.
 /// `names` are the names in module order, `""` for an unnamed one; returns the new names.
-pub fn name_unnamed_globals(names: &[String]) -> Vec<String> {
-    let taken: crate::hash::HashSet<&str> = names.iter().map(String::as_str).collect();
+pub fn name_unnamed_globals(names: &[ByteString]) -> Vec<ByteString> {
+    let taken: crate::hash::HashSet<&[u8]> = names.iter().map(|n| n.as_bytes()).collect();
     let mut number = 1;
     let mut result = Vec::with_capacity(names.len());
     for name in names {
@@ -290,10 +303,10 @@ pub fn name_unnamed_globals(names: &[String]) -> Vec<String> {
             result.push(name.clone());
             continue;
         }
-        while taken.contains(format!("__unnamed_{number}").as_str()) {
+        while taken.contains(format!("__unnamed_{number}").as_bytes()) {
             number += 1;
         }
-        result.push(format!("__unnamed_{number}"));
+        result.push(format!("__unnamed_{number}").into());
         number += 1;
     }
     result
@@ -303,11 +316,16 @@ pub fn name_unnamed_globals(names: &[String]) -> Vec<String> {
 pub fn jump_table_label(
     format: &AssemblyFormat,
     function_number: usize,
-    function_name: &str,
+    function_name: &[u8],
     index: usize,
-) -> String {
-    let name = function_name.strip_prefix('\x01').unwrap_or(function_name);
-    quoted(&format.private_label(&format!("JTI{function_number}_{index}_{name}")))
+) -> ByteString {
+    let name = function_name.strip_prefix(b"\x01").unwrap_or(function_name);
+    quoted(&format.private_symbol(&crate::bformat!(
+        "JTI{}_{}_{}",
+        function_number,
+        index,
+        Raw(name)
+    )))
 }
 
 /// Linkages whose definition another object's may replace at link time.
@@ -320,24 +338,24 @@ pub fn is_weak_linkage(linkage: Linkage) -> bool {
 
 /// The section group a function's code goes into: its comdat's, unless that one asks for
 /// no deduplication.
-pub fn function_comdat_group(module: &IrModule, comdat: Option<ComdatId>) -> Option<String> {
+pub fn function_comdat_group(module: &IrModule, comdat: Option<ComdatId>) -> Option<ByteString> {
     let named = module.named_comdat(comdat?).ok()?;
     if named.selection_kind == Some(ComdatSelectionKind::NoDeduplicate) {
         return None;
     }
-    Some(String::from_utf8_lossy(named.name.as_bytes()).into_owned())
+    Some(named.name.as_bytes().into())
 }
 
 /// How a definition's symbol is visible (Python `symbol_directives`).
 pub fn symbol_directives(
     format: &AssemblyFormat,
-    name: &str,
+    name: &[u8],
     linkage: Linkage,
     visibility: Visibility,
     alias: bool,
-) -> String {
+) -> ByteString {
     if linkage.is_local() {
-        return String::new();
+        return ByteString::new();
     }
     let mut directives = if is_weak_linkage(linkage) {
         let weak = if alias {
@@ -347,13 +365,13 @@ pub fn symbol_directives(
         };
         fill_name(weak, name)
     } else {
-        format!(".globl\t{name}\n")
+        crate::bformat!(".globl\t{}\n", Raw(name))
     };
     match visibility {
-        Visibility::Hidden => directives += &fill_name(format.hidden, name),
+        Visibility::Hidden => directives.push_bytes(&fill_name(format.hidden, name)),
         Visibility::Protected => {
             if let Some(protected) = format.protected {
-                directives += &fill_name(protected, name);
+                directives.push_bytes(&fill_name(protected, name));
             }
         }
         Visibility::Default => {}
@@ -364,13 +382,13 @@ pub fn symbol_directives(
 /// The start of a function: section, visibility, alignment, type, label (Python
 /// `_begin_function`).
 pub fn begin_function(
-    out: &mut String,
-    name: &str,
+    out: &mut ByteString,
+    name: &[u8],
     linkage: Linkage,
     alignment: u64,
     format: &AssemblyFormat,
     visibility: Visibility,
-    section: &str,
+    section: &[u8],
 ) {
     let global = symbol_directives(format, name, linkage, visibility, false);
     let align = if alignment > 1 {
@@ -379,9 +397,15 @@ pub fn begin_function(
         String::new()
     };
     let type_directive = fill_name(format.function_type, name);
-    out.push_str(&format!(
-        "{section}\n{global}{align}{type_directive}{name}:\n"
-    ));
+    crate::bwrite!(
+        out,
+        "{}\n{}{}{}{}:\n",
+        Raw(section),
+        global,
+        align,
+        type_directive,
+        Raw(name)
+    );
 }
 
 #[cfg(test)]

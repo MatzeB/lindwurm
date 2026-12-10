@@ -167,7 +167,7 @@ pub fn naked_body(
     module: &Module,
     index: usize,
     function_number: usize,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<crate::bytes::ByteString>, String> {
     let cx = &module.contexts[index];
     let function = &module.functions[index];
     let blocks = function.blocks(cx);
@@ -192,7 +192,10 @@ pub fn naked_body(
                 {
                     return Err("unsupported inline asm options in naked function".into());
                 }
-                let constraints = parse_constraints(&String::from_utf8_lossy(&asm.constraints))?;
+                let constraints = parse_constraints(
+                    std::str::from_utf8(&asm.constraints)
+                        .map_err(|_| "inline asm constraints that are not UTF-8")?,
+                )?;
                 let arguments = matchers::call_arguments(cx, operation);
                 let literal = || "naked inline asm requires literal or immediate operands";
                 if constraints.operands.len() != arguments.len() {
@@ -213,26 +216,27 @@ pub fn naked_body(
                     }
                 }
                 asm_number += 1;
-                lines.push("#APP".to_string());
-                let mut render =
-                    |number: usize, modifier: Option<&str>| -> Result<String, String> {
-                        let Some(&value) = values.get(number) else {
-                            return Err(format!("inline asm template refers to operand {number}"));
-                        };
-                        format_immediate(value, modifier)
+                lines.push("#APP".into());
+                let mut render = |number: usize,
+                                  modifier: Option<&str>|
+                 -> Result<crate::bytes::ByteString, String> {
+                    let Some(&value) = values.get(number) else {
+                        return Err(format!("inline asm template refers to operand {number}"));
                     };
+                    format_immediate(value, modifier).map(Into::into)
+                };
                 lines.extend(crate::x86::emit::function::format_inline_asm(
-                    &String::from_utf8_lossy(&asm.asm_string),
+                    &asm.asm_string,
                     &mut render,
                     function_number * 1000 + asm_number,
                 )?);
-                lines.push("#NO_APP".to_string());
+                lines.push("#NO_APP".into());
             }
             Some(GenericOp::Return) => {
                 if let Some(line) = return_constant(module, index)? {
-                    lines.push(line);
+                    lines.push(line.into());
                 }
-                lines.push("retq".to_string());
+                lines.push("retq".into());
             }
             Some(
                 GenericOp::Unreachable

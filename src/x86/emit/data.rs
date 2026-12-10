@@ -9,7 +9,9 @@
 //! * [`emit_constant_pool`]: the pool text of a function (LLVM global definitions, one per line)
 //!   as data, after the function (no footer); it adds the pool's symbols to `names`.
 //! * [`prune_constant_pool`]: drop the pool entries no final address refers to.
+use crate::bytes::{ByteStrExt, ByteString, Piece, Raw};
 use crate::hash::{HashMap, HashSet};
+use crate::{bformat, bwrite};
 use std::fmt::Write;
 
 use num_bigint::BigInt;
@@ -64,8 +66,8 @@ fn bit_length_minus_one(alignment: u64) -> u32 {
 /// `plus - minus + offset`: what a relocation can express.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Relocatable {
-    plus: Option<String>,
-    minus: Option<String>,
+    plus: Option<ByteString>,
+    minus: Option<ByteString>,
     offset: BigInt,
 }
 
@@ -91,8 +93,9 @@ impl Relocatable {
         } else {
             (&other.minus, &other.plus)
         };
-        let mut plus: Vec<&String> = [&self.plus, other_plus].into_iter().flatten().collect();
-        let mut minus: Vec<&String> = [&self.minus, other_minus].into_iter().flatten().collect();
+        let mut plus: Vec<&ByteString> = [&self.plus, other_plus].into_iter().flatten().collect();
+        let mut minus: Vec<&ByteString> =
+            [&self.minus, other_minus].into_iter().flatten().collect();
         for symbol in plus.clone() {
             if let Some(position) = minus.iter().position(|m| *m == symbol)
                 && let Some(at) = plus.iter().position(|p| *p == symbol)
@@ -117,18 +120,21 @@ impl Relocatable {
     }
 }
 
-impl std::fmt::Display for Relocatable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.plus.as_deref().unwrap_or("0"))?;
+impl Piece for Relocatable {
+    fn put(&self, out: &mut ByteString) {
+        match &self.plus {
+            Some(plus) => out.push_bytes(plus),
+            None => out.push('0'),
+        }
         if let Some(minus) = &self.minus {
-            write!(f, "-{minus}")?;
+            out.push('-');
+            out.push_bytes(minus);
         }
         if self.offset.is_positive() {
-            write!(f, "+{}", self.offset)?;
+            let _ = write!(out, "+{}", self.offset);
         } else if self.offset.is_negative() {
-            write!(f, "{}", self.offset)?;
+            let _ = write!(out, "{}", self.offset);
         }
-        Ok(())
     }
 }
 
@@ -138,7 +144,7 @@ pub struct GlobalNames {
     /// Name by name, as Python's `symbol_names`.
     pub symbols: SymbolNames,
     /// The names of the unnamed globals (`__unnamed_N`).
-    pub unnamed: HashMap<ValueId, String>,
+    pub unnamed: HashMap<ValueId, ByteString>,
 }
 
 /// The values of the globals (functions, variables, aliases, ifuncs) in module order.
@@ -180,11 +186,11 @@ impl GlobalNames {
     /// Python `name_unnamed_globals` and `x86_symbol_names` over a module's globals.
     pub fn new(ir: &IrModule, format: &AssemblyFormat) -> Self {
         let values = global_values(ir);
-        let named: Vec<(ValueId, String)> = values
+        let named: Vec<(ValueId, ByteString)> = values
             .iter()
-            .map(|&v| (v, ir.name_str(v).ok().flatten().unwrap_or("").to_string()))
+            .map(|&v| (v, ir.name(v).ok().flatten().unwrap_or_default().into()))
             .collect();
-        let strings: Vec<String> = named.iter().map(|(_, n)| n.clone()).collect();
+        let strings: Vec<ByteString> = named.iter().map(|(_, n)| n.clone()).collect();
         let renamed = super::format::name_unnamed_globals(&strings);
         let mut unnamed = HashMap::default();
         for ((value, old), new) in named.iter().zip(&renamed) {
@@ -197,21 +203,21 @@ impl GlobalNames {
             values
                 .iter()
                 .zip(&renamed)
-                .map(|(&v, n)| (n.as_str(), value_linkage(ir, v))),
+                .map(|(&v, n)| (n.as_bytes(), value_linkage(ir, v))),
         );
         Self { symbols, unnamed }
     }
 
     /// The (unmangled) name of a global value.
-    pub fn name(&self, ir: &IrModule, value: ValueId) -> String {
-        match ir.name_str(value) {
-            Ok(Some(name)) if !name.is_empty() => name.to_string(),
+    pub fn name(&self, ir: &IrModule, value: ValueId) -> ByteString {
+        match ir.name(value) {
+            Ok(Some(name)) if !name.is_empty() => name.into(),
             _ => self.unnamed.get(&value).cloned().unwrap_or_default(),
         }
     }
 
     /// The assembly symbol of a global value.
-    pub fn symbol(&self, ir: &IrModule, format: &AssemblyFormat, value: ValueId) -> String {
+    pub fn symbol(&self, ir: &IrModule, format: &AssemblyFormat, value: ValueId) -> ByteString {
         let name = self.name(ir, value);
         match self.symbols.names.get(&name) {
             Some(symbol) => symbol.clone(),
@@ -312,7 +318,7 @@ impl<'a> Evaluator<'a> {
                     .unwrap()
                     .spelling(value)
                     .map_err(ir_err)?;
-                let label = block_address_assembly_label(self.format, &symbol)
+                let label = block_address_assembly_label(self.format, symbol.as_bytes())
                     .ok_or("a malformed blockaddress")?;
                 Ok(Relocatable {
                     plus: Some(label),
@@ -558,14 +564,14 @@ impl<'a> Evaluator<'a> {
 
 /// Writes constants as directives, keeping count of the bytes, and runs of zeros as one `.zero`.
 struct DataWriter<'a, 'o> {
-    out: &'o mut String,
+    out: &'o mut ByteString,
     eval: Evaluator<'a>,
     written: u64,
     zeros: u64,
 }
 
 impl<'a, 'o> DataWriter<'a, 'o> {
-    fn new(out: &'o mut String, eval: Evaluator<'a>) -> Self {
+    fn new(out: &'o mut ByteString, eval: Evaluator<'a>) -> Self {
         Self {
             out,
             eval,
@@ -586,9 +592,11 @@ impl<'a, 'o> DataWriter<'a, 'o> {
         }
     }
 
-    fn directive(&mut self, text: &str, size: u64) {
+    fn directive(&mut self, text: &dyn Piece, size: u64) {
         self.flush();
-        writeln!(self.out, "\t{text}").unwrap();
+        self.out.push('\t');
+        text.put(self.out);
+        self.out.push('\n');
         self.written += size;
     }
 
@@ -626,7 +634,7 @@ impl<'a, 'o> DataWriter<'a, 'o> {
         }
         match directive_for(size) {
             Some(directive) if size >= 4 => {
-                self.directive(&format!("{directive}\t{value}"), size);
+                self.directive(&bformat!("{}\t{}", directive, *value), size);
                 Ok(())
             }
             _ => Err(format!("No relocation for an address in {size} bytes")),
@@ -760,36 +768,42 @@ fn all_zero(ev: &Evaluator, value: ValueId) -> Result<bool> {
 }
 
 struct Emitter<'a, 'o> {
-    out: &'o mut String,
+    out: &'o mut ByteString,
     ir: &'a IrModule,
     layout: &'a DataLayout,
     names: &'a GlobalNames,
     format: &'a AssemblyFormat,
     /// The assembler identities of conflicting explicit ELF section declarations.
-    unique_sections: HashMap<String, usize>,
+    unique_sections: HashMap<ByteString, usize>,
 }
 
 impl<'a, 'o> Emitter<'a, 'o> {
     /// The ELF section directive of a thread-local variable.
-    fn elf_thread_local_section(&self, id: GlobalId, initializer: ValueId) -> Result<String> {
+    fn elf_thread_local_section(&self, id: GlobalId, initializer: ValueId) -> Result<ByteString> {
         let global = self.ir.global(id).map_err(ir_err)?;
         let bss = self.thread_local_bss(id, initializer)?;
         let ty = if bss { "nobits" } else { "progbits" };
-        let name = match &global.properties().section {
-            Some(explicit) => String::from_utf8_lossy(explicit).into_owned(),
+        // Python decodes the section name with "replace" until 31f74e1e.
+        let name: ByteString = match &global.properties().section {
+            Some(explicit) => String::from_utf8_lossy(explicit).into_owned().into(),
             None if bss => ".tbss".into(),
             None => ".tdata".into(),
         };
         Ok(match self.comdat_group(global.properties().comdat) {
-            None => format!(".section\t{name},\"awT\",@{ty}"),
-            Some(group) => format!(".section\t{name},\"awTG\",@{ty},{},comdat", quoted(&group)),
+            None => bformat!(".section\t{},\"awT\",@{}", name, ty),
+            Some(group) => bformat!(
+                ".section\t{},\"awTG\",@{},{},comdat",
+                name,
+                ty,
+                quoted(&group)
+            ),
         })
     }
 
     /// Give conflicting ELF section declarations separate assembler identities.
-    fn unique_explicit_sections(&self, items: &[ModuleItem]) -> Result<HashMap<String, usize>> {
+    fn unique_explicit_sections(&self, items: &[ModuleItem]) -> Result<HashMap<ByteString, usize>> {
         // By section name in first appearance, each declaration with its flags and type.
-        let mut sections: Vec<(String, Vec<(String, String)>)> = Vec::new();
+        let mut sections: Vec<(ByteString, Vec<(ByteString, ByteString)>)> = Vec::new();
         for item in items {
             let ModuleItem::Global(id) = *item else {
                 continue;
@@ -817,15 +831,18 @@ impl<'a, 'o> Emitter<'a, 'o> {
             } else {
                 self.section(id, initializer)?
             };
-            let (section_name, attributes) =
-                section.split_once(",\"").unwrap_or((section.as_str(), ""));
-            let (flags, remainder) = attributes.split_once("\",").unwrap_or((attributes, ""));
-            let kind = remainder.split(',').next().unwrap_or("");
-            let key = format!("{flags},{kind}");
+            let (section_name, attributes) = section
+                .split_once_slice(b",\"")
+                .unwrap_or((section.as_bytes(), b""));
+            let (flags, remainder) = attributes
+                .split_once_slice(b"\",")
+                .unwrap_or((attributes, b""));
+            let kind = remainder.split_at_byte(b',').next().unwrap_or(b"");
+            let key = bformat!("{},{}", Raw(flags), Raw(kind));
             let index = match sections.iter().position(|(n, _)| n == section_name) {
                 Some(index) => index,
                 None => {
-                    sections.push((section_name.to_string(), Vec::new()));
+                    sections.push((section_name.into(), Vec::new()));
                     sections.len() - 1
                 }
             };
@@ -837,7 +854,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         }
         let mut unique = HashMap::default();
         for (_, declarations) in &sections {
-            let kinds: HashSet<&String> = declarations.iter().map(|(_, k)| k).collect();
+            let kinds: HashSet<&ByteString> = declarations.iter().map(|(_, k)| k).collect();
             if kinds.len() > 1 {
                 for (section, _) in declarations {
                     let number = unique.len() + 1;
@@ -848,10 +865,10 @@ impl<'a, 'o> Emitter<'a, 'o> {
         Ok(unique)
     }
 
-    fn write_section(&mut self, section: &str) {
+    fn write_section(&mut self, section: &[u8]) {
         match self.unique_sections.get(section) {
-            Some(number) => writeln!(self.out, "{section},unique,{number}").unwrap(),
-            None => writeln!(self.out, "{section}").unwrap(),
+            Some(number) => bwrite!(self.out, "{},unique,{}\n", Raw(section), number),
+            None => bwrite!(self.out, "{}\n", Raw(section)),
         }
     }
 
@@ -865,12 +882,12 @@ impl<'a, 'o> Emitter<'a, 'o> {
         }
     }
 
-    fn comdat_group(&self, comdat: Option<crate::llvm_ir::ComdatId>) -> Option<String> {
+    fn comdat_group(&self, comdat: Option<crate::llvm_ir::ComdatId>) -> Option<ByteString> {
         let named = self.ir.named_comdat(comdat?).ok()?;
         if named.selection_kind == Some(ComdatSelectionKind::NoDeduplicate) {
             return None;
         }
-        Some(String::from_utf8_lossy(named.name.as_bytes()).into_owned())
+        Some(named.name.as_bytes().into())
     }
 
     fn alignment(&self, id: GlobalId) -> Result<u64> {
@@ -884,7 +901,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         }
     }
 
-    fn section(&self, id: GlobalId, initializer: ValueId) -> Result<String> {
+    fn section(&self, id: GlobalId, initializer: ValueId) -> Result<ByteString> {
         let global = self.ir.global(id).map_err(ir_err)?;
         let format = self.format;
         let ev = self.evaluator();
@@ -905,11 +922,12 @@ impl<'a, 'o> Emitter<'a, 'o> {
         } else {
             None
         };
-        let (name, flags, ty): (String, &str, &str);
+        let (name, flags, ty): (ByteString, &str, &str);
         if let Some(explicit) = &global.properties().section {
-            let section_name = String::from_utf8_lossy(explicit).into_owned();
+            // Python decodes the section name with "replace" until 31f74e1e.
+            let section_name: ByteString = String::from_utf8_lossy(explicit).into_owned().into();
             if !format.comdat_groups {
-                return Ok(format!(".section\t{section_name}"));
+                return Ok(bformat!(".section\t{}", section_name));
             }
             name = section_name;
             (flags, ty) = if kind == "constant" {
@@ -926,19 +944,19 @@ impl<'a, 'o> Emitter<'a, 'o> {
             };
         } else {
             return Ok(match kind {
-                "constant" => format.constant_section.to_string(),
-                "relro" => format.relro_section.to_string(),
-                "bss" => format
-                    .bss_section
-                    .unwrap_or(format.data_section)
-                    .to_string(),
-                _ => format.data_section.to_string(),
+                "constant" => format.constant_section.into(),
+                "relro" => format.relro_section.into(),
+                "bss" => format.bss_section.unwrap_or(format.data_section).into(),
+                _ => format.data_section.into(),
             });
         }
         Ok(match group {
-            None => format!(".section\t{name},\"{flags}\",@{ty}"),
-            Some(group) => format!(
-                ".section\t{name},\"{flags}G\",@{ty},{},comdat",
+            None => bformat!(".section\t{},\"{}\",@{}", name, flags, ty),
+            Some(group) => bformat!(
+                ".section\t{},\"{}G\",@{},{},comdat",
+                name,
+                flags,
+                ty,
                 quoted(&group)
             ),
         })
@@ -953,23 +971,23 @@ impl<'a, 'o> Emitter<'a, 'o> {
 
     fn declaration_directives(
         &self,
-        symbol: &str,
+        symbol: &[u8],
         linkage: Linkage,
         visibility: Visibility,
-    ) -> String {
+    ) -> ByteString {
         let format = self.format;
-        let mut directives = String::new();
+        let mut directives = ByteString::new();
         match visibility {
-            Visibility::Hidden => directives += &fill_name(format.hidden, symbol),
+            Visibility::Hidden => directives.push_bytes(&fill_name(format.hidden, symbol)),
             Visibility::Protected => {
                 if let Some(protected) = format.protected {
-                    directives += &fill_name(protected, symbol);
+                    directives.push_bytes(&fill_name(protected, symbol));
                 }
             }
             Visibility::Default => {}
         }
         if linkage == Linkage::ExternWeak {
-            directives += &fill_name(format.weak_reference, symbol);
+            directives.push_bytes(&fill_name(format.weak_reference, symbol));
         }
         directives
     }
@@ -1022,7 +1040,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
     /// format has groups.
     fn emit_structors(
         &mut self,
-        name: &str,
+        name: &[u8],
         initializer: ValueId,
         declared: &HashSet<FunctionId>,
     ) -> Result<()> {
@@ -1031,7 +1049,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
             return Ok(());
         }
         let format = self.format;
-        let sections = if name == "llvm.global_ctors" {
+        let sections = if name == b"llvm.global_ctors" {
             Some(&format.constructors)
         } else {
             format.destructors.as_ref()
@@ -1039,7 +1057,10 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let mut entries: Vec<(u64, ValueId, Option<ValueId>)> = Vec::new();
         for entry in ev.operands(initializer)? {
             let [priority, function, key] = ev.operands(entry)?[..] else {
-                return Err(format!("{name} has an entry without three fields"));
+                return Err(format!(
+                    "{} has an entry without three fields",
+                    name.escaped()
+                ));
             };
             if matches!(ev.constant(function)?, Some(Constant::Null)) {
                 break;
@@ -1056,7 +1077,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
             entries.push((value, function, self.structor_key(key)?));
         }
         entries.sort_by_key(|&(priority, _, _)| priority);
-        let mut current: Option<String> = None;
+        let mut current: Option<ByteString> = None;
         let mut ev = self.evaluator();
         for (priority, function, key) in entries {
             let mut group = None;
@@ -1066,15 +1087,15 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 }
                 group = Some(self.names.symbol(self.ir, format, key));
             }
-            let sections =
-                sections.ok_or_else(|| format!("{name} has no section in this format"))?;
+            let sections = sections
+                .ok_or_else(|| format!("{} has no section in this format", name.escaped()))?;
             let section = sections.section(priority, group.as_deref());
             if current.as_ref() != Some(&section) {
-                writeln!(self.out, "{section}\n.p2align\t3").unwrap();
+                bwrite!(self.out, "{}\n.p2align\t3\n", section);
                 current = Some(section);
             }
             let target = ev.evaluate(function)?;
-            writeln!(self.out, "\t.quad\t{target}").unwrap();
+            bwrite!(self.out, "\t.quad\t{}\n", target);
         }
         Ok(())
     }
@@ -1082,7 +1103,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
     fn emit_thread_local(
         &mut self,
         id: GlobalId,
-        symbol: &str,
+        symbol: &[u8],
         initializer: ValueId,
     ) -> Result<()> {
         let format = self.format;
@@ -1109,39 +1130,40 @@ impl<'a, 'o> Emitter<'a, 'o> {
             if alignment > 1 {
                 writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
             }
-            self.out.push_str(&directives);
-            self.out.push_str(&fill_name(format.object_type, symbol));
-            writeln!(self.out, "{symbol}:").unwrap();
+            self.out.push_bytes(&directives);
+            self.out.push_bytes(&fill_name(format.object_type, symbol));
+            bwrite!(self.out, "{}:\n", Raw(symbol));
             let evaluator = self.evaluator();
             let mut writer = DataWriter::new(self.out, evaluator);
             writer.constant(initializer, &value_type)?;
             writer.finish();
             debug_assert_eq!(writer.written, size);
             self.out
-                .push_str(&fill_size(format.object_size, symbol, size));
+                .push_bytes(&fill_size(format.object_size, symbol, size));
             return Ok(());
         }
         if section_bytes.is_some() {
             return Err("Thread-local with a section".into());
         }
-        let image = match symbol.strip_suffix('"') {
-            Some(stem) => format!("{stem}$tlv$init\""),
-            None => format!("{symbol}$tlv$init"),
+        let image = match symbol.strip_suffix(b"\"") {
+            Some(stem) => bformat!("{}$tlv$init\"", Raw(stem)),
+            None => bformat!("{}$tlv$init", Raw(symbol)),
         };
         if bss {
-            writeln!(
+            bwrite!(
                 self.out,
-                ".tbss\t{image}, {size}, {}",
+                ".tbss\t{}, {}, {}\n",
+                image,
+                size,
                 bit_length_minus_one(alignment)
-            )
-            .unwrap();
+            );
         } else {
             self.out
                 .push_str(".section\t__DATA,__thread_data,thread_local_regular\n");
             if alignment > 1 {
                 writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
             }
-            writeln!(self.out, "{image}:").unwrap();
+            bwrite!(self.out, "{}:\n", image);
             let evaluator = self.evaluator();
             let mut writer = DataWriter::new(self.out, evaluator);
             writer.constant(initializer, &value_type)?;
@@ -1149,14 +1171,14 @@ impl<'a, 'o> Emitter<'a, 'o> {
         }
         self.out
             .push_str(".section\t__DATA,__thread_vars,thread_local_variables\n.p2align\t3\n");
-        self.out.push_str(&directives);
-        writeln!(self.out, "{symbol}:").unwrap();
-        writeln!(
+        self.out.push_bytes(&directives);
+        bwrite!(self.out, "{}:\n", Raw(symbol));
+        bwrite!(
             self.out,
-            "\t.quad\t{}_tlv_bootstrap\n\t.quad\t0\n\t.quad\t{image}",
-            format.global_prefix
-        )
-        .unwrap();
+            "\t.quad\t{}_tlv_bootstrap\n\t.quad\t0\n\t.quad\t{}\n",
+            format.global_prefix,
+            image
+        );
         Ok(())
     }
 
@@ -1183,12 +1205,12 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 }
                 return Ok(());
             }
-            return Err(format!("Cannot emit appending global {name}"));
+            return Err(format!("Cannot emit appending global {}", name.escaped()));
         }
         let symbol = self.names.symbol(self.ir, format, global.value);
         let Some(initializer) = initializer else {
             let text = self.declaration_directives(&symbol, linkage, properties.visibility);
-            self.out.push_str(&text);
+            self.out.push_bytes(&text);
             return Ok(());
         };
         if linkage == Linkage::AvailableExternally {
@@ -1202,14 +1224,15 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let alignment = self.alignment(id)?;
         if linkage == Linkage::Common {
             if !format.global_prefix.is_empty() {
-                writeln!(
+                bwrite!(
                     self.out,
-                    ".comm\t{symbol},{size},{}",
+                    ".comm\t{},{},{}\n",
+                    symbol,
+                    size,
                     bit_length_minus_one(alignment)
-                )
-                .unwrap();
+                );
             } else {
-                writeln!(self.out, ".comm\t{symbol},{size},{alignment}").unwrap();
+                bwrite!(self.out, ".comm\t{},{},{}\n", symbol, size, alignment);
             }
             return Ok(());
         }
@@ -1219,20 +1242,24 @@ impl<'a, 'o> Emitter<'a, 'o> {
             writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
         }
         let visibility = self.ir.global(id).map_err(ir_err)?.properties().visibility;
-        self.out.push_str(&symbol_directives(
+        self.out.push_bytes(&symbol_directives(
             format, &symbol, linkage, visibility, false,
         ));
-        self.out.push_str(&fill_name(format.object_type, &symbol));
-        writeln!(self.out, "{symbol}:").unwrap();
+        self.out.push_bytes(&fill_name(format.object_type, &symbol));
+        bwrite!(self.out, "{}:\n", symbol);
         let evaluator = self.evaluator();
         let mut writer = DataWriter::new(self.out, evaluator);
         writer.constant(initializer, &value_type)?;
         writer.finish();
         if writer.written != size {
-            return Err(format!("{name}: wrote {} bytes of {size}", writer.written));
+            return Err(format!(
+                "{}: wrote {} bytes of {size}",
+                name.escaped(),
+                writer.written
+            ));
         }
         self.out
-            .push_str(&fill_size(format.object_size, &symbol, size));
+            .push_bytes(&fill_size(format.object_size, &symbol, size));
         Ok(())
     }
 
@@ -1261,9 +1288,12 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let aliasee = self.evaluator().operand(alias.target)?;
         let target = self.evaluator().evaluate(aliasee)?;
         if target.minus.is_some() {
-            return Err(format!("Cannot emit alias {name} of a difference"));
+            return Err(format!(
+                "Cannot emit alias {} of a difference",
+                name.escaped()
+            ));
         }
-        self.out.push_str(&symbol_directives(
+        self.out.push_bytes(&symbol_directives(
             format,
             &symbol,
             alias.properties.linkage,
@@ -1275,14 +1305,15 @@ impl<'a, 'o> Emitter<'a, 'o> {
             self.ir.value(object).map_err(ir_err)?.kind,
             ValueKind::Function(_)
         ) {
-            self.out.push_str(&fill_name(format.function_type, &symbol));
+            self.out
+                .push_bytes(&fill_name(format.function_type, &symbol));
         }
         if !target.offset.is_zero()
             && let Some(alt_entry) = format.alt_entry
         {
-            self.out.push_str(&fill_name(alt_entry, &symbol));
+            self.out.push_bytes(&fill_name(alt_entry, &symbol));
         }
-        writeln!(self.out, "{symbol} = {target}").unwrap();
+        bwrite!(self.out, "{} = {}\n", symbol, target);
         Ok(())
     }
 
@@ -1291,7 +1322,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let ifunc = self.ir.indirect_symbol(id).map_err(ir_err)?;
         let name = self.names.name(self.ir, ifunc.value);
         if format.function_type.is_empty() {
-            return Err(format!("ifunc {name} needs ELF"));
+            return Err(format!("ifunc {} needs ELF", name.escaped()));
         }
         let symbol = self.names.symbol(self.ir, format, ifunc.value);
         let resolver = self.evaluator().operand(ifunc.target)?;
@@ -1299,21 +1330,26 @@ impl<'a, 'o> Emitter<'a, 'o> {
             self.ir.value(resolver).map_err(ir_err)?.kind,
             ValueKind::Function(_)
         ) {
-            return Err(format!("ifunc {name} needs a function as its resolver"));
+            return Err(format!(
+                "ifunc {} needs a function as its resolver",
+                name.escaped()
+            ));
         }
         let target = self.names.symbol(self.ir, format, resolver);
-        self.out.push_str(&symbol_directives(
+        self.out.push_bytes(&symbol_directives(
             format,
             &symbol,
             ifunc.properties.linkage,
             ifunc.properties.visibility,
             false,
         ));
-        writeln!(
+        bwrite!(
             self.out,
-            ".type\t{symbol},@gnu_indirect_function\n{symbol} = {target}"
-        )
-        .unwrap();
+            ".type\t{},@gnu_indirect_function\n{} = {}\n",
+            symbol,
+            symbol,
+            target
+        );
         Ok(())
     }
 }
@@ -1321,7 +1357,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
 /// Python `x86_emit_globals`: the variables, then aliases and ifuncs, then the directives of
 /// the `declarations` (functions only declared here), and with `footer` the format's footer.
 pub fn emit_globals(
-    out: &mut String,
+    out: &mut ByteString,
     ir: &IrModule,
     names: &GlobalNames,
     format: &AssemblyFormat,
@@ -1367,7 +1403,7 @@ pub fn emit_globals(
         let properties = function.properties();
         let text =
             emitter.declaration_directives(&symbol, properties.linkage, properties.visibility);
-        emitter.out.push_str(&text);
+        emitter.out.push_bytes(&text);
     }
     if footer {
         emitter.out.push_str(format.module_footer);
@@ -1391,7 +1427,7 @@ pub fn name_constant_pool(
 /// A function's constant pool, written after the function: `pool` is its text (LLVM global
 /// definitions, one per line). The pool's symbols are added to `names`.
 pub fn emit_constant_pool(
-    out: &mut String,
+    out: &mut ByteString,
     pool: &str,
     names: &mut SymbolNames,
     format: &AssemblyFormat,
@@ -1411,7 +1447,7 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
     let Some(pool) = function.constant_pool.clone() else {
         return;
     };
-    let mut symbols: HashSet<String> = HashSet::default();
+    let mut symbols: HashSet<ByteString> = HashSet::default();
     for &block in function.blocks(context) {
         for &operation in context.block(block).operations() {
             let Some(properties) = context
@@ -1429,7 +1465,7 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
                 if let Some(constant) = constant
                     && let AddressTarget::Symbol(name) = &constant.target
                 {
-                    symbols.insert(name.to_text());
+                    symbols.insert(name.clone());
                 }
             }
         }
@@ -1444,7 +1480,7 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
                 Some(quoted) => quoted.split('"').next().unwrap_or(""),
                 None => rest.split([' ', '=']).next().unwrap_or(""),
             };
-            symbols.contains(name)
+            symbols.contains(name.as_bytes())
         })
         .collect();
     function.constant_pool = if kept.is_empty() {

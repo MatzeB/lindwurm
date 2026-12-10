@@ -1,6 +1,7 @@
 //! The language-specific data area of x86 functions (Python `x86/lsda.py`, `mir/exceptions.py`).
 
-use crate::bytes::ByteString;
+use crate::bytes::{ByteString, Raw};
+use crate::{bformat, bwrite};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -366,12 +367,12 @@ pub fn is_invoke(cx: &Context, operation: OperationId) -> bool {
     opcode_of(cx, operation).is_some_and(|opcode| opcode.info().control_flow == ControlFlow::Invoke)
 }
 
-pub fn stub_name(type_info: &str, private_label: &dyn Fn(&str) -> String) -> String {
-    private_label(&format!("{type_info}.DW.stub"))
+pub fn stub_name(type_info: &[u8], private_label: &dyn Fn(&[u8]) -> ByteString) -> ByteString {
+    private_label(&bformat!("{}.DW.stub", Raw(type_info)))
 }
 
-pub fn personality_reference(personality: &str) -> String {
-    format!("DW.ref.{personality}")
+pub fn personality_reference(personality: &[u8]) -> ByteString {
+    bformat!("DW.ref.{}", Raw(personality))
 }
 
 /// The LSDA `.Lexception<number>` of a function whose code starts at the label `function_begin`.
@@ -380,42 +381,48 @@ pub fn personality_reference(personality: &str) -> String {
 /// format's `eh_stubs`. The type infos reached through stubs are added to `module`.
 #[allow(clippy::too_many_arguments)]
 pub fn write_lsda(
-    out: &mut String,
+    out: &mut ByteString,
     plan: &LsdaPlan,
     call_sites: &[CallSite],
     number: usize,
     function_begin: &str,
-    symbol: &dyn Fn(&[u8]) -> String,
-    private_label: &dyn Fn(&str) -> String,
-    section: &str,
+    symbol: &dyn Fn(&[u8]) -> ByteString,
+    private_label: &dyn Fn(&[u8]) -> ByteString,
+    section: &[u8],
     module: &mut ModuleExceptions,
     stubs: bool,
 ) {
     let table = &plan.table;
     let infos = &plan.type_infos;
     let has_types = !infos.is_empty() || !table.filters.is_empty();
-    let label = private_label(&format!("exception{number}"));
-    let ttbase = private_label(&format!("ttbase{number}"));
-    let ttbase_reference = private_label(&format!("ttbaseref{number}"));
-    let cst_begin = private_label(&format!("cst_begin{number}"));
-    let cst_end = private_label(&format!("cst_end{number}"));
-    let _ = write!(out, "{section}\n\t.p2align\t2, 0x0\n");
-    let _ = write!(out, "GCC_except_table{number}:\n{label}:\n");
+    let label = private_label(format!("exception{number}").as_bytes());
+    let ttbase = private_label(format!("ttbase{number}").as_bytes());
+    let ttbase_reference = private_label(format!("ttbaseref{number}").as_bytes());
+    let cst_begin = private_label(format!("cst_begin{number}").as_bytes());
+    let cst_end = private_label(format!("cst_end{number}").as_bytes());
+    bwrite!(out, "{}\n\t.p2align\t2, 0x0\n", Raw(section));
+    bwrite!(out, "GCC_except_table{}:\n{}:\n", number, label);
     let _ = writeln!(out, "\t.byte\t{OMIT}");
     if has_types {
         let _ = writeln!(out, "\t.byte\t{INDIRECT_PCREL_SDATA4}");
-        let _ = write!(
+        bwrite!(
             out,
-            "\t.uleb128 {ttbase}-{ttbase_reference}\n{ttbase_reference}:\n"
+            "\t.uleb128 {}-{}\n{}:\n",
+            ttbase,
+            ttbase_reference,
+            ttbase_reference
         );
     } else {
         let _ = writeln!(out, "\t.byte\t{OMIT}");
     }
-    let _ = write!(
+    bwrite!(
         out,
-        "\t.byte\t{ULEB128}\n\t.uleb128 {cst_end}-{cst_begin}\n"
+        "\t.byte\t{}\n\t.uleb128 {}-{}\n",
+        ULEB128,
+        cst_end,
+        cst_begin
     );
-    let _ = writeln!(out, "{cst_begin}:");
+    bwrite!(out, "{}:\n", cst_begin);
     for site in call_sites {
         let _ = writeln!(out, "\t.uleb128 {}-{function_begin}", site.begin);
         let _ = writeln!(out, "\t.uleb128 {}-{}", site.end, site.begin);
@@ -427,7 +434,7 @@ pub fn write_lsda(
         }
         let _ = writeln!(out, "\t.uleb128 {}", site.action);
     }
-    let _ = writeln!(out, "{cst_end}:");
+    bwrite!(out, "{}:\n", cst_end);
     for record in &table.records {
         let _ = write!(
             out,
@@ -445,17 +452,17 @@ pub fn write_lsda(
             continue;
         };
         if !stubs {
-            let _ = writeln!(out, "\t.long\t{}@GOTPCREL+4", symbol(info));
+            bwrite!(out, "\t.long\t{}@GOTPCREL+4\n", symbol(info));
             continue;
         }
         module.type_infos.insert(info.clone());
-        let _ = writeln!(
+        bwrite!(
             out,
-            "\t.long\t{}-.",
+            "\t.long\t{}-.\n",
             stub_name(&symbol(info), private_label)
         );
     }
-    let _ = writeln!(out, "{ttbase}:");
+    bwrite!(out, "{}:\n", ttbase);
     for id in &table.filters {
         let _ = writeln!(out, "\t.uleb128 {id}");
     }
@@ -464,34 +471,40 @@ pub fn write_lsda(
 /// The type info stubs and the personality references of a module (`x86_emit_exception_data`
 /// without its `eh_stubs` check: the caller skips it for formats without stubs).
 pub fn write_module_exception_data(
-    out: &mut String,
+    out: &mut ByteString,
     module: &ModuleExceptions,
-    symbol: &dyn Fn(&[u8]) -> String,
-    private_label: &dyn Fn(&str) -> String,
+    symbol: &dyn Fn(&[u8]) -> ByteString,
+    private_label: &dyn Fn(&[u8]) -> ByteString,
 ) {
     if !module.type_infos.is_empty() {
         out.push_str(".data\n\t.p2align\t3, 0x0\n");
         for info in &module.type_infos {
             let name = symbol(info);
-            let _ = write!(
+            bwrite!(
                 out,
-                "{}:\n\t.quad\t{name}\n",
-                stub_name(&name, private_label)
+                "{}:\n\t.quad\t{}\n",
+                stub_name(&name, private_label),
+                name
             );
         }
     }
     for personality in &module.personalities {
         let name = symbol(personality);
         let reference = personality_reference(&name);
-        let _ = write!(out, ".hidden\t{reference}\n.weak\t{reference}\n");
-        let _ = writeln!(
+        bwrite!(out, ".hidden\t{}\n.weak\t{}\n", reference, reference);
+        bwrite!(
             out,
-            ".section\t.data.{reference},\"awG\",@progbits,{reference},comdat"
+            ".section\t.data.{},\"awG\",@progbits,{},comdat\n",
+            reference,
+            reference
         );
-        let _ = write!(out, "\t.p2align\t3, 0x0\n.type\t{reference},@object\n");
-        let _ = write!(
+        bwrite!(out, "\t.p2align\t3, 0x0\n.type\t{},@object\n", reference);
+        bwrite!(
             out,
-            ".size\t{reference}, 8\n{reference}:\n\t.quad\t{name}\n"
+            ".size\t{}, 8\n{}:\n\t.quad\t{}\n",
+            reference,
+            reference,
+            name
         );
     }
 }
