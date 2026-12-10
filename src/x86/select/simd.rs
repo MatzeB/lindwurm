@@ -108,8 +108,38 @@ impl Selector<'_> {
                 self.vector_binary(block, op, a, b)
             }
             SimdKind::Permute => {
-                // The indices come first: `vpermd table, indices, dst`.
+                // The indices come first: `vpermd table, indices, dst`. A load of the table that
+                // only the call reads is the memory operand.
                 let (a, indices) = (arguments[0], arguments[1]);
+                let fold = super::fold::Fold {
+                    hoist_consumer: Some(call),
+                    ..super::fold::Fold::default()
+                };
+                if let Some((load, address)) = self.foldable_vector_load_with(a, &fold)? {
+                    let opcode = match op {
+                        VPERMDYrr => VPERMDYrm,
+                        VPERMPSYrr => VPERMPSYrm,
+                        VPERMBZrr => VPERMBZrm,
+                        VPERMWZrr => VPERMWZrm,
+                        VPERMDZrr => VPERMDZrm,
+                        VPERMPSZrr => VPERMPSZrm,
+                        VPERMQZrr => VPERMQZrm,
+                        VPERMPDZrr => VPERMPDZrm,
+                        _ => unreachable!("a permute"),
+                    };
+                    let state = self.state_input(load);
+                    let indices = self.vector_input(indices);
+                    let builder = MachineBuilder::new(opcode, block)
+                        .state(Input::Later(state))
+                        .reg("src1", indices);
+                    let builder = self.with_address(builder, "src2", &address, false)?;
+                    let built = self.build(builder)?;
+                    self.map_state(
+                        load,
+                        Selected::Value(built.state().expect("the memory form's state")),
+                    );
+                    return Ok(built.result("dst"));
+                }
                 let (indices, a) = (self.vector_input(indices), self.vector_input(a));
                 let built = self.build(
                     MachineBuilder::new(op, block)

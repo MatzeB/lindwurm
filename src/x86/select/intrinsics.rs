@@ -405,6 +405,9 @@ impl Selector<'_> {
                 return self.compress_expand_call(call, &parts, None);
             }
             let name = matchers::callee_name(self.cx, call).unwrap_or_default();
+            if crate::x86::vector_policy::truncating_store(&name).is_some() {
+                return Ok((self.select_truncating_store(call, &name)?, None));
+            }
             if name.starts_with("llvm.lifetime.start") || name.starts_with("llvm.lifetime.end") {
                 return self.lifetime_marker(call, &name);
             }

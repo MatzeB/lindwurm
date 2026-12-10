@@ -101,6 +101,7 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (VPROLVQZ128rr, VPROLVQZ128rm),
     (VPRORVDZ128rr, VPRORVDZ128rm),
     (VPRORVQZ128rr, VPRORVQZ128rm),
+    (VPMULTISHIFTQBZ128rr, VPMULTISHIFTQBZ128rm),
     (VPSLLVDrr, VPSLLVDrm),
     (VPSLLVQrr, VPSLLVQrm),
     (VPSRAVDrr, VPSRAVDrm),
@@ -1507,23 +1508,6 @@ impl Selector<'_> {
         return_type: &LlvmType,
     ) -> Result<Option<ValueId>> {
         let features = self.policy.features.clone();
-        if crate::x86::pmaddubsw::pmaddubsw_lanes(name).is_some() {
-            let (_, lhs, rhs) =
-                crate::x86::pmaddubsw::pmaddubsw_arguments(&features, self.cx, call, name)?;
-            let bits = vector_bits(return_type)?;
-            if let Some(Selected::Value(folded)) = self.fold_binary_load_hoisting(
-                block,
-                PMADDUBSWrr,
-                lhs,
-                rhs,
-                false,
-                bits,
-                Some(call),
-            )? {
-                return Ok(Some(folded));
-            }
-            return Ok(Some(self.vector_binary(block, PMADDUBSWrr, lhs, rhs)?));
-        }
         if let Some(lanes) = match name {
             "llvm.x86.sse2.pmadd.wd" => Some(4u64),
             "llvm.x86.avx2.pmadd.wd" => Some(8),

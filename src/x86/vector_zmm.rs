@@ -253,7 +253,8 @@ pub(super) fn zmm_operation(
             || zmm_subvector(cx.context, operation).is_some()
             || zmm_zero_upper(cx.context, operation).is_some()
             || zmm_permute(cx.context, operation, features).is_some()
-            || zmm_truncation(cx.context, operation, features).is_some();
+            || zmm_truncation(cx.context, operation, features).is_some()
+            || super::vector_policy::zmm_unit_broadcast(cx.context, operation, features).is_some();
     }
     if matches!(
         name,
@@ -296,6 +297,9 @@ pub(super) fn zmm_operation(
         }
         if let Some((lane, _)) = super::vector_masks::mask_lanes(&target) {
             return zmm_mask_lanes(lane, features);
+        }
+        if let Some((wide, ..)) = super::vector_policy::truncating_store(&target) {
+            return wide != 16 || has_bw;
         }
         if let Some(bits) = super::vector_policy::carryless_multiply_bits(&target)
             .or_else(|| super::vector_policy::ternary_logic_bits(&target))

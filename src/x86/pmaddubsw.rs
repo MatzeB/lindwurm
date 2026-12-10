@@ -1,10 +1,16 @@
-//! Validate and fold the XMM and YMM unsigned-byte multiply-add intrinsics (Python
+//! Fold the literal lanes of the unsigned-byte multiply-add intrinsics (Python
 //! `x86/isel/pmaddubsw.py`).
+//!
+//! `llvm.x86.ssse3.pmadd.ub.sw.128(<16 x i8> <1, 2, ...>, <16 x i8> <3, 4, ...>)` becomes
+//! `<8 x i16> <11, ...>`: each lane the saturated sum of a pair of unsigned-times-signed byte
+//! products. Their selection is that of `simd_intrinsic()` (`x86/simd_intrinsics.rs`), which
+//! lists them.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::features::{Feature, FeatureAVX2, FeatureSSSE3, Features};
+use super::features::Features;
+use super::simd_intrinsics::simd_intrinsic;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{Const, build_constant};
 use crate::isel::rewrite::builder::replace_pure;
@@ -12,27 +18,11 @@ use crate::isel::rewrite::matchers::{self, IntLane};
 use crate::isel::rewrite::{RewriteContext, RewriteRule};
 use crate::mir::{Context, GenericOp, LlvmType, Type};
 
-/// By intrinsic: the result's lanes, and the feature LLVM selects it with and its spelling.
-pub const PMADDUBSW_INTRINSICS: [(&str, u64, Feature, &str); 2] = [
-    ("llvm.x86.ssse3.pmadd.ub.sw.128", 8, FeatureSSSE3, "ssse3"),
-    ("llvm.x86.avx2.pmadd.ub.sw", 16, FeatureAVX2, "avx2"),
+pub const PMADDUBSW_INTRINSICS: [&str; 3] = [
+    "llvm.x86.ssse3.pmadd.ub.sw.128",
+    "llvm.x86.avx2.pmadd.ub.sw",
+    "llvm.x86.avx512.pmaddubs.w.512",
 ];
-
-/// The result lanes of the intrinsic `name`, none for another name.
-pub fn pmaddubsw_lanes(name: &str) -> Option<u64> {
-    PMADDUBSW_INTRINSICS
-        .iter()
-        .find(|(n, ..)| *n == name)
-        .map(|&(_, lanes, ..)| lanes)
-}
-
-fn vector(bits: u32, count: u64) -> LlvmType {
-    LlvmType::Vector {
-        count,
-        scalable: false,
-        element: Box::new(LlvmType::Integer(bits)),
-    }
-}
 
 /// The result type and the two sources of the call `call` of `name`, checking the feature and the
 /// signature (Python `pmaddubsw_arguments`).
@@ -42,20 +32,18 @@ pub fn pmaddubsw_arguments(
     call: OperationId,
     name: &str,
 ) -> Result<(LlvmType, ValueId, ValueId), String> {
-    let &(_, lanes, feature, spelling) = PMADDUBSW_INTRINSICS
-        .iter()
-        .find(|(n, ..)| *n == name)
-        .expect("a pmaddubsw intrinsic");
-    if !features.contains(feature) {
-        return Err(format!("{name} requires the {spelling} target feature"));
+    let intrinsic = simd_intrinsic(name).expect("a pmaddubsw intrinsic");
+    if !features.contains(intrinsic.feature) {
+        return Err(format!(
+            "{name} requires the {} target feature",
+            intrinsic.spelling
+        ));
     }
     let arguments = matchers::call_arguments(context, call);
     let function_type = match matchers::call_view(context, call).map(|view| view.function_type) {
         Some(Type::Llvm(text)) => LlvmType::from_mir_text(text),
         _ => return Err(format!("Invalid signature for {name}")),
     };
-    let result = vector(16, lanes);
-    let source = vector(8, lanes * 2);
     let LlvmType::Function {
         result: return_type,
         variadic,
@@ -64,16 +52,14 @@ pub fn pmaddubsw_arguments(
     else {
         return Err(format!("Invalid signature for {name}"));
     };
-    if *return_type != result
-        || variadic
-        || arguments.len() != 2
-        || arguments
-            .iter()
-            .any(|&argument| matchers::value_type(context, argument) != source)
-    {
+    let types: Vec<LlvmType> = arguments
+        .iter()
+        .map(|&argument| matchers::value_type(context, argument))
+        .collect();
+    if *return_type != intrinsic.result || variadic || types != intrinsic.arguments {
         return Err(format!("Invalid signature for {name}"));
     }
-    Ok((result, arguments[0], arguments[1]))
+    Ok((intrinsic.result.clone(), arguments[0], arguments[1]))
 }
 
 /// A literal source, as Python `_literal_vector` takes it apart.
@@ -172,12 +158,8 @@ fn fold_pmaddubsw(
 /// Fold literal lanes and diagnose missing features before legalizing types (Python
 /// `pmaddubsw_rule`); a refusal leaves its message in `refused`.
 pub fn pmaddubsw_rule(features: Features, refused: Rc<RefCell<Option<String>>>) -> RewriteRule<()> {
-    let names: Vec<&str> = PMADDUBSW_INTRINSICS
-        .iter()
-        .map(|(name, ..)| *name)
-        .collect();
     RewriteRule::new("pmaddubsw constants", move |cx, call| {
         fold_pmaddubsw(&features, &refused, cx, call)
     })
-    .on_callees(&names)
+    .on_callees(&PMADDUBSW_INTRINSICS)
 }

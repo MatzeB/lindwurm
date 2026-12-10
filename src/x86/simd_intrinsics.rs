@@ -67,6 +67,7 @@ const AVX: FeatureName = (FeatureAVX, "avx");
 const AVX2: FeatureName = (FeatureAVX2, "avx2");
 const AVX512F: FeatureName = (FeatureAVX512, "avx512f");
 const AVX512BW: FeatureName = (FeatureBWI, "avx512bw");
+const AVX512VBMI: FeatureName = (FeatureVBMI, "avx512vbmi");
 
 fn int(bits: u32) -> LlvmType {
     LlvmType::Integer(bits)
@@ -258,6 +259,17 @@ fn build() -> HashMap<String, SimdIntrinsic> {
         &int(8),
         &int(8),
     );
+    // Unsigned bytes times signed bytes, pairs added with signed saturation;
+    // x86/pmaddubsw.rs folds literal lanes.
+    t.binary(
+        "ssse3.pmadd.ub.sw.128",
+        "avx2.pmadd.ub.sw",
+        PMADDUBSWrr,
+        SSSE3,
+        AVX2,
+        &int(16),
+        &int(8),
+    );
     t.binary(
         "ssse3.pmul.hr.sw.128",
         "avx2.pmul.hr.sw",
@@ -391,6 +403,40 @@ fn build() -> HashMap<String, SimdIntrinsic> {
         vec![vector(LlvmType::Float, 256), vector(int(32), 256)],
         None,
     );
+    // Lanes from anywhere in the whole vector, chosen by the indices of the second operand:
+    // AVX-512's of 512 bits, bytes with VBMI.
+    for (suffix, op, lane, index, feature) in [
+        ("qi", VPERMBZrr, int(8), int(8), AVX512VBMI),
+        ("hi", VPERMWZrr, int(16), int(16), AVX512BW),
+        ("si", VPERMDZrr, int(32), int(32), AVX512F),
+        ("sf", VPERMPSZrr, LlvmType::Float, int(32), AVX512F),
+        ("di", VPERMQZrr, int(64), int(64), AVX512F),
+        ("df", VPERMPDZrr, LlvmType::Double, int(64), AVX512F),
+    ] {
+        t.add(
+            &format!("avx512.permvar.{suffix}.512"),
+            SimdKind::Permute,
+            op,
+            512,
+            feature,
+            vector(lane.clone(), 512),
+            vec![vector(lane, 512), vector(index, 512)],
+            None,
+        );
+    }
+    // Bytes of each qword of the second operand from the bit offsets the first gives:
+    // `vpmultishiftqb`, which needs VBMI. The EVEX instruction of 128 bits, whose ZMM form
+    // selection takes.
+    t.add(
+        "avx512.pmultishift.qb.512",
+        SimdKind::Binary,
+        VPMULTISHIFTQBZ128rr,
+        512,
+        AVX512VBMI,
+        vector(int(8), 512),
+        vec![vector(int(8), 512), vector(int(8), 512)],
+        None,
+    );
     // Shifts of all lanes by one count.
     for (kind, ops) in [
         (
@@ -496,6 +542,7 @@ fn build() -> HashMap<String, SimdIntrinsic> {
         );
     }
     t.zmm("avx512.pshuf.b.512", "avx2.pshuf.b", AVX512BW);
+    t.zmm("avx512.pmaddubs.w.512", "avx2.pmadd.ub.sw", AVX512BW);
     t.zmm("avx512.psad.bw.512", "avx2.psad.bw", AVX512BW);
     t.zmm("avx512.pmul.hr.sw.512", "avx2.pmul.hr.sw", AVX512BW);
     t.zmm("avx512.pavg.b.512", "avx2.pavg.b", AVX512BW);
@@ -567,8 +614,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_140_calls() {
-        assert_eq!(build().len(), 140);
+    fn the_table_has_its_150_calls() {
+        assert_eq!(build().len(), 150);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(
             (pack.kind, pack.op, pack.bits),

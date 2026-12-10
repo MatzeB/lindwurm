@@ -207,6 +207,102 @@ pub fn zmm_permute(context: &Context, operation: OperationId, features: &Feature
     Some(width)
 }
 
+/// The bits of the unit a shuffle repeats in a 512-bit result: the first 8, 16, 32, 64 or 128
+/// bits of a source of at most 128 bits, in every unit of that width where the result's lanes
+/// are defined, the smallest such unit (`vpbroadcastb` to `vpbroadcastq`, `vshufi64x2 $0` or
+/// `vbroadcasti32x4`; bytes and words need BW). For example the dword of
+///
+/// ```text
+/// shufflevector <4 x i8> %v, <4 x i8> poison,
+///               <64 x i32> <0, 1, 2, 3, poison x 12, 0, 1, 2, 3, ...>
+/// ```
+///
+/// at the bottom of every 128-bit lane is `vpbroadcastd`. None for any other operation, and for a
+/// shuffle whose defined lanes all lie in the first unit: that only widens its source, which a
+/// broadcast would serve but is no reason to take ZMM pieces for (a reduction tree that widens a
+/// `<4 x i32>` sum to 16 lanes stays cheaper on YMM).
+pub fn zmm_unit_broadcast(
+    context: &Context,
+    operation: OperationId,
+    features: &Features,
+) -> Option<u32> {
+    if context.opcode(operation) != GenericOp::ShuffleVector.id() {
+        return None;
+    }
+    let source = matchers::value_type(context, matchers::data_inputs(context, operation)[0]);
+    let result = context.operation(operation).results()[0];
+    let mask = matchers::vector_mask(context, result)?;
+    let LlvmType::Vector { count, element, .. } = &source else {
+        return None;
+    };
+    if **element == LlvmType::Integer(1) {
+        return None;
+    }
+    let width = element_bits(&source);
+    let lanes = *count as usize;
+    if ![8, 16, 32, 64].contains(&width)
+        || width as usize * lanes > 128
+        || width as usize * mask.len() != 512
+    {
+        return None;
+    }
+    let defined: Vec<(usize, usize)> = mask
+        .iter()
+        .enumerate()
+        .filter_map(|(i, lane)| lane.map(|lane| (i, lane)))
+        .collect();
+    if defined.is_empty() || defined.iter().any(|&(_, lane)| lane >= lanes) {
+        return None;
+    }
+    for unit in [8, 16, 32, 64, 128] {
+        if unit < width {
+            continue;
+        }
+        let step = (unit / width) as usize;
+        if defined.iter().all(|&(i, lane)| lane == i % step) {
+            if defined.iter().all(|&(i, _)| i < step) {
+                return None;
+            }
+            if unit < 32 && !features.contains(FeatureBWI) {
+                return None;
+            }
+            return Some(unit);
+        }
+    }
+    None
+}
+
+const LANE_BITS: [(&str, u32); 4] = [("b", 8), ("w", 16), ("d", 32), ("q", 64)];
+
+/// The masked truncating stores of 512-bit vectors by name: the lane width of the data, the width
+/// each lane is stored with and the saturation of the instruction (`vpmovdb`, `vpmovsdb`,
+/// `vpmovusdb`; Python's `TRUNCATING_STORES`). For example
+/// `llvm.x86.avx512.mask.pmov.db.mem.512(ptr %p, <16 x i32> %v, i16 %m)` stores the low byte of
+/// each lane of `%v` whose bit of `%m` is set: `vpmovdb %zmm0, (%rdi) {%k1}`. Words need BW.
+pub fn truncating_store(name: &str) -> Option<(u32, u32, &'static str)> {
+    let rest = name.strip_prefix("llvm.x86.avx512.mask.pmov")?;
+    let rest = rest.strip_suffix(".mem.512")?;
+    let (kind, pair) = rest.split_once('.')?;
+    let saturation = match kind {
+        "" => "",
+        "s" => "S",
+        "us" => "US",
+        _ => return None,
+    };
+    let bits = |letter: &str| {
+        LANE_BITS
+            .iter()
+            .find(|(l, _)| *l == letter)
+            .map(|&(_, b)| b)
+    };
+    if pair.len() != 2 || !pair.is_ascii() {
+        return None;
+    }
+    let (wide, narrow) = (bits(&pair[..1])?, bits(&pair[1..])?);
+    // qb, qw, qd, db, dw and wb.
+    (narrow < wide).then_some((wide, narrow, saturation))
+}
+
 /// Whether lane `index` of the vector constant `value` is zero or undefined (Python's
 /// `_zero_lane()`).
 fn zero_lane(context: &Context, value: ValueId, index: usize) -> bool {

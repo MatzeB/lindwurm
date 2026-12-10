@@ -12,7 +12,7 @@ use crate::mir::generic::{GenericProps, Predicate};
 use crate::mir::{ClassConstraint, GenericOp, LlvmType, OperationProperties, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
-use crate::x86::registers::{CLS_VR256X, CLS_VR512, CLS_VR512_0_15, sub_xmm, sub_ymm};
+use crate::x86::registers::{CLS_VR128X, CLS_VR256X, CLS_VR512, CLS_VR512_0_15, sub_xmm, sub_ymm};
 use crate::x86::vector_masks::mask_bits;
 use crate::x86::vector_policy::{
     ZmmSubvector, zmm_permute, zmm_subvector, zmm_truncation, zmm_zero_upper,
@@ -41,6 +41,19 @@ impl Selector<'_> {
                 .is_some_and(|c| *c == 0.into())
         {
             return Ok(Selected::Value(self.broadcast_zmm(block, a, &ty)?));
+        }
+        if let Some(unit) = crate::x86::vector_policy::zmm_unit_broadcast(
+            self.cx,
+            instruction,
+            &self.policy.features,
+        ) {
+            return Ok(Selected::Value(self.unit_broadcast_zmm(
+                block,
+                instruction,
+                a,
+                &ty,
+                unit,
+            )?));
         }
         if let Some(kept) = zmm_zero_upper(self.cx, instruction) {
             return Ok(Selected::Value(self.zero_upper_zmm(block, a, kept)?));
@@ -228,6 +241,85 @@ impl Selector<'_> {
                 .reg("src1", input)
                 .imm("idx", i128::from(upper)),
         )?;
+        Ok(built.result("dst"))
+    }
+
+    /// The first `unit` bits of the vector `value` of at most 128 bits in every `unit` bits of a
+    /// ZMM register (`zmm_unit_broadcast()`): from memory where a load of just those bits that
+    /// only the shuffle reads gives it (`vpbroadcastd (%rdi), %zmm0`, `vbroadcasti32x4`), else
+    /// from its XMM register (`vpbroadcastd`, `vshufi64x2 $0` of the ZMM register around it for
+    /// 128 bits). Lanes of floats take `vbroadcastss` and `vbroadcastsd` where the unit is one
+    /// lane.
+    fn unit_broadcast_zmm(
+        &mut self,
+        block: BlockId,
+        instruction: OperationId,
+        value: ValueId,
+        ty: &LlvmType,
+        unit: u32,
+    ) -> Result<ValueId> {
+        let (_, element) = vector_shape(ty).ok_or("not a vector")?;
+        let floating =
+            matches!(element, LlvmType::Float | LlvmType::Double) && unit == element_bits(element)?;
+        let found = if super::vectors::vector_bits(ty)? == unit {
+            let fold = Fold {
+                hoist_consumer: Some(instruction),
+                ..Fold::default()
+            };
+            self.match_load_address_operand(value, &fold)?
+        } else {
+            None
+        };
+        if let Some((load, address)) = found {
+            let opcode = match unit {
+                8 => VPBROADCASTBZrm,
+                16 => VPBROADCASTWZrm,
+                32 if floating => VBROADCASTSSZrm,
+                32 => VPBROADCASTDZrm,
+                64 if floating => VBROADCASTSDZrm,
+                64 => VPBROADCASTQZrm,
+                _ => VBROADCASTI32X4Zrm,
+            };
+            let state = self.state_input(load);
+            let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
+            let builder = self.with_address(builder, "src", &address, false)?;
+            let built = self.build(builder)?;
+            self.map_state(
+                load,
+                Selected::Value(built.state().expect("the memory form's state")),
+            );
+            return Ok(built.result("dst"));
+        }
+        if unit < 128 {
+            let opcode = match unit {
+                8 => VPBROADCASTBZrr,
+                16 => VPBROADCASTWZrr,
+                32 if floating => VBROADCASTSSZrr,
+                32 => VPBROADCASTDZrr,
+                64 if floating => VBROADCASTSDZrr,
+                _ => VPBROADCASTQZrr,
+            };
+            let source = self.vector_input(value);
+            let built = self.build(MachineBuilder::new(opcode, block).reg("src", source))?;
+            return Ok(built.result("dst"));
+        }
+        let (first, second) = (self.vector_input(value), self.vector_input(value));
+        let built = self.build(
+            MachineBuilder::new(VSHUFI64X2Zrri, block)
+                .reg("src1", first)
+                .reg("src2", second)
+                .imm("src3", 0),
+        )?;
+        // Both read the XMM register inside a ZMM one.
+        let properties = self
+            .cx
+            .properties_mut::<OperationProperties>(built.op)
+            .expect("MIR properties");
+        for index in 0..2 {
+            let mut constraint = ClassConstraint::new(CLS_VR128X);
+            constraint.outer = Some(CLS_VR512);
+            properties.operand_constraints[index] = Some(Type::Class(constraint));
+        }
         Ok(built.result("dst"))
     }
 
@@ -657,14 +749,20 @@ impl Selector<'_> {
 
     /// The mask register with the sign bit of each lane of the vector `value`: that of
     /// the compare whose mask `value` is, made in the mask register directly, a constant's bits
-    /// through a general register (`kmov`), else `vpmov*2m` of it.
+    /// through a general register (`kmov`), the integer's of lanes made of one (`MASK_LANES`,
+    /// truncated or not), else `vpmov*2m` of it.
     pub(super) fn mask_register(&mut self, block: BlockId, value: ValueId) -> Result<ValueId> {
         let mut source = value;
         while matchers::matches(self.cx, source, &[GenericOp::Bitcast]) {
             source = matchers::input_value(self.cx, source, 0);
         }
-        if matchers::matches(self.cx, source, &[GenericOp::BuiltinCall]) {
-            let call = matchers::defining_op(self.cx, source).expect("a call");
+        let mut lanes = source;
+        while matchers::matches(self.cx, lanes, &[GenericOp::Trunc]) {
+            // Lanes of all ones or zeros keep their sign bit when truncated.
+            lanes = matchers::input_value(self.cx, lanes, 0);
+        }
+        if matchers::matches(self.cx, lanes, &[GenericOp::BuiltinCall]) {
+            let call = matchers::defining_op(self.cx, lanes).expect("a call");
             if matchers::callee_name(self.cx, call)
                 .is_some_and(|name| crate::x86::vector_masks::mask_lanes(&name).is_some())
             {
@@ -775,7 +873,7 @@ impl Selector<'_> {
     }
 
     /// The mask register with the bits of the integer of `MASK_LANES` call `call`: `kmov` from a
-    /// general register.
+    /// general register, which scalar legalization made 32 bits wide for an i8 or i16.
     fn bits_into_mask(&mut self, block: BlockId, call: OperationId) -> Result<ValueId> {
         let name = matchers::callee_name(self.cx, call).unwrap_or_default();
         let (_, bits) =
@@ -787,12 +885,6 @@ impl Selector<'_> {
             32 => KMOVDkr,
             _ => KMOVQkr,
         };
-        if bits < 32 {
-            // `kmovb`/`kmovw` read a 32-bit register.
-            let extend = if bits == 8 { MOVZX32rr8 } else { MOVZX32rr16 };
-            let extended = self.register_move(block, extend, source)?;
-            return self.register_move(block, opcode, extended);
-        }
         self.register_move(block, opcode, source)
     }
 
@@ -995,6 +1087,123 @@ impl Selector<'_> {
             return Ok((state, None));
         }
         Ok((state, Some(built.result("dst"))))
+    }
+
+    /// The `truncating_store()` intrinsic `name`: `vpmovdb`, `vpmovsdb`, ... of the 512-bit data
+    /// to memory under the mask register of the integer mask, unmasked where the mask is constant
+    /// with every lane's bit set, as LLVM. The state after the store (Python's
+    /// `select_truncating_store`).
+    pub(super) fn select_truncating_store(
+        &mut self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<Selected> {
+        let (wide, narrow, saturation) =
+            crate::x86::vector_policy::truncating_store(name).ok_or("a truncating store")?;
+        let lanes = 512 / wide;
+        if wide == 16
+            && !self
+                .policy
+                .features
+                .contains(crate::x86::features::FeatureBWI)
+        {
+            return Err(format!("{name} requires the avx512bw target feature"));
+        }
+        if !self
+            .policy
+            .features
+            .contains(crate::x86::features::FeatureAVX512)
+        {
+            return Err(format!("{name} requires the avx512f target feature"));
+        }
+        let arguments = matchers::call_arguments(self.cx, call);
+        let [pointer, data, mask] = arguments[..] else {
+            return Err(format!("Invalid signature for {name}"));
+        };
+        let function_type = match matchers::call_view(self.cx, call).map(|v| v.function_type) {
+            Some(crate::mir::Type::Llvm(text)) => LlvmType::from_mir_text(text),
+            _ => return Err(format!("Invalid signature for {name}")),
+        };
+        let LlvmType::Function {
+            parameters,
+            variadic,
+            ..
+        } = function_type
+        else {
+            return Err(format!("Invalid signature for {name}"));
+        };
+        let expected = [
+            matchers::value_type(self.cx, pointer),
+            LlvmType::Vector {
+                count: u64::from(lanes),
+                scalable: false,
+                element: Box::new(LlvmType::Integer(wide)),
+            },
+            LlvmType::Integer(lanes.max(8)),
+        ];
+        if variadic || parameters[..] != expected[..] {
+            return Err(format!("Invalid signature for {name}"));
+        }
+        let block = self.parent(call);
+        let every = (num_bigint::BigInt::from(1) << lanes) - 1;
+        let bits = matchers::int_constant(self.cx, mask);
+        let whole = bits.is_some_and(|bits| (bits & &every) == every);
+        let letter = |width: u32| match width {
+            8 => "B",
+            16 => "W",
+            32 => "D",
+            _ => "Q",
+        };
+        let opcode_name = format!(
+            "VPMOV{saturation}{}{}Z{}",
+            letter(wide),
+            letter(narrow),
+            if whole { "mr" } else { "mrk" }
+        );
+        let opcode =
+            Opcode::by_name(&opcode_name).ok_or_else(|| format!("no instruction {opcode_name}"))?;
+        let register = if whole {
+            None
+        } else {
+            Some(self.integer_mask(block, mask, lanes)?)
+        };
+        let address = self.match_address(pointer, 64, false, true)?;
+        let state = self.state_input(call);
+        let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
+        if let Some(register) = register {
+            builder = builder.reg("mask", Input::Now(register));
+        }
+        builder = builder.reg("src", self.vector_input(data));
+        builder = self.with_address(builder, "dst", &address, false)?;
+        let built = self.build(builder)?;
+        let state = Selected::Value(built.state().expect("a store's state"));
+        self.map_state(call, state);
+        Ok(state)
+    }
+
+    /// The mask register with the low `lanes` bits of the integer `mask`: `kmov` from a general
+    /// register, `kmovw` for up to 16 lanes, which needs no DQ, the integer's bits above those
+    /// lanes left as they come. Scalar legalization has put an i8 or i16 into a 32-bit register
+    /// (Python's `_integer_mask`).
+    fn integer_mask(&mut self, block: BlockId, mask: ValueId, lanes: u32) -> Result<ValueId> {
+        let movement = match lanes {
+            8 | 16 => KMOVWkr,
+            32 => KMOVDkr,
+            _ => KMOVQkr,
+        };
+        if let Some(bits) = matchers::int_constant(self.cx, mask) {
+            let load = if lanes == 64 { MOV64ri } else { MOV32ri };
+            let low = bits & &((num_bigint::BigInt::from(1) << lanes) - 1);
+            let entry = self.entry;
+            let loaded = self
+                .build(
+                    MachineBuilder::new(load, entry)
+                        .imm("src", i128::try_from(low).expect("at most 64 bits")),
+                )?
+                .result("dst");
+            return self.register_move(block, movement, loaded);
+        }
+        self.register_move(block, movement, mask)
     }
 
     /// `a` where `mask` is set, else `b`, as `vpblendm*` under the mask register of the compare
