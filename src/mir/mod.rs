@@ -168,11 +168,10 @@ impl fmt::Display for Type {
             Self::AntiDependency => write!(f, "anti_dependency"),
             Self::StackAddress => write!(f, "stack_address"),
             Self::StackContents(s) => {
-                // Messages show a byte that is no UTF-8 escaped; the printer writes it.
                 write!(
                     f,
                     "contents({})",
-                    crate::mir_parse::scan::quote_name(s).escaped()
+                    crate::mir_print::format_stack_object_name(s).escaped()
                 )
             }
             Self::Scalar {

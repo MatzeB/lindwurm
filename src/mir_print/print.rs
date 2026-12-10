@@ -14,7 +14,9 @@ struct TypeText<'a>(&'a Type);
 impl Piece for TypeText<'_> {
     fn put(&self, out: &mut ByteString) {
         match self.0 {
-            Type::StackContents(name) => bwrite!(out, "contents({})", quote_name(name)),
+            Type::StackContents(name) => {
+                bwrite!(out, "contents({})", format_stack_object_name(name))
+            }
             ty => write!(out, "{ty}").unwrap(),
         }
     }
@@ -102,7 +104,7 @@ fn format_constant_address(address: &crate::x86::operands::ConstantAddress) -> B
         AddressTarget::FrameSlot(name) => {
             // The name already says this is a frame slot.
             show_relocation = address.relocation != Relocation::StackAddress;
-            quote_name(name)
+            format_stack_object_name(name)
         }
         AddressTarget::JumpTable(table) => format!("jt({table})").into(),
         AddressTarget::None => ByteString::new(),
@@ -171,7 +173,9 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> ByteString {
         PropValue::TrapSlots(slots) => {
             let slots: Vec<ByteString> = slots
                 .iter()
-                .map(|(position, name)| bformat!("{}: {}", position, quote_name(name)))
+                .map(|(position, name)| {
+                    bformat!("{}: {}", position, format_stack_object_name(name))
+                })
                 .collect();
             join(&slots, ", ")
         }
@@ -624,7 +628,7 @@ pub fn print_function_with_notes(
             bwrite!(
                 &mut out,
                 "    {}: size={}, align={}",
-                quote_name(&slot.name),
+                format_stack_object_name(&slot.name),
                 slot.size_bytes,
                 slot.alignment
             );
@@ -1066,6 +1070,16 @@ fn canonical_pool_line(line: &str) -> String {
 
 /// `data` between quotes, with everything but plain characters escaped (Python's
 /// `ir/print.format_string`).
+/// A frame slot's name in the MIR slot grammar: bare where it is an identifier, quoted
+/// otherwise, and with every byte outside ASCII escaped (Python's `format_stack_object_name`).
+pub(crate) fn format_stack_object_name(name: &[u8]) -> ByteString {
+    if name.is_ascii() {
+        quote_name(name)
+    } else {
+        format_string(name).into()
+    }
+}
+
 pub fn format_string(data: &[u8]) -> String {
     let mut out = String::from("\"");
     for &b in data {

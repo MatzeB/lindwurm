@@ -100,6 +100,9 @@ fn parse_error(error: llvm_parse::ParseError) -> DriverError {
 /// Which stages run, as the options of `cg_test.py` choose them.
 #[derive(Clone, Debug, Default)]
 pub struct Selection {
+    /// `--reparse-after`: the stages after which the function is printed and read back, `all`
+    /// for every stage (Python `_maybe_reparse`).
+    pub reparse_after: Option<Vec<String>>,
     pub stop_before: Option<String>,
     pub stop_after: Option<String>,
     pub start_before: Option<String>,
@@ -178,6 +181,17 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
         };
         match name {
+            "--reparse-after" => {
+                let list = value(&mut iter)?;
+                selection.reparse_after = Some(if list == "all" {
+                    vec!["all".to_string()]
+                } else {
+                    list.split(',')
+                        .filter(|p| !p.is_empty())
+                        .map(|p| resolve_stage(p).map(str::to_string))
+                        .collect::<Result<Vec<_>>>()?
+                });
+            }
             "--stop-before" => {
                 selection.stop_before = Some(resolve_stage(&value(&mut iter)?)?.into())
             }
@@ -734,7 +748,13 @@ fn write_functions(
             )
             .ok();
         }
-        if let Err(error) = run_stages(module, stages.clone(), index, overrides) {
+        if let Err(error) = run_stages(
+            module,
+            stages.clone(),
+            index,
+            overrides,
+            selection.reparse_after.as_deref(),
+        ) {
             if !keep_going {
                 return Err(error);
             }
@@ -937,6 +957,7 @@ fn run_stages(
     stages: impl Iterator<Item = usize>,
     index: usize,
     overrides: &crate::x86::policy::PolicyOverrides,
+    reparse_after: Option<&[String]>,
 ) -> Result<()> {
     // Naked bodies go from generic MIR directly to assembly, without ABI materialization, frame
     // construction, or compiler-generated CFI.
@@ -951,6 +972,7 @@ fn run_stages(
             continue;
         }
         timing::time(STAGES[stage], || run_stage(stage, module, index, overrides))?;
+        maybe_reparse(module, index, stage, reparse_after)?;
         if !verify_between_passes() {
             continue;
         }
@@ -970,6 +992,70 @@ fn run_stages(
                 "verification failed after {}: {}",
                 STAGES[stage], error.message
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Go on with the function as its MIR text reads back, where `--reparse-after` asks for it
+/// after `stage` (Python `_maybe_reparse`): the check that MIR holds what the remaining passes
+/// need. The function keeps the module's data, which all its functions share.
+fn maybe_reparse(
+    module: &mut mir::Module,
+    index: usize,
+    stage: usize,
+    reparse_after: Option<&[String]>,
+) -> Result<()> {
+    let Some(selected) = reparse_after else {
+        return Ok(());
+    };
+    if STAGES[stage] == "x86.emit.x86_emit_function"
+        || !selected.iter().any(|s| s == "all" || s == STAGES[stage])
+    {
+        return Ok(());
+    }
+    let (mut printer, mut text) = crate::mir_print::FilePrinter::new(module, Vec::new());
+    text.push_bytes(&printer.function(module, index));
+    let mut parsed = crate::mir_parse::parse_file(&text).map_err(|error| {
+        DriverError(format!(
+            "MIR after {} does not read back: {error:?}",
+            STAGES[stage]
+        ))
+    })?;
+    let (Some(function), Some(context), true) = (
+        parsed.functions.pop(),
+        parsed.contexts.pop(),
+        parsed.functions.is_empty(),
+    ) else {
+        return fail(format!(
+            "MIR after {} reads back as no one function",
+            STAGES[stage]
+        ));
+    };
+    let policy = module.functions[index].policy.clone();
+    module.functions[index] = function;
+    module.contexts[index] = context;
+    module.functions[index].policy = policy;
+    // A function read back after the ABI plan that still has generic operations is planned
+    // anew: the plan is not part of its text.
+    let plan_stage = STAGES
+        .iter()
+        .position(|s| *s == "x86.isel.abi_phases.plan_x86_abi")
+        .expect("the ABI planning stage");
+    if stage >= plan_stage {
+        let context = &module.contexts[index];
+        let generic = module.functions[index]
+            .blocks(context)
+            .iter()
+            .any(|&block| {
+                context
+                    .block(block)
+                    .operations()
+                    .iter()
+                    .any(|&o| mir::GenericOp::from_id(context.operation(o).name).is_some())
+            });
+        if generic {
+            crate::x86::abi::plan_x86_abi(module, index).map_err(DriverError)?;
         }
     }
     Ok(())
